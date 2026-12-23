@@ -21,7 +21,7 @@ from opstend import ai_keys
 from opstend.core.host_names import node_names
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import Publication, PublicationState
-from opstend.entry import caddy, guard, paths, preflight
+from opstend.entry import caddy, guard, paths, preflight, trust
 from opstend.entry import endpoint as endpoint_mod
 from opstend.entry import image as own_image
 from opstend.entry import service as entry
@@ -119,8 +119,13 @@ class NewPublication(BaseModel):
     # entry's host is forwarded to the target as it is (no certificate, no sign-in).
     protocol: Literal["http", "tcp", "udp"] = "http"
     public_port: int | None = Field(default=None, ge=1, le=65535)
-    # http: the target itself answers over HTTPS (its certificate is not checked).
+    # http: the target itself answers over HTTPS.
     upstream_https: bool = False
+    # http with `upstream_https`: whether the target's certificate is checked. verify: it is
+    # read now and shown in the preview with its fingerprint, against `upstream_authority`
+    # (the certificate of the authority that issues it, PEM) where one is given.
+    upstream_check: Literal["verify", "none"] = "verify"
+    upstream_authority: str = Field(default="", max_length=trust.MAX_PEM)
     # Address ranges that may open it (such as the VPN and the local network). Empty:
     # anyone.
     access: list[str] = Field(default_factory=list, max_length=32)
@@ -154,6 +159,15 @@ class AccessChoice(BaseModel):
     admin_port_ok: bool = False
 
 
+class TargetCheck(BaseModel):
+    """How the certificate of a target that speaks HTTPS is checked (see
+    `NewPublication`)."""
+
+    model_config = ConfigDict(extra="forbid")
+    check: Literal["verify", "none"] = "verify"
+    authority: str = Field(default="", max_length=trust.MAX_PEM)
+
+
 class ProtectedApplication(BaseModel):
     """An HTTPS publication of one application port for named sign-in groups."""
 
@@ -166,6 +180,8 @@ class ProtectedApplication(BaseModel):
     access: list[str] = Field(default_factory=list, max_length=32)
     certificate: Literal["acme", "internal"] = "acme"
     upstream_https: bool = False
+    upstream_check: Literal["verify", "none"] = "verify"  # as in `NewPublication`
+    upstream_authority: str = Field(default="", max_length=trust.MAX_PEM)
     max_upload_mb: int = Field(default=1024, ge=1, le=102400)
     # As in `NewPublication`; the name asks for sign-in as a whole, so a path is blocked
     # or open to those who signed in.
@@ -254,6 +270,31 @@ def routes(
         if done and not rt.demo and (old := paths.old_nodes(rt.store)):
             raise HTTPException(409, paths.wait_text(old))
         return done
+
+    async def target_check(pub: Publication, check: str, authority: str) -> trust.TargetTrust:
+        """How the target is checked, from what it shows now, or 422/409 with why not."""
+        if check == "none":
+            return trust.TargetTrust(check="none")
+        if not rt.demo and (old := trust.old_nodes(rt.store)):
+            raise HTTPException(409, trust.wait_text(old))
+        authority = authority.strip()
+        if authority:
+            try:
+                trust.one_certificate(authority)
+            except ValueError as exc:
+                raise HTTPException(
+                    422, tr("The authority is one certificate in PEM format.")
+                ) from exc
+        seen = await entry.read_target(rt.entry_ctx(), pub, authority=authority)
+        if seen.found is None:
+            raise HTTPException(
+                422,
+                tr(
+                    "{reason} Correct that, or choose explicitly not to check the certificate.",
+                    reason=trust.reason(seen.why, seen.detail),
+                ),
+            )
+        return seen.found
 
     def closed_there(w: Workload, service: str, port: int) -> dict[str, Any]:
         """`closed_paths` of a port, where its adapter names any."""
@@ -730,6 +771,9 @@ def routes(
         if why := entry.plan_problem(rt.store, adapters(), pub):
             # Refused now, with the reason planning knows, before a job exists.
             raise HTTPException(422, why)
+        if body.upstream_https and not layer4 and provider == "managed":
+            known = await target_check(pub, body.upstream_check, body.upstream_authority)
+            document["upstream_trust"] = known.model_dump(mode="json")
         guarded = guard.guarded(pub)
         if body.port in ADMIN_PORTS and not body.access and not guarded and not body.admin_port_ok:
             raise HTTPException(
@@ -845,11 +889,14 @@ def routes(
         existing = rt.store.get("publication", original.id)
         if existing and existing.get("state") == PublicationState.LIVE:
             raise HTTPException(409, tr("This entry is live already."))
+        known = original.upstream_trust
         body = ProtectedApplication(
             workload=original.workload_id, service=original.service, port=original.port,
             hostname=original.hostname, groups=original.sign_in.groups, access=original.access,
             certificate="internal" if original.certificate == "internal" else "acme",
             upstream_https=original.upstream_https,
+            upstream_check="none" if known is not None and not known.checked else "verify",
+            upstream_authority=known.pem if known and known.check == "authority" else "",
             max_upload_mb=original.max_upload_mb,
             paths=[PathChoice(path=r.path, mode=r.mode) for r in original.paths],
         )  # fmt: skip
@@ -957,6 +1004,35 @@ def routes(
                         "paths": [r.model_dump(mode="json") for r in wanted],
                         "path_groups": groups,
                     },
+                )
+            ],
+            s.user,
+        )
+
+    @app.put("/api/publications/{pub_id}/target-certificate")
+    async def change_target_check(
+        pub_id: str, body: TargetCheck, s: Any = Depends(operator)
+    ) -> Any:
+        """Check the certificate of a target that speaks HTTPS, against what it shows now or
+        the authority given, or no longer check it (`check: none`): a job whose preview
+        shows the check before and after, with the fingerprint to compare at the target."""
+        pub = get(pub_id)
+        if pub.protocol != "http" or not pub.upstream_https:
+            raise HTTPException(422, tr("The target of this entry does not answer over HTTPS."))
+        if entry.provider(rt.store, adapters()) != "managed":
+            raise HTTPException(
+                409, tr("Your own reverse proxy checks the target itself; OpsTend does not.")
+            )
+        wanted = await target_check(pub, body.check, body.authority)
+        if pub.upstream_trust is not None and pub.upstream_trust.mark() == wanted.mark():
+            raise HTTPException(409, tr("The target is checked like this already."))
+        return await job(
+            "",
+            entry.job_target(pub),
+            [
+                Step(
+                    action="publication.target_certificate",
+                    params={"publication": pub.id, "trust": wanted.model_dump(mode="json")},
                 )
             ],
             s.user,

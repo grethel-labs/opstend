@@ -391,6 +391,15 @@ keys. Use an image you built or trust. Its digest fixes what runs; OpsTend scans
 known vulnerabilities like every running image and offers no updates for it. With a
 reverse proxy of your own, none of this section holds: OpsTend seals nothing there.
 
+**Targets that speak HTTPS.** The entry checks their certificate against what a person
+confirmed ([the target's certificate](publishing.md#the-targets-certificate)), so a machine
+that takes over the target's address gets no requests. To show a certificate before
+anything is opened, OpsTend's root agent runs one fixed command,
+`opstend entry-certificate`, on a host near the target. It takes an IPv4 address in a private
+network (RFC 1918, or the shared range 100.64.0.0/10), a port and what to check against.
+It never connects to the host itself, its link or the internet, does nothing but TLS
+handshakes, ends after 45 seconds and prints only certificates and the result of the check.
+
 **Administration pages.** An adapter can name paths that should not be open to the internet,
 and publishing blocks them unless a person chooses otherwise
 ([closed paths](publishing.md#closed-paths)). The entry refuses other spellings of such a

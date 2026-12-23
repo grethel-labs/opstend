@@ -440,6 +440,10 @@ TOOLS: tuple[Tool, ...] = (
             },
             "certificate": _text("Certificate type.", enum=["acme", "internal"]),
             "upstream_https": {"type": "boolean", "description": "The application speaks HTTPS."},
+            "upstream_check": _text(
+                "Whether its certificate is checked; none only when the person chose it.",
+                enum=["verify", "none"],
+            ),
             "max_upload_mb": {"type": "integer", "minimum": 1, "maximum": 102400},
         },
         required=("workload", "service", "port", "hostname", "groups"),
@@ -488,6 +492,24 @@ TOOLS: tuple[Tool, ...] = (
             },
         },
         required=("id", "access"),
+        role=Role.OPERATOR,
+        changes=True,
+    ),
+    Tool(
+        "prepare_publication_target_check",
+        "Prepare how the target of a publication is checked",
+        "Prepare checking the certificate of a published target that speaks HTTPS itself, "
+        "after it was renewed or where nobody confirmed it yet. OpsTend reads it now; the "
+        "preview shows its fingerprint, which the person compares at the target. Use check "
+        "none only when the person chose it. Approval is required.",
+        "PUT",
+        "/api/publications/{id}/target-certificate",
+        params={
+            "id": _id("publication"),
+            "check": _text("Whether the certificate is checked.", enum=["verify", "none"]),
+            "authority": _text("Certificate of the issuing authority in PEM format, if known."),
+        },
+        required=("id", "check"),
         role=Role.OPERATOR,
         changes=True,
     ),

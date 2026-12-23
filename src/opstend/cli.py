@@ -213,6 +213,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="count the requests in the public entry's access log (JSON on stdin, root)",
     )
     sub.add_parser(
+        "entry-certificate",
+        help="read the certificate of a published target in a private network (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "service-address", help="add or release a workload's fixed address (JSON on stdin, root)"
     )
     sub.add_parser(
@@ -497,6 +501,15 @@ def main(argv: list[str] | None = None) -> int:
         if problem:
             print(json.dumps(i18n.with_text({}, "problem", problem)))
             return 1
+        return 0
+    if args.command == "entry-certificate":
+        import signal
+
+        from opstend.entry import trust
+
+        signal.alarm(trust.LIMIT)  # a target that answers slowly holds nothing up
+        look = trust.Look.model_validate_json(sys.stdin.read(64 * 1024))
+        print(trust.look(look).model_dump_json())
         return 0
     if args.command == "entry-requests":
         import json

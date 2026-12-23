@@ -113,6 +113,8 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/publications/{id}/access",
                 # Only prepares a job too; the preview shows the rules of the paths before/after.
                 "/api/publications/{id}/paths",
+                # Only prepares a job; the preview shows the check and the fingerprint before/after.
+                "/api/publications/{id}/target-certificate",
                 "/api/directory/groups",
                 "/api/zorec/agent",
                 "/api/workloads/{id}/actions",

@@ -1052,6 +1052,7 @@
     "max_upload_mb",
     "port",
     "service",
+    "upstream_check",
     "upstream_https",
     "workload"
    ]
@@ -1103,6 +1104,17 @@
     "body:id"
    ],
    "body": [
+    "id"
+   ]
+  },
+  "MCP prepare_publication_target_check": {
+   "required": [
+    "body:check",
+    "body:id"
+   ],
+   "body": [
+    "authority",
+    "check",
     "id"
    ]
   },
@@ -2071,6 +2083,8 @@
     "public_port",
     "service",
     "sign_in",
+    "upstream_authority",
+    "upstream_check",
     "upstream_https",
     "via",
     "workload"
@@ -2120,6 +2134,8 @@
     "paths",
     "port",
     "service",
+    "upstream_authority",
+    "upstream_check",
     "upstream_https",
     "workload"
    ]
@@ -3006,6 +3022,15 @@
    "body": [
     "groups",
     "mode"
+   ]
+  },
+  "PUT /api/publications/{pub_id}/target-certificate": {
+   "required": [
+    "path:pub_id"
+   ],
+   "body": [
+    "authority",
+    "check"
    ]
   },
   "PUT /api/relocation/settings": {

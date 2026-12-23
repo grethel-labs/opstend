@@ -265,12 +265,16 @@ def hold_back(rt: Runtime, command: dict[str, Any]) -> None:
                 )
         return
     if kind == "publication":
-        from opstend.entry import paths
+        from opstend.entry import paths, trust
 
         # A node that does not know the rules would serve the name without them.
         before = (rt.store.get(kind, str(command.get("id"))) or {}).get("paths")
         if data.get("paths") and not before and (old := old_nodes(rt, paths.FEATURE)):
             raise HeldBack(paths.wait_text(old))
+        known = (rt.store.get(kind, str(command.get("id"))) or {}).get("upstream_trust")
+        checked = (data.get("upstream_trust") or {}).get("check", "none") != "none"
+        if checked and not known and (old := old_nodes(rt, trust.FEATURE)):
+            raise HeldBack(trust.wait_text(old))
         return
     if kind not in ("adapter", pending.KIND):
         return

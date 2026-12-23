@@ -35,6 +35,7 @@ export type PublicEntryRow = {
   endpoint?: EndpointDoc; protocol?: Protocol; public_port?: number | null; target_name?: string;
   sign_in?: SignInState;
   paths?: PathRule[]; path_groups?: string[]; undecided_paths?: ClosedPath[];
+  upstream_https?: boolean; upstream_trust?: { check: string } | null; target_check?: string;
 };
 /** What a published name does with a path and everything below it. */
 type PathMode = "blocked" | "sign_in" | "open";
@@ -61,6 +62,8 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
   const [changing, setChanging] = useState(false);
   const [limiting, setLimiting] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const overHttps = !layer4 && !external && row.upstream_https === true;
   const ruled = (mode: PathMode) => (row.paths ?? []).filter((r) => r.mode === mode).map((r) => r.path).join(", ");
   const undecided = row.undecided_paths ?? [];
   const where = row.endpoint?.kind === "guest" ? `/guests/${encodeURIComponent(row.endpoint.guest ?? "")}`
@@ -87,6 +90,8 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
         {ruled("sign_in") && <> · {row.path_groups?.length ? t("sign-in only at {paths}, for {groups}", { paths: ruled("sign_in"), groups: row.path_groups.join(", ") }) : t("sign-in only at {paths}", { paths: ruled("sign_in") })}</>}
       </span>
       {live && undecided.length > 0 && <div className="banner warn small" data-testid="undecided-paths">{t("Open under this name: {paths}. The application's adapter suggests blocking that; nobody has decided yet. Choose under Paths.", { paths: undecided.map((c) => `${c.path} (${c.label})`).join(", ") })}</div>}
+      {overHttps && row.upstream_trust && row.upstream_trust.check !== "none" && <span className="muted" style={{ overflowWrap: "anywhere" }} data-testid="target-check">{t("Certificate of the target: {how}", { how: row.target_check ?? "" })}</span>}
+      {overHttps && (!row.upstream_trust || row.upstream_trust.check === "none") && <div className="banner warn small" data-testid="target-check">{row.upstream_trust ? t("The certificate of the target is not checked: somebody chose that.") : t("The certificate of the target is not checked, and nobody has decided yet. Choose under Target.")}</div>}
       {live && external && ruled("blocked") && <span>{t("It must refuse these paths itself: {paths}.", { paths: ruled("blocked") })}</span>}
       {live && external && <span>{t("Your reverse proxy must send {name} to {target}.", { name: row.hostname, target: row.target })}</span>}
       {live && !external && s.checked_at && (
@@ -110,11 +115,13 @@ export function PublicEntryLine({ row, external, start }: { row: PublicEntryRow;
           {live && !layer4 && !external && <button className="btn small" onClick={() => setChanging(!changing)}>{t("Sign-in")}</button>}
           {!external && <button className="btn small" onClick={() => setLimiting(!limiting)}>{t("Access")}</button>}
           {!layer4 && <button className="btn small" onClick={() => setClosing(!closing)}>{t("Paths")}</button>}
+          {overHttps && <button className="btn small" onClick={() => setChecking(!checking)}>{t("Target")}</button>}
           <button className="btn small danger" onClick={() => start(() => api.del<Job>(`/api/publications/${row.id}`))}>{t("Remove")}</button>
         </div>
       )}
       {start && changing && <ChangeSignIn row={row} start={start} onDone={() => setChanging(false)} />}
       {start && limiting && <ChangeAccess row={row} start={start} onDone={() => setLimiting(false)} />}
+      {start && checking && <ChangeTargetCheck row={row} start={start} onDone={() => setChecking(false)} />}
       {start && closing && <ChangePaths row={row} external={external} start={start} onDone={() => setClosing(false)} />}
     </div>
   );
@@ -202,6 +209,43 @@ function ChangePaths({ row, external, start, onDone }: { row: PublicEntryRow; ex
         <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
       </div>
     </form>
+  );
+}
+
+/** How the certificate of a target that speaks HTTPS is checked: a job. */
+function ChangeTargetCheck({ row, start, onDone }: { row: PublicEntryRow; start: Start; onDone: () => void }) {
+  const t = useT();
+  const [check, setCheck] = useState<TargetCheck>({ check: row.upstream_trust?.check === "none" ? "none" : "verify", authority: "" });
+  return (
+    <form className="stack" data-testid="change-target-check" onSubmit={(e) => {
+      e.preventDefault();
+      onDone();
+      start(() => api.put<Job>(`/api/publications/${row.id}/target-certificate`, { check: check.check, authority: check.check === "verify" ? check.authority : "" }));
+    }}>
+      <TargetCheckChoice value={check} onChange={setCheck} name={`target-${row.id}`} />
+      <div className="row">
+        <button className="btn primary small">{t("Prepare")}</button>
+        <button type="button" className="btn small" onClick={onDone}>{t("Cancel")}</button>
+      </div>
+    </form>
+  );
+}
+
+type TargetCheck = { check: "verify" | "none"; authority: string };
+function TargetCheckChoice({ value, onChange, name }: { value: TargetCheck; onChange: (v: TargetCheck) => void; name: string }) {
+  const t = useT();
+  return (
+    <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
+      <legend className="lbl">{t("Certificate of the target")}</legend>
+      <label className="chk"><input type="radio" name={name} checked={value.check === "verify"} onChange={() => onChange({ ...value, check: "verify" })} />{t("Check it: OpsTend reads it now, and the preview shows its fingerprint")}</label>
+      <label className="chk"><input type="radio" name={name} checked={value.check === "none"} onChange={() => onChange({ ...value, check: "none" })} />{t("Do not check it: whoever answers at this address in the network gets the requests")}</label>
+      {value.check === "verify" && (
+        <label className="lbl">{t("Certificate of the authority that issues it (PEM, optional)")}
+          <textarea className="field mono" name={`${name}-authority`} rows={3} value={value.authority} onChange={(e) => onChange({ ...value, authority: e.target.value })} />
+          <span className="help">{t("With it, a renewed certificate needs no new confirmation.")}</span>
+        </label>
+      )}
+    </fieldset>
   );
 }
 
@@ -613,6 +657,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const [openChoice, setOpenChoice] = useState(false);
   const [adminChoice, setAdminChoice] = useState(false);
   const [https, setHttps] = useState(false);
+  const [targetCheck, setTargetCheck] = useState<TargetCheck>({ check: "verify", authority: "" });
   const [internal, setInternal] = useState(false);
   const [signIn, setSignIn] = useState<SignInState | null>(null);
   const [rules, setRules] = useState<PathRule[]>([]);
@@ -636,7 +681,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
     ...(kind === "guest" ? { guest: target } : {}),
     ...(kind === "host" ? { host: target } : {}),
     ...(kind === "address" ? { address: address.trim(), ...(via ? { via } : {}) } : {}),
-    ...(layer4 ? { public_port: Number(publicPort) || targetPort, open_to_everyone: !limited && openChoice } : { certificate: internal ? "internal" : "acme", upstream_https: https }),
+    ...(layer4 ? { public_port: Number(publicPort) || targetPort, open_to_everyone: !limited && openChoice } : { certificate: internal ? "internal" : "acme", upstream_https: https, ...(https && managed ? { upstream_check: targetCheck.check, upstream_authority: targetCheck.check === "verify" ? targetCheck.authority : "" } : {}) }),
     access: limited ? ranges.split(/[\s,]+/).filter(Boolean) : [],
     admin_port_ok: admin && adminChoice,
     ...(!layer4 && signIn ? { sign_in: signIn } : {}),
@@ -733,6 +778,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
           {!layer4 && (
             <>
               <label className="chk"><input type="checkbox" name="publish-https" checked={https} onChange={(e) => setHttps(e.target.checked)} />{t("The target answers over HTTPS itself (such as Proxmox on port 8006)")}</label>
+              {https && managed && <TargetCheckChoice value={targetCheck} onChange={setTargetCheck} name="publish-target" />}
               <label className="chk"><input type="checkbox" name="publish-internal" checked={internal} onChange={(e) => { setInternal(e.target.checked); setChecks(null); }} />{t("Certificate from Caddy's own authority (for names that are not public)")}</label>
             </>
           )}

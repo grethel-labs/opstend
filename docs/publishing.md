@@ -277,8 +277,8 @@ publication takes the address back out of the tunnel. The hub's **own** address 
 interface on 8006, for example) works the same way.
 
 A target that **speaks HTTPS itself** (Proxmox on port 8006, for example) is reached
-over HTTPS when you tick that box; its own certificate is not checked, since nobody
-outside its network could check it.
+over HTTPS when you tick that box, and the entry checks its certificate
+([the target's certificate](#the-targets-certificate)).
 
 **Targets change.** A virtual machine that gets another address, or moves to another
 node, makes the entry out of date; OpsTend proposes the job that brings it up to date,
@@ -292,6 +292,31 @@ belong to another machine by now. A target that was removed marks its public ent
 OpsTend (8443), Cockpit (9090) - open to everyone and without a sign-in in front need an
 explicit choice in the form; ask for sign-in or limit them to address ranges instead
 where you can.
+
+### The target's certificate
+
+When you publish a target that speaks HTTPS, OpsTend reads its certificate and the
+preview says what the entry will check. It takes the first of these that works:
+
+| Check | When | A renewed certificate |
+| --- | --- | --- |
+| **Public authorities** | the certificate is from an authority browsers trust; its name counts | passes |
+| **An authority of yours** | you gave its certificate, or the target sends it along | passes, for the same name |
+| **Exactly this certificate** | nobody else vouches for it (self-signed) | waits for you to confirm it |
+
+**Compare the fingerprint** in the preview with the one the target shows itself before you
+approve: only you can tell that it is the right machine.
+
+- **Another certificate later:** the entry refuses it at once, and the name answers 502.
+  OpsTend shows it as a finding and prepares the job that confirms the new certificate. That
+  job always waits for a person. The exception is OpsTend's own web certificate: the node
+  knows a new one from its own file, so your automation settings decide.
+- **Published before this check existed:** the name goes on as it was, unchecked, and
+  OpsTend prepares the job that turns the check on.
+- **Not checked** stays possible: choose it when publishing, or under **Target** on the
+  entry. The entry then says so. Certificates that name no host and no address, and targets
+  outside the private IPv4 networks, cannot be checked in any other way.
+- If you go back to an earlier version of OpsTend, that version does not check the target.
 
 ## TCP and UDP ports
 

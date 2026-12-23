@@ -28,16 +28,17 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from opstend import directory_resolver
+from opstend import directory_resolver, webtls
 from opstend.adapters.runner import Runner
 from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, paths, preflight
+from opstend.entry import caddy, forward, guard, paths, preflight, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -66,6 +67,13 @@ CADDY_ISSUER = "Caddy Local Authority"
 CHECK_EVERY = timedelta(minutes=5)
 
 
+def _changed() -> str:
+    return tr(
+        "The target shows another certificate than the confirmed one, so the entry sends "
+        "nothing there."
+    )
+
+
 class EntryError(RuntimeError):
     """Something a person can act on; the text is shown as it is."""
 
@@ -88,6 +96,7 @@ class Ctx:
     use_image: Callable[[str, str], Awaitable[Any]] | None = None
     # (action, arguments) -> what the guard provider's action answered (see entry.guard).
     ask: Callable[[str, list[str]], Awaitable[Any]] | None = None
+    own_certificate: Path | None = None  # the web app's certificate on this node
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -754,6 +763,7 @@ def _toward(
                 hsts=p.hsts and p.certificate != "internal",
                 max_upload_mb=p.max_upload_mb,
                 upstream_tls=p.upstream_https,
+                trust=p.upstream_trust,
                 guard=(guards or {}).get(entry_id),
                 blocked=tuple(paths.blocked(p.paths)),
                 sign_in_paths=_asked_paths(p),
@@ -1028,6 +1038,7 @@ def desired(
                     hsts=p.hsts and p.certificate != "internal",
                     max_upload_mb=p.max_upload_mb,
                     upstream_tls=p.upstream_https,
+                    trust=p.upstream_trust,
                     guard=signs.get(e.id),
                     blocked=tuple(paths.blocked(p.paths)),
                     sign_in_paths=_asked_paths(p),
@@ -1574,14 +1585,81 @@ def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
 
 def _upstream_argv(entry: Workload, image: str, route: caddy.Route) -> list[str]:
     """Ask the target itself, from a container in the entry's own network: the way Caddy
-    takes to it, through the same rules, with nothing opened for the probe."""
-    scheme = "https" if route.upstream_tls else "http"
-    return [
+    takes to it, through the same rules, with nothing opened for the probe, and with the
+    same check of its certificate."""
+    run = [
         "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL",
-        "--security-opt=no-new-privileges", "--userns=auto", image,
-        "-sS", "-k", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}",
-        f"{scheme}://{route.upstream}/",
+        "--security-opt=no-new-privileges", "--userns=auto",
     ]  # fmt: skip
+    ask = ["-sS", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}"]
+    scheme = "https" if route.upstream_tls else "http"
+    known = route.trust
+    if not route.upstream_tls or known is None or not known.checked:
+        return [*run, image, *ask, "-k", f"{scheme}://{route.upstream}/"]
+    port = route.upstream.rpartition(":")[2]
+    ask += ["--connect-to", f"::{route.upstream}", f"https://{known.name}:{port}/"]
+    if known.check == "public":
+        return [*run, image, *ask]
+    # curl reads the certificate from a file only: written inside the container.
+    write = 'printf %s "$TARGET_CA" > /tmp/ca.pem && exec curl --cacert /tmp/ca.pem "$@"'
+    return [
+        *run, "--env", f"TARGET_CA={known.pem}", "--entrypoint", "/bin/sh", image,
+        "-c", write, "curl", *ask,
+    ]  # fmt: skip
+
+
+def _near(store: Store, pub: Publication, found: list[Workload]) -> list[str]:
+    """Hosts to read the target's certificate from. For a live name the entry's: that is the
+    way the requests take. Before, that way may still be closed, and the target's own host
+    sees the certificate without a network between."""
+    e = pub.endpoint
+    if e.kind == "workload":
+        near = (store.get("workload", e.workload or "") or {}).get("host_id")
+    else:
+        target = resolve(store, e)
+        near = None if isinstance(target, Problem) else target.node_host
+    nodes = [n.get("host_id") for n in store.list("node") if n.get("state") != "left"]
+    stored = store.get("publication", pub.id) or {}
+    live = stored.get("state") == PublicationState.LIVE
+    own = [w.host_id for w in found]
+    every = [*own, near, *nodes] if live else [near, *own, *nodes]
+    return [str(h) for h in dict.fromkeys(every) if h][:4]
+
+
+async def read_target(
+    ctx: Ctx, pub: Publication, known: trust.TargetTrust | None = None, authority: str = ""
+) -> trust.Seen:
+    """Whether the target of a publication passes the check `known`, and otherwise how its
+    certificate can be checked, read through the agent of a host near it."""
+    if not ctx.live:
+        shown = trust.TargetTrust(check="public", name="target.example.org", subject="Example CA")
+        return trust.Seen(ok=True) if known and known.checked else trust.Seen(found=shown)
+    address, _, port = str(_fill(ctx, pub.model_dump(mode="json"))["target"]).rpartition(":")
+    if not trust.reachable(address):
+        return trust.Seen(why="not_private")
+    asked = trust.Look(address=address, port=int(port), trust=known, authority=authority)
+    seen = trust.Seen(why="old")
+    for host_id in _near(ctx.store, pub, entries(ctx.store, ctx.adapters())):
+        try:
+            res = await ctx.runner(host_id).run(
+                [OPSTEND, trust.COMMAND],
+                input_data=asked.model_dump_json().encode(),
+                check=False,
+                timeout=trust.LIMIT + 15,
+            )
+            if res.code != 0:
+                continue  # an older version there, or it took too long
+            seen = trust.Seen.model_validate_json(res.stdout)
+        except Exception as exc:
+            log.info("%s could not read the certificate of %s: %s", host_id, pub.id, exc)
+            continue
+        if seen.why != "unreachable":
+            break
+    if seen.found is not None and seen.found.fingerprint and ctx.own_certificate is not None:
+        with contextlib.suppress(OSError, ValueError):
+            own = webtls.fingerprint(ctx.own_certificate.read_bytes())
+            seen.found.own = seen.found.fingerprint == own
+    return seen
 
 
 def _image(ctx: Ctx) -> str:
@@ -2044,6 +2122,35 @@ async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     return {"before": before, "hostname": pub.hostname}
 
 
+async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
+    """`publication.target_certificate`: check the target against what a person confirmed.
+    Refused when the target shows something else by now."""
+    before = dict(_doc(ctx, p["publication"]))
+    pub = Publication.model_validate(before)
+    wanted = trust.TargetTrust.model_validate(p["trust"])
+    if wanted.checked:
+        seen = await read_target(ctx, pub, wanted)
+        if seen.ok is None:
+            raise EntryError(trust.reason(seen.why, seen.detail))
+        if not seen.ok:
+            raise EntryError(
+                tr("The target shows another certificate than the one in this job by now.")
+            )
+    await _put(ctx, {**before, "upstream_trust": wanted.model_dump(mode="json")})
+    if entries(ctx.store, ctx.adapters()):
+        try:
+            await sync(ctx)
+        except Exception:
+            await _put(ctx, before)
+            raise
+    return {
+        "before": before,
+        "hostname": pub.hostname,
+        "from": trust.described(pub.upstream_trust),
+        "to": trust.described(wanted),
+    }
+
+
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
@@ -2059,6 +2166,8 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         return await _access(ctx, p)
     if action == "publication.paths":
         return await _paths(ctx, p)
+    if action == "publication.target_certificate":
+        return await _target_certificate(ctx, p)
     if action == "entry.release":
         # Before an entry is removed: nothing on the hosts keeps pointing at it.
         result = await sync(ctx, strict=False, without=p["workload"])
@@ -2165,8 +2274,10 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
     if not entries(ctx.store, adapters):
         # A reverse proxy of your own: OpsTend only keeps the list.
         return True
-    want = action == "publication.publish"
     pub = Publication.model_validate(doc) if doc else None
+    want = action in ("publication.publish", "publication.target_certificate")
+    if action == "publication.target_certificate" and pub and pub.state != PublicationState.LIVE:
+        return True  # kept for when the name is published again
     if pub is not None and pub.protocol != "http":
         # Forwarded by the entry's host: its table was read back when it was given it.
         ok = action == "publication.remove" or is_forwarded(ctx.store, pub) == want
@@ -2201,6 +2312,10 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         ok, why = False, problem
     else:
         ok, why = await _serving(ctx, hostname, want, ctx.wait if want else 20.0)
+        if not ok and want and pub and pub.upstream_trust and pub.upstream_trust.checked:
+            seen = await read_target(ctx, pub, pub.upstream_trust)
+            if seen.ok is False:
+                why = str(_changed())
     if not ok and want:
         # The job engine takes back the steps before a failed one, not the failed one:
         # a name that does not answer is taken back here, so nothing half done stays.
@@ -2352,6 +2467,13 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 status.error = why or str(tr("The entry does not answer for this name."))
             elif not seen.reached:
                 status.error = _unreached(seen.code)
+            agreed = pub.upstream_trust
+            if pub.upstream_https and (agreed is None or agreed.checked):
+                looked = await read_target(ctx, pub, agreed)
+                status.target_ok, status.target_found = looked.ok, looked.found
+                status.target_why = looked.why
+                if looked.ok is False:
+                    status.error = str(_changed())
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:
@@ -2464,6 +2586,7 @@ def shown(
     out["url"] = f"https://{pub.hostname}" if pub.protocol == "http" else ""
     out["workload_name"] = names.get(pub.workload_id or "", pub.workload_id or pub.service_id)
     out["target_name"] = target_name(store, pub)
+    out["target_check"] = trust.described(pub.upstream_trust) if pub.upstream_https else ""
     # What the adapter wants closed under this name and nobody decided about yet.
     out["undecided_paths"] = paths.told(paths.undecided(store, adapters or {}, pub))
     return out
