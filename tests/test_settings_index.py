@@ -212,3 +212,73 @@ def test_changed_meanwhile_means_a_new_preview(client: Any) -> None:
     client.rt.store.set_meta("catalog.look", '{"interval_hours": 9}')
     r = client.post(f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]})
     assert r.status_code == 409
+
+
+# -- a choice among what the same change sets ------------------------------------------
+
+
+def sources(client: Any) -> list[dict[str, Any]]:
+    return list(index(client)["ai/providers"]["value"])
+
+
+NEW = {"id": "attic", "label": "Attic", "kind": "ollama", "url": "http://10.0.0.9:11434"}
+USES = [
+    ("ai/active", "attic"),
+    ("ai/fallback", "attic"),
+    ("ai/search/sources", ["attic"]),
+]
+
+
+@pytest.mark.parametrize(("key", "value"), USES)
+def test_a_new_model_source_is_used_by_the_change_that_adds_it(
+    client: Any, key: str, value: Any
+) -> None:
+    changes = {"ai/providers": [*sources(client), NEW], key: value}
+    r = client.post("/api/settings/changes", json={"changes": changes})
+    assert r.status_code == 200, r.text
+    assert "Attic" in r.json()["steps"][0]["effect"]
+    assert approve(client, r.json())["state"] == "succeeded"
+    assert index(client)[key]["value"] == value
+
+
+@pytest.mark.parametrize(("key", "value"), USES)
+def test_zorec_prepares_a_new_model_source_and_its_use_in_one_job(
+    client: Any, key: str, value: Any
+) -> None:
+    body = {"changes": {"ai/providers": [*sources(client), NEW], key: value}}
+    assert client.post("/api/settings/changes/check", json=body).status_code == 200
+    offer = {"tool": "prepare_setting", "arguments": body}
+    r = client.post("/api/zorec/prepare", json=offer)
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("ai/active", "cellar"), ("ai/fallback", "cellar"), ("ai/search/sources", ["cellar"])],
+)
+def test_a_source_the_same_change_removes_cannot_be_used(client: Any, key: str, value: Any) -> None:
+    assert "cellar" in [s["id"] for s in sources(client)]
+    changes = {"ai/providers": [NEW], "ai/active": None, "ai/fallback": None, key: value}
+    r = client.post("/api/settings/changes", json={"changes": changes})
+    assert r.status_code == 422, r.text
+    detail = r.json()["detail"]
+    assert "cellar" in detail and ("possible" in detail), detail
+    assert not client.rt.engine.list(open_only=True) or all(
+        j.steps[0].action != "settings.change" for j in client.rt.engine.list(open_only=True)
+    )
+
+
+@pytest.mark.parametrize("key", ["ai/active", "ai/fallback", "ai/search/sources"])
+def test_an_unknown_source_stays_refused_beside_a_new_one(client: Any, key: str) -> None:
+    value: Any = ["nobody"] if key.endswith("sources") else "nobody"
+    changes = {"ai/providers": [*sources(client), NEW], key: value}
+    r = client.post("/api/settings/changes", json={"changes": changes})
+    assert r.status_code == 422, r.text
+    assert "nobody" in r.json()["detail"]
+
+
+def test_model_sources_that_are_none_are_refused_with_a_reason(client: Any) -> None:
+    for wrong in (["x"], [{"label": "no id"}], "x", [None]):
+        changes = {"ai/providers": wrong, "ai/active": "attic"}
+        r = client.post("/api/settings/changes", json={"changes": changes})
+        assert r.status_code == 422, (wrong, r.text)

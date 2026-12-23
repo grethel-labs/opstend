@@ -141,6 +141,15 @@ def compared(
     return c
 
 
+def _offered(rt: Runtime, group: Group, subject: str, doc: Doc) -> dict[str, Setting]:
+    """The settings as `doc`, not checked yet, describes them: a choice may name what the
+    same change adds, such as a new model source, and not what it takes away."""
+    try:
+        return {s.id: s for s in group.settings(rt, subject, doc)}
+    except (AttributeError, KeyError, TypeError):  # no such list: its own limits say so
+        return {}
+
+
 def asked(rt: Runtime, values: Doc, given: dict[str, str]) -> list[Change]:
     """What single settings, named by their ids, change."""
     places: dict[tuple[str, str], tuple[Doc, dict[str, str]]] = {}
@@ -164,8 +173,10 @@ def asked(rt: Runtime, values: Doc, given: dict[str, str]) -> list[Change]:
                 raise unknown(key)
             if s.kind is Kind.SECRET:
                 raise Refused(tr("Only a person types a secret, on its page."), 403)
-            _within(s, value)
             s.put(doc, value)
+        offered = known | _offered(rt, group, subject, doc)
+        for key, value in wanted.items():
+            _within(offered[key], value)
         new = _checked(rt, group, subject, doc)
         # As stored: an address without its last slash, a day by its short name.
         changed = {k: known[k].of(new) for k in wanted if known[k].of(new) != known[k].of(old)}
