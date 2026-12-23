@@ -38,12 +38,14 @@ def quiet(client):  # noqa: F811
     """The demo without its own background work, which writes to the log whenever it likes: the
     loops stop (the cluster's consensus stays), then the jobs they had started run out."""
 
-    def stop() -> None:
-        for task in client.rt._tasks:
-            if task.get_coro().__qualname__ == "Runtime._loop":
-                task.cancel()
+    def stop() -> int:
+        loops = [t for t in client.rt._tasks if t.get_coro().__qualname__ == "Runtime._loop"]
+        for task in loops:
+            task.cancel()
+        return len(loops)
 
-    client.portal.call(stop)
+    # Else a renamed loop would leave this without effect, and the flicker would be back unseen.
+    assert client.portal.call(stop) >= 1, "no background loop found to stop"
     deadline = time.monotonic() + 30
     while any(j["state"] in ("running", "verifying") for j in client.get("/api/jobs").json()):
         assert time.monotonic() < deadline, "the demo's jobs do not end"

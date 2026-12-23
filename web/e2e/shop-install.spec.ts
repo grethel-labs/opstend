@@ -8,9 +8,9 @@ test.use({ serviceWorkers: "block" });
 
 const index = (page: Page) => page.evaluate(async () => { await window.page!.ready(); return window.page!.index(); });
 const next = (page: Page) => page.getByRole("button", { name: "Next" });
-/** The step "Where and how" of the test service, with its hosts read. */
-async function toWhere(page: Page, short: string) {
-  await page.goto("/#/apps/install/whoami");
+/** The step "Where and how" of a program (the test service), with its hosts read. */
+async function toWhere(page: Page, short: string, program = "whoami") {
+  await page.goto(`/#/apps/install/${program}`);
   await page.locator('[name="app-id"]').fill(short);
   await next(page).click();
   await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
@@ -38,14 +38,15 @@ test("the check draws what flows", async ({ page }) => {
   await expect(page.getByText("No internet access.")).toBeVisible({ timeout: 15_000 });
 });
 
+// Home Assistant, which no other test installs: the files share one demo, and app.spec.ts expects the
+// test service to be not installed.
 test("after the start the list is back and shows the way of the job", async ({ page }) => {
-  const short = `whoami-back-${Date.now() % 100000}`;
-  await toWhere(page, short);
+  await toWhere(page, `ha-back-${Date.now() % 100000}`, "home-assistant");
   await next(page).click();
   await page.getByRole("button", { name: "Start the sandbox" }).click();
   await page.getByRole("button", { name: "Approve and run" }).click();
   await expect(page).toHaveURL(/#\/apps$/);
-  await expect(page.locator('[data-testid="program-tile"][data-program="whoami"]')).toContainText(/Sandbox|Install/);
+  await expect(page.locator('[data-testid="program-tile"][data-program="home-assistant"]')).toContainText(/Sandbox|Install/);
 });
 
 test("on a phone the way on stays at the lower edge", async ({ page }) => {
