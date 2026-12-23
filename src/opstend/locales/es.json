@@ -5838,7 +5838,7 @@
  "{model} takes at most {limit} token.": "{model} admite como máximo {limit} token.",
  "{model} takes at most {limit} tokens.": "{model} admite como máximo {limit} tokens.",
  "{model} takes its new options at the next load.": "{model} toma sus nuevas opciones en la próxima carga.",
- "{names} and {count} more": "{names} y {count} más",
+ "{names} (more: {count})": "{names} (más: {count})",
  "{names} use VLAN tags on {bv_name}. Without VLAN awareness the tags do not reach the physical network as intended.": "{names} usan etiquetas VLAN en {bv_name}. Sin gestión de VLAN, las etiquetas no llegan a la red física como se pretende.",
  "{names}. If you need one of them to sign in, do not approve.": "{names}. Si necesitas uno de ellos para iniciar sesión, no lo apruebes.",
  "{names}: the value comes from the subscription; choose Type it instead to set it here.": "{names}: el valor viene de la suscripción; elige «Escribirlo yo» para definirlo aquí.",

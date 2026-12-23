@@ -28,7 +28,7 @@ export function Where({ application, blocks }: { application: string; blocks: Co
   const sources: Thing[] = [...origins].map(([origin, count]) => ({ key: origin, name: originLabel(origin), note: tn("{count} value", "{count} values", count) }));
   const into: Thing[] = [...services].map(([service, { names, first }]) => {
     const name = service ? t("service {name}", { name: service }) : t("all services");
-    const note = names.length > 4 ? t("{names} and {count} more", { names: names.slice(0, 3).join(", "), count: names.length - 3 }) : names.join(", ");
+    const note = names.length > 4 ? t("{names} (more: {count})", { names: names.slice(0, 3).join(", "), count: names.length - 3 }) : names.join(", ");
     return { key: service || "all", name, note, to: { id: `config/where/${service || "all"}`, path: `/apps/${application}?tab=config&el=${first}` } };
   });
   const sentence = [...sources, ...into].map((thing) => `${thing.name}: ${thing.note}`).join(". ");
