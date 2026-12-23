@@ -242,12 +242,17 @@ def _by_rules(ctx: Context, form: prompts.NotesForm | None = None) -> None:
             "Marked by keyword rules; the rule lets marked fixes wait for a person."
         ))  # fmt: skip
     by_hand = [*named, *([] if ctx.review.despite_marks else marked)]
-    _reasons(ctx, replace(
+    given = _reasons(ctx, replace(
         FINE,
         manual_steps=[line for line in dict.fromkeys(by_hand) if line not in settings],
         new_required_settings=list(dict.fromkeys(settings)),
         unread=unread,
     ))  # fmt: skip
+    if fix:
+        only_marked = {x.text for x in decide(replace(FINE, manual_steps=marked), ctx.options)[1]}
+        for reason in ctx.review.reasons:
+            if reason in given and reason.text in only_marked:
+                reason.marked = True
     seen = marked or named or settings or unread
     _end(ctx, "notes", StepState.ATTENTION if seen else StepState.OK)
 

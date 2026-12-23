@@ -94,6 +94,8 @@ def shown(rt: Runtime, w: Workload) -> dict[str, Any]:
         for p in runner.offers(rt, w)
         if (found := store.get(rt.store, p["review"])) and found.state == ReviewState.CANCELLED
     ]
+    if open_ and open_.note:
+        out["review_note"] = open_.note
     if w.updates == UpdatePolicy.AUTONOMOUS and (old := _not_everywhere(rt)):
         out["review_note"] = tr(
             "Autonomous updates take effect once every node is up to date ({nodes}); until "

@@ -82,6 +82,9 @@ ReasonKind = Literal[
 class Reason(Stored):
     text: str
     kind: ReasonKind = "other"
+    # A step by hand only the keyword rules named, in a fix: the switch `marked_fixes`
+    # would have let it through. Older nodes ignore it.
+    marked: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class UpdateReview(Localized):
@@ -110,6 +113,8 @@ class UpdateReview(Localized):
     probes: list[Probe] = Field(default_factory=list)
     adapter: AdapterChange | None = None
     reasons: list[Reason] = Field(default_factory=list)
+    # What a rule a person switched on later did to this review (`reviews.again`).
+    note: str = Field(default="", exclude_if=lambda value: not value)
     job: str | None = None
     scheduled_for: str | None = None
     created_at: str = ""

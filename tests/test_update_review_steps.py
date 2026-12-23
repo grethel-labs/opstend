@@ -125,6 +125,7 @@ async def test_marks_of_a_newer_version_wait_without_a_model():
     r = await run_all(Tools(notes=notes("Breaking: the API moved\nMigrate the database by hand")))
     assert r.state == "waits" and kinds(r) == ["manual_step", "manual_step"]
     assert r.at("notes").state == "attention"
+    assert not any(x.marked for x in r.reasons)  # the switch is for fixes only
 
 
 FIXES = pytest.mark.parametrize("kind", ["patch", "rebuild"])
@@ -137,6 +138,7 @@ async def test_a_marked_fix_waits_and_the_report_says_by_which_choice(kind):
     assert r.at("notes").state == "attention" and not r.despite_marks
     said = " ".join(f.text for f in r.at("notes").findings)
     assert "the rule lets marked fixes wait" in said
+    assert [x.marked for x in r.reasons] == [True]  # the switch would lift it
 
 
 @FIXES
