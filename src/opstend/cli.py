@@ -50,13 +50,18 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     # The post-quantum hybrid key exchange first; older clients still get in.
     tlsgroups.load_public(config_web)
     server = uvicorn.Server(config_web)
+
     # A start that fails for an expected reason has said it in one line: the traceback the
     # web server would add says nothing more. Every other failed start keeps its own.
-    logging.getLogger("uvicorn.error").addFilter(
-        lambda record: not (rt.join_refused and record.getMessage().startswith("Traceback"))
-    )
+    def said_already(record: logging.LogRecord) -> bool:
+        return not (rt.join_refused and record.getMessage().startswith("Traceback"))
+
+    logging.getLogger("uvicorn.error").addFilter(said_already)
     rt.restart_hook = lambda: setattr(server, "should_exit", True)
-    server.run()
+    try:
+        server.run()
+    finally:
+        logging.getLogger("uvicorn.error").removeFilter(said_already)
     # A non-zero exit makes systemd (Restart=on-failure) and OpenRC start us again.
     return RESTART_EXIT if rt.restart_requested else 0
 
