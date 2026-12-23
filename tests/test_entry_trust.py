@@ -335,7 +335,8 @@ def test_the_preview_says_how_the_target_is_checked(client, monkeypatch):  # noq
     assert "public authorities, for the name target.example.org" in job["steps"][0]["effect"]
     finish(client, client.post("/api/publications", json=body))
     [row] = [p for p in client.get("/api/publications").json() if p["hostname"] == body["hostname"]]
-    assert "target.example.org" in row["target_check"]
+    said = "checked with the public authorities, for the name target.example.org"
+    assert row["target_check"] == said
     url = f"/api/publications/{row['id']}/target-certificate"
     assert client.put(url, json={}).status_code == 409, "checked like this already"
     job = finish(client, client.put(url, json={"check": "none"}))
