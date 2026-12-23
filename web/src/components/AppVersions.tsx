@@ -62,6 +62,9 @@ function useKinds() {
   return { rebuild: t("Rebuilt (fixes)"), patch: t("Fix release"), minor: t("Newer version"), major: t("New major version") };
 }
 
+/** What applies where the server sends no options. One object: the form takes a new one for a new value. */
+const NO_OPTIONS = { majors: false, wider_rights: false };
+
 /** "web 2.1 → 2.3" for one offered update. `drawn`: the drawing above it already says what
  * kind of step it is. */
 function VersionLine({ item, drawn }: { item: VersionItem; drawn?: boolean }) {
@@ -117,7 +120,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
     <Section id={base} name={t("Versions")} data-testid="app-versions" sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
       action={canAct && <Button id={`${base}/look`} name={busy ? t("Looking …") : t("Look for new versions")} icon="refresh" small effect="change" disabled={busy && t("Looking …")} onPress={lookNow} />}>
       {canAct && (
-        <UpdateRuleForm id={`versions/${workload}/rule`} rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.review_note}
+        <UpdateRuleForm id={`versions/${workload}/rule`} rule={data.policy} options={data.options ?? NO_OPTIONS} disabled={busy} note={data.review_note}
           onSave={async (updates, options) => { await api.put(`/api/workloads/${workload}/update-policy`, { updates, options }); reload(); }} />
       )}
       {data.review && <p className="small"><Link id={`${base}/report`} name={t("Zorec's report")} to={`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`} /></p>}
@@ -165,7 +168,8 @@ function Inlines({ parts }: { parts: Inline[] }) {
         if (p.kind === "text") return <span key={k}>{p.text}</span>;
         return (
           <span key={k}>
-            {/* A link inside text others wrote is no control of this page: not in the index, so Zorec cannot open it. */}
+            {/* A link inside text others wrote is no control of this page: not in the index, so Zorec cannot open it.
+                Not a Link without an id: that takes no title, the address shown on hover, and only Copy.tsx and ui.tsx may leave out the id. */}
             {/* oxlint-disable-next-line react/forbid-elements */}
             <a href={p.href} title={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
             {p.text !== p.href && <span className="muted link-host"> ({p.host})</span>}

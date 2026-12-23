@@ -40,6 +40,19 @@ test("what waits for a person stands first, then where it runs and what flows", 
   await expect(page.getByTestId("app-flows").getByRole("button", { name: "Change" })).toBeVisible();
 });
 
+test("with nothing open the drawing says so in whole sentences", async ({ page }) => {
+  await page.route("**/api/workloads/mqtt-broker", async (route) => {
+    const detail = await (await route.fetch()).json();
+    const w = detail.workload;
+    w.network = { egress: "none", egress_hosts: [] };
+    w.connections = [];
+    for (const service of w.services) for (const port of service.ports) port.exposure = "internal";
+    await route.fulfill({ json: detail });
+  });
+  await settled(page, "/apps/mqtt-broker");
+  await expect(page.getByTestId("app-flows").locator(".flow")).toHaveAttribute("aria-label", "Nothing comes in from outside. Nothing goes out.");
+});
+
 test("the past is a line that says who did it", async ({ page }) => {
   await withJobs(page);
   await settled(page, "/apps/mqtt-broker");

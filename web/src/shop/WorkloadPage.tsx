@@ -228,11 +228,17 @@ function NetworkFlow({ base, workload: w, lines, hostAddress, onChange }: { base
   ];
   const by = ports.map((p) => `${p.container}/${p.protocol}`).join(", ");
   const address = w.address?.split("/")[0] ?? hostAddress;
+  // Read aloud in place of the drawing: nothing open is a sentence of its own.
+  const closedOut = w.network.egress === "none" && w.connections.length === 0;
+  const said = [
+    ports.length > 0 ? t("In from {from}{ports}.", { from, ports: ` (${by})` }) : t("Nothing comes in from outside."),
+    closedOut ? t("Nothing goes out.") : t("Out to {to}.", { to: out.join(", ") }),
+  ].join(" ");
   const lan = ports.map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container);
   return (
     <Section id={`${base}/flows`} name={t("Isolation and paths")} data-testid="app-flows"
       action={onChange && <Button id={`${base}/flows/change`} name={t("Change")} small effect="look" onPress={onChange} />}>
-      <Flow label={t("In from {from}{ports}. Out to {to}.", { from, ports: by ? ` (${by})` : "", to: out.join(", ") })}
+      <Flow label={said}
         stages={[
           { things: [{ key: "from", name: from }] },
           { by: by || undefined, things: [{ key: "app", name: w.name }] },
