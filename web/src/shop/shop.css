@@ -55,8 +55,10 @@ section[data-shop="part"] .app-grid { margin-top: 10px; }
 /* The application page. */
 .app-actions { margin: 0 0 14px; align-items: flex-start; }
 .app-line { display: grid; gap: 4px; width: 100%; padding: 6px 18px; box-sizing: border-box; min-width: 0; }
-.app-line.row { display: flex; align-items: baseline; }
+.app-line.row { display: flex; flex-wrap: nowrap; align-items: baseline; }
+.app-line.row > .pill { flex: none; }
 .app-line > * { min-width: 0; overflow-wrap: anywhere; }
 .app-offer { display: grid; gap: 8px; padding: 10px 0; min-width: 0; }
 .app-offer > * { min-width: 0; overflow-wrap: anywhere; }
 .app-rule { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 10px; }
+.app-offer a.btn { justify-self: start; width: fit-content; }
