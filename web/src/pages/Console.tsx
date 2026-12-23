@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { api } from "../api";
-import { isDark, useLang, useRoute, useT } from "../lib";
+import { useLang, useRoute, useT } from "../lib";
 import { ConsolePanel } from "../components/ConsolePanel";
 
 type Proposed = { command: string; why: string; kind?: "read_only" | "change" | "blocked"; decision?: "run" | "confirm" | "blocked" };
@@ -53,15 +53,14 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
 
   useEffect(() => {
     if (!host.current || !target) return;
-    const dark = isDark();
+    // paper and ink of the look, light or dark: the terminal wants the values, not the names
+    const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(`--look-${name}`).trim();
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: "ui-monospace, 'JetBrains Mono', 'Fira Code', Menlo, monospace",
       fontSize: 14,
       scrollback: 5000,
-      theme: dark
-        ? { background: "#0e1716", foreground: "#d9e6e4", cursor: "#5fd3c4", selectionBackground: "#2a4a46" }
-        : { background: "#fbfcfc", foreground: "#1d2b2a", cursor: "#0b7168", selectionBackground: "#cde7e3" },
+      theme: { background: token("card"), foreground: token("fg"), cursor: token("accent"), selectionBackground: token("soft") },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

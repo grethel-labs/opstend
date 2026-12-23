@@ -3,7 +3,6 @@
   "overrides": [
     {
       "files": [
-        "src/components/ConsolePanel.tsx",
         "src/components/EmergencyPath.tsx",
         "src/components/FirstSteps.tsx",
         "src/components/MoveDialog.tsx",
