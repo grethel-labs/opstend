@@ -14,6 +14,11 @@ Two replicated documents per job, each with one writer, so that neither overwrit
   was taken back, with the reason.
 * `firewall_confirmed` (any node, when the person presses the button): who and when.
 
+How it ended (`outcomes`) is read from the job and the `firewall_wait` document, which stays
+after the job ended: until the next enabling of the same level, or the job is gone. That a
+person saw it is theirs alone, one `firewall_seen` document per job and person: somebody
+else's "seen" hides nothing from them.
+
 With these the job carries on after OpsTend restarts (`FirewallWrite.survives_restart`): one
 that waits goes on waiting; one that was stopped before it waited is taken back at once.
 """
@@ -31,6 +36,8 @@ if TYPE_CHECKING:
 
 WAIT = "firewall_wait"
 CONFIRMED = "firewall_confirmed"
+SEEN = "firewall_seen"
+ACTION = "proxmox.firewall"
 FEATURE = "firewall-confirm"  # a node that knows who confirms, and keeps the promise
 MAKING, WAITING, ENDED = "making", "waiting", "ended"
 MINUTES = 10  # what a person gets unless they choose
@@ -106,13 +113,86 @@ async def confirm(rt: Runtime, cluster: str, job_id: str, person: str) -> dict[s
     return {"job": job_id, "confirmed_by": found["confirmed_by"] or person}
 
 
-async def forget(rt: Runtime) -> None:
-    """Take away what jobs that ended left behind."""
-    for kind in (WAIT, CONFIRMED):
-        for doc in rt.store.list(kind):
-            job = rt.store.get("job", str(doc["id"]))
-            if job is None or JobState(job["state"]) in TERMINAL:
-                await rt.write({"op": "delete", "kind": kind, "id": str(doc["id"])})
+def _ended(rt: Runtime) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """The waits whose job ended, with the job."""
+    out = []
+    for doc in rt.store.list(WAIT):
+        job = rt.store.get("job", str(doc["id"]))
+        if job is not None and JobState(job["state"]) in TERMINAL:
+            out.append((doc, job))
+    return out
+
+
+def _how(doc: dict[str, Any], job: dict[str, Any]) -> str:
+    """`on`, `back`, or `unknown`: the job ended without noting that it took it back."""
+    state = JobState(job["state"])
+    if state == JobState.SUCCEEDED:
+        return "on"
+    return "back" if doc.get("state") == ENDED or state == JobState.ROLLED_BACK else "unknown"
+
+
+def outcomes(rt: Runtime, person: str) -> list[dict[str, Any]]:
+    """How the enablings that waited for a person ended, as far as `person` has not said
+    that they saw it. A later change of the same level that succeeded replaces the news."""
+    changed: dict[str, str] = {}  # target -> when the newest successful change was asked for
+    for job in rt.store.list("job"):
+        steps = job.get("steps") or []
+        if job.get("state") == JobState.SUCCEEDED and any(s.get("action") == ACTION for s in steps):
+            target = str(job.get("target"))
+            changed[target] = max(changed.get(target, ""), str(job.get("created_at") or ""))
+    out = []
+    for doc, job in _ended(rt):
+        id_ = str(doc["id"])
+        if rt.store.get(SEEN, f"{id_}:{person}") is not None:
+            continue
+        if changed.get(str(job.get("target")), "") > str(job.get("created_at") or ""):
+            continue
+        how = _how(doc, job)
+        said = rt.store.get(CONFIRMED, id_)
+        own: list[dict[str, Any]] = job.get("steps") or []
+        step = next((s for s in own if s.get("action") == ACTION), None) or {}
+        out.append(
+            {
+                "job": id_,
+                "cluster": doc["cluster"],
+                "node": (doc.get("where") or {}).get("node") or "",
+                "how": how,
+                "reason": "" if how == "on" else str(step.get("error") or job.get("message") or ""),
+                "at": job.get("updated_at"),
+                "confirmed_by": said["by"] if said else None,
+            }
+        )
+    return sorted(out, key=lambda o: str(o["at"]), reverse=True)
+
+
+async def seen(rt: Runtime, cluster: str, job_id: str, person: str) -> None:
+    """A person saw how it ended: not shown to them again. Raises `ValueError` for what has
+    not ended."""
+    if not any((d["cluster"], d["id"]) == (cluster, job_id) for d, _job in _ended(rt)):
+        raise ValueError(tr("There is no such result."))
+    doc = {"job": job_id, "by": person, "at": datetime.now(UTC).isoformat()}
+    await rt.write({"op": "put", "kind": SEEN, "id": f"{job_id}:{person}", "data": doc})
+
+
+async def forget(rt: Runtime, replaced: tuple[str, dict[str, Any]] | None = None) -> None:
+    """Take away what belongs to no job, and what ended at the level (`cluster`, `where`)
+    that is about to be enabled again."""
+    gone: set[str] = set()
+    for doc in rt.store.list(WAIT):
+        job = rt.store.get("job", str(doc["id"]))
+        old = (doc.get("cluster"), doc.get("where")) == replaced
+        if job is None or (old and JobState(job["state"]) in TERMINAL):
+            gone.add(str(doc["id"]))
+    kept = {str(d["id"]) for d in rt.store.list(WAIT)} - gone
+    for id_ in gone:
+        await rt.write({"op": "delete", "kind": WAIT, "id": id_})
+    for said in rt.store.list(CONFIRMED):
+        if str(said["id"]) not in kept:
+            await rt.write({"op": "delete", "kind": CONFIRMED, "id": str(said["id"])})
+    for mark in rt.store.list(SEEN):
+        if str(mark["job"]) not in kept:
+            id_ = f"{mark['job']}:{mark['by']}"
+            await rt.write({"op": "delete", "kind": SEEN, "id": id_})
 
 
 def leads(rt: Any, job: Job) -> bool:

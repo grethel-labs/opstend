@@ -310,6 +310,28 @@ def routes(
         when the Proxmox system does not answer."""
         return dump(firewall_confirm.waiting(rt))
 
+    @app.get("/api/proxmox/firewall-outcomes")
+    async def firewall_outcomes(s: Any = Depends(viewer)) -> Any:
+        """How the first enablings that waited for a person ended (`on`, `back` with the
+        reason, or `unknown`), as far as this account has not said that it saw it."""
+        return dump(firewall_confirm.outcomes(rt, s.user))
+
+    @app.post("/api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen")
+    async def firewall_seen(
+        cluster_id: str, job_id: str, request: Request, s: Any = Depends(viewer)
+    ) -> Any:
+        """A person saw how it ended: it is not shown to their account again. Only a person
+        signed in to the web app, so that nobody else puts it away for them."""
+        if not in_person(request, s):
+            raise HTTPException(
+                403, tr("Only a person signed in to OpsTend can say that they saw this.")
+            )
+        try:
+            await firewall_confirm.seen(rt, firewall_name(cluster_id), job_id, s.user)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"job": job_id}
+
     @app.post("/api/proxmox/firewall/{cluster_id}/jobs/{job_id}/confirm")
     async def firewall_confirmed(
         cluster_id: str, job_id: str, request: Request, s: Any = Depends(operator)

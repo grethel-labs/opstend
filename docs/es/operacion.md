@@ -283,7 +283,11 @@ pulse **Puedo entrar**. **OpsTend**: confirma tras sus propias comprobaciones, q
 que aún llega a los hosts, no que llegue usted. Sin confirmación a tiempo, el host vuelve a
 desactivar el cortafuegos por sí mismo. Solo puede confirmar una persona con sesión iniciada
 en la aplicación web, nunca un token ni una IA. Durante la espera también esperan las demás
-tareas del mismo sistema Proxmox. En la API: `confirm`
+tareas del mismo sistema Proxmox. El resultado queda en **Sistemas → Clústeres de Proxmox**,
+también en una página abierta más tarde: **El cortafuegos sigue activado**, **Se ha deshecho el
+cambio del cortafuegos** (con el motivo de la tarea) o, si la tarea terminó sin anotarlo, que
+OpsTend no puede decirlo. Cada cuenta lo ve hasta que pulse **Ya lo he visto**, y como mucho
+hasta la siguiente activación o cambio del mismo nivel. En la API: `confirm`
 (`person` u `opstend`) y `deadline` en segundos.
 
 ## Reemplazar el modelo de IA local

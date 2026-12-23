@@ -117,6 +117,7 @@
       "POST /api/onboarding/linux/name",
       "POST /api/onboarding/proxmox",
       "POST /api/proxmox/firewall/{}/jobs/{}/confirm",
+      "POST /api/proxmox/firewall/{}/jobs/{}/seen",
       "POST /api/secrets/apps",
       "POST /api/secrets/apps/{}/secret-id",
       "POST /api/secrets/apps/{}/values",

@@ -17,9 +17,10 @@ const OWN = net("192.0.2.2/32", "", { kind: "opstend" });
 
 type Wait = { job: string; cluster: string; ready: boolean; until: string; nodes: { name: string; address: string }[]; confirmed_by: string | null };
 const inMinutes = (n: number) => new Date(Date.now() + n * 60_000 - 5000).toISOString();
+type Ended = { job: string; cluster: string; node: string; how: "on" | "back" | "unknown"; reason: string; at: string; confirmed_by: string | null };
 const wait = (more: Partial<Wait> = {}): Wait => ({ job: "j1", cluster: "home", ready: true, until: inMinutes(8), nodes: [{ name: "cn-1", address: "192.0.2.10" }], confirmed_by: null, ...more });
 
-async function proxmox(page: Page, on: boolean, node = false, waiting: Wait[] = [], held = "") {
+async function proxmox(page: Page, on: boolean, node = false, waiting: Wait[] = [], held = "", ended: Ended[] = []) {
   const asked: Body[] = [];
   const jobs: Body[] = [];
   await page.route("**/api/proxmox", (r) => r.fulfill({ json: [{ id: "pve", name: "pve", cluster: "home", corosync: null, quorate: null, votes: 1, nodes: [{ name: "cn-1", online: true }] }] }));
@@ -50,6 +51,12 @@ async function proxmox(page: Page, on: boolean, node = false, waiting: Wait[] = 
     return r.fulfill({ json: { id: "j1", title: "Change the Proxmox datacenter firewall", state: "awaiting_approval", steps: [{ title: "The preview" }], fingerprint: "f" } });
   });
   await page.route("**/api/proxmox/firewall-waiting", (r) => r.fulfill({ json: waiting }));
+  await page.route("**/api/proxmox/firewall-outcomes", (r) => r.fulfill({ json: ended }));
+  await page.route("**/api/proxmox/firewall/home/jobs/*/seen", (r) => {
+    const job = new URL(r.request().url()).pathname.split("/").at(-2);
+    ended.splice(ended.findIndex((o) => o.job === job), 1);
+    return r.fulfill({ json: { job } });
+  });
   await page.goto("/#/infra/clusters");
   return { asked, jobs };
 }
@@ -257,6 +264,47 @@ test("the waiting notice fits a phone and is accessible", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await proxmox(page, true, false, [wait()]);
   await expect(page.getByTestId("waiting-until")).toBeVisible();
+  const { overflow, out } = await sticksOut(page);
+  expect(overflow).toBeLessThanOrEqual(1);
+  expect(out).toEqual([]);
+  expect(await violations(page)).toEqual([]);
+});
+
+const outcome = (how: Ended["how"], job = "j1", reason = ""): Ended => ({ job, cluster: "home", node: "", how, reason, at: inMinutes(-5), confirmed_by: how === "on" ? "anna" : null });
+
+test("the page says how it ended until the person has seen it, also when opened later", async ({ page }) => {
+  const ended = [outcome("on"), outcome("back", "j2", "The firewall change was taken back: Nobody confirmed in time that they get in.")];
+  await proxmox(page, true, false, [], "", ended);
+  const notices = page.getByTestId("firewall-ended");
+  await expect(notices.first()).toContainText("The firewall stays on");
+  await expect(notices.first()).toContainText("anna confirmed, and OpsTend still got in.");
+  await expect(notices.last()).toContainText("The firewall was taken back");
+  await expect(notices.last()).toContainText("Nobody confirmed in time");
+  await expect(notices.last().getByRole("link", { name: "Open the job" })).toHaveAttribute("href", "#/jobs/j2");
+  await expect(page.getByRole("status").filter({ hasText: "home: The firewall stays on" })).toHaveCount(1);
+
+  // Zorec may not put it away for the person.
+  const zorec = await page.evaluate(async () => {
+    await window.page!.ready();
+    return window.page!.invoke("pve-ended-j1/seen", "press");
+  });
+  expect(zorec).toEqual({ ok: false, reason: "Only you can say that you have seen this." });
+  await expect(notices).toHaveCount(2);
+
+  // With the keyboard; the focus goes on to what is left.
+  await notices.first().getByRole("button", { name: "I have seen this" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(notices).toHaveCount(1);
+  await expect(notices.getByRole("button", { name: "I have seen this" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(notices).toHaveCount(0);
+  await expect(page.locator("#main")).toBeFocused();
+});
+
+test("how it ended fits a phone and is accessible", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await proxmox(page, true, false, [], "", [outcome("back", "j1", "The firewall change was taken back: OpsTend lost contact with host linux:cn-1 after the change of the firewall."), outcome("unknown", "j2", "Interrupted.")]);
+  await expect(page.getByTestId("firewall-ended").last()).toContainText("OpsTend cannot say whether");
   const { overflow, out } = await sticksOut(page);
   expect(overflow).toBeLessThanOrEqual(1);
   expect(out).toEqual([]);

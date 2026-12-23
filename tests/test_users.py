@@ -72,6 +72,8 @@ VIEWER_MAY = {
     ("PUT", "/api/subscriptions/mine/{service}"),
     ("DELETE", "/api/subscriptions/mine/{service}"),
     ("POST", "/api/subscriptions/mine/{service}/reveal"),
+    # That one saw how a firewall enabling ended: hides it for this account only.
+    ("POST", "/api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen"),
     # Notifications in one's own browser.
     ("POST", "/api/push/subscriptions"),
     ("POST", "/api/push/unsubscribe"),
