@@ -14,7 +14,7 @@
 /* machines, services and notes stand beside each other where there is room */
 :is([data-el="ops/fleet/hosts"], [data-el="sheet/fleet/hosts"], [data-el="ops/services"], [data-el="sheet/waits"]) .list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; }
 :is([data-el="ops/fleet/hosts"], [data-el="sheet/fleet/hosts"], [data-el="sheet/waits"]) .line { display: block; padding: 0; }
-.sheet-where .flow-stage { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); width: 100%; }
+.sheet-beside .flow-stage { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); width: 100%; }
 .ops-services .line { display: grid; gap: 4px; padding: 0; }
 .ops-address { overflow-wrap: anywhere; }
 .ops-address .text-link { display: inline-flex; align-items: center; min-height: 44px; }
@@ -42,7 +42,18 @@ html[data-touring] .zorec-fab { display: none; }
 
 /* a link on a line of its own takes a tap */
 :is([data-el^="ops/"], [data-el^="sheet/"]) .text-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-[data-el="sheet/steps"] .line .text-link { display: grid; align-content: center; gap: 4px; width: 100%; }
-[data-el="sheet/steps"] .line .text-link { padding: 4px 16px; }
+[data-el="sheet/steps"] .line .text-link { display: grid; align-content: center; gap: 4px; width: 100%; padding: 4px 16px; text-decoration: none; }
+[data-el="sheet/steps"] .line .title { text-decoration: underline; text-underline-offset: 2px; }
 /* what the tour marks stands below the line at the top, with its badge */
 html[data-touring] [data-mark] { scroll-margin-top: 80px; }
+
+/* a row is as wide as its list: its state word stands at the right edge */
+:is([data-el^="ops/"], [data-el^="sheet/"]) .line > .item { flex: 1 1 100%; }
+[data-el="ops/control"] .fact dd { justify-self: end; text-align: right; }
+
+/* on a phone a warning's button goes under its words */
+@media (max-width: 699px) {
+  .banner:has([data-el="ops/own-backup"], [data-el="ops/first-steps"]) { flex-wrap: wrap; }
+  .banner > :is([data-el="ops/own-backup"], [data-el="ops/first-steps"]) { flex-basis: 100%; justify-content: center; white-space: nowrap; }
+  .banner:has([data-el="ops/own-backup"]) > span { flex: 1; }
+}

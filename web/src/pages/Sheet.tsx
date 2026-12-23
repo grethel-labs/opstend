@@ -1,16 +1,16 @@
 // "Your fleet on one sheet": the first overview, five questions with a drawing each, and the
 // button for the tour (docs/design-look.md, section 9). Everything on it is real data.
-import { useContext, useEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, type ReactNode } from "react";
 import { api, type Session } from "../api";
 import { FirstSteps, StopOffering, useFirstSteps, type FirstStepsState } from "../components/FirstSteps";
 import { startTour } from "../components/Tour";
 import { Loading } from "../components/ui";
-import { Button, Link, List, Section, State, Text } from "../elements";
+import { Button, Link, List, Section, State, Text, type Tone } from "../elements";
 import { go, OverviewContext, useData, useLang, useSession, useT, useTn } from "../lib";
 import { Flow, Stations } from "../look/drawings";
 import { areas } from "../look/nav";
 import { behind } from "../jobs/way";
-import { Fleet, troubles, type Overview } from "./Operations";
+import { Fleet, troubles, type Overview, type Problem } from "./Operations";
 import "./operations.css";
 
 type Policy = {
@@ -28,7 +28,10 @@ export function Sheet() {
   const { data: first, reload } = useFirstSteps();
   if (!data) return <Loading />;
   const c = data.counts;
-  const problems = troubles(data).map((p) => ({ key: p.id, name: p.name, note: p.incident?.detail ?? (p.service?.detail || p.service?.description) }));
+  const problems = [...troubles(data)].sort((a, b) => urgency(a) - urgency(b)).map((p) => ({
+    key: p.id, name: p.name, note: p.incident?.detail ?? (p.service?.detail || p.service?.description), state: standing(t, p),
+  }));
+  const more = problems.length - 4;
   return (
     <>
       <div className="page-head">
@@ -74,14 +77,15 @@ export function Sheet() {
       <Part number={4} id="wrong" question={t("Is something wrong right now?")}>
         {problems.length === 0 ? <Text id="sheet/wrong/none" name={t("Is something wrong right now?")}><State tone="ok">{t("No. Everything runs.")}</State></Text> : (
           <>
-            <Flow label={problems.map((p) => p.name).join(", ")} stages={[{ things: problems.slice(0, 4).map((p) => ({ key: p.key, name: p.name, note: p.note, state: { tone: "bad", word: t("Look at it") } })) }]} />
+            <Flow label={problems.map((p) => p.name).join(", ")} stages={[{ things: problems.slice(0, 4) }]} />
+            {more > 0 && <p className="muted small">{tn("{count} more thing is not in order.", "{count} more things are not in order.", more)}</p>}
             <Link id="sheet/wrong/open" name={t("All of them on Operations")} to="/" look="plain" />
           </>
         )}
       </Part>
 
       <Part number={5} id="where" question={t("Where do I find what?")}>
-        <div className="sheet-where">
+        <div className="sheet-beside sheet-where">
           <Flow label={t("The areas of the app")} stages={[{ things: areas(t, session.role === "admin").filter((a) => a.id in ABOUT).map((a) => (
             { key: a.id, name: a.name, note: t(ABOUT[a.id]), to: { id: `sheet/where/${a.id}`, path: a.path } }
           )) }]} />
@@ -120,6 +124,19 @@ function Part({ number, id, question, children }: { number: number; id: string; 
   );
 }
 
+/** What needs a person comes first, what OpsTend already works on last. */
+function urgency(p: Problem): number {
+  if (!p.incident) return 1;
+  return { needs_operator: 0, waiting: 2 }[p.incident.state] ?? 3;
+}
+
+function standing(t: (text: string) => string, p: Problem): { tone: Tone; word: string } {
+  if (!p.incident) return { tone: "bad", word: t("Look at it") };
+  if (p.incident.state === "needs_operator") return { tone: "bad", word: t("Needs you") };
+  if (p.incident.state === "waiting") return { tone: "warn", word: t("Waiting") };
+  return { tone: "info", word: t("Being fixed") };
+}
+
 /** What the rules let OpsTend do without asking. */
 function ByItself() {
   const t = useT();
@@ -137,27 +154,32 @@ function ByItself() {
   return (
     <Section id="sheet/self" name={t("What happens by itself?")} title={null}>
       {data.kill_switch && <p><State tone="warn">{t("Stopped: OpsTend does nothing on its own right now.")}</State></p>}
-      <Flow label={t("Maintenance window: {when}", { when })} stages={[
-        { things: [{ key: "auto", name: t("On its own"), note: sorted("auto") || t("Nothing") }] },
-        { things: [{ key: "ask", name: t("It asks first"), note: sorted("propose") || t("Nothing") }] },
-      ]} />
+      <div className="sheet-beside">
+        <Flow label={t("Maintenance window: {when}", { when })} stages={[{ things: [
+          { key: "auto", name: t("On its own"), note: sorted("auto") || t("Nothing") },
+          { key: "ask", name: t("It asks first"), note: sorted("propose") || t("Nothing") },
+        ] }]} />
+      </div>
       <p className="muted small">{t("Maintenance window: {when}", { when })}</p>
       <Link id="sheet/self/settings" name={t("Change these rules")} to="/settings?tab=automation" look="plain" small />
     </Section>
   );
 }
 
+/** Set while nobody is signed in. It outlives a new page load: the sign-in service sends
+ * the person back to a fresh one. */
+const CAME_IN = "opstend.came-in";
+
 /** After signing in or setting up, a person who still has steps to do lands on the sheet. */
 export function useLandOnSheet(session: Session | null) {
-  const cameIn = useRef(false);
   useEffect(() => {
     if (!session) return;
     if (!session.user) {
-      cameIn.current = true;
+      sessionStorage.setItem(CAME_IN, "1");
       return;
     }
-    if (!cameIn.current) return;
-    cameIn.current = false;
+    if (!sessionStorage.getItem(CAME_IN)) return;
+    sessionStorage.removeItem(CAME_IN);
     const here = window.location.hash;
     // Signing in happens at the start page; setting up at the link of the installer.
     if (session.role !== "admin" || !(here === "" || here === "#/" || here.startsWith("#/setup"))) return;

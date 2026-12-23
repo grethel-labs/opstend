@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { settled, sticksOut } from "./pages";
 
@@ -155,4 +156,118 @@ test("the tour goes with the keyboard alone, Escape ends it, going elsewhere end
   await expect(page.locator(".tour-card")).toContainText("Tour · 1 of 6");
   await page.locator('[data-el="nav/security"]').click();
   await expect(page.locator(".tour-card")).toHaveCount(0);
+});
+
+// A sign-in service brings the person back with a new page load: the page does not stay
+// open between "nobody is signed in" and "somebody is".
+test("a person who comes back from the sign-in service lands on the sheet, a reload does not", async ({ page }) => {
+  let signedIn = false;
+  await page.route("**/api/session", async (route) => {
+    if (signedIn) return route.continue();
+    return route.fulfill({ json: { user: null, setup: false, joining: false, needs_code: false, node: { name: "n", address: "10.0.0.1" }, demo: false, version: "1.0.0" } });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  signedIn = true;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Your fleet on one sheet", level: 1 })).toBeVisible();
+  await page.goto("/#/");
+  await expect(page.getByRole("heading", { name: "Operations", level: 1 })).toBeVisible();
+  await page.reload();
+  await settled(page, "/");
+  await expect(page.getByRole("heading", { name: "Operations", level: 1 })).toBeVisible();
+});
+
+type Json = Record<string, any>;
+
+/** Answers the overview with what the demo says, changed by the test. */
+async function overview(page: Page, change: (data: Json) => void) {
+  await page.route("**/api/overview", async (route) => {
+    const data = await (await route.fetch()).json();
+    change(data);
+    await route.fulfill({ json: data });
+  });
+}
+
+const incident = (n: number, state: string) => ({ id: `i${n}`, target: `host/h${n}`, title: `Thing ${n}`, detail: "x", severity: "high", state, job_id: null });
+
+test("the state word of every row stands at its right edge", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await overview(page, (data) => {
+    data.incidents = [incident(1, "needs_operator")];
+    data.unhealthy = [];
+    data.working = [{ ...data.decisions[0], id: "w1", title: "Go", reason: "x", state: "running", not_before: null }];
+    data.insights = [{ id: "n1", severity: "low", title: "A", detail: "b", fix: null }];
+  });
+  await settled(page, "/");
+  for (const list of ["ops/incidents", "ops/working", "ops/insights", "ops/sites", "ops/activity/entries"]) {
+    const gaps = await page.locator(`[data-el="${list}"] .line`).evaluateAll((lines) => lines.map((line) => {
+      const word = line.querySelector(".row.between > :last-child")!.getBoundingClientRect();
+      return Math.round(line.getBoundingClientRect().right - word.right);
+    }));
+    expect(gaps.length, list).toBeGreaterThan(0);
+    for (const gap of gaps) expect(Math.abs(gap - 18), `${list}: ${gaps}`).toBeLessThanOrEqual(3);
+  }
+  const gaps = await page.locator('[data-el="ops/control"] .fact').evaluateAll((facts) => facts.map((fact) => {
+    const dd = fact.querySelector("dd")!;
+    const range = document.createRange();
+    range.selectNodeContents(dd);
+    return Math.round(fact.getBoundingClientRect().right - range.getBoundingClientRect().right);
+  }));
+  for (const gap of gaps) expect(Math.abs(gap), `control: ${gaps}`).toBeLessThanOrEqual(3);
+});
+
+test("the sheet names what needs a person first, by its state, and says how much more there is", async ({ page }) => {
+  await overview(page, (data) => {
+    data.incidents = [incident(1, "handling"), incident(2, "waiting"), incident(3, "handling"), incident(4, "needs_operator"), incident(5, "handling")];
+    data.unhealthy = [];
+  });
+  await settled(page, "/sheet");
+  const part = page.locator(".sheet-part", { has: page.getByRole("heading", { name: "Is something wrong right now?" }) });
+  const boxes = part.locator(".drawn-box");
+  await expect(boxes).toHaveCount(4);
+  await expect(boxes.nth(0)).toContainText("Thing 4");
+  await expect(boxes.nth(0)).toContainText("Needs you");
+  await expect(boxes.nth(1)).toContainText("Thing 2");
+  await expect(boxes.nth(1)).toContainText("Waiting");
+  await expect(boxes.nth(2)).toContainText("Being fixed");
+  await expect(part).toContainText("1 more thing is not in order.");
+});
+
+test("what OpsTend does by itself and what it asks stand side by side, without an arrow", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settled(page, "/sheet");
+  const self = page.locator('[data-el="sheet/self"]');
+  await expect(self.locator(".drawn-box")).toHaveCount(2);
+  await expect(self.locator(".flow-way")).toHaveCount(0);
+  const [a, b] = await Promise.all([0, 1].map(async (n) => (await self.locator(".drawn-box").nth(n).boundingBox())!));
+  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(2);
+});
+
+test("in the first steps only the title is underlined", async ({ page }) => {
+  await settled(page, "/sheet");
+  const step = page.locator('[data-el="sheet/steps"] .line .text-link').first();
+  const line = (at: ReturnType<Page["locator"]>) => at.evaluate((el) => getComputedStyle(el).textDecorationLine);
+  expect(await line(step)).toBe("none");
+  expect(await line(step.locator(".title"))).toBe("underline");
+});
+
+test("on a phone a warning's button stands under its words, on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/disaster", async (route) => route.fulfill({ json: { ...(await (await route.fetch()).json()), kit: null, stale: false } }));
+  await settled(page, "/");
+  for (const id of ["ops/own-backup", "ops/first-steps"]) {
+    const button = page.locator(`[data-el="${id}"]`);
+    const box = (await button.boundingBox())!;
+    const words = (await button.locator("xpath=preceding-sibling::span").boundingBox())!;
+    expect(box.height, id).toBeLessThanOrEqual(48);
+    expect(box.y, id).toBeGreaterThanOrEqual(words.y + words.height);
+  }
+});
+
+test("the fix of a network finding names its call, as on the Network page", () => {
+  for (const file of ["../src/pages/Operations.tsx", "../src/pages/network/overview.tsx"]) {
+    const source = readFileSync(new URL(file, import.meta.url), "utf8");
+    expect(source, file).toContain('call="POST /api/network/insights/{}/fix"');
+  }
 });

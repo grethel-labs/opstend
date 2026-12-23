@@ -6099,6 +6099,8 @@
  "{count} more hosts on the Systems page.": "{count} altri host nella pagina Sistemi.",
  "{count} more instance": "{count} altra istanza",
  "{count} more instances": "{count} altre istanze",
+ "{count} more thing is not in order.": "{count} altra cosa non è in ordine.",
+ "{count} more things are not in order.": "{count} altre cose non sono in ordine.",
  "{count} network": "{count} rete",
  "{count} network device has new firmware.": "{count} dispositivo di rete ha un nuovo firmware.",
  "{count} network devices have new firmware.": "{count} dispositivi di rete hanno un nuovo firmware.",

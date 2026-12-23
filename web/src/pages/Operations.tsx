@@ -249,7 +249,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
               <span className="muted small">{i.detail}</span>
               {i.fix?.unavailable && <span className="small"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}
               {i.fix && canAct && !i.fix.unavailable && (
-                <div><Button id={`ops/insights/${i.id.replace(/[^\w-]+/g, "-")}/fix`} name={i.fix.summary} small effect="change" disabled={flow.blocked ?? false}
+                <div><Button id={`ops/insights/${i.id.replace(/[^\w-]+/g, "-")}/fix`} name={i.fix.summary} small effect="change" call="POST /api/network/insights/{}/fix" disabled={flow.blocked ?? false}
                   onPress={() => flow.start(() => api.post<Job>(`/api/network/insights/${i.id}/fix`))} /></div>
               )}
             </div>
