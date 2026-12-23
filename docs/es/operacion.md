@@ -298,7 +298,8 @@ vuelve a responder y el cortafuegos del centro de datos está desactivado, OpsTe
 **Tareas**: **Quitar lo que dejó la activación del cortafuegos**. La vista previa nombra cada
 entrada que se quita y cada una que se queda, con el motivo (cambiado desde entonces, lo usa una
 regla que se queda, ya estaba antes). Solo una persona puede aprobarla, nunca activa un
-cortafuegos, y una propuesta rechazada no vuelve. No incluye: el nivel de registro de los nodos,
+cortafuegos, y una propuesta rechazada no vuelve. Necesita `pve-firewall` 4.2-7 o posterior (lo tienen todos los Proxmox VE 8 y 9).
+No incluye: el nivel de registro de los nodos,
 las reglas de un invitado ni las tareas de versiones anteriores.
 
 ## Reemplazar el modelo de IA local

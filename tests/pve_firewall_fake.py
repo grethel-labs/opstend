@@ -100,7 +100,7 @@ class FakePve:
         """Like Proxmox: one digest over the whole list a rule stands in."""
         parts = [unquote(p) for p in rest.split("/") if p]
         rules = level.groups[parts[1]] if parts[0] == "groups" else level.rules
-        return hashlib.sha1(repr(rules).encode()).hexdigest()  # noqa: S324
+        return hashlib.sha1(repr(rules).encode(), usedforsecurity=False).hexdigest()
 
     def ok(self, data: Any) -> httpx.Response:
         return httpx.Response(200, json={"data": data})
@@ -138,7 +138,7 @@ class FakePve:
         method: str, rules: list[dict[str, Any]], tail: list[str], data: dict[str, str]
     ) -> Any:
         if method == "GET":
-            digest = hashlib.sha1(repr(rules).encode()).hexdigest()  # noqa: S324
+            digest = hashlib.sha1(repr(rules).encode(), usedforsecurity=False).hexdigest()
             return [{**r, "pos": i, "digest": digest} for i, r in enumerate(rules)]
         if method == "POST":
             # Proxmox puts a new rule at the top.

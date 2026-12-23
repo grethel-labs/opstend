@@ -58,7 +58,7 @@
  "A job of the cluster was working on it when the link was lost; it stays as that job left it.": "Ein Auftrag des Clusters arbeitete gerade an der Anwendung, als die Verbindung abriss; sie bleibt so, wie dieser Auftrag sie hinterlassen hat.",
  "A job still waits to start {name}. Reject it first.": "Ein Auftrag wartet noch darauf, {name} zu starten. Lehne ihn zuerst ab.",
  "A job succeeded, or a model passed its connection test.": "Ein Auftrag war erfolgreich, oder ein Modell hat den Verbindungstest bestanden.",
- "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them": "Ein Auftrag, der die Firewall von {cluster} einschalten sollte, wurde nicht fertig, und Regeln oder Listen, die er geschrieben hat, sind noch da. Die Vorschau nennt jeden Eintrag. Lehne diesen Auftrag ab, um sie zu behalten",
+ "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them.": "Ein Auftrag, der die Firewall von {cluster} einschalten sollte, wurde nicht fertig, und Regeln oder Listen, die er geschrieben hat, sind noch da. Die Vorschau nennt jeden Eintrag. Lehne diesen Auftrag ab, um sie zu behalten.",
  "A job waits for your approval under Jobs and log.": "Ein Auftrag wartet unter Aufträge und Protokoll auf deine Freigabe.",
  "A job waits for your approval.": "Ein Auftrag wartet auf deine Freigabe.",
  "A job was rolled back and the previous state is restored.": "Ein Auftrag wurde zurückgerollt; der vorherige Zustand ist wiederhergestellt.",

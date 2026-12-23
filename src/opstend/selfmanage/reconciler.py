@@ -41,6 +41,7 @@ from opstend.core.models import (
 )
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import I18nStr, tr, trn
+from opstend.proxmox.firewall_left import KEY as LEFT_KEY
 from opstend.selfmanage import (
     app_updates,
     backups,
@@ -367,7 +368,7 @@ class Reconciler:
         one per job. Declined, it is not offered again; after a failure not for a day."""
         out = []
         for offer in obs.firewall_left:
-            key = f"firewall-left:{offer['note']}"
+            key = LEFT_KEY + offer["note"]
             ended = [
                 j for j in self.engine.list()
                 if j.idempotency_key == key and j.state in (
@@ -384,7 +385,7 @@ class Reconciler:
                     tr(
                         "A job that turned on the firewall of {cluster} did not finish, and "
                         "rules or lists it wrote are still there. The preview names each one. "
-                        "Decline this job to keep them",
+                        "Decline this job to keep them.",
                         cluster=offer["cluster"],
                     ),
                     [

@@ -455,7 +455,8 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(pve_firewall_job.FirewallWrite(self))
-        self.registry.register(pve_firewall_left.FirewallCleanup(self))
+        self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
+        self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))
@@ -2753,7 +2754,7 @@ class Runtime:
         fleet = self.fleet()
         rewires = await self._service_uses()
         await self._watch_guards()
-        left_behind, unread = await pve_firewall_left.survey(self) if not self.demo else ([], set())
+        left_behind, unread = await self.firewall_cleanup.survey() if not self.demo else ([], set())
         backup_targets = locations.push_targets(
             self.store, {n.id for n in fleet.nodes() if outside.may_copy(n)}
         )

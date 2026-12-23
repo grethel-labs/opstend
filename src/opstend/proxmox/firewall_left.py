@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -31,7 +32,12 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.proxmox.firewall.left")
 KIND = "firewall_left"
 ACTION = "proxmox.firewall_cleanup"
-LOOK_SECONDS = 15  # a Proxmox system that does not answer holds up no round for long
+KEY = "firewall-left:"  # the idempotency key of a proposal: this and the note's id
+# A note is read at once when its job ended, then every few minutes; after a read that
+# failed, ever further apart. All notes of a round share one time budget.
+LOOK_EVERY = 300.0
+LOOK_AT_MOST = 1800.0
+ROUND_SECONDS = 15.0
 
 
 def _keys(members: list[dict[str, Any]] | None) -> set[tuple[str, bool]]:
@@ -281,33 +287,15 @@ def target(cluster: str, where: dict[str, Any]) -> str:
     return f"pve:{cluster}" if where["kind"] == "cluster" else f"pve:{cluster}:node:{where['node']}"
 
 
-async def survey(rt: Runtime) -> tuple[list[dict[str, Any]], set[str]]:
-    """The notes there is something to offer for, and the targets that could not be read
-    now (what waits for them stays as it is). Notes with nothing left go."""
-    offers: list[dict[str, Any]] = []
-    unknown: set[str] = set()
-    for note in rt.store.list(KIND):
-        job = rt.store.get("job", str(note["id"]))
-        if job is not None and JobState(job["state"]) not in TERMINAL:
-            continue
-        if job is not None and job["state"] == JobState.SUCCEEDED:
-            await drop(rt, str(note["id"]))
-            continue
-        where = target(note["cluster"], note["where"])
-        try:
-            async with asyncio.timeout(LOOK_SECONDS):
-                left, on = await look(_client(rt, note["cluster"]), note)
-        except (JobError, ProxmoxError, OSError, TimeoutError) as exc:
-            log.info("what is left on %s could not be read: %s", where, exc)
-            unknown.add(where)
-            continue
-        if on:  # the rules are in effect: they are a person's to change
-            continue
-        if not left.ops:
-            await drop(rt, str(note["id"]))
-            continue
-        offers.append({"note": note["id"], "cluster": note["cluster"], "target": where})
-    return offers, unknown
+@dataclass
+class Looked:
+    """What the last look at a note found, and when the next one is due."""
+
+    due: float = 0.0
+    seen: bool = False
+    offer: bool = False
+    unknown: bool = False
+    failures: int = 0
 
 
 def describe(left: Left, cluster: str, place: Place) -> str:
@@ -336,6 +324,78 @@ class FirewallCleanup:
 
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
+        self.clock = time.monotonic
+        self.looked: dict[str, Looked] = {}
+
+    async def survey(self) -> tuple[list[dict[str, Any]], set[str]]:
+        """The notes there is something to offer for, and the targets that could not be
+        read (what waits for them stays as it is). Between two looks at a note, what the
+        last one found holds. Notes with nothing left, and declined ones, go."""
+        notes = await self._open_notes()
+        self.looked = {str(n["id"]): self.looked.get(str(n["id"]), Looked()) for n in notes}
+        # The longest due first, so that one that hangs cannot starve the others.
+        notes.sort(key=lambda n: self.looked[str(n["id"])].due)
+        loop = asyncio.get_running_loop()
+        until, first = loop.time() + ROUND_SECONDS, True
+        offers: list[dict[str, Any]] = []
+        unknown: set[str] = set()
+        for note in notes:
+            id_ = str(note["id"])
+            known = self.looked[id_]
+            where = target(note["cluster"], note["where"])
+            if known.due <= self.clock() and loop.time() < until:
+                if await self._look(note, known, until, first):
+                    continue
+                first = False
+            if known.offer:
+                offers.append({"note": id_, "cluster": note["cluster"], "target": where})
+            if known.unknown or not known.seen:
+                unknown.add(where)
+        return offers, unknown
+
+    async def _open_notes(self) -> list[dict[str, Any]]:
+        """The notes of jobs that ended and left something that was not declined."""
+        notes = self.rt.store.list(KIND)
+        if not notes:
+            return []
+        declined = {
+            str(j.get("idempotency_key"))
+            for j in self.rt.store.list("job")
+            if j.get("state") == JobState.REJECTED
+        }
+        found = []
+        for note in notes:
+            id_ = str(note["id"])
+            job = self.rt.store.get("job", id_)
+            if job is not None and JobState(job["state"]) not in TERMINAL:
+                continue
+            if KEY + id_ in declined or (job is not None and job["state"] == JobState.SUCCEEDED):
+                await drop(self.rt, id_)
+                continue
+            found.append(note)
+        return found
+
+    async def _look(self, note: dict[str, Any], known: Looked, until: float, first: bool) -> bool:
+        """Read one note's level into `known`. True when nothing is left and it went."""
+        try:
+            async with asyncio.timeout_at(until):
+                left, on = await look(_client(self.rt, note["cluster"]), note)
+        except (JobError, ProxmoxError, OSError, TimeoutError) as exc:
+            log.info("what job %s left could not be read: %s", note["id"], exc)
+            known.seen, known.offer, known.unknown = True, False, True
+            # Cut short because others used the round's time: due again at once.
+            if first or not isinstance(exc, TimeoutError):
+                known.failures += 1
+                wait = min(LOOK_EVERY * 2 ** (known.failures - 1), LOOK_AT_MOST)
+                known.due = self.clock() + wait
+            return False
+        if not on and not left.ops:
+            await drop(self.rt, str(note["id"]))
+            return True
+        # With the firewall on the rules are in effect: they are a person's to change.
+        known.seen, known.offer, known.unknown = True, not on, False
+        known.failures, known.due = 0, self.clock() + LOOK_EVERY
+        return False
 
     def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
         return [params, store.get(KIND, str(params["note"]))]

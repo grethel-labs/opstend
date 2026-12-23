@@ -328,6 +328,7 @@ OpsTend unter **Aufträge** vor: **Wegnehmen, was vom Einschalten der Firewall l
 Die Vorschau nennt jeden Eintrag, der wegkommt, und jeden, der bleibt, mit dem Grund (seitdem
 geändert, von einer bleibenden Regel benutzt, war vorher da). Freigeben kann nur ein Mensch,
 eine Firewall wird dabei nie eingeschaltet, und ein abgelehnter Vorschlag kommt nicht wieder.
+Nötig ist `pve-firewall` 4.2-7 oder neuer (jedes Proxmox VE 8 und 9 hat das).
 Nicht dabei: die Protokollstufe der Knoten, Regeln eines Gastes und Aufträge aus früheren
 Versionen.
 

@@ -58,7 +58,7 @@
  "A job of the cluster was working on it when the link was lost; it stays as that job left it.": "Un'operazione del cluster ci stava lavorando quando il collegamento si è interrotto; resta come l'ha lasciata quell'operazione.",
  "A job still waits to start {name}. Reject it first.": "Un'attività aspetta ancora di avviare {name}. Rifiutala prima.",
  "A job succeeded, or a model passed its connection test.": "Un'operazione è riuscita, o un modello ha superato il test di connessione.",
- "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them": "Un’operazione che attivava il firewall di {cluster} non è terminata, e restano regole o elenchi che ha scritto. L’anteprima li nomina uno per uno. Rifiuta questa operazione per conservarli",
+ "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them.": "Un’operazione che attivava il firewall di {cluster} non è terminata, e restano regole o elenchi che ha scritto. L’anteprima li nomina uno per uno. Rifiuta questa operazione per conservarli.",
  "A job waits for your approval under Jobs and log.": "Un'operazione attende la tua approvazione in Operazioni e registro.",
  "A job waits for your approval.": "Un'operazione attende la tua approvazione.",
  "A job was rolled back and the previous state is restored.": "Un'operazione è stata annullata e lo stato precedente è ripristinato.",

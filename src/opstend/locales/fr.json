@@ -58,7 +58,7 @@
  "A job of the cluster was working on it when the link was lost; it stays as that job left it.": "Une tâche du cluster était en cours sur elle quand la liaison a été perdue ; elle reste telle que cette tâche l'a laissée.",
  "A job still waits to start {name}. Reject it first.": "Une tâche attend encore de démarrer {name}. Refusez-la d'abord.",
  "A job succeeded, or a model passed its connection test.": "Une tâche a réussi, ou un modèle a passé son test de connexion.",
- "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them": "Une tâche qui activait le pare-feu de {cluster} n’a pas abouti, et des règles ou des listes qu’elle a écrites sont encore là. L’aperçu les nomme une par une. Refusez cette tâche pour les conserver",
+ "A job that turned on the firewall of {cluster} did not finish, and rules or lists it wrote are still there. The preview names each one. Decline this job to keep them.": "Une tâche qui activait le pare-feu de {cluster} n’a pas abouti, et des règles ou des listes qu’elle a écrites sont encore là. L’aperçu les nomme une par une. Refusez cette tâche pour les conserver.",
  "A job waits for your approval under Jobs and log.": "Une tâche attend ton approbation sous Tâches et journal.",
  "A job waits for your approval.": "Une tâche attend votre approbation.",
  "A job was rolled back and the previous state is restored.": "Une tâche a été annulée et l'état précédent est rétabli.",
