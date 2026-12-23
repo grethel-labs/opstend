@@ -1995,9 +1995,14 @@ class Runtime:
             notes.problem = upstream.Problem(
                 code="unreachable", detail=(str(exc) or type(exc).__name__)[:200]
             )
-        await self.write(
-            {"op": "put", "kind": upstream.KIND, "id": w.id, "data": notes.model_dump(mode="json")}
-        )
+        data = notes.model_dump(mode="json")
+        known = self.store.get(upstream.KIND, w.id)
+        # Every write is an entry of the replicated log, and the notes are long: a look that
+        # found nothing new writes nothing. Nothing reads the time of the last look from
+        # here (the Versions card takes it from `app_update`).
+        if known is not None and {**known, "checked_at": None} == {**data, "checked_at": None}:
+            return
+        await self.write({"op": "put", "kind": upstream.KIND, "id": w.id, "data": data})
 
     def adapter_update(self, w: Workload) -> tuple[redefine.AdapterUpdate | None, list[Step]]:
         """The adapter update the catalog offers for an application, and the steps of the

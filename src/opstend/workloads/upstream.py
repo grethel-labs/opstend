@@ -142,6 +142,7 @@ class AppNotes(Stored):
     """Release notes and advisories of one application. The id is the application's."""
 
     id: str
+    # When what follows was last found to differ (a look that finds the same writes nothing).
     checked_at: datetime = Field(default_factory=utcnow)
     sources: list[Source] = Field(default_factory=list)
     offered: list[Offered] = Field(default_factory=list)

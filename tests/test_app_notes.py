@@ -883,3 +883,29 @@ def test_a_gap_is_stored_with_the_offered_version(demo, monkeypatch):
     client.portal.call(lambda: read(rt, monkeypatch, Feed(limited=True)))
     kept = upstream.AppNotes.model_validate(rt.store.get(upstream.KIND, "kuma"))
     assert all(o.gap for o in kept.offered)
+
+
+def test_a_look_that_finds_nothing_new_writes_no_notes_again(demo, monkeypatch):
+    """Every write of the notes is an entry of the replicated log (issue #672)."""
+    rt, client = demo
+    write, written = rt.write, []
+
+    async def counted(command):
+        if command.get("kind") == upstream.KIND:
+            written.append(command["data"])
+        await write(command)
+
+    monkeypatch.setattr(rt, "write", counted)
+
+    def look(version="1.23.16"):
+        client.portal.call(
+            lambda: read(rt, monkeypatch, GitHub(), Labels({upstream.VERSION: version}))
+        )
+
+    look()
+    assert len(written) == 1
+    look()
+    assert len(written) == 1  # only the time of the look differs
+    assert rt.store.get(upstream.KIND, "kuma")["checked_at"] == written[0]["checked_at"]
+    look(version="1.23.15")  # another running version: something changed
+    assert len(written) == 2
