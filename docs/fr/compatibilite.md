@@ -83,7 +83,12 @@ sur `/api/policy`, `/api/zorec/settings`,
 (sa réponse est une liste, seul `Location` nomme donc la tâche), `/api/hosts/{id}/update-mode` et
 `/api/workloads/{id}/update-policy`, `/backup-policy` et `/recovery-policy`, ainsi que
 `POST /api/policy/preset`. Un script qui comptait sur un changement immédiat doit attendre sa
-tâche. `POST /api/settings/changes` change chacun d'eux par son nom.
+tâche. Cela concerne aussi `PUT` sur `/api/catalog/sources`, `/api/catalog/{id}/build-hosts`,
+`/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` et
+`/api/vulnerability-data/external` (ici `DELETE` également). Seul un
+administrateur connecté à l'application web approuve les tâches du contrôleur, du Directory
+et des règles de stockage. `POST /api/settings/changes` change chacun d'eux par son nom, sauf
+le Directory et les règles de stockage.
 
 ## Sécurité
 

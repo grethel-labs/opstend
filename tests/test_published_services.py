@@ -21,6 +21,7 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.registry import Registry
+from settings_jobs import settled
 
 COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
@@ -416,7 +417,7 @@ def acme(web, token: str | None = None) -> None:
     body = {"sources": [{"id": "acme", "kind": "github", "owner": "acme"}]}
     if token:
         body["tokens"] = {"acme": token}
-    answer = web.put("/api/catalog/sources", json=body)
+    answer = settled(web, web.put("/api/catalog/sources", json=body))
     assert answer.status_code == 200, answer.text
 
 
@@ -449,7 +450,7 @@ def test_sources_start_with_grethel_labs_and_never_show_a_token(web):
         "sources": [{"id": "acme", "kind": "github", "owner": "acme"}],
         "clear_tokens": ["acme"],
     }
-    assert web.put("/api/catalog/sources", json=cleared).status_code == 200
+    assert settled(web, web.put("/api/catalog/sources", json=cleared)).status_code == 200
     assert web.get("/api/catalog/sources").json()["sources"][0]["has_token"] is False
     assert web.rt.store.get("secret", "catalog-source-acme") is None
 

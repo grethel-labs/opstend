@@ -26,8 +26,20 @@ from typing import TYPE_CHECKING, Any, cast
 from pydantic import ValidationError
 
 from opstend.api.auth import RANK
-from opstend.core.jobs import PERSON, TERMINAL, Context, Job, JobError, JobState, Kept, Step
+from opstend.core.jobs import (
+    PERSON,
+    TERMINAL,
+    Context,
+    Job,
+    JobError,
+    JobState,
+    Kept,
+    Step,
+    Untouched,
+)
 from opstend.i18n import joined, tr
+from opstend.secrets import SETTINGS_WAITING, MissingKey
+from opstend.settings_connections import CONNECT
 from opstend.settings_index import (
     CHANGE,
     CHANGE_APP,
@@ -47,7 +59,9 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 FEATURE = "settings-job"
-WAITING = "settings_waiting"  # store: a value of a job that waits, sealed
+CONNECTIONS_FEATURE = "settings-job-2"
+ACTIONS = {CHANGE: FEATURE, CHANGE_APP: FEATURE, CONNECT: CONNECTIONS_FEATURE}
+WAITING = SETTINGS_WAITING  # store: a value of a job that waits, sealed
 SEALED = ("private", "secrets")  # parts of a step whose values wait there
 PARTS = ("set", *SEALED, "clear")
 BEING_MADE = timedelta(minutes=5)  # a value this young may not have its job yet
@@ -65,6 +79,7 @@ class Change:
     values: Doc = field(default_factory=dict)  # setting -> value
     secrets: dict[str, str] = field(default_factory=dict)  # setting -> secret; "" removes it
     person: bool = False  # only a signed-in person may approve it
+    tried: Doc | None = None  # what `Group.ready` found, once it was asked
 
 
 # -- what is asked for ------------------------------------------------------------------
@@ -121,7 +136,9 @@ def compared(
     old, new = group.read(rt, subject), _checked(rt, group, subject, doc)
     found = [s for s in group.settings(rt, subject, new) if s.at]
     values = {s.id: s.of(new) for s in found if s.of(new) != s.of(old)}
-    return Change(group, subject, old, new, values, _secrets(rt, group, new, subject, given or {}))
+    c = Change(group, subject, old, new, values, _secrets(rt, group, new, subject, given or {}))
+    group.fits(rt, c)
+    return c
 
 
 def asked(rt: Runtime, values: Doc, given: dict[str, str]) -> list[Change]:
@@ -152,9 +169,10 @@ def asked(rt: Runtime, values: Doc, given: dict[str, str]) -> list[Change]:
         new = _checked(rt, group, subject, doc)
         # As stored: an address without its last slash, a day by its short name.
         changed = {k: known[k].of(new) for k in wanted if known[k].of(new) != known[k].of(old)}
-        out.append(
-            Change(group, subject, old, new, changed, _secrets(rt, group, new, subject, typed))
-        )
+        c = Change(group, subject, old, new, changed, _secrets(rt, group, new, subject, typed))
+        if c.values or c.secrets:
+            group.fits(rt, c)
+        out.append(c)
     return [c for c in out if c.values or c.secrets]
 
 
@@ -178,6 +196,8 @@ def _secrets(
 
 def said(s: Setting, value: Any) -> str:
     """A value as its setting shows it."""
+    if s.shows and value:
+        return s.shows(value)
     if isinstance(value, bool):
         return tr("yes") if value else tr("no")
     for option in s.limits.get("options") or []:
@@ -190,9 +210,9 @@ def said(s: Setting, value: Any) -> str:
     return str(value)[:LONGEST]
 
 
-def _objects(old: Any, new: Any, masks: tuple[str, ...]) -> list[str]:
+def _objects(old: Any, new: Any, masks: tuple[str, ...], names: dict[str, str]) -> list[str]:
     """A list of objects with ids: which come, go or change, and in what. Of the fields in
-    `masks` only the beginning."""
+    `masks` only the beginning. `names`: how to call them, where they do not say it."""
 
     def text(o: Doc, k: str) -> str:
         v = o.get(k)
@@ -202,7 +222,7 @@ def _objects(old: Any, new: Any, masks: tuple[str, ...]) -> list[str]:
     out: list[str] = []
     for key in dict.fromkeys([*had, *has]):
         a, b = had.get(key, {}), has.get(key, {})
-        name = str((b or a).get("label") or key)
+        name = str((b or a).get("label") or names.get(key, key))
         shown = "; ".join(
             f"{k}: {text(a, k)} → {text(b, k)}" if a and b else f"{k}: {text(b, k)}"
             for k in b
@@ -238,24 +258,27 @@ def lines(rt: Runtime, c: Change, *, whole: bool = False) -> list[str]:
     for key, value in c.values.items():
         s, before = known[key], known[key].of(c.old)
         if s.limits.get("items") == "object":
-            found = _objects(before, value, () if whole else s.masks)
+            names = {str(o["value"]): str(o["label"]) for o in s.limits.get("options") or []}
+            found = _objects(before, value, () if whole else s.masks, names)
             out += [tr("{group}: {name}", group=s.name, name=x) for x in found]
             continue
         a, b = (
-            _beginning(v) if s.private and v and not whole else said(s, v) for v in (before, value)
+            _beginning(v) if s.private and v and not s.shows and not whole else said(s, v)
+            for v in (before, value)
         )
         out.append(tr("{setting}: {before} → {after}", setting=s.name, before=a, after=b))
     for key, typed in c.secrets.items():
         text = "{setting}: a new value, not shown" if typed else "{setting}: is removed"
         out.append(tr(text, setting=known[key].name))
-    return out
+    return out + c.group.remarks(rt, c)
 
 
 # -- the job ----------------------------------------------------------------------------
 
 
-def _held_back(rt: Runtime) -> None:
-    if old := old_nodes(rt, FEATURE, up_only=True):
+def _held_back(rt: Runtime, changes: list[Change]) -> None:
+    needed = {ACTIONS[c.group.action] for c in changes}
+    if old := sorted({n for f in needed for n in old_nodes(rt, f, up_only=True)}):
         raise HeldBack(
             tr(
                 "Update OpsTend on these nodes first: {names}. An older version could not "
@@ -296,8 +319,11 @@ async def prepare(
     reviewed: tuple[str, ...] = (),
 ) -> Job:
     """The job for what is to change, waiting for approval."""
-    _held_back(rt)
     changes = list(changes)
+    _held_back(rt, changes)
+    for c in changes:
+        if c.tried is None:
+            c.tried = await c.group.ready(rt, c.new, c.secrets)
     await _replace_earlier(rt, user, {k for c in changes for k in [*c.values, *c.secrets]})
     steps: list[Step] = []
     staged: list[str] = []
@@ -341,18 +367,19 @@ def readers(job: Job) -> int:
 
 def whole(rt: Runtime, job: Job) -> list[str] | None:
     """What each step changes, with private values in full: for a person who decides. None
-    for any other job, and once this one ended or its values are gone."""
+    for any other job, and once this one ended, its values are gone or this node has not
+    (yet) the key for them."""
     if not _mine(job) or job.state in TERMINAL:
         return None
     try:
         steps = [(cast(_Change, rt.engine.registry.get(s.action)), s.params) for s in job.steps]
         return [joined(lines(rt, a.change(p), whole=True), "; ") for a, p in steps]
-    except JobError:
+    except (JobError, MissingKey):
         return None
 
 
 def _mine(job: Job) -> bool:
-    return bool(job.steps) and all(s.action in (CHANGE, CHANGE_APP) for s in job.steps)
+    return bool(job.steps) and all(s.action in ACTIONS for s in job.steps)
 
 
 async def _replace_earlier(rt: Runtime, user: str, now: set[str]) -> None:
@@ -408,7 +435,7 @@ class _Change:
             raise JobError(f"{group.key} is not changed by {self.name}")
         try:
             old = group.read(rt, subject)
-        except Refused as exc:  # the application is gone
+        except Refused as exc:  # what it belongs to is gone
             raise JobError(str(exc)) from exc
         values = {**p["set"], **{k: self._open(v)[1] for k, v in p["private"].items()}}
         typed = {k: self._open(v) for k, v in p["secrets"].items()}
@@ -453,8 +480,18 @@ class _Change:
             raise JobError(str(exc)) from exc
         self.rt.publish({"type": "settings", "group": c.group.key})
 
+    async def _ready(self, params: dict[str, Any]) -> Change:
+        """The change, checked and tried again; until here nothing is written."""
+        try:
+            c = self.change(params)
+            c.new = _checked(self.rt, c.group, c.subject, c.new)
+            await c.group.ready(self.rt, c.new, c.secrets)
+        except (JobError, Refused) as exc:
+            raise Untouched(str(exc)) from exc
+        return c
+
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        c = self.change(params)
+        c = await self._ready(params)
         before = self._now(c, params["set"])
         by = ctx.job.approved_by or ctx.job.requested_by
         await self._save(c, Saving(by=by, secrets=c.secrets, in_person=params["in_person"],
@@ -479,8 +516,8 @@ class _Change:
 
 
 def register(rt: Runtime) -> None:
-    rt.engine.registry.register(_Change(rt, CHANGE))
-    rt.engine.registry.register(_Change(rt, CHANGE_APP))
+    for name in ACTIONS:
+        rt.engine.registry.register(_Change(rt, name))
 
     async def ended(job: Job) -> None:
         if job.state in TERMINAL and _mine(job):

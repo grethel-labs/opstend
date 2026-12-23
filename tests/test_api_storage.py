@@ -6,6 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import settings_change
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.api.auth import hash_password
@@ -13,6 +14,7 @@ from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads import locations
 from opstend.workloads.backup_ops import BackupOps
+from settings_jobs import settled
 
 S3 = {"endpoint": "https://198.51.100.7:9000", "bucket": "copies"}
 S3_SECRETS = {"access_key": "AKIA-SECRET-1", "secret_key": "SK-SECRET-2"}
@@ -104,6 +106,8 @@ def api(monkeypatch):
         client.headers["x-csrf-token"] = r.json()["csrf"]
         assert client.put("/api/session/lang", json={"lang": "en"}).status_code == 200
         monkeypatch.setattr(rt, "backend", Backend(rt, node))
+        # The other nodes of the demo do not say what they know outside of it.
+        monkeypatch.setattr(settings_change, "old_nodes", lambda *_a, **_k: [])
         client.rt, client.node = rt, node  # type: ignore[attr-defined]
         yield client
         rt.demo = True
@@ -154,7 +158,7 @@ def test_add_list_edit_delete_round_trip(api):
     assert names == {"Home NAS", "Offsite"}
     refused = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
     assert refused.status_code == 409, "it is a backup target"
-    api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW})
+    settled(api, api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW}))
     gone = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
     assert gone.status_code == 200
     assert [x["id"] for x in gone.json()["locations"]] == [second["id"]]
@@ -185,12 +189,14 @@ def test_secrets_never_in_a_get(api):
 def test_delete_target_in_rules_refused(api):
     ident = add(api).json()["id"]
     rules = {"backup_targets": [{"location": ident, "keep": {"daily": 3}}], "your_password": PW}
-    assert api.put("/api/storage/rules", json=rules).status_code == 200  # already a target
+    assert (
+        settled(api, api.put("/api/storage/rules", json=rules)).status_code == 200
+    )  # already a target
     refused = api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW})
     assert refused.status_code == 409 and "NAS" in refused.json()["detail"]
     assert "backup target 1" in refused.json()["detail"]
     assert locations.get(api.rt.store, ident) is not None
-    api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW})
+    settled(api, api.put("/api/storage/rules", json={"backup_targets": [], "your_password": PW}))
     assert api.request("DELETE", f"/api/storage/locations/{ident}", json={"your_password": PW}).status_code == 200  # fmt: skip
 
 
@@ -442,7 +448,7 @@ def test_turning_off_the_old_storage_keeps_secrets_another_location_uses(api):
     loc, ids = migrated(api)
     newer = add(api, "Newer", target={**S3, "bucket": "newer"}).json()["id"]
     order = {"backup_targets": [{"location": newer}, {"location": loc.id}], "your_password": PW}
-    assert api.put("/api/storage/rules", json=order).status_code == 200
+    assert settled(api, api.put("/api/storage/rules", json=order)).status_code == 200
     off = api.request("DELETE", "/api/offsite", json={"your_password": PW})
     assert off.status_code == 200
     assert [x.id for x in locations.list_locations(api.rt.store)] == [loc.id]

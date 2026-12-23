@@ -97,7 +97,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import placement, quorum, rollout, vote_notes
+from opstend.cluster import controllers, rollout, vote_notes
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -127,7 +127,7 @@ from opstend.network import modules as network_modules
 from opstend.network import plantuml
 from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
-from opstend.secrets import NotReady
+from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
 from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
@@ -447,9 +447,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
-    @app.exception_handler(NotReady)
-    async def secrets_not_ready(_request: Request, exc: NotReady) -> JSONResponse:
-        # A secret that belongs in OpenBao before OpenBao is set up: the text says why.
+    @app.exception_handler(MissingKey)
+    async def secrets_not_ready(_request: Request, exc: MissingKey) -> JSONResponse:
+        # A secret this node cannot open now, or one that belongs in OpenBao before OpenBao
+        # is set up (`NotReady`): the text says why.
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
@@ -1448,23 +1449,17 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(
-        body: directory.ExternalConnection, s: Session = Depends(interactive)
-    ) -> dict[str, Any]:
+        body: directory.ExternalConnection, request: Request, s: Session = Depends(interactive)
+    ) -> Any:
         """Switch the fleet to an existing FreeIPA endpoint after verifying the private
-        address, certificate hostname and independently pinned CA. Does not migrate identities.
+        address, certificate hostname and independently pinned CA. Does not migrate
+        identities. Prepares a job (`202`), which verifies them again; only an administrator
+        signed in to the web app approves it.
         """
-        try:
-            await directory.connect_external(rt, body)
-        except (
-            TimeoutError,
-            httpx.HTTPError,
-            OSError,
-            ValueError,
-            directory.freeipa.Unavailable,
-        ) as exc:
-            raise HTTPException(422, tr("The FreeIPA connection could not be verified.")) from exc
-        rt.audit.record(s.user, "directory.external", "directory")
-        return directory.overview(rt)
+        return await settings_index_api.replace(
+            rt, request, s, "directory", {"mode": "own", **body.model_dump()},
+            lambda: directory.overview(rt), read_at="/api/directory",
+        )  # fmt: skip
 
     @app.post("/api/directory/account", tags=["System services"], status_code=202)
     async def directory_account(
@@ -2061,28 +2056,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     def controller_view(node_id: str, may: bool) -> dict[str, Any]:
         if rt.store.get("node", node_id) is None:
             raise HTTPException(404, tr("Unknown node"))
-        blockers = rt.controller_choice(node_id, may)
-        others = [n for n in rt.fleet().nodes() if n.id != node_id and placement.may_vote(n)]
-        chosen = [n.id for n in others] + ([node_id] if may and not blockers else [])
-        possible = len(chosen)
-        warnings = []
-        if possible == 2 and quorum.understood_by(rt.store)(chosen):
-            warnings.append(
-                tr(
-                    "With two possible controllers, the one that joined later has half a "
-                    "vote: the other decides alone. If the other fails, nothing can be "
-                    "changed until it is back, or until you confirm that the later one may "
-                    "continue without it."
-                )
-            )
-        elif possible < 3:
-            warnings.append(
-                tr(
-                    "With fewer than three possible controllers, only one decides: if it "
-                    "fails, nothing can be changed until it is back."
-                )
-            )
-        return {"blockers": blockers, "warnings": warnings, "possible": possible}
+        return controllers.view(rt, node_id, may)
 
     @app.post("/api/cluster/host-changes")
     async def change_host(body: host_changes.Request, s: Session = Depends(operator)) -> Any:
@@ -2115,17 +2089,17 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.put("/api/cluster/nodes/{node_id}/controller")
     async def set_controller(
-        node_id: str, body: ControllerChoice, s: Session = Depends(interactive)
-    ) -> dict[str, Any]:
+        node_id: str, body: ControllerChoice, request: Request, s: Session = Depends(admin)
+    ) -> Any:
         """Allow or exclude a node as a controller. OpsTend changes who votes by itself,
-        one node at a time.
+        one node at a time. Prepares a job (`202`), which only an administrator signed in
+        to the web app approves.
         """
         found = controller_view(node_id, body.may)
-        if found["blockers"]:
-            raise HTTPException(409, found["blockers"][0])
-        await rt.set_controller(node_id, body.may)
-        rt.audit.record(s.user, "cluster.controller", f"node/{node_id}", detail={"may": body.may})
-        return found
+        return await settings_index_api.replace(
+            rt, request, s, "controllers", {"may": body.may}, lambda: found, subject=node_id,
+            read_at=f"{request.url.path}?may={str(body.may).lower()}",
+        )  # fmt: skip
 
     @app.get("/api/cluster/nodes/{node_id}/removal")
     async def removal(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:

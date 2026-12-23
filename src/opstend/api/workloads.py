@@ -30,6 +30,7 @@ from opstend.entry import service as entry_service
 from opstend.i18n import tr, translate
 from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
+from opstend.settings_connections import NEXT
 from opstend.settings_index import GROUPS
 from opstend.subscriptions import lookup
 from opstend.system_services import role_of
@@ -56,7 +57,6 @@ from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
     SettingType,
-    SourceBuild,
     adapter_from_spec,
     builtin_names,
     fill,
@@ -434,32 +434,23 @@ def routes(
 
     @app.put("/api/catalog/{adapter_id}/build-hosts")
     async def build_hosts(
-        adapter_id: str, body: BuildHosts, pending_version: bool = False, s: Any = Depends(admin)
-    ) -> dict[str, Any]:
+        adapter_id: str,
+        body: BuildHosts,
+        request: Request,
+        pending_version: bool = False,
+        s: Any = Depends(admin),
+    ) -> Any:
         """Set the hosts the build of an adapter's images from source may reach through its
         outbound proxy (package mirrors, registries). A build that was refused a host it
         needs says which; allow it here and build again. With `pending_version`, for the new
-        version that waits for approval. Administrators only.
+        version that waits for approval. Prepares a job (`202`). Administrators only.
         """
-        kind = pending.KIND if pending_version else "adapter"
-        doc = rt.store.get(kind, adapter_id)
-        if doc is None or not doc.get("build"):
-            raise HTTPException(404, tr("This adapter builds nothing from source."))
-        try:
-            hosts = SourceBuild.model_validate(
-                {**doc["build"], "egress_hosts": body.hosts}
-            ).egress_hosts
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)[:300]) from exc
-        doc["build"]["egress_hosts"] = hosts
-        await rt.write({"op": "put", "kind": kind, "id": adapter_id, "data": doc})
-        rt.audit.record(
-            s.user,
-            "adapter.build_hosts",
-            f"adapter/{adapter_id}",
-            detail={"hosts": hosts, "pending": pending_version},
-        )
-        return dict(doc["build"])
+        kind, end = (pending.KIND, NEXT) if pending_version else ("adapter", "")
+        return await settings_index_api.replace(
+            rt, request, s, "builds", {"hosts": body.hosts},
+            lambda: dict((rt.store.get(kind, adapter_id) or {})["build"]),
+            subject=f"{adapter_id}{end}",
+        )  # fmt: skip
 
     @app.post("/api/catalog/draft")
     async def draft_adapter(body: DraftAdapter, s: Any = Depends(operator)) -> dict[str, Any]:

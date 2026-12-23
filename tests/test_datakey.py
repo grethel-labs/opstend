@@ -10,7 +10,7 @@ from opstend.core.models import Node, NodeState
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import archive, rebuild
 from opstend.runtime import Runtime
-from opstend.secrets import DataKey, MissingKey, Vault
+from opstend.secrets import WAITING_KINDS, DataKey, MissingKey, Vault
 
 
 def put(store, vault, secret_id, value):
@@ -140,6 +140,25 @@ async def test_replacing_the_key_keeps_every_secret_readable(monkeypatch):
     with pytest.raises(Exception, match=""):
         before.decrypt(rt.store.get("secret", "s0")["sealed"], "secret:s0")
     assert before.decrypt(old_seal, "secret:s0") == "value 0", "old copies stay as they were"
+
+
+async def test_what_a_waiting_job_keeps_is_sealed_anew_too():
+    rt = await demo_runtime()
+    before = rt.vault.key
+    for kind in WAITING_KINDS:
+        doc = rt.vault.inside("w", f"typed for {kind}", "waits", kind)
+        await rt.write({"op": "put", "kind": kind, "id": "w", "data": doc})
+    await datakey.start(rt, "anna")
+    await datakey.advance(rt)
+    datakey.tidy(rt)
+    assert before.id in rt.vault.ring, "still needed for what waits"
+    await datakey.advance(rt)
+    datakey.tidy(rt)
+    assert set(rt.vault.ring) == {rt.vault.key.id} != {before.id}
+    for kind in WAITING_KINDS:
+        doc = rt.store.get(kind, "w")
+        assert rt.vault.open("w", doc["sealed"]) == f"typed for {kind}"
+        assert doc["label"] == "waits", "only the seal is new"
 
 
 async def test_the_switch_waits_for_the_controllers(monkeypatch):

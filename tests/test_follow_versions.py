@@ -22,6 +22,7 @@ from opstend.runtime import Runtime
 from opstend.workloads import pending, redefine
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.registry import Registry
+from settings_jobs import settled
 from test_published_services import ADAPTER, SIGNER, World, acme, anywhere, look
 
 OLD_DIGEST = "sha256:" + "c" * 64
@@ -148,7 +149,7 @@ def test_an_image_without_a_verified_build_record_waits(web):
 
 def test_following_can_be_switched_off_for_a_source(web):
     body = {"sources": [{"id": "acme", "kind": "github", "owner": "acme", "follow": False}]}
-    assert web.put("/api/catalog/sources", json=body).status_code == 200
+    assert settled(web, web.put("/api/catalog/sources", json=body)).status_code == 200
     assert web.get("/api/catalog/sources").json()["sources"][0]["follow"] is False
     approved(web)
     (item,) = look(web, World())["found"]

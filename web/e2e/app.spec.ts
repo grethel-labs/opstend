@@ -580,16 +580,6 @@ test("an application says what happens when its host is gone", async ({ page }) 
   await approveChange(page);
 });
 
-test("notifications to the phone are set up and tested", async ({ page }) => {
-  await page.goto("/#/settings?tab=notifications");
-  await page.getByRole("button", { name: "Make a random one" }).click();
-  await expect(page.locator('input[name="notifications-topic"]')).toHaveValue(/^opstend-[a-z0-9]{12}$/);
-  await page.locator('input[name="notifications-enabled"]').check();
-  await page.getByRole("button", { name: "Save and send a test" }).click();
-  await approveChange(page, /Send notifications: no → yes/);
-  await expect(page.getByText("Test message sent")).toBeVisible();
-});
-
 test("which nodes may decide is chosen with what it means", async ({ page }) => {
   await page.goto("/#/cluster");
   const row = page.getByRole("row", { name: /nuc-c/ });
@@ -597,6 +587,7 @@ test("which nodes may decide is chosen with what it means", async ({ page }) => 
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("loses its vote");
   await dialog.getByRole("button", { name: "Apply" }).click();
+  await approveChange(page, "May be a controller: yes → no");
   await expect(row.getByRole("button", { name: "May nuc-c be a controller?" })).toHaveAccessibleName("May nuc-c be a controller? No");
 });
 

@@ -97,9 +97,23 @@ def outside_path(secret_id: str, owner: str) -> str:
     return f"services/{owner}/{secret_id}"
 
 
+# Store kinds of what somebody typed for a job that waits for approval, sealed with the data
+# key (`Vault.inside`) and dropped when the job ends.
+SETTINGS_WAITING = "settings_waiting"
+SIGN_IN_WAITING = "vault_setup"
+WAITING_KINDS = (SETTINGS_WAITING, SIGN_IN_WAITING)
+
+
 def sealed_here(store: Any) -> list[dict[str, Any]]:
     """The secrets sealed with the data key (not those held in OpenBao)."""
     return [d for d in store.list("secret") if "sealed" in d]
+
+
+def keys_in_use(store: Any) -> set[str | None]:
+    """The ids of the keys something in this copy of the data is sealed with, also what a
+    waiting job keeps. None: sealed before keys had names."""
+    waiting = [d for kind in WAITING_KINDS for d in store.list(kind)]
+    return {d.get("sealed", {}).get("kid") for d in [*sealed_here(store), *waiting]}
 
 
 # Replicated meta: {"current": id, "next": id | null, "rotated_at": …, "by": …}.

@@ -6,9 +6,10 @@ import asyncio
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
+from opstend.api import settings_index_api
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
@@ -318,25 +319,17 @@ def routes(
         return {"id": loc.id, "ok": ok}
 
     @app.put("/api/storage/rules", tags=["Backups outside the fleet"])
-    async def set_rules(body: RulesBody, s: Session = Depends(interactive)) -> dict[str, Any]:
+    async def set_rules(
+        body: RulesBody, request: Request, s: Session = Depends(interactive)
+    ) -> Any:
         """Say which locations every backup is copied to (in this order) and how many
-        copies each keeps. An unknown location is refused.
+        copies each keeps. An unknown location is refused. Prepares a job (`202`), which
+        only an administrator signed in to the web app approves.
         """
         changing(s, body)
-        seen: set[str] = set()
-        for target in body.backup_targets:
-            if locations.get(rt.store, target.location) is None:
-                raise HTTPException(422, tr("This storage location no longer exists."))
-            if target.location in seen:
-                raise HTTPException(422, tr("A storage location can be a backup target only once."))
-            seen.add(target.location)
-        async with lock(rt):
-            await locations.write_rules(rt.write, body.backup_targets)
-        found = [locations.get(rt.store, t.location) for t in body.backup_targets]
-        rt.audit.record(
-            s.user,
-            "storage.rules",
-            "cluster",
-            detail={"where": [locations.describe(loc) for loc in found if loc]},
-        )
-        return overview()
+        targets = [{"id": t.location, "keep": t.keep.model_dump(mode="json")}
+                   for t in body.backup_targets]  # fmt: skip
+        return await settings_index_api.replace(
+            rt, request, s, "backup-targets", {"targets": targets}, overview,
+            read_at="/api/storage",
+        )  # fmt: skip
