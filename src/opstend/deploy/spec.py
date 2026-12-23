@@ -37,6 +37,11 @@ class PortSpec(Model):
     protocol: str = "tcp"
     exposure: Exposure = Exposure.INTERNAL
     hostname: str | None = None
+    # The service reads the PROXY protocol (version 1): the forwarder in front of it
+    # passes on the address a client really came from.
+    proxy_protocol: Literal["v1"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class VolumeSpec(Model):

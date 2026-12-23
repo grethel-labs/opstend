@@ -1,6 +1,6 @@
 id: openbao
 name: OpenBao
-version: "1.1.1"
+version: "1.2.0"
 description: Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service.
 program: {variant: Standard}
 category: security
@@ -9,7 +9,7 @@ provides: [secrets]
 services:
   - name: server
     image: docker.io/openbao/openbao:2.7.2
-    ports: [{container: 8200, exposure: lan}]
+    ports: [{container: 8200, exposure: lan, proxy_protocol: v1}]
     volumes: [{name: data, path: /openbao/data, backup: true}]
     health: {kind: tcp, port: 8200}
     # Measured: about 16 MB sealed, 25 MB open, under 50 MB at its peak with hundreds of
@@ -19,14 +19,22 @@ services:
     user: "0"
     # The TLS key arrives as a secret; it is written to memory only, then the server
     # starts. OpsTend issues the certificate from the cluster's own authority.
+    # The forwarder in front tells OpenBao each client's address, and OpenBao takes it
+    # only from its own network, which Podman hands out at start: it is read here and
+    # put into the listener. Where it cannot be read, the list stays 127.0.0.1: OpenBao
+    # starts all the same and reads the forwarder's line without believing it.
     command:
       - sh
       - -c
       - >-
         umask 077 && mkdir -p /tmp/tls &&
         printf '%s\n' "$TLS_CERT" > /tmp/tls/cert.pem &&
-        printf '%s\n' "$TLS_KEY" > /tmp/tls/key.pem &&
-        exec bao server -config=/openbao/config/opstend.hcl
+        printf '%s\n' "$TLS_KEY" > /tmp/tls/key.pem || exit 1;
+        net="$(ip -4 route 2>/dev/null | awk '/ scope link/ {print $1}' | paste -sd, -)";
+        config=/openbao/config/opstend.hcl;
+        if sed "s#^\( *proxy_protocol_authorized_addrs = \).*#\1\"${net:-127.0.0.1/32}\"#"
+        "$config" > /tmp/tls/opstend.hcl; then config=/tmp/tls/opstend.hcl; fi;
+        exec bao server -config="$config"
 settings:
   - {name: tls_cert, label: Server certificate (PEM), type: string, required: true, env: TLS_CERT, help: Issued by OpsTend when it sets OpenBao up.}
   - {name: tls_key, label: Key of the server certificate (PEM), type: secret, required: true, env: TLS_KEY}
@@ -52,6 +60,9 @@ files:
         tls_cert_file = "/tmp/tls/cert.pem"
         tls_key_file  = "/tmp/tls/key.pem"
         tls_min_version = "tls12"
+        # Never "deny_unauthorized": it ends the listener at the first other caller.
+        proxy_protocol_behavior = "allow_authorized"
+        proxy_protocol_authorized_addrs = "127.0.0.1/32"
       }
       # Only root on this host reaches this socket: it belongs to OpenBao's own user,
       # like the data folder, mode 0600 (OpenBao sets the mode only when user and

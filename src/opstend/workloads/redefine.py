@@ -27,11 +27,11 @@ from typing import Any
 from pydantic import Field
 
 from opstend import i18n
-from opstend.core.models import Host, Model
+from opstend.core.models import Host, Model, Node, NodeState
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import pending, requirements, uses
+from opstend.workloads import ingress, pending, requirements, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType, sealed
 from opstend.workloads.models import (
     DIRECTORY_SCOPES,
@@ -716,12 +716,30 @@ def widens(old: Adapter, new: Adapter) -> list[str]:
     return lines
 
 
-def fleet_of(store: Store) -> tuple[list[Host], list[Workload]]:
-    """The hosts and applications of the fleet, as `offer` judges an update by them."""
+def fleet_of(store: Store) -> tuple[list[Host], list[Workload], list[Node]]:
+    """The hosts, applications and nodes of the fleet, as `offer` judges an update by them."""
     return (
         [Host.model_validate(d) for d in store.list("host")],
         [Workload.model_validate(d) for d in store.list("workload")],
+        [Node.model_validate(d) for d in store.list("node")],
     )
+
+
+def _older_than(target: Workload, w: Workload, nodes: list[Node]) -> str:
+    """Why nodes of an earlier version hold the update back (see `workloads.holdback`)."""
+    from opstend.workloads import holdback
+
+    def says(x: Workload) -> bool:
+        return any(p.proxy_protocol for s in x.services for p in s.ports)
+
+    old = sorted(
+        n.name
+        for n in nodes
+        if n.state != NodeState.LEFT and ingress.PROXY_FEATURE not in n.features
+    )
+    if not old or says(w) or not says(target):
+        return ""
+    return holdback.proxy_wait(", ".join(old))
 
 
 def not_here(
@@ -778,6 +796,7 @@ def offer(
     digests: dict[str, str] | None = None,
     hosts: list[Host] | None = None,
     others: list[Workload] | None = None,
+    nodes: list[Node] | None = None,
 ) -> AdapterUpdate | None:
     """The adapter update the catalog offers for `w`, or None. With the `hosts` of the
     fleet, one whose requirements its host cannot meet is offered as blocked."""
@@ -818,6 +837,7 @@ def offer(
             "OpsTend does not know the exact image of {image} yet. Look for new versions first.",
             image=_list(notes.unresolved),
         )
+    blocked = blocked or _older_than(target, w, nodes or [])
     blocked = blocked or not_here(w, target, found, hosts or [], others or [])
     return AdapterUpdate(
         current=w.adapter_version,

@@ -42,6 +42,11 @@ def is_pull(argv: list[str]) -> bool:
     return argv[:2] == ["podman", "pull"]
 
 
+def networks_command(name: str) -> list[str]:
+    """Read one container's networks, as JSON."""
+    return ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]
+
+
 def parse_states(text: str) -> dict[str, UnitState]:
     """The lines of `podman inspect --format STATES`; lines it cannot read are left out
     (a missing container gives none, the others still do)."""

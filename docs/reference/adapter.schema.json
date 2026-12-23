@@ -856,6 +856,19 @@
           ],
           "default": null,
           "title": "Hostname"
+        },
+        "proxy_protocol": {
+          "anyOf": [
+            {
+              "const": "v1",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proxy Protocol"
         }
       },
       "required": [

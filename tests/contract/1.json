@@ -3235,6 +3235,7 @@
   "adapter:PortSpec.exposure",
   "adapter:PortSpec.hostname",
   "adapter:PortSpec.protocol",
+  "adapter:PortSpec.proxy_protocol",
   "adapter:Prefers.apart_from",
   "adapter:Prefers.cpu_features",
   "adapter:Prefers.labels",

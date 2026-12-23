@@ -227,6 +227,7 @@ FEATURES = [
     PROGRAMS_FEATURE,
     SUBSCRIPTION_FEATURE,
     APPLY_FEATURE,
+    ingress.PROXY_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
