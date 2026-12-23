@@ -1781,6 +1781,17 @@ class Runtime:
         # A review's copy and its backup are in use while it runs, job or not.
         return running | self.reviews.touching()
 
+    def _interrupted(self) -> list[Job]:
+        """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
+        target is half made: no other job may work there."""
+        return [
+            job
+            for job in self.engine.list(open_only=True)
+            if job.state in (JobState.RUNNING, JobState.VERIFYING)
+            and job.term < self.raft.term
+            and job.id not in self._active
+        ]
+
     async def dispatch(self) -> None:
         """Start every due job that may run now; this is the only place jobs are started.
 
@@ -1790,7 +1801,9 @@ class Runtime:
         if self.raft.role != Role.LEADER or self.island.active or self.joining():
             return
         await self._follow_policy()
-        for job in reversed(self.engine.due()):  # the oldest first
+        held = {item for job in self._interrupted() for item in self._touches(job)}
+        # The oldest first, but before them what a restart interrupted: it has run (`term`).
+        for job in sorted(reversed(self.engine.due()), key=lambda j: j.term == 0):
             if self.policy.kill_switch and job.approved_by == "policy":
                 continue
             if job.id in self._active:
@@ -1805,8 +1818,10 @@ class Runtime:
                     await self.engine.withdraw(job.id, tr("The host management grant was revoked."))
                     continue
             touched = self._touches(job)
-            if touched & self._busy():
+            if touched & (self._busy() | held):
                 continue
+            if job.term:  # also when it finds no place in this round
+                held |= touched
             # An operation of the web app (on any controller) holds the location's lease.
             if any(
                 locations.lane_taken(self.store, lane.removeprefix("storage:"))
@@ -2330,17 +2345,20 @@ class Runtime:
 
     async def _adopt_jobs(self) -> None:
         """Jobs the previous leader was running when it stopped: carry on where that is
-        safe, and say so plainly where it is not.
+        safe, and say so plainly where it is not. One that cannot be taken up ends, so that
+        its target is free again, and keeps none of the others waiting.
         """
-        for job in self.engine.list(open_only=True):
-            if (
-                job.state in (JobState.RUNNING, JobState.VERIFYING)
-                and job.term < self.raft.term
-                and job.id not in self._active
-            ):
-                adopted = await self.engine.adopt(job.id)
+        for job in self._interrupted():
+            try:
+                try:
+                    adopted = await self.engine.adopt(job.id)
+                except Exception:
+                    log.exception("job %s could not be taken up; it ends", job.id)
+                    adopted = await self.engine.give_up(job.id)
                 if adopted.state == JobState.FAILED:
                     await self._update_left_halfway(adopted)
+            except Exception:  # not even that could be written: the next round tries again
+                log.exception("job %s could not be ended", job.id)
 
     async def _update_left_halfway(self, job: Job) -> None:
         """An application whose update stopped with its node (a reboot in the middle) is

@@ -1,0 +1,129 @@
+"""What a restart, or another leader, does to the order of jobs (#743).
+
+Found on a lab system: the job behind an interrupted one started before that was taken up,
+saw its target half made, and said that nothing was to be done.
+"""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from opstend.cluster.consensus import Role
+from opstend.config import Config
+from opstend.core.jobs import RESUMABLE, FunctionAction, Job, JobState, Step, StepState
+from opstend.runtime import Runtime
+
+GOES_ON = sorted(RESUMABLE)[0]  # an action that carries on after a restart
+ENDS = "test.other"
+
+
+@pytest.fixture
+def lead():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    ran: list[str] = []
+    release = asyncio.Event()
+    release.set()
+
+    async def execute(params, ctx):
+        ran.append(ctx.job.title)
+        await release.wait()
+        return {}
+
+    for name in (GOES_ON, ENDS):
+        rt.registry._actions[name] = FunctionAction(
+            name, "x", describe=lambda p: "x", execute=execute
+        )
+    rt.raft.role, rt.raft.term = Role.LEADER, 7
+
+    async def put(command):
+        rt.store.apply(command)
+
+    rt.engine._writer = put
+
+    async def add(title, target="host/a", action=ENDS, interrupted=False):
+        job = Job(title=title, category="x", target=target, steps=[Step(action=action)])
+        job = await rt.engine.preview(job)
+        job = await rt.engine.approve(job.id, "admin", job.fingerprint)
+        if interrupted:  # as the leader before left it: running, in an earlier term
+            job.steps[0].state = StepState.RUNNING
+            job.state, job.term = JobState.RUNNING, 6
+            rt.store.put("job", job.id, job)
+        return job.id
+
+    async def rounds(n=30):
+        for _ in range(n):
+            await rt.dispatch()
+            await asyncio.sleep(0.005)
+
+    return SimpleNamespace(rt=rt, ran=ran, add=add, rounds=rounds, release=release)
+
+
+async def test_a_target_stays_taken_until_the_interrupted_job_is_taken_up(lead):
+    await lead.add("older, waits")
+    await lead.add("elsewhere", "host/b")
+    await lead.add("interrupted", action=GOES_ON, interrupted=True)
+    await lead.rounds(5)
+    assert lead.ran == ["elsewhere"], "another target is not held up"
+    await lead.rt._adopt_jobs()
+    await lead.rounds()
+    assert lead.ran == ["elsewhere", "interrupted", "older, waits"]
+
+
+async def test_several_interrupted_jobs_all_go_before_what_waits(lead):
+    for host in "ab":
+        await lead.add(f"waits {host}", f"host/{host}")
+    for host in "ab":
+        await lead.add(f"interrupted {host}", f"host/{host}", GOES_ON, interrupted=True)
+    await lead.rounds(5)
+    assert lead.ran == []
+    await lead.rt._adopt_jobs()
+    await lead.rounds()
+    assert lead.ran[:2] == ["interrupted a", "interrupted b"]
+    assert sorted(lead.ran[2:]) == ["waits a", "waits b"]
+
+
+async def test_an_interrupted_job_without_a_place_keeps_its_target(lead, monkeypatch):
+    monkeypatch.setattr("opstend.runtime.MAX_PERSONAL", 1)
+    lead.release.clear()
+    await lead.add("holds the place", "host/b", GOES_ON, interrupted=True)
+    await lead.add("interrupted", "host/a", GOES_ON, interrupted=True)
+    waits = Job(title="waits", category="x", target="host/a", steps=[Step(action=ENDS)])
+    await lead.rt.engine.preview(waits, auto_approve=True)  # another kind of place is free
+    await lead.rt._adopt_jobs()
+    await lead.rounds(5)
+    assert lead.ran == ["holds the place"]
+    lead.release.set()
+    await lead.rounds()
+    assert lead.ran == ["holds the place", "interrupted", "waits"]
+
+
+async def test_what_does_not_go_on_ends_and_frees_its_target(lead):
+    left = await lead.add("interrupted", interrupted=True)
+    await lead.add("waits")
+    await lead.rounds(5)
+    assert lead.ran == []
+    await lead.rt._adopt_jobs()
+    await lead.rounds()
+    assert lead.rt.engine.get(left).state == JobState.FAILED
+    assert lead.ran == ["waits"]
+
+
+async def test_a_job_that_cannot_be_taken_up_ends_and_holds_nobody_up(lead, monkeypatch):
+    broken = await lead.add("broken", action=GOES_ON, interrupted=True)
+    await lead.add("waits")
+    await lead.add("interrupted", "host/b", GOES_ON, interrupted=True)
+    taken_up = lead.rt.engine._abandoned
+
+    async def fails(job):
+        if job.id == broken:
+            raise RuntimeError("the action does not know its parameters any more")
+        await taken_up(job)
+
+    monkeypatch.setattr(lead.rt.engine, "_abandoned", fails)
+    await lead.rt._adopt_jobs()
+    ended = lead.rt.engine.get(broken)
+    assert ended.state == JobState.FAILED and ended.steps[0].state == StepState.FAILED
+    assert "Check the target" in str(ended.message)
+    await lead.rounds()
+    assert sorted(lead.ran) == ["interrupted", "waits"]

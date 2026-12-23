@@ -500,6 +500,34 @@ class Engine:
                 await self._abandoned(job)
             return job
 
+    async def give_up(self, job_id: str) -> Job:
+        """End a job that could not be taken up (`adopt` failed): it frees its target."""
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state in (JobState.RUNNING, JobState.VERIFYING):
+                self._stopped(job)
+                await self._save(job)
+                self.audit.record("opstend", "job.adopt", job.target, "failed", job_id=job.id)
+            return job
+
+    @staticmethod
+    def _stopped(job: Job) -> None:
+        """The job ended with the node that ran it; nobody knows how far its step came."""
+        open_steps = [s for s in job.steps if s.state != StepState.DONE]
+        for step in open_steps:
+            running = step.state == StepState.RUNNING
+            step.state = StepState.FAILED if running else StepState.SKIPPED
+        job.state = JobState.FAILED
+        if any(s.action in TRIALS for s in open_steps):
+            job.message = tr(
+                "The trial copy's secrets were lost when another node took over the job. "
+                "Check the target, then try the whole job again."
+            )
+        else:
+            job.message = tr(
+                "The node that ran this job stopped before it finished. Check the target."
+            )
+
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
         if survives_restart(job):
@@ -509,19 +537,7 @@ class Engine:
             job.not_before = None  # it was under way; no waiting for another window
             job.message = tr("The node that ran this job stopped. The new leader carries on.")
         else:
-            for step in open_steps:
-                running = step.state == StepState.RUNNING
-                step.state = StepState.FAILED if running else StepState.SKIPPED
-            job.state = JobState.FAILED
-            if any(s.action in TRIALS for s in open_steps):
-                job.message = tr(
-                    "The trial copy's secrets were lost when another node took over the job. "
-                    "Check the target, then try the whole job again."
-                )
-            else:
-                job.message = tr(
-                    "The node that ran this job stopped before it finished. Check the target."
-                )
+            self._stopped(job)
         await self._save(job)
         self.audit.record("opstend", "job.adopt", job.target, job_id=job.id)
 
