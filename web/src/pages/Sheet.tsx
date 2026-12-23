@@ -77,7 +77,9 @@ export function Sheet() {
       <Part number={4} id="wrong" question={t("Is something wrong right now?")}>
         {problems.length === 0 ? <Text id="sheet/wrong/none" name={t("Is something wrong right now?")}><State tone="ok">{t("No. Everything runs.")}</State></Text> : (
           <>
-            <Flow label={problems.map((p) => p.name).join(", ")} stages={[{ things: problems.slice(0, 4) }]} />
+            <div className="sheet-wrong">
+              <Flow label={problems.map((p) => p.name).join(", ")} stages={[{ things: problems.slice(0, 4) }]} />
+            </div>
             {more > 0 && <p className="muted small">{tn("{count} more thing is not in order.", "{count} more things are not in order.", more)}</p>}
             <Link id="sheet/wrong/open" name={t("All of them on Operations")} to="/" look="plain" />
           </>

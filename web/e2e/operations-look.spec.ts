@@ -271,3 +271,13 @@ test("the fix of a network finding names its call, as on the Network page", () =
     expect(source, file).toContain('call="POST /api/network/insights/{}/fix"');
   }
 });
+
+test("on a phone what is wrong stands one below the other, and its link is only as wide as its words", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settled(page, "/sheet");
+  const part = page.locator(".sheet-part", { has: page.getByRole("heading", { name: "Is something wrong right now?" }) });
+  const [a, b] = await Promise.all([0, 1].map(async (n) => (await part.locator(".drawn-box").nth(n).boundingBox())!));
+  expect(b.y).toBeGreaterThanOrEqual(a.y + a.height);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await page.locator('[data-el="sheet/wrong/open"]').boundingBox())!.width).toBeLessThan(400);
+});

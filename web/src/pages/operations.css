@@ -57,3 +57,5 @@ html[data-touring] [data-mark] { scroll-margin-top: 80px; }
   .banner > :is([data-el="ops/own-backup"], [data-el="ops/first-steps"]) { flex-basis: 100%; justify-content: center; white-space: nowrap; }
   .banner:has([data-el="ops/own-backup"]) > span { flex: 1; }
 }
+.sheet-part > .btn, .sheet-part > .text-link { justify-self: start; }
+@media (max-width: 699px) { .sheet-wrong .flow-stage { grid-template-columns: minmax(0, 1fr); } }
