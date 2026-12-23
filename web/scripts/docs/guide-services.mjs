@@ -21,7 +21,7 @@ async function wizard(page, t, steps) {
   await page.locator('input[name="app-id"]').fill(`probe-${Date.now() % 1_000_000}`);
   for (let i = 0; i < steps; i++) {
     await button("Next")(page, t).click();
-    await page.locator(`[aria-current="step"]`).filter({ hasText: new RegExp(`^${i + 2}\\. `) }).waitFor();
+    await page.locator(`[aria-current="step"]`).filter({ hasText: new RegExp(`^\\D+ ${i + 2}\\b`) }).waitFor();
   }
 }
 
@@ -149,7 +149,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       title: { en: "8. Install: settings" },
       intro: { en: "The wizard has three steps: settings, where and how, check. The fields come from the adapter; resources, devices and network are under **Advanced**." },
       marks: [
-        { find: css(".steps-bar"), en: "Where you are." },
+        { find: css(".app-way"), en: "Where you are." },
         { find: field("app-name"), en: "The name shown in the app." },
         { find: field("app-id"), en: "Short name for containers and network; must be free." },
         { find: button("Next"), en: "Next. Passwords OpsTend may make up can stay empty." },
@@ -163,7 +163,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       marks: [
         { find: css('label.choice:has(input[name="env"])'), en: "**Sandbox:** no internet, no real data, removed by itself after a few hours." },
         { find: (page) => page.locator('label.choice:has(input[name="env"])').nth(1), en: "**For operation:** only once the adapter is approved." },
-        { find: (page) => page.locator('label.item:has(input[name="host"])').first(), en: "Hosts ranked by free resources and devices; unsuitable ones say why." },
+        { find: (page) => page.locator('label.choice:has(input[name="host"])').first(), en: "Hosts ranked by what is not yet promised to applications, and by devices; unsuitable ones say why." },
       ],
     },
     {
@@ -172,7 +172,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       title: { en: "10. Check and start" },
       intro: { en: "Last you see the isolation as a picture and every step OpsTend will take. Then, as always, you approve." },
       marks: [
-        { find: css(".content .grid.split .card"), en: "Who reaches the application and where it may go." },
+        { find: css(`[data-el="install/flows"]`), en: "Who reaches the application and where it may go." },
         { find: css(".content ol.steps"), en: "The steps of the job." },
         { find: button("Start the sandbox"), en: "Creates the job to approve." },
       ],

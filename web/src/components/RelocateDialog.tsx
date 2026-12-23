@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
-import { useT } from "../lib";
-import { Dialog, Loading } from "./ui";
+import { Button, Choice, Dialog, Field, type ActionResult } from "../elements";
+import { useLang, useT } from "../lib";
+import { Flow } from "../look/drawings";
+import { Loading } from "./ui";
 
 type Preview = {
   data_bytes: number | null; downtime_s: number | null; stateless: boolean;
@@ -14,9 +16,10 @@ type Plan = { runtime: string; runtimes: Option[]; hold_days: number; old_copy: 
 /** Choose where an application runs (Podman on its host, a container of its own on Proxmox);
  *  the change itself is a previewed job. */
 export function RelocateDialog({ workload, name, open, onClose, onStart }: {
-  workload: string; name: string; open: boolean; onClose: () => void; onStart: (create: () => Promise<Job>) => void;
+  workload: string; name: string; open: boolean; onClose: () => void; onStart: (create: () => Promise<Job>) => Promise<ActionResult>;
 }) {
   const t = useT();
+  const lang = useLang();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [runtime, setRuntime] = useState("");
   const [days, setDays] = useState("");
@@ -35,40 +38,34 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
   const kept = plan?.old_copy?.state === "held" ? plan.old_copy : null;
   const chosen = plan?.runtimes.find((x) => x.runtime === runtime);
   const post = (path: string, body?: object) => () => api.post<Job>(`/api/workloads/${workload}/relocate${path}`, body ?? {});
-  const start = (create: () => Promise<Job>) => { onClose(); onStart(create); };
+  const start = (create: () => Promise<Job>) => { onClose(); return onStart(create); };
+  const id = `apps/${workload}/relocate`;
+
+  const now = plan ? label(plan.runtime) : "";
 
   return (
-    <Dialog open={open} onClose={onClose} title={t("Where {name} runs", { name })}
-      footer={<><button className="btn" onClick={onClose}>{t("Cancel")}</button>
-        {!kept && <button className="btn primary" disabled={!chosen || !!chosen.reason}
-          onClick={() => start(post("", { runtime, hold_days: Number(days) }))}>{t("Create preview")}</button>}</>}>
+    <Dialog id={id} open={open} onClose={onClose} name={t("Where {name} runs", { name })}
+      footer={<><Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={async () => { onClose(); return { ok: true }; }} />
+        {!kept && <Button id={`${id}/preview`} name={t("Create preview")} look="primary" effect="change" disabled={(!chosen || !!chosen.reason) && t("Choose another way of running first.")}
+          onPress={() => start(post("", { runtime, hold_days: Number(days) }))} />}</>}>
       {!plan ? <Loading /> : (
         <div className="stack" data-testid="relocate-dialog">
           {kept && (
             <div className="banner warn">
-              <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString() })}</p>
+              <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString(lang) })}</p>
               <div className="row">
-                <button className="btn" onClick={() => start(post("/back"))}>{t("Go back to the old copy")}</button>
-                <button className="btn danger" onClick={() => start(post("/clean"))}>{t("Delete the old copy now")}</button>
+                <Button id={`${id}/back`} name={t("Go back to the old copy")} effect="change" onPress={() => start(post("/back"))} />
+                <Button id={`${id}/clean`} name={t("Delete the old copy now")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
               </div>
             </div>
           )}
           {!kept && (
             <>
               <p className="small muted">{t("Nothing changes before you approve the preview. If a step fails, the application runs in its old place again.")}</p>
-              <fieldset className="choices">
-                <legend className="small"><b>{t("Where it runs")}</b></legend>
-                {plan.runtimes.map((x) => (
-                  <label key={x.runtime} className={`choice${x.current || x.reason ? " off" : ""}`}>
-                    <input type="radio" name="relocate-runtime" value={x.runtime} checked={runtime === x.runtime}
-                      disabled={x.current || !!x.reason} onChange={() => setRuntime(x.runtime)} />
-                    <span>
-                      <b>{label(x.runtime)}</b>
-                      <span className="small muted">{x.current ? t("It runs this way now.") : x.reason}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              {chosen && !chosen.current && <Flow label={t("{name} moves from {from} to {to}.", { name, from: now, to: label(chosen.runtime) })}
+                stages={[{ things: [{ key: "from", name: now, note: t("now") }] }, { by: name, things: [{ key: "to", name: label(chosen.runtime) }] }]} />}
+              <Choice id={`${id}/runtime`} name={t("Where it runs")} look="list" field="relocate-runtime" value={runtime} onChange={setRuntime}
+                options={plan.runtimes.map((x) => ({ value: x.runtime, name: label(x.runtime), disabled: x.current || !!x.reason, help: x.current ? t("It runs this way now.") : x.reason || undefined }))} />
               {chosen?.preview && (
                 <ul className="small">
                   <li>{chosen.preview.stateless ? t("It has no data to copy.") : t("Its data is copied while it runs; it stops only for the last changes.")}</li>
@@ -76,11 +73,8 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
                   <li>{chosen.preview.old_copy.text}</li>
                 </ul>
               )}
-              <label className="lbl">
-                {t("Keep the old copy for (days)")}
-                <input className="field" name="hold-days" inputMode="numeric" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
-                <span className="small muted">{t("0 deletes it as soon as the new place runs.")}</span>
-              </label>
+              <Field id={`${id}/hold`} name={t("Keep the old copy for (days)")} field="hold-days" inputMode="numeric" value={days} onChange={(v) => setDays(v.replace(/\D/g, ""))}
+                help={t("0 deletes it as soon as the new place runs.")} />
             </>
           )}
         </div>

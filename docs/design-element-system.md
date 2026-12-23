@@ -129,7 +129,8 @@ list is in one file (`elements/person-only.ts`), matched by action name and by A
 **Honest labels.** Nothing in a type stops an author from calling a button *draft* while
 it sends a change. So it is tested on the demo server: a test walks every page of
 `e2e/pages.ts`, invokes every *look* and *draft* action of the index and fails if any
-request other than `GET` leaves the browser (Zorec's own endpoints excepted). A second
+request other than `GET` or a call of the group *reads* (below) leaves the browser (Zorec's
+own endpoints excepted). A second
 test checks that no action whose API path is in the person-only list lacks
 `by: "person"`.
 
@@ -142,6 +143,7 @@ from the call sites, not yet checked one by one against the server:
 | Person-only | `jobs/…/approve`, `jobs/…/reject`, `secrets/…/values`, `…/reveal`, `session`, `account/second-factor`, `users`, `tokens`, `secrets/unseal`, `data-key/replace`, `emergency/switch`, `zorec/share-typed` | `by: "person"` |
 | Changes the fleet or OpsTend's settings directly | several `PUT`s of settings and policies (`policy`, `notifications`, `storage/rules`, `workloads/…/update-policy` and others) | become jobs, as section 9 says for settings |
 | Throws a proposal away | `workloads/…/discard`, `relocate/decline`, `publications/…/withdraw`, remove a draft from the catalog | stay direct, `effect: "change"`: `invoke` opens the confirmation and stops, a person presses |
+| Only reads (`reads`) | `workloads/preview` | creates no job and no audit entry, changes no setting and nothing on a host; may refresh OpsTend's own picture of its hosts and look up and check a public name. Needs no person and no confirmation; `look` and `draft` may send `GET` and these, never an `ask` call. No path enters without a server test that holds these limits |
 | Asks or tests, changes nothing lasting | `updates/check`, `security/scan`, `notifications/test`, `push/test`, `storage/locations/…/check`, `network/explain`, `publications/preflight` | stay direct, `effect: "change"` with confirmation; Zorec has server tools for the reading ones already |
 | Concerns only this person's view | `session/lang`, `first-steps`, `push/subscriptions` | stay direct, `effect: "change"` with confirmation |
 

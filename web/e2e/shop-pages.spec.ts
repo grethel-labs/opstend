@@ -74,15 +74,14 @@ test("installing a program with several variants starts with the variant, then f
     { adapter: "inference-gateway", fits: ["cn-0001"], reasons: [] },
     { adapter: "inference-gateway-vulkan", fits: [], reasons: [{ host: "pve-lab-2", text: "no GPU" }] } ] } }));
   await page.goto("/#/apps/install/inference");
-  const choices = page.getByTestId("variant-choice");
+  const choices = page.getByTestId("variant-step").locator("label.choice");
   await expect(choices).toHaveCount(2);
   await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("Recommended");
   await expect(choices.filter({ hasText: "GPU (Vulkan)" })).toContainText("pve-lab-2: no GPU");
   await choices.filter({ hasText: "Fits: cn-0001" }).locator("input").check();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "2. Settings" })).toHaveAttribute("aria-current", "step");
+  await expect(page.locator('[aria-current="step"]')).toHaveText("Step 2 of 4: Settings");
   await expect(page.getByTestId("advanced")).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(4);
 });
 
 test("a program with one variant skips the variant step; an adapter id still installs", async ({ page }) => {
@@ -109,7 +108,7 @@ test("every source has its own switch to follow new releases", async ({ page }) 
 test("the recommended mark is a small pill beside the variant's name", async ({ page }) => {
   await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: "inference-gateway-vulkan", variants: [] } }));
   await page.goto("/#/apps/install/inference");
-  const pill = page.getByTestId("variant-choice").filter({ hasText: "GPU (Vulkan)" }).locator(".pill");
+  const pill = page.getByTestId("variant-step").locator("label.choice").filter({ hasText: "GPU (Vulkan)" }).locator(".pill");
   await expect(pill).toHaveText("Recommended");
   const box = await pill.boundingBox();
   expect(box!.width).toBeLessThan(150);
@@ -119,9 +118,9 @@ test("no variant is called recommended when the API found no host that fits", as
   await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: null, variants: [
     { adapter: "inference-gateway-vulkan", fits: [], reasons: [{ host: "vm-1", text: "no GPU" }] } ] } }));
   await page.goto("/#/apps/install/inference");
-  await expect(page.getByTestId("variant-choice").first()).toBeVisible();
-  await expect(page.getByTestId("variant-choice").filter({ hasText: "Recommended" })).toHaveCount(0);
-  await expect(page.getByTestId("variant-choice").filter({ hasText: "vm-1: no GPU" })).toHaveCount(1);
+  await expect(page.getByTestId("variant-step").locator("label.choice").first()).toBeVisible();
+  await expect(page.getByTestId("variant-step").locator("label.choice").filter({ hasText: "Recommended" })).toHaveCount(0);
+  await expect(page.getByTestId("variant-step").locator("label.choice").filter({ hasText: "vm-1: no GPU" })).toHaveCount(1);
   await expect(page.getByTestId("no-fit")).toContainText("No variant fits a host of this fleet yet");
 });
 

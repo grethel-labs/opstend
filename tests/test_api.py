@@ -244,7 +244,7 @@ def test_a_chosen_host_without_room_or_devices_is_refused_like_an_automatic_one(
     assert preview["host"] is None and "usb" in preview["problems"][0]
     big = {**request, "devices": [], "resources": {"cpus": 1, "memory_mb": 10_000_000}}
     preview = client.post("/api/workloads/preview", json=big).json()
-    assert preview["host"] is None and "memory free" in preview["problems"][0]
+    assert preview["host"] is None and "memory not yet promised" in preview["problems"][0]
     # nuc-a is a Proxmox server that OpsTend runs on: one machine, whichever id names it.
     proxmox = {**request, "devices": [], "host": "pve:home:node:nuc-a"}
     preview = client.post("/api/workloads/preview", json=proxmox).json()

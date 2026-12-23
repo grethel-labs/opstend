@@ -828,22 +828,21 @@ test("an application is installed into a sandbox with isolation preview", async 
   await page.getByTestId("program-tile").filter({ hasText: "Whoami test service" }).getByRole("link", { name: "Install" }).click();
   await expect(page.getByRole("heading", { name: "Install Whoami test service" })).toBeVisible();
   // One variant: no variant step; settings (with Advanced), where and how, check.
-  await expect(page.getByRole("listitem").filter({ hasText: /^\d\. / })).toHaveCount(3);
+  await expect(page.locator('[aria-current="step"]')).toHaveText("Step 1 of 3: Settings");
   for (let i = 0; i < 2; i++) {
     // The hosts arrive with the preview and move the buttons down; a click while they
     // arrive can land beside "Next". Leave step 2 only once they are shown.
     if (i === 1) await expect(page.locator('input[name="host"]').first()).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Next" }).click();
     // One step at a time: the next click only once the step it leads to is shown.
-    await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^${i + 2}\\. `));
+    await expect(page.locator('[aria-current="step"]')).toHaveText(new RegExp(`^Step ${i + 2} of `));
   }
   await expect(page.getByText("No internet access.")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator(".diagram-canvas svg")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".flow")).toBeVisible();
   await page.getByRole("button", { name: "Start the sandbox" }).click();
   await page.getByRole("button", { name: "Approve and run" }).click();
-  // Its own job, not a Done of another one the page lists: approving opens it.
-  await expect(page).toHaveURL(/#\/jobs\//);
-  await expect(page.locator(".pill", { hasText: "Done" }).first()).toBeVisible({ timeout: 20_000 });
+  // Back to the list, where the tile shows the way of the job (#473).
+  await expect(page).toHaveURL(/#\/apps$/);
   await page.goto("/#/apps?tab=sandboxes");
   await expect(page).toHaveURL(/#\/apps\?filter=sandboxes$/);
   await expect(page.getByTestId("program-tile").filter({ hasText: "Whoami test service" }).getByText(/Sandbox until/)).toBeVisible();
