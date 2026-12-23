@@ -141,6 +141,22 @@ test.describe("an answer", () => {
   });
 });
 
+test("on a phone a job he prepared is in view with its approval, though it arrives after the answer", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/zorec", (route) => route.fulfill({ json: { ...answer(), actions: [{ title: "Restart Sensors", action: "workload.power", params: { workload: "sensors", action: "restart" } }] } }));
+  const job = { id: "d3job", title: "Restart Sensors", state: "awaiting_approval", steps: [{ title: "Restart Sensors", effect: "Restart Sensors", state: "pending" }], log: [] };
+  // The job is not kept in the demo, which other tests share.
+  await page.route("**/api/jobs", (route) => (route.request().method() === "POST" ? route.fulfill({ json: job }) : route.continue()));
+  await page.route("**/api/jobs/d3job", (route) => route.fulfill({ json: { job } }));
+  await settled(page, "/jobs");
+  await talk(page);
+  await page.locator(".zorec").getByRole("button", { name: "Change", exact: true }).click();
+  await box(page).fill("Restart Sensors");
+  await box(page).press("Enter");
+  await page.locator(".zorec .msg .chips").getByRole("button", { name: "Restart Sensors" }).click();
+  await expect(page.getByTestId("zorec-job").getByRole("button", { name: "Approve and run" })).toBeInViewport({ ratio: 1 });
+});
+
 test.describe("movement without end", () => {
   const endless = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations === Infinity)
     .map((a) => ({ inside: Boolean(((a.effect as KeyframeEffect).target as Element).closest(".zorec-figure")), state: a.playState })));

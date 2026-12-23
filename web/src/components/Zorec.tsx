@@ -341,7 +341,7 @@ const JOB_GESTURES: Record<string, Gesture> = {
   running: "executing", verifying: "verifying", succeeded: "ready", failed: "failed", rolled_back: "recovered",
 };
 
-function JobCard({ id, onState }: { id: string; onState: (gesture: Gesture) => void }) {
+function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gesture) => void; /** It has its full height now. */ onShown: () => void }) {
   const t = useT();
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
@@ -364,6 +364,10 @@ function JobCard({ id, onState }: { id: string; onState: (gesture: Gesture) => v
     const gesture = job && JOB_GESTURES[job.state];
     if (gesture) onState(gesture);
   }, [job?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loaded = job !== null;
+  useEffect(() => {
+    if (loaded) onShown();
+  }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!job) return <div className="jobcard small muted">{t("Loading …")}</div>;
 
   async function decide(approve: boolean) {
@@ -446,13 +450,14 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
   const logRef = useRef<Msg[]>(log);
   logRef.current = log;
 
+  const toEnd = () => end.current?.scrollIntoView({ block: "end", behavior: glide() });
   useEffect(() => {
     try {
       sessionStorage.setItem(STORE, JSON.stringify(log.slice(-30)));
     } catch {
       /* ignore */
     }
-    end.current?.scrollIntoView({ block: "end", behavior: glide() });
+    toEnd();
   }, [log, open, pending]);
 
   const focusQuestion = () => document.getElementById("zorec-q")?.focus();
@@ -766,7 +771,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                   onSkip={() => { patchCmd(m.id, i, { state: "skipped" }); followUp(m.id); }} />
               ))}
               {m.jobs?.map((id) => (
-                <JobCard key={id} id={id} onState={setGesture} />
+                <JobCard key={id} id={id} onState={setGesture} onShown={toEnd} />
               ))}
             </div>
           ))}
