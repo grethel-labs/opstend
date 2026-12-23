@@ -273,8 +273,8 @@ test("adding a host from a network search takes a few clicks", async ({ page }) 
   await page.getByRole("button", { name: /In my network/ }).click();
   const found = page.getByTestId("candidates");
   await expect(found).toContainText("raspi-cellar");
-  await expect(found.locator(".candidate", { hasText: "nuc-c" })).toBeDisabled();
-  await found.locator(".candidate", { hasText: "minipc" }).click();
+  await expect(found.locator("li", { hasText: "nuc-c" }).getByRole("button")).toHaveCount(0);
+  await found.locator("li", { hasText: "minipc" }).getByRole("button").click();
   await expect(page.getByTestId("fingerprint")).toContainText("SHA256:");
   await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[name="ssh-password"]').fill("one-time-password");
@@ -517,7 +517,7 @@ test("the cluster page hands out a connection code and the search finds a waitin
   await expect(page.getByTestId("connect-node").getByTestId("copy-value").first()).toContainText("opstend1.");
   await page.goto("/#/infra/add");
   await page.getByRole("button", { name: /In my network/ }).click();
-  await page.getByTestId("candidates").locator(".candidate", { hasText: "storeroom" }).click();
+  await page.getByTestId("candidates").locator("li", { hasText: "storeroom" }).getByRole("button").click();
   await page.getByRole("button", { name: "Yes, this is my host" }).click();
   await page.locator('input[name="setup-code"]').fill("ABCD-EFGH-JKMN");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
