@@ -1335,7 +1335,9 @@ class Linux:
     async def _copy_container(self, source: str, name: str) -> None:
         """A second container like `source`, not started: created anew from the command
         that made it (`agent_rules.copy_of`), with the networks and the restart policy it
-        has now. Only these are read, never its environment."""
+        has now; volumes are shared, seen with the original's ID mapping. `.Config.Env` is
+        not read; values given with `--env` are part of that command, go on to the copy and
+        are removed from error messages."""
         look = (
             '{"id":{{json .ID}},"command":{{json .Config.CreateCommand}},'
             '"networks":{{json .NetworkSettings.Networks}},'
@@ -1358,8 +1360,7 @@ class Linux:
         if command is None:
             raise RuntimeError(
                 tr(
-                    "{name} was not copied: OpsTend did not make it, or the way it was made "
-                    "cannot be read.",
+                    "{name} was not copied: the way it was made cannot be read.",
                     name=source,
                 )
             )

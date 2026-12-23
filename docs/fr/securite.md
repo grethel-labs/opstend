@@ -551,7 +551,8 @@ et no-new-privileges n'a aucun des trois, root à l'intérieur est donc root sur
 la refuse. Sur un hôte Linux, OpsTend crée la copie à nouveau à partir de la commande qui a
 créé l'original, sous le nouveau nom, avec les réseaux et la règle de redémarrage que
 l'original a maintenant ; les volumes sont partagés et montés avec la correspondance
-d'identifiants de l'original, aucun propriétaire ne change sur le disque. L'agent la vérifie
-comme tout nouveau conteneur. Seuls les conteneurs qu'OpsTend a créés pour une application
-(label `opstend.workload`) sont copiés. Les secrets de l'environnement ne sont pas lus pour
-cela et n'atteignent ni les messages ni les enregistrements.
+d'identifiants de l'original, aucun propriétaire ne change sur le disque.
+L'agent la vérifie comme tout nouveau conteneur : sans la protection elle est refusée, quel
+que soit l'auteur de l'original. Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
+données avec `--env` font partie de la commande : elles passent à la copie et sont retirées
+des messages d'erreur.

@@ -116,12 +116,18 @@ async def test_a_source_with_access_to_the_host_is_not_copied(extra):
         await _clone(Podman(made))
 
 
-async def test_a_container_opstend_did_not_make_is_not_copied():
-    made = _made()
-    at = next(i for i, a in enumerate(made) if a.startswith("opstend.workload="))
-    del made[at - 1 : at + 1]
-    with pytest.raises(RuntimeError, match="OpsTend did not make"):
-        await _clone(Podman(made))
+HANDMADE = ["podman", "create", "--name", "mine", "docker.io/library/alpine:3", "sleep", "9"]
+
+
+async def test_a_hardened_container_made_by_hand_is_copied():
+    hardened = ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--userns=auto"]
+    copy = await _clone(Podman([*HANDMADE[:2], *hardened, *HANDMADE[2:]]))
+    assert copy == ["podman", "create", "--name", "kuma-copy", *hardened, *HANDMADE[4:]]
+
+
+async def test_an_unprotected_container_made_by_hand_is_refused_with_the_reason():
+    with pytest.raises(RuntimeError, match=r"was not copied: .*drops all capabilities"):
+        await _clone(Podman(HANDMADE))
 
 
 @pytest.mark.parametrize(
@@ -136,7 +142,7 @@ async def test_a_container_opstend_did_not_make_is_not_copied():
     ids=["no command", "unreadable", "no object", "inspect fails", "not made by create"],
 )
 async def test_a_source_that_cannot_be_read_is_not_copied(podman):
-    with pytest.raises(RuntimeError, match="OpsTend did not make"):
+    with pytest.raises(RuntimeError, match="cannot be read"):
         await _clone(podman)
     assert podman.calls == []
 

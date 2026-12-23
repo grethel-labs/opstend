@@ -553,7 +553,6 @@ def _device(value: str) -> None:
     _device_node(real)
 
 
-WORKLOAD_LABEL = "opstend.workload="  # on every container OpsTend makes for an app
 NETWORK_OPTIONS = {"alias", "ip", "ip6", "mac", "interface_name"}
 
 
@@ -634,8 +633,8 @@ def copy_of(
     same options under a new name, so the agent judges it like every other new container.
     `podman container clone` would drop the user namespace, the dropped capabilities and
     no-new-privileges. `restart`: the policy the original has now; `ids`: its ID mapping,
-    for the volumes both use. None when the command cannot be read or OpsTend did not
-    make the container."""
+    for the volumes both use. None when the command cannot be read. It guards nothing by
+    itself: what protection the copy must have, the agent's rules say."""
     args = made[1:]
     head = ["podman"]
     if args[:1] == ["--module"] and args[1:2] == [NESTED_MODULE]:
@@ -643,7 +642,6 @@ def copy_of(
     if not made or os.path.basename(made[0]) != "podman" or args[:1] not in (["run"], ["create"]):
         return None
     kept: list[str] = []
-    ours = False
     i = 1
     while i < len(args) and args[i].startswith("-"):
         option, value = _option(args[i])
@@ -654,7 +652,6 @@ def copy_of(
             if i + 1 >= len(args):
                 return None
             value, width = args[i + 1], 2
-        ours = ours or (option in ("--label", "-l") and (value or "").startswith(WORKLOAD_LABEL))
         if option not in ("--name", "--replace", "--detach", "-d") and not (
             restart and option == "--restart"
         ):
@@ -664,7 +661,7 @@ def copy_of(
             else:
                 kept += args[i : i + width]
         i += width
-    if not ours or i >= len(args):
+    if i >= len(args):
         return None
     if restart:
         kept.append(f"--restart={restart}")

@@ -532,7 +532,8 @@ no-new-privileges no tiene ninguna de las tres, así que root dentro de ella es 
 host. El agente lo rechaza. En un host Linux, OpsTend crea la copia de nuevo a partir de la
 orden que creó el original, con el nuevo nombre, con las redes y la regla de reinicio que el
 original tiene ahora; los volúmenes se comparten y se montan con la asignación de ID del
-original, de modo que en el disco no cambia ningún propietario. El agente la comprueba como
-cualquier contenedor nuevo. Solo se copian contenedores que OpsTend creó para una aplicación
-(etiqueta `opstend.workload`). Los secretos del entorno no se leen para ello y no llegan a
-mensajes ni registros.
+original, de modo que en el disco no cambia ningún propietario.
+El agente la comprueba como cualquier contenedor nuevo: sin la protección se rechaza, sea
+quien sea que creó el original. El `.Config.Env` del contenedor no se lee. Los valores dados
+con `--env` forman parte de la orden: pasan a la copia y se quitan de los mensajes de
+error.

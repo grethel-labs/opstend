@@ -550,5 +550,6 @@ has none of the three, so root inside it is root on the host. The agent refuses 
 Linux host OpsTend creates the copy anew from the command that made the original, under the
 new name, with the networks and restart policy the original has now; volumes are shared and
 mounted with the original's ID mapping, so no owner changes on disk. The agent checks it like
-every new container. Only containers OpsTend made for an app (label `opstend.workload`) are
-copied. Secrets in the environment are not read for it and do not reach messages or records.
+every new container: without the protection it is refused, whoever made the original. The
+container's `.Config.Env` is not read. Values given with `--env` are part of the create command:
+they go on to the copy and are removed from error messages.
