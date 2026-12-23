@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 
 /** The code an authenticator app would show (RFC 6238). */
 function totp(key: string, at = Date.now()) {
@@ -12,6 +12,26 @@ function totp(key: string, at = Date.now()) {
   const digest = createHmac("sha1", raw).update(step).digest();
   const offset = digest[digest.length - 1] & 0x0f;
   return String((digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** "Cancel" only closes the preview: the job stays open in the demo every test shares and locks
+ * pages for later ones. So the job `steps` made is rejected afterwards, also when a step failed. */
+async function rejectingItsPreview(page: Page, steps: () => Promise<void>) {
+  const made: Promise<string | undefined>[] = [];
+  const note = (response: Response) => {
+    if (response.request().method() !== "POST" || !response.ok()) return;
+    made.push(response.json().then((body) => (body?.state === "awaiting_approval" ? (body.id as string) : undefined), () => undefined));
+  };
+  page.on("response", note);
+  try {
+    await steps();
+  } finally {
+    page.off("response", note);
+    const { csrf } = await (await page.request.get("/api/session")).json();
+    for (const id of await Promise.all(made)) {
+      if (id) expect((await page.request.post(`/api/jobs/${id}/reject`, { headers: { "x-csrf-token": csrf }, data: { reason: "" } })).ok()).toBe(true);
+    }
+  }
 }
 
 // The tests run in the order of this file, in one worker, against one demo. Not in serial
@@ -588,36 +608,42 @@ test("removing a node shows what it means before anything happens", async ({ pag
 });
 
 test("a setting of an installed application is changed as a job", async ({ page }) => {
-  await page.goto("/#/apps/mqtt-broker");
-  const button = page.getByRole("button", { name: "Apply changes" });
-  await expect(button).toBeDisabled();
-  await page.locator('input[name="change-allow_anonymous"]').check();
-  await button.click();
-  await expect(page.getByRole("dialog")).toContainText("allow_anonymous");
-  await expect(page.getByRole("dialog")).toContainText("copy of the data");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await rejectingItsPreview(page, async () => {
+    await page.goto("/#/apps/mqtt-broker");
+    const button = page.getByRole("button", { name: "Apply changes" });
+    await expect(button).toBeDisabled();
+    await page.locator('input[name="change-allow_anonymous"]').check();
+    await button.click();
+    await expect(page.getByRole("dialog")).toContainText("allow_anonymous");
+    await expect(page.getByRole("dialog")).toContainText("copy of the data");
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
 });
 
 test("a newer adapter version is offered with what it changes and installed as a job", async ({ page }) => {
-  await page.goto("/#/updates");
-  await expect(page.getByRole("link", { name: /ntfy/ })).toContainText("Adapter 0.9.0 → 1.0.0");
-  await page.getByRole("link", { name: /ntfy/ }).click();
-  const offer = page.getByTestId("adapter-update");
-  await expect(offer).toContainText("v2.13.0 → v2.14.0 (sha256:5555555555");
-  await offer.getByRole("button", { name: "Update" }).click();
-  await expect(page.getByRole("dialog")).toContainText("version 1.0.0 of its adapter");
-  await expect(page.getByRole("dialog")).toContainText("copy of its data");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await rejectingItsPreview(page, async () => {
+    await page.goto("/#/updates");
+    await expect(page.getByRole("link", { name: /ntfy/ })).toContainText("Adapter 0.9.0 → 1.0.0");
+    await page.getByRole("link", { name: /ntfy/ }).click();
+    const offer = page.getByTestId("adapter-update");
+    await expect(offer).toContainText("v2.13.0 → v2.14.0 (sha256:5555555555");
+    await offer.getByRole("button", { name: "Update" }).click();
+    await expect(page.getByRole("dialog")).toContainText("version 1.0.0 of its adapter");
+    await expect(page.getByRole("dialog")).toContainText("copy of its data");
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
 });
 
 test("a newer application version is offered and installed as a job", async ({ page }) => {
-  await page.goto("/#/updates");
-  await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
-  await page.getByRole("link", { name: /Uptime Kuma/ }).click();
-  await expect(page.getByText("New major version")).toBeVisible();
-  await page.getByRole("button", { name: "Update" }).click();
-  await expect(page.getByRole("dialog")).toContainText("copy of its data");
-  await page.getByRole("button", { name: "Cancel" }).click();
+  await rejectingItsPreview(page, async () => {
+    await page.goto("/#/updates");
+    await expect(page.getByRole("link", { name: /MQTT Broker/ })).toContainText("new image");
+    await page.getByRole("link", { name: /Uptime Kuma/ }).click();
+    await expect(page.getByText("New major version")).toBeVisible();
+    await page.getByRole("button", { name: "Update" }).click();
+    await expect(page.getByRole("dialog")).toContainText("copy of its data");
+    await page.getByRole("button", { name: "Cancel" }).click();
+  });
 });
 
 test("an offered version shows its release notes as text and the advisory it fixes", async ({ page }) => {

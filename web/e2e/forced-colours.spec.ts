@@ -14,7 +14,8 @@ for (const path of ["/", "/settings?tab=notifications", "/apps/mqtt-broker?tab=c
       const paper = getComputedStyle(document.body).backgroundColor;
       return [...document.querySelectorAll("main :is(.card, .btn:not(.ghost), input.field, select.field)")]
         .filter((el) => el.checkVisibility())
-        .filter((el) => { const s = getComputedStyle(el); return parseFloat(s.borderTopWidth) < 1 || s.borderTopStyle === "none" || s.borderTopColor === paper; })
+        // A field in a box takes its edge from the box: the box is what has to have one.
+        .filter((el) => { const s = getComputedStyle(el.matches(".fbox > .field") ? el.parentElement! : el); return parseFloat(s.borderTopWidth) < 1 || s.borderTopStyle === "none" || s.borderTopColor === paper; })
         .map((el) => `${el.className} ${el.textContent!.trim().slice(0, 30)}`);
     });
     expect(bare).toEqual([]);
