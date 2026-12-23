@@ -54,6 +54,7 @@ from opstend.proxmox.firewall_write import (
     Plan,
     apply,
     effective,
+    elsewhere,
     make_plan,
     network,
     target_of,
@@ -266,6 +267,8 @@ async def resolve(
                     what=blocked_text(blocked),
                 )
             )
+        if any(firewall_access.inside(n, found.kept) is None for n in needs.named):
+            raise elsewhere()
     return found
 
 

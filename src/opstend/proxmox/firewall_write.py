@@ -99,6 +99,16 @@ def network(value: str) -> str:
     return str(found)
 
 
+def elsewhere() -> ChangeError:
+    """Networks named where no list of them is kept: said, not passed over in silence."""
+    return ChangeError(
+        tr(
+            "Which networks keep access is decided for the datacenter, not here: Systems → "
+            "Proxmox clusters, “Who keeps access”."
+        )
+    )
+
+
 def clean_rule(rule: dict[str, Any]) -> dict[str, Any]:
     """A rule as asked for, checked and normalised; raises `ChangeError` for anything
     that is not a rule Proxmox understands."""
@@ -185,6 +195,10 @@ class Change(BaseModel):
         clean_options(self.scope, self.options)
         for item in [*self.management, *self.management_remove]:
             network(item)
+        if self.management_remove and self.scope != "cluster":
+            raise elsewhere()
+        if self.management and self.scope == "guest":
+            raise elsewhere()
         if (self.scope == "cluster") != (self.name == ""):
             raise ChangeError(tr("A node or guest needs a name; the datacenter has none."))
         if (self.scope == "node" and (self.aliases or self.ipsets or self.groups)) or (

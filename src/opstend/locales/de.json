@@ -4996,6 +4996,7 @@
  "Whether it is on, which applications may use it, which providers are approved and whether it is in use now.": "Ob er eingeschaltet ist, welche Anwendungen ihn nutzen dürfen, welche Anbieter freigegeben sind und ob er gerade genutzt wird.",
  "Which Caddy runs?": "Welcher Caddy läuft?",
  "Which application fits for monitoring?": "Welche Anwendung passt für Monitoring?",
+ "Which networks keep access is decided for the datacenter, not here: Systems → Proxmox clusters, “Who keeps access”.": "Welche Netze Zugriff behalten, wird für das Rechenzentrum festgelegt, nicht hier: Systeme → Proxmox-Cluster, „Wer behält Zugriff“.",
  "Which of codex, gemini and ollama are offered for signing in, separated by commas; empty for none.": "Welche von codex, gemini und ollama zur Anmeldung angeboten werden, durch Kommas getrennt; leer für keine.",
  "Which permissions does Zorec need for night-time fixes?": "Welche Berechtigungen braucht Zorec für nächtliche Reparaturen?",
  "Which port does the application listen on?": "Auf welchem Port lauscht die Anwendung?",

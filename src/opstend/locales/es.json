@@ -4996,6 +4996,7 @@
  "Whether it is on, which applications may use it, which providers are approved and whether it is in use now.": "Indica si la vía está activada, qué aplicaciones pueden usarla, qué proveedores están aprobados y si está en uso.",
  "Which Caddy runs?": "¿Qué Caddy se ejecuta?",
  "Which application fits for monitoring?": "¿Qué aplicación sirve para supervisión?",
+ "Which networks keep access is decided for the datacenter, not here: Systems → Proxmox clusters, “Who keeps access”.": "Las redes que conservan el acceso se eligen para el centro de datos, no aquí: Sistemas → Clústeres de Proxmox, «Quién conserva el acceso».",
  "Which of codex, gemini and ollama are offered for signing in, separated by commas; empty for none.": "Cuáles de codex, gemini y ollama se ofrecen para iniciar sesión, separados por comas; vacío para ninguno.",
  "Which permissions does Zorec need for night-time fixes?": "¿Qué permisos necesita Zorec para las correcciones nocturnas?",
  "Which port does the application listen on?": "¿En qué puerto escucha la aplicación?",

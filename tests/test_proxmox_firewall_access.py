@@ -280,6 +280,21 @@ async def test_a_node_says_that_its_access_comes_from_the_datacenter(tmp_path):
         await prepare(rt, action, node.model_copy(update={"management": ["10.60.0.0/16"]}))
 
 
+async def test_a_network_named_where_no_list_is_kept_is_refused(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    fake.level("/nodes/cn-1/firewall").options["enable"] = "1"
+    await make(rt, action, enable(management=[DIAL_IN]))
+    # Nothing else changes at the node: "holds this already" would pass over the network.
+    await prepare(rt, action, Change(scope="node", name="cn-1", management=[DIAL_IN]))
+    for change in (
+        Change(scope="node", name="cn-1", management=["10.60.0.0/16"]),
+        Change(scope="node", name="cn-1", management_remove=[DIAL_IN]),
+        Change(scope="guest", name="pve:home:9740", management=[DIAL_IN]),
+    ):
+        with pytest.raises((ChangeError, JobError), match="decided for the datacenter"):
+            await prepare(rt, action, change)
+
+
 # -- what the page shows --------------------------------------------------------------------
 
 NETWORKS = [
