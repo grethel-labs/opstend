@@ -4,7 +4,6 @@
     {
       "files": [
         "src/components/FirstSteps.tsx",
-        "src/components/ProxmoxFirewall.tsx",
         "src/components/Recovery.tsx",
         "src/components/RunCatalogTrial.tsx",
         "src/components/SoftwareDiscovery.tsx",
@@ -22,7 +21,6 @@
         "src/pages/ModelService.tsx",
         "src/pages/Operations.tsx",
         "src/pages/OwnBackup.tsx",
-        "src/pages/ProxmoxClusters.tsx",
         "src/pages/Recovery.tsx",
         "src/pages/SecretsSettings.tsx",
         "src/pages/Security.tsx",
