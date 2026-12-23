@@ -89,6 +89,7 @@ from opstend.core.jobs import (
     Job,
     JobError,
     JobState,
+    NotStored,
     Step,
     StepState,
 )
@@ -2429,6 +2430,9 @@ class Runtime:
             try:
                 try:
                     adopted = await self.engine.adopt(job.id)
+                except NotStored as exc:  # no reason to end it; its target stays taken
+                    log.warning("job %s is taken up in the next round: %s", job.id, exc.__cause__)
+                    continue
                 except Exception:
                     log.exception("job %s could not be taken up; it ends", job.id)
                     adopted = await self.engine.give_up(job.id)
