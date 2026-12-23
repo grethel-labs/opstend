@@ -131,7 +131,7 @@ function EntryImage({ id, entry, start }: { id: string; entry: Entry; start: Sta
   if (!open) return <Button id={id} name={t("Change the image")} small effect="look" onPress={() => setOpen(true)} />;
   return (
     <form className="stack public-image" onSubmit={(e) => { e.preventDefault(); void use(image.trim()); }}>
-      <Field id={`${id}/name`} name={t("Image, named by its digest")} mono field="entry-new-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={setImage} share="value" required help={t(IMAGE_HELP)} />
+      <Field id={`${id}/name`} name={t("Image, named by its digest")} mono field="entry-new-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={setImage} required help={t(IMAGE_HELP)} />
       <div className="row public-actions">
         <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" small effect="change" submit call="PUT /api/public-entry/{}/image" onPress={() => use(image.trim())} />
         {entry.own_image && <Button id={`${id}/provided`} name={t("Use the image OpsTend provides")} small effect="change" call="PUT /api/public-entry/{}/image" onPress={() => use("")} />}
@@ -177,7 +177,7 @@ function RunEntry({ state, start }: { state: EntryState; start: Start }) {
         )}
         {!second && own && (
           <>
-            <Field id={`${id}/directory`} name={t("ACME directory")} mono field="entry-directory" placeholder="https://ca.example.org/acme/acme/directory" value={directory} onChange={setDirectory} share="value" required />
+            <Field id={`${id}/directory`} name={t("ACME directory")} mono field="entry-directory" placeholder="https://ca.example.org/acme/acme/directory" value={directory} onChange={setDirectory} required />
             <Field id={`${id}/root`} name={t("Root certificate (PEM)")} mono lines={4} field="entry-root" value={root} onChange={setRoot} />
           </>
         )}
@@ -187,8 +187,8 @@ function RunEntry({ state, start }: { state: EntryState; start: Start }) {
             options={[{ value: "provided", name: t("The image OpsTend provides"), help: t("The official Caddy image. OpsTend keeps it up to date.") },
               { value: "own", name: t("An image of my own"), help: t("For example Caddy built with plugins, or a copy in your own registry.") }]} />
         )}
-        {!second && ownImage && <Field id={`${id}/image`} name={t("Image, named by its digest")} mono field="entry-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={setImage} share="value" required help={t(IMAGE_HELP)} />}
-        <Field id={`${id}/addresses`} name={t("Public address of this entry (optional)")} mono field="entry-addresses" placeholder="203.0.113.7" value={addresses} onChange={setAddresses} share="value"
+        {!second && ownImage && <Field id={`${id}/image`} name={t("Image, named by its digest")} mono field="entry-image" placeholder={IMAGE_EXAMPLE} value={image} onChange={setImage} required help={t(IMAGE_HELP)} />}
+        <Field id={`${id}/addresses`} name={t("Public address of this entry (optional)")} mono field="entry-addresses" placeholder="203.0.113.7" value={addresses} onChange={setAddresses}
           help={t("The address the internet reaches this entry at, usually your router's. With it OpsTend can check that a host name points to the right place.")} />
         <div><Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit call="POST /api/public-entry" disabled={!chosen && t("No free Linux host that OpsTend manages.")} onPress={run} /></div>
         {!state.hosts.length && <p className="small muted">{t("No free Linux host that OpsTend manages.")}</p>}

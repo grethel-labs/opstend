@@ -70,7 +70,7 @@ export function EmergencyPath({ workload, canAct, isAdmin, onStart }: { workload
           <fieldset className="stack public-set">
             <legend>{t("Allow an application")}</legend>
             <Choice id={`${ID}/app`} name={t("Application")} value={chosen ?? ""} onChange={setApp} options={data.apps.map((a) => ({ value: a.id, name: a.name }))} />
-            <Field id={`${ID}/alias`} name={t("The local model name it asks for")} value={alias} onChange={setAlias} share="value" />
+            <Field id={`${ID}/alias`} name={t("The local model name it asks for")} value={alias} onChange={setAlias} />
             {models.length === 0 && <span className="muted">{t("No provider is connected in the gateway yet: sign in or add a connection there first.")}</span>}
             {models.map((m) => (
               <Switch key={m.id} id={`${ID}/model/${m.id.replaceAll("/", ":")}`} name={m.id} on={chain.includes(m.id)} onChange={(on) => setChain(on ? [...chain, m.id] : chain.filter((x) => x !== m.id))}>

@@ -77,7 +77,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
         <Choice id={`${id}/port`} name={t("Port")} field="entry-port" value={String(port)} onChange={(v) => { setPort(Number(v)); setRules([]); }}
           options={ports.map((p, i) => ({ value: String(i), name: `${p.service}:${p.port}` }))} />
       )}
-      <Field id={`${id}/hostname`} name={t("Host name")} mono field="entry-hostname" placeholder="media.example.org" value={hostname} share="value" required
+      <Field id={`${id}/hostname`} name={t("Host name")} mono field="entry-hostname" placeholder="media.example.org" value={hostname} required
         onChange={(v) => { setHostname(v); forget(); }} help={t("A name of your own domain. Its DNS record must point to the entry before you publish.")} />
       <AccessChoice id={id} field="entry" limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="192.168.1.0/24, 10.213.0.0/24" />
       <SignInDefault id={`${id}/sign-in`} limited={limited} value={signIn} onChange={setSignIn} field="entry-sign-in" />
@@ -88,7 +88,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
       {checks && <Preflight checks={checks} testid="preflight" />}
       {error && <div className="banner warn small" role="alert">{error}</div>}
       <div className="row public-actions">
-        <Button id={`${id}/check`} name={t("Check the name")} effect="look" disabled={!name && t("Type a host name first.")} onPress={() => check({ hostname: name, certificate })} />
+        <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={() => check({ hostname: name, certificate })} />
         <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={!name && t("Type a host name first.")} onPress={prepare} />
         <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={() => setOpen(false)} />
       </div>
@@ -187,7 +187,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
               options={[{ value: "", name: t("Choose"), disabled: true }, ...(choices ?? [])]} />
           ) : (
             <>
-              <Field id={`${id}/address`} name={t("Private address")} mono field="publish-address" placeholder="192.168.1.60" value={address} onChange={setAddress} share="value" required
+              <Field id={`${id}/address`} name={t("Private address")} mono field="publish-address" placeholder="192.168.1.60" value={address} onChange={setAddress} required
                 help={t("An address in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10.")} />
               <Choice id={`${id}/via`} name={t("Reached by")} field="publish-via" value={via} onChange={setVia}
                 options={[{ value: "", name: t("The VPN hub") }, ...targets.nodes.map((n) => ({ value: n.id, name: n.name }))]} />
@@ -209,7 +209,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
             <Field id={`${id}/public-port`} name={t("Public port of the entry")} type="number" mono field="publish-public-port" min={1} max={65535} placeholder={targetPort ? String(targetPort) : ""}
               value={publicPort} onChange={setPublicPort} help={t("Empty: the same number as at the target. Ports 22, 80, 443, 8443 and the VPN's port are taken.")} />
           )}
-          <Field id={`${id}/hostname`} name={t("Host name")} mono field="publish-hostname" placeholder="media.example.org" value={hostname} share="value" required onChange={(v) => { setHostname(v); forget(); }}
+          <Field id={`${id}/hostname`} name={t("Host name")} mono field="publish-hostname" placeholder="media.example.org" value={hostname} required onChange={(v) => { setHostname(v); forget(); }}
             help={layer4 ? t("The name people use; its DNS record should point to the entry.") : t("A name of your own domain. Its DNS record must point to the entry before you publish.")} />
           <AccessChoice id={id} field="publish" limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="198.51.100.0/24, 10.213.0.0/24"
             open={layer4 ? { on: openChoice, set: setOpenChoice } : null} admin={admin ? { on: adminChoice, set: setAdminChoice, port: targetPort } : null} />
@@ -225,7 +225,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
           {checks && <Preflight checks={checks} testid="publish-preflight" />}
           {error && <div className="banner warn small" role="alert">{error}</div>}
           <div className="row public-actions">
-            <Button id={`${id}/check`} name={t("Check the name")} effect="look" disabled={!name && t("Type a host name first.")} onPress={checkName} />
+            <Button id={`${id}/check`} name={t("Check the name")} effect="change" by="person" call="POST /api/publications/preflight" disabled={!name && t("Type a host name first.")} onPress={checkName} />
             <Button id={`${id}/prepare`} name={t("Prepare")} look="primary" effect="change" submit disabled={missing || unconfirmed} onPress={prepare} />
             <Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={onClose} />
           </div>

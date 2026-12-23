@@ -8,7 +8,7 @@ export function Way({ id, row, external }: { id: string; row: PublicEntryRow; ex
   const s = row.status;
   const layer4 = isLayer4(row);
   const signedIn = !layer4 && row.sign_in?.mode === "required";
-  const name = row.workload_name ?? row.target_name ?? row.target;
+  const name = (row.workload_id ? row.workload_name ?? row.workload_id : row.target_name ?? row.workload_name) ?? row.target;
   const path = row.workload_id ? `/apps/${row.workload_id}`
     : row.endpoint?.kind === "guest" ? `/guests/${encodeURIComponent(row.endpoint.guest ?? "")}`
       : row.endpoint?.kind === "host" ? `/hosts/${encodeURIComponent(row.endpoint.host ?? "")}` : null;

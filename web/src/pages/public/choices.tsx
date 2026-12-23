@@ -17,7 +17,7 @@ export function AccessChoice({ id, field, limited, onLimited, ranges, onRanges, 
     <>
       <Choice id={`${id}/access`} name={t("Who may open it?")} look="list" field={`${field}-${field === "access" ? "mode" : "access"}`} value={limited ? "limited" : "everyone"} onChange={(v) => onLimited(v === "limited")}
         options={[{ value: "everyone", name: t("Everyone who knows the name") }, { value: "limited", name: t("Only these address ranges") }]} />
-      {limited && <Field id={`${id}/ranges`} name={t("Address ranges")} labelHidden mono field={`${field}-ranges`} placeholder={rangesExample} value={ranges} onChange={onRanges} share="value" required />}
+      {limited && <Field id={`${id}/ranges`} name={t("Address ranges")} labelHidden mono field={`${field}-ranges`} placeholder={rangesExample} value={ranges} onChange={onRanges} required />}
       {open && !limited && <Switch id={`${id}/open`} name={t("Yes, this port is open to everyone on the internet.")} field={`${field}-open`} on={open.on} onChange={open.set} />}
       {admin && <Switch id={`${id}/admin`} name={t("Port {port} administers a machine. Yes, publish it to everyone without a sign-in in front.", { port: admin.port })} field={`${field}-admin`} on={admin.on} onChange={admin.set} />}
     </>
@@ -73,7 +73,7 @@ export function PathsChoice({ id, rules, onRules, groups, onGroups, closed, aska
         return (
           <div key={key} className="row public-path">
             {known ? <span><span className="mono">{r.path}</span> · {known.label}</span>
-              : <Field id={`${id}/path/${key}`} name={t("Path")} labelHidden mono field={`${field}-path-${i}`} placeholder="/admin" value={r.path} onChange={(path) => change(key, { path })} share="value" required />}
+              : <Field id={`${id}/path/${key}`} name={t("Path")} labelHidden mono field={`${field}-path-${i}`} placeholder="/admin" value={r.path} onChange={(path) => change(key, { path })} required />}
             <Choice id={`${id}/mode/${key}`} name={t("What happens at {path}", { path: r.path })} labelHidden field={`${field}-mode-${i}`} value={r.mode} onChange={(mode) => change(key, { mode: mode as PathMode })}
               options={[{ value: "blocked", name: t("Blocked") }, ...(canAsk || r.mode === "sign_in" ? [{ value: "sign_in", name: t("Only after sign-in") }] : []), { value: "open", name: t("Open") }]} />
             {!known && <Button id={`${id}/remove/${key}`} name={t("Remove")} small effect="draft" onPress={() => onRules(rules.filter((x) => (x.key ?? x.path) !== key))} />}
@@ -81,7 +81,7 @@ export function PathsChoice({ id, rules, onRules, groups, onGroups, closed, aska
         );
       })}
       {asksSignIn(rules) && (
-        <Field id={`${id}/groups`} name={t("Only these groups (optional)")} mono field={`${field}-groups`} placeholder="family, ops" value={typed} share="value"
+        <Field id={`${id}/groups`} name={t("Only these groups (optional)")} mono field={`${field}-groups`} placeholder="family, ops" value={typed}
           onChange={(v) => { setTyped(v); onGroups(words(v).map((g) => g.toLowerCase())); }} />
       )}
       <div><Button id={`${id}/add`} name={t("Add a path")} small effect="draft" onPress={() => onRules([...rules, { path: "", mode: "blocked", key: `new-${++added}` }])} /></div>
@@ -115,7 +115,7 @@ export function SignInChoice({ id, value, onChange, field }: { id: string; value
                 onChange={(on) => type((on ? [...chosen, g.toLowerCase()] : chosen.filter((x) => x !== g.toLowerCase())).join(", "))} />)}
             </div>
           )}
-          <Field id={`${id}/groups`} name={t("Only these groups (optional)")} mono field={`${field}-groups`} placeholder="family, ops" value={typed} share="value" onChange={type}
+          <Field id={`${id}/groups`} name={t("Only these groups (optional)")} mono field={`${field}-groups`} placeholder="family, ops" value={typed} onChange={type}
             help={data.listed ? t("Groups of the sign-in service: {groups}. Empty: everyone who can sign in.", { groups: data.groups.join(", ") || "-" }) : t("Names of groups in the sign-in service, separated by commas. Empty: everyone who can sign in.")} />
         </>
       )}
