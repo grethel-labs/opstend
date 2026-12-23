@@ -6,8 +6,8 @@ Ce guide vous mène d'une machine vide à une flotte qui s'occupe d'elle-même :
 contrôleur, un deuxième hôte, les services système, Zorec et les vérifications du premier
 jour. Il suit une vraie installation de la version actuelle sur une machine Debian 13
 neuve, avec une deuxième machine Ubuntu 24.04 ; les durées ci-dessous y ont été mesurées.
-L'application montre les mêmes étapes dans la carte **Premiers pas** de la page
-**Exploitation**, jusqu'à ce qu'elles soient faites.
+L'application montre les mêmes étapes sous **Premiers pas** sur la feuille **Votre parc
+sur une feuille** ; la page **Exploitation** y renvoie jusqu'à ce qu'elles soient faites.
 
 ## Ce qu'il vous faut
 
@@ -159,11 +159,12 @@ Ensuite, dans **Paramètres → Zorec et IA** :
 
 ## 5. Le premier jour
 
-La carte **Premiers pas** de la page **Exploitation** montre ces étapes jusqu'à ce que
-chacune soit faite ; **Masquer** la retire pour votre compte. Une étape en échec dit
-pourquoi.
+La feuille **Votre parc sur une feuille** montre ces étapes jusqu'à ce que chacune soit
+faite ; après la connexion, vous y arrivez, et la page **Exploitation** y renvoie. **Ne plus
+proposer au démarrage** fait d'**Exploitation** votre page de départ ; la feuille reste dans
+la navigation, sous Aide. Une étape en échec dit pourquoi.
 
-![La carte Premiers pas sur la page Exploitation](../first-fleet/first-steps.png)
+![Les premiers pas sur la feuille](../first-fleet/first-steps.png)
 
 | Étape | Où | Faite quand |
 | --- | --- | --- |

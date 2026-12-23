@@ -23,7 +23,7 @@ test("without the demo's address the app is the app; the page is there for tests
   const [root, ...others] = await tab.evaluate(async () => { await page.ready(); return page.index(); });
   expect(root).toEqual({ id: "page", parent: null, kind: "page", name: "OpsTend", marks: [], actions: [] });
   // Everything else belongs to the frame: it, or what it stands in, is one of these.
-  const frame = ["brand", ...["operations", "systems", "applications", "jobs", "network", "security", "updates", "subscriptions", "cluster", "settings", "my-keys", "my-subscriptions"].map((area) => `nav/${area}`), "theme", "search", "zorec"];
+  const frame = ["brand", ...["operations", "systems", "applications", "jobs", "network", "security", "updates", "subscriptions", "cluster", "settings", "sheet", "my-keys", "my-subscriptions"].map((area) => `nav/${area}`), "theme", "search", "zorec"];
   const parents = new Map(others.map((entry) => [entry.id, entry.parent]));
   const top = (id: string): string => { const up = parents.get(id); return !up || up === "page" ? id : top(up); };
   expect(others.map((entry) => entry.id).filter((id) => !frame.includes(top(id)))).toEqual([]);

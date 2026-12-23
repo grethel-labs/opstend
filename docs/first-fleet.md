@@ -6,7 +6,8 @@ This guide takes you from an empty machine to a fleet that looks after itself: o
 controller, a second host, the system services, Zorec and the checks of the first day. It
 follows a real installation of the current release on a fresh Debian 13 machine with a
 second Ubuntu 24.04 machine; the times below were measured there. The same steps appear in
-the app as the **First steps** card on the **Operations** page until they are done.
+the app under **First steps** on the sheet **Your fleet on one sheet**; the **Operations**
+page points to it until they are done.
 
 ## What you need
 
@@ -150,10 +151,12 @@ Then, under **Settings → Zorec & AI**:
 
 ## 5. The first day
 
-The **First steps** card on the **Operations** page shows these steps until each is done;
-**Hide** removes it for your account. A step that fails says why.
+The sheet **Your fleet on one sheet** shows these steps until each is done; after signing in
+you land there, and the **Operations** page links to it. **Do not offer at the start again**
+makes **Operations** your start page; the sheet stays in the navigation under Help. A step
+that fails says why.
 
-![The first steps card on the Operations page](first-fleet/first-steps.png)
+![The first steps on the sheet](first-fleet/first-steps.png)
 
 | Step | Where | Done when |
 | --- | --- | --- |

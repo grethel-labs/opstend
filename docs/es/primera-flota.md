@@ -6,8 +6,8 @@ Esta guía te lleva de una máquina vacía a una flota que se cuida sola: un con
 segundo host, los servicios del sistema, Zorec y las comprobaciones del primer día. Sigue
 una instalación real de la versión actual en una máquina Debian 13 nueva, con una segunda
 máquina Ubuntu 24.04; los tiempos de abajo se midieron allí. La aplicación muestra los
-mismos pasos en la tarjeta **Primeros pasos** de la página **Operación**, hasta que están
-hechos.
+mismos pasos en **Primeros pasos**, en la hoja **Tu flota en una hoja**; la página
+**Operación** remite a ella hasta que están hechos.
 
 ## Qué necesitas
 
@@ -154,10 +154,12 @@ Después, en **Ajustes → Zorec e IA**:
 
 ## 5. El primer día
 
-La tarjeta **Primeros pasos** de la página **Operación** muestra estos pasos hasta que cada
-uno está hecho; **Ocultar** la quita para tu cuenta. Un paso que falla dice por qué.
+La hoja **Tu flota en una hoja** muestra estos pasos hasta que cada uno está hecho; al
+iniciar sesión llegas a ella, y la página **Operación** remite a ella. **No volver a ofrecer
+al empezar** convierte **Operación** en tu página de inicio; la hoja sigue en la navegación,
+en Ayuda. Un paso que falla dice por qué.
 
-![La tarjeta Primeros pasos en la página Operación](../first-fleet/first-steps.png)
+![Los primeros pasos en la hoja](../first-fleet/first-steps.png)
 
 | Paso | Dónde | Hecho cuando |
 | --- | --- | --- |

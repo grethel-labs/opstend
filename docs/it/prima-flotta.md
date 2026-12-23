@@ -6,8 +6,8 @@ Questa guida ti porta da una macchina vuota a una flotta che si cura da sola: un
 controller, un secondo host, i servizi di sistema, Zorec e i controlli del primo giorno.
 Segue una vera installazione della versione attuale su una macchina Debian 13 nuova, con
 una seconda macchina Ubuntu 24.04; i tempi qui sotto sono stati misurati lì. L'app mostra
-gli stessi passi nella scheda **Primi passi** della pagina **Operatività**, finché non sono
-fatti.
+gli stessi passi sotto **Primi passi** nel foglio **La tua flotta su un foglio**; la pagina
+**Operatività** rimanda lì finché non sono fatti.
 
 ## Che cosa ti serve
 
@@ -158,11 +158,12 @@ Poi, in **Impostazioni → Zorec e IA**:
 
 ## 5. Il primo giorno
 
-La scheda **Primi passi** della pagina **Operatività** mostra questi passi finché ognuno
-non è fatto; **Nascondi** la toglie per il tuo account. Un passo che non riesce dice
-perché.
+Il foglio **La tua flotta su un foglio** mostra questi passi finché ognuno non è fatto; dopo
+l'accesso arrivi lì, e la pagina **Operatività** rimanda lì. **Non proporre più all'avvio**
+rende **Operatività** la tua pagina iniziale; il foglio resta nella navigazione, sotto
+Aiuto. Un passo che non riesce dice perché.
 
-![La scheda Primi passi sulla pagina Operatività](../first-fleet/first-steps.png)
+![I primi passi sul foglio](../first-fleet/first-steps.png)
 
 | Passo | Dove | Fatto quando |
 | --- | --- | --- |

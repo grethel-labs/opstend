@@ -42,7 +42,7 @@ test("every area is in the navigation or in More, once, at every size", () => {
 });
 
 test("what is only the person's own waits in More, also when everything else fits", () => {
-  expect(ids(split(areas(t, true), room(820, 1180)).more)).toEqual(["my-keys", "my-subscriptions"]);
+  expect(ids(split(areas(t, true), room(820, 1180)).more)).toEqual(["my-keys", "sheet", "my-subscriptions"]);
   // Who has nothing but that sees it at once, and needs no More.
   expect(split(ownAreas(t), room(390, 844))).toEqual({ shown: ownAreas(t), more: [] });
 });

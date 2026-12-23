@@ -1,0 +1,48 @@
+/* Operations, the first sheet and the tour (docs/design-look.md, sections 7 and 9). */
+.ops-hello { display: flex; gap: 20px; align-items: center; }
+.ops-bubble { position: relative; flex: 1; min-width: 0; max-width: 40em; padding: 14px 18px; display: grid; gap: 4px; }
+.ops-say { font: 400 1.375rem/1.3 var(--look-hand); }
+
+/* what waits for a person: yellow notes, a little turned */
+[data-el="ops/waits"] .list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+[data-el="ops/waits"] .line { display: block; padding: 0; }
+.ops-note.item { display: grid; gap: 8px; align-content: start; height: 100%; padding: 16px 18px; background: var(--look-note); border: 1.5px solid var(--look-fg); border-radius: 6px; rotate: -0.6deg; }
+[data-el="ops/waits"] li:nth-child(even) .ops-note { rotate: 0.5deg; }
+.ops-note h3 { font: 400 1.3125rem/1.25 var(--look-hand); }
+.ops-note .btn { white-space: normal; }
+
+/* machines, services and notes stand beside each other where there is room */
+:is([data-el="ops/fleet/hosts"], [data-el="sheet/fleet/hosts"], [data-el="ops/services"], [data-el="sheet/waits"]) .list { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); align-items: start; }
+:is([data-el="ops/fleet/hosts"], [data-el="sheet/fleet/hosts"], [data-el="sheet/waits"]) .line { display: block; padding: 0; }
+.sheet-where .flow-stage { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); width: 100%; }
+.ops-services .line { display: grid; gap: 4px; padding: 0; }
+.ops-address { overflow-wrap: anywhere; }
+.ops-address .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+.sheet-part { display: grid; gap: 10px; }
+.sheet-head { display: flex; gap: 12px; align-items: center; }
+.sheet-number { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border: 1.5px solid var(--look-fg); border-radius: 50%; background: var(--look-note); font: 400 1.25rem/1 var(--look-hand); }
+.sheet-head h2 { font: 400 1.375rem/1.25 var(--look-hand); }
+.sheet-where .drawn-box .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* The tour: its card stands under the page and takes its own room, so it never lies over what
+   it shows. The page scrolls in what is left. */
+.tour-card { position: fixed; z-index: 46; left: 50%; translate: -50% 0; bottom: calc(var(--bar-height) + 6px); width: min(720px, calc(100% - 16px)); display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; background: var(--look-card); border: 2.2px solid var(--look-accent); border-radius: 10px; max-height: 45dvh; overflow: auto; }
+.tour-card > div { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.tour-say { font: 400 1.1875rem/1.3 var(--look-hand); }
+html[data-touring] .shell .main { height: calc(100dvh - var(--tour-room, 0px) - var(--bar-height)); overflow-y: auto; }
+html[data-touring] .shell .nav { height: calc(100dvh - var(--tour-room, 0px)); }
+html[data-touring] .shell .content { padding-bottom: 24px; }
+html[data-touring] .zorec-fab { display: none; }
+@media (max-width: 699px) {
+  .ops-hello { gap: 12px; align-items: flex-start; }
+  .ops-say { font-size: 1.1875rem; }
+  .tour-card .zorec-stands { display: none; }
+}
+
+/* a link on a line of its own takes a tap */
+:is([data-el^="ops/"], [data-el^="sheet/"]) .text-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
+[data-el="sheet/steps"] .line .text-link { display: grid; align-content: center; gap: 4px; width: 100%; }
+[data-el="sheet/steps"] .line .text-link { padding: 4px 16px; }
+/* what the tour marks stands below the line at the top, with its badge */
+html[data-touring] [data-mark] { scroll-margin-top: 80px; }
