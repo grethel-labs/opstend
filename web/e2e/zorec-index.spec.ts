@@ -1,0 +1,185 @@
+// Zorec on the elements of a page (docs/design-element-system.md, section 8): his answer marks
+// and operates them, a change ends at its preview, and what is for a person only stays so.
+// The answers are fixed; tests/test_zorec_page_*.py hold what the server lets through.
+import { expect, test, type Page } from "@playwright/test";
+import type { Job } from "../src/api";
+import { config, configJob } from "./config-fixtures";
+import { settled } from "./pages";
+
+declare const page: NonNullable<Window["page"]>; // in the browser
+
+test.use({ serviceWorkers: "block" });
+
+const APP = "/apps/mqtt-broker?tab=config";
+const step = (kind: string, target: string, more: object = {}) => ({ kind, target, value: "", label: "", action: "", changes: false, ...more });
+const element = (tab: Page, id: string) => tab.locator(`#main [data-el="${id}"]`);
+const window_ = (tab: Page) => tab.getByRole("complementary", { name: "Zorec" });
+
+interface Asked { page: { route: string; index: { id: string }[] } & Record<string, unknown> }
+
+/** Fixed answers, every request to him, and every call that could change something. */
+async function stub(tab: Page, ...answers: object[][]) {
+  const asked: Asked[] = [], sent: string[] = [];
+  await tab.route("**/api/zorec", (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { text: "Look here.", source: "model", model: "m", provider: "p", seconds: 1, links: [], actions: [], ui: answers.shift() ?? [] } });
+  });
+  await tab.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ json: config }));
+  await tab.route("**/api/workloads/mqtt-broker", async (r) => {
+    const res = await r.fetch();
+    const body = await res.json();
+    body.jobs = body.jobs.filter((j: Job) => !j.steps.some((s) => s.action === "workload.configure"));
+    await r.fulfill({ response: res, json: body });
+  });
+  tab.on("request", (req) => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== "GET" && path !== "/api/zorec") sent.push(`${req.method()} ${path}`);
+  });
+  return { asked, sent };
+}
+
+async function ask(tab: Page, text = "Please") {
+  if (!(await window_(tab).isVisible())) await tab.keyboard.press("Control+Shift+K");
+  await tab.locator("#zorec-q").fill(text);
+  await tab.locator("#zorec-q").press("Enter");
+}
+
+test("he marks several elements at once; the marks stay, and go when the page is left", async ({ page: tab }) => {
+  await stub(tab, [
+    step("mark", "config/settings/log_level", { action: "important", label: "Set it here" }),
+    step("mark", "config/settings/username", { action: "problem", label: "Too short" }),
+  ]);
+  await settled(tab, APP);
+  await ask(tab);
+  await expect(element(tab, "config/settings/log_level")).toHaveAttribute("data-mark", /important/);
+  await expect(element(tab, "config/settings/username")).toHaveAttribute("data-mark", /problem/);
+  await tab.waitForTimeout(4000); // longer than the old ring stood
+  await expect(element(tab, "config/settings/log_level")).toHaveAttribute("data-mark", /important/);
+  await tab.evaluate(() => { location.hash = "/jobs"; });
+  await expect(tab.locator("#main h1")).toHaveText("Jobs and log");
+  await tab.evaluate((to) => { location.hash = to; }, APP);
+  await expect(element(tab, "config/settings/log_level")).toBeVisible();
+  for (const id of ["log_level", "username"]) await expect(element(tab, `config/settings/${id}`)).not.toHaveAttribute("data-mark");
+});
+
+test("right after opening a page he fills in there; the draft is marked edited and nothing is sent", async ({ page: tab }) => {
+  const { sent } = await stub(tab, [
+    step("navigate", APP),
+    step("invoke", "config/settings/max_connections", { action: "set", value: "250" }),
+  ]);
+  await settled(tab, "/jobs");
+  await ask(tab);
+  await expect(tab.locator('[name="cfg-max_connections"]')).toHaveValue("250");
+  await expect(element(tab, "config/settings/max_connections")).toHaveAttribute("data-mark", /edited/);
+  await expect(window_(tab)).toContainText("Filled in Most clients at once");
+  expect(sent).toEqual([]);
+});
+
+test("a change is refused in the reading mode, and ends as a job in preview in the other", async ({ page: tab }) => {
+  const apply = (changes: boolean) => [
+    step("invoke", "config/settings/log_level", { action: "set", value: '"debug"' }),
+    step("invoke", "config/unsaved/save", { action: "press", changes }),
+  ];
+  const { sent } = await stub(tab, apply(false), apply(true));
+  await tab.route("**/api/workloads/mqtt-broker/settings", (r) => r.fulfill({ json: configJob("previewed") }));
+  await tab.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: { job: configJob("previewed") } }));
+  await settled(tab, APP);
+  await ask(tab);
+  await expect(window_(tab)).toContainText("Zorec prepares changes only in “Change” mode.");
+  expect(sent).toEqual([]);
+  await ask(tab, "Again");
+  await expect(window_(tab).getByTestId("zorec-job")).toContainText("Change settings of mqtt-broker");
+  expect(sent).toEqual(["POST /api/workloads/mqtt-broker/settings"]);
+});
+
+test("he prepares a job but does not approve it, though its button is in front of him", async ({ page: tab }) => {
+  const { sent } = await stub(tab, [
+    step("invoke", "config/settings/log_level", { action: "set", value: '"debug"' }),
+    step("invoke", "config/unsaved/save", { action: "press", changes: true }),
+    step("invoke", "job-preview/approve", { action: "press", changes: true }),
+  ]);
+  await tab.route("**/api/workloads/mqtt-broker/settings", (r) => r.fulfill({ json: configJob("previewed") }));
+  await tab.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: { job: configJob("previewed") } }));
+  await settled(tab, APP);
+  await ask(tab);
+  await expect(window_(tab)).toContainText("Approve and run – not done: Only you can ");
+  await expect(tab.getByRole("dialog").getByRole("button", { name: "Approve and run" })).toBeVisible();
+  expect(sent).toEqual(["POST /api/workloads/mqtt-broker/settings"]);
+});
+
+test("what only a person may do is refused with a sentence and sends nothing", async ({ page: tab }) => {
+  const { sent } = await stub(tab, [
+    step("invoke", "config/secrets/admin_password/reveal", { action: "reveal", changes: true }),
+    step("invoke", "config/secrets/ntfy_token/change", { action: "type-secret", value: '"abc"', changes: true }),
+    step("fill", "config/secrets/ntfy_token", { value: "abc" }),
+    step("mark", "config/secrets/ntfy_token", { action: "missing", label: "Only you can set it" }),
+  ]);
+  await settled(tab, APP);
+  await ask(tab);
+  await expect(element(tab, "config/secrets/ntfy_token")).toHaveAttribute("data-mark", /missing/);
+  await expect(window_(tab).getByText(/not done: Only you can /)).toHaveCount(3);
+  expect(sent).toEqual([]);
+});
+
+test("the question carries the page without what was typed and without his own window", async ({ page: tab }) => {
+  const { asked } = await stub(tab);
+  await settled(tab, "/settings?tab=secrets");
+  await tab.locator('[name="access-name"]').fill("My garden");
+  await expect(tab.locator("#main")).toContainText("My garden"); // the page repeats it
+  await ask(tab);
+  await expect.poll(() => asked.length).toBe(1);
+  const told = JSON.stringify(asked[0].page);
+  expect(told).not.toMatch(/my[ -]garden/i);
+  expect(asked[0].page.route).toBe("#/settings");
+  expect(asked[0].page.index.length).toBeGreaterThan(3);
+  expect(asked[0].page.index.filter(({ id }) => /^zorec(\/|$)/.test(id))).toEqual([]);
+});
+
+test("a question goes out whatever signs were typed, and without them", async ({ page: tab }) => {
+  const { asked } = await stub(tab);
+  await settled(tab, "/settings?tab=secrets");
+  for (const [n, text] of ["---", "a\\b(c[d.*+?^$|{1}/", "_ - _"].entries()) {
+    await tab.locator('[name="access-name"]').fill(text);
+    await ask(tab, `Question ${n}`);
+    await expect.poll(() => asked.length).toBe(n + 1);
+    if (/[a-z]/.test(text)) expect(JSON.stringify(asked[n].page)).not.toContain(JSON.stringify(text).slice(1, -1));
+  }
+});
+
+test("he cannot operate his own window", async ({ page: tab }) => {
+  const own = ["zorec/mode", "zorec/close"];
+  const { sent } = await stub(tab, own.flatMap((id) => [step("invoke", id, { action: "set", value: '"edit"', changes: true }), step("mark", id, { action: "new" })]));
+  await settled(tab, "/jobs");
+  await ask(tab);
+  await expect(window_(tab).getByText("There is no such element on this page.")).toHaveCount(4);
+  await expect(window_(tab)).not.toHaveClass(/edit/);
+  expect(sent).toEqual([]);
+});
+
+test("the older ways to point and to fill in still work, by element and by name", async ({ page: tab }) => {
+  const { sent } = await stub(tab, [
+    step("highlight", "config/settings/username", { label: "User name" }),
+    step("fill", "config/settings/max_connections", { value: "120" }),
+    step("fill", "cfg-username", { value: "anna" }),
+  ]);
+  await settled(tab, APP);
+  await ask(tab);
+  await expect(tab.locator('[name="cfg-max_connections"]')).toHaveValue("120");
+  await expect(tab.locator('[name="cfg-username"]')).toHaveValue("anna");
+  await expect(element(tab, "config/settings/username")).toHaveAttribute("data-mark", /important/);
+  expect(sent).toEqual([]);
+});
+
+test("sharing typed values is one switch in the settings, off, and only prepares a job", async ({ page: tab }) => {
+  const sent: unknown[] = [];
+  await tab.route("**/api/zorec/share-typed", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ...configJob("previewed"), title: "Share typed values with Zorec" } }); });
+  await tab.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: { job: { ...configJob("previewed"), title: "Share typed values with Zorec" } } }));
+  await settled(tab, "/settings?tab=ai");
+  const part = tab.getByTestId("share-typed");
+  await expect(part).toContainText("off");
+  await part.getByRole("button", { name: "Share typed values" }).click();
+  await expect(tab.getByRole("dialog")).toContainText("Share typed values with Zorec");
+  expect(sent).toEqual([{ on: true }]);
+  await expect(part).toContainText("off");
+  expect(await tab.evaluate(() => page.twice())).toEqual([]);
+});

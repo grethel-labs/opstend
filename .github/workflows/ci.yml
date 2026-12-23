@@ -298,7 +298,7 @@ jobs:
       matrix:
         include:
           - { browser: chromium, projects: "desktop desktop-management guide fresh" }
-          - { browser: chromium, projects: "phone narrow" }
+          - { browser: chromium, projects: "phone narrow zorec" }
           - { browser: chromium, projects: "accessibility large online-demo unit" }
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           # Two jobs: together they were the longest one, and so the whole run's length.

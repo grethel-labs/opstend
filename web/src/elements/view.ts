@@ -76,6 +76,10 @@ export class PageView {
 
   find = (id: string): IndexEntry | undefined => this.register.find(id);
 
+  /** What an element says about itself, more than the index holds: what its actions take, what
+   * of its value may go to the language model. */
+  spec = (id: string): AnySpec | undefined => this.register.spec(id);
+
   /** Ids two elements carry at once: a mistake of the page, looked for by the tests. */
   twice = (): string[] => this.register.twice;
 
@@ -92,7 +96,8 @@ export class PageView {
     throw new PageLoading();
   };
 
-  private settled() {
+  /** Whether the page has drawn its address and holds its first data. */
+  settled() {
     // Pages that are no elements yet show their waiting with this one component.
     return this.holds === 0 && this.address === location.hash && !document.querySelector('[data-testid="loading"]');
   }

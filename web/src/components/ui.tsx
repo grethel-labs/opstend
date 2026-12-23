@@ -119,13 +119,14 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
       open={job !== null || error !== null}
       onClose={close}
       name={job ? job.title : t("That did not work")}
-      footer={
+      // Closed, it has no buttons: a page may hold several of these, and none of them is there.
+      footer={(job !== null || error !== null) && (
         <>
           <Button id="job-preview/cancel" name={t("Cancel")} effect="look" onPress={close} />
           {job && <Link id="job-preview/later" name={t("Decide later")} look="plain" to={`/jobs/${job.id}`} onOpen={() => setJob(null)} />}
           {job && <Button id="job-preview/approve" name={t("Approve and run")} look="primary" effect="change" by="person" call="POST /api/jobs/{}/approve" busy={busy} onPress={approve} />}
         </>
-      }
+      )}
     >
       {error && <div className="banner warn">{error}</div>}
       {job && (

@@ -13,12 +13,14 @@ from pydantic import BaseModel, Field
 
 from opstend import first_steps
 from opstend.api.console_api import parse_target, shell_on
+from opstend.core.jobs import Job, Step
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
 from opstend.zorec import agents
 from opstend.zorec.assistant import console_help
 from opstend.zorec.commands import Decision, classify, decide, redact
+from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     PRESETS,
     ModelInfo,
@@ -28,7 +30,15 @@ from opstend.zorec.providers import (
     build,
 )
 from opstend.zorec.reasons import reason
-from opstend.zorec.settings import AISettings, Capability, catalog, status
+from opstend.zorec.settings import (
+    SHARE_TYPED,
+    AISettings,
+    Capability,
+    catalog,
+    share_typed_effect,
+    shares_typed,
+    status,
+)
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -37,6 +47,10 @@ if TYPE_CHECKING:
 class SettingsChange(BaseModel):
     settings: dict[str, Any]  # AISettings as returned by GET (with has_key flags)
     api_keys: dict[str, str] = Field(default_factory=dict)  # provider id -> key (write-only)
+
+
+class ShareTyped(BaseModel):
+    on: bool = Field(description="Whether Zorec's language model may read typed text.")
 
 
 class ProviderTest(BaseModel):
@@ -155,6 +169,29 @@ async def known_values(rt: Runtime, target: str) -> list[str]:
     return out
 
 
+async def seen_page(rt: Runtime, raw: dict[str, Any] | None) -> tuple[Page, list[str]]:
+    """What of the open page Zorec's model may see, and the secret values that were looked
+    for: those of every application the page names. While one of them cannot be read
+    (OpenBao unreachable) Zorec still answers, without the values the page shows."""
+    text = json.dumps(raw or {}, ensure_ascii=False)
+    named = [
+        w
+        for w in rt.store.list("workload")
+        if w["id"] in text or (w.get("name") or w["id"]) in text
+    ]
+    ids = sorted({sid for w in named for sid in w.get("secrets", {}).values()})
+    found = await asyncio.gather(
+        *(asyncio.to_thread(rt.vault.reveal, sid) for sid in ids), return_exceptions=True
+    )
+    known = [str(v) for v in found if not isinstance(v, BaseException)]
+    # A secret that is gone (KeyError) has no value a page could show.
+    blind = any(isinstance(v, BaseException) and not isinstance(v, KeyError) for v in found)
+    page = await asyncio.to_thread(
+        Page.read, raw, known, share_typed=shares_typed(rt.store), blind=blind
+    )
+    return page, known
+
+
 def public(ai: AISettings) -> dict[str, Any]:
     data = ai.model_dump(mode="json")
     for p in data["providers"]:
@@ -187,6 +224,7 @@ def routes(
         return {
             **dump(status(ai)),
             "enabled": ai.enabled,
+            "share_typed": shares_typed(rt.store),
             "capabilities": sorted(c.value for c in Capability if ai.allowed(c)),
             "execution": ai.execution.model_dump(mode="json"),
             "kill_switch": rt.policy.kill_switch,
@@ -200,6 +238,7 @@ def routes(
         history = json.loads(rt.store.meta("zorec.selection") or "[]")
         return {
             "settings": public(rt.ai),
+            "share_typed": shares_typed(rt.store),
             "status": dump(status(rt.ai)),
             "catalog": dump(catalog()),
             "presets": [
@@ -212,8 +251,18 @@ def routes(
 
     @app.put("/api/zorec/settings")
     async def put_settings(body: SettingsChange, s: Any = Depends(admin)) -> dict[str, Any]:
-        """Save the AI settings. New API keys are encrypted."""
+        """Save the AI settings. New API keys are encrypted. Whether the model may read typed
+        text is not one of them: that is changed by a job (`POST /api/zorec/share-typed`).
+        """
         raw = dict(body.settings)
+        if "share_typed" in raw or SHARE_TYPED in raw:
+            raise HTTPException(
+                422,
+                tr(
+                    "Whether Zorec's model may read typed text is changed by a job, not saved "
+                    "with the other settings."
+                ),
+            )
         raw["providers"] = [
             {k: v for k, v in p.items() if k not in ("has_key", "secret_id")}
             for p in raw.get("providers", [])
@@ -261,6 +310,25 @@ def routes(
         )
         rt.publish({"type": "zorec.settings"})
         return {"settings": public(rt.ai), "status": dump(status(rt.ai))}
+
+    @app.post("/api/zorec/share-typed")
+    async def share_typed(body: ShareTyped, s: Any = Depends(admin)) -> Any:
+        """Prepare the job that lets Zorec's language model read what is typed into fields, or
+        that stops it (off by default). Secrets and passwords stay out in every case. The job
+        waits for an administrator's approval.
+        """
+        effect = share_typed_effect(body.on)
+        return dump(
+            await rt.engine.preview(
+                Job(
+                    title=effect,
+                    category="deploy",
+                    target="zorec",
+                    requested_by=s.user,
+                    steps=[Step(action=SHARE_TYPED, params={"on": body.on})],
+                )
+            )
+        )
 
     @app.post("/api/zorec/providers/test")
     async def test_provider(body: ProviderTest, _: Any = Depends(admin)) -> dict[str, Any]:

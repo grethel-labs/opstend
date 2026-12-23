@@ -2215,19 +2215,25 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     @app.post("/api/zorec")
     async def zorec(body: Ask, s: Session = Depends(viewer)) -> Any:
         """Ask Zorec. `mode` `edit` lets it prepare jobs (operators). The answer can contain text,
-        links, proposed jobs, actions in the app and commands.
+        links, proposed jobs, actions in the app and commands. `page` is the page the person has
+        open: `route`, `params`, `title` and its elements (`index`). Of these the language model
+        gets names, states and closed values, never a secret, and of typed text only its length
+        unless an administrator allowed more (`POST /api/zorec/share-typed`).
         """
         if s.ai:
             # AI programs ask at /api/zorec/agent, with its permission, limits and records.
             raise HTTPException(403, tr("This is for people. AI programs use ask_zorec."))
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
+        page, known = await zorec_api.seen_page(rt, body.page)
         # Results of commands come back in the question: keys never go to the model.
         answer = await rt.zorec().ask(
-            redact(body.question),
-            page=body.page,
+            redact(body.question, known),
+            page=page,
             mode=mode,
             lang=s.lang,
-            history=[{**turn, "content": redact(turn.get("content", ""))} for turn in body.history],
+            history=[
+                {**turn, "content": redact(turn.get("content", ""), known)} for turn in body.history
+            ],
             toolbox=Toolbox(app, s, rt.audit.record),
         )
         from opstend import model_service

@@ -58,6 +58,7 @@
       "POST /api/workloads/{}/relocate{path}",
       "POST /api/workloads/{}/settings",
       "POST /api/zorec/prepare",
+      "POST /api/zorec/share-typed",
       "PUT /api/public-entry/{}/image",
       "PUT /api/publications/{}/access",
       "PUT /api/publications/{}/paths",

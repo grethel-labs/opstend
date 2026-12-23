@@ -10,6 +10,9 @@ const largePort = port + 2;
 const shotsPort = port + 4;
 // The seam between the update band and the API reads a fresh demo that nothing has changed yet.
 const freshPort = port + 6;
+// Zorec with a language model: only this demo has one switched on, a stand-in that keeps what it is sent.
+const zorecPort = port + 7;
+const modelServer = { command: `node e2e/model-server.mjs ${port + 8}`, url: `http://127.0.0.1:${port + 8}/v1/models`, reuseExistingServer: !process.env.CI };
 const demo = (listen: number, extra = "") => ({
   command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
   cwd: "..",
@@ -28,7 +31,7 @@ const onlineDemo = {
 };
 
 // axe finds the same in every engine; the other engines run the app's own tests.
-const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|accessibility|look-rules|scale|elements\.perf|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|honest-labels|model-outline|accessibility|look-rules|scale|elements\.perf|\.unit)\.spec\.ts/ };
 const management = { testMatch: /management\.spec\.ts/ };
 const accessibility = { fullyParallel: true, testMatch: /(accessibility|look-rules)\.spec\.ts/ };
 const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
@@ -43,6 +46,7 @@ const chromium = [
   { name: "accessibility", use: { ...devices["Desktop Chrome"], viewport }, ...accessibility },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /(guide|screenshot-shots)\.spec\.ts/ },
   { name: "fresh", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${freshPort}` }, testMatch: /shop-reasons\.spec\.ts/ },
+  { name: "zorec", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${zorecPort}` }, fullyParallel: true, testMatch: /(honest-labels|model-outline)\.spec\.ts/ },
   { name: "phone", use: { ...devices["Pixel 7"] }, ...phone },
   { name: "narrow", use: { ...devices["Desktop Chrome"], viewport: small }, ...narrow },
   // Only measures times: one file at a time, or the measurements disturb each other.
@@ -78,6 +82,7 @@ if (["desktop", "accessibility", "phone", "narrow", "firefox", "firefox-narrow",
 if ([...selected].some((name) => name.endsWith("-management"))) servers.push(demo(managementPort));
 if (selected.has("guide")) servers.push(demo(guidePort), demo(shotsPort));
 if (selected.has("fresh")) servers.push(demo(freshPort));
+if (selected.has("zorec")) servers.push(demo(zorecPort), modelServer);
 if (selected.has("large")) servers.push(demo(largePort, " --scale 200"));
 if (selected.has("online-demo")) servers.push(onlineDemo);
 

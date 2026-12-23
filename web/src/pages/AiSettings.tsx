@@ -1,8 +1,9 @@
 import { GestureGallery } from "../components/mascot/GestureGallery";
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../api";
+import { api, type Job } from "../api";
 import { Icon } from "../components/Icon";
-import { Card, Loading, Pill } from "../components/ui";
+import { Card, Loading, Pill, useJobFlow } from "../components/ui";
+import { Button } from "../elements";
 import { ModelService } from "./ModelService";
 import { useCan, useData, useLang, useT, when, useTn } from "../lib";
 
@@ -38,6 +39,8 @@ type Decision = {
 };
 type Data = {
   settings: AISettings;
+  /** Whether the model may read what is typed; changed by a job, not saved with the rest. */
+  share_typed: boolean;
   status: { mode: "rules" | "model"; reason: string };
   catalog: { baseline: string[]; capabilities: Capability[]; requires: Record<string, string[]> };
   presets: Preset[];
@@ -192,6 +195,7 @@ export function AiSettings() {
             );
           })}
         </div>
+        <ShareTyped on={data.share_typed} />
         {(gained.length > 0 || lost.length > 0) && (
           <div className="diff" data-zorec="ai-permission-diff" aria-live="polite">
             <b>{t("When you save")}</b>
@@ -302,6 +306,21 @@ export function AiSettings() {
           </>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Whether Zorec's model may read typed text: prepares the job that switches it. */
+function ShareTyped({ on }: { on: boolean }) {
+  const t = useT();
+  const { start, dialog, busy } = useJobFlow(() => "/settings?tab=ai");
+  return (
+    <div className={`cap${on ? " on" : ""}`} data-testid="share-typed">
+      <div className="row"><b>{t("Share typed values with Zorec")}</b> <span className="pill plain">{on ? t("on") : t("off")}</span></div>
+      <p className="small muted">{t("When off, the language model only learns that a field is filled in and how long the text is. When on, it reads the text too. Secrets and passwords stay out in every case.")}</p>
+      <Button id="ai/share-typed" name={on ? t("Stop sharing typed values") : t("Share typed values")} action="switch" effect="change" call="POST /api/zorec/share-typed" small busy={busy}
+        onPress={() => start(() => api.post<Job>("/api/zorec/share-typed", { on: !on }))} />
+      {dialog}
     </div>
   );
 }

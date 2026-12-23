@@ -1,7 +1,7 @@
 # Design: one element system for every page, readable and operable by Zorec
 
 Status: approved by the owner, 2026-12-22. Built: the register, the marks and the base
-components; no page has moved to them yet. The decisions are in
+components, and Zorec on top of them (section 8). The decisions are in
 [section 13](#13-decided-2026-12-22). The numbers in
 [Speed](#7-speed) come from a small spike, not from the app.
 Goes together with the new look of the web app (designed separately): both replace the
@@ -365,6 +365,13 @@ How it is kept fast:
 - Marks touch one attribute and one badge; no layout is read while writing.
 
 ## 8. Zorec
+
+Built as described here. The tools are called `page_describe`, `page_mark` and
+`page_invoke`, because model providers allow no dot in a name. The whole index goes to
+the server with the question, which cuts the outline and answers `page_describe` from it.
+Zorec learns the elements of a page he opens himself with the next question; until then
+the browser checks what he asks for there. What a person typed is also taken out where
+the page repeats it, for example in a label. His own window is not part of the outline.
 
 - **Reads**: instead of 40 guessed nodes, the page's outline (sections and lists with
   their counts, all controls with name, state and actions), at most **6,000 characters**
