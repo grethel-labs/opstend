@@ -5,6 +5,7 @@ Also when OpsTend restarts meanwhile."""
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -20,7 +21,7 @@ from opstend.core.jobs import ActionRegistry, Engine, JobState, Step
 from opstend.proxmox import firewall, firewall_confirm, firewall_job
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import Change, ChangeError
-from test_proxmox_firewall_job import CLUSTER, world
+from test_proxmox_firewall_job import CLUSTER, dropped, world
 
 ME = "198.51.100.7"
 
@@ -172,7 +173,7 @@ async def test_without_a_confirmation_the_host_takes_it_back(tmp_path):
     await house.until_ready(job)
     assert house.timer_fires() == "rolled_back"
     done = await task
-    assert done.state == JobState.FAILED and not await house.on()
+    assert done.state == JobState.ROLLED_BACK and not await house.on()
     assert "Nobody confirmed in time" in done.steps[0].error
     after = await firewall.read_level(house.fake.client(), Place("cluster"))
     assert (after.options, after.rules, after.ipsets) == (
@@ -195,7 +196,7 @@ async def test_it_is_taken_back_when_opstend_no_longer_gets_in(tmp_path):
     house.agent.run = run
     await firewall_confirm.confirm(house.rt, CLUSTER, job, "anna")
     done = await task
-    assert done.state == JobState.FAILED and not await house.on()
+    assert done.state == JobState.ROLLED_BACK and not await house.on()
     assert "lost contact with host linux:cn-1" in done.steps[0].error
     assert "may still be there" not in done.steps[0].error  # it was put back
     assert "confirm" not in [r["op"] for r in house.agent.requests]
@@ -240,7 +241,7 @@ async def test_a_confirmation_the_timer_overtakes_is_not_called_confirmed(tmp_pa
     house.action._probe = slow
     await firewall_confirm.confirm(house.rt, CLUSTER, job, "anna")
     done = await task
-    assert done.state == JobState.FAILED and not await house.on()
+    assert done.state == JobState.ROLLED_BACK and not await house.on()
     assert "came too late" in done.steps[0].error and "confirmed that" not in done.message
 
 
@@ -250,7 +251,7 @@ async def test_a_host_that_does_not_answer_ends_the_waiting_too(tmp_path):
     job = await house.approved(turn_on())
     task = house.run(job)
     done = await task
-    assert done.state == JobState.FAILED and "Nobody confirmed" in done.steps[0].error
+    assert done.state == JobState.ROLLED_BACK and "Nobody confirmed" in done.steps[0].error
 
 
 # -- OpsTend restarts -----------------------------------------------------------------------
@@ -281,7 +282,7 @@ async def test_after_a_restart_without_a_confirmation_it_is_off_and_the_job_says
     assert house.timer_fires() == "rolled_back"  # while OpsTend was away
     await house.rt.engine.adopt(job)
     done = await house.run(job)
-    assert done.state == JobState.FAILED and not await house.on()
+    assert done.state == JobState.ROLLED_BACK and not await house.on()
     assert "Nobody confirmed in time" in done.steps[0].error
     level = await firewall.read_level(house.fake.client(), Place("cluster"))
     assert level.rules == [] and level.ipsets == {}
@@ -300,7 +301,7 @@ async def test_stopped_before_it_waited_it_is_taken_back_at_once(tmp_path):
     await house.restart()
     await house.rt.engine.adopt(job)
     done = await house.run(job)
-    assert done.state == JobState.FAILED and not await house.on()
+    assert done.state == JobState.ROLLED_BACK and not await house.on()
     assert "stopped before it had checked" in done.steps[0].error
     assert house.agent.requests[-1]["op"] == "restore"
     node = house.fake.level("/nodes/cn-1/firewall").options
@@ -308,7 +309,7 @@ async def test_stopped_before_it_waited_it_is_taken_back_at_once(tmp_path):
     # And once more, had OpsTend stopped before the job was saved: it does not begin again.
     house.rt.store.docs[("job", job)] |= {"state": "scheduled"}
     house.rt.store.docs[("job", job)]["steps"][0] |= {"state": "pending"}
-    assert (await house.run(job)).state == JobState.FAILED and not await house.on()
+    assert (await house.run(job)).state == JobState.ROLLED_BACK and not await house.on()
 
 
 async def test_a_node_that_lost_the_lead_leaves_everything_to_the_new_one(tmp_path):
@@ -343,6 +344,113 @@ def test_what_waits_holds_up_no_more_than_any_firewall_job(tmp_path):
     plain = firewall_job.build(rt, CLUSTER, turn_on(confirm="opstend"), "anna", [ME], {}, "anna")
     node = SimpleNamespace(store=rt.store)
     assert Runtime._touches(node, waits) == Runtime._touches(node, plain) == {"pve:home"}
+
+
+# -- what the job says after it took the change back (#744) ---------------------------------
+
+NOTHING_LEFT = "A step failed. Its change was taken back; nothing is left to do."
+
+
+def clean(done: Any) -> bool:
+    if done.state == JobState.ROLLED_BACK:
+        assert done.message == NOTHING_LEFT
+        return True
+    assert done.state == JobState.FAILED and "manual follow-up" in done.message
+    return False
+
+
+def log_stays_on(house: House, monkeypatch) -> None:
+    """Proxmox refuses to set the node's log level back."""
+    real = firewall_job.FirewallWrite._log_back
+
+    async def fails(self, pve, was):
+        async def refused(*_args, **_kw):
+            raise OSError("refused")
+
+        pve.put = pve.delete = refused
+        return await real(self, pve, was)
+
+    monkeypatch.setattr(firewall_job.FirewallWrite, "_log_back", fails)
+
+
+def host_refuses(house: House, op: str) -> None:
+    real = house.agent.run
+
+    async def run(argv, **kw):
+        if kw.get("input_data") and json.loads(kw["input_data"]).get("op") == op:
+            raise OSError("no route to host")
+        return await real(argv, **kw)
+
+    house.agent.run = run
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+@pytest.mark.parametrize("left", [None, "host", "log", "datacenter"])
+async def test_nothing_is_left_only_when_that_is_proven(tmp_path, monkeypatch, restarted, left):
+    house = House(tmp_path)
+    if left == "log":
+        log_stays_on(house, monkeypatch)
+    job = await house.approved(turn_on())
+    task = house.run(job)
+    await house.until_ready(job)
+    if restarted:
+        await house.restart()
+        await house.rt.engine.adopt(job)
+        task = house.run(job)
+        await house.until_ready(job)
+    if left == "host":
+        host_refuses(house, "restore")
+    if left == "datacenter":  # the writes are taken, but the level still holds something
+
+        async def nothing(self, *_args):
+            return None
+
+        monkeypatch.setattr(firewall_job, "apply", nothing)
+    house.timer_fires()
+    done = await task
+    assert clean(done) == (left is None)
+    assert "Nobody confirmed in time" in done.steps[0].error
+    [found] = ended(house.rt)
+    assert found["how"] == "back", "the page says the same for rolled back and failed"
+
+
+async def test_stopped_before_it_waited_and_put_back_nothing_is_left(tmp_path):
+    house = House(tmp_path)
+    job = await house.approved(turn_on())
+    house.action.watch_seconds = house.action.poll_seconds = 60
+    house.run(job)
+    for _ in range(500):
+        if any(r["op"] == "drops" for r in house.agent.requests):
+            break
+        await asyncio.sleep(0.01)
+    await house.restart()
+    await house.rt.engine.adopt(job)
+    assert clean(await house.run(job))
+
+
+async def test_a_node_whose_log_level_was_not_noted_may_still_log(tmp_path):
+    """Stopped while the logging was being turned on: nobody knows what it was."""
+    house = House(tmp_path)
+    job = await house.approved(turn_on())
+    house.action.watch_seconds = house.action.poll_seconds = 60
+    house.run(job)
+    for _ in range(500):
+        if any(r["op"] == "drops" for r in house.agent.requests):
+            break
+        await asyncio.sleep(0.01)
+    await house.restart()
+    house.rt.store.docs[("firewall_wait", job)] |= {"logs": {}, "logged": False}
+    await house.rt.engine.adopt(job)
+    assert not clean(await house.run(job))
+
+
+async def test_without_a_person_it_says_the_same(tmp_path):
+    house = House(tmp_path)
+    house.action.watch_seconds = house.action.poll_seconds = 0
+    dropped_at_once = house.agent.on_arm
+    job = await house.approved(turn_on(confirm="opstend"), person="")
+    dropped_at_once.append(lambda: dropped(house.agent, ME, 8006))
+    assert clean(await house.run(job))
 
 
 # -- the page -------------------------------------------------------------------------------

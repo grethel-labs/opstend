@@ -6,7 +6,7 @@ OpsTend runs the Directory in a VM of its own, not as a container with a securit
 ## Why
 
 Today the Directory (FreeIPA) only works when someone has staged a deployment by hand,
-as `ipa01` was staged on `cn-0001`. A fleet without that has to bring its own FreeIPA.
+as the lab's Directory was staged on the lab server. A fleet without that has to bring its own FreeIPA.
 Part 8 lets a person get a Directory from OpsTend with one job. Everything parts 1–7
 built then works with it from the start, without anyone typing an administrator password:
 - reach
@@ -22,7 +22,7 @@ built then works with it from the start, without anyone typing an administrator 
 - One job, **Run the Directory in its own VM**, asked for on System services. It asks a
   person before it starts.
 - FreeIPA runs as the Directory project's pinned container image, inside the VM. That is
-  how `ipa01` runs today, and it follows the owner's rule that services run as their own
+  how the hand-staged Directory runs today, and it follows the owner's rule that services run as their own
   containers.
 - The VM becomes an OpsTend node that does not vote and runs no applications. OpsTend
   then updates, watches and backs it up like any other node.
@@ -32,7 +32,7 @@ built then works with it from the start, without anyone typing an administrator 
 - Nightly backup of the Directory (moved here from part 7).
 - Not in scope:
   - Replicas.
-  - Moving the hand-staged `ipa01` into the new VM: it keeps running as it is.
+  - Moving the hand-staged Directory into the new VM: it keeps running as it is.
   - Proxmox systems that are not also OpsTend nodes. Those need OpsTend on the Proxmox
     host first, which on-node adoption already offers.
 
@@ -131,14 +131,14 @@ a job a person starts, because it stops FreeIPA for a few minutes.
 
 - Unit tests for every root command (command lines, snippet content, refusals) and for
   the jobs.
-- Lab: a throwaway OpsTend on `cn-0001`, with VM ids 9400–9499 for the Directory VM. The
+- Lab: a throwaway OpsTend on the lab server, with VM ids of a range of their own for the Directory VM. The
   whole chain runs, from creating the VM to OpsTend's account, a DNS name and a backup.
 - Live on the owner's fleet only after the lab run.
 
 ## Calls made by the builder
 
-- VM ids start at 9300, so they do not mix with the lab range 9400–9499 and the
-  hand-made `ipa01` (9568).
+- VM ids start at 9300, so they do not mix with the lab's range and the
+  hand-made Directory.
 - The VM uses Rocky Linux 9, as the Directory project does. The image digest is pinned
   in OpsTend and updated with the Directory project's pin.
 - The Directory VM is a node without a vote, so losing it never costs the cluster its

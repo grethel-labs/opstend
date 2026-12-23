@@ -23,21 +23,21 @@ In this document the VM is called **the workshop** ("Werkstatt" in German).
 
 ### 1.1 What happened on 2026-12-22
 
-At 00:56 UTC the host cn-0001 ran out of memory: 663 test processes of one AI coding
+At 00:56 UTC the lab server ran out of memory: 663 test processes of one AI coding
 session on the host used 66 GB. The kernel's out-of-memory killer ended four VMs, among them
-the Directory's VM, `ipa01`. The "Needs you" page then showed three messages:
+the Directory's VM. The "Needs you" page then showed three messages:
 
 | Message | What it really was |
 | --- | --- |
-| "The Directory does not answer: OpsTend has not reached ipa01 since 00:57" | The Directory's VM was **off**, because the host ran out of memory |
+| "The Directory does not answer: OpsTend has not reached the Directory's VM since 00:57" | The Directory's VM was **off**, because the host ran out of memory |
 | "Memberships of AI key owners cannot be checked since 00:58" | A consequence of the first |
 | "The update of OpenBao did not work: incomplete chunked read" | A download broken off, probably in the same minutes of memory pressure. A second attempt is the obvious next step |
 
 None of the three named the cause, and none offered a way out. What a person should have
 seen is **one** message:
 
-> **The Directory's VM is off.** The host cn-0001 ran out of memory at 00:56 and the system
-> stopped four VMs: ipa01 (Directory), … The largest consumers were 663 processes of one
+> **The Directory's VM is off.** The lab server ran out of memory at 00:56 and the system
+> stopped four VMs: the Directory, … The largest consumers were 663 processes of one
 > session (66 GB together). Two other messages follow from this one.
 > **[Start the four VMs again]**: shows a preview first. Free memory now: 54 GB; the four
 > VMs need 22 GB.
@@ -433,7 +433,7 @@ refuse tools (section 2.4), and the preview does not offer them.
   GPU memory (GTT) of a loaded model. The preview shows the numbers and offers a smaller
   size or another host.
 - A host with **no** room gives a clear message, not a stuck job: *"No host has 8 GiB free
-  now; cn-0001 has 6 GiB. Use the small size, or wait"*.
+  now; the lab server has 6 GiB. Use the small size, or wait"*.
 - Time limit per task (default 60 minutes, at most 8 hours), token budget per task (from the
   gateway key), at most one workshop at a time (a setting). The kill switch stops all.
 - Inside the VM, opencode's shell runs with a process limit, so a runaway loop stops in the

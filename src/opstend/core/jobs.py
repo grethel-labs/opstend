@@ -168,6 +168,12 @@ class JobError(RuntimeError):
     pass
 
 
+class TookBack(JobError):
+    """A step failed and its action has already put back everything it changed, and knows
+    so: nothing of it is left. The job says that and ends rolled back. Whoever is not sure
+    raises `JobError`."""
+
+
 class StepFailed(RuntimeError):
     """A step that failed with something to show: `output` is kept on the step, as the
     result of a step that worked is (the logs of a sandbox that did not work, say).
@@ -661,7 +667,11 @@ class Engine:
                 # keep theirs - a withdrawal that did not take stays withdrawn, say.
                 undo = made is not None and getattr(action, "take_back_unconfirmed", False)
                 await self._rollback(
-                    job, completed, ctx, failed=(step, made or {}) if undo else None
+                    job,
+                    completed,
+                    ctx,
+                    failed=(step, made or {}) if undo else None,
+                    took_back=isinstance(exc, TookBack),
                 )
                 return job
             step.finished_at = datetime.now(UTC)
@@ -685,6 +695,7 @@ class Engine:
         completed: builtins.list[tuple[Step, dict[str, Any]]],
         ctx: Context,
         failed: tuple[Step, dict[str, Any]] | None = None,
+        took_back: bool = False,
     ) -> None:
         rolled, kept = True, False
         if failed is not None:
@@ -713,9 +724,11 @@ class Engine:
         for step in job.steps:
             if step.state == StepState.PENDING:
                 step.state = StepState.SKIPPED
-        undone = bool(completed) or failed is not None
+        undone = bool(completed) or failed is not None or took_back
         job.state = JobState.ROLLED_BACK if undone and rolled and not kept else JobState.FAILED
-        if job.state == JobState.ROLLED_BACK:
+        if job.state == JobState.ROLLED_BACK and took_back:
+            job.message = tr("A step failed. Its change was taken back; nothing is left to do.")
+        elif job.state == JobState.ROLLED_BACK:
             job.message = tr("A step failed. Completed steps were rolled back.")
         elif kept:
             job.message = tr(

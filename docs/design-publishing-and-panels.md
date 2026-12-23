@@ -208,9 +208,9 @@ worth having.
 - Code and comments in English; every user text in de/en/fr/it/es with tests; docs
   updated in all languages where pages exist; no lab names or addresses in public repos
   (use 192.0.2.x/198.51.100.x/203.0.113.x).
-- Lab facts (not for commits): entry node `grethel-org` behind the VPN hub `cn-0001`;
-  Directory VM behind a hand-made host firewall on `cn-0001` that drops forwarded traffic
-  into its network — identity on `cn-0001` reaching LDAPS needs an accept rule, which the
+- Lab facts (not for commits): entry node on a public server behind the VPN hub on the lab server;
+  Directory VM behind a hand-made host firewall on the lab server that drops forwarded traffic
+  into its network — identity on the lab server reaching LDAPS needs an accept rule, which the
   owner must approve.
 - New behaviour on nodes is gated by node features, as with `udp-passages`.
 - Releases and tags of grethel-labs repos need the owner's OK; merges after green CI do not.

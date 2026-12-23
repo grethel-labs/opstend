@@ -37,7 +37,7 @@ def peer(name: str, address: str, key: str, node_id: str | None = None, access="
 
 NODES = [
     Node(id="n-hub", name="cn-0001", address="10.10.1.3", host_id="linux:cn-0001"),
-    Node(id="n-edge", name="grethel-org", address="10.213.0.2", host_id="linux:vmd198113"),
+    Node(id="n-edge", name="edge-host", address="10.213.0.2", host_id="linux:vmd000000"),
 ]
 
 
@@ -51,15 +51,15 @@ def status(*handshakes: tuple[str, int]) -> dict:
 
 
 def test_every_peer_of_the_site_vpn_is_a_tunnel_from_the_hub():
-    site = vpn(peer("grethel-org", "10.213.0.2", "K1", node_id="n-edge"))
+    site = vpn(peer("edge-host", "10.213.0.2", "K1", node_id="n-edge"))
     found = derive(site, status(("K1", NOW - 30)), NODES, NOW)
     assert [t.model_dump(exclude={"handshake_at"}) for t in found] == [
         {
             "id": "vpn:10.213.0.2",
-            "name": "grethel-org",
+            "name": "edge-host",
             "kind": "wireguard",
             "a_host": "linux:cn-0001",
-            "b_host": "linux:vmd198113",
+            "b_host": "linux:vmd000000",
             "networks": [],
             "up": True,
             "source": "vpn",
@@ -72,7 +72,7 @@ def test_every_peer_of_the_site_vpn_is_a_tunnel_from_the_hub():
 
 
 def test_a_tunnel_without_a_recent_handshake_is_down():
-    site = vpn(peer("grethel-org", "10.213.0.2", "K1", node_id="n-edge"))
+    site = vpn(peer("edge-host", "10.213.0.2", "K1", node_id="n-edge"))
     stale = derive(site, status(("K1", NOW - UP_SECONDS - 1)), NODES, NOW)
     never = derive(site, status(("K1", 0)), NODES, NOW)
     unknown = derive(site, None, NODES, NOW)  # the hub did not report
@@ -83,12 +83,12 @@ def test_a_tunnel_without_a_recent_handshake_is_down():
 def test_a_peer_without_node_id_is_found_by_its_node_name_or_stays_by_name():
     # A peer can lose its node id (seen live); the tunnel still reaches the right host.
     site = vpn(
-        peer("grethel-org", "10.213.0.2", "K1"),
+        peer("edge-host", "10.213.0.2", "K1"),
         peer("laptop", "10.213.0.3", "K2", access="network"),
     )
     found = derive(site, status(("K1", NOW), ("K2", NOW)), NODES, NOW)
     assert [(t.b_host, t.networks) for t in found] == [
-        ("linux:vmd198113", []),
+        ("linux:vmd000000", []),
         ("vpn-peer:laptop", ["10.10.1.0/24"]),
     ]
 
@@ -98,9 +98,9 @@ def test_the_topology_map_draws_the_tunnel_between_the_two_hosts():
 
     hosts = [
         Host(id="linux:cn-0001", name="cn-0001", platform=Platform.LINUX, address="10.10.1.3"),
-        Host(id="linux:vmd198113", name="grethel-org", platform=Platform.LINUX, address="x"),
+        Host(id="linux:vmd000000", name="edge-host", platform=Platform.LINUX, address="x"),
     ]
-    site = vpn(peer("grethel-org", "10.213.0.2", "K1", node_id="n-edge"))
+    site = vpn(peer("edge-host", "10.213.0.2", "K1", node_id="n-edge"))
     g = graph.build(
         devices=[],
         clients=[],
@@ -112,7 +112,7 @@ def test_the_topology_map_draws_the_tunnel_between_the_two_hosts():
         tunnels=derive(site, status(("K1", NOW)), NODES, NOW),
     )
     assert [(e.a, e.b, e.kind) for e in g.edges if e.kind == "vpn"] == [
-        ("linux:cn-0001", "linux:vmd198113", "vpn")
+        ("linux:cn-0001", "linux:vmd000000", "vpn")
     ]
 
 
@@ -175,7 +175,7 @@ async def test_the_inventory_round_adds_the_site_vpn_to_the_tunnels(monkeypatch)
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     for n in NODES:
         rt.store.put("node", n.id, n.model_dump(mode="json"))
-    site = vpn(peer("grethel-org", "10.213.0.2", "K1", node_id="n-edge"))
+    site = vpn(peer("edge-host", "10.213.0.2", "K1", node_id="n-edge"))
     rt.store.put("vpn", manager.DOC, site.model_dump(mode="json"))
 
     async def hub_status(runner):
