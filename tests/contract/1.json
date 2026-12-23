@@ -2273,6 +2273,12 @@
     "share"
    ]
   },
+  "POST /api/security/findings/{finding_id}/fix": {
+   "required": [
+    "path:finding_id"
+   ],
+   "body": []
+  },
   "POST /api/security/scan": {
    "required": [],
    "body": []
@@ -2558,7 +2564,8 @@
     "host",
     "hours",
     "images",
-    "purge"
+    "purge",
+    "reason"
    ]
   },
   "POST /api/workloads/{workload_id}/check-updates": {

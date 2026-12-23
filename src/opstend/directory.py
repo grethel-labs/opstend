@@ -516,6 +516,27 @@ def app_account_name(workload_id: str) -> str:
     return f"{stem}-{secrets.token_hex(4)}"
 
 
+HBAC_ALL = "allow_all"  # FreeIPA's rule of a new Directory: everyone, everywhere
+
+
+async def everyone_may_sign_in(rt: Runtime) -> bool | None:
+    """Whether the Directory's rule `allow_all` is on; None when there is no Directory to
+    ask. A Directory that cannot be asked raises."""
+    connection = _connection(rt)
+    if rt.demo or connection is None or selected(rt) == "disabled":
+        return None
+    ipa = freeipa.FreeIPA(connection.config(), ca_pem=connection.ca_pem, login=account_login(rt))
+    async with asyncio.timeout(25), ipa.signed_in() as call:
+        try:
+            rule = await call("hbacrule_show", [HBAC_ALL], {})
+        except freeipa.Unavailable as exc:
+            if freeipa.not_found(exc):
+                return False  # the rule was removed
+            raise
+    flag = rule.get("ipaenabledflag")
+    return str(flag[0] if isinstance(flag, list) and flag else flag).lower() == "true"
+
+
 def _apps_ipa(rt: Runtime, login: tuple[str, str] | None = None) -> freeipa.FreeIPA:
     connection = _connection(rt)
     login = login or account_login(rt)

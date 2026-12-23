@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from opstend import ssh_keys
 from opstend.builder.causes import Cause
 from opstend.core.jobs import PERSON, Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
@@ -395,6 +396,35 @@ class Reconciler:
             key=key,
         )
 
+    def _keys_only(self, f: Finding, obs: Observations, now: datetime) -> Proposal | None:
+        """A host the internet reaches should allow SSH keys only: offered as a job a
+        person approves. Declining it keeps the passwords for good; after a failure or a
+        success it is not offered again for a day."""
+        key = f"ssh-keys-only:{f.target}"
+        ended = [
+            j for j in self.engine.list()
+            if j.idempotency_key == key and j.state in (
+                JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
+        ]  # fmt: skip
+        if any(j.state == JobState.REJECTED for j in ended) or any(
+            now - j.updated_at < OFFER_AGAIN for j in ended
+        ):
+            return None
+        name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
+        return Proposal(
+            Category.NETWORK,
+            f.target,
+            tr("Allow SSH keys only on {name}", name=name),
+            tr(
+                "The internet reaches {name}, and it accepts passwords over SSH, so they can "
+                "be guessed. Decline this job to keep passwords here",
+                name=name,
+            ),
+            [Step(action=ssh_keys.ACTION, params={"host": f.target})],
+            key=key,
+            ask=True,
+        )
+
     def propose(self, obs: Observations, now: datetime | None = None) -> list[Proposal]:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
@@ -450,6 +480,10 @@ class Reconciler:
                         key=f"reschedule:{node.id}",
                     )
                 )
+        for f in obs.findings:
+            if f.action == ssh_keys.ACTION and f.exposed and f.resolved_at is None:
+                if (keys := self._keys_only(f, obs, now)) is not None:
+                    out.append(keys)
         closing: set[str] = set()
         for f in obs.findings:
             if f.kev and f.exposed and f.resolved_at is None and f.target.startswith("workload/"):

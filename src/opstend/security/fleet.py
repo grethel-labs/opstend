@@ -236,6 +236,7 @@ async def collect(
     if only is not None:
         return done
     await proxmox(rt, done)
+    await directory_rules(rt, done)
     workloads = rt.store.list("workload")
     done.findings += await threatened(rt.store, advisory_findings(rt.store, workloads), service)
     if service is not None:
@@ -304,6 +305,37 @@ async def collect(
     done.findings += found
     done.unknown |= {(f.target, VULNERABILITY) for f in found if f.id.startswith("gap-")}
     return done
+
+
+DIRECTORY = "directory"  # the target of what is found about the Directory itself
+
+
+async def directory_rules(rt: Runtime, done: Pass) -> None:
+    """Who the Directory lets sign in. It is only reported: OpsTend does not change the
+    Directory's rules."""
+    from opstend import directory
+
+    try:
+        everyone = await directory.everyone_may_sign_in(rt)
+    except Exception as exc:  # unknown, not clean
+        done.unknown.add((DIRECTORY, HARDENING))
+        done.findings.append(
+            scanner.coverage_gap(
+                DIRECTORY,
+                tr(
+                    "The Directory's sign-in rules could not be read: {error}",
+                    error=str(exc) or type(exc).__name__,
+                ),
+                part="hardening",
+                advice=tr("Check the connection to the Directory on its page."),
+            )
+        )
+        return
+    if everyone is None:
+        return  # no Directory: what was found about one is dropped
+    done.scanned.add(DIRECTORY)
+    if everyone:
+        done.findings.append(scanner.directory_open(DIRECTORY))
 
 
 async def proxmox(rt: Runtime, done: Pass) -> None:

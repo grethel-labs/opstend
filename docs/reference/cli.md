@@ -7,17 +7,18 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,self-update,prepare-containers,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
     self-update         install a newer signed release (root)
     prepare-containers  install Podman and user namespaces for workloads (root)
+    ssh-keys-only       allow SSH sign-in with keys only (root)
     vpn-apply           apply a VPN configuration given as JSON on stdin (root)
     vpn-up              bring up the stored VPN configuration (root, used at boot)
     vpn-status          show VPN peers and handshakes as JSON (root)
@@ -165,6 +166,15 @@ options:
 
 ```text
 usage: opstend prepare-containers [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend ssh-keys-only`
+
+```text
+usage: opstend ssh-keys-only [-h]
 
 options:
   -h, --help  show this help message and exit

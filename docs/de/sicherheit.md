@@ -552,3 +552,19 @@ Der Agent prüft sie wie jeden neuen Container: Ohne den Schutz wird sie abgeleh
 das Original angelegt hat. `.Config.Env` des Containers wird nicht gelesen. Mit `--env`
 übergebene Werte sind Teil des Befehls: Sie gehen an die Kopie weiter und werden aus
 Fehlermeldungen entfernt.
+
+## SSH nur mit Schlüsseln
+
+Die Härtungsprüfung meldet einen Host, der Passwörter über SSH annimmt. Der Befund bietet
+einen Auftrag an, der `/etc/ssh/sshd_config.d/01-opstend-ssh.conf` schreibt
+(`PasswordAuthentication no`, `KbdInteractiveAuthentication no`); die Datei sortiert vor der
+von cloud-init, und in OpenSSH gewinnt der erste Wert. Geschrieben wird nur, wenn sich in den
+letzten 90 Tagen jemand, der noch ein Konto hat, mit einem Schlüssel angemeldet hat;
+`sshd -t` und die wirksamen Einstellungen werden vor dem Neuladen geprüft, und bei einem
+Fehler kommt der alte Stand zurück. Für einen Host, den das Internet erreicht, bietet
+OpsTend den Auftrag von selbst an; ihn abzulehnen behält die Passwörter. Ohne genehmigten
+Auftrag ändert sich nichts. Um Passwörter wieder zu erlauben, lösche die Datei und lade SSH
+neu.
+
+Ist ein Verzeichnis verbunden, meldet die Prüfung auch die FreeIPA-Regel `allow_all` (jedes
+Konto auf jedem Host). OpsTend ändert die Regeln des Verzeichnisses nicht.

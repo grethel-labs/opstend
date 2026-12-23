@@ -1031,6 +1031,7 @@ FINDINGS = [
         title="SSH accepts passwords",
         detail="Password logins can be brute-forced.",
         recommendation="Use keys only: PasswordAuthentication no",
+        action="host.ssh_keys_only",
     ),
     Finding(
         id="hard-pi-updates",
