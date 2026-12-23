@@ -113,9 +113,9 @@ function Shell() {
     if (p === "/infra") return <Infrastructure />;
     if (p === "/infra/add") return <AddHost key={`${visit}:${route.params.toString()}`} />;
     if (p === "/infra/clusters") return <ProxmoxClusters />;
-    if (p.startsWith("/hosts/")) return <HostDetail id={decodeURIComponent(p.slice(7))} />;
-    if (p.startsWith("/guests/")) return <GuestDetail id={decodeURIComponent(p.slice(8))} />;
-    if (p.startsWith("/devices/")) return <DeviceDetail id={decodeURIComponent(p.slice(9))} />;
+    if (p.startsWith("/hosts/")) return <HostDetail key={p} id={decodeURIComponent(p.slice(7))} />;
+    if (p.startsWith("/guests/")) return <GuestDetail key={p} id={decodeURIComponent(p.slice(8))} />;
+    if (p.startsWith("/devices/")) return <DeviceDetail key={p} id={decodeURIComponent(p.slice(9))} />;
     if (p.startsWith("/object/")) return <ObjectRedirect id={decodeURIComponent(p.slice(8))} />;
     if (p === "/apps/new" || p === "/services/new") return <AddSoftware key={route.params.get("repo") ?? ""} />;
     if (p === "/apps/write") return <WriteAdapter />;
