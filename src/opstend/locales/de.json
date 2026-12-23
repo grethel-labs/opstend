@@ -130,6 +130,7 @@
  "A static address that does not match the VLAN breaks routing for this client.": "Eine feste Adresse, die nicht zum VLAN passt, stört das Routing dieses Clients.",
  "A step failed. Check the target; manual follow-up may be needed.": "Ein Schritt ist fehlgeschlagen. Prüfe das Ziel; vielleicht ist Handarbeit nötig.",
  "A step failed. Completed steps were rolled back.": "Ein Schritt ist fehlgeschlagen. Erledigte Schritte wurden zurückgerollt.",
+ "A step failed. Its change was taken back; nothing is left to do.": "Ein Schritt ist gescheitert. Seine Änderung wurde zurückgenommen; es ist nichts mehr zu tun.",
  "A step failed. What the completed steps changed stays in place. Check the target.": "Ein Schritt ist fehlgeschlagen. Was die erledigten Schritte geändert haben, bleibt bestehen. Prüfe das Ziel.",
  "A storage location can be a backup target only once.": "Ein Speicherort kann nur einmal Backup-Ziel sein.",
  "A test must expect an answer that shows the software works, not {codes}": "Ein Test muss eine Antwort erwarten, die zeigt, dass die Software läuft, nicht {codes}",
