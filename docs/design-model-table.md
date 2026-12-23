@@ -18,7 +18,7 @@ three gaps:
    container, and the new model is downloaded only then: with 36 GB the AI is gone for a
    long time. And the generic change path (`workloads/update_ops.py`, `change`) proves a
    change on a copy while the application keeps running, which for a model means two
-   models in memory at once. On cn-0001 that does not fit (GTT allocations bypass the
+   models in memory at once. On the lab server that does not fit (GTT allocations bypass the
    container's limit, see the 2026-12-05 host OOM). **Two models must never be loaded at
    the same time.**
 3. **Zorec cannot do it.** There is no tool for it, and no rule for when a new model is
@@ -43,7 +43,7 @@ who asked.
   tokens of context) and **long** (no MTP, up to the model's maximum, 1,048,576 for
   Qwen4). Default: fast.
 - Zorec can propose a replacement; a person approves it; the job then runs without AI.
-- First use: replace `qwen4-35b-a3b` on cn-0001 by the uncensored Q4_K_M with the
+- First use: replace `qwen4-35b-a3b` on the lab server by the uncensored Q4_K_M with the
   Q4_K_M MTP head, profile fast.
 
 ## Non-goals
@@ -199,7 +199,7 @@ revision `81a0b3d826fcfb27cdc3a04ee91df94218a451d7`, file
 n-gram table is inside it, Q5_0), draft `mtp-Qwen4-35B-A3B-Uncensored-Q4_K_M.gguf`
 (1,288,913,056 bytes, `81a51bab…a780`), template `qwen4`, license apache-2.0, embedding
 table on the CPU (mmap, lazy), options as the current Qwen4 entry, `reasoning off`.
-Replace `qwen4-35b-a3b` on cn-0001 with profile fast, through the job, and run it
+Replace `qwen4-35b-a3b` on the lab server with profile fast, through the job, and run it
 once more as Zorec to prove the Zorec path.
 
 ## Interfaces (contract between the two builders)
@@ -258,7 +258,7 @@ already holds (`api_key`).
   container (the router process, presets re-render, readiness).
 - Whether llama.cpp b13146 takes the MTP head with `model-draft` plus
   `spec-type = draft-mtp`, and whether the embedded n-gram tensor carries the same name
-  for the CPU override. Both must be checked on cn-0001 before the entry is written.
+  for the CPU override. Both must be checked on the lab server before the entry is written.
 - Migration of the store and of existing installations whose setting `model` names a
   table id.
 - Docs: `docs/model-service.md`, the German operate docs, the inference README.

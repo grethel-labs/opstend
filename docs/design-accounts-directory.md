@@ -290,7 +290,7 @@ Directory project's qualified profile states it (`deploy/container.md`, support 
 | Need | State |
 | --- | --- |
 | A systemd container (`--systemd=always`), its own user namespace of 65,536 ids, a read-only root, one data volume | what OpsTend's `directory-serve` already starts inside the VM |
-| Podman 5.8, cgroups v2, nftables, SELinux | qualified only on Rocky Linux 9 (aarch64); x86_64 is "pending acceptance" (directory#5), although the owner's `ipa01` runs that way |
+| Podman 5.8, cgroups v2, nftables, SELinux | qualified only on Rocky Linux 9 (aarch64); x86_64 is "pending acceptance" (directory#5), although the owner's own Directory runs that way |
 | Its own address and name that never change, DNS and Kerberos ports on that address | the profile puts the address on a dedicated bridge; an application of OpsTend gets host ports today |
 | Debian 13 and Proxmox VE (Podman 5.4), AppArmor instead of SELinux | not qualified (#268) |
 | Alpine (no systemd on the host), openSUSE | not tried; the container brings its own systemd, so it may work, but nothing says so yet |
