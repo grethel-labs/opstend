@@ -11,7 +11,7 @@ declare const page: NonNullable<Window["page"]>; // in the browser
 
 // The groups these pages draw. Those still to move get shorter with every part until it is
 // empty; the others belong to the pages of other parts of the look work.
-const NOT_MOVED_YET = ["ai/", "api/token-rights", "secrets/unsealing"];
+const NOT_MOVED_YET = ["ai/", "secrets/unsealing"];
 const OTHER_PAGES: [string, string][] = [
   ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
   ["hosts/", "D10"], ["cluster/controllers/", "D10"],
@@ -44,6 +44,8 @@ test("every setting of these pages is an element on them, and every such element
     expect(await set(tab, "notifications/way", way)).toEqual({ ok: true });
     for (const id of await settingElements(tab)) seen.add(id);
   }
+  await settled(tab, "/settings?tab=api");
+  for (const id of await settingElements(tab)) seen.add(id);
   expect([...seen].filter((id) => !all.includes(id))).toEqual([]);
   expect(all.filter((id) => !seen.has(id) && !elsewhere(id) && !starts(id, NOT_MOVED_YET))).toEqual([]);
   // Once a page draws one that is listed as waiting, it comes off the list.
