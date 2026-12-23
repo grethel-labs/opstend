@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
+import type { Versions } from "../components/AppVersions";
+import { ReviewAgain } from "../components/ReviewAgain";
 import { Card, Empty, Loading, Pill } from "../components/ui";
 import { href, useCan, useData, useLang, useT, when } from "../lib";
 import type { Review, ReviewStep } from "./types";
@@ -14,6 +16,8 @@ export function ReviewPage({ workload, review: id }: { workload: string; review:
   const isAdmin = useCan("admin");
   const path = `/api/workloads/${encodeURIComponent(workload)}/reviews/${encodeURIComponent(id)}`;
   const { data: r, error, reload } = useData<Review>(path, ["job", "workload", "update_review"]);
+  // Only a cancelled review of a version still offered can be started again.
+  const { data: versions, reload: reloadVersions } = useData<Versions>(r?.state === "cancelled" ? `/api/workloads/${encodeURIComponent(workload)}/updates` : null, ["job", "workload", "update_review"]);
   const [problem, setProblem] = useState<string | null>(null);
   const [at, setAt] = useState("");
   const [moving, setMoving] = useState(false);
@@ -35,6 +39,7 @@ export function ReviewPage({ workload, review: id }: { workload: string; review:
   };
   const held = r.reasons.length > 0 && r.reasons.every((x) => x.kind === "held");
   const planned = r.state === "passed" && r.scheduled_for;
+  const again = r.state === "cancelled" ? versions?.cancelled?.find((c) => c.review === r.id) : undefined;
 
   return (
     <>
@@ -48,6 +53,7 @@ export function ReviewPage({ workload, review: id }: { workload: string; review:
       </div>
       {problem && <div className="banner warn small">{problem}</div>}
       {r.reasons.map((x) => <div key={x.text} className="banner warn small">{x.text}</div>)}
+      {again && <ReviewAgain workload={workload} cancelled={again} canAct={canAct} onStarted={() => { reload(); reloadVersions(); }} />}
 
       <Card title={t("What was done")}>
         <ol className="steps">

@@ -12,6 +12,7 @@ from opstend.i18n import tr
 from opstend.workloads import reviews
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import settings
+from opstend.workloads.reviews.model import ReviewState
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -81,12 +82,18 @@ def install_default(rt: Runtime, w: Workload) -> None:
 
 
 def shown(rt: Runtime, w: Workload) -> dict[str, Any]:
-    """What `GET /api/workloads/{id}/updates` says about reviews: the open one, and that
-    the rule waits for nodes that are behind."""
-    from opstend.workloads.reviews import store
+    """What `GET /api/workloads/{id}/updates` says about reviews: the open one, the
+    offered versions whose review was cancelled (nothing reviews them again by itself),
+    and that the rule waits for nodes that are behind."""
+    from opstend.workloads.reviews import runner, store
 
     open_ = store.open_review(rt.store, w.id)
     out: dict[str, Any] = {"review": open_.id if open_ else None}
+    out["cancelled"] = [
+        {"review": p["review"], "version": p["to"]}
+        for p in runner.offers(rt, w)
+        if (found := store.get(rt.store, p["review"])) and found.state == ReviewState.CANCELLED
+    ]
     if w.updates == UpdatePolicy.AUTONOMOUS and (old := _not_everywhere(rt)):
         out["review_note"] = tr(
             "Autonomous updates take effect once every node is up to date ({nodes}); until "

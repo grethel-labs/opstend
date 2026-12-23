@@ -209,6 +209,9 @@ true category (fixes or newer versions); the policy approves it by a narrow rule
 of the rule `autonomous` even where that category waits for approval, while the kill
 switch, the budgets, the cooldowns and the window of the category still apply. Where the
 category only reports, nothing is taken over and the review waits (reason `observe`).
+A cancelled review is not made again by itself; the program's page and its report offer
+*Review again*.
+
 A person can *take over now*, *move* (any later time) and *hold* (the job is cancelled and
 the review waits with a reason of kind `held`; an operator resumes it with *now* or
 *move*, while every other reason of a waiting review needs an administrator's approval). An update that fixes a known exploited flaw follows the
@@ -277,12 +280,12 @@ taken back, waits for you (on by default).
 
 | Endpoint | Role | Meaning |
 | --- | --- | --- |
-| `GET /api/workloads/{id}/updates` (exists) | viewer | as today; `policy` may be `autonomous`; new: `options`, and `review: id\|null` of the open review |
+| `GET /api/workloads/{id}/updates` (exists) | viewer | as today; `policy` may be `autonomous`; new: `options`, `review: id\|null` of the open review, and `cancelled: [{review, version}]` of the offered versions whose review was cancelled |
 | `PUT /api/workloads/{id}/update-policy` (exists) | operator; `wider_rights: true` admin | body `{updates, options?}`, `updates` may be `autonomous`; `422` unknown value; `403` role |
 | `GET /api/apps/update-default`, `PUT …` | viewer; admin | `{policy, options}` |
 | `GET /api/workloads/{id}/reviews` | viewer | newest first, at most 20, without `probes` |
 | `GET /api/workloads/{id}/reviews/{review}` | viewer | the whole document; `404` |
-| `POST /api/workloads/{id}/reviews` | operator | start a review of the offered version now, also under `ask`; `409` when one runs, `404` when nothing is offered |
+| `POST /api/workloads/{id}/reviews` | operator | start a review of the offered version now, also under `ask`, also again after a cancel; `?review=<id>` picks one when more than one version is offered; `409` when one runs, `404` when nothing (or not this one) is offered |
 | `POST /api/workloads/{id}/reviews/{review}/cancel` | operator | `409` when already taken over |
 | `POST /api/workloads/{id}/reviews/{review}/plan` | operator | body `{action: "now"\|"move"\|"hold", at?}`; `hold` a scheduled takeover, `now`/`move` also resume a review held only (`kind: held`); `409` nothing to plan or it waits for an administrator; `422` `at` in the past |
 | `POST /api/workloads/{id}/reviews/{review}/approve` | admin | for `waits`: schedules the takeover; `409` not waiting; never valid for *no trial possible* by a token, link or AI access |

@@ -132,13 +132,19 @@ def routes(
         return shown_review(review_of(workload_id, review_id), whole=True)
 
     @app.post("/api/workloads/{workload_id}/reviews")
-    async def start_review(workload_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
+    async def start_review(
+        workload_id: str, review: str | None = None, s: Any = Depends(operator)
+    ) -> dict[str, Any]:
         """Review the version offered now, also under the rules `ask` and `automatic`: on a
-        copy of the data, without changing the application. Returns the job. 409 when this
-        version is reviewed already, 404 when nothing is offered."""
+        copy of the data, without changing the application. A version whose review was
+        cancelled is reviewed again this way; `review` (its id) picks it when more than
+        one version is offered. Returns the job. 409 when this version is reviewed already,
+        404 when nothing (or not this one) is offered."""
         w = application(workload_id)
         # An AI prepares it; a person approves it.
-        job = await answer(planning().start(w, s.user, approve=not getattr(s, "ai", False)))
+        job = await answer(
+            planning().start(w, s.user, approve=not getattr(s, "ai", False), review=review)
+        )
         return {"job": job.id}
 
     @app.post("/api/workloads/{workload_id}/reviews/{review_id}/cancel")
