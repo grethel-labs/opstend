@@ -648,8 +648,8 @@ def test_a_host_without_room_says_how_much_is_needed_and_how_much_is_free():
     assert result["host"] is None
     text = str(result["problems"][0])
     assert "needs 1.8 CPU and 1024 MB memory" in text
-    assert "solo: only 475 MB memory free, 1024 MB needed" in text
-    assert "CPU free" not in text, "the CPU is enough: only what is lacking is said"
+    assert "solo: only 475 MB memory not yet promised to applications, 1024 MB needed" in text
+    assert "CPU not yet promised" not in text, "the CPU is enough: only what is lacking is said"
 
 
 @pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
@@ -668,7 +668,7 @@ def test_the_lack_of_room_is_told_in_every_language(lang):
         i18n.current.reset(token)
     for text in (str(problem), str(measured)):
         assert "{" not in text
-        for english in ("No host", "needs", "memory", "only", "measured", "CPU free"):
+        for english in ("No host", "needs", "memory", "only", "measured", "not yet promised"):
             assert english not in text, (lang, english, text)
     for number in ("1024", "475", "solo"):
         assert number in str(problem), (lang, problem)
@@ -721,7 +721,7 @@ def test_a_failed_application_that_ran_before_still_holds_its_room_and_is_named(
     result = manager.preview(w, adapter, [solo(cores=2, mem=4096, used=700)], [ran])
     assert result["host"] is None
     text = str(result["problems"][0])
-    assert "only 0.8 CPU free, 1.8 needed" in text
+    assert "only 0.8 CPU not yet promised to applications, 1.8 needed" in text
     assert "git failed on solo and still holds its room" in text and "Remove it" in text
 
 

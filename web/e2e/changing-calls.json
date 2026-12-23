@@ -9,6 +9,9 @@
     ]
   },
   "groups": {
+    "reads": [
+      "POST /api/workloads/preview"
+    ],
     "job": [
       "DELETE /api/model-service",
       "DELETE /api/public-entry/{}",
@@ -199,7 +202,6 @@
       "POST /api/storage/locations/{}/check",
       "POST /api/updates/check",
       "POST /api/vulnerability-data/test",
-      "POST /api/workloads/preview",
       "POST /api/workloads/{}/check-updates",
       "POST /api/zorec",
       "POST /api/zorec/console",

@@ -103,7 +103,7 @@ export type Overview = {
 export type Segment = "all" | "waiting" | "installed" | "available" | "updates" | "sandboxes";
 
 /** `GET /api/apps/programs/{id}`: a Program whose variants carry their whole adapter. */
-export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("../pages/Apps").Adapter })[] };
+export type ProgramDetail = Omit<Program, "variants"> & { variants: (Variant & { definition: import("./workload").Adapter })[] };
 
 // --- autonomous updates (docs/design-autonomous-updates.md, "Interfaces") ---------------------
 export type UpdateOptions = { majors: boolean; wider_rights: boolean; marked_fixes?: boolean };

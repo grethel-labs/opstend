@@ -12,6 +12,10 @@ import * as calls from "./changing-calls";
 //   direct       changes the fleet or the settings at once today; becomes a job
 //   discard      throws a proposal away
 //   ask          asks or tests, changes nothing lasting
+//   reads        a POST that only reads: creates no job and no audit entry, changes no setting
+//                and nothing on a host; may refresh OpsTend's own picture of its hosts and look
+//                up and check a public name. No path enters without a server test that holds
+//                these limits (tests/test_preview_reads.py). "look" and "draft" may send these.
 //   view         concerns only this person's view
 // The groups were read from the web app and the descriptions of the API, not from a run.
 const fixture: { computed: Record<string, string[]>; groups: Record<string, string[]> } =
@@ -60,4 +64,13 @@ test("nothing but api.ts sends a changing request", () => {
   const { sources, SRC } = calls;
   for (const file of sources().filter((f) => f !== join(SRC, "api.ts")))
     expect(readFileSync(file, "utf8"), file).not.toMatch(/method:\s*["'`](POST|PUT|DELETE|PATCH)|sendBeacon|XMLHttpRequest/i);
+});
+
+test("look and draft may send GET and the reads, nothing that asks", () => {
+  expect(fixture.groups.reads.length).toBeGreaterThan(0);
+  for (const call of fixture.groups.reads) expect(calls.onlyReads(call, fixture.groups.reads), call).toBe(true);
+  for (const call of fixture.groups.ask) expect(calls.onlyReads(call, fixture.groups.reads), call).toBe(false);
+  expect(calls.onlyReads("GET /api/anything", [])).toBe(true);
+  expect(calls.onlyReads("POST /api/hosts/h-1/read", ["POST /api/hosts/{}/read"]), "with a real id").toBe(true);
+  expect(calls.onlyReads("POST /api/hosts/h-1/read/more", ["POST /api/hosts/{}/read"])).toBe(false);
 });

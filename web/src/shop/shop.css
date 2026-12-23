@@ -62,3 +62,14 @@ section[data-shop="part"] .app-grid { margin-top: 10px; }
 .app-offer > * { min-width: 0; overflow-wrap: anywhere; }
 .app-rule { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 10px; }
 .app-offer a.btn { justify-self: start; width: fit-content; }
+
+/* Installing: the steps on top, the way on at the lower edge, where Zorec leaves it room. */
+.app-way { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.app-step-bar { position: sticky; bottom: 12px; z-index: 30; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border: 2px solid var(--look-fg); border-radius: 6px; background: var(--look-note); }
+.app-step-bar > span { flex: 1 1 10em; min-width: 0; }
+@media (min-width: 700px) { body:not(.zorec-open) .app-step-bar { margin-right: var(--zorec-room); } }
+@media (max-width: 699px) { .app-step-bar { bottom: calc(76px + var(--bar-height)); } }
+@media print { .app-step-bar { display: none; } }
+.app-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.app-device { display: grid; gap: 6px; align-content: start; }
+[data-el="install/variant"] .choice .pill { display: inline-block; width: fit-content; margin-right: 6px; }
