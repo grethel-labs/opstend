@@ -15,7 +15,7 @@ import { Loading, Tabs, useJobFlow } from "../components/ui";
 import { ConfigTab } from "../config/ConfigTab";
 import { useConfig } from "../config/useConfig";
 import { Button, Dialog, Fact, Facts, Link, List, Section, State, type ActionResult, type Tone } from "../elements";
-import { behind, useStateWord } from "../jobs/way";
+import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
 import { NetworkEditor, type Adapter, type Connection, type Line, type Network, type Workload } from "../pages/Apps";
@@ -76,7 +76,8 @@ export function WorkloadDetail({ id }: { id: string }) {
     title: t("Discard {name}?", { name: w.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
     run: async () => { await api.post(`/api/workloads/${w.id}/discard`); go(listPath); },
   });
-  const waits = draft || !!waitingJob || promotable || !!w.closed_off || (canAct && !!flow.blocked);
+  // Something of a person: an approval, a decision, a time they set. A job that only runs is under way.
+  const forPerson = draft || promotable || !!w.closed_off || (canAct && !!flow.blocked) || (!!waitingJob && waitsForPerson(waitingJob));
   const off = flow.blocked ?? false;
   const running = ["running", "stopped"].includes(w.state);
   const closable = !w.closed_off && w.services.some((s) => s.ports.some((p) => p.exposure !== "internal")) && ["running", "testing"].includes(w.state);
@@ -101,8 +102,8 @@ export function WorkloadDetail({ id }: { id: string }) {
       )}
       {onConfig ? <ConfigTab workload={w.id} adapter={w.adapter ?? ""} jobs={data.jobs} state={config} />
         : page && panel ? <><PanelView workload={w.id} panel={panel} page={page} start={flow.start} />{flow.dialog}</> : <>
-      {waits && (
-        <Section id={`${base}/waiting`} name={t("Waits for you")} data-testid="app-waiting" data-waits="">
+      {(forPerson || !!waitingJob) && (
+        <Section id={`${base}/waiting`} name={forPerson ? t("Waits for you") : t("Under way")} data-testid="app-waiting" data-waits={forPerson ? "" : undefined}>
           {w.closed_off && <p data-testid="closed-off">{t("This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.")}</p>}
           {canAct && flow.blocked && (
             <div className="row" role="note" data-testid="island-actions">

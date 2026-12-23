@@ -98,3 +98,15 @@ test("every control of the page has a name and one id, and looking changes nothi
   for (const id of ["apps/mqtt-broker/actions/restart", "apps/mqtt-broker/actions/remove"]) expect(entries.map((e) => e.id)).toContain(id);
   expect(sent).toEqual([]);
 });
+
+test("a job that is only running does not count as waiting for a person", async ({ page }) => {
+  await page.route("**/api/workloads/mqtt-broker", async (route) => {
+    const detail = await (await route.fetch()).json();
+    detail.jobs = [{ ...detail.jobs[0], id: "j-run", title: "Update MQTT Broker", state: "running" }];
+    await route.fulfill({ json: detail });
+  });
+  await settled(page, "/apps/mqtt-broker");
+  const note = page.getByTestId("app-waiting");
+  await expect(note.getByRole("heading", { name: "Under way" })).toBeVisible();
+  await expect(note).not.toHaveAttribute("data-waits");
+});

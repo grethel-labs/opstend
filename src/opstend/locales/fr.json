@@ -4762,6 +4762,7 @@
  "Unblock client {mac}": "Débloquer le client {mac}",
  "Under Applications, System services, Vulnerability data: see what is under way, or let OpsTend run the service, or connect your own.": "Sous Applications, Services système, Données de vulnérabilités : voyez ce qui est en cours, laissez OpsTend exécuter le service ou connectez le vôtre.",
  "Under review": "En cours d'examen",
+ "Under way": "En cours",
  "Undo": "Annuler les modifications",
  "UniFi Network Integration API with optional private API features": "API UniFi Network Integration avec fonctions privées facultatives",
  "UniFi OS console": "Console UniFi OS",
