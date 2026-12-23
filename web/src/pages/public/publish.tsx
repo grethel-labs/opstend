@@ -64,7 +64,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
   const [rules, setRules] = useState<Rule[]>([]);
   const [pathGroups, setPathGroups] = useState<string[]>([]);
   const { checks, error, check, forget } = useChecks();
-  if (!open) return <div className="item"><Button id={id} name={t("Add a public entry")} small effect="look" data-testid="add-entry" onPress={() => setOpen(true)} /></div>;
+  if (!open) return <div className="item"><div><Button id={id} name={t("Add a public entry")} small effect="look" data-testid="add-entry" onPress={() => setOpen(true)} /></div></div>;
   const chosen = ports[port] ?? ports[0];
   const closed = chosen.closed_paths ?? [];
   const pathRules = withClosed(rules, closed);
