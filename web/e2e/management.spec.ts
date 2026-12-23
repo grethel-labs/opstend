@@ -347,6 +347,7 @@ test("a guest shows whether it can fail over and turns HA on as a job", async ({
 
 test("a running application moves to another host with a fixed address", async ({ page }) => {
   await page.goto("/#/apps/mqtt-broker");
+  await page.getByTestId("app-actions").getByText("More", { exact: true }).click();
   await page.getByRole("button", { name: "Move to another host" }).click();
   const dialog = page.getByTestId("move-dialog");
   await expect(dialog).toContainText("Fixed address");

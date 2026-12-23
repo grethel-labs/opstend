@@ -540,10 +540,17 @@ test.describe("storage locations", () => {
       sent.push(route.request().postDataJSON());
       return route.fulfill({ json: sent.at(-1) });
     });
+    // A changed rule is put forward in the band at the bottom and confirmed there.
+    const save = async () => {
+      await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+    };
     await outside.selectOption("chosen");
+    await save();
     await expect.poll(() => sent.length).toBe(1);
     expect(sent[0]).toMatchObject({ enabled: true, outside: ["aa11"] });
     await outside.selectOption("none");
+    await save();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1].outside).toBe("none");
   });

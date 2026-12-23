@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Card, Empty, Pill } from "./ui";
-import { Icon } from "./Icon";
+import { Pill } from "./ui";
+import { Button, Link, List, Section, State, type ActionResult } from "../elements";
+import { Flow } from "../look/drawings";
+import { useConfirm } from "../shop/Confirm";
 import { ReviewAgain, type CancelledReview } from "./ReviewAgain";
 import type { UpdateOptions } from "../shop/types";
 import { UpdateRuleForm } from "../shop/UpdateRuleForm";
-import { href, useData, useT, useLang, when } from "../lib";
+import { useData, useT, useLang, when } from "../lib";
 import { blocks, type Alert, type Inline, type Line, type Mark } from "./releaseText";
 
 export type { Mark } from "./releaseText";
@@ -34,6 +36,8 @@ export type Versions = {
   advisories?: Advisory[]; advisory_problems?: { service: string; text: string }[];
 };
 
+type Act = (action: string, extra?: Record<string, unknown>) => Promise<ActionResult>;
+
 /** Only addresses on the web: whatever an answer says, a link never runs anything. */
 const external = (url: string) => (url.startsWith("https://") ? url : undefined);
 
@@ -53,13 +57,13 @@ const major = (version: string) => {
  * the adapter lets in by itself, not a new major version. */
 const beyondLevel = (i: VersionItem) => i.kind === "major" && major(tag(i.current)) === major(tag(i.candidate));
 
-export function useKinds() {
+function useKinds() {
   const t = useT();
   return { rebuild: t("Rebuilt (fixes)"), patch: t("Fix release"), minor: t("Newer version"), major: t("New major version") };
 }
 
 /** "web 2.1 → 2.3" for one offered update. */
-export function VersionLine({ item }: { item: VersionItem }) {
+function VersionLine({ item }: { item: VersionItem }) {
   const t = useT();
   const kinds = useKinds();
   return (
@@ -68,13 +72,17 @@ export function VersionLine({ item }: { item: VersionItem }) {
 }
 
 /** Newer versions of one application, how they are installed, and updating now. */
-export function AppVersions({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
+export function AppVersions({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: Act }) {
   const t = useT();
   const lang = useLang();
   const { data, reload } = useData<Versions>(`/api/workloads/${workload}/updates`, ["job", "workload", "update_review", "tick", "incidents", "event"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const confirm = useConfirm(`versions/${workload}/confirm`);
+  const kinds = useKinds();
   if (!data) return null;
+  const base = `apps/${workload}/versions`;
+  const version = (i: VersionItem) => (i.kind === "rebuild" ? t("{version}, new image", { version: tag(i.current) }) : `${tag(i.current)} → ${tag(i.candidate)}`);
 
   async function run(call: () => Promise<unknown>) {
     setBusy(true);
@@ -93,38 +101,51 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
   const single = data.items.filter((i) => i.kind === "major" || i.failed);
   const update = (items: VersionItem[], untried = false) => onAction("update", { images: Object.fromEntries(items.map((i) => [i.service, i.candidate])), ...(untried ? { allow_without_trial: true } : {}) });
 
+  const lookNow = () => confirm.ask({
+    title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look for new versions"),
+    run: () => run(() => api.post(`/api/workloads/${workload}/check-updates`, {})),
+  });
+  /** The way from what runs to what is offered. */
+  const way = (i: VersionItem) => (
+    <Flow label={`${i.service}: ${version(i)}`} stages={[
+      { things: [{ key: "runs", name: tag(i.current), note: t("Running") }] },
+      { by: beyondLevel(i) ? kinds.minor : kinds[i.kind], things: [{ key: "offered", name: i.kind === "rebuild" ? t("New image") : tag(i.candidate), note: i.service }] },
+    ]} />
+  );
   return (
-    <Card title={t("Versions")} sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
-      action={canAct && <button className="btn small" disabled={busy} onClick={() => run(() => api.post(`/api/workloads/${workload}/check-updates`, {}))}><Icon name="refresh" size={14} />{busy ? t("Looking …") : t("Look for new versions")}</button>}>
+    <Section id={base} name={t("Versions")} data-testid="app-versions" sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
+      action={canAct && <Button id={`${base}/look`} name={busy ? t("Looking …") : t("Look for new versions")} icon="refresh" small effect="change" disabled={busy && t("Looking …")} onPress={lookNow} />}>
       {canAct && (
         <UpdateRuleForm id={`versions/${workload}/rule`} rule={data.policy} options={data.options ?? { majors: false, wider_rights: false }} disabled={busy} note={data.review_note}
           onSave={async (updates, options) => { await api.put(`/api/workloads/${workload}/update-policy`, { updates, options }); reload(); }} />
       )}
-      {data.review && <p className="small"><a href={href(`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`)}>{t("Zorec's report")}</a></p>}
+      {data.review && <p className="small"><Link id={`${base}/report`} name={t("Zorec's report")} to={`/apps/${encodeURIComponent(workload)}/updates/${encodeURIComponent(data.review)}`} /></p>}
       {data.cancelled?.map((c) => <ReviewAgain key={c.review} workload={workload} cancelled={c} canAct={canAct} onStarted={reload} />)}
       {error && <div className="banner warn small">{error}</div>}
       {data.error && <div className="banner warn small">{t("Not every version could be looked up: {error}", { error: data.error })}</div>}
-      <Advisories data={data} />
-      {data.adapter && <AdapterUpdate offer={data.adapter} canAct={canAct} onUpdate={(untried) => onAction("update", { adapter: data.adapter?.version, ...(untried ? { allow_without_trial: true } : {}) })} />}
-      {data.items.length === 0 && !data.adapter && <Empty>{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</Empty>}
+      <Advisories data={data} base={base} />
+      {data.adapter && <AdapterUpdate base={base} offer={data.adapter} canAct={canAct} onUpdate={(untried) => onAction("update", { adapter: data.adapter?.version, ...(untried ? { allow_without_trial: true } : {}) })} />}
+      {data.items.length === 0 && !data.adapter && <p className="muted">{data.checked_at ? t("Up to date, checked {when}.", { when: when(data.checked_at, lang) }) : t("Not checked yet.")}</p>}
       {together.length > 0 && (
-        <div className="item small">
-          {together.map((i) => <div key={i.service + i.candidate}><VersionLine item={i} /><ReleaseNotes notes={i.notes} /></div>)}
-          {canAct && <div><button className="btn small primary" onClick={() => update(together)}>{t("Update")}</button></div>}
+        <div className="app-offer small">
+          {together.map((i) => <div key={i.service + i.candidate}>{way(i)}<VersionLine item={i} /><ReleaseNotes notes={i.notes} base={`${base}/${i.service}`} /></div>)}
+          {canAct && <div><Button id={`${base}/update`} name={t("Update")} look="primary" small effect="change" onPress={() => update(together)} /></div>}
         </div>
       )}
       {single.map((i) => (
-        <div key={i.service + i.candidate} className="item small">
-          <div className="row between"><VersionLine item={i} />{i.failed && (i.failed.no_trial ? <Pill state="warning">{t("No trial possible")}</Pill> : <Pill state="failed">{t("Did not work")}</Pill>)}</div>
+        <div key={i.service + i.candidate} className="app-offer small">
+          {way(i)}
+          <div className="row between"><VersionLine item={i} />{i.failed && (i.failed.no_trial ? <State tone="warn">{t("No trial possible")}</State> : <State tone="bad">{t("Did not work")}</State>)}</div>
           {i.failed && <span>{i.failed.reason}</span>}
           {i.kind === "major" && !i.failed && <span className="muted">{beyondLevel(i) ? t("This application installs only fix releases by itself. Read the release notes first.") : t("Major versions often change how data is stored. Read the release notes first.")}</span>}
-          <ReleaseNotes notes={i.notes} />
+          <ReleaseNotes notes={i.notes} base={`${base}/${i.service}`} />
           {i.failed?.no_trial && <WithoutTrial />}
-          {canAct && <div className="row"><button className="btn small" onClick={() => update([i])}>{i.failed ? t("Try again") : t("Update")}</button>
-            {i.failed?.no_trial && <button className="btn small" onClick={() => update([i], true)}>{t("Update without a trial")}</button>}</div>}
+          {canAct && <div className="row"><Button id={`${base}/${i.service}/update`} name={i.failed ? t("Try again") : t("Update")} small effect="change" onPress={() => update([i])} />
+            {i.failed?.no_trial && <Button id={`${base}/${i.service}/untried`} name={t("Update without a trial")} small effect="change" onPress={() => update([i], true)} />}</div>}
         </div>
       ))}
-    </Card>
+      {confirm.dialog}
+    </Section>
   );
 }
 
@@ -143,6 +164,8 @@ function Inlines({ parts }: { parts: Inline[] }) {
         if (p.kind === "text") return <span key={k}>{p.text}</span>;
         return (
           <span key={k}>
+            {/* A link inside text others wrote is no control of this page: not in the index, so Zorec cannot open it. */}
+            {/* oxlint-disable-next-line react/forbid-elements */}
             <a href={p.href} title={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
             {p.text !== p.href && <span className="muted link-host"> ({p.host})</span>}
           </span>
@@ -192,7 +215,7 @@ function ReleaseText({ lines, labels }: { lines: Line[]; labels: Record<Mark, st
 /** What changed between the running and the offered version, collapsed: the releases of the
  * application's source repository, with the lines that mention breaking changes, migrations
  * or security marked. Never rendered as HTML. */
-export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
+function ReleaseNotes({ notes, base }: { notes?: Notes | null; base: string }) {
   const t = useT();
   const lang = useLang();
   const labels = useMarks();
@@ -209,7 +232,7 @@ export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
         <div key={r.tag} className="release">
           <div className="row between">
             <b>{r.name || r.tag}</b>
-            {external(r.url) && <a href={external(r.url)} target="_blank" rel="noopener noreferrer">{r.url.startsWith("https://github.com/") ? t("On GitHub") : t("Read at the source")}</a>}
+            {external(r.url) && <Link id={`${base}/release-${r.tag}`} name={r.url.startsWith("https://github.com/") ? t("On GitHub") : t("Read at the source")} href={r.url} small look="plain" />}
           </div>
           {r.published && <span className="muted">{when(r.published, lang)}</span>}
           <ReleaseText lines={r.lines} labels={labels} />
@@ -219,20 +242,20 @@ export function ReleaseNotes({ notes }: { notes?: Notes | null }) {
       <div className="release-foot">
         {notes.more > 0 && <span className="muted">{t("Releases in between that are not shown: {count}.", { count: notes.more })}</span>}
         {notes.problem && <span className="muted">{notes.problem}</span>}
-        {external(notes.source) && <a href={external(notes.source)} target="_blank" rel="noopener noreferrer">{t("Source repository")}</a>}
+        {external(notes.source) && <Link id={`${base}/source`} name={t("Source repository")} href={notes.source} small look="plain" />}
       </div>
     </details>
   );
 }
 
 /** Security advisories the running version is in, and which offered version fixes each. */
-function Advisories({ data }: { data: Versions }) {
+function Advisories({ data, base }: { data: Versions; base: string }) {
   const t = useT();
   const found = data.advisories ?? [];
   const problems = data.advisory_problems ?? [];
   if (found.length === 0 && problems.length === 0) return null;
   return (
-    <div className="item small" data-testid="advisories">
+    <div className="app-offer small" data-testid="advisories">
       {found.length > 0 && <b>{t("Security advisories")}</b>}
       {found.map((a) => (
         <div key={a.service + a.id} className={`advisory sev-stripe ${a.severity}`}>
@@ -243,7 +266,7 @@ function Advisories({ data }: { data: Versions }) {
           {a.summary && <span>{a.summary}</span>}
           <span className="muted">{a.fixed_by ? t("The offered version {version} fixes it.", { version: tag(a.fixed_by) }) : a.fixed ? t("Fixed in {version}.", { version: a.fixed }) : t("No version with a fix is known yet.")}</span>
           {a.kev && <span><Pill state="critical">{t("Known to be exploited")}</Pill></span>}
-          {external(a.url) && <a href={external(a.url)} target="_blank" rel="noopener noreferrer">{t("Read the advisory")}</a>}
+          {external(a.url) && <Link id={`${base}/advisory-${a.service}-${a.id}`} name={t("Read the advisory")} href={a.url} small look="plain" />}
         </div>
       ))}
       {problems.map((p) => <span key={p.service} className="muted">{p.text}</span>)}
@@ -258,10 +281,10 @@ function WithoutTrial() {
 }
 
 /** A newer version of the application's adapter, with what it changes and updating to it. */
-function AdapterUpdate({ offer, canAct, onUpdate }: { offer: AdapterOffer; canAct: boolean; onUpdate: (untried: boolean) => void }) {
+function AdapterUpdate({ base, offer, canAct, onUpdate }: { base: string; offer: AdapterOffer; canAct: boolean; onUpdate: (untried: boolean) => Promise<ActionResult> }) {
   const t = useT();
   return (
-    <div className="item small" data-testid="adapter-update">
+    <div className="app-offer small" data-testid="adapter-update">
       <div className="row between"><b>{t("Adapter {before} → {after}", { before: offer.current ?? "–", after: offer.version })}</b>{offer.failed && (offer.failed.no_trial ? <Pill state="warning">{t("No trial possible")}</Pill> : <Pill state="failed">{t("Did not work")}</Pill>)}</div>
       <span className="muted">{t("A newer version of the description OpsTend runs this application from. It is built again from it; settings, secrets and data stay.")}</span>
       {offer.changes.length > 0 ? <ul className="small">{offer.changes.map((c) => <li key={c}>{c}</li>)}</ul> : <span>{t("Nothing changes that runs.")}</span>}
@@ -269,8 +292,8 @@ function AdapterUpdate({ offer, canAct, onUpdate }: { offer: AdapterOffer; canAc
       {offer.failed && <span>{offer.failed.reason}</span>}
       {offer.blocked && <div className="banner warn small">{offer.blocked}</div>}
       {offer.failed?.no_trial && !offer.blocked && <WithoutTrial />}
-      {canAct && !offer.blocked && <div className="row"><button className="btn small primary" onClick={() => onUpdate(false)}>{offer.failed ? t("Try again") : t("Update")}</button>
-        {offer.failed?.no_trial && <button className="btn small" onClick={() => onUpdate(true)}>{t("Update without a trial")}</button>}</div>}
+      {canAct && !offer.blocked && <div className="row"><Button id={`${base}/adapter/update`} name={offer.failed ? t("Try again") : t("Update")} look="primary" small effect="change" onPress={() => onUpdate(false)} />
+        {offer.failed?.no_trial && <Button id={`${base}/adapter/untried`} name={t("Update without a trial")} small effect="change" onPress={() => onUpdate(true)} />}</div>}
     </div>
   );
 }
@@ -281,14 +304,18 @@ export function AllAppVersions() {
   const { data } = useData<Versions[]>("/api/app-updates");
   if (!data || data.length === 0) return null;
   return (
-    <Card title={t("Applications")} flush>
-      {data.map((a) => (
-        <a key={a.workload} className="item small" href={href(`/apps/${a.workload}`)} style={{ color: "inherit" }}>
-          <div className="row between"><b>{a.name}</b>{(a.items.some((i) => i.failed) || a.adapter?.failed) && <Pill state="failed">{t("Did not work")}</Pill>}</div>
-          {a.adapter && <span>{t("Adapter {before} → {after}", { before: a.adapter.current ?? "–", after: a.adapter.version })}</span>}
-          {a.items.map((i) => <VersionLine key={i.service + i.candidate} item={i} />)}
-        </a>
-      ))}
-    </Card>
+    <Section id="app-updates" name={t("Applications")} flush>
+      <List id="app-updates/list" name={t("Applications")} items={data} idOf={(a) => a.workload} nameOf={(a) => a.name}>
+        {(a) => (
+          <Link id={`app-updates/list/${a.workload}/open`} name={a.name} to={`/apps/${a.workload}`}>
+            <span className="app-line small">
+              <span className="row between"><b>{a.name}</b>{(a.items.some((i) => i.failed) || a.adapter?.failed) && <State tone="bad">{t("Did not work")}</State>}</span>
+              {a.adapter && <span>{t("Adapter {before} → {after}", { before: a.adapter.current ?? "–", after: a.adapter.version })}</span>}
+              {a.items.map((i) => <VersionLine key={i.service + i.candidate} item={i} />)}
+            </span>
+          </Link>
+        )}
+      </List>
+    </Section>
   );
 }

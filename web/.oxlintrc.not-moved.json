@@ -4,8 +4,6 @@
     {
       "files": [
         "src/components/AdoptGuests.tsx",
-        "src/components/AppVersions.tsx",
-        "src/components/Backups.tsx",
         "src/components/ConnectNode.tsx",
         "src/components/ConsolePanel.tsx",
         "src/components/EmergencyPath.tsx",

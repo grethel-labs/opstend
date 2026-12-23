@@ -170,6 +170,7 @@ export const views = [
   {
     id: "move", area: "daily", url: "/#/apps/mqtt-broker",
     steps: async (page, t) => {
+      await page.locator('[data-testid="app-actions"] summary').click();
       await button("Move to another host")(page, t).click();
       await page.getByTestId("move-dialog").locator('input[name="move-host"]:not([disabled])').first().check();
     },

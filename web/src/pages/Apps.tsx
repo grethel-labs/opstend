@@ -1,29 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
-import { api, ApiError, type Guest, type Job } from "../api";
+import { api, ApiError, type Job } from "../api";
 import { Diagram } from "../components/Diagram";
-import { ConsolePanel } from "../components/ConsolePanel";
 import { Icon } from "../components/Icon";
-import { AppCommands, AppSettings, checkTarget, GeneratedSecrets, inPanel, type ActionSpec, type CheckSpec } from "../components/AppControls";
-import { AppVersions } from "../components/AppVersions";
-import { Backups } from "../components/Backups";
-import { EmergencyPath } from "../components/EmergencyPath";
-import { Recovery } from "../components/Recovery";
-import { MoveDialog } from "../components/MoveDialog";
-import { RelocateDialog } from "../components/RelocateDialog";
-import { PanelView, type Panel } from "../components/Panel";
+import { type ActionSpec, type CheckSpec } from "../components/AppControls";
 import { ReadAgain } from "../components/ReadAgain";
 import { type Role } from "../components/ServiceRole";
 import { SourceBuildCard, type BuiltRecord, type SourceBuildSpec } from "../components/SourceBuild";
 import { shopPath } from "../shop/routes";
-import { AppPublicEntries } from "./PublicEntry";
-import { ConfigTab } from "../config/ConfigTab";
 import { defaultBindings, fromSubscription, InstallBindings, subscribedServices } from "../config/InstallBindings";
 import { InstallBindingsSummary } from "../config/InstallBindingsSummary";
 import type { Subscriptions } from "../subscriptions/model";
-import { useConfig } from "../config/useConfig";
-import { Card, Dialog, Empty, Loading, Pill, Tabs, useJobFlow } from "../components/ui";
-import { go, href, useCan, useData, useRoute, useSession, useT, when, useLang } from "../lib";
+import { Card, Empty, Loading, useJobFlow } from "../components/ui";
+import { href, useCan, useData, useRoute, useSession, useT } from "../lib";
 
 // --- types --------------------------------------------------------------------------------
 
@@ -31,8 +20,8 @@ type Port = { container: number; protocol: string; exposure: "internal" | "lan" 
 type Svc = { name: string; image: string | null; ports: Port[]; volumes: { name: string; path: string; backup: boolean }[]; cpus: number; memory_mb: number };
 type Setting = { name: string; label: string; type: "string" | "number" | "boolean" | "secret" | "select"; default: unknown; required: boolean; help: string; options: string[]; generate?: boolean; template?: string | null };
 type DeviceReq = { kind: "gpu" | "usb" | "display" | "serial" | "audio"; selector: string; optional: boolean; reason: string };
-type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[]; lan?: boolean };
-type Connection = { to_workload: string; to_service: string; port: number; reason: string };
+export type Network = { egress: "none" | "allowlist" | "internet"; egress_hosts: string[]; lan?: boolean };
+export type Connection = { to_workload: string; to_service: string; port: number; reason: string };
 export type Adapter = {
   id: string; name: string; version: string; description: string; category: string; status: string; homepage: string | null;
   services: Svc[]; settings: Setting[]; resources: { cpus: number; memory_mb: number; storage_gb: number };
@@ -52,7 +41,7 @@ function devicesOf(a: Adapter): DeviceReq[] {
     .map((d) => ({ kind: d.kind, selector: d.selector ?? "", optional: d.optional ?? false, reason: d.reason ?? "" }));
 }
 type Test = CheckSpec & { ok?: boolean; detail?: string };
-type Workload = {
+export type Workload = {
   closed_off?: Record<string, unknown> | null;
   host_ports?: Record<string, number>; // beside the public entry: "80/tcp" -> the port on the host
   id: string; name: string; adapter: string | null; environment: "production" | "sandbox"; state: string; host_id: string | null;
@@ -60,14 +49,13 @@ type Workload = {
   devices: DeviceReq[]; network: Network; connections: Connection[]; expires_at: string | null; started_at?: string | null; sandbox_of: string | null;
   tests: Test[]; created_by: string; message: string; address: string | null; host_name?: string; isolation?: Line[]; host_down?: boolean; role?: Role;
 };
-type Line = { ok: boolean; text: string };
+export type Line = { ok: boolean; text: string };
 type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[]; checks?: { outcome: string }[] };
 type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[]; runtimes?: Record<string, string>; runtime?: string };
 
 const RUNTIME_NAMES: Record<string, string> = { podman: "Container on the host (Podman)", "proxmox-lxc": "Proxmox container" };
 const RUNTIME_HELP: Record<string, string> = { podman: "Runs next to the other applications on the host.", "proxmox-lxc": "Its own Proxmox container for each part, with its own network address." };
 
-const STATE: Record<string, string> = { "backing-up": "verifying", restoring: "verifying", updating: "verifying", moving: "verifying", running: "ok", testing: "scheduled", deploying: "verifying", failed: "failed", stopped: "stopped", draft: "previewed", expired: "unknown" };
 
 function Checklist({ lines }: { lines: Line[] }) {
   return (
@@ -347,7 +335,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   );
 }
 
-function NetworkEditor({ network, setNetwork, connections, setConnections, self }: {
+export function NetworkEditor({ network, setNetwork, connections, setConnections, self }: {
   network: Network; setNetwork: (n: Network) => void; connections: Connection[]; setConnections: (c: Connection[]) => void; self: string;
 }) {
   const t = useT();
@@ -411,162 +399,3 @@ function AddConnection({ targets, onAdd }: { targets: Workload[]; onAdd: (c: Con
 
 // --- detail ------------------------------------------------------------------------------------------
 
-type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null };
-
-export function WorkloadDetail({ id }: { id: string }) {
-  const t = useT();
-  const lang = useLang();
-  const canAct = useCan("operator");
-  const isAdmin = useCan("admin");
-  const flow = useJobFlow();
-  const { data } = useData<Detail>(`/api/workloads/${encodeURIComponent(id)}`);
-  const [editNet, setEditNet] = useState(false);
-  const [discardError, setDiscardError] = useState<string | null>(null);
-  const [moving, setMoving] = useState(false);
-  const [relocating, setRelocating] = useState(false);
-  const [net, setNet] = useState<Network | null>(null);
-  const [conns, setConns] = useState<Connection[]>([]);
-  const { params } = useRoute();
-  // The pages the application brings itself (panel): one tab each.
-  const { data: panel } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
-  // Settings and secrets: offered when the server has the endpoint (a 404 means a release without it).
-  const config = useConfig(id);
-  if (!data) return <Loading />;
-  const w = data.workload;
-  const pages = panel?.pages ?? [];
-  const hasConfig = config.status === "ok" || config.status === "error";
-  const onConfig = hasConfig && params.get("tab") === "config";
-  const page = onConfig ? undefined : pages.find((p) => p.id === params.get("tab"));
-  const consoleTarget = isAdmin && w.host_id && w.state === "running" && w.services[0]
-    ? `container:${w.host_id}:${w.id}-${w.services[0].name}` : null;
-  const act = (action: string, extra: Record<string, unknown> = {}) => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/actions`, { action, ...extra }));
-  const sandbox = w.environment === "sandbox";
-  // Planned, never started: Stop, Restart and the checks mean nothing for it.
-  const draft = w.state === "draft" && !w.started_at;
-  const waitingJob = data.jobs.find((j) => ["awaiting_approval", "scheduled", "running", "verifying"].includes(j.state));
-  const lastJob = waitingJob ?? data.jobs[0];
-  const discard = async () => {
-    setDiscardError(null);
-    try { await api.post(`/api/workloads/${w.id}/discard`); go(shopPath(sandbox ? "?filter=sandboxes" : "")); } catch (e) { setDiscardError(String((e as Error).message)); }
-  };
-  const allOk = w.tests.length > 0 && w.tests.every((x) => x.ok);
-  const lanPorts = w.services.flatMap((s) => s.ports.filter((p) => p.exposure !== "internal").map((p) => w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container));
-
-  return (
-    <>
-      <div className="page-head">
-        <div>
-          <div className="eyebrow"><a href={href(sandbox ? shopPath("?filter=sandboxes") : shopPath())}>{t("Applications")}</a>{data.host ? ` · ${data.host.name}` : ""}</div>
-          <h1>{w.name} {sandbox && <span className="env-badge">{t("Sandbox")}</span>}</h1>
-          <p className="muted">{data.adapter?.description ?? w.adapter}</p>
-        </div>
-        {w.host_down ? <Pill state="failed">{t("Host is down")}</Pill> : <Pill state={STATE[w.state] ?? w.state}>{t(w.state)}</Pill>}
-      </div>
-      {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
-      {(pages.length > 0 || hasConfig) && (
-        <Tabs wrap current={onConfig ? `/apps/${w.id}?tab=config` : page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
-          { path: `/apps/${w.id}`, label: t("Overview") },
-          ...(hasConfig ? [{ path: `/apps/${w.id}?tab=config`, label: t("Settings and secrets") }] : []),
-          ...pages.filter((p) => !(hasConfig && p.id === "config")).map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),
-        ]} />
-      )}
-      {onConfig ? <ConfigTab workload={w.id} adapter={w.adapter ?? ""} jobs={data.jobs} state={config} />
-        : page && panel ? <><PanelView workload={w.id} panel={panel} page={page} start={flow.start} />{flow.dialog}</> : <>
-      {w.closed_off && <div className="banner warn" data-testid="closed-off">{t("This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.")}</div>}
-      {sandbox && w.expires_at && (
-        <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}
-          {allOk && canAct && <> <button className="btn small primary" onClick={() => act("promote")}>{t("Take into operation")}</button></>}
-        </div>
-      )}
-      {canAct && flow.blocked && (
-        <div className="banner" role="note" data-testid="island-actions">
-          <span>{flow.blocked}</span>
-          <a className="btn small" href={href("/island")}>{t("Restart on this machine")}</a>
-        </div>
-      )}
-      {canAct && draft && (
-        <div className="row" data-testid="draft-actions">
-          {lastJob && <a className="btn" href={href(`/jobs/${lastJob.id}`)}>{t("Open the job")}</a>}
-          {!waitingJob && <button className="btn danger" onClick={() => void discard()}>{t("Discard")}</button>}
-        </div>
-      )}
-      {discardError && <div className="banner warn" role="alert">{discardError}</div>}
-      {canAct && !draft && (
-        <fieldset className="row bare" disabled={flow.blocked !== null} title={flow.blocked ?? undefined}>
-          {w.state === "stopped" ? <button className="btn" onClick={() => act("start")}><Icon name="play" />{t("Start")}</button>
-            : <button className="btn" onClick={() => act("stop")}><Icon name="stop" />{t("Stop")}</button>}
-          <button className="btn" onClick={() => act("restart")}><Icon name="refresh" />{t("Restart")}</button>
-          <button className="btn" onClick={() => act("test")}><Icon name="check" />{t("Run checks")}</button>
-          {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setMoving(true)} data-zorec="move"><Icon name="server" />{t("Move to another host")}</button>}
-          {!sandbox && ["running", "stopped"].includes(w.state) && <button className="btn" onClick={() => setRelocating(true)} data-zorec="relocate"><Icon name="server" />{t("Where it runs")}</button>}
-          {!sandbox && <button className="btn" onClick={() => act("sandbox")}><Icon name="copy" />{t("Test a change in a sandbox")}</button>}
-          {w.closed_off && <button className="btn" onClick={() => act("reopen")}><Icon name="shield" />{t("Open again")}</button>}
-          {!w.closed_off && w.services.some((s) => s.ports.some((p) => p.exposure !== "internal")) && ["running", "testing"].includes(w.state) && (
-            <button className="btn" onClick={() => act("close")} title={t("It restarts once, with no port reachable, and keeps its data. The job can be rolled back.")}><Icon name="shield" />{t("Close off")}</button>
-          )}
-          <button className="btn danger" onClick={() => act("remove", { purge: sandbox })}>{t("Remove")}</button>
-        </fieldset>
-      )}
-      {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
-      {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
-      {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
-      {!sandbox && <Recovery workload={w.id} canAct={canAct} onAction={act} />}
-      {!sandbox && <EmergencyPath workload={w.id} canAct={canAct} isAdmin={isAdmin} onStart={flow.start} />}
-      {!sandbox && <AppVersions workload={w.id} canAct={canAct} onAction={act} />}
-      {!sandbox && <Backups workload={w.id} canAct={canAct} onAction={act} />}
-      <div className={consoleTarget ? "halves" : "grid"}>
-        <div className="grid">
-            <Card title={t("Checks")} flush>
-              {w.tests.length === 0 ? <Empty>{t("This application has no checks.")}</Empty> : w.tests.map((x) => (
-                <div key={x.name} className="item small"><div className="row between"><span>{x.name}{x.service && <span className="muted"> · {checkTarget(t, x)}</span>}</span>{x.ok === undefined ? <span className="pill plain">–</span> : <Pill state={x.ok ? "ok" : "failed"}>{x.ok ? t("passed") : t("failed")}</Pill>}</div>{x.detail && <span className="muted">{x.detail}</span>}</div>
-              ))}
-            </Card>
-            <Card title={t("Resources")}>
-              <div className="stack small">
-                <div className="row between"><span>CPU</span><b>{w.resources.cpus}</b></div>
-                <div className="row between"><span>{t("Memory")}</span><b>{w.resources.memory_mb} MB</b></div>
-                <div className="row between"><span>{t("Storage")}</span><b>{w.resources.storage_gb} GB</b></div>
-                {w.devices.map((d, i) => <div key={i} className="row between"><span>{d.kind.toUpperCase()}</span><b>{d.selector || t("any")}</b></div>)}
-                {Object.keys(w.secrets).length > 0 && <div className="row between"><span>{t("Secrets")}</span><b>{Object.keys(w.secrets).join(", ")}</b></div>}
-              </div>
-            </Card>
-        </div>
-        {consoleTarget && <ConsolePanel target={consoleTarget} label={`${w.name} · ${w.services[0]?.name}`} kind="terminal" />}
-      </div>
-      <div className="grid split">
-        <div className="grid">
-          <Card title={t("Isolation and paths")} action={canAct && <button className="btn small" onClick={() => { setNet(w.network); setConns(w.connections); setEditNet(true); }}>{t("Change")}</button>}>
-            <Diagram source={isolationSource(w, { internet: t("Internet"), lan: t("Local network"), you: t("You"), proxy: t("Outbound proxy") })} ratio={2.2} label={t("Network of {name}", { name: w.name })} />
-            <div style={{ marginTop: 12 }}><Checklist lines={data.isolation} /></div>
-            {lanPorts.length > 0 && data.host && <p className="small">{t("Open in the local network:")} {lanPorts.map((p) => { const at = w.address?.split("/")[0] ?? data.host!.address; return <a key={p} href={`http://${at}:${p}`} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>{at}:{p}</a>; })}</p>}
-          </Card>
-          <Card title={t("Containers")} flush>
-            {data.guests.length === 0 ? <Empty>{t("Not deployed yet.")}</Empty> : data.guests.map((g) => (
-              <a key={g.id} className="item" href={href(`/guests/${encodeURIComponent(g.id)}`)} style={{ color: "inherit" }}>
-                <div className="row between"><b>{g.name}</b><Pill state={g.state} /></div><span className="small muted mono">{g.image}</span>
-              </a>
-            ))}
-          </Card>
-        </div>
-        <div className="grid">
-          <Card title={<span data-zorec="application-jobs">{t("Jobs")}</span>} flush>
-            {data.jobs.length === 0 ? <Empty>–</Empty> : data.jobs.map((j) => (
-              <a key={j.id} className="item small" href={href(`/jobs/${j.id}`)} style={{ color: "inherit" }}><div className="row between"><span>{j.title}</span><Pill state={j.state} /></div><span className="muted">{when(j.updated_at, lang)}</span></a>
-            ))}
-          </Card>
-        </div>
-      </div>
-      <Dialog open={editNet} onClose={() => setEditNet(false)} title={t("Network rules of {name}", { name: w.name })}
-        footer={<><button className="btn" onClick={() => setEditNet(false)}>{t("Cancel")}</button>
-          <button className="btn primary" onClick={() => { setEditNet(false); flow.start(() => api.put<Job>(`/api/workloads/${w.id}/network`, { network: net, connections: conns })); }}>{t("Create preview")}</button></>}>
-        {net && <NetworkEditor network={net} setNetwork={setNet} connections={conns} setConnections={setConns} self={w.id} />}
-      </Dialog>
-      {/* Only while open: a closed dialog would keep its "loading" text on the page. */}
-      {relocating && <RelocateDialog workload={w.id} name={w.name} open onClose={() => setRelocating(false)} onStart={flow.start} />}
-      {moving && <MoveDialog workload={w.id} name={w.name} open onClose={() => setMoving(false)} onStart={flow.start} />}
-      {flow.dialog}
-      </>}
-    </>
-  );
-}

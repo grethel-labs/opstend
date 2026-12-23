@@ -224,7 +224,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       marks: [
         { find: css(".content .page-head"), en: "State and the main actions." },
         { find: css('[data-zorec="backup-policy"]'), en: "[Backups](../../backups.md): when, how many, how often a restore is rehearsed." },
-        { find: css('[data-zorec="move"]'), en: "Move to another host." },
+        { find: css('[data-testid="app-actions"] summary'), en: "Move to another host." },
       ],
     },
   ],

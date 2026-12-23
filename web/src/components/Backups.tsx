@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Card, Empty, Pill } from "./ui";
-import { Icon } from "./Icon";
-import { useCan, useData, useLang, useT, when, useTn } from "../lib";
+import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone } from "../elements";
+import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
+import { useConfirm } from "../shop/Confirm";
+import "../shop/shop.css";
 
 /** Which storage locations get a copy: all backup targets, none, or the chosen ones. */
 type Outside = "all" | "none" | string[];
@@ -28,8 +29,28 @@ function size(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1e3))} kB`;
 }
 
+/** A click on "Backups" leads here. What stands above still loads, so the place is held for a moment. */
+function useLeadHere() {
+  const at = useRoute().params.get("at") === "backups";
+  const here = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!at || !ready) return;
+    const show = () => here.current?.scrollIntoView({ block: "start" });
+    const grows = new ResizeObserver(show);
+    const stop = () => grows.disconnect();
+    const over = window.setTimeout(stop, 2000);
+    const person = ["wheel", "touchstart", "keydown", "pointerdown"];
+    for (const name of person) window.addEventListener(name, stop, { once: true });
+    show();
+    grows.observe(document.body);
+    return () => { stop(); window.clearTimeout(over); for (const name of person) window.removeEventListener(name, stop); };
+  }, [at, ready]);
+  return { here, setReady };
+}
+
 /** Backups of one application: when, where, whether they restore, and going back. */
-export function Backups({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => void }) {
+export function Backups({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: (action: string, extra?: Record<string, unknown>) => Promise<ActionResult> }) {
   const t = useT();
   const tn = useTn();
   const lang = useLang();
@@ -37,58 +58,59 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   // The list of storage locations is for administrators; others see what is set without names.
   const isAdmin = useCan("admin");
   const places = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]).data?.locations ?? null;
-  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Policy | null>(null);
+  const confirm = useConfirm("backups-confirm");
+  const { here, setReady } = useLeadHere();
+  const shown = !!data && data.volumes.length > 0;
+  useEffect(() => setReady(shown), [shown]);
   if (!data || data.volumes.length === 0) return null;
-  const p = data.policy;
-
-  async function change(next: Policy) {
-    setError(null);
-    try {
-      await api.put(`/api/workloads/${workload}/backup-policy`, next);
-      reload();
-    } catch (e) {
-      setError(String((e as Error).message));
-    }
-  }
+  const saved = data.policy;
+  const p = draft ?? saved;
+  const changed = (Object.keys(saved) as (keyof Policy)[]).filter((k) => JSON.stringify(saved[k]) !== JSON.stringify(p[k])).length;
+  const change = (next: Policy) => setDraft(next);
+  const base = `apps/${workload}/backups`;
+  const save = () => confirm.ask({
+    title: t("Save the backup rule?"), say: t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") }), yes: t("Save"),
+    // What was changed again while the answer was on its way stays.
+    run: async () => { await api.put(`/api/workloads/${workload}/backup-policy`, p); setDraft((now) => (now === p ? null : now)); reload(); },
+  });
   const kinds = { manual: t("By hand"), scheduled: t("Scheduled"), "before-update": t("Before an update"), "before-restore": t("Before a restore"), fetched: t("Brought back from outside"), found: t("Found without a record") };
+  const state = (b: Backup): { tone: Tone; word: string } =>
+    b.state === "found" ? { tone: "plain", word: t("Kept until you delete it") }
+      : b.state !== "complete" ? (b.state === "running" ? { tone: "info", word: t("Copying") } : { tone: "bad", word: t("failed") })
+      : !b.restore_test ? { tone: "plain", word: t("Not tested yet") }
+      : !b.restore_test.ok ? { tone: "bad", word: t("Restore failed") }
+      : b.restore_test.not_staged?.length ? { tone: "warn", word: t("Data restored, not started") }
+      : { tone: "ok", word: t("Restore tested") };
+  const every = [6, 24, 168].includes(p.every_hours) ? [] : [{ value: String(p.every_hours), name: tn("every {hours} hour", "every {hours} hours", p.every_hours, { hours: p.every_hours }) }];
+  const testEvery = [0, 1, 7, 30].includes(p.test_every_days) ? [] : [{ value: String(p.test_every_days), name: tn("every {days} day", "every {days} days", p.test_every_days, { days: p.test_every_days }) }];
+  const off = !p.enabled && t("Automatically");
 
   return (
-    <Card title={<span data-zorec="application-backups">{t("Backups")}</span>} sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
-      action={canAct && <button className="btn small primary" onClick={() => onAction("backup")}><Icon name="copy" size={14} />{t("Back up now")}</button>}>
-      {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
-      {error && <div className="banner warn small">{error}</div>}
-      {canAct && (
-        <div className="row small" data-zorec="backup-policy" data-zorec-manual>
-          <label className="row"><input type="checkbox" name="backup-enabled" checked={p.enabled} onChange={(e) => change({ ...p, enabled: e.target.checked })} />{t("Automatically")}</label>
-          <label className="row">{t("How often")}
-            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.every_hours} onChange={(e) => change({ ...p, every_hours: Number(e.target.value) })}>
-              <option value={6}>{t("every 6 hours")}</option><option value={24}>{t("every night")}</option><option value={168}>{t("every week")}</option>
-              {![6, 24, 168].includes(p.every_hours) && <option value={p.every_hours}>{tn("every {hours} hour", "every {hours} hours", p.every_hours, { hours: p.every_hours })}</option>}
-            </select></label>
-          <label className="row">{t("Keep")}
-            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.keep} onChange={(e) => change({ ...p, keep: Number(e.target.value) })}>
-              {[...new Set([1, 3, 7, 14, 30, p.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select></label>
-          {(places === null || places.length > 0) && <OutsideChoice policy={p} places={places} onChange={(outside) => change({ ...p, outside })} />}
-          <label className="row">{t("Restore test")}
-            <select className="field" style={{ width: "auto" }} disabled={!p.enabled} value={p.test_every_days} onChange={(e) => change({ ...p, test_every_days: Number(e.target.value) })}>
-              <option value={1}>{t("every day")}</option><option value={7}>{t("every week")}</option><option value={30}>{t("every month")}</option><option value={0}>{t("never")}</option>
-              {![0, 1, 7, 30].includes(p.test_every_days) && <option value={p.test_every_days}>{tn("every {days} day", "every {days} days", p.test_every_days, { days: p.test_every_days })}</option>}
-            </select></label>
-        </div>
-      )}
-      {data.backups.length === 0 ? <Empty>{data.keeps_next ? t("No backup yet. The first one is kept on {host}.", { host: data.keeps_next }) : t("No backup yet.")}</Empty> : (
-        <div>
-          {data.backups.map((b) => (
-            <div key={b.id} className="item small">
+    <div ref={here}>
+      <Section id={base} name={t("Backups")} title={<span data-zorec="application-backups">{t("Backups")}</span>} data-testid="app-backups"
+        sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
+        action={canAct && <Button id={`${base}/now`} name={t("Back up now")} icon="copy" look="primary" small effect="change" onPress={() => onAction("backup")} />}>
+        {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
+        {canAct && (
+          <div className="app-rule" data-zorec="backup-policy" data-zorec-manual>
+            <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ ...p, enabled })} />
+            <Choice id={`${base}/rule/every`} name={t("How often")} disabled={off} value={String(p.every_hours)} onChange={(v) => change({ ...p, every_hours: Number(v) })}
+              options={[{ value: "6", name: t("every 6 hours") }, { value: "24", name: t("every night") }, { value: "168", name: t("every week") }, ...every]} />
+            <Choice id={`${base}/rule/keep`} name={t("Keep")} disabled={off} value={String(p.keep)} onChange={(v) => change({ ...p, keep: Number(v) })}
+              options={[...new Set([1, 3, 7, 14, 30, p.keep])].sort((a, b) => a - b).map((n) => ({ value: String(n), name: String(n) }))} />
+            {(places === null || places.length > 0) && <OutsideChoice id={`${base}/rule`} policy={p} places={places} onChange={(outside) => change({ ...p, outside })} />}
+            <Choice id={`${base}/rule/test`} name={t("Restore test")} disabled={off} value={String(p.test_every_days)} onChange={(v) => change({ ...p, test_every_days: Number(v) })}
+              options={[{ value: "1", name: t("every day") }, { value: "7", name: t("every week") }, { value: "30", name: t("every month") }, { value: "0", name: t("never") }, ...testEvery]} />
+          </div>
+        )}
+        <List id={`${base}/list`} name={t("Backups")} items={data.backups} idOf={(b) => b.id} nameOf={(b) => new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}
+          empty={data.keeps_next ? t("No backup yet. The first one is kept on {host}.", { host: data.keeps_next }) : t("No backup yet.")}>
+          {(b) => (
+            <div className="app-line small">
               <div className="row between">
                 <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
-                {b.state === "found" ? <span className="pill plain">{t("Kept until you delete it")}</span>
-                  : b.state !== "complete" ? <Pill state={b.state === "running" ? "verifying" : "failed"}>{b.state === "running" ? t("Copying") : t("failed")}</Pill>
-                  : b.restore_test ? (!b.restore_test.ok ? <Pill state="failed">{t("Restore failed")}</Pill>
-                    : b.restore_test.not_staged?.length ? <Pill state="warning">{t("Data restored, not started")}</Pill>
-                    : <Pill state="ok">{t("Restore tested")}</Pill>)
-                  : <span className="pill plain">{t("Not tested yet")}</span>}
+                <State tone={state(b).tone}>{state(b).word}</State>
               </div>
               <span className="muted">{b.state !== "complete" ? b.error
                 : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
@@ -99,16 +121,18 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
-                  {b.state === "complete" && <button className="btn small" onClick={() => onAction("restore", { backup: b.id })}><Icon name="refresh" size={14} />{t("Restore")}</button>}
-                  {b.state === "complete" && <button className="btn small" onClick={() => onAction("verify_backup", { backup: b.id })}><Icon name="check" size={14} />{t("Test restoring")}</button>}
-                  <button className="btn small ghost" onClick={() => onAction("delete_backup", { backup: b.id })}>{t("Delete")}</button>
+                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" small effect="change" onPress={() => onAction("restore", { backup: b.id })} />}
+                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/verify`} name={t("Test restoring")} icon="check" small effect="change" onPress={() => onAction("verify_backup", { backup: b.id })} />}
+                  <Button id={`${base}/list/${b.id}/delete`} name={t("Delete")} small look="quiet" effect="change" onPress={() => onAction("delete_backup", { backup: b.id })} />
                 </div>
               )}
             </div>
-          ))}
-        </div>
-      )}
-    </Card>
+          )}
+        </List>
+      </Section>
+      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => setDraft(null)} />
+      {confirm.dialog}
+    </div>
   );
 }
 
@@ -127,25 +151,20 @@ function copiesOf(outside: CopyRecord | null | undefined, places: Place[] | null
 }
 
 /** Whether the application's backups go to all backup targets, none or chosen locations. */
-function OutsideChoice({ policy, places, onChange }: { policy: Policy; places: Place[] | null; onChange: (outside: Outside) => void }) {
+function OutsideChoice({ id, policy, places, onChange }: { id: string; policy: Policy; places: Place[] | null; onChange: (outside: Outside) => void }) {
   const t = useT();
   const mode = Array.isArray(policy.outside) ? "chosen" : policy.outside;
   const chosen = Array.isArray(policy.outside) ? policy.outside : [];
   return (
     <>
-      <label className="row">{t("Copies outside the fleet")}
-        <select className="field" style={{ width: "auto" }} name="backup-outside" disabled={!policy.enabled} value={mode}
-          onChange={(e) => onChange(e.target.value === "chosen" ? (chosen.length ? chosen : places?.slice(0, 1).map((p) => p.id) ?? []) : (e.target.value as "all" | "none"))}>
-          <option value="all">{t("to all backup targets")}</option>
-          <option value="none">{t("none")}</option>
-          <option value="chosen" disabled={places === null && mode !== "chosen"}>{t("to chosen storage only")}</option>
-        </select></label>
+      <Choice id={`${id}/outside`} name={t("Copies outside the fleet")} field="backup-outside" disabled={!policy.enabled && t("Automatically")} value={mode}
+        onChange={(v) => onChange(v === "chosen" ? (chosen.length ? chosen : places?.slice(0, 1).map((p) => p.id) ?? []) : (v as "all" | "none"))}
+        options={[{ value: "all", name: t("to all backup targets") }, { value: "none", name: t("none") },
+          ...(places !== null || mode === "chosen" ? [{ value: "chosen", name: t("to chosen storage only") }] : [])]} />
       {mode === "chosen" && places && (
         <span className="row" role="group" aria-label={t("Copies outside the fleet")}>
-          {places.map((p) => (
-            <label key={p.id} className="row"><input type="checkbox" name={`backup-outside-${p.id}`} checked={chosen.includes(p.id)}
-              onChange={(e) => onChange(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />{p.name}</label>
-          ))}
+          {places.map((p) => <Switch key={p.id} id={`${id}/outside-${p.id}`} name={p.name} field={`backup-outside-${p.id}`} on={chosen.includes(p.id)}
+            onChange={(on) => onChange(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}
         </span>
       )}
     </>

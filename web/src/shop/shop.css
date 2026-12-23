@@ -2,19 +2,19 @@
 .card[data-waits] { background: var(--look-note); --rs: var(--look-fg); margin-bottom: 14px; }
 .waiting-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 4px 18px; box-sizing: border-box; }
 .waiting-row > * { min-width: 0; overflow-wrap: anywhere; }
-[data-testid="relocation-offers"] .waiting-row > span:first-child { flex: 1 1 260px; }
+[data-shop="offers"] .waiting-row > span:first-child { flex: 1 1 260px; }
 /* the note keeps one line per entry; a proposal to move, with two buttons, wraps */
-[data-testid="shop-waiting"] .waiting-row { flex-wrap: nowrap; padding-block: 0; }
-[data-testid="shop-waiting"] .waiting-row > span { flex: 1 1 0; }
-[data-testid="shop-waiting"] .waiting-row > a { flex: none; }
-[data-testid="shop-flow"] { margin-bottom: 14px; }
+[data-shop="waiting"] .waiting-row { flex-wrap: nowrap; padding-block: 0; }
+[data-shop="waiting"] .waiting-row > span { flex: 1 1 0; }
+[data-shop="waiting"] .waiting-row > a { flex: none; }
+[data-shop="flow"] { margin-bottom: 14px; }
 .shop-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0 8px; }
 .shop-bar > .ask-for:first-child { flex: 1 1 240px; min-width: 0; }
 .shop-status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
 .shop-status > span { flex: 1 1 280px; min-width: 0; }
-section[data-testid^="section-"] .app-grid { margin-top: 10px; }
-[data-testid="program-tile"] { display: grid; grid-template-rows: auto 1fr; }
-[data-testid="program-tile"] h2 { overflow-wrap: anywhere; }
+section[data-shop="part"] .app-grid { margin-top: 10px; }
+[data-shop="tile"] { display: grid; grid-template-rows: auto 1fr; }
+[data-shop="tile"] h2 { overflow-wrap: anywhere; }
 .tile-body { display: grid; gap: 8px; align-content: start; min-width: 0; }
 .tile-body p { margin: 0; color: var(--look-muted); font-size: 0.9rem; }
 .tile-actions { align-items: flex-start; }
@@ -23,8 +23,6 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .more:not([open]) > .more-list { display: none; }
 .more > summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font: 400 1rem var(--look-hand); }
 .more-list { display: grid; gap: 4px; justify-items: start; }
-/* the drawn box lies over the native checkbox and would take its click (elements/controls/field.css; setting.css does the same) */
-[data-testid="update-rule"] .tick > input, [data-testid="look-schedule"] .tick > input { z-index: 1; }
 .rule-options .tick { align-items: flex-start; }
 .rule-options .tick span { display: grid; }
 .band-changes { margin: 4px 0 0; padding-left: 18px; }
@@ -50,7 +48,15 @@ section[data-testid^="section-"] .app-grid { margin-top: 10px; }
 .shop-way > summary { display: none; }
 @media (max-width: 699px) {
   .waiting-all { display: block; padding: 4px 12px; }
-  [data-testid="shop-waiting"]:not([data-all]) .list > .line:nth-child(n+4) { display: none; }
-  [data-testid="shop-flow"] > .body { padding-block: 4px; }
+  [data-shop="waiting"]:not([data-all]) .list > .line:nth-child(n+4) { display: none; }
+  [data-shop="flow"] > .body { padding-block: 4px; }
   .shop-way > summary { display: list-item; min-height: 44px; align-content: center; cursor: pointer; font-size: 0.9rem; }
 }
+/* The application page. */
+.app-actions { margin: 0 0 14px; align-items: flex-start; }
+.app-line { display: grid; gap: 4px; width: 100%; padding: 6px 18px; box-sizing: border-box; min-width: 0; }
+.app-line.row { display: flex; align-items: baseline; }
+.app-line > * { min-width: 0; overflow-wrap: anywhere; }
+.app-offer { display: grid; gap: 8px; padding: 10px 0; min-width: 0; }
+.app-offer > * { min-width: 0; overflow-wrap: anywhere; }
+.app-rule { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 10px; }

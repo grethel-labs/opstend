@@ -23,7 +23,7 @@ import { Setup } from "./pages/Setup";
 import { Network } from "./pages/Network";
 import { Operations } from "./pages/Operations";
 import { Security } from "./pages/Security";
-import { WorkloadDetail } from "./pages/Apps";
+import { WorkloadDetail } from "./shop/WorkloadPage";
 import { ShopPage } from "./shop/ShopPage";
 import { oldTabTarget } from "./shop/routes";
 import { Redirect } from "./shop/Redirect";
