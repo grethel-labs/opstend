@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Loading } from "../components/ui";
-import { Button, Choice, Dialog, Field, List, Section, State, Switch, type ActionResult } from "../elements";
+import { Button, Choice, Dialog, Field, List, Section, State, Switch, useElement, type ActionResult } from "../elements";
 import { useCan, useData, useSession, useT, useTn } from "../lib";
 import "./people.css";
 
@@ -129,6 +129,7 @@ function OidcSettings() {
   const [plan, setPlan] = useState("");
   const [mine, setMine] = useState("");
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const planned = useElement({ id: "users/identity/import", kind: "section", name: t("Fill from an identity plan") });
   if (!data) return <Loading />;
   const f = form ?? data;
   const set = (patch: Partial<Oidc>) => setForm({ ...f, ...patch });
@@ -182,14 +183,14 @@ function OidcSettings() {
   return (
     <Section id="users/identity" name={t("Sign in with your identity provider")} sub={t("OpenID Connect, for example authentik, Keycloak, Zitadel or Microsoft Entra ID. Groups decide the role; local accounts keep working, so one local administrator stays the way back in.")}>
       <div className="stack">
-        <details className="stack" data-zorec="oidc-import" data-zorec-private>
+        <details {...planned} className="stack" data-zorec-private>
           <summary>{t("Fill from an identity plan")}</summary>
           <div className="stack">
             <Field id="users/identity/plan" name={t("Identity plan (JSON)")} lines={4} mono maxLength={128000} value={plan} onChange={setPlan} />
             <div><Button id="users/identity/fill" name={t("Fill settings")} effect="change" by="person" call="POST /api/identity/oidc/handoff" disabled={!plan.trim() && t("Paste the identity plan first.")} onPress={importPlan} /></div>
           </div>
         </details>
-        <form className="stack" data-testid="oidc-settings" data-zorec-manual onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <form className="stack" data-testid="oidc-settings" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <Switch id="users/identity/enabled" name={t("Offer it on the sign-in page")} field="oidc-enabled" on={f.enabled} onChange={(enabled) => set({ enabled })} />
           <Field id="users/identity/issuer" name={t("Address of the provider (issuer)")} field="oidc-issuer" placeholder="https://auth.example/application/o/opstend" value={f.issuer} onChange={(issuer) => set({ issuer })} />
           <div className="people-two">

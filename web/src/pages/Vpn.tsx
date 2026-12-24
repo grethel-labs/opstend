@@ -57,7 +57,7 @@ export function VpnTab() {
         ]} />
       </Section>
       <Section id="network/vpn/service" name={t("VPN service on {node}", { node: hub })} sub={t("WireGuard, movable while it runs")}
-        action={isAdmin && <Button id="network/vpn/service/relocate" name={t("Relocate")} icon="move" effect="look" data-zorec="vpn-move" onPress={() => setMoving((m) => !m)} />}>
+        action={isAdmin && <Button id="network/vpn/service/relocate" name={t("Relocate")} icon="move" effect="look" onPress={() => setMoving((m) => !m)} />}>
         {data.error && <div className="banner warn" role="alert">{data.error}</div>}
         <Facts>
           <Fact id="network/vpn/service/vip" name={t("Fixed address in your network")} value={vpn.vip.split("/")[0]}><span className="mono">{vpn.vip.split("/")[0]}</span></Fact>

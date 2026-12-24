@@ -1,5 +1,5 @@
 import { useT } from "../../lib";
-import { Card } from "../ui";
+import { Section } from "../../elements";
 import { GESTURES, MOODS, type Gesture, type MoodName } from "./art";
 import { Mascot } from "./Mascot";
 
@@ -7,8 +7,8 @@ import { Mascot } from "./Mascot";
 export function GestureGallery() {
   const t = useT();
   return (
-    <Card title={t("Zorec's gestures and moods")} sub={t("What each face means and when you see it.")}>
-      <details data-testid="gesture-gallery" data-zorec="gesture-gallery">
+    <Section id="ai/gestures" name={t("Zorec's gestures and moods")} sub={t("What each face means and when you see it.")}>
+      <details data-testid="gesture-gallery">
         <summary>{t("Show all {count}", { count: Object.keys(GESTURES).length + Object.keys(MOODS).length })}</summary>
         <h3>{t("In the conversation")}</h3>
         <div className="gesture-grid">
@@ -29,6 +29,6 @@ export function GestureGallery() {
           ))}
         </div>
       </details>
-    </Card>
+    </Section>
   );
 }

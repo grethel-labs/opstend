@@ -151,8 +151,8 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
     <Described draft={draft} id={id} under={under} {...extra} />;
 
   return (
-    <div className="settings-ai" data-zorec="ai-settings">
-      <Section id="ai/use" name={mode} state={data.status.mode === "model" ? "ok" : undefined} data-zorec="ai-status">
+    <div className="settings-ai">
+      <Section id="ai/use" name={mode} state={data.status.mode === "model" ? "ok" : undefined}>
         <Text id="ai/status" name={mode} value={data.status.reason} quiet>{data.status.reason}</Text>
         {described("ai/enabled", "", { field: "ai-enabled" })}
         <Text id="ai/baseline" name={t("Works without AI")} value={data.catalog.baseline.join("; ")}>
@@ -163,7 +163,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
       </Section>
 
       <Section id="ai/models" name={t("Models")} sub={t("Where Zorec's answers come from. Keys are kept in OpenBao.")}
-        action={<Button id="ai/providers/add" name={t("Add")} icon="plus" small effect="look" onPress={() => setAdding(true)} data-zorec="ai-add-provider" />}>
+        action={<Button id="ai/providers/add" name={t("Add")} icon="plus" small effect="look" onPress={() => setAdding(true)} />}>
         <List id="ai/providers" name={t("Model sources")} items={providers} idOf={(p) => p.id} nameOf={(p) => p.label || p.id}
           empty={adding ? undefined : t("No model yet. Add a model server in your network or link a provider.")}>
           {(p) => <ProviderRow p={p} active={active === p.id} fallback={fallback === p.id} editing={editing === p.id}
@@ -196,7 +196,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
             const risk = { low: t("low risk"), medium: t("medium risk"), high: t("high risk") }[c.risk];
             const needs = blocked ? t("Needs: {list}", { list: (requires[c.id] ?? []).map((r) => byId[r]?.label ?? r).join(", ") }) : "";
             return (
-              <div key={c.id} data-zorec={`cap-${c.id}`}>
+              <div key={c.id}>
                 {described(`ai/permissions/${c.id}`, permissions, { field: `cap-${c.id}` })}
                 <Text id={`ai/permissions/${c.id}/adds`} name={c.label} value={[risk, ...c.features, needs].filter(Boolean).join("; ")}>
                   <State tone={c.risk === "high" ? "bad" : c.risk === "medium" ? "warn" : "ok"}>{risk}</State>
@@ -211,7 +211,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
         {(gained.length > 0 || lost.length > 0) && (
           <Text id="ai/permissions/diff" name={t("When you save")}
             value={[...gained.flatMap((c) => byId[c]?.features.map((f) => `+ ${f}`) ?? []), ...lost.flatMap((c) => byId[c]?.features.map((f) => `− ${f}`) ?? [])].join("; ")}>
-            <div className="diff" data-zorec="ai-permission-diff" aria-live="polite">
+            <div className="diff" aria-live="polite">
               <b>{t("When you save")}</b>
               {gained.map((c) => <div key={c} className="plus">{byId[c]?.features.map((f) => <div key={f}>+ {f}</div>)}</div>)}
               {lost.map((c) => <div key={c} className="minus">{byId[c]?.features.map((f) => <div key={f}>− {f}</div>)}</div>)}
@@ -220,7 +220,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
         )}
       </Section>
 
-      <Section id="ai/commands" name={commands} data-zorec="ai-execution"
+      <Section id="ai/commands" name={commands}
         sub={t("What Zorec runs on hosts and in containers without asking. Blocked commands never run, and the kill switch stops every automatic run.")}>
         {([["ai/commands/consoles", "console", "console"], ["ai/commands/chat", "chat", "execute"]] as const).map(([id, key, needed]) => {
           const locked = !after.has(needed);
@@ -233,7 +233,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
       <Section id="ai/search" name={searchName}
         sub={t("Tests the models your providers offer with fixed checks in the maintenance window and switches only to a better one. The previous model stays as a fallback.")}
         action={<Button id="ai/search/now" name={searching ? t("Testing models …") : t("Search now")} icon="refresh" small effect="change" by="person" call="POST /api/zorec/selection"
-          busy={searching} disabled={!data.settings.enabled && t("Switch AI on and save it first.")} onPress={search} data-zorec="ai-search-now" />}>
+          busy={searching} disabled={!data.settings.enabled && t("Switch AI on and save it first.")} onPress={search} />}>
         {problem && <Text id="ai/search/why" name={t("Why nothing changed")} value={problem}><div className="banner warn small" role="alert">{problem}</div></Text>}
         {described("ai/search/enabled", searchName, { field: "selection-enabled" })}
         {described("ai/search/switch", searchName, { field: "selection-auto" })}
@@ -249,7 +249,7 @@ function Sources({ entries, data, reload }: { entries: Map<string, Entry>; data:
         {described("ai/search/never", searchName, { field: "selection-exclude" })}
         {described("ai/search/sources", searchName, { options: providers.map((p) => ({ value: p.id, name: p.label || p.id })) })}
         {last && (
-          <div data-zorec="ai-search-results">
+          <div>
             <Text id="ai/search/last" name={t("Last search")} value={t("Last search {time}: {reason}", { time: when(last.ran_at, lang), reason: t(last.reason) })} quiet>
               {t("Last search {time}: {reason}", { time: when(last.ran_at, lang), reason: t(last.reason) })}
             </Text>
@@ -351,13 +351,13 @@ function ProviderRow(props: {
   const missing = listLoaded && !!p.model && !models.includes(p.model) && t("The selected model is missing from the current list.");
 
   return (
-    <div className="settings-source" data-zorec={`provider-${p.id}`}>
+    <div className="settings-source">
       <div className="row">
         <div className="settings-entry">
           <b>{p.label}</b> {props.active && <State tone="info">{t("active")}</State>} {props.fallback && <State tone="plain">{t("fallback")}</State>}
           <Text id={`${at}/about`} name={p.label} value={about} quiet><span className="small">{about}</span></Text>
           {p.kind === "cli" && <Text id={`${at}/gone`} name={t("Problem")} value={t("OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.")}>
-            <div className="banner warn small" data-zorec="cli-gone">{t("OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.")}</div></Text>}
+            <div className="banner warn small">{t("OpsTend no longer runs a command line tool for a subscription on its nodes: run the AI gateway under Model service, sign in there and add it here as a source in your network.")}</div></Text>}
         </div>
         <Button id={`${at}/edit`} name={props.editing ? t("Close") : t("Edit")} small effect="look" pressed={props.editing} onPress={props.onEdit} />
       </div>

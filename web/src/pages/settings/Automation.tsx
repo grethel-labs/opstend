@@ -142,12 +142,11 @@ function Presets({ draft, locked, reload }: { draft: Draft; locked: string | fal
 
   return (
     <Section id="automation/presets" name={t("Ready-made rules")}>
-      <div className="settings-presets" data-zorec="automation-presets">
+      <div className="settings-presets">
         {PRESETS.map((id) => {
           const [title, text, icon] = words[id];
           return (
             <Button key={id} id={`automation/presets/${id}`} name={title} effect="change" icon={icon} disabled={locked} pressed={chosen === id}
-              data-zorec={`preset-${id}`}
               // The preview asks; whoever pressed, also Zorec, is told that it waits there.
               onPress={async () => { void apply(id); return { ok: true, waits: "confirmation" }; }}>
               <span className="settings-preset"><b>{title}</b><span className="small">{text}</span></span>

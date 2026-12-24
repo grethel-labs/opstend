@@ -84,7 +84,7 @@ export function AppSettings({ workload, specs, values, onStart, engine = false }
   const set = (name: string, v: unknown) => setChanged({ ...changed, [name]: v });
   const apply = () => onStart(() => api.post<Job>(`/api/workloads/${workload}/settings`, { settings: changed, secrets: Object.fromEntries(Object.entries(secrets).filter(([, v]) => v)) }));
   return (
-    <Section id="app/settings" name={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")} data-zorec="application-settings">
+    <Section id="app/settings" name={t("Settings")} sub={t("Changes are first tried on a copy of the data. If they fail, the application stays as it is.")}>
       {engine && (
         <Text id="app/settings/engine" name={t("Replace the model")} data-testid="engine-model-note">
           <p className="small">
@@ -96,18 +96,17 @@ export function AppSettings({ workload, specs, values, onStart, engine = false }
       <div className="app-settings">
         {editable.map((s) => {
           const common = { id: `app/settings/${s.name}`, name: s.label, help: s.help || undefined, field: `change-${s.name}`, edited: s.name in changed || !!secrets[s.name] };
-          const fieldData = { "data-zorec": `application-setting-${workload}-${s.name}`, "data-zorec-kind": s.type };
           if (s.type === "secret") {
             return (
               <Setting key={s.name} {...common} type="secret" typed={secrets[s.name] ?? ""} onTyped={(v) => setSecrets({ ...secrets, [s.name]: v })}
                 origin={t("Some software reads a password only at its first start; then change it in the software itself.")} />
             );
           }
-          if (s.type === "boolean") return <Setting key={s.name} {...common} fieldData={fieldData} type="yes-no" value={isOn(value(s))} onChange={(v) => set(s.name, v)} />;
+          if (s.type === "boolean") return <Setting key={s.name} {...common} type="yes-no" value={isOn(value(s))} onChange={(v) => set(s.name, v)} />;
           if (s.type === "select") {
-            return <Setting key={s.name} {...common} fieldData={fieldData} type="choice" options={s.options.map((o) => ({ value: o, name: o }))} value={String(value(s))} onChange={(v) => set(s.name, v)} />;
+            return <Setting key={s.name} {...common} type="choice" options={s.options.map((o) => ({ value: o, name: o }))} value={String(value(s))} onChange={(v) => set(s.name, v)} />;
           }
-          return <Setting key={s.name} {...common} fieldData={fieldData} type={s.type === "number" ? "number" : "text"} value={String(value(s))} onChange={(v: string) => set(s.name, v)} />;
+          return <Setting key={s.name} {...common} type={s.type === "number" ? "number" : "text"} value={String(value(s))} onChange={(v: string) => set(s.name, v)} />;
         })}
       </div>
       <div className="row"><Button id="app/settings/apply" name={t("Apply changes")} effect="change" disabled={count === 0 && t("Nothing is changed.")} onPress={apply} /></div>

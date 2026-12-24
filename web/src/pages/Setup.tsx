@@ -101,7 +101,7 @@ export function Setup({ session, onDone }: { session: Session; onDone: () => voi
 
 function Choose({ id, icon, name, say, onPress }: { id: Path; icon: string; name: string; say: string; onPress: () => void }) {
   return (
-    <Button id={`setup/way/${id}`} name={name} effect="look" data-zorec={`setup-${id}`} onPress={onPress}>
+    <Button id={`setup/way/${id}`} name={name} effect="look" onPress={onPress}>
       <span className="way-tile"><span className="row"><Icon name={icon} /><b>{name}</b></span><span className="small">{say}</span></span>
     </Button>
   );

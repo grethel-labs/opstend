@@ -13,6 +13,7 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
+from importlib.resources import files
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
@@ -233,6 +234,13 @@ AFTER = {
 }
 
 
+# The elements of the web app the guidance points at, by their ids. A test of the web app
+# (web/e2e/zorec-targets.spec.ts) opens the pages and finds each of them.
+PAGE_TARGETS: dict[str, str] = json.loads(
+    files("opstend.zorec").joinpath("page_targets.json").read_text(encoding="utf-8")
+)
+
+
 def act_on_page(
     found: Collected, page: Page, kinds: tuple[str, ...], may_change: bool, item: dict[str, Any]
 ) -> str:
@@ -388,7 +396,7 @@ def app_tools(
                     raise bridge.ToolError("use a string, number or boolean")
                 if len(shown) > 512 or any(ord(char) < 32 for char in shown):
                     raise bridge.ToolError("enter longer or multiline values in the form")
-                edits.append((f"application-setting-{app}-{key}", shown))
+                edits.append((PAGE_TARGETS["application.setting"].format(name=key), shown))
             add("navigate", f"#/apps/{app}")
             for key, value in edits:
                 add("fill", key, value)
@@ -427,9 +435,8 @@ def app_tools(
             app_id = application_id(args["id"])
             section = args.get("section")
             sections = {
-                "settings": "application-settings",
-                "backups": "application-backups",
-                "jobs": "application-jobs",
+                name: PAGE_TARGETS[f"application.{name}"].format(app=app_id)
+                for name in ("settings", "backups", "jobs")
             }
             if section is not None and (not isinstance(section, str) or section not in sections):
                 raise bridge.ToolError("choose settings, backups, or jobs")
@@ -476,7 +483,7 @@ def app_tools(
 
         def identity_provider(_: dict[str, Any]) -> str:
             add("navigate", "#/settings?tab=users")
-            return add("highlight", "oidc-import")
+            return add("highlight", PAGE_TARGETS["identity.import"])
 
         def add_host(args: dict[str, Any]) -> str:
             query = {

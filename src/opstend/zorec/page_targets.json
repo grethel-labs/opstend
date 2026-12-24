@@ -1,0 +1,7 @@
+{
+  "application.settings": "app/settings",
+  "application.setting": "app/settings/{name}",
+  "application.backups": "apps/{app}/backups",
+  "application.jobs": "apps/{app}/past",
+  "identity.import": "users/identity/import"
+}

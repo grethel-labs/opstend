@@ -35,7 +35,7 @@ export function Infrastructure() {
         <div className="row">
           {site && <Link id="systems/all-sites" name={t("Show all sites")} to="/infra" look="plain" />}
           {hosts.some(isProxmox) && <Link id="systems/clusters" name={t("Proxmox clusters")} to="/infra/clusters" look="plain" icon="cluster" />}
-          {isAdmin && <Link id="systems/add" name={t("Add host")} to="/infra/add" look="primary" icon="plus" data-zorec="add-host" />}
+          {isAdmin && <Link id="systems/add" name={t("Add host")} to="/infra/add" look="primary" icon="plus" />}
         </div>
       </div>
       <Tabs id="systems/views" current={tab === "guests" ? "guests" : "hosts"} items={[

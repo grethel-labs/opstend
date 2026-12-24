@@ -116,7 +116,7 @@ export function Security() {
           stateOf={(x) => (x.severity === "low" ? undefined : x.severity === "medium" ? "warning" : "problem")}
           empty={source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}>
           {(x) => (
-            <div className={`stack small wide-line sev-stripe security-finding ${x.severity}`} data-zorec={`finding-${x.id}`}>
+            <div className={`stack small wide-line sev-stripe security-finding ${x.severity}`}>
               <div className="row between">
                 <b>{x.title}</b>
                 <div className="row">
@@ -138,7 +138,7 @@ export function Security() {
         <Section id="security/fixed" name={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")}>
           <List id="security/fixed/list" name={t("Fixed in the last 30 days")} items={data.resolved} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}>
             {(x) => (
-              <div className="stack small wide-line" data-zorec={`fixed-${x.id}`}>
+              <div className="stack small wide-line">
                 <div className="row between"><b>{x.title}</b><State tone="ok">{t("fixed")}</State></div>
                 <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
                 <span className="muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>

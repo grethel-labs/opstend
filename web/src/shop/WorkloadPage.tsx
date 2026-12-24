@@ -158,8 +158,8 @@ export function WorkloadDetail({ id }: { id: string }) {
           {w.closed_off && <Button id={`${base}/actions/reopen`} name={t("Open again")} icon="shield" look="primary" effect="change" disabled={off} onPress={() => act("reopen")} />}
           <More>
             <Button id={`${base}/actions/test`} name={t("Run checks")} icon="check" small effect="change" disabled={off} onPress={() => act("test")} />
-            {!sandbox && running && <Button id={`${base}/actions/move`} name={t("Move to another host")} icon="server" small effect="change" disabled={off} data-zorec="move" onPress={async (): Promise<ActionResult> => { setMoving(true); return { ok: true, waits: "confirmation" }; }} />}
-            {!sandbox && running && <Button id={`${base}/actions/relocate`} name={t("Where it runs")} icon="server" small effect="change" disabled={off} data-zorec="relocate" onPress={async (): Promise<ActionResult> => { setRelocating(true); return { ok: true, waits: "confirmation" }; }} />}
+            {!sandbox && running && <Button id={`${base}/actions/move`} name={t("Move to another host")} icon="server" small effect="change" disabled={off} onPress={async (): Promise<ActionResult> => { setMoving(true); return { ok: true, waits: "confirmation" }; }} />}
+            {!sandbox && running && <Button id={`${base}/actions/relocate`} name={t("Where it runs")} icon="server" small effect="change" disabled={off} onPress={async (): Promise<ActionResult> => { setRelocating(true); return { ok: true, waits: "confirmation" }; }} />}
             {!sandbox && <Button id={`${base}/actions/sandbox`} name={t("Test a change in a sandbox")} icon="copy" small effect="change" disabled={off} onPress={() => act("sandbox")} />}
             {closable && <Button id={`${base}/actions/close`} name={t("Close off")} icon="shield" small effect="change" disabled={off} onPress={() => act("close")} />}
             <Button id={`${base}/actions/remove`} name={t("Remove")} small look="danger" effect="change" disabled={off} onPress={() => act("remove", { purge: sandbox })} />
@@ -201,7 +201,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       </div>
       {consoleTarget && <ConsolePanel target={consoleTarget} label={`${w.name} · ${w.services[0]?.name}`} kind="terminal" />}
 
-      <Section id={`${base}/past`} name={t("Jobs")} title={<span data-zorec="application-jobs">{t("Jobs")}</span>} data-zorec="application-jobs">
+      <Section id={`${base}/past`} name={t("Jobs")}>
         {data.jobs.length === 0 ? <p className="muted">–</p> : (
           <Timeline label={t("Jobs of {name}", { name: w.name })} events={data.jobs.map((j) => ({
             key: j.id, name: j.title, when: when(j.updated_at, lang), by: byPerson(j) ? "person" as const : "opstend" as const,

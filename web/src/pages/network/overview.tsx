@@ -18,7 +18,7 @@ export function Overview({ data }: { data: NetworkData }) {
         <List id="network/findings/list" name={t("Insights")} items={data.insights} idOf={(i) => i.id} nameOf={(i) => i.title}
           stateOf={(i) => (i.severity === "critical" || i.severity === "high" ? "problem" : "warning")} empty={t("Nothing unusual.")}>
           {(i) => (
-            <div className={`item sev-stripe ${i.severity}`} data-zorec={`insight-${i.id}`}>
+            <div className={`item sev-stripe ${i.severity}`}>
               <div className="row between"><span className="title">{i.title}</span><Pill state={i.severity} /></div>
               <span className="muted small">{i.detail}</span>
               {i.fix?.unavailable && <span className="small" data-testid="fix-unavailable"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}

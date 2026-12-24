@@ -58,7 +58,7 @@ test("with nothing open the drawing says so in whole sentences", async ({ page }
 test("the past is a line that says who did it", async ({ page }) => {
   await withJobs(page);
   await settled(page, "/apps/mqtt-broker");
-  const line = page.locator('[data-zorec="application-jobs"] .timeline');
+  const line = page.locator('[data-el="apps/mqtt-broker/past"] .timeline');
   await expect(line.locator(".event")).toHaveCount(3);
   await expect(line.locator(".event.by-opstend")).toContainText(["Restart MQTT Broker"]);
   await expect(line.locator(".event.by-person").last()).toContainText("Deploy MQTT Broker");

@@ -44,7 +44,7 @@ export function ScreenView({ guest, reload = 0, onState, onError, control }: {
     };
   }, [guest, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={host} className="screen" data-zorec="screen" />;
+  return <div ref={host} className="screen" />;
 }
 
 export function Screen() {
