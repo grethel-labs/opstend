@@ -31,6 +31,7 @@ from opstend.core.jobs import (
     FunctionAction,
     JobError,
     StepFailed,
+    Untouched,
 )
 from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
 from opstend.core.policy import Category
@@ -183,6 +184,7 @@ def control_action(store: Store, p: dict[str, Any]) -> dict[str, Any]:
 # already; a long first start, a load, or a try on a copy that waits for one.
 WITH_JOB = frozenset(
     {
+        "opstend.self_update",
         "host.reboot",
         "host.update_vote",
         "host.update_vote_back",
@@ -2285,6 +2287,71 @@ def _needs_source(
     return check
 
 
+def _grace_minutes() -> int:
+    from opstend.updates import selfupdate
+
+    return selfupdate.JOB_GRACE // 60
+
+
+def _names_jobs_in_the_way(
+    backend: Any, describe: Callable[[dict[str, Any]], str]
+) -> Callable[[dict[str, Any]], str]:
+    """The preview of an update of OpsTend names the jobs its restart would cut off."""
+
+    def say(params: dict[str, Any]) -> str:
+        text = describe(params)
+        if backend.in_the_way is None:
+            return text
+        running, approved = backend.in_the_way(params["node"])
+        if running:
+            text = trn(
+                "{text}. The restart waits up to {minutes} minute for these running jobs: "
+                "{jobs}. If they still run then, the node stays as it is",
+                "{text}. The restart waits up to {minutes} minutes for these running jobs: "
+                "{jobs}. If they still run then, the node stays as it is",
+                text=text,
+                minutes=_grace_minutes(),
+                jobs=i18n.joined(running),
+                by="minutes",
+            )
+        if approved:
+            text = tr(
+                "{text}. These approved jobs either finish before the restart or start after "
+                "it: {jobs}",
+                text=text,
+                jobs=i18n.joined(approved),
+            )
+        return text
+
+    return say
+
+
+def _waits_text(node: str, jobs: list[str]) -> str:
+    return trn(
+        "OpsTend on {node} restarts once these jobs have finished: {jobs}. It waits up to "
+        "{minutes} minute; if they still run then, the node stays as it is.",
+        "OpsTend on {node} restarts once these jobs have finished: {jobs}. It waits up to "
+        "{minutes} minutes; if they still run then, the node stays as it is.",
+        node=node,
+        jobs=", ".join(jobs),
+        minutes=_grace_minutes(),
+        by="minutes",
+    )
+
+
+def _not_restarted(node: str, jobs: list[str]) -> str:
+    return trn(
+        "OpsTend on {node} was not restarted and stays on its version: these jobs still ran "
+        "after {minutes} minute of waiting: {jobs}. Start the update again once they are done.",
+        "OpsTend on {node} was not restarted and stays on its version: these jobs still ran "
+        "after {minutes} minutes of waiting: {jobs}. Start the update again once they are done.",
+        node=node,
+        jobs=", ".join(jobs),
+        minutes=_grace_minutes(),
+        by="minutes",
+    )
+
+
 def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
     described = descriptions(store)
     names = {**{n: n for n in described}, **ALIASES}
@@ -2294,6 +2361,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe = _unavailable(real)
         elif isinstance(backend, LiveBackend) and real.startswith("network."):
             describe = _needs_source(backend, real, describe)
+        elif real == "opstend.self_update":
+            describe = _names_jobs_in_the_way(backend, describe)
         if isinstance(backend, DemoBackend) and name.startswith("secrets."):
             describe = _real_systems_only
 
@@ -2349,6 +2418,8 @@ class DemoBackend:
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
         self.router: Any = None  # the demo's routers are only its data
+        # Set by the runtime, as for `LiveBackend`.
+        self.in_the_way: Callable[[str], tuple[list[str], list[str]]] | None = None
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -2754,6 +2825,10 @@ class LiveBackend:
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
+        # Set by the runtime: (node id) -> the jobs a restart of OpsTend there would cut
+        # off, running and approved; and those its announced restart waits for now.
+        self.in_the_way: Callable[[str], tuple[list[str], list[str]]] | None = None
+        self.restart_waits: Callable[[str], list[str] | None] = lambda _node: None
 
     # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
     # starts it on another host from its backup, meanwhile).
@@ -2935,7 +3010,7 @@ class LiveBackend:
             await mark_tested(self.store, p["workload"], self.write)
             return result
         if action == "opstend.self_update":
-            return await self._self_update(p["node"], p["version"])
+            return await self._self_update(p["node"], p["version"], p.get("job"))
         if action == "service.restart":
             svc = self.store.get("service", p["service"]) or {}
             if svc.get("workload_id"):
@@ -3022,9 +3097,12 @@ class LiveBackend:
     update_patience = 1200.0  # seconds one node may take
     ask_patience = 180.0  # seconds to keep asking a node that cannot answer just now
 
-    async def _self_update(self, node_id: str, version: str) -> dict[str, Any]:
+    async def _self_update(
+        self, node_id: str, version: str, job_id: str | None = None
+    ) -> dict[str, Any]:
         """Start the update on one node, then wait until it reports the new version or
         that it went back. Safe to run again: a new leader does after updating itself.
+        While the restart of the node waits for running jobs, the job says for which.
         """
         node = self.store.get("node", node_id)
         if node is None:
@@ -3069,8 +3147,16 @@ class LiveBackend:
         if started.get("code") != 0:
             raise RuntimeError(str(started.get("output", "self-update failed"))[-300:])
         deadline = loop.time() + self.update_patience
+        said = ""
         while loop.time() < deadline:
             await asyncio.sleep(self.update_every)
+            waits = self.restart_waits(node_id)
+            if waits is not None:  # its own limit ends that (see `selfupdate.JOB_GRACE`)
+                deadline = loop.time() + self.update_patience
+            now = _waits_text(name, waits) if waits else ""
+            if now != said and job_id and self.progress is not None:
+                await self.progress(job_id, now)
+                said = now
             node = self.store.get("node", node_id) or {}
             if self._has_version(node, version) and node.get("state") == "healthy":
                 if self._may_move_python(node):
@@ -3080,6 +3166,8 @@ class LiveBackend:
                 return {"updated": True}
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
+                if told.get("jobs"):
+                    raise Untouched(_not_restarted(name, told["jobs"]))
                 raise RuntimeError(
                     tr(
                         "{name} could not be updated: {reason}",

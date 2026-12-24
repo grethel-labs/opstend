@@ -380,6 +380,11 @@ def _judged(silent: timedelta) -> NodeState:
     return NodeState.HEALTHY
 
 
+def _after_restart() -> str:
+    """What a job says that a restart announced now would cut off."""
+    return tr("Starts after OpsTend has restarted for its update, which would interrupt it.")
+
+
 class Runtime:
     def __init__(
         self, config: Config, *, demo: bool = False, demo_delay: float = 0.6, scale: int = 0
@@ -443,6 +448,8 @@ class Runtime:
         # A self-update of this machine that is about to restart the service: its version
         # and when (see selfupdate.announce). The web app shows it.
         self.restart_announced: dict[str, Any] | None = None
+        # What each job here that the restart would cut off is called, as last looked.
+        self.restart_waits_for: list[str] = []
         # This process is that restart, and the update still restarts the agent: jobs
         # that need the agent wait a moment longer.
         self.restart_finishing = False
@@ -539,10 +546,12 @@ class Runtime:
         self._scan_lock = asyncio.Lock()
         self._rescans: set[asyncio.Task[None]] = set()  # hosts looked at again after updates
         self.backend.router = lambda host_id: network_modules.router_for(self, host_id)
+        self.backend.in_the_way = self._in_the_way
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
             self.backend.node_update = self._node_update
+            self.backend.restart_waits = self._restart_waits
             self.backend.uses = partial(uses.action, self)
             self.backend.guests = partial(guests.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
@@ -648,6 +657,7 @@ class Runtime:
         """
         found = self._read_restart()
         holds = self.data_dir / selfupdate.HOLDS
+        held: list[dict[str, str]] = []
         try:
             if found is not None and self.raft.role == Role.LEADER:
                 held = self._cut_off_by_restart()
@@ -658,10 +668,11 @@ class Runtime:
                 holds.unlink(missing_ok=True)
         except OSError as exc:
             log.warning("could not list the jobs a restart would cut off: %s", exc)
+        self.restart_waits_for = [job["title"] for job in held]
         if found != self.restart_announced:
             self.restart_announced = found
-            if found is not None:
-                self.publish({"type": "restart", **found})
+            # Without a version: the update gave up, and nothing restarts.
+            self.publish({"type": "restart", **(found or {"version": None})})
 
     def _read_restart(self) -> dict[str, Any] | None:
         """The restart announced, unless this process is that restart: then the update
@@ -673,13 +684,49 @@ class Runtime:
         return None if self.restart_finishing else found
 
     def _cut_off_by_restart(self) -> list[dict[str, str]]:
-        """The jobs running here that would not carry on after a restart."""
+        """The jobs running here that would not carry on after a restart. Never one that
+        is updating OpsTend itself: the restart would wait for the job that waits for it."""
         out = []
         for job_id in self._active:
             job = self.engine.get(job_id)
+            if any(
+                s.action == "opstend.self_update" and s.state == StepState.RUNNING
+                for s in job.steps
+            ):
+                continue
             if not self.engine.survives_restart(job):
                 out.append({"id": job.id, "title": str(job.title)})
         return out
+
+    def _restart_waits(self, node_id: str) -> list[str] | None:
+        """For the step that updates a node: the jobs its announced restart waits for.
+        None where no restart of this node is announced, as far as this one knows."""
+        if node_id != self.config.node.id or self.restart_announced is None:
+            return None
+        return list(self.restart_waits_for)
+
+    def _in_the_way(self, node_id: str) -> tuple[list[str], list[str]]:
+        """What a restart of OpsTend on this node would cut off: the titles of the jobs
+        running, and of those approved that have not started. Jobs run on the leader."""
+        if node_id != (self.raft.leader_id or self.config.node.id):
+            return [], []
+        running: list[str] = []
+        approved: list[str] = []
+        for job in reversed(self.engine.list(open_only=True)):
+            if self.engine.survives_restart(job):
+                continue
+            title = i18n.stored(job.title, job.i18n.get("title"))
+            if job.state in (JobState.RUNNING, JobState.VERIFYING):
+                running.append(title)
+            elif job.state == JobState.SCHEDULED:
+                approved.append(title)
+        return running, approved
+
+    def _held_for_restart(self, job: Job) -> bool:
+        """A restart is announced that would cut this job off: it starts afterwards."""
+        return bool(
+            self.restart_announced or self.restart_finishing
+        ) and not self.engine.survives_restart(job)
 
     def request_restart(self) -> None:
         self.restart_requested = True
@@ -1889,10 +1936,12 @@ class Runtime:
                 continue
             if job.id in self._active:
                 continue
-            if (
-                self.restart_announced or self.restart_finishing
-            ) and not self.engine.survives_restart(job):
-                continue  # the restart would cut it off: it starts afterwards
+            if self._held_for_restart(job):
+                if job.message != _after_restart():
+                    await self.engine.retime(job.id, job.not_before, _after_restart())
+                continue
+            if job.message == _after_restart():
+                await self.engine.retime(job.id, job.not_before, "")
             step = job.steps[0] if len(job.steps) == 1 else None
             if step and step.action in HOST_OPERATIONS and step.params.get("request_token"):
                 operation = HOST_OPERATIONS[step.action]
@@ -2012,6 +2061,8 @@ class Runtime:
             if Category(job.category) in DISRUPTIVE and not job.urgent:
                 open_now = policy.window.is_open(now)
                 not_before = None if open_now else policy.window.next_open(now)[0]
+            if (not_before is None or not_before <= now) and self._held_for_restart(job):
+                message = _after_restart()
             if policy.kill_switch:
                 message = tr("Paused: the kill switch is on.")
             if not_before != job.not_before or message != job.message:
