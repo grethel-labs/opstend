@@ -56,7 +56,7 @@ export function LocationForm({ current, onCancel, onSaved }: { current: Location
         <Field id="storage/form/repository-password" name={t("Password of the repository that is already there")} field="storage-password" type="password" autoComplete="off"
           placeholder={current ? t("unchanged") : ""} value={secret.password} onChange={(password) => setSecret({ ...secret, password })} />
       )}
-      <ConfirmYourself name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
+      <ConfirmYourself id="storage/form/confirm" name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div className="row">
         <Button id="storage/form/save" name={t("Check and save")} look="primary" effect="change" by="person" call={current ? "PUT /api/storage/locations/{}" : "POST /api/storage/locations"} submit busy={busy} disabled={off} onPress={save}>
           {busy ? t("Trying the storage …") : t("Check and save")}

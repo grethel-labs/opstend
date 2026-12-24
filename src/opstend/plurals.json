@@ -90,6 +90,14 @@
   "Nothing was changed: no one has signed in to this host over SSH with a key in the last {days} day, so turning passwords off could lock everyone out. Sign in with your key once, then try again.",
   "days"
  ],
+ "OpsTend on {node} restarts once these jobs have finished: {jobs}. It waits up to {minutes} minutes; if they still run then, the node stays as it is.": [
+  "OpsTend on {node} restarts once these jobs have finished: {jobs}. It waits up to {minutes} minute; if they still run then, the node stays as it is.",
+  "minutes"
+ ],
+ "OpsTend on {node} was not restarted and stays on its version: these jobs still ran after {minutes} minutes of waiting: {jobs}. Start the update again once they are done.": [
+  "OpsTend on {node} was not restarted and stays on its version: these jobs still ran after {minutes} minute of waiting: {jobs}. Start the update again once they are done.",
+  "minutes"
+ ],
  "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secrets move into it; each is read back before it leaves the built-in store, and the way back restores them.": [
   "OpsTend runs OpenBao for the secrets of applications and services, sealed and backed up like any application. {n} secret moves into it; it is read back before it leaves the built-in store, and the way back restores it.",
   "n"
@@ -321,6 +329,10 @@
  "{service}: at most {cpus} CPUs and {memory} MB memory": [
   "{service}: at most {cpus} CPU and {memory} MB memory",
   "cpus"
+ ],
+ "{text}. The restart waits up to {minutes} minutes for these running jobs: {jobs}. If they still run then, the node stays as it is": [
+  "{text}. The restart waits up to {minutes} minute for these running jobs: {jobs}. If they still run then, the node stays as it is",
+  "minutes"
  ],
  "{text}. They start again after the check, expected after about {minutes} minutes; longer if the machine has to reboot": [
   "{text}. They start again after the check, expected after about {minutes} minute; longer if the machine has to reboot",

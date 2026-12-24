@@ -62,8 +62,34 @@ test("after the countdown, the notice says which jobs OpsTend waits for and unti
   });
   await page.goto("/");
   await expect(page.getByTestId("restart-notice")).toContainText(
-    /OpsTend updates to 9\.9\.9 once 2 running jobs have finished, at the latest at \d\d:\d\d( [AP]M)?; jobs still running then are interrupted\./,
+    /OpsTend updates to 9\.9\.9 once 2 running jobs have finished\. If they still run at \d\d:\d\d( [AP]M)?, OpsTend stays on its version\./,
   );
+});
+
+test("a restart that is called off takes the notice away, also after a reload, and a later one shows again", async ({ page }) => {
+  // The server's state, told over the live stream and to a page that is just opened.
+  const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+  let now: { version: string; at: string; latest?: string; jobs?: number } | null = { version: "9.9.9", at: later(-5), latest: later(1795), jobs: 1 };
+  await page.route("**/api/stream", (route) =>
+    route.fulfill({
+      headers: { "content-type": "text/event-stream" },
+      body: `retry: 300\ndata: ${JSON.stringify({ type: "restart", ...(now ?? { version: null }) })}\n\n`,
+    }),
+  );
+  await page.route("**/api/session", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), restart: now } });
+  });
+  await page.goto("/");
+  const notice = page.getByTestId("restart-notice");
+  await expect(notice).toContainText("OpsTend updates to 9.9.9 once 1 running job has finished. If it still runs at");
+  now = null;
+  await expect(notice).toHaveCount(0, { timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  now = { version: "9.9.10", at: later(300) };
+  await expect(notice).toContainText("OpsTend updates to 9.9.10 in", { timeout: 15_000 });
 });
 
 test("a Zorec answer cut off by a restart is reported as interrupted, and the question kept", async ({ page }) => {

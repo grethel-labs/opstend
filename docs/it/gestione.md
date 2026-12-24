@@ -664,11 +664,14 @@ cosa ha fatto un aggiornamento avviato dall'app.
 
 **I cinque minuti prima di un riavvio.** L'app web mostra a chi è connesso a quel nodo
 "OpsTend si aggiorna a … tra 4 min 59 s", e Zorec lo sa. Nel frattempo il nodo che guida
-non avvia nessuna operazione che un riavvio interromperebbe; queste partono dopo. Le
-operazioni ancora in corso allo scadere del tempo possono prima finire, fino a 30
-minuti, e l'app web dice fino a quando. Un'operazione ancora in corso dopo viene
-interrotta: finisce come fallita e dice che il suo nodo si è fermato, a meno che non
-riprenda da sola (come l'aggiornamento di una macchina). Solo per i test,
+non avvia nessuna operazione che un riavvio interromperebbe; queste lo dicono e partono
+dopo. Le operazioni ancora in corso allo scadere del tempo possono prima finire, fino a
+30 minuti, e l'app web dice fino a quando; l'operazione del rollout le nomina. Se a quel
+punto una è ancora in corso, OpsTend non si riavvia: il nodo resta alla sua versione, il
+rollout si ferma lì e dice quali operazioni erano d'intralcio, e le operazioni in attesa
+partono. Avvia di nuovo l'aggiornamento quando sono finite. Un'operazione che riprende da
+sola dopo un riavvio (come l'aggiornamento di una macchina) non trattiene nulla.
+L'anteprima di un aggiornamento nomina le operazioni già d'intralcio. Solo per i test,
 `updates.announce_seconds` in `/etc/opstend/opstend.yaml` accorcia l'annuncio (almeno
 10 secondi); altrove lascia 300.
 

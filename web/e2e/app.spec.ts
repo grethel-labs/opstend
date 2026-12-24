@@ -221,7 +221,7 @@ test("a second factor is set up with a code from an authenticator app", async ({
   await page.locator('input[name="new-user-name"]').fill(name);
   await page.locator('input[name="new-user-password"]').fill(password);
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  const row = page.locator(".item", { hasText: name });
+  const row = page.getByRole("listitem").filter({ hasText: name });
   await expect(row).toContainText("Viewer");
 
   const own = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: "block" });
@@ -264,7 +264,7 @@ test("an account for another person is added and removed", async ({ page }) => {
   await page.locator('input[name="new-user-name"]').fill("Vera");
   await page.locator('input[name="new-user-password"]').fill("a long enough password");
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
-  const row = page.locator(".item", { hasText: "Vera" });
+  const row = page.getByRole("listitem").filter({ hasText: "Vera" });
   await expect(row).toContainText("Viewer");
   await row.getByRole("button", { name: "Remove" }).click();
   await expect(page.getByRole("dialog")).toContainText("stop working at once");
