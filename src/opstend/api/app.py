@@ -1849,17 +1849,27 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     action=own[0],
                 ),
             )
-        job = await rt.engine.preview(
-            Job(
-                title=body.title,
-                category=body.steps[0].action.split(".")[0],
-                target=body.target,
-                reason=body.reason,
-                requested_by=s.user,
-                steps=[Step(action=st.action, params=st.params) for st in body.steps],
-            )
+        job = Job(
+            title=body.title,
+            category=body.steps[0].action.split(".")[0],
+            target=body.target,
+            reason=body.reason,
+            requested_by=s.user,
+            steps=[Step(action=st.action, params=st.params) for st in body.steps],
         )
-        return dump(job)
+        for step in job.steps:  # which parameters an action needs shows when it reads them
+            step.params = actions.Given(step.action, step.params)
+        try:
+            return dump(await rt.engine.preview(job))
+        except actions.MissingParameter as exc:
+            raise HTTPException(
+                422,
+                tr(
+                    "The parameter “{name}” is missing for {action}.",
+                    name=exc.name,
+                    action=exc.action,
+                ),
+            ) from exc
 
     @app.post(operations.PATH, tags=["Applications"])
     async def request_application_operation(

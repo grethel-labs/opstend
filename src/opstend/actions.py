@@ -57,6 +57,25 @@ class Backend(Protocol):
     async def undo(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> None: ...
 
 
+class MissingParameter(KeyError):
+    """A job of `POST /api/jobs` lacks a parameter that its action reads."""
+
+    def __init__(self, action: str, name: str) -> None:
+        super().__init__(name)
+        self.action, self.name = action, name
+
+
+class Given(dict[str, Any]):
+    """The parameters somebody gave for a step: reading one they left out says which."""
+
+    def __init__(self, action: str, params: dict[str, Any]) -> None:
+        super().__init__(params)
+        self.action = action
+
+    def __missing__(self, name: str) -> Any:
+        raise MissingParameter(self.action, name)
+
+
 def _name(store: Store, kind: str, oid: str | None) -> str:
     doc = store.get(kind, oid or "") if oid else None
     return str(doc.get("name", oid)) if doc else str(oid)

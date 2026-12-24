@@ -4434,6 +4434,7 @@
  "The page did not answer in time.": "Die Seite hat nicht rechtzeitig geantwortet.",
  "The page has no text.": "Die Seite enthält keinen Text.",
  "The page shows what holds now. The change follows when the job has run.": "Die Seite zeigt, was jetzt gilt. Die Änderung folgt, wenn der Auftrag gelaufen ist.",
+ "The parameter “{name}” is missing for {action}.": "Für {action} fehlt der Parameter „{name}“.",
  "The password manager cannot be read now; the application keeps the value it has.": "Der Passwortmanager ist gerade nicht lesbar; die Anwendung behält den Wert, den sie hat.",
  "The password manager could not be read.": "Der Passwortmanager konnte nicht gelesen werden.",
  "The password manager could not be read. Applications keep the values they have.": "Der Passwortmanager konnte nicht gelesen werden. Die Anwendungen behalten ihre Werte.",
