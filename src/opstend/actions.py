@@ -14,7 +14,7 @@ import json
 import logging
 import shlex
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -35,7 +35,7 @@ from opstend.core.jobs import (
 from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
-from opstend.i18n import tr, trn
+from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import apply_settings, closeoff, locations, outside, requirements
@@ -550,17 +550,24 @@ def own_secrets(store: Store, workload_id: str, secret_ids: dict[str, str]) -> N
 def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     own_secrets(store, p["workload"], p["secrets"])
     changed = [*p["settings"], *p["secrets"], *p.get("subscriptions", {}), *p.get("removed", [])]
+    adapter = running_adapter(store, p["workload"])
+    labels = {s.name: s.label for s in adapter.settings} if adapter else {}
+
+    def called(names: Iterable[str]) -> str:
+        """The settings' labels, each translated for whoever reads; else the technical name."""
+        return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
+
     said = tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data",
         workload=_name(store, "workload", p["workload"]),
-        names=", ".join(sorted(set(changed))),
+        names=called(changed),
     )
     if not p.get("removed"):
         return said
     return tr(
         "{said}. Taken out, because the entry does not hold it: {names}",
         said=said,
-        names=", ".join(sorted(p["removed"])),
+        names=called(p["removed"]),
     )
 
 

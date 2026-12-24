@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 import settings_jobs
 from opstend import actions
@@ -49,3 +50,17 @@ def test_the_missing_parameter_is_named(client: Any) -> None:
     r = client.post("/api/jobs", json={"title": "t", "target": "x", "steps": [step]})
     assert r.status_code == 422, r.text
     assert r.json()["detail"] == "The parameter “action” is missing for workload.power."
+
+
+def test_a_change_of_settings_is_titled_with_their_labels(client: Any) -> None:
+    german = TestClient(client.app, headers={"accept-language": "de"})
+    german.headers["x-csrf-token"] = german.get("/api/session").json()["csrf"]
+    r = german.post(
+        "/api/workloads/entry/settings", json={"settings": {"acme_email": "somebody@example.org"}}
+    )
+    assert r.status_code == 200, r.text
+    job = r.json()
+    assert "Kontakt-E-Mail für die Zertifizierungsstelle" in job["steps"][0]["effect"], job
+    assert "acme_email" not in job["title"]
+    english = client.get(f"/api/jobs/{job['id']}").json()["job"]
+    assert "Contact e-mail for the certificate authority" in english["title"], english
