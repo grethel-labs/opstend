@@ -364,7 +364,7 @@ function ProviderRow(props: {
       {props.editing && (
         <div className="settings-rows settings-asked">
           {props.preset?.note && <Text id={`${at}/note`} name={p.label} value={props.preset.note}><div className="banner info small">{props.preset.note}</div></Text>}
-          {props.preset?.docs && <Link id={`${at}/docs`} name={t("Documentation")} href={props.preset.docs} />}
+          {props.preset?.docs && <Link id={`${at}/documentation`} name={t("Documentation")} href={props.preset.docs} />}
           <Field id={`${at}/label`} name={t("Name")} field={`${p.id}-label`} value={p.label} onChange={(v) => props.onChange({ label: v })} />
           {p.kind !== "cli" && p.kind !== "anthropic" && <Field id={`${at}/url`} name={t("Address")} field={`${p.id}-url`} value={p.url ?? ""} placeholder="https://10.0.0.5:11434/v1" onChange={(v) => props.onChange({ url: v })} />}
           <Field id={`${at}/model`} name={t("Model")} field={`${p.id}-model`} value={p.model ?? ""} onChange={(v) => props.onChange({ model: v || null })}
