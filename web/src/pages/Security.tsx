@@ -1,8 +1,15 @@
+// What the independent scans found: first on which machine or application, then in the order
+// of urgency, with what was fixed lately.
 import { useState } from "react";
 import { api, type Finding, type Insight, type Job } from "../api";
-import { Card, Empty, Kpi, Loading, Pill, useJobFlow } from "../components/ui";
-import { href, useCan, useData, useLang, useT, when, useTn } from "../lib";
+import { Loading, Pill, useJobFlow } from "../components/ui";
+import { BigFact, Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
+import { useCan, useData, useLang, useT, useTn, when } from "../lib";
+import { HostBox } from "../look/drawings";
 import { type ScanSource, useSourceLine, useUnavailable } from "./VulnerabilityData";
+import "./care.css";
+
+const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 
 export function Security() {
   const t = useT();
@@ -11,122 +18,166 @@ export function Security() {
   const canScan = useCan("operator");
   const line = useSourceLine();
   const unavailable = useUnavailable();
-  const { data, reload } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
+  const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const flow = useJobFlow();
+  if (error && !data) return <div className="banner warn" role="alert">{error}</div>;
   if (!data) return <Loading />;
   const f = data.findings;
-  const by = (k: Finding["kind"]) => f.filter((x) => x.kind === k);
   const source = data.source;
   const scanning = source.running || asking;
-  async function scan() {
+  async function scan(): Promise<ActionResult> {
     setNote("");
     setAsking(true);
     try {
       await api.post("/api/security/scan", {});
       reload();
+      return { ok: true };
     } catch (e) {
-      setNote(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setNote(reason);
+      return { ok: false, reason };
     } finally {
       setAsking(false);
     }
   }
+  const release = [
+    ...(source.release?.versions ?? []).map((v) => ({ key: `version-${v.version}`, name: `OpsTend ${v.version}`, version: v, service: null })),
+    ...(source.release?.services ?? []).map((s) => ({ key: `service-${s.workload}`, name: s.name, version: null, service: s })),
+  ];
+  const counts: [string, number, string?][] = [
+    [t("Critical or high"), f.filter((x) => ["critical", "high"].includes(x.severity)).length],
+    [t("Known exploited"), f.filter((x) => x.kev).length, "CISA KEV"],
+    [t("Reachable from outside"), f.filter((x) => x.exposed).length],
+    [t("Hardening"), f.filter((x) => x.kind === "hardening").length, t("open items")],
+  ];
   return (
     <>
       <div className="page-head">
         <div>
           <h1>{t("Security")}</h1>
-          <p className="muted">{t("Independent scans of packages, images and hardening. Known exploitation (KEV), exploit probability (EPSS) and exposure set the order.")}</p>
+          <Text id="security/about" name={t("Security")} quiet>{t("Independent scans of packages, images and hardening. Known exploitation (KEV), exploit probability (EPSS) and exposure set the order.")}</Text>
         </div>
         {canScan && (
           <div className="row">
-            <button className="btn" disabled={scanning} onClick={scan}>{scanning ? t("Scanning …") : t("Scan now")}</button>
+            <Button id="security/scan" name={t("Scan now")} effect="change" call="POST /api/security/scan" busy={scanning} onPress={scan}>{scanning ? t("Scanning …") : t("Scan now")}</Button>
           </div>
         )}
       </div>
       <div className="stack" data-testid="scan-source">
-        <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <a href={href("/apps/system")}>{t("Change the source")}</a></p>
+        <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <Link id="security/source" name={t("Change the source")} to="/apps/system" /></p>
         {source.incomplete > 0 && <p className="small muted">{tn("{count} host or application could not be checked completely; it is listed below as incomplete.", "{count} hosts or applications could not be checked completely; they are listed below as incomplete.", source.incomplete)}</p>}
         {source.unreachable_since
           ? <div className="banner warn small" data-testid="vulnerability-unavailable">{unavailable(source.unreachable_since, source.problem)}</div>
           : source.problem && <div className="banner warn small">{source.problem}</div>}
-        {note && <div className="banner warn small">{note}</div>}
+        {note && <div className="banner warn small" role="alert">{note}</div>}
       </div>
       <div className="grid cols-4">
-        <Kpi label={t("Critical or high")} value={f.filter((x) => ["critical", "high"].includes(x.severity)).length} />
-        <Kpi label={t("Known exploited")} value={f.filter((x) => x.kev).length} hint="CISA KEV" />
-        <Kpi label={t("Reachable from outside")} value={f.filter((x) => x.exposed).length} />
-        <Kpi label={t("Hardening")} value={by("hardening").length} hint={t("open items")} />
+        {counts.map(([name, value, hint], i) => <BigFact key={name} id={`security/count/${["high", "exploited", "exposed", "hardening"][i]}`} name={name} value={String(value)} hint={hint} />)}
       </div>
-      {(source.release?.versions?.length || source.release?.services?.length) ? (
-        <Card title={t("Coverage of the running OpsTend release and security services")} flush>
+      <Places findings={f} />
+      {release.length > 0 && (
+        <Section id="security/coverage" name={t("Coverage of the running OpsTend release and security services")}>
           <div data-testid="release-coverage">
-            {(source.release?.versions ?? []).map((v) => (
-              <div key={v.version} className="item">
-                <div className="row between">
-                  <span className="title">{t("OpsTend")} {v.version}</span>
-                  <Pill state={v.evidence === "verified" ? "ok" : "warning"}>
-                    {v.evidence === "verified" ? t("evidence verified") : v.evidence === "mismatched" ? t("evidence does not match") : t("no evidence")}
-                  </Pill>
+            <List id="security/coverage/list" name={t("Coverage of the running OpsTend release and security services")} items={release} idOf={(r) => r.key} nameOf={(r) => r.name}>
+              {({ version: v, service: s }) => v ? (
+                <div className="stack small">
+                  <div className="row between">
+                    <b>{t("OpsTend")} {v.version}</b>
+                    <State tone={v.evidence === "verified" ? "ok" : "warn"}>
+                      {v.evidence === "verified" ? t("evidence verified") : v.evidence === "mismatched" ? t("evidence does not match") : t("no evidence")}
+                    </State>
+                  </div>
+                  <span className="muted">{t("Nodes")}: {v.nodes.join(", ")}{v.components > 0 && ` · ${tn("{count} component checked", "{count} components checked", v.components)}`}</span>
+                  {v.reason && <span>{v.reason}</span>}
+                  {v.mismatched.length > 0 && <span>{v.mismatched.join("; ")}</span>}
                 </div>
-                <p className="small muted">{t("Nodes")}: {v.nodes.join(", ")}{v.components > 0 && ` · ${tn("{count} component checked", "{count} components checked", v.components)}`}</p>
-                {v.reason && <p className="small">{v.reason}</p>}
-                {v.mismatched.length > 0 && <p className="small">{v.mismatched.join("; ")}</p>}
-              </div>
-            ))}
-            {(source.release?.services ?? []).map((s) => (
-              <div key={s.workload} className="item">
-                <div className="row between">
-                  <span className="title">{s.name}</span>
-                  <Pill state={s.scanned ? "ok" : "warning"}>{s.scanned ? t("image scanned") : t("image not scanned")}</Pill>
+              ) : s && (
+                <div className="stack small">
+                  <div className="row between"><b>{s.name}</b><State tone={s.scanned ? "ok" : "warn"}>{s.scanned ? t("image scanned") : t("image not scanned")}</State></div>
+                  <span className="muted">{s.node} · {s.images.map((i) => i.image.split("@")[1]?.slice(0, 19) ?? i.image).join(", ")}</span>
                 </div>
-                <p className="small muted">{s.node} · {s.images.map((i) => i.image.split("@")[1]?.slice(0, 19) ?? i.image).join(", ")}</p>
-              </div>
-            ))}
+              )}
+            </List>
           </div>
-        </Card>
-      ) : null}
-      <Card title={t("Findings by urgency")} flush>
-        {f.length === 0 && <Empty>{source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}</Empty>}
-        {f.map((x) => (
-          <div key={x.id} className={`item sev-stripe ${x.severity}`} data-zorec={`finding-${x.id}`}>
-            <div className="row between">
-              <span className="title">{x.title}</span>
-              <div className="row">
-                {x.kev && <span className="pill bad plain">KEV</span>}
-                {x.exposed && <span className="pill warn plain">{t("public")}</span>}
-                {x.epss != null && <span className="pill plain">EPSS {(x.epss * 100).toFixed(0)} %</span>}
-                <Pill state={x.severity} />
-              </div>
-            </div>
-            {x.detail && <span className="muted small">{x.detail}</span>}
-            <span className="small">{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
-            {x.recommendation && <span className="small"><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
-            {x.action && canScan && <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))}>{t("Prepare the change")}</button></div>}
-          </div>
-        ))}
-      </Card>
-      {data.resolved.length > 0 && (
-        <Card title={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")} flush>
-          {data.resolved.map((x) => (
-            <div key={x.id} className="item" data-zorec={`fixed-${x.id}`}>
+        </Section>
+      )}
+      <Section id="security/findings" name={t("Findings by urgency")}>
+        <List id="security/findings/list" name={t("Findings by urgency")} items={f} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}
+          stateOf={(x) => (x.severity === "low" ? undefined : x.severity === "medium" ? "warning" : "problem")}
+          empty={source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}>
+          {(x) => (
+            <div className={`stack small sev-stripe security-finding ${x.severity}`} data-zorec={`finding-${x.id}`}>
               <div className="row between">
-                <span className="title">{x.title}</span>
-                <span className="pill ok plain">{t("fixed")}</span>
+                <b>{x.title}</b>
+                <div className="row">
+                  {x.kev && <State tone="bad">KEV</State>}
+                  {x.exposed && <State tone="warn">{t("public")}</State>}
+                  {x.epss != null && <State tone="plain">{`EPSS ${(x.epss * 100).toFixed(0)} %`}</State>}
+                  <Pill state={x.severity} />
+                </div>
               </div>
-              <span className="small">{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
-              <span className="small muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
+              {x.detail && <span className="muted">{x.detail}</span>}
+              <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+              {x.recommendation && <span><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
+              {x.action && canScan && <div><Button id={`security/findings/list/${encodeURIComponent(x.id)}/prepare`} name={t("Prepare the change")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))} /></div>}
             </div>
-          ))}
-        </Card>
+          )}
+        </List>
+      </Section>
+      {data.resolved.length > 0 && (
+        <Section id="security/fixed" name={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")}>
+          <List id="security/fixed/list" name={t("Fixed in the last 30 days")} items={data.resolved} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}>
+            {(x) => (
+              <div className="stack small" data-zorec={`fixed-${x.id}`}>
+                <div className="row between"><b>{x.title}</b><State tone="ok">{t("fixed")}</State></div>
+                <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+                <span className="muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
+              </div>
+            )}
+          </List>
+        </Section>
       )}
       {data.network.length > 0 && (
-        <Card title={t("Network segmentation")} flush>
-          {data.network.map((i) => <div key={i.id} className={`item sev-stripe ${i.severity}`}><span className="title">{i.title}</span><span className="muted small">{i.detail}</span><a className="small" href={href("/network/vlans")}>{t("View firewall")}</a></div>)}
-        </Card>
+        <Section id="security/network" name={t("Network segmentation")}>
+          <List id="security/network/list" name={t("Network segmentation")} items={data.network} idOf={(i) => encodeURIComponent(i.id)} nameOf={(i) => i.title}>
+            {(i) => (
+              <div className={`stack small sev-stripe security-finding ${i.severity}`}>
+                <b>{i.title}</b><span className="muted">{i.detail}</span>
+                <div>
+                  <Link id={`security/network/list/${encodeURIComponent(i.id)}/firewall`} name={t("View firewall")} to="/network/vlans" look="plain" small />
+                </div>
+              </div>
+            )}
+          </List>
+        </Section>
       )}
       {flow.dialog}
     </>
+  );
+}
+
+/** Each machine or application with findings, as a box that holds how many of which urgency. */
+function Places({ findings }: { findings: Finding[] }) {
+  const t = useT();
+  const tn = useTn();
+  if (findings.length === 0) return null;
+  const words = { critical: t("Failing"), high: t("High"), medium: t("Medium"), low: t("Low") };
+  const tones = { critical: "bad", high: "bad", medium: "warn", low: "info" } as const;
+  const by = new Map<string, Finding[]>();
+  findings.forEach((x) => by.set(x.target, [...(by.get(x.target) ?? []), x]));
+  const open = (n: number) => tn("{count} finding", "{count} findings", n);
+  return (
+    <Section id="security/places" name={t("Where they are")}>
+      <div className="security-places">
+        {[...by].map(([target, list]) => (
+          <HostBox key={target} label={`${target}: ${open(list.length)}`} host={{ key: target, name: target, note: open(list.length) }}
+            inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
+              key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: tones[s], word: words[s] },
+            }))} />
+        ))}
+      </div>
+    </Section>
   );
 }
