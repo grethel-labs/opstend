@@ -206,6 +206,65 @@ def _base_references(containerfile: str, target: str | None = None) -> dict[str,
     return found
 
 
+def built_stages(containerfile: str, target: str | None = None) -> str:
+    """The Containerfile with every line of a stage that `--target` (or, without one, the
+    last stage) does not build left empty, so that the lines keep their numbers. What
+    cannot be told apart for sure (heredocs, another escape character, an unknown stage
+    name) stays as a whole: a check then reads more, never less."""
+    lines = containerfile.splitlines()
+    if "<<" in containerfile or re.search(r"(?im)^\s*#\s*escape\s*=", containerfile):
+        return containerfile
+    args: dict[str, str] = {}
+    stages: list[tuple[int, str, list[str]]] = []  # first line, name, what it builds on
+    at = 0
+    while at < len(lines):
+        first, line = at, lines[at].strip()
+        at += 1
+        if not line or line.startswith("#"):
+            continue
+        while line.endswith("\\") and at < len(lines):
+            more = lines[at].strip()
+            at += 1
+            if not more.startswith("#"):
+                line = line[:-1] + " " + more
+        word, _, rest = line.partition(" ")
+        word = word.upper()
+        if word == "ARG" and not stages:
+            for item in rest.split():
+                name, _, default = item.partition("=")
+                args[name] = default.strip("\"'")
+        elif word == "FROM":
+            parts = [p for p in rest.split() if not p.startswith("--")]
+            try:
+                base = _expand(parts[0], args).lower() if parts else ""
+            except BuildError:
+                return containerfile
+            name = parts[2].lower() if len(parts) >= 3 and parts[1].lower() == "as" else ""
+            stages.append((first, name, [base]))
+        elif stages and word in ("COPY", "ADD", "RUN"):
+            for used in re.findall(r"(?:--from=|[=,]from=)([^\s,]+)", rest):
+                stages[-1][2].append(used.strip("\"'").lower())
+    names = [name for _, name, _ in stages]
+    if target is not None and target.lower() not in names:
+        return containerfile
+    if not stages:
+        return containerfile
+    wanted = [len(stages) - 1 if target is None else names.index(target.lower())]
+    for index in wanted:  # grows while it is walked
+        for used in stages[index][2]:
+            found = (
+                int(used) if used.isdigit() else names.index(used) if used in names[:index] else -1
+            )
+            if 0 <= found < index and found not in wanted:
+                wanted.append(found)
+    ends = [first for first, _, _ in stages[1:]] + [len(lines)]
+    out = list(lines)
+    for index, ((first, _, _), end) in enumerate(zip(stages, ends, strict=True)):
+        if index not in wanted:
+            out[first:end] = [""] * (end - first)
+    return "\n".join(out) + ("\n" if containerfile.endswith("\n") else "")
+
+
 def base_images(containerfile: str, target: str | None = None) -> list[str]:
     return list(dict.fromkeys(_base_references(containerfile, target).values()))
 
@@ -571,9 +630,12 @@ async def check(runner: Runner, record: BuiltImage, ref: str) -> None:
         record.config_error = tr("the image carries no build history to read its settings from")
 
 
-async def check_containerfile(runner: Runner, text: str) -> tuple[list[dict[str, str]] | None, str]:
-    """The exact Containerfile of the build, checked before anything is built from it."""
-    data = text.encode()
+async def check_containerfile(
+    runner: Runner, text: str, target: str | None = None
+) -> tuple[list[dict[str, str]] | None, str]:
+    """The exact Containerfile of the build, checked before anything is built from it: the
+    stages that `target` builds (see `built_stages`)."""
+    data = built_stages(text, target).encode()
     if len(data) > imagechecks.MAX_CONTAINERFILE:
         return None, tr("the Containerfile is too large to check")
     done = await isolated.scan_files(
@@ -724,7 +786,9 @@ async def _build(
             digests, contexts = await _cross_bases(runner, bases, req.architecture)
         else:
             digests, contexts = await _pull_bases(runner, list(dict.fromkeys(bases.values()))), {}
-        containerfile_checks, containerfile_error = await check_containerfile(runner, containerfile)
+        containerfile_checks, containerfile_error = await check_containerfile(
+            runner, containerfile, req.target
+        )
         built = await runner.run(
             build_command(req, netns, proxy, contexts), check=False, timeout=TIMEOUT
         )

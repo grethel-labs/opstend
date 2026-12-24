@@ -145,3 +145,68 @@ async def test_the_fleet_reports_the_settings_of_every_image():
 
 def workload():
     return {"id": "blog", "state": "running", "services": [{"name": "a", "image": "x/y:1"}]}
+
+
+MULTI = """ARG BASE=alpine
+FROM ${BASE} AS tools
+ADD tools.tar /opt
+FROM alpine AS unused
+USER root
+RUN apt-get install x
+FROM alpine AS app
+COPY --from=tools /opt /opt
+FROM app AS debug
+USER root
+FROM alpine
+ADD last /last
+"""
+
+
+def kept(text):
+    return [line for line in text.splitlines() if line]
+
+
+def test_only_the_stages_of_the_chosen_target_are_checked_and_lines_keep_their_number():
+    got = image.built_stages(MULTI, "app")
+    assert len(got.splitlines()) == len(MULTI.splitlines())
+    assert kept(got) == [
+        "ARG BASE=alpine",
+        "FROM ${BASE} AS tools",
+        "ADD tools.tar /opt",
+        "FROM alpine AS app",
+        "COPY --from=tools /opt /opt",
+    ]
+    assert got.splitlines()[7] == MULTI.splitlines()[7]
+
+
+def test_without_a_target_the_last_stage_is_what_is_built():
+    assert kept(image.built_stages(MULTI, None)) == [
+        "ARG BASE=alpine", "FROM alpine", "ADD last /last",
+    ]  # fmt: skip
+
+
+def test_stages_used_through_from_a_mount_or_their_number_are_kept():
+    text = (
+        "FROM alpine AS a\nRUN one\nFROM alpine\nRUN two\nFROM alpine AS c\n"
+        "RUN --mount=type=bind,from=A,target=/a true\nCOPY --from=1 /x /x\n"
+    )
+    assert image.built_stages(text, "C") == text
+
+
+def test_what_cannot_be_told_apart_is_checked_as_a_whole():
+    for text in (
+        "FROM alpine AS a\nRUN <<EOF\nFROM x\nEOF\nFROM alpine AS b\n",
+        "# escape=`\nFROM alpine AS a\nFROM alpine AS b\n",
+        "FROM alpine AS a\nFROM $NOPE AS b\n",
+        "FROM alpine AS a\nFROM alpine AS b\n",
+    ):
+        assert image.built_stages(text, "missing") == text
+    heredoc = "FROM alpine AS a\nRUN <<EOF\ntrue\nEOF\nFROM alpine AS b\n"
+    assert image.built_stages(heredoc, "b") == heredoc
+
+
+async def test_the_check_reads_the_stages_of_the_target():
+    host = Host({"Results": []})
+    await image.check_containerfile(host, MULTI, "app")
+    sent = next(data for data in host.stdin if data)
+    assert b"apt-get" not in sent and b"COPY --from=tools" in sent
