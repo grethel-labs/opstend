@@ -6,8 +6,8 @@ Diese Anleitung führt von einer leeren Maschine zu einer Flotte, die sich selbs
 versorgt: ein Controller, ein zweiter Host, die Systemdienste, Zorec und die Prüfungen
 des ersten Tages. Sie folgt einer echten Installation der aktuellen Version auf einer
 frischen Debian-13-Maschine mit einer zweiten Ubuntu-24.04-Maschine; die Zeiten unten
-wurden dort gemessen. Dieselben Schritte zeigt die App als Karte **Erste Schritte** auf der
-Seite **Betrieb**, bis sie erledigt sind.
+wurden dort gemessen. Dieselben Schritte zeigt die App unter **Erste Schritte** auf dem Blatt **Deine Flotte auf einem
+Blatt**; die Seite **Betrieb** verweist darauf, bis sie erledigt sind.
 
 ## Was du brauchst
 
@@ -159,11 +159,12 @@ Danach unter **Einstellungen → Zorec & KI**:
 
 ## 5. Der erste Tag
 
-Die Karte **Erste Schritte** auf der Seite **Betrieb** zeigt diese Schritte, bis jeder
-erledigt ist; **Verbergen** blendet sie für dein Konto aus. Ein Schritt mit Störung sagt,
-warum.
+Das Blatt **Deine Flotte auf einem Blatt** zeigt diese Schritte, bis jeder erledigt ist; nach
+dem Anmelden landest du dort, und die Seite **Betrieb** verweist darauf. **Beim Start nicht
+mehr anbieten** macht **Betrieb** zur Startseite; das Blatt bleibt in der Navigation unter
+Hilfe. Ein Schritt mit Störung sagt, warum.
 
-![Die Karte Erste Schritte auf der Seite Betrieb](../first-fleet/first-steps.png)
+![Die ersten Schritte auf dem Blatt](../first-fleet/first-steps.png)
 
 | Schritt | Wo | Erledigt, wenn |
 | --- | --- | --- |

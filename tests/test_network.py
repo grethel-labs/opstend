@@ -406,3 +406,14 @@ def test_every_coloured_line_is_drawn_in_the_colours_of_the_scheme(dark):
     allowed = set((plantuml.LINE_DARK if dark else plantuml.LINE).values())
     used = set(re.findall(r"-\[(#[0-9A-Fa-f]{6})", source))
     assert used and used <= allowed
+
+
+@pytest.mark.parametrize("dark", [False, True])
+def test_the_chosen_node_of_the_map_is_outlined_in_the_colours_of_the_look(dark):
+    g, devices = fixture()
+    source = plantuml.render(
+        g, {"physical"}, analysis.analyze(g, devices), focus=devices[0].id, dark=dark
+    )
+    ring = re.findall(r"click BorderColor (#[0-9A-Fa-f]{6})", source)
+    accent = (plantuml.LINE_DARK if dark else plantuml.LINE)["published"]
+    assert ring == [accent]

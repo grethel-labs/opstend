@@ -78,6 +78,29 @@ test("the lookup order, chips with counts, search and tiles with who has what", 
   await expect(page.locator("[data-testid^=sub-tile-]")).toHaveCount(5);
 });
 
+// The password manager's card stands above the services. Arriving after them it pushed them
+// down under the pointer, and a click that was under way was lost.
+for (const [answer, fulfil] of [
+  ["its state", null],
+  ["that there is no such card", { status: 404, json: { detail: "Not Found" } }],
+  ["a failure", { status: 500, json: { detail: "broken" } }],
+] as const) test(`the services appear once the password manager has answered with ${answer}, and stay where they are`, async ({ page }) => {
+  await mock(page);
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => { release = r; });
+  await page.route("**/api/subscriptions/vault", async (r) => { await held; await (fulfil ? r.fulfill(fulfil) : r.continue()); });
+  await page.goto("/#/subscriptions");
+  await expect(page.getByTestId("sub-steps")).toBeVisible();
+  await expect(page.getByTestId("loading")).toBeVisible();
+  await expect(tile(page, "crunchyroll")).toHaveCount(0);
+  release();
+  await expect(tile(page, "crunchyroll")).toBeVisible();
+  const first = (await tile(page, "crunchyroll").boundingBox())!.y;
+  await expect(page.getByTestId("loading")).toHaveCount(0);
+  if (!fulfil) await expect(page.getByTestId("sub-vault-card")).toBeVisible();
+  expect((await tile(page, "crunchyroll").boundingBox())!.y).toBe(first);
+});
+
 test("an administrator sets the household's entry; the tile says so only after the server stored it", async ({ page }) => {
   const m = await mock(page);
   let release: () => void = () => undefined;

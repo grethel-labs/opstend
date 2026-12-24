@@ -6,10 +6,10 @@ import { settled, sticksOut, violations } from "./pages";
 // The rule itself (width, height → how many) is tested in nav.unit.spec.ts.
 const ROUTES: Record<string, string> = {
   Operations: "/", Systems: "/infra", Applications: "/apps", "Jobs and log": "/jobs", Network: "/network", Security: "/security", Updates: "/updates",
-  Subscriptions: "/subscriptions", "Cluster and roles": "/cluster", Settings: "/settings", "My API keys": "/keys", "My subscriptions": "/subscriptions/mine",
+  Subscriptions: "/subscriptions", "Cluster and roles": "/cluster", Settings: "/settings", "My API keys": "/keys", "Your fleet on one sheet": "/sheet", "My subscriptions": "/subscriptions/mine",
 };
 const SIZES = [
-  { name: "a PC", width: 1440, height: 900, bar: "Main navigation", shown: 12 },
+  { name: "a PC", width: 1440, height: 900, bar: "Main navigation", shown: 13 },
   { name: "a tablet upright", width: 820, height: 1180, bar: "Quick navigation", shown: 10 },
   { name: "a phone across", width: 844, height: 390, bar: "Quick navigation", shown: 4 },
   { name: "a phone", width: 390, height: 844, bar: "Quick navigation", shown: 4 },

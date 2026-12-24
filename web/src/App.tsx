@@ -23,6 +23,8 @@ import { Managed } from "./pages/Managed";
 import { Setup } from "./pages/Setup";
 import { Network } from "./pages/Network";
 import { Operations } from "./pages/Operations";
+import { Sheet, useLandOnSheet } from "./pages/Sheet";
+import { Tour } from "./components/Tour";
 import { Security } from "./pages/Security";
 import { WorkloadDetail } from "./shop/WorkloadPage";
 import { ShopPage } from "./shop/ShopPage";
@@ -62,6 +64,7 @@ export function App() {
   useEffect(() => {
     if (session) loadCatalog(lang).then(setCatalog);
   }, [session, lang]);
+  useLandOnSheet(session);
   const approving = /^#\/approve\/([A-Za-z0-9_.-]+)$/.exec(hash)?.[1];
   if (!session || !catalog) return null;
   document.documentElement.lang = lang;
@@ -110,6 +113,7 @@ function Shell() {
   const page = useMemo(() => {
     const p = route.path;
     if (p === "/") return <Operations />;
+    if (p === "/sheet") return <Sheet />;
     if (p === "/infra") return <Infrastructure />;
     if (p === "/infra/add") return <AddHost key={`${visit}:${route.params.toString()}`} />;
     if (p === "/infra/clusters") return <ProxmoxClusters />;
@@ -183,6 +187,7 @@ function Shell() {
       )}
       {page}
     </Frame>
+    <Tour />
     <Zorec fleet={ov} asked={asked} />
     </OverviewContext.Provider>
     </IslandContext.Provider>

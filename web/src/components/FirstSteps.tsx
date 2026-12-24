@@ -1,39 +1,70 @@
+import { useState } from "react";
 import { api } from "../api";
-import { href, useCan, useData, useT } from "../lib";
-import { Icon } from "./Icon";
-import { Card, Pill } from "./ui";
+import { Button, Dialog, Link, List, Section, State } from "../elements";
+import { useCan, useData, useT } from "../lib";
 
 type Step = { id: string; title: string; state: "done" | "open" | "failing"; detail: string; link: string };
-type FirstStepsState = { steps: Step[]; done: number; total: number; dismissed: boolean };
+export type FirstStepsState = { steps: Step[]; done: number; total: number; dismissed: boolean };
 
 /** What a new fleet still needs (see docs/first-fleet.md); the API decides each state. */
-export function FirstSteps() {
-  const t = useT();
+export function useFirstSteps() {
   const isAdmin = useCan("admin");
-  const { data, reload } = useData<FirstStepsState>(isAdmin ? "/api/first-steps" : null, ["tick", "job"]);
-  if (!data || data.dismissed || data.done === data.total) return null;
-  async function hide() {
-    await api.put("/api/first-steps", { dismissed: true });
-    reload();
-  }
+  return useData<FirstStepsState>(isAdmin ? "/api/first-steps" : null, ["tick", "job"]);
+}
+
+/** Whether the sheet is offered at the start: per account, kept by the server. */
+export const offerSheet = (offer: boolean) => api.put("/api/first-steps", { dismissed: !offer });
+
+/** The steps, each with its state; the whole line leads to where it is done. */
+export function FirstSteps({ state }: { state: FirstStepsState }) {
+  const t = useT();
+  const pill = (s: Step["state"]) =>
+    s === "done" ? <State tone="ok">{t("Done")}</State> : s === "failing" ? <State tone="bad">{t("Failing")}</State> : <State tone="plain">{t("To do")}</State>;
   return (
-    <Card
-      title={<span className="row"><Icon name="check" />{t("First steps")}</span>}
-      sub={t("Done: {done} of {total}", { done: data.done, total: data.total })}
-      action={<button className="btn small ghost" onClick={hide} data-zorec="first-steps-hide">{t("Hide")}</button>}
-      flush
-    >
-      <div data-zorec="first-steps">
-        {data.steps.map((step) => (
-          <a key={step.id} className={`item${step.state === "failing" ? " sev-stripe high" : ""}`} href={href(step.link)} style={{ color: "inherit" }} data-step={step.id} data-state={step.state}>
-            <div className="row between">
-              <span className="title">{step.title}</span>
-              {step.state === "done" ? <Pill state="succeeded" /> : step.state === "failing" ? <Pill state="critical" /> : <span className="pill plain">{t("To do")}</span>}
-            </div>
-            {step.detail && <div className="muted small">{step.detail}</div>}
-          </a>
-        ))}
-      </div>
-    </Card>
+    <Section id="sheet/first-steps" name={t("First steps")} sub={t("Done: {done} of {total}", { done: state.done, total: state.total })} flush data-zorec="first-steps">
+      <List id="sheet/steps" name={t("First steps")} items={state.steps} idOf={(s) => s.id} nameOf={(s) => s.title}
+        stateOf={(s) => (s.state === "failing" ? "problem" : s.state === "done" ? "ok" : "warning")}>
+        {(step) => (
+          <Link id={`sheet/steps/${step.id}/open`} name={step.title} to={step.link} data-step={step.id} data-state={step.state}>
+            <span className="row between"><span className="title">{step.title}</span>{pill(step.state)}</span>
+            {step.detail && <span className="muted small sheet-detail">{step.detail}</span>}
+          </Link>
+        )}
+      </List>
+    </Section>
+  );
+}
+
+/** On Operations: that steps are open, and where they are. */
+export function FirstStepsHint() {
+  const t = useT();
+  const { data } = useFirstSteps();
+  if (!data || data.dismissed || data.done === data.total) return null;
+  return (
+    <div className="banner info" role="note">
+      <span>{t("First steps")} · {t("Done: {done} of {total}", { done: data.done, total: data.total })}</span>
+      <Link id="ops/first-steps" name={t("Show them on one sheet")} to="/sheet" look="plain" small />
+    </div>
+  );
+}
+
+/** Whether the sheet is offered at the start; asked before it is switched off. */
+export function StopOffering({ dismissed, reload }: { dismissed: boolean; reload: () => void }) {
+  const t = useT();
+  const [asking, setAsking] = useState(false);
+  if (dismissed) return <p className="muted small">{t("This sheet is no longer offered at the start. You find it in the navigation under Help.")}</p>;
+  const ask = async () => { setAsking(true); return { ok: true, waits: "confirmation" } as const; };
+  const stop = async () => { await offerSheet(false); setAsking(false); reload(); return { ok: true } as const; };
+  return (
+    <>
+      <Button id="sheet/stop-offering" name={t("Do not offer at the start again")} look="quiet" effect="change" data-zorec="first-steps-hide" onPress={ask} />
+      <Dialog id="sheet/stop" name={t("Do not offer at the start again")} open={asking} onClose={() => setAsking(false)}
+        footer={asking && <>
+          <Button id="sheet/stop/cancel" name={t("Cancel")} effect="look" onPress={() => setAsking(false)} />
+          <Button id="sheet/stop/confirm" name={t("Do not offer it")} look="primary" effect="change" by="person" call="PUT /api/first-steps" onPress={stop} />
+        </>}>
+        <p>{t("The start page is then Operations. You find this sheet in the navigation under Help.")}</p>
+      </Dialog>
+    </>
   );
 }

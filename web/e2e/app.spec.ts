@@ -572,17 +572,79 @@ test("system services and applications are told apart", async ({ page }) => {
   await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("A copy goes outside the fleet, encrypted, to");
 });
 
+/** Puts Uptime Kuma's rule back to "ask", so that a test that failed half way leaves the demo
+ * as it found it. `jobs` are the ones it made: one still waiting would be in the way. */
+async function askAgain(page: Page, jobs: string[]) {
+  const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
+  const read = async (path: string) => (await page.request.get(path)).json();
+  for (const at of jobs) {
+    if ((await read(at)).job.state === "awaiting_approval") await page.request.post(`${at}/reject`, { headers, data: { reason: "" } });
+  }
+  const made = await page.request.put("/api/workloads/kuma/recovery-policy", { headers, data: { recovery: "ask" } });
+  expect(made.ok()).toBe(true);
+  if (made.status() !== 202) return; // it holds already
+  const { job } = await read(made.headers().location);
+  expect((await page.request.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+  await expect.poll(async () => (await read("/api/workloads/kuma/recovery")).policy).toBe("ask");
+}
+/** The jobs the saves of this page make. */
+function savedJobs(page: Page) {
+  const jobs: string[] = [];
+  page.on("response", (r) => { if (r.url().endsWith("/recovery-policy") && r.status() === 202) jobs.push(r.headers().location); });
+  return jobs;
+}
+
 test("an application says what happens when its host is gone", async ({ page }) => {
+  const jobs = savedJobs(page);
   await page.goto("/#/apps/kuma");
   const choice = page.locator('select[name="recovery-policy"]');
   await expect(choice).toHaveValue("ask");
-  await choice.selectOption("automatic");
-  await page.getByRole("button", { name: "Save" }).click();
-  await approveChange(page);
-  await expect(choice).toHaveValue("automatic");
-  await choice.selectOption("ask");
-  await page.getByRole("button", { name: "Save" }).click();
-  await approveChange(page);
+  try {
+    await choice.selectOption("automatic");
+    await page.getByRole("button", { name: "Save" }).click();
+    await approveChange(page);
+    await expect(choice).toHaveValue("automatic");
+    await choice.selectOption("ask");
+    await page.getByRole("button", { name: "Save" }).click();
+    await approveChange(page);
+  } finally {
+    await askAgain(page, jobs);
+  }
+});
+
+test.describe("a slow answer to a saved rule", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("does not throw away what was chosen meanwhile", async ({ page }) => {
+    // The save ends when the page has seen its job run: that answer is held back here.
+    let hold = false;
+    let release = () => {};
+    const released = new Promise<void>((done) => { release = done; });
+    await page.route("**/api/jobs/*", async (route) => {
+      if (hold) await released;
+      await route.continue();
+    });
+    page.on("request", (r) => { if (r.url().endsWith("/approve")) hold = true; });
+    const jobs = savedJobs(page);
+    await page.goto("/#/apps/kuma");
+    const choice = page.locator('select[name="recovery-policy"]');
+    await expect(choice).toHaveValue("ask");
+    try {
+      await choice.selectOption("automatic");
+      await page.getByRole("button", { name: "Save" }).click();
+      await approveChange(page);
+      await expect(choice).toHaveValue("automatic");
+      await choice.selectOption("off");
+      const answered = page.waitForResponse((r) => /\/api\/jobs\/[^/]+$/.test(r.url()));
+      release();
+      await (await answered).finished();
+      await expect(page.getByRole("region", { name: "Unsaved changes" })).toContainText("1 change, not saved");
+      await expect(choice).toHaveValue("off");
+    } finally {
+      release();
+      await askAgain(page, jobs);
+    }
+  });
 });
 
 test("which nodes may decide is chosen with what it means", async ({ page }) => {

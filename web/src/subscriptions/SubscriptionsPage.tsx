@@ -27,6 +27,9 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
   // What an administrator's card read; the list itself says only connected and the last good read.
   const [vaultState, setVaultState] = useState<ShownState | null>(null);
   const stateText = useStateText();
+  // The services wait for the card above them: arriving later it would push them away under the pointer.
+  const [vaultAnswered, setVaultAnswered] = useState(false);
+  const answer = useCallback(() => setVaultAnswered(true), []);
   const load = useCallback(() => api.get<Subscriptions>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
   useEffect(() => {
     void load();
@@ -69,7 +72,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
           {!mine && !isAdmin && canSeeJobs && vault.connected && <ReadNow uses={uses} onRead={load} />}
         </div>
       </section>
-      {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} />}
+      {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} onAnswer={answer} />}
       <div className="sub-filter">
         <input type="search" className="field" aria-label={t("Search services")} placeholder={t("Search services")} value={filter.q}
           onChange={(e) => setFilter({ ...filter, q: e.target.value })} />
@@ -81,7 +84,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
           ))}
         </div>
       </div>
-      {visible.length === 0 ? <div className="empty">{t("No service matches. Missing one? Add a service.")}</div> : (
+      {!mine && isAdmin && !vaultAnswered ? <Loading /> : visible.length === 0 ? <div className="empty">{t("No service matches. Missing one? Add a service.")}</div> : (
         <div className="sub-tiles">
           {visible.map((s) => <Tile key={s.id} s={s} who={who} onOpen={() => setOpen(s.id)} />)}
         </div>

@@ -165,3 +165,17 @@ def test_the_check_of_a_name_before_publishing_only_asks(client, monkeypatch):  
     assert "new.workshop.example" in looked_up
     assert set(connected) <= {PUBLIC}
     assert (stored(rt), rt.audit.entries(limit=100_000), client.get("/api/jobs").json()) == before
+
+
+@pytest.mark.usefixtures("quiet")
+def test_the_path_check_of_the_network_only_reads(client):  # noqa: F811
+    """`POST /api/network/explain` is in `reads` too: it follows the picture OpsTend has and
+    says what it found. No job, no audit entry, nothing stored."""
+    rt = client.rt
+    before = stored(rt), rt.audit.entries(limit=100_000), client.get("/api/jobs").json()
+    answer = client.post(
+        "/api/network/explain", json={"src": "pve:home:101", "dst": "pve:home:104", "port": 80}
+    )
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["steps"]
+    assert (stored(rt), rt.audit.entries(limit=100_000), client.get("/api/jobs").json()) == before
