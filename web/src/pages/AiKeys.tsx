@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
-import { Card, Empty, Loading } from "../components/ui";
+import { Loading } from "../components/ui";
+import { Button, Field, Section, State, Table, Text, type ActionResult } from "../elements";
 import { useData, useLang, useT, when } from "../lib";
 
 type Key = { id: string; person: string; name: string; created: string | null; last_used: string | null; requests_today: number | null };
@@ -18,66 +19,86 @@ export function AiKeys() {
   const [name, setName] = useState("");
   const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (loadError) return <div className="banner warn" role="alert">{loadError}</div>;
+  if (loadError) return <Text id="keys/not-loaded" name={t("Problem")} value={loadError}><div className="banner warn" role="alert">{loadError}</div></Text>;
   if (!data) return <Loading />;
   const address = data.address ?? "https://ai.<domain>/v1";
+  const about = t("Keys for programs that use the fleet's AI models (apps, coding tools, Home Assistant). They reach the local models only and work as long as you are in the group ai of the Directory.");
 
-  async function create() {
+  async function create(): Promise<ActionResult> {
     setError(null);
     try {
       setMade(await api.post<Made>("/api/ai-keys", { name: name.trim() }));
       setName("");
       reload();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
     }
   }
-  const revoke = (id: string) => { setError(null); api.del(`/api/ai-keys/${encodeURIComponent(id)}`).then(reload, (e) => setError(String(e.message))); };
+  async function revoke(id: string): Promise<ActionResult> {
+    setError(null);
+    try {
+      await api.del(`/api/ai-keys/${encodeURIComponent(id)}`);
+      reload();
+      return { ok: true };
+    } catch (e) {
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
+    }
+  }
   const date = (value: string | null) => (value ? when(value, lang) : t("never"));
+  const example = made && `curl ${address}/chat/completions -H "Authorization: Bearer ${made.key}" -H "Content-Type: application/json" -d '{"model": "<model>", "messages": [{"role": "user", "content": "Hello"}]}'`;
+  const columns = [
+    ...(everyone ? [{ key: "person", name: t("Person"), cell: (k: Key) => k.person }] : []),
+    { key: "name", name: t("Name"), cell: (k: Key) => <b>{k.name}</b> },
+    { key: "made", name: t("Made"), cell: (k: Key) => date(k.created) },
+    { key: "used", name: t("Last used"), cell: (k: Key) => date(k.last_used) },
+    { key: "requests", name: t("Requests today"), numbers: true, cell: (k: Key) => k.requests_today ?? 0 },
+    { key: "revoke", name: t("Revoke"), cell: (k: Key) => <Button id={`keys/list/${encodeURIComponent(k.id)}/revoke`} name={t("Revoke")} look="danger" small effect="change" by="person" call="DELETE /api/ai-keys/{}" onPress={() => revoke(k.id)} /> },
+  ];
 
   return (
-    <>
+    <div className="settings-keys">
       <div className="page-head"><div><h1>{t("My API keys")}</h1>
-        <p className="muted">{t("Keys for programs that use the fleet's AI models (apps, coding tools, Home Assistant). They reach the local models only and work as long as you are in the group ai of the Directory.")}</p>
+        <Text id="keys/about" name={t("My API keys")} value={about} quiet>{about}</Text>
       </div></div>
-      {data.problem && <div className="banner warn" role="alert">{data.problem}</div>}
-      {error && <div className="banner warn" role="alert">{error}</div>}
+      {data.problem && <Text id="keys/problem" name={t("Problem")} value={data.problem}><div className="banner warn" role="alert">{data.problem}</div></Text>}
+      {error && <Text id="keys/why" name={t("Why nothing changed")} value={error}><div className="banner warn" role="alert">{error}</div></Text>}
       {made && (
-        <Card title={t("Your new key")} sub={t("Copy it now: it is shown only this once. OpsTend does not keep it.")}>
-          <Copy value={made.key} label={t("API key")} block />
-          <p className="muted small">{t("Use it with any OpenAI-compatible program: address {address}, the key as the API key.", { address })}</p>
-          <Copy value={`curl ${address}/chat/completions -H "Authorization: Bearer ${made.key}" -H "Content-Type: application/json" -d '{"model": "<model>", "messages": [{"role": "user", "content": "Hello"}]}'`} label={t("Example")} block />
-          <button className="btn" onClick={() => setMade(null)}>{t("Done")}</button>
-        </Card>
+        <Section id="keys/made" name={t("Your new key")} sub={t("Copy it now: it is shown only this once. OpsTend does not keep it.")}>
+          <div data-zorec-private="">
+            <Copy value={made.key} label={t("API key")} block />
+            <p className="muted small">{t("Use it with any OpenAI-compatible program: address {address}, the key as the API key.", { address })}</p>
+            <Copy value={example!} label={t("Example")} block />
+          </div>
+          <Button id="keys/made/done" name={t("Done")} effect="look" onPress={() => setMade(null)} />
+        </Section>
       )}
       {data.person === null && !everyone ? (
-        <Card title={t("No keys for this account")}>
-          <p className="muted">{t("API keys are for people from the Directory. Sign in with your Directory account to make one.")}</p>
-        </Card>
+        <Section id="keys/none" name={t("No keys for this account")}>
+          <Text id="keys/none/why" name={t("No keys for this account")} quiet>{t("API keys are for people from the Directory. Sign in with your Directory account to make one.")}</Text>
+        </Section>
       ) : !everyone && (
-        <Card title={t("New key")}>
-          <form className="row wrap" onSubmit={(e) => { e.preventDefault(); create(); }}>
-            <label className="lbl" style={{ flex: 1, minWidth: 180 }}>{t("Name")}<input className="field" name="key-name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Home Assistant" /></label>
-            <button className="btn primary" disabled={!name.trim() || !data.gateway}>{t("Make key")}</button>
+        <Section id="keys/new" name={t("New key")}>
+          <form className="settings-rows settings-asked" onSubmit={(e) => { e.preventDefault(); void create(); }}>
+            <Field id="keys/new/name" name={t("Name")} field="key-name" maxLength={60} value={name} onChange={setName} placeholder="Home Assistant" />
+            <div className="row">
+              <Button id="keys/new/make" name={t("Make key")} look="primary" effect="change" by="person" call="POST /api/ai-keys" submit
+                disabled={!data.gateway ? t("The AI gateway is not running.") : !name.trim() && t("Give it a name.")} onPress={create} />
+            </div>
           </form>
-        </Card>
+        </Section>
       )}
-      <Card title={everyone ? t("Everyone's keys") : t("Your keys")} action={data.admin ? <button className="btn small ghost" onClick={() => setEveryone((x) => !x)}>{everyone ? t("Show mine") : t("Show everyone's")}</button> : undefined} flush>
-        {data.keys.length === 0 ? <Empty>{t("No API keys yet.")}</Empty> : (
-          <div className="table-wrap"><table>
-            <thead><tr>{everyone && <th>{t("Person")}</th>}<th>{t("Name")}</th><th>{t("Made")}</th><th>{t("Last used")}</th><th>{t("Requests today")}</th><th /></tr></thead>
-            <tbody>{data.keys.map((k) => (
-              <tr key={k.id}>
-                {everyone && <td>{k.person}</td>}
-                <td><b>{k.name}</b></td><td>{date(k.created)}</td><td>{date(k.last_used)}</td><td>{k.requests_today ?? 0}</td>
-                <td><button className="btn small danger" onClick={() => revoke(k.id)}>{t("Revoke")}</button></td>
-              </tr>
-            ))}</tbody>
-          </table></div>
-        )}
-      </Card>
+      <Section id="keys/all" name={everyone ? t("Everyone's keys") : t("Your keys")} flush
+        action={data.admin ? <Button id="keys/all/everyone" name={everyone ? t("Show mine") : t("Show everyone's")} look="quiet" small effect="look" onPress={() => setEveryone((x) => !x)} /> : undefined}>
+        <Table id="keys/list" name={everyone ? t("Everyone's keys") : t("Your keys")} items={data.keys} idOf={(k) => encodeURIComponent(k.id)} nameOf={(k) => k.name}
+          columns={columns} empty={t("No API keys yet.")} />
+      </Section>
       {data.admin && data.gateway && <Publication />}
-    </>
+    </div>
   );
 }
 
@@ -88,26 +109,32 @@ function Publication() {
   const [hostname, setHostname] = useState("");
   const [result, setResult] = useState<string | null>(null);
   if (!data) return null;
-  if (!data.port) return <Card title={t("Reach from outside")}><p className="muted">{t("This version of the AI gateway has no port for API keys. Update it first.")}</p></Card>;
-  async function publish() {
+  const outside = t("Reach from outside");
+  if (!data.port) return <Section id="keys/outside" name={outside}><Text id="keys/outside/why" name={outside} quiet>{t("This version of the AI gateway has no port for API keys. Update it first.")}</Text></Section>;
+  async function publish(): Promise<ActionResult> {
     setResult(null);
     try {
       const job = await api.post<{ id: string }>("/api/publications", { kind: "workload", workload: data!.workload, service: data!.service, port: data!.port, hostname: hostname.trim(), upstream_https: true, sign_in: { mode: "none" } });
       setResult(t("A job waits for your approval under Jobs and log."));
       window.location.hash = `#/jobs/${job.id}`;
       reload();
+      return { ok: true, job: job.id };
     } catch (e) {
-      setResult(String((e as Error).message));
+      const reason = (e as Error).message;
+      setResult(reason);
+      return { ok: false, reason };
     }
   }
   return (
-    <Card title={t("Reach from outside")} sub={t("Publishes only the gateway's port for API keys on the public entry: without a sign-in page, because programs cannot sign in there; the gateway checks every key itself.")}>
-      {data.publications.map((p) => <p key={p.id}><b>{p.hostname}</b> <span className="pill plain">{p.state}</span></p>)}
-      <form className="row wrap" onSubmit={(e) => { e.preventDefault(); publish(); }}>
-        <label className="lbl" style={{ flex: 1, minWidth: 180 }}>{t("Name")}<input className="field" name="ai-hostname" value={hostname} onChange={(e) => setHostname(e.target.value)} placeholder="ai.example.org" /></label>
-        <button className="btn" disabled={!hostname.trim()}>{t("Publish")}</button>
+    <Section id="keys/outside" name={outside} sub={t("Publishes only the gateway's port for API keys on the public entry: without a sign-in page, because programs cannot sign in there; the gateway checks every key itself.")}>
+      {data.publications.map((p) => <Text key={p.id} id={`keys/outside/${p.id}`} name={p.hostname} value={p.state}><p><b>{p.hostname}</b> <State tone="plain">{p.state}</State></p></Text>)}
+      <form className="settings-rows settings-asked" onSubmit={(e) => { e.preventDefault(); void publish(); }}>
+        <Field id="keys/outside/name" name={t("Name")} field="ai-hostname" value={hostname} onChange={setHostname} placeholder="ai.example.org" />
+        <div className="row">
+          <Button id="keys/outside/publish" name={t("Publish")} effect="change" call="POST /api/publications" submit disabled={!hostname.trim() && t("Give a name.")} onPress={publish} />
+        </div>
       </form>
-      {result && <p className="muted">{result}</p>}
-    </Card>
+      {result && <Text id="keys/outside/result" name={outside} value={result} quiet>{result}</Text>}
+    </Section>
   );
 }
