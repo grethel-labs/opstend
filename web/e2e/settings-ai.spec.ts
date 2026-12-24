@@ -20,6 +20,13 @@ test("a permission that is ticked says what it adds before anything is saved", a
   expect((await index(tab)).some((e) => e.id === "ai/permissions/diff")).toBe(false);
 });
 
+test("an opened source is as wide as the settings under it", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=ai");
+  await tab.locator('[data-el$="/edit"][data-el^="ai/providers/"]').first().click();
+  const wide = async (selector: string) => (await tab.locator(selector).first().boundingBox())!.width;
+  expect(await wide(".settings-source")).toBeGreaterThanOrEqual((await wide('[data-el="ai/models"] select[name="ai-active"] >> xpath=ancestor::div[contains(@class,"setting ") or @class="setting"][1]')) - 1);
+});
+
 test("what reaches a model server or hands out a key is a person's", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=ai");
   const sent: string[] = [];
