@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Empty, Loading, useJobFlow } from "../components/ui";
+import { Empty, Loading } from "../components/Loading";
+import { useJobFlow } from "../components/jobFlow";
 import { Button, Choice, Fact, Facts, Link, Section, State, Table } from "../elements";
 import { useCan, useData, useT, useTn } from "../lib";
 import { Flow } from "../look/drawings";

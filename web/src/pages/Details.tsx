@@ -1,7 +1,7 @@
 // The pages of one thing each, one file per kind.
 import { useEffect } from "react";
 import { api } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { go } from "../lib";
 
 export { DeviceDetail } from "./details/device";

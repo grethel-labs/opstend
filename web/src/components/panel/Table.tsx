@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { Button, Table, type Column } from "../../elements";
 import { useT } from "../../lib";
-import { Loading } from "../ui";
+import { Loading } from "../Loading";
 import { distinct, Problem, useAgreed, useShow, useSource } from "./common";
 import type { Field, RowAction } from "./types";
 import "./panel.css";

@@ -4,7 +4,7 @@ import { Button, Choice, Dialog, Field, type ActionResult } from "../elements";
 import { useT } from "../lib";
 import { Flow } from "../look/drawings";
 import { ReadAgain } from "./ReadAgain";
-import { Loading } from "./ui";
+import { Loading } from "./Loading";
 
 type Target = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; checks?: { outcome: string }[] };
 type Plan = { blockers: string[]; targets: Target[]; address: string | null; address_hint: string | null; lan: boolean };

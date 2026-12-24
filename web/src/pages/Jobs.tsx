@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { type AuditEntry, type IslandStatus, type Job } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { StartJobs } from "../components/StartJobs";
 import { Button, Choice, Link, List, Section, State, Tabs, Text } from "../elements";
 import { useCan, useData, useIsland, useLang, useRoute, useT, useTn, when } from "../lib";

@@ -183,9 +183,9 @@ test("a rule of an application he fills in is a draft: it is saved by its own jo
   const { sent } = await stub(tab, [step("fill", "apps/mqtt-broker/backups/rule/enabled", { value: "false" })]);
   await settled(tab, "/apps/mqtt-broker");
   const rule = element(tab, "apps/mqtt-broker/backups/rule/enabled");
-  const before = await rule.isChecked();
+  expect(await rule.isChecked(), "the rule is on, so the draft switches it off").toBe(true);
   await ask(tab);
-  await expect(rule).toBeChecked({ checked: !before ? true : false });
+  await expect(rule).toBeChecked({ checked: false });
   expect(sent).toEqual([]);
 });
 

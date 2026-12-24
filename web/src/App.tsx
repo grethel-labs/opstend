@@ -9,7 +9,7 @@ import { areas, currentArea, ownAreas } from "./look/nav";
 import { pickLang } from "./languages";
 import { Zorec } from "./components/Zorec";
 import { RestartNotice } from "./components/RestartNotice";
-import { WaitingChange } from "./components/ui";
+import { WaitingChange } from "./components/jobFlow";
 import type { FleetState } from "./components/mascot/status";
 import { useSession, applyTheme, IslandContext, LangContext, loadCatalog, OverviewContext, type Catalog, type Island, SessionContext, storedTheme, useData, useRoute, useT, type Lang, type Theme } from "./lib";
 import { IslandBanner, IslandPage } from "./pages/Island";

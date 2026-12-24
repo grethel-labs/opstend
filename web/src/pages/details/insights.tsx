@@ -1,6 +1,6 @@
 // What OpsTend noticed about this thing, with the way to fix it.
 import { api, type Insight, type Job } from "../../api";
-import { useJobFlow } from "../../components/ui";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, List, Section, type ActionResult } from "../../elements";
 import { useCan, useT } from "../../lib";
 

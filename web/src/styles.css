@@ -1,7 +1,8 @@
-/* OpsTend: the frame and the pages that have not moved to elements/ yet. The parts bring their
-   own styles (elements/parts, elements/controls); colours, faces and times are in look/. */
+/* OpsTend: the frame: the base of every page, the layout helpers and the words pages share.
+   The parts bring their own styles (elements/parts, elements/controls), colours, faces and times
+   are in look/, and what belongs to one thing stands beside it. */
 
-/* The names pages still use, pointing at the tokens of the look (look/tokens.css). */
+/* Short names pages use, pointing at the tokens of the look (look/tokens.css). */
 :root {
   --bg: var(--look-bg); --surface: var(--look-card); --surface-2: color-mix(in srgb, var(--look-soft) 30%, var(--look-card));
   --line: var(--look-line); --line-strong: var(--look-line2);
@@ -59,115 +60,15 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .steps li:first-child { border-top: 0; }
 .dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--idle-soft); color: var(--idle); font-size: 0.75rem; font-weight: 700; }
 .dot.done { background: var(--ok-soft); color: var(--ok); }
-.dot.running { background: var(--info-soft); color: var(--info); animation: pulse 1.2s ease-in-out infinite; }
 .dot.failed { background: var(--bad-soft); color: var(--bad); }
-@keyframes pulse { 50% { opacity: 0.5; } }
 
 .legend { display: flex; flex-wrap: wrap; gap: 12px; color: var(--muted); font-size: 0.82rem; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 4px; vertical-align: -2px; border: 1px solid var(--line-strong); }
 
-/* --- zorec ------------------------------------------------------------------------ */
-.mascot { position: relative; display: inline-grid; place-items: center; flex: none; }
-.mascot svg { width: 100%; height: 100%; overflow: visible; }
-.gesture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
-.gesture { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
-.gesture.mood-example { grid-template-columns: 56px minmax(0, 1fr); padding-top: 22px; }
-.gesture b { display: block; }
-
-.zorec { position: fixed; z-index: 50; right: 16px; bottom: 16px; display: flex; flex-direction: column; width: min(420px, 100vw - 32px); height: min(640px, 100dvh - 32px); border: 2px solid var(--look-fg); border-radius: 6px; background: var(--look-card); overflow-wrap: anywhere; }
-/* Beside the page from 1100 px, so that what he points at stays free; below that over it,
-   and on a phone from the lower edge. */
-@media (min-width: 1100px) {
-  .zorec { inset: 0 0 0 auto; width: 440px; height: auto; border-width: 0 0 0 2px; border-radius: 0; }
-  body.zorec-open .main { margin-right: 440px; } body.zorec-open .console-panel.expanded:not(.standalone) { right: calc(440px + 16px); }
-}
-.zorec-who { flex: 1; min-width: 0; }
-.zorec-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Where he is narrower than beside the page, reading and changing stand on a line of their own. */
-@media (max-width: 1099px) { .zorec header { flex-wrap: wrap; } .zorec header .seg { order: 1; flex-basis: 100%; } }
-.zorec-who b { font: 400 1.375rem/1.2 var(--look-hand); }
-.zorec header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; padding-top: max(8px, env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
-.zorec header .sub { line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }
-.offer { margin-top: 8px; padding: 10px 12px; border: 2px solid var(--accent, var(--line)); border-radius: 10px; display: grid; gap: 8px; }
-.offer-preview { margin: 0; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.78rem; }
-.zorec header .seg { border: 0; overflow: visible; }
-.zorec header .seg .chips { flex-wrap: nowrap; gap: 4px; }
-.zorec header .seg button { padding: 4px 10px; font-size: 1rem; }
-.zorec .log { flex: 1; overflow-y: auto; padding: 14px; display: grid; gap: 12px; align-content: start; }
-.zorec .hello { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 18px 8px; color: var(--muted); }
-.msg { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.45; }
-.msg.me { animation: look-up var(--t-mid) var(--e-out) both; }
-.msg p { margin: 0 0 6px; } .msg p:last-child { margin-bottom: 0; }
-.msg ul { margin: 4px 0; padding-left: 18px; }
-.msg code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.85em; padding: 1px 4px; border-radius: 4px; background: var(--surface); }
-.msg.me { background: var(--accent-soft); justify-self: end; max-width: 85%; border-bottom-right-radius: 4px; }
-.msg:not(.me) { border-bottom-left-radius: 4px; }
-.msg .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 0.8125rem; color: var(--muted); }
-.msg .chips { margin-top: 8px; }
-.msg .did { list-style: none; margin: 8px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--surface); font-size: 0.8rem; color: var(--muted); display: grid; gap: 2px; }
-.msg .did li { display: flex; gap: 6px; align-items: center; }
-.msg .did svg { color: var(--ok); }
-.zorec-notes { list-style: none; margin: 0 !important; padding: 0 !important; display: grid; gap: 4px; color: var(--look-muted); font: 400 1.0625rem/1.35 var(--look-hand); }
-.jobcard { margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 8px; }
-.jobcard.running, .jobcard.verifying { border-color: var(--info); }
-.jobcard.succeeded { border-color: var(--ok); }
-.jobcard.failed, .jobcard.rolled_back { border-color: var(--bad); }
-.steps.compact li { padding: 2px 0; font-size: 0.85rem; }
-.steps.compact li.running .dot { background: var(--info-soft); }
-.steps.compact li.succeeded .dot { background: var(--ok-soft); color: var(--ok); }
-.zorec footer { border-top: 1px solid var(--line); padding: 10px; padding-bottom: max(10px, env(safe-area-inset-bottom)); display: grid; gap: 8px; }
-.zorec .ask { display: flex; gap: 8px; align-items: flex-end; }
-.zorec .ask textarea { min-height: 44px !important; max-height: 120px; resize: none; field-sizing: content; font: 400 1rem/1.4 var(--look-read); }
-.zorec.edit { border-left-color: #7c3aed; }
-.zorec.edit header { background: color-mix(in srgb, #7c3aed 8%, var(--surface)); }
-.zorec-canvas { position: fixed; top: 16px; bottom: 16px; right: calc(min(440px, 100vw) + 16px); width: min(640px, calc(100vw - 500px)); z-index: 49; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 64px rgb(0 0 0 / 20%); overflow: hidden; }
-.zorec-canvas header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.zorec-canvas .diagram { flex: 1; padding: 12px; overflow: auto; }
-@keyframes spot { 50% { box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 6px var(--accent); } }
-
-/* --- console and screen panels: the drawn box of a section, the surface inside it ---- */
 .halves { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-.align-start { align-items: start; }
-.console-panel { display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 46vh, 540px); }
-.console-panel.closed { height: auto; }
-.console-panel > .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.console-panel > .card > header h2 { min-width: 0; overflow-wrap: anywhere; }
-.console-panel > .card > header h2 svg { vertical-align: -2px; color: var(--look-accent); }
-.console-panel.closed .body { display: grid; justify-items: start; gap: 12px; }
-.console-panel.closed .body p { margin: 0; }
-.console-panel:not(.closed) .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 3px 3px; overflow: hidden; }
-.console-panel > .card > header .pill, .console-tools .btn { white-space: nowrap; }
-.console-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.console-panel footer { padding: 6px 12px; border-top: 1px solid var(--look-line); }
-.console-panel .banner { border-radius: 0; }
-.console-body { flex: 1; min-height: 0; display: flex; }
-.console-body > * { flex: 1; min-width: 0; }
-.console-body > .text { display: flex; }
-.console-body > .text > * { flex: 1; min-width: 0; }
-.console-term { padding: 6px; background: var(--look-card); overflow: hidden; }
-/* xterm paints its viewport black, which shows as a bar under the last whole row */
-.console-term .xterm .xterm-viewport { background-color: transparent; }
-.console-term .xterm { height: 100%; }
-/* black on purpose, in light and dark: the margin around the picture of another machine's screen,
-   which is black itself; a paper colour would frame it like a fault */
-.screen { background: #111; overflow: hidden; }
-.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: max(16px, var(--keyboard, 0px)); left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; background: var(--look-card); border-radius: 6px; }
-.console-panel.standalone { height: calc(100dvh - 110px - var(--keyboard, 0px)); min-height: min(420px, calc(100dvh - 110px - var(--keyboard, 0px))); }
-body.console-expanded .zorec-fab { display: none; }
 @media (max-width: 1099px) { .halves { grid-template-columns: minmax(0, 1fr); } }
 
-.cmdcard { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; gap: 6px; min-width: 0; }
-.cmdcard .row { gap: 6px; align-items: center; min-width: 0; }
-.cmdcard .spacer { flex: 1; }
-.cmdcard .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.cmdcard.running { border-color: var(--info); }
-.cmdcard.blocked { border-style: dashed; opacity: .85; }
-.cmdcard code.cmd { display: block; font: 0.82rem/1.4 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 6px 8px; border-radius: 6px; }
 .cmdout { margin: 0; max-height: 220px; overflow: auto; font: 0.76rem/1.4 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; background: #0e1716; color: #d9e6e4; padding: 8px; border-radius: 6px; }
-.msg.note { background: transparent; border: 1px dashed var(--line); padding: 6px 10px; font-size: 0.8rem; color: var(--muted); }
-.msg.note summary { cursor: pointer; display: flex; gap: 6px; align-items: center; }
-.msg.note .cmdout { margin-top: 6px; }
-
 /* --- adding hosts ------------------------------------------------------------------- */
 .fingerprint { display: block; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); font: 600 0.9rem/1.5 ui-monospace, monospace; word-break: break-all; }
 .reasons { margin: 0; padding-left: 18px; }
@@ -179,55 +80,29 @@ body.console-expanded .zorec-fab { display: none; }
 .facts dl { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
 .facts dt { color: var(--muted); } .facts dd { margin: 0; overflow-wrap: anywhere; }
 
-/* --- settings ------------------------------------------------------------------------- */
-.preset-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); margin-top: 12px; }
-.preset-grid.three { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); margin: 0; }
-.preset { display: grid; gap: 6px; text-align: left; padding: 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); cursor: pointer; color: var(--fg); font: inherit; }
-.preset:hover { border-color: var(--accent); }
-.preset.selected { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent) inset; }
-.preset .row { gap: 8px; }
 .banner { display: flex; gap: 10px; align-items: center; }
 .banner.ok { background: var(--ok-soft); color: var(--ok); }
 .banner.small { font-size: 0.85rem; display: block; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
 .checks li { display: flex; gap: 6px; align-items: baseline; }
 .checks svg { color: var(--ok); flex: none; }
-.caps { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
-.cap { padding: 12px; border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; align-content: start; }
-.cap.on { border-color: var(--accent); }
-.cap.blocked { border-style: dashed; }
-.cap p { margin: 0; }
-.cap .features { margin: 0; padding-left: 18px; color: var(--muted); }
-.cap.on .features { color: var(--fg); }
 .diff { margin-top: 12px; padding: 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 4px; font-size: 0.9rem; }
 .diff .plus { color: var(--ok); } .diff .minus { color: var(--bad); }
 .warn-text { color: var(--warn); } .ok-text { color: var(--ok); }
-.exec-row { display: grid; grid-template-columns: minmax(140px, 200px) auto minmax(0, 1fr); gap: 8px 14px; align-items: center; }
-@media (max-width: 860px) { .exec-row { grid-template-columns: minmax(0, 1fr); } }
 .provider { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
 .provider.active { border-color: var(--accent); }
-.savebar { position: sticky; bottom: 12px; z-index: 30; display: flex; gap: 10px; align-items: center; justify-content: flex-end; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / 15%); }
-.savebar > span { margin-right: auto; font-weight: 600; }
-@media (min-width: 700px) { body:not(.zorec-open) .savebar { margin-right: var(--zorec-room); } }
-.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; vertical-align: -2px; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* --- mobile -------------------------------------------------------------------------- */
 @media (max-width: 1099px) {
-  .zorec-canvas { right: 8px; width: min(560px, calc(100vw - 16px)); z-index: 51; }
   .cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
   .cols-2, .cols-3 { grid-template-columns: minmax(0, 1fr); }
   h1 { font-size: 1.75rem; }
-  .hide-sm { display: none; }
 }
 /* With the bar at the bottom (look/nav.ts). */
 @media (max-width: 699px) {
-  .zorec { inset: auto 0 0; width: 100%; height: 88dvh; border-width: 2px 0 0; border-radius: 0; }
-  .console-panel.expanded:not(.standalone) { inset: 0 0 max(calc(4px + var(--bar-height)), var(--keyboard, 0px)) 0; border-radius: 0; z-index: 50; }
-  .zorec-canvas { inset: 8% 8px auto 8px; width: auto; height: 60vh; right: 8px; z-index: 51; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -257,12 +132,6 @@ body.console-expanded .zorec-fab { display: none; }
 .lbl > .small { font-weight: 400; }
 
 /* --- first start, connecting nodes and codes ------------------------------------- */
-.setup { display: grid; place-items: center; min-height: 100%; padding: 16px; }
-.setup-card { width: min(460px, 100%); padding: 24px; display: grid; gap: 14px; }
-.setup-card h1 { font-size: 1.4rem; margin: 0; }
-.setup-card .preset { width: 100%; }
-.setup-card .preset > .row { flex-wrap: nowrap; }
-.setup-card .preset > .row svg { flex: none; }
 .setup-how { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .copy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .copy code { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
@@ -298,20 +167,6 @@ p a:not(.btn), li > a:not(.btn) { text-decoration: underline; text-underline-off
 div.mono, p.mono, span.mono { overflow-wrap: anywhere; }
 .secret-value { display: block; margin-top: 4px; word-break: break-all; user-select: all; }
 
-/* Release notes of applications: text of others, shown as plain text (AppVersions.tsx). */
-.release-notes .release { display: grid; gap: 2px; margin-top: 8px; }
-.release-notes .release-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow-y: auto; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; }
-.release-notes .marked { background: var(--warn-soft); border-radius: 4px; }
-.release-notes .mark { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; color: var(--warn); border: 1px solid var(--warn); }
-.release-notes .mark.security { color: var(--bad); border-color: var(--bad); }
-.release-notes .release-text .gap { height: 0.6em; }
-.release-notes .release-text .heading { margin-top: 4px; }
-.release-notes .release-text ul { margin: 2px 0; padding-left: 1.2em; }
-.release-notes .release-text blockquote { margin: 4px 0; padding: 2px 8px; border-left: 3px solid var(--line); }
-.release-notes .release-text blockquote.alert { border-left-color: var(--warn); }
-.release-notes .release-text blockquote.caution, .release-notes .release-text blockquote.important { border-left-color: var(--bad); }
-.release-notes .release-text .alert-label { display: block; }
-.release-notes .release-foot { display: grid; gap: 2px; margin-top: 8px; }
 .advisory { display: grid; gap: 2px; padding-left: 8px; margin-top: 6px; }
 /* A group of buttons that can be disabled at once (e.g. while cut off from the cluster). */
 /* The sources page: each source in a box of its own, and the schedule apart from the list. */
@@ -330,27 +185,3 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 /* Which applications use an entry, or get one by a job. */
 .sub-used { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
-/* The settings pages drawn from their description (pages/settings). */
-.settings-automation, .settings-ai, .settings-keys, .settings-secrets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.settings-secrets .banner.stack { display: grid; }
-.settings-presets { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
-.settings-presets .btn { justify-content: flex-start; align-items: flex-start; white-space: normal; text-align: start; max-width: 100%; }
-.settings-preset { display: grid; gap: 4px; }
-.settings-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.settings-made { overflow-wrap: anywhere; }
-.settings-rows > div + div { border-top: 1px solid var(--line); }
-/* three ways beside each other also on a narrow phone */
-@media (max-width: 599px) { .settings-rows .chips { gap: 6px; } .settings-rows .chips button { padding-inline: 10px; font-size: 1rem; } }
-.settings-entry { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-/* asked, not set: each box beside its name, as a setting stands */
-.settings-asked > * { padding-block: 12px; }
-.settings-ticks { border: 0; margin: 0; padding-inline: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.settings-ticks legend { font-weight: 600; font-size: 0.9375rem; float: left; width: 100%; }
-@media (min-width: 700px) {
-  .settings-asked > .ask-for { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 24px; }
-  .settings-asked > .ask-for > :not(label, .choice-name, .help) { grid-column: 2; grid-row: 1; }
-}
-/* Zorec's models: a source is a row that opens into what is asked about it. */
-.settings-ai h3 { margin: 12px 0 2px; font-size: 1rem; }
-.settings-source { display: grid; gap: 8px; min-width: 0; flex: 1 1 100%; }
-.settings-ai .features { margin: 4px 0; padding-left: 18px; }

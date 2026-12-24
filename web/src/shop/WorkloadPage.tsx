@@ -11,10 +11,11 @@ import { MoveDialog } from "../components/MoveDialog";
 import { PanelView, type Panel } from "../components/Panel";
 import { Recovery } from "../components/Recovery";
 import { RelocateDialog } from "../components/RelocateDialog";
-import { Loading, Tabs, useJobFlow } from "../components/ui";
+import { Loading } from "../components/Loading";
+import { useJobFlow } from "../components/jobFlow";
 import { ConfigTab } from "../config/ConfigTab";
 import { useConfig } from "../config/useConfig";
-import { Button, Dialog, Fact, Facts, Link, List, Section, State, Text, type ActionResult, type Tone } from "../elements";
+import { Button, Dialog, Fact, Facts, Link, List, Section, State, Tabs, Text, type ActionResult, type Tone } from "../elements";
 import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
@@ -98,10 +99,10 @@ export function WorkloadDetail({ id }: { id: string }) {
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
       {(pages.length > 0 || hasConfig) && (
-        <Tabs wrap current={onConfig ? `/apps/${w.id}?tab=config` : page ? `/apps/${w.id}?tab=${page.id}` : `/apps/${w.id}`} items={[
-          { path: `/apps/${w.id}`, label: t("Overview") },
-          ...(hasConfig ? [{ path: `/apps/${w.id}?tab=config`, label: t("Settings and secrets") }] : []),
-          ...pages.filter((p) => !(hasConfig && p.id === "config")).map((p) => ({ path: `/apps/${w.id}?tab=${p.id}`, label: p.title })),
+        <Tabs id={`${base}/views`} name={w.name} wrap current={onConfig ? "config" : page?.id ?? "main"} items={[
+          { key: "main", path: `/apps/${w.id}`, name: t("Overview") },
+          ...(hasConfig ? [{ key: "config", path: `/apps/${w.id}?tab=config`, name: t("Settings and secrets") }] : []),
+          ...pages.filter((p) => !(hasConfig && p.id === "config")).map((p) => ({ key: p.id, path: `/apps/${w.id}?tab=${p.id}`, name: p.title })),
         ]} />
       )}
       {onConfig ? <ConfigTab workload={w.id} adapter={w.adapter ?? ""} jobs={data.jobs} state={config} />

@@ -16,8 +16,8 @@ export interface TabItem {
 }
 
 type Props = {
-  /** The tabs are elements below this id; `null` only for components/ui.tsx. */
-  id: string | null;
+  /** The tabs are elements below this id. */
+  id: string;
   /** What the tabs are of, read out. */
   name?: string;
   items: readonly TabItem[];
@@ -48,7 +48,7 @@ export function Tabs({ id, name, items, current, onSelect, wrap = false, narrow 
   const phone = usePhone();
   const row = useRef<HTMLDivElement>(null);
   const className = wrap ? "tabs wrap" : "tabs";
-  const tabs = items.map((item) => <Tab key={item.key} id={id === null ? null : `${id}/${item.key}`} item={item} chosen={item.key === current} onSelect={onSelect} />);
+  const tabs = items.map((item) => <Tab key={item.key} id={`${id}/${item.key}`} item={item} chosen={item.key === current} onSelect={onSelect} />);
   if (narrow === "choose" && phone) return <Chooser name={name} chosen={items.find((i) => i.key === current)}>{tabs}</Chooser>;
   if (!onSelect) return <nav className={className} aria-label={name}>{tabs}</nav>;
   const move = (e: KeyboardEvent) => {

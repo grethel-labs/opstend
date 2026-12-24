@@ -7,6 +7,11 @@ import { ONLINE_DEMO } from "./mode";
 import "./look/tokens.css";
 import "./look/motion.css";
 import "./styles.css";
+// What belongs to one thing, after the frame so that it has the last word.
+import "./components/console.css";
+import "./components/zorec.css";
+import "./components/appversions.css";
+import "./pages/settings/settings.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

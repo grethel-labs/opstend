@@ -1,6 +1,8 @@
 // First what OpsTend found, then the network as a drawing that leads to its parts.
 import { api, type Job } from "../../api";
-import { Empty, Pill, useJobFlow } from "../../components/ui";
+import { Empty } from "../../components/Loading";
+import { Pill } from "../../components/Pill";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Link, List, Section } from "../../elements";
 import { useCan, useT, useTn } from "../../lib";
 import { Flow, type Thing } from "../../look/drawings";

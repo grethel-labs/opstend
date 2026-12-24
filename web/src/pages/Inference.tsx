@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Field, Link, List, Section, State, Switch, Table, type ActionResult, type Tone } from "../elements";
 import { useCan, useData, useT, useTn } from "../lib";
 import { Flow } from "../look/drawings";

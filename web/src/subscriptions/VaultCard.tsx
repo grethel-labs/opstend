@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Job } from "../api";
 import { Icon } from "../components/Icon";
-import { useJobFlow } from "../components/ui";
+import { useJobFlow } from "../components/jobFlow";
 import { Button, Field, Section, type ActionResult } from "../elements";
 import { useLang, useT, useTn, when } from "../lib";
 import { JobsLine } from "./JobsLine";

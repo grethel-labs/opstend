@@ -11,7 +11,7 @@ import { Drawn } from "./panel/Drawn";
 import { FormSection, SchemaForm } from "./panel/Form";
 import { Rows, useRows, type Row } from "./panel/Table";
 import type { Panel, PanelPage, RowAction, Schema, Section as Said, Start } from "./panel/types";
-import { Loading } from "./ui";
+import { Loading } from "./Loading";
 
 export { PanelResult } from "./panel/Result";
 export type { Panel, PanelPage } from "./panel/types";

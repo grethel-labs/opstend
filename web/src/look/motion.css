@@ -48,3 +48,7 @@
 @media print, (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* work that goes on: a spinner */
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin calc(var(--t-slow) * 10 / 3) linear infinite; vertical-align: -2px; }
+@keyframes spin { to { rotate: 360deg; } }

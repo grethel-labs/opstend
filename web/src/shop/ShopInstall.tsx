@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Link, Section } from "../elements";
 import { useCan, useData, useRoute, useT } from "../lib";
 import { InstallWizard } from "./InstallWizard";

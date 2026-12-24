@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Job } from "../api";
-import { useJobFlow } from "../components/ui";
+import { useJobFlow } from "../components/jobFlow";
 import { Link, List, Section, Text, useHold, type ActionResult } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { ChangeBand } from "./ChangeBand";

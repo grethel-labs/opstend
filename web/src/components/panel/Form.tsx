@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type Job } from "../../api";
 import { Button, Choice, Field, Section, Switch, Text, type ActionResult } from "../../elements";
 import { useT } from "../../lib";
-import { Loading } from "../ui";
+import { Loading } from "../Loading";
 import { Problem, useAgreed, useMay, useSource } from "./common";
 import type { ActionInfo, Schema, Section as Said, Start } from "./types";
 

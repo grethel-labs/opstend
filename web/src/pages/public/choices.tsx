@@ -1,7 +1,8 @@
 // The questions asked when something is published, and again when it is changed: who may open
 // it, which paths, which sign-in, how the target's certificate is checked.
 import { useState } from "react";
-import { Loading, Pill } from "../../components/ui";
+import { Loading } from "../../components/Loading";
+import { Pill } from "../../components/Pill";
 import { Button, Choice, Field, Switch, Text } from "../../elements";
 import { useData, useT } from "../../lib";
 import { words, type Check, type ClosedPath, type PathMode, type PathRule, type SignInGroups, type SignInState } from "./types";

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { renderMascot, type Gesture, type MoodName } from "./art";
 import "./mascot.css";
+import "./box.css";
 
 export function Mascot({ gesture = "neutral", mood, size = 36, follow = false, idle }: {
   gesture?: Gesture; mood?: MoodName; size?: number; follow?: boolean; idle?: boolean;

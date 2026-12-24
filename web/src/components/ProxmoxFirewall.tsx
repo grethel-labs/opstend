@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
 import { Button, Choice, Field, List, Section, State, Table, Text, type ActionResult } from "../elements";
-import { useJobFlow } from "./ui";
+import { useJobFlow } from "./jobFlow";
 import { useCan, useData, useT } from "../lib";
 import { waitsAt } from "./firewallWaits";
 import { WhoKeepsAccess } from "./WhoKeepsAccess";

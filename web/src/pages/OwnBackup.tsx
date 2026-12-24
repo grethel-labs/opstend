@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Dialog, Link, Section, State, Table, Text, type ActionResult } from "../elements";
 import { ONLINE_DEMO } from "../mode";
 import { size, useCan, useData, useLang, useT, useTn, when } from "../lib";

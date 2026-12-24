@@ -4,7 +4,7 @@ import { useContext, useEffect, type ReactNode } from "react";
 import { api, type Session } from "../api";
 import { FirstSteps, StopOffering, useFirstSteps, type FirstStepsState } from "../components/FirstSteps";
 import { startTour } from "../components/Tour";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Link, List, Section, State, Text, type Tone } from "../elements";
 import { go, OverviewContext, useData, useLang, useSession, useT, useTn } from "../lib";
 import { Flow, Stations } from "../look/drawings";

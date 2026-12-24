@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { Button, Choice, Dialog, type ActionResult } from "../elements";
 import { useData, useT } from "../lib";
-import { useJobFlow } from "./ui";
+import { useJobFlow } from "./jobFlow";
 
 export function RunCatalogTrial({ adapterId, canTrial }: { adapterId: string; canTrial: boolean }) {
   const t = useT();

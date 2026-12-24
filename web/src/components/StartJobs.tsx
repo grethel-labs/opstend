@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useLang, useT, useTn, when } from "../lib";
 import { type ActionResult, Button, Choice, Dialog, Field, List, Text } from "../elements";
-import { Loading } from "./ui";
+import { Loading } from "./Loading";
 import "../pages/jobs.css";
 
 type Row = {

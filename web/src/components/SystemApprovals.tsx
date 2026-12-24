@@ -1,7 +1,7 @@
 import { api, type Job } from "../api";
 import { Button, List, Section, Text } from "../elements";
 import { useCan, useData, useT } from "../lib";
-import { useJobFlow } from "./ui";
+import { useJobFlow } from "./jobFlow";
 import "../pages/jobs.css";
 
 /** Jobs that set up or repair OpsTend's own system services (policy category

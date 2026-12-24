@@ -97,7 +97,7 @@ code path does not back.
 - **Base components.** New pages take `Section`, `Table`, `Button`, `Field` and the
   others from `web/src/elements` (all of them stand on the demo page `#/demo/parts`), give
   each its `id` and write no `<button>`, `<input>`, `<select>` or `<a>` themselves; the
-  linter says so. `components/ui.tsx` is for pages that have not moved yet.
+  linter says so.
 - **Diagrams with excaliplant.** Network views are PlantUML rendered by
   excaliplant with `aspectRatio` and `toSvg({ interactive: true })`; elements carry
   `@hook` ids from `network/plantuml.hook_id`.

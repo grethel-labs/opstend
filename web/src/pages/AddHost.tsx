@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, onLive } from "../api";
 import { AdoptGuests } from "../components/AdoptGuests";
 import { Icon } from "../components/Icon";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Field, Link, List, Section, Text, type ActionResult } from "../elements";
 import { go, useCan, useData, useRoute, useT } from "../lib";
 import { Stations } from "../look/drawings";

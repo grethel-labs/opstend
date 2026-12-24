@@ -1,6 +1,6 @@
 // The network: what needs a person first and the network drawn, then the map, the devices and
 // clients, the networks and their rules, the path check, the VPN and where it is all read from.
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Tabs } from "../elements";
 import { useData, useRoute, useT } from "../lib";
 import { NetworkSources } from "./NetworkSources";

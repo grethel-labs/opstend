@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { isProxmox, type Guest, type Host } from "../api";
 import { updateProblem } from "../components/UpdateProblem";
-import { Loading, Pill } from "../components/ui";
+import { Loading } from "../components/Loading";
+import { Pill } from "../components/Pill";
 import { Button, Fact, Facts, Link, List, Meter, Section, Table, Tabs, Text } from "../elements";
 import { gb, pct, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { MachineBox } from "./systems/box";

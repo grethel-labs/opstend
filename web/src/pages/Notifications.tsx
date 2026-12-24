@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Section, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn } from "../lib";
 import { LANGUAGES } from "../languages";

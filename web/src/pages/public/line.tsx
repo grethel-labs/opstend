@@ -1,7 +1,7 @@
 // One public entry: where it leads, who may open it, and what OpsTend last saw.
 import { useState } from "react";
 import { api, type Job } from "../../api";
-import { Pill } from "../../components/ui";
+import { Pill } from "../../components/Pill";
 import { Button, Link, Text, type ActionResult } from "../../elements";
 import { useLang, useT, useTn } from "../../lib";
 import { ChangeAccess, ChangePaths, ChangeSignIn, ChangeTargetCheck } from "./changes";

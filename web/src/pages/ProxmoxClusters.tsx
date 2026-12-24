@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { FirewallWaits } from "../components/FirewallWaiting";
 import { ProxmoxFirewall } from "../components/ProxmoxFirewall";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Field, Link, List, Section, State, Switch, Table, Text, type ActionResult, type Tone } from "../elements";
 import { useCan, useData, useT, useTn } from "../lib";
 import { HostBox } from "../look/drawings";

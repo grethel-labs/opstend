@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { api, type Finding, type Insight, type Job } from "../api";
 import { Note } from "../components/Note";
-import { Loading, useJobFlow } from "../components/ui";
+import { Loading } from "../components/Loading";
+import { useJobFlow } from "../components/jobFlow";
 import { BigFact, Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { HostBox } from "../look/drawings";
