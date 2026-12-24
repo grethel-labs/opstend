@@ -6,7 +6,6 @@
         "src/pages/Island.tsx",
         "src/pages/OwnBackup.tsx",
         "src/pages/Recovery.tsx",
-        "src/pages/SecretsSettings.tsx",
         "src/pages/Security.tsx",
         "src/pages/Storage.tsx",
         "src/pages/Updates.tsx",
