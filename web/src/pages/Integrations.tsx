@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { NetworkSources } from "./NetworkSources";

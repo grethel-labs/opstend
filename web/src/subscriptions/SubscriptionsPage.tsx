@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, onLive } from "../api";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Dialog, Field, Section } from "../elements";
 import { useCan, useLang, useT, useTn, when } from "../lib";
 import { AddService } from "./AddService";

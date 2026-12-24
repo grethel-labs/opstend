@@ -5,7 +5,7 @@ import { api } from "../../api";
 import { SystemApprovals } from "../../components/SystemApprovals";
 import { Button, Section, Setting, State, Text } from "../../elements";
 import { useCan, useIsland, useLang, useT } from "../../lib";
-import { Loading } from "../../components/ui";
+import { Loading } from "../../components/Loading";
 import { Band } from "./Band";
 import { Described } from "./Described";
 import { useDraft, useSettings, type Draft, type Entry } from "./draft";

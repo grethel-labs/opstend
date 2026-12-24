@@ -1,9 +1,17 @@
 # Design: one element system for every page, readable and operable by Zorec
 
-Status: approved by the owner, 2026-12-22. Built: the register, the marks and the base
-components, and Zorec on top of them (section 8). The decisions are in
+Status: built. Approved by the owner on 2026-12-22; every page is made of elements and the
+move of [section 11](#11-the-move-step-by-step) is closed. The decisions are in
 [section 13](#13-decided-2026-12-22). The numbers in
-[Speed](#7-speed) come from a small spike, not from the app.
+[Speed](#7-speed) come from a small spike; those of the app are printed by
+`elements.perf.spec.ts`.
+
+Where the build differs from this design:
+
+- Section 2 and 8 describe the older search by `data-zorec` as it was; it is gone.
+- `data-zorec-private` stays: it marks what only a person sees (typed text counts as
+  secret, Zorec closes his eyes).
+- The server's own guidance names elements by the ids in `src/opstend/zorec/page_targets.json`.
 Goes together with the new look of the web app (designed separately): both replace the
 same base components, so they should be built once.
 

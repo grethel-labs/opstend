@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Versions } from "../components/AppVersions";
 import { ReviewAgain } from "../components/ReviewAgain";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Field, Link, List, Section, State, Table, type ActionResult, type Tone } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
 import { Stations } from "../look/drawings";

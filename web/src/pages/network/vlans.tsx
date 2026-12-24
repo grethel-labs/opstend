@@ -1,7 +1,7 @@
 // The networks, the firewall rules in their order, the port forwards, and blocking between networks.
 import { useState } from "react";
 import { api, type Job } from "../../api";
-import { useJobFlow } from "../../components/ui";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Choice, Section, State, Table } from "../../elements";
 import { useCan, useT } from "../../lib";
 import { useSources } from "../NetworkSources";

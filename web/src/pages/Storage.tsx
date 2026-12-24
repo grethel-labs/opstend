@@ -2,7 +2,7 @@
 // every backup is copied to, what is there, and how long old copies are kept.
 import { useState } from "react";
 import { Copy } from "../components/Copy";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Section } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { Note, type Location, type State } from "./storage/common";

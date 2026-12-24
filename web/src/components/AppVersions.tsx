@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Pill } from "./ui";
+import { Pill } from "./Pill";
 import { Button, Link, List, Section, State, type ActionResult } from "../elements";
 import { Flow } from "../look/drawings";
 import { useConfirm } from "../shop/Confirm";
@@ -169,7 +169,7 @@ function Inlines({ parts }: { parts: Inline[] }) {
         return (
           <span key={k}>
             {/* A link inside text others wrote is no control of this page: not in the index, so Zorec cannot open it.
-                Not a Link without an id: that takes no title, the address shown on hover, and only Copy.tsx and ui.tsx may leave out the id. */}
+                Not a Link without an id: that takes no title, the address shown on hover, and only Copy.tsx may leave out the id. */}
             {/* oxlint-disable-next-line react/forbid-elements */}
             <a href={p.href} title={p.href} target="_blank" rel="noopener noreferrer">{p.text}</a>
             {p.text !== p.href && <span className="muted link-host"> ({p.host})</span>}

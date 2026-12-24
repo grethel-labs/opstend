@@ -1,7 +1,9 @@
 // Public access: whether there is an entry, what is published through it, and how to run one.
 import { useState } from "react";
 import { api, type Job } from "../../api";
-import { Loading, Pill, useJobFlow } from "../../components/ui";
+import { Loading } from "../../components/Loading";
+import { Pill } from "../../components/Pill";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Choice, Field, Link, List, Section, type ActionResult } from "../../elements";
 import { useCan, useData, useT } from "../../lib";
 import { PublicEntryLine } from "./line";

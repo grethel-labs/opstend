@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { platformLabel, type Finding, type Guest, type Host, type Insight } from "../../api";
 import { ConsolePanel } from "../../components/ConsolePanel";
-import { Loading, Pill } from "../../components/ui";
+import { Loading } from "../../components/Loading";
+import { Pill } from "../../components/Pill";
 import { Button, Fact, Facts, Link, List, Meter, Section, State, Text } from "../../elements";
 import { linkedElement } from "../../elements/links";
 import { gb, go, pct, useCan, useData, useLang, useT, useTn, when } from "../../lib";

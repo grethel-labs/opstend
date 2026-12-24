@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { api, type IslandEntry, type IslandStatus } from "../api";
 import { Note } from "../components/Note";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Link, List, Section, State, Table, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn, type Island } from "../lib";
 import { Flow } from "../look/drawings";

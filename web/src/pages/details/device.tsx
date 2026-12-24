@@ -1,6 +1,8 @@
 // A network device: what can be done with it, what is wrong, and what is plugged into it.
 import { api, type Device, type Insight, type Job } from "../../api";
-import { Empty, Loading, Pill, useJobFlow } from "../../components/ui";
+import { Empty, Loading } from "../../components/Loading";
+import { Pill } from "../../components/Pill";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Fact, Facts, Link, Meter, Section, Table, type ActionResult } from "../../elements";
 import { speed, useCan, useData, useT } from "../../lib";
 import { canDo } from "../Network";

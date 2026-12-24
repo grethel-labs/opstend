@@ -1,7 +1,7 @@
 import { api, type Job } from "../api";
 import { Button, Link, Section } from "../elements";
 import { useCan, useData, useT } from "../lib";
-import { useJobFlow } from "./ui";
+import { useJobFlow } from "./jobFlow";
 
 type Ha = { available: boolean; reason?: string; protected?: boolean; state?: string | null; ready?: boolean; checks?: { ok: boolean; text: string }[] };
 

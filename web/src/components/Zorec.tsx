@@ -18,7 +18,8 @@ import { MOODS } from "../look/zorec/moods";
 import { Notes } from "../look/zorec/Notes";
 import { cornerPose, windowPose } from "../look/zorec/poses";
 import { Icon } from "./Icon";
-import { Pill, useWholeValues } from "./ui";
+import { Pill } from "./Pill";
+import { useWholeValues } from "./jobFlow";
 import { Text } from "./ZorecText";
 
 type Ui = Wanted | (Omit<Wanted, "kind"> & { kind: "navigate" }) | (Omit<Wanted, "kind"> & { kind: "diagram" });

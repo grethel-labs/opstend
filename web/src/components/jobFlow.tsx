@@ -1,64 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, onWaitingChange, type Health, type Job } from "../api";
-import { BigFact, Button, Dialog as Sheet, Link, Meter as FullMeter, Section, State, Tabs as Sides, type ActionResult, type Tone } from "../elements";
+// A change as a job: make it, show what it does, approve it where the person is.
+import { useEffect, useRef, useState } from "react";
+import { api, onWaitingChange, type Job } from "../api";
+import { Button, Dialog as Sheet, Link, type ActionResult } from "../elements";
 import { go, useData, useIsland, useT, watchLeaving } from "../lib";
-
-// Pages that have not moved to elements/ yet take their parts from here: the same parts in the
-// same look, without an id, so they are not in the index of the page. New code and pages that
-// move import from elements/ and give an id. This file goes when the last page has moved.
-
-export function Card({ title, ...rest }: { title?: ReactNode; sub?: ReactNode; action?: ReactNode; children: ReactNode; flush?: boolean }) {
-  return <Section id={null} title={title} {...rest} />;
-}
-
-export function Kpi({ label, value, hint, onClick }: { label: string; value: ReactNode; hint?: ReactNode; onClick?: () => void }) {
-  return <BigFact id={null} name={label} hint={hint} onOpen={onClick}>{value}</BigFact>;
-}
-
-const TONE: Record<string, Tone> = {
-  ok: "ok", running: "ok", succeeded: "ok", healthy: "ok", done: "ok", handling: "info",
-  warning: "warn", medium: "warn", waiting: "warn", awaiting_approval: "warn", scheduled: "info", verifying: "info", paused: "warn", suspect: "warn",
-  critical: "bad", high: "bad", failed: "bad", rolled_back: "bad", needs_operator: "bad", down: "bad", rejected: "plain",
-  low: "info", stopped: "plain", unknown: "plain", maintenance: "info", previewed: "plain", cancelled: "plain",
-};
-
-export function Pill({ state, children }: { state: string; children?: ReactNode }) {
-  const t = useT();
-  const labels: Record<string, string> = {
-    ok: t("Healthy"), warning: t("Warning"), critical: t("Failing"),
-    unknown: t("Unknown"), maintenance: t("Maintenance"),
-    running: t("Running"), stopped: t("Stopped"), paused: t("Paused"),
-    awaiting_approval: t("Awaiting approval"), scheduled: t("Scheduled"),
-    verifying: t("Verifying"), succeeded: t("Done"), failed: t("Failed"),
-    rolled_back: t("Rolled back"), rejected: t("Rejected"), cancelled: t("Withdrawn"), previewed: t("Preview"),
-    handling: t("Being fixed"), waiting: t("Waiting"), needs_operator: t("Needs you"),
-    critical_sev: "", high: t("High"), medium: t("Medium"), low: t("Low"),
-    healthy: t("Healthy"), suspect: t("Suspect"), down: t("Down"),
-    joining: t("Joining"), draining: t("Draining"),
-  };
-  return <State tone={TONE[state] ?? "plain"}>{children ?? labels[state] ?? state}</State>;
-}
-
-export function HealthPill({ health }: { health: Health }) {
-  return <Pill state={health} />;
-}
-
-export function Meter({ label, ...rest }: { value: number | null | undefined; max: number; label: string }) {
-  return <FullMeter id={null} name={label} {...rest} />;
-}
-
-export function Empty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
-}
-
-export function Loading() {
-  const t = useT();
-  return <div className="empty" data-testid="loading">{t("Loading …")}</div>;
-}
-
-export function Dialog(props: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; footer?: ReactNode }) {
-  return <Sheet id={null} {...props} />;
-}
 
 /** What each step of a waiting job of settings changes, in full. The job itself, which everybody
  * reads, shows only the beginning of an address or a topic; who may read it on its page gets the
@@ -210,6 +154,3 @@ async function finished(id: string): Promise<Job | null> {
 }
 
 /** `wrap`: the tabs go onto a second line on a narrow screen instead of scrolling out of sight. */
-export function Tabs({ items, current, wrap }: { items: { path: string; label: string; count?: number }[]; current: string; wrap?: boolean }) {
-  return <Sides id={null} current={current} wrap={wrap} items={items.map(({ path, label, count }) => ({ key: path, path, name: label, count }))} />;
-}

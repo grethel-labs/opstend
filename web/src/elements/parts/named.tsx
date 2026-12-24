@@ -2,8 +2,8 @@
 import type { ReactNode } from "react";
 import { Inside } from "../Page";
 
-/** `id: null` is only for components/ui.tsx and Copy.tsx: on a page that has not moved yet a
- * part looks right but is not in the index. A page gives an id and a name. */
+/** `id: null` is for a part that looks right and is not in the index: the copy box and the
+ * small words of components/ (a state, an alert). A page gives an id and a name. */
 export type Named = { id: string; name: string } | { id: null; name?: string };
 
 /** Attributes for tests, passed on to the node of the part. */

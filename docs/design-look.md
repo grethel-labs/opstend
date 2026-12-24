@@ -1,8 +1,15 @@
 # Design: the look of the web app (hand-drawn, "Skizze")
 
-Status: approved by the owner on 2026-12-22. Built: the ground and the base components
-(packages 1 and 2 of [section 18](#18-how-to-build-it-elements-and-look-together)). The numbers in
-[Speed](#13-speed-of-the-pen) come from the prototype, not from the app.
+Status: built. Approved by the owner on 2026-12-22; the packages of
+[section 18](#18-how-to-build-it-elements-and-look-together) are done.
+
+Where the build differs from this design:
+
+- Besides Zorec's figure two signs of work run without end: the spinner and the running
+  step of a job (their times are in `look/motion.css`).
+- The faces of Zorec that stay from before keep their loops in `components/mascot/mascot.css`.
+- The pictures of the README and the guide are taken from the demo by the documentation
+  workflow, not kept by hand.
 Mockups: boards *Richtung D · Skizze* (rounds 2 and 3), *D · Skizze, Schlussfassung* and
 *D · Skizze, Bewegung* on the design canvas, with a clickable prototype (one HTML file, invented data).
 Goes together with the [element system](design-element-system.md): both replace the
@@ -363,19 +370,18 @@ fast instead of appearing:
 
 ## 13. Speed of the pen
 
-Measured in the prototype (desktop Chromium, CPU slowed four times, the whole page
-drawn again 20 times):
+Measured in the app by `elements.perf.spec.ts` (Chromium, the demo with 200 machines):
 
-| Page | Shapes | Median | 95th percentile |
+| What | Median | 95th percentile | Budget |
 |---|---|---|---|
-| Operations | 55 | 27 ms | 30 ms |
-| Jobs | 70 | 46 ms | 68 ms |
-| Settings of an application | 19 | 10 ms | 17 ms |
-| Network map | 15 (and 62 strokes in the map) | 9 ms | 13 ms |
-| All marks | 44 | 51 ms | 85 ms |
+| A shape for the first time | 0.23 ms | 0.55 ms | 1 ms |
+| The same shape again | under 0.01 ms | under 0.01 ms | 0.05 ms |
+| 150 outlines on top of the first paint of a page | 29 ms | 50 ms | 50 ms |
+| The index after a change | 2.3 ms | 2.8 ms | 3 ms |
+| Marking one element | 0.06 ms | 0.1 ms | 0.5 ms |
+| 5,000 plain facts as elements, against plain drawing | 13 % more | | |
 
-That is about 0.5 ms a shape, and the prototype draws everything again on every
-change. The app must not do that. Budgets, on the same slowed CPU:
+The app does not draw everything again on a change. Budgets (the test scales them to the machine):
 
 | Operation | Budget (95th percentile) |
 |---|---|

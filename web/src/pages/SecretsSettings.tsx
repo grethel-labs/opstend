@@ -1,6 +1,8 @@
+import { Note } from "../components/Note";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type Host, type Job } from "../api";
-import { Loading, useJobFlow } from "../components/ui";
+import { Loading } from "../components/Loading";
+import { useJobFlow } from "../components/jobFlow";
 import { Button, Choice, Field, Link, List, Section, Setting, State as Pill, Switch, Table, Text, type ActionResult, type Column } from "../elements";
 import { useCan, useData, useLang, useT, useTn } from "../lib";
 import { useSettings } from "./settings/draft";
@@ -45,14 +47,6 @@ function useCall() {
 }
 
 /** A sentence in the index, as a note or, without `tone`, as plain text. */
-function Note({ id, name, text, tone, quiet }: { id: string; name: string; text: string; tone?: "ok" | "warn" | "info"; quiet?: boolean }) {
-  return (
-    <Text id={id} name={name} value={text} quiet={quiet}>
-      {tone ? <div className={tone === "info" ? "banner small" : `banner ${tone} small`} role={tone === "warn" ? "alert" : undefined}>{text}</div> : <span className="small">{text}</span>}
-    </Text>
-  );
-}
-
 /** What is seen is short; what is read out says which one it is. */
 const Which = ({ short, full }: { short: string; full: string }) => <><span aria-hidden="true">{short}</span><span className="sr-only">{full}</span></>;
 
@@ -67,7 +61,7 @@ export function SecretsSettings() {
   const flow = useJobFlow();
   const kept = t("Where secrets are kept");
   if (!isAdmin) return <Section id="secrets" name={kept}><Text id="secrets/only-administrators" name={kept} quiet>{t("Only administrators can change where secrets are kept.")}</Text></Section>;
-  if (error) return <Note id="secrets/not-loaded" name={t("Problem")} text={error} tone="warn" />;
+  if (error) return <Note id="secrets/not-loaded" name={t("Problem")} alert>{error}</Note>;
   if (!data) return <Loading />;
   const updated = data.provider === "builtin";
   const where = updated
@@ -87,11 +81,11 @@ export function SecretsSettings() {
           <Text id="secrets/where/kept" name={kept} value={[where, data.address].filter(Boolean).join(" · ")}>
             <div className="row between"><b>{where}</b>{data.address && <span className="mono small">{data.address}</span>}</div>
           </Text>
-          <Note id="secrets/where/count" name={kept} text={counted} quiet />
-          {data.setting_up && <Note id="secrets/where/setting-up" name={kept} text={t("OpsTend is setting OpenBao up; its job shows how far it is.")} tone="info" />}
-          {!data.setting_up && data.not_ready && <Note id="secrets/where/not-ready" name={t("Problem")} text={data.not_ready} tone="warn" />}
-          {data.problem && <Note id="secrets/where/problem" name={t("Problem")} text={data.problem} tone="warn" />}
-          {sealed && <Note id="secrets/where/state" name="OpenBao" text={[sealed, data.status!.version].filter(Boolean).join(" ")} />}
+          <Note id="secrets/where/count" name={kept} quiet tone="plain">{counted}</Note>
+          {data.setting_up && <Note id="secrets/where/setting-up" name={kept} tone="info">{t("OpsTend is setting OpenBao up; its job shows how far it is.")}</Note>}
+          {!data.setting_up && data.not_ready && <Note id="secrets/where/not-ready" name={t("Problem")} alert>{data.not_ready}</Note>}
+          {data.problem && <Note id="secrets/where/problem" name={t("Problem")} alert>{data.problem}</Note>}
+          {sealed && <Note id="secrets/where/state" name="OpenBao" tone="plain">{[sealed, data.status!.version].filter(Boolean).join(" ")}</Note>}
           {(left || (!data.active && data.address && data.has_credentials && !data.setting_up)) && (
             <div><Button id="secrets/move" name={t("Move them into OpenBao")} look="primary" effect="change" call="POST /api/secrets/move"
               onPress={() => flow.start(() => api.post<Job>("/api/secrets/move", { to: "openbao" }))} /></div>
@@ -153,7 +147,7 @@ function RunOpenBao({ start, updated }: { start: (create: () => Promise<Job>) =>
           <Button id="secrets/run/prepare" name={t("Prepare")} look="primary" effect="change" call="POST /api/secrets/openbao" submit disabled={!usable.length && t("No Linux host yet.")} onPress={prepare} />
         </div>
       </form>
-      {!usable.length && <Note id="secrets/run/no-host" name={t("Run OpenBao")} text={t("No Linux host yet.")} quiet />}
+      {!usable.length && <Note id="secrets/run/no-host" name={t("Run OpenBao")} quiet tone="plain">{t("No Linux host yet.")}</Note>}
     </Section>
   );
 }
@@ -182,8 +176,8 @@ function ExternalOpenBao({ onDone }: { onDone: () => void }) {
         <Field id="secrets/external/secret" name="Secret ID" mono type="password" autoComplete="off" field="external-secret" value={form.secret_id} onChange={set("secret_id")} />
         <div className="row"><Button id="secrets/external/save" name={t("Try and save")} effect="change" by="person" call="PUT /api/secrets/external" submit onPress={save} /></div>
       </form>
-      {problem && <Note id="secrets/external/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
-      {saved && <Note id="secrets/external/saved" name={name} text={saved} tone="ok" />}
+      {problem && <Note id="secrets/external/why" name={t("Why nothing changed")} alert>{problem}</Note>}
+      {saved && <Note id="secrets/external/saved" name={name} tone="ok">{saved}</Note>}
     </Section>
   );
 }
@@ -206,7 +200,7 @@ function Unseal({ state, onDone }: { state: State; onDone: () => void }) {
   return (
     <Section id="secrets/unseal" name={name} state="warning" sub={t("OpsTend passes each key on to OpenBao and keeps nothing of it.")}>
       <form className="settings-rows settings-asked" data-testid="unseal" onSubmit={(e) => { e.preventDefault(); void give({ share }); }}>
-        {state.waiting.length > 0 && <Note id="secrets/unseal/waiting" name={name} text={t("Waiting: {names}", { names: state.waiting.join(", ") })} />}
+        {state.waiting.length > 0 && <Note id="secrets/unseal/waiting" name={name} tone="plain">{t("Waiting: {names}", { names: state.waiting.join(", ") })}</Note>}
         <Text id="secrets/unseal/progress" name={name} value={given}><b className="small">{given}</b></Text>
         <Field id="secrets/unseal/key" name={t("Unseal key")} mono type="password" autoComplete="off" field="unseal-share" value={share} onChange={setShare} />
         <div className="row">
@@ -214,7 +208,7 @@ function Unseal({ state, onDone }: { state: State; onDone: () => void }) {
           <Button id="secrets/unseal/reset" name={t("Start over")} effect="change" by="person" call="POST /api/secrets/unseal" onPress={() => give({ reset: true })} />
         </div>
       </form>
-      {problem && <Note id="secrets/unseal/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/unseal/why" name={t("Why nothing changed")} alert>{problem}</Note>}
     </Section>
   );
 }
@@ -234,7 +228,7 @@ function ShowShares({ onDone }: { onDone: () => void }) {
         <div><Button id="secrets/keys/show" name={t("Show the unseal keys once")} look="primary" effect="change" by="person" call="POST /api/secrets/shares"
           onPress={() => call(async () => setShares((await api.post<{ shares: string[] }>("/api/secrets/shares", {})).shares))} /></div>
       )}
-      {problem && <Note id="secrets/keys/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/keys/why" name={t("Why nothing changed")} alert>{problem}</Note>}
     </Section>
   );
 }
@@ -263,7 +257,7 @@ function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
       </Setting>
       {changes && state.unseal !== "auto" && <Field id="secrets/mode/keys" name={tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}
         type="password" lines={2} mono field="mode-shares" value={keys} onChange={setKeys} />}
-      {problem && <Note id="secrets/mode/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/mode/why" name={t("Why nothing changed")} alert>{problem}</Note>}
     </div>
   );
 }
@@ -279,7 +273,7 @@ function NodeAccess() {
   const [form, setForm] = useState({ node: "", area: "", access: "read" as "read" | "write", reason: "" });
   const [taken, setTaken] = useState("");
   const { problem, call } = useCall();
-  if (error) return <Note id="secrets/access/not-loaded" name={t("Problem")} text={error} tone="warn" />;
+  if (error) return <Note id="secrets/access/not-loaded" name={t("Problem")} alert>{error}</Note>;
   if (!data) return <Loading />;
   const node = form.node || data.nodes[0]?.node || "";
   const chosen = data.nodes.find((n) => n.node === node);
@@ -316,18 +310,18 @@ function NodeAccess() {
   const access = [{ value: "read", name: t("read") }, { value: "write", name: t("read and change") }];
   return (
     <Section id="secrets/access" name={name} flush sub={t("Each node signs in to OpenBao with its own certificate and reads the secrets of the applications on its machine itself; that moves with them. Anything more, a person grants here. OpenBao writes down every use.")}>
-      {data.state.problem && <Note id="secrets/access/problem" name={t("Problem")} tone="warn" text={t("OpenBao does not let OpsTend set up the access of nodes: {reason}. Until then the leading node passes secrets on.", { reason: data.state.problem })} />}
+      {data.state.problem && <Note id="secrets/access/problem" name={t("Problem")} alert>{t("OpenBao does not let OpsTend set up the access of nodes: {reason}. Until then the leading node passes secrets on.", { reason: data.state.problem })}</Note>}
       <Table id="secrets/access/nodes" name={name} items={data.nodes} idOf={(n) => n.node} nameOf={(n) => n.name} columns={columns} />
       <form className="settings-rows settings-asked body" onSubmit={(e) => { e.preventDefault(); void grant(); }}>
         <Choice id="secrets/access/node" name={t("Node")} field="grant-node" value={node} onChange={(v) => setForm({ ...form, node: v })} options={data.nodes.map((n) => ({ value: n.node, name: n.name }))} />
         <Field id="secrets/access/area" name={t("Area")} mono field="grant-area" placeholder="shared/backup/" value={form.area} onChange={(v) => setForm((f) => ({ ...f, area: v }))} />
         <Choice id="secrets/access/may" name={t("May")} field="grant-access" value={form.access} onChange={(v) => setForm({ ...form, access: v as "read" | "write" })} options={access} />
         <Field id="secrets/access/reason" name={t("Why")} field="grant-reason" value={form.reason} onChange={(v) => setForm((f) => ({ ...f, reason: v }))} />
-        {chosen?.external && <Note id="secrets/access/other-site" name={name} tone="warn" text={t("This node is at another site. Whoever takes it over can read what you grant it.")} />}
+        {chosen?.external && <Note id="secrets/access/other-site" name={name} alert>{t("This node is at another site. Whoever takes it over can read what you grant it.")}</Note>}
         <div className="row"><Button id="secrets/access/grant" name={t("Grant")} effect="change" by="person" call="POST /api/secrets/grants" submit disabled={!form.area.trim() && t("Say which area to grant.")} onPress={grant} /></div>
       </form>
-      {problem && <Note id="secrets/access/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
-      {taken && <Note id="secrets/access/taken" name={name} text={taken} tone="ok" />}
+      {problem && <Note id="secrets/access/why" name={t("Why nothing changed")} alert>{problem}</Note>}
+      {taken && <Note id="secrets/access/taken" name={name} tone="ok">{taken}</Note>}
     </Section>
   );
 }
@@ -346,7 +340,7 @@ function AppAccess() {
   const [open, setOpen] = useState<string | null>(null);
   const [removed, setRemoved] = useState("");
   const { problem, call } = useCall();
-  if (error) return <Note id="secrets/apps/not-loaded" name={t("Problem")} text={error} tone="warn" />;
+  if (error) return <Note id="secrets/apps/not-loaded" name={t("Problem")} alert>{error}</Note>;
   if (!data) return <Loading />;
   const renew = (a: AccessDoc) => {
     setRemoved("");
@@ -386,11 +380,11 @@ function AppAccess() {
       <div className="stack" data-testid="app-access">
         {data.rights.state === "missing" && <MoreRights rights={data.rights} onDone={reload} />}
         {data.rights.state === "update" && <UpdateFirst rights={data.rights} />}
-        {data.rights.state === "unknown" && <Note id="secrets/apps/unknown" name={t("Problem")} tone="warn" text={t("OpsTend cannot tell whether it may manage these accesses: {reason}", { reason: data.rights.problem })} />}
+        {data.rights.state === "unknown" && <Note id="secrets/apps/unknown" name={t("Problem")} alert>{t("OpsTend cannot tell whether it may manage these accesses: {reason}", { reason: data.rights.problem })}</Note>}
         {issued && <ShowIssued issued={issued} onDone={() => setIssued(null)} />}
         {data.accesses.length > 0 && <Table id="secrets/apps/list" name={name} items={data.accesses} idOf={(a) => encodeURIComponent(a.name)} nameOf={(a) => a.name} columns={columns} />}
-        {problem && <Note id="secrets/apps/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
-        {removed && <Note id="secrets/apps/removed" name={name} text={removed} tone="info" />}
+        {problem && <Note id="secrets/apps/why" name={t("Why nothing changed")} alert>{problem}</Note>}
+        {removed && <Note id="secrets/apps/removed" name={name} tone="info">{removed}</Note>}
         {open && <AppValues name={open} />}
         {data.rights.state === "ok" && <NewAccess onIssued={(i) => { setIssued(i); reload(); }} />}
       </div>
@@ -446,9 +440,9 @@ function NewAccess({ onIssued }: { onIssued: (i: Issued) => void }) {
           <Field id="secrets/apps/new/uses" name={t("Sign-ins per secret ID (0: no limit)")} type="number" min={0} field="access-uses" value={form.uses} onChange={set("uses")} />
           <Field id="secrets/apps/new/networks" name={t("Only from these networks (CIDR, empty: any)")} mono field="access-cidrs" placeholder="10.20.10.0/24" value={form.cidrs} onChange={set("cidrs")} />
         </div>
-        <Note id="secrets/apps/new/lifetime" name={t("Secret ID and networks")} quiet text={t("Tokens last 15 minutes, at most one hour. A secret ID that expires needs a new one in time; the page warns 30 days before.")} />
+        <Note id="secrets/apps/new/lifetime" name={t("Secret ID and networks")} quiet tone="plain">{t("Tokens last 15 minutes, at most one hour. A secret ID that expires needs a new one in time; the page warns 30 days before.")}</Note>
       </details>
-      {problem && <Note id="secrets/apps/new/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/apps/new/why" name={t("Why nothing changed")} alert>{problem}</Note>}
       <div className="row"><Button id="secrets/apps/new/create" name={t("Create access")} look="primary" effect="change" by="person" call="POST /api/secrets/apps" submit disabled={!form.name.trim() && t("Give it a name.")} onPress={make} /></div>
     </form>
   );
@@ -491,14 +485,14 @@ function AppValues({ name }: { name: string }) {
   return (
     <div className="stack" data-testid="app-values">
       <b>{title}</b>
-      <Note id="secrets/values/about" name={title} quiet text={t("Listed by path and field, never by value. Revealing one is recorded.")} />
+      <Note id="secrets/values/about" name={title} quiet tone="plain">{t("Listed by path and field, never by value. Revealing one is recorded.")}</Note>
       {shown && (
         <div className="banner small stack" data-testid="app-value-shown" data-zorec-private="">
           <Field id="secrets/values/shown" name={t("{path}, field {field}:", { path: `apps/${name}/${shown.path}`, field: shown.field })} mono secret readOnly field="shown-value" value={shown.value} onChange={() => undefined} onFocus={select} />
           <div><Button id="secrets/values/hide" name={t("Hide")} small effect="look" onPress={() => setShown(null)} /></div>
         </div>
       )}
-      {error ? <Note id="secrets/values/not-loaded" name={t("Problem")} text={error} tone="warn" />
+      {error ? <Note id="secrets/values/not-loaded" name={t("Problem")} alert>{error}</Note>
         : data ? <Table id="secrets/values/list" name={title} items={data} idOf={(v) => encodeURIComponent(v.path)} nameOf={(v) => v.path} columns={columns} empty={t("None yet.")} /> : <Loading />}
       <form className="settings-rows settings-asked" onSubmit={(e) => { e.preventDefault(); void store(); }}>
         <Field id="secrets/values/path" name={t("Path below apps/{name}/", { name })} mono field="value-path" placeholder="ws-main/anna" value={form.path} onChange={(v) => setForm((f) => ({ ...f, path: v }))} />
@@ -509,7 +503,7 @@ function AppValues({ name }: { name: string }) {
         <div className="row"><Button id="secrets/values/store" name={t("Store")} effect="change" by="person" call="POST /api/secrets/apps/{}/values" submit
           disabled={(!form.path.trim() || !form.field.trim() || (!form.generate && !form.value)) && t("Give a path, a field and a value.")} onPress={store} /></div>
       </form>
-      {problem && <Note id="secrets/values/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/values/why" name={t("Why nothing changed")} alert>{problem}</Note>}
     </div>
   );
 }
@@ -563,7 +557,7 @@ function MoreRights({ rights, onDone }: { rights: Rights; onDone: () => void }) 
       {said(t("OpsTend needs more rights in OpenBao once"), t("OpenBao was set up before OpsTend could manage these accesses. The agent on OpenBao's host makes a one-time root token with the unseal keys over OpenBao's local socket, writes OpsTend's own policy, and revokes the token at once - also if a step fails. The token never leaves that host; nothing of the keys or the token is kept."))}
       {rights.unseal === "manual" && <Field id="secrets/rights/keys" name={tn("Give {count} unseal key", "Give {count} unseal keys", rights.threshold)} type="password" lines={2} mono autoComplete="off" field="rights-shares" value={keys} onChange={setKeys} />}
       <Switch id="secrets/rights/restart" name={t("Cancel a root token generation that is under way")} field="rights-restart" on={restart} onChange={setRestart} />
-      {problem && <Note id="secrets/rights/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+      {problem && <Note id="secrets/rights/why" name={t("Why nothing changed")} alert>{problem}</Note>}
       {task && <TaskSteps task={task} />}
       <div><Button id="secrets/rights/give" name={t("Give OpsTend the rights")} look="primary" effect="change" by="person" call="POST /api/secrets/rights" submit
         busy={task?.state === "running"} disabled={rights.unseal === "manual" && !keys.trim() && t("Paste an unseal key first.")} onPress={start} /></div>

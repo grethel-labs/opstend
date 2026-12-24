@@ -1,0 +1,5 @@
+/* The gallery of his faces (GestureGallery.tsx). */
+.gesture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.gesture { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.gesture.mood-example { grid-template-columns: 56px minmax(0, 1fr); padding-top: 22px; }
+.gesture b { display: block; }

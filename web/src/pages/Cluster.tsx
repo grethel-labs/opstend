@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
 import { ConnectNode } from "../components/ConnectNode";
-import { Loading, Pill, useJobFlow } from "../components/ui";
+import { Loading } from "../components/Loading";
+import { Pill } from "../components/Pill";
+import { useJobFlow } from "../components/jobFlow";
 import { BigFact, Button, Dialog, Field, List, Section, Switch, Table, type ActionResult, type Column, type Tone } from "../elements";
 import { gb, go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { HostBox } from "../look/drawings";

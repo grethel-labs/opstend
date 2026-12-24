@@ -2,6 +2,7 @@ import { useT } from "../../lib";
 import { Section } from "../../elements";
 import { GESTURES, MOODS, type Gesture, type MoodName } from "./art";
 import { Mascot } from "./Mascot";
+import "./gallery.css";
 
 /** Every face of Zorec side by side, with when it appears. */
 export function GestureGallery() {

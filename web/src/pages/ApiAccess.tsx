@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
-import { Loading } from "../components/ui";
+import { Loading } from "../components/Loading";
 import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult, useHold } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 import { useSettings } from "./settings/draft";

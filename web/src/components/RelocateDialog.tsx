@@ -3,7 +3,7 @@ import { api, type Job } from "../api";
 import { Button, Choice, Dialog, Field, type ActionResult } from "../elements";
 import { useLang, useT } from "../lib";
 import { Flow } from "../look/drawings";
-import { Loading } from "./ui";
+import { Loading } from "./Loading";
 
 type Preview = {
   data_bytes: number | null; downtime_s: number | null; stateless: boolean;

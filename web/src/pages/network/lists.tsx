@@ -1,6 +1,7 @@
 // Devices with their ports, and the clients behind them.
 import { api, type Job } from "../../api";
-import { HealthPill, useJobFlow } from "../../components/ui";
+import { HealthPill } from "../../components/Pill";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Link, Section, Table } from "../../elements";
 import { useCan, useT } from "../../lib";
 import { useSources } from "../NetworkSources";

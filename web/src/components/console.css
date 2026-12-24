@@ -1,0 +1,31 @@
+/* Console and screen panels: the drawn box of a section, the surface inside it. */
+.console-panel { display: flex; flex-direction: column; min-width: 0; height: clamp(320px, 46vh, 540px); }
+.console-panel.closed { height: auto; }
+.console-panel > .card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.console-panel > .card > header h2 { min-width: 0; overflow-wrap: anywhere; }
+.console-panel > .card > header h2 svg { vertical-align: -2px; color: var(--look-accent); }
+.console-panel.closed .body { display: grid; justify-items: start; gap: 12px; }
+.console-panel.closed .body p { margin: 0; }
+.console-panel:not(.closed) .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 3px 3px; overflow: hidden; }
+.console-panel > .card > header .pill, .console-tools .btn { white-space: nowrap; }
+.console-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.console-panel footer { padding: 6px 12px; border-top: 1px solid var(--look-line); }
+.console-panel .banner { border-radius: 0; }
+.console-body { flex: 1; min-height: 0; display: flex; }
+.console-body > * { flex: 1; min-width: 0; }
+.console-body > .text { display: flex; }
+.console-body > .text > * { flex: 1; min-width: 0; }
+.console-term { padding: 6px; background: var(--look-card); overflow: hidden; }
+/* xterm paints its viewport black, which shows as a bar under the last whole row */
+.console-term .xterm .xterm-viewport { background-color: transparent; }
+.console-term .xterm { height: 100%; }
+/* black on purpose, in light and dark: the margin around the picture of another machine's screen,
+   which is black itself; a paper colour would frame it like a fault */
+.screen { background: #111; overflow: hidden; }
+.console-panel.expanded:not(.standalone) { position: fixed; z-index: 44; top: 72px; bottom: max(16px, var(--keyboard, 0px)); left: calc(var(--nav-width, 0px) + 24px); right: 24px; height: auto; background: var(--look-card); border-radius: 6px; }
+.console-panel.standalone { height: calc(100dvh - 110px - var(--keyboard, 0px)); min-height: min(420px, calc(100dvh - 110px - var(--keyboard, 0px))); }
+body.console-expanded .zorec-fab { display: none; }
+
+@media (max-width: 699px) {
+  .console-panel.expanded:not(.standalone) { inset: 0 0 max(calc(4px + var(--bar-height)), var(--keyboard, 0px)) 0; border-radius: 0; z-index: 50; }
+}

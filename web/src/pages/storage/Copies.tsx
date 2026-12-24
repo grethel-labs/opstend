@@ -2,7 +2,7 @@
 // target holds.
 import { useState } from "react";
 import { api, type Job } from "../../api";
-import { useJobFlow } from "../../components/ui";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Choice, List, Section, State as Pill, Text } from "../../elements";
 import { useLang, useT, when } from "../../lib";
 import { freeShare, LOW_SPACE, Note, olderThanADay, type Copied, type State } from "./common";

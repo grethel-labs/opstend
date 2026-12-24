@@ -42,7 +42,7 @@ export class ApiError extends Error {
 }
 
 /** Asks a person about the job a call only prepared; it resolves once the job has run
- * (`WaitingChange` in components/ui.tsx). */
+ * (`WaitingChange` in components/jobFlow.tsx). */
 type AskAbout = (job: Job) => Promise<void>;
 let askAbout: AskAbout | null = null;
 export function onWaitingChange(ask: AskAbout): () => void {

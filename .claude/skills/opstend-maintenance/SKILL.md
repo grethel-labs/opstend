@@ -96,8 +96,7 @@ topology in the demo, check both themes and run the e2e topology test.
   flow in `tests/test_api.py` and, if visible, in `web/e2e`.
 - **New integration:** see the `opstend-integration` skill.
 - **New control on a page:** never a bare `<button>`, `<input>`, `<select>`, `<textarea>` or
-  `<a>`: the lint allows them only in `web/src/elements/` and in the files listed in
-  `web/.oxlintrc.not-moved.json`, a list that only gets shorter. A new `api.post/put/del` is
+  `<a>`: the lint allows them only in `web/src/elements/`. A new `api.post/put/del` is
   sorted into `web/e2e/changing-calls.json`; what only a person may do is recognised by
   `web/src/elements/person-only.ts`.
 - **New insight:** a function in `network/analysis.py` returning `Insight`s with
