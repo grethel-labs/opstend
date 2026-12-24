@@ -37,6 +37,23 @@ and says so. An image named by its digest (every system service's) stays named t
 way after the update; one named by its tag alone keeps its tag and runs the approved
 digest.
 
+## What is inside a newly offered image
+
+After OpsTend has stored an offer, it checks every newly offered registry image for
+[embedded secrets and image settings](security.md), in the background, on the application's
+host. The preview of the update says what it found, for exactly that digest: the rule, where
+in the image, the severity and the image ID, never a value; and which settings the deployment
+overrides or limits.
+
+**Good to know:** the host downloads a newly offered image already for this check, not only
+when you approve. What was downloaded only for the check is removed right after it (approving
+downloads it again), and an image a container uses is never removed. Each digest is checked
+once per platform, one image at a time on a host. The look follows the catalog's look
+schedule. A check that is still running, failed or was not possible never holds back or delays
+an offer: the preview says that the image was not checked, and you can approve all the same.
+A release built from source is checked when it is built, which is after you approve its
+update.
+
 ## Release notes and security advisories
 
 Under **Versions** on an application's page, every offered version (not a rebuild) has

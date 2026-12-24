@@ -268,10 +268,14 @@ anything else sees it, so no log, job, API answer, AI context or replicated stor
 matched value, a snippet or the raw report. A check that did not complete is its own
 *Security scan incomplete* finding, so a clean image and a failed scan look different. The
 result of one image ID is reused for the same ID on other applications and machines for a
-day. Findings are for review; nothing is blocked yet.
+day. An image an update offers is checked as soon as it is offered, and the preview of the
+update says the result ([app updates](app-updates.md#what-is-inside-a-newly-offered-image)).
+Findings are for review; nothing is blocked yet.
 
 **Containerfiles and image settings.** The exact Containerfile of a source build is checked
-before the build (the scanner reads it from a volume made for that scan, without network), and the configuration of the
+before the build, in the stages the build really runs (the chosen target or the last stage,
+and the stages it builds on; a file whose stages cannot be told apart for sure, for example
+with heredocs, is checked as a whole) (the scanner reads it from a volume made for that scan, without network), and the configuration of the
 finished or pulled image (user, health check, environment) after it, including what a
 mounted file system does not show. Each finding names the rule, where it applies (a line, an
 instruction, the image configuration) and the remedy for the person who writes the adapter or
