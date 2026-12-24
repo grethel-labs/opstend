@@ -5,11 +5,12 @@ Status: built. Approved by the owner on 2026-12-22; the packages of
 
 Where the build differs from this design:
 
-- Besides Zorec's figure two signs of work run without end: the spinner and the running
-  step of a job (their times are in `look/motion.css`).
+- Besides Zorec's figure one sign of work runs without end: the spinner (its time is in
+  `look/motion.css`).
 - The faces of Zorec that stay from before keep their loops in `components/mascot/mascot.css`.
 - The pictures of the README and the guide are taken from the demo by the documentation
   workflow, not kept by hand.
+
 Mockups: boards *Richtung D · Skizze* (rounds 2 and 3), *D · Skizze, Schlussfassung* and
 *D · Skizze, Bewegung* on the design canvas, with a clickable prototype (one HTML file, invented data).
 Goes together with the [element system](design-element-system.md): both replace the
@@ -377,7 +378,7 @@ Measured in the app by `elements.perf.spec.ts` (Chromium, the demo with 200 mach
 | A shape for the first time | 0.23 ms | 0.55 ms | 1 ms |
 | The same shape again | under 0.01 ms | under 0.01 ms | 0.05 ms |
 | 150 outlines on top of the first paint of a page | 29 ms | 50 ms | 50 ms |
-| The index after a change | 2.3 ms | 2.8 ms | 3 ms |
+| The index after a change (measured as ten changes in a row) | 1.2 ms | 1.6 ms | 3 ms |
 | Marking one element | 0.06 ms | 0.1 ms | 0.5 ms |
 | 5,000 plain facts as elements, against plain drawing | 13 % more | | |
 

@@ -12,6 +12,7 @@ Where the build differs from this design:
 - `data-zorec-private` stays: it marks what only a person sees (typed text counts as
   secret, Zorec closes his eyes).
 - The server's own guidance names elements by the ids in `src/opstend/zorec/page_targets.json`.
+
 Goes together with the new look of the web app (designed separately): both replace the
 same base components, so they should be built once.
 
