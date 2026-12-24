@@ -335,6 +335,36 @@ def test_mosquitto_makes_its_password_file_at_start_and_keeps_it_in_memory():
     assert "password_file /tmp/passwords" in w.files[0]["content"]
 
 
+def _broker_start(lib) -> str:
+    start = CATALOG["mosquitto"].services[0].command[-1]
+    steps = start.replace("mosquitto_passwd", "true").replace("chown", "true")
+    return steps.replace("/tmp/passwords", str(lib / "passwords")).replace("/lib/", f"{lib}/")
+
+
+@pytest.mark.parametrize("loaders", [["x86_64"], ["aarch64"], [], ["x86_64", "aarch64"]])
+def test_mosquitto_starts_through_the_one_loader_of_its_image(tmp_path, loaders):
+    """Started by its path, Ubuntu 26.04's host profile applies inside the container (#734)."""
+    import subprocess
+
+    for arch in loaders:
+        loader = tmp_path / f"ld-musl-{arch}.so.1"
+        loader.write_text('#!/bin/sh\necho "$0 $*"\n')
+        loader.chmod(0o755)
+    env = {"MQTT_USER": "u", "MQTT_PASSWORD": "p", "PATH": "/usr/bin:/bin"}
+    done = subprocess.run(
+        ["sh", "-c", _broker_start(tmp_path)], env=env, capture_output=True, text=True
+    )
+    if len(loaders) != 1:
+        assert done.returncode == 1 and "MQTT broker not started" in done.stderr
+        return
+    assert done.stdout.split() == [
+        str(tmp_path / f"ld-musl-{loaders[0]}.so.1"),
+        "/usr/sbin/mosquitto",
+        "-c",
+        "/mosquitto/config/mosquitto.conf",
+    ]
+
+
 def test_a_reason_reads_as_sentences() -> None:
     from opstend.api.workloads import sentences
 

@@ -1,6 +1,6 @@
 id: mosquitto
 name: Mosquitto MQTT
-version: "1.1.0"
+version: "1.1.1"
 description: MQTT broker for sensors and home automation.
 program: {variant: Standard}
 category: iot
@@ -14,13 +14,18 @@ services:
     memory_mb: 64
     read_only: true
     # The password file is made at every start, with the broker's own tool, in memory.
+    # The broker starts through musl's loader because Ubuntu 26.04's AppArmor profile for
+    # /usr/sbin/mosquitto attaches by path inside containers too and refuses its files.
+    # A targeted way around for this entry only, to be removed with opstend#845.
     command:
       - sh
       - -c
       - >-
         umask 077 && mosquitto_passwd -b -c /tmp/passwords "$MQTT_USER" "$MQTT_PASSWORD" &&
         chown mosquitto:mosquitto /tmp/passwords &&
-        exec mosquitto -c /mosquitto/config/mosquitto.conf
+        { set -- /lib/ld-musl-*.so.1; [ "$#" -eq 1 ] && [ -x "$1" ] ||
+        { echo "MQTT broker not started: expected one musl loader in /lib, found $*" >&2; exit 1; }; } &&
+        exec "$1" /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf
 settings:
   - {name: username, label: User name for clients, type: string, default: mqtt, required: true, env: MQTT_USER}
   - {name: password, label: Password for clients, type: secret, required: true, env: MQTT_PASSWORD, help: Sensors and apps sign in with it.}
