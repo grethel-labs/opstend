@@ -626,7 +626,33 @@ def parse_virsh_domiflist(text: str) -> list[Nic]:
     return nics
 
 
+@dataclass(frozen=True)
+class Unprotected:
+    name: str
+    original: str  # the container it was copied from, by the command; "" if it is none
+    original_stands: bool  # that one still exists, with its protection
+
+
+def _named(command: list[str]) -> str:
+    for i, arg in enumerate(command):
+        if arg == "--name" and i + 1 < len(command):
+            return str(command[i + 1])
+        if str(arg).startswith("--name="):
+            return str(arg).split("=", 1)[1]
+    return ""
+
+
+def _protected(data: dict[str, Any]) -> bool:
+    """Its own user namespace, dropped capabilities and no-new-privileges, as Podman
+    says they are now (not as the command asked)."""
+    ids = data.get("ids") or {}
+    own = bool(ids.get("UidMap")) or str(data.get("userns", "")).startswith("container:")
+    no_more = any(str(o).startswith("no-new-privileges") for o in data.get("security") or [])
+    return own and no_more and bool(data.get("dropped"))
+
+
 class Linux:
+    settle_seconds: float = 5  # how long a new container has to keep running
     name = "linux"
 
     def __init__(
@@ -1332,38 +1358,63 @@ class Linux:
             )
         return name
 
-    async def _copy_container(self, source: str, name: str) -> None:
-        """A second container like `source`, not started: created anew from the command
-        that made it (`agent_rules.copy_of`), with the networks and the restart policy it
-        has now; volumes are shared, seen with the original's ID mapping. `.Config.Env` is
-        not read; values given with `--env` are part of that command, go on to the copy and
-        are removed from error messages."""
+    async def _made_from(self, container: str) -> dict[str, Any] | None:
+        """How a container was made and how it stands now. None when it cannot be read.
+        `.Config.Env` is not read."""
         look = (
             '{"id":{{json .ID}},"command":{{json .Config.CreateCommand}},'
             '"networks":{{json .NetworkSettings.Networks}},'
             '"restart":{{json .HostConfig.RestartPolicy.Name}},'
-            '"ids":{{json .HostConfig.IDMappings}}}'
+            '"ids":{{json .HostConfig.IDMappings}},"running":{{json .State.Running}}}'
         )
         seen = await self.runner.run(
-            ["podman", "container", "inspect", "--format", look, source], check=False
+            ["podman", "container", "inspect", "--format", look, container], check=False
         )
-        command: list[str] | None = None
         try:
             found: Any = json.loads(seen.stdout) if seen.code == 0 else None
-            made = [str(a) for a in found["command"]]
-            networks = dict(found["networks"] or {})
-            command = agent_rules.copy_of(
-                made, name, str(found["restart"] or ""), dict(found["ids"] or {})
-            )
+            found["command"] = [str(a) for a in found["command"]]
+            found["networks"] = dict(found["networks"] or {})
         except (ValueError, TypeError, KeyError):
-            pass
-        if command is None:
+            return None
+        return dict(found)
+
+    async def _copy_container(self, source: str, name: str) -> None:
+        """A second container like `source`, not started: created anew from the command
+        that made it (`agent_rules.copy_of`), with the networks and the restart policy it
+        has now; volumes are shared, seen with the original's ID mapping. Values given
+        with `--env` are part of that command, go on to the copy and are removed from
+        error messages."""
+        made = await self._made_from(source)
+        command = self._command_for(made, name, made["ids"]) if made else None
+        if made is None or command is None:
             raise RuntimeError(
                 tr(
                     "{name} was not copied: the way it was made cannot be read.",
                     name=source,
                 )
             )
+        try:
+            await self._create(made, command, name)
+        except (CommandError, PermissionError) as exc:
+            why = str(exc)
+            for value in _env_values(command):
+                why = why.replace(value, "…")
+            raise RuntimeError(tr("{name} was not copied: {why}", name=source, why=why)) from None
+
+    @staticmethod
+    def _command_for(
+        made: dict[str, Any], name: str, ids: dict[str, list[str]] | None
+    ) -> list[str] | None:
+        try:
+            return agent_rules.copy_of(
+                made["command"], name, str(made["restart"] or ""), dict(ids or {})
+            )
+        except (ValueError, TypeError, KeyError):
+            return None
+
+    async def _create(self, made: dict[str, Any], command: list[str], name: str) -> None:
+        """Create the container and join the networks the other one joined later."""
+        networks = made["networks"]
         given = {
             a.split(":", 1)[0]
             for flag, value in itertools.pairwise(command)
@@ -1373,26 +1424,157 @@ class Linux:
             a.split("=", 1)[1].split(":", 1)[0] for a in command if a.startswith("--network=")
         }
         later = [n for n in networks if n not in (given or {"podman"})]
+        await self.runner.run(command, timeout=900)
+        for network in later:
+            aliases = (networks[network] or {}).get("Aliases") or []
+            extra = [
+                x
+                for alias in aliases
+                if not str(made["id"]).startswith(alias)
+                for x in ("--alias", alias)
+            ]
+            try:
+                await self.runner.run(["podman", "network", "connect", *extra, network, name])
+            except (CommandError, PermissionError):
+                await self.runner.run(["podman", "rm", name], check=False)
+                raise
+
+    # -- containers without protection (#689) ---------------------------------
+
+    async def unprotected_containers(self) -> list[Unprotected]:
+        """Containers of applications that run without one of the three protections,
+        although every one OpsTend makes has them: copies made by `podman container
+        clone` before #652, or made by hand."""
+        listed = await self.runner.run(
+            ["podman", "ps", "-a", "--filter", "label=opstend.workload", "--format",
+             "{{.Names}}"],
+            check=False,
+        )  # fmt: skip
+        if listed.code == 127:
+            return []  # no Podman here
+        if listed.code != 0:
+            raise CommandError(listed.argv, listed.code, listed.stderr)
+        names = listed.stdout.split()
+        if not names:
+            return []
+        look = (
+            '{"name":{{json .Name}},"command":{{json .Config.CreateCommand}},'
+            '"ids":{{json .HostConfig.IDMappings}},"userns":{{json .HostConfig.UsernsMode}},'
+            '"security":{{json .HostConfig.SecurityOpt}},"dropped":{{json .HostConfig.CapDrop}}}'
+        )
+        seen = await self.runner.run(
+            ["podman", "container", "inspect", "--format", look, *names], check=False
+        )
+        found: dict[str, dict[str, Any]] = {}
+        for line in seen.stdout.splitlines():
+            with contextlib.suppress(ValueError, TypeError, KeyError):
+                data = json.loads(line)
+                found[str(data["name"])] = data
+        if seen.code != 0 and not found:
+            raise CommandError(seen.argv, seen.code, seen.stderr)
+        out = []
+        for name, data in found.items():
+            if _protected(data):
+                continue
+            original = _named(data.get("command") or [])
+            if original == name:
+                original = ""
+            source = found.get(original)
+            out.append(Unprotected(name, original, bool(source and _protected(source))))
+        return out
+
+    async def _unprotected(self, name: str) -> Unprotected:
+        for item in await self.unprotected_containers():
+            if item.name == name and item.original:
+                return item
+        raise RuntimeError(
+            tr(
+                "{name} is not a copy without protection (any more); nothing was changed.",
+                name=name,
+            )
+        )
+
+    async def protect_copy(self, name: str) -> dict[str, Any]:
+        """Create a copy without protection anew, as `_copy_container` does, under its
+        own name. The old one is set aside and removed only when the new one stands as
+        it stood; if a step fails it comes back as it was. The original keeps running."""
+        from opstend.workloads import volume_owner
+
+        item = await self._unprotected(name)
+        if not item.original_stands:
+            raise RuntimeError(
+                tr(
+                    "{name} cannot be created anew: its original {original} is gone. "
+                    "Nothing was changed.",
+                    name=name, original=item.original,
+                )
+            )  # fmt: skip
+        made = await self._made_from(name)
+        source = await self._made_from(item.original)
+        command = self._command_for(made, name, source["ids"]) if made and source else None
+        if made is None or command is None:
+            raise RuntimeError(
+                tr("{name} was not copied: the way it was made cannot be read.", name=name)
+            )
+        aside = name + agent_rules.SET_ASIDE
         try:
-            await self.runner.run(command, timeout=900)
-            for network in later:
-                aliases = (networks[network] or {}).get("Aliases") or []
-                extra = [
-                    x
-                    for alias in aliases
-                    if not str(found["id"]).startswith(alias)
-                    for x in ("--alias", alias)
-                ]
-                try:
-                    await self.runner.run(["podman", "network", "connect", *extra, network, name])
-                except (CommandError, PermissionError):
-                    await self.runner.run(["podman", "rm", name], check=False)
-                    raise
-        except (CommandError, PermissionError) as exc:
+            await self.runner.run(["podman", "rename", name, aside])
+        except PermissionError as exc:
+            # An agent that does not know the step refuses it.
+            raise RuntimeError(self._update_first()) from exc
+        created = False
+        taken: dict[str, Any] = {}
+        try:
+            if made["running"]:
+                await self.runner.run(["podman", "stop", aside], timeout=300)
+            request = {"action": "reclaim", "container": item.original, "copy": aside}
+            done = await self.runner.run(
+                [OPSTEND, "volume-owner"], check=False,
+                input_data=(json.dumps(request) + "\n").encode(), timeout=3600,
+            )  # fmt: skip
+            if done.code != 0:
+                if '"request"' in done.stderr:
+                    raise RuntimeError(self._update_first())
+                raise RuntimeError(volume_owner.explain(done.stderr, name))
+            taken = json.loads(done.stdout.strip().splitlines()[-1])
+            await self._create(made, command, name)
+            created = True
+            if made["running"]:
+                await self.runner.run(["podman", "start", name], timeout=300)
+                await asyncio.sleep(self.settle_seconds)
+                now = await self._made_from(name)
+                if not now or not now["running"]:
+                    raise RuntimeError(tr("The new container stopped right after its start."))
+        except BaseException as exc:
+            if created:
+                await self.runner.run(["podman", "rm", "-f", name], check=False)
+            await self.runner.run(["podman", "rename", aside, name], check=False)
+            if made["running"]:
+                await self.runner.run(["podman", "start", name], check=False, timeout=300)
+            if not isinstance(exc, Exception):
+                raise
             why = str(exc)
             for value in _env_values(command):
                 why = why.replace(value, "…")
-            raise RuntimeError(tr("{name} was not copied: {why}", name=source, why=why)) from None
+            raise RuntimeError(
+                tr(
+                    "{name} was not created anew; the old copy is back as it was. {why}",
+                    name=name, why=why,
+                )
+            ) from None  # fmt: skip
+        await self.runner.run(["podman", "rm", aside])
+        return taken
+
+    async def remove_copy(self, name: str) -> None:
+        """Remove a copy without protection; its volumes stay."""
+        await self._unprotected(name)
+        await self.runner.run(["podman", "rm", "-f", name], timeout=300)
+
+    def _update_first(self) -> str:
+        return tr(
+            "Nothing was changed: OpsTend on this host has to be updated first. The "
+            "version there cannot create the copy anew."
+        )
 
     async def migrate(self, guest: Guest, target_host: str, online: bool = True) -> None:
         if guest.kind != GuestKind.VM:

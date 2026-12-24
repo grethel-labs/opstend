@@ -361,6 +361,57 @@ def parse_sshd_t(text: str) -> dict[str, str]:
     return out
 
 
+def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
+    """A finding per container of an application that runs without protection (#689).
+    A copy comes with the job that fixes it; nothing is changed without a person."""
+    out = []
+    for item in items:
+        action, params = "", {}
+        if not item.original:
+            title = tr("{name} runs without protection", name=item.name)
+            detail = tr(
+                "It lacks its own user namespace, dropped capabilities or "
+                "no-new-privileges, which every container of an application has."
+            )
+            fix = tr("Deploy the application again: its containers are made with protection.")
+        else:
+            title = tr("{name} is a copy without protection", name=item.name)
+            detail = tr(
+                "It was copied from {original} by an earlier version. Root inside it is "
+                "root on this host.",
+                original=item.original,
+            )
+            params = {"host": target, "name": item.name}
+            if item.original_stands:
+                action = "container.protect"
+                fix = tr(
+                    "Create the copy anew with protection. The original keeps running; "
+                    "what the copy wrote as root is given to the original's users."
+                )
+            else:
+                action = "container.remove_unprotected"
+                fix = tr(
+                    "Its original is gone, so it cannot be created anew. Remove it: its "
+                    "volumes stay on the host with their data (podman volume ls) and can "
+                    "be attached to a new container or removed by hand."
+                )
+        key = hashlib.sha1(f"{target}/{item.name}".encode(), usedforsecurity=False)
+        out.append(
+            Finding(
+                id=f"hard-unprotected-{key.hexdigest()[:12]}",
+                target=target,
+                kind=FindingKind.HARDENING,
+                severity=Severity.HIGH,
+                title=title,
+                detail=detail,
+                recommendation=fix,
+                action=action,
+                params=params,
+            )
+        )
+    return out
+
+
 def hardening_findings(
     target: str,
     sshd: dict[str, str],

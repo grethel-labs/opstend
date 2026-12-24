@@ -83,6 +83,8 @@ async def test_what_a_container_cannot_do_is_said_as_such(action, params, said):
 
 
 def test_a_volume_that_is_not_the_applications_is_named_in_words():
-    said = str(volume_owner.explain('{"refused": "request", "volume": "opstend-mqtt-data"}', "broker"))
+    said = str(
+        volume_owner.explain('{"refused": "request", "volume": "opstend-mqtt-data"}', "broker")
+    )
     assert "opstend-mqtt-data" in said and "not made for this application" in said
     assert "{" not in said

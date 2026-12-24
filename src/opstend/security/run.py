@@ -44,6 +44,9 @@ async def scan_host(host: Linux, *, service: advisories.Client | None) -> HostSc
         listening = scanner.parse_ss((await host.runner.run(["ss", "-Htlnp"], check=False)).stdout)
         auto = await _auto_updates(host)
         found.findings += scanner.hardening_findings(host.host_id, sshd, nft, listening, auto)
+        found.findings += scanner.unprotected_findings(
+            host.host_id, await host.unprotected_containers()
+        )
     except (CommandError, OSError, PermissionError) as exc:
         found.complete = False
         found.findings.append(

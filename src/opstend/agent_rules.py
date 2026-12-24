@@ -376,7 +376,7 @@ PODMAN = {
     "kill": set(), "pause": set(), "unpause": set(), "rm": set(), "ps": set(),
     "inspect": set(), "logs": set(), "pull": set(), "port": set(), "stats": set(),
     "top": set(), "version": set(), "info": set(), "wait": set(), "update": set(),
-    "healthcheck": {"run"},
+    "healthcheck": {"run"}, "rename": set(),
     "image": {"inspect", "exists", "ls", "list", "rm", "prune", "save"},
     "images": set(),
     "network": {"create", "rm", "connect", "disconnect", "inspect", "ls", "exists", "reload"},
@@ -750,6 +750,35 @@ def _mounted_volume(value: str) -> None:
         if not allowed or name in seen:
             raise refuse(f"the volume option {field[:40]} is not allowed through the agent")
         seen.add(name)
+
+
+# `podman rename` only sets a container aside and brings it back: no other name is ever
+# given, so none is taken from another container.
+SET_ASIDE = "-opstend-aside"
+
+
+def renamed(argv: list[str]) -> str | None:
+    """The container a `podman rename` renames. The agent looks at its labels before
+    running it (`check_renamed`)."""
+    return argv[2] if len(argv) == 4 and argv[1] == "rename" else None
+
+
+def check_renamed(name: str, code: int, labels: str) -> None:
+    """`podman container inspect --format '{{json .Config.Labels}}'` of a container to be
+    renamed: only one of an application."""
+    try:
+        found = json.loads(labels) if code == 0 else None
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not found.get("opstend.workload"):
+        raise refuse(f"the container {name[:60]} is not one of an application")
+
+
+def _rename(args: list[str]) -> None:
+    if len(args) != 2 or not all(VOLUME_NAME.fullmatch(a) for a in args):
+        raise refuse("podman rename sets one container aside, or brings it back")
+    if args[1] != args[0] + SET_ASIDE and args[0] != args[1] + SET_ASIDE:
+        raise refuse("podman rename sets one container aside, or brings it back")
 
 
 def _run_value(name: str, value: str) -> None:
@@ -1191,6 +1220,9 @@ def _podman(args: list[str]) -> None:
     subcommands = PODMAN[command]
     if subcommands is None:
         _run(rest, nested)
+        return
+    if command == "rename":
+        _rename(rest)
         return
     if command == "container" and rest[:1] == ["clone"]:
         # An OpsTend older than this one still asks for it (`copy_of` is what it does now).
