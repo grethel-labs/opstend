@@ -675,6 +675,11 @@ L'anteprima di un aggiornamento nomina le operazioni già d'intralcio. Solo per 
 `updates.announce_seconds` in `/etc/opstend/opstend.yaml` accorcia l'annuncio (almeno
 10 secondi); altrove lascia 300.
 
+**Un nodo che non guida** aspetta allo stesso modo, e altrettanto a lungo, le copie a
+cui partecipa: un backup che salva, o dati che un altro nodo ne prende per provare un
+aggiornamento. L'operazione del rollout nomina anche queste, quando il nodo che guida ha
+questa versione di OpsTend o una successiva.
+
 **I container ausiliari di OpsTend cambiano nella finestra di manutenzione.** Gli
 inoltri delle porte che OpsTend esegue accanto alle applicazioni vengono controllati
 ogni minuto. Quando il suo agente parte dopo un aggiornamento, una macchina con Podman

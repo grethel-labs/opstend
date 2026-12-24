@@ -333,6 +333,13 @@ downloads needs at 1 MB/s, plus half an hour (see
 A version that did not work is not tried again by itself. It shows under **Operations →
 needs you** with the log line that says why, and you can try it again.
 
+**A test that could not take place** says nothing about the version. When the connection
+to the host that keeps the backup breaks off, OpsTend fetches the data again, for up to
+10 minutes (see [backups](backups.md)). If that host stays away, nothing is changed, the
+job says so, and OpsTend tries the same version again by itself, three times in all.
+After the third time it waits for you: **Operations → needs you** says why, and you
+start the update again under **Versions** once both hosts are up.
+
 ## Example from the lab
 
 An adapter written by a model, Miniflux with Postgres, updated from 2.2.3 to 2.3.5: the

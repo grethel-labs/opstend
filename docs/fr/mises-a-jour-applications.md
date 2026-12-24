@@ -367,6 +367,14 @@ Une version qui n'a pas fonctionné n'est pas retentée d'elle-même. Elle appar
 **Exploitation → Nécessite votre intervention** avec la ligne du journal qui dit
 pourquoi, et vous pouvez la réessayer.
 
+**Un test qui n'a pas pu avoir lieu** ne dit rien de la version. Quand la connexion à
+l'hôte qui garde la sauvegarde est coupée, OpsTend récupère les données de nouveau,
+pendant 10 minutes au plus (voir [sauvegardes](sauvegardes.md)). Si cet hôte reste
+absent, rien n'est modifié, la tâche le dit, et OpsTend réessaie la même version de
+lui-même, trois fois en tout. Après la troisième fois, il vous attend : **Exploitation →
+Nécessite votre intervention** dit pourquoi, et vous relancez la mise à jour sous
+**Versions** quand les deux hôtes sont là.
+
 ## Exemple du lab
 
 Un adaptateur écrit par un modèle, Miniflux avec Postgres, mis à jour de 2.2.3 à 2.3.5 :

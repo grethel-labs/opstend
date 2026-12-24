@@ -32,6 +32,13 @@ So ist die Kopie stimmig, auch bei Datenbanken, und der Halt ist kurz: 0,8 Sekun
 eine Postgres-Datenbank mit 67 MB im Lab. Die Zeit wächst damit, wie viel sich während der
 ersten Kopie ändert, und mit der Zahl der Dateien.
 
+**Ist der andere Host kurz nicht da**, zum Beispiel weil OpsTend dort für sein eigenes
+Update neu startet, wird dieselbe Kopie von vorn wiederholt. Solange die Anwendung
+läuft, versucht OpsTend es 10 Minuten lang. Ist sie für die letzte Kopie angehalten,
+sind es höchstens 2 Minuten: Dann startet die Anwendung wieder wie zuvor, und der
+Auftrag sagt, dass die Kopie nicht zustande kam. Dasselbe gilt, wenn eine Anwendung auf
+einen anderen Host umzieht.
+
 **Jedes Backup fügt nur Geändertes hinzu.** Nur Geändertes geht über das Netz, und restic
 speichert Daten, die schon im Repository sind, nur einmal. Sieben nächtliche Backups eines
 Volumes von 1,3 GB, in dem sich wenig ändert, brauchen etwa 1,3 GB im Repository (weniger,

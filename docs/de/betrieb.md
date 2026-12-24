@@ -732,6 +732,11 @@ nennt die Aufträge, die schon im Weg sind. Nur für Tests verkürzt
 `updates.announce_seconds` in `/etc/opstend/opstend.yaml` die Ankündigung (mindestens 10
 Sekunden); überall sonst bleibt es bei 300.
 
+**Ein Knoten, der nicht führt,** wartet genauso und genauso lange auf Kopien, an denen
+er beteiligt ist: ein Backup, das er speichert, oder Daten, die ein anderer Knoten für
+den Test eines Updates bei ihm holt. Der Auftrag des Rollouts nennt auch sie, sobald der
+führende Knoten diese oder eine spätere Version von OpsTend hat.
+
 **Die Hilfscontainer von OpsTend ändern sich im Wartungsfenster.** Die
 Port-Weiterleitungen, die OpsTend neben Anwendungen betreibt, werden jede Minute auf
 ihren Zustand geprüft. Startet nach einem Update ihr Agent, gibt eine Maschine mit

@@ -33,6 +33,13 @@ Así la copia es coherente, también para bases de datos, y la parada es breve: 
 segundos para una base de datos Postgres de 67 MB en el laboratorio. El tiempo crece con
 lo que cambia durante la primera copia y con el número de archivos.
 
+**Si el otro host falta un momento**, por ejemplo porque OpsTend se reinicia allí para
+su propia actualización, la misma copia se repite desde el principio. Mientras la
+aplicación funciona, OpsTend lo intenta durante 10 minutos. Cuando está parada para la
+última copia, durante 2 minutos como máximo: entonces la aplicación arranca de nuevo
+como estaba, y la tarea dice que la copia no tuvo lugar. Lo mismo vale cuando una
+aplicación se traslada a otro host.
+
 **Cada copia añade solo lo que ha cambiado.** Solo lo que ha cambiado pasa por la red, y
 restic guarda una sola vez los datos que ya están en el repositorio. Siete copias
 nocturnas de un volumen de 1,3 GB que cambia poco ocupan unos 1,3 GB en el repositorio

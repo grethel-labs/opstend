@@ -360,6 +360,14 @@ Una versione che non ha funzionato non viene ritentata da sola. Compare in
 **Operatività → Serve il tuo intervento** con la riga del log che dice perché, e puoi
 riprovarla.
 
+**Una prova che non ha potuto svolgersi** non dice nulla della versione. Se la
+connessione all'host che conserva il backup si interrompe, OpsTend riprende i dati, per
+10 minuti al massimo (vedi [backup](backup.md)). Se quell'host resta assente, non cambia
+nulla, l'operazione lo dice e OpsTend riprova da solo la stessa versione, tre volte in
+tutto. Dopo la terza volta aspetta te: **Operatività → Serve il tuo intervento** dice
+perché, e tu avvii di nuovo l'aggiornamento sotto **Versioni** quando entrambi gli host
+ci sono.
+
 ## Esempio dal lab
 
 Un adattatore scritto da un modello, Miniflux con Postgres, aggiornato da 2.2.3 a 2.3.5:

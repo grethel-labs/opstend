@@ -359,6 +359,14 @@ Eine Version, die nicht funktioniert hat, wird nicht von selbst erneut versucht.
 erscheint unter **Betrieb → Braucht dich** mit der Log-Zeile, die den Grund nennt, und du
 kannst sie erneut versuchen.
 
+**Ein Test, der nicht stattfinden konnte**, sagt nichts über die Version. Bricht die
+Verbindung zu dem Host ab, der das Backup aufbewahrt, holt OpsTend die Daten noch
+einmal, bis zu 10 Minuten lang (siehe [Backups](backups.md)). Bleibt der Host weg, wird
+nichts geändert, der Auftrag sagt es, und OpsTend versucht dieselbe Version von selbst
+wieder, insgesamt dreimal. Nach dem dritten Mal wartet es auf dich: **Betrieb → Braucht
+dich** sagt, warum, und du startest das Update unter **Versionen** erneut, sobald beide
+Hosts da sind.
+
 ## Beispiel aus dem Lab
 
 Ein Adapter, von einem Modell geschrieben, Miniflux mit Postgres, aktualisiert von 2.2.3
