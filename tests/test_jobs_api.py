@@ -1,5 +1,6 @@
 """Jobs asked for through the API and through Zorec: a wrong value answers with a sentence
-(#840), Zorec offers a model without tools only what `POST /api/jobs` takes (#757)."""
+(#840), Zorec offers a model without tools only what `POST /api/jobs` takes (#757), and a job
+a person prepares with Zorec's button says so (#760)."""
 
 from __future__ import annotations
 
@@ -84,3 +85,26 @@ async def test_a_model_without_tools_is_offered_only_what_the_api_takes(client: 
         said = r.text
         assert "own page" not in said and "adds by itself" not in said, f"{action}: {said}"
         assert "unknown action" not in said, f"{action}: {said}"
+
+
+def test_a_job_from_zorecs_button_says_that_zorec_drafted_it(client: Any) -> None:
+    guest = client.rt.store.list("guest")[0]["id"]
+    arguments = {"id": guest, "action": "power", "params": {"action": "reboot"}}
+    tool = "prepare_vm_or_container_action"
+    r = client.post("/api/zorec/prepare", json={"tool": tool, "arguments": arguments})
+    assert r.status_code == 200, r.text
+    job = r.json()
+    assert job["drafted_by"] == "zorec", job
+    entry = next(
+        e
+        for e in client.rt.audit.entries(limit=20)
+        if e["action"] == "job.preview" and e["job_id"] == job["id"]
+    )
+    assert entry["detail"]["drafted_by"] == "zorec", entry
+
+
+def test_a_job_a_person_asks_for_themselves_does_not_claim_it(client: Any) -> None:
+    step = {"action": "workload.power", "params": {"workload": "openbao", "action": "restart"}}
+    body = {"title": "t", "target": "x", "drafted_by": "zorec", "steps": [step]}
+    job = client.post("/api/jobs", json=body).json()
+    assert job["drafted_by"] == "", job

@@ -107,6 +107,7 @@ from opstend.config import DirectoryMode
 from opstend.core import starting
 from opstend.core.audit import condensed
 from opstend.core.jobs import (
+    DRAFTED_BY,
     Job,
     JobError,
     JobState,
@@ -2290,10 +2291,13 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(422, "unknown tool")
         if tool.role == Role.ADMIN and s.role != Role.ADMIN:
             raise HTTPException(403, tr("Your role does not allow this. Ask an administrator."))
+        drafted = DRAFTED_BY.set("zorec")  # the job says whose work it is (#760)
         try:
             return await bridge.call(app, s, tool, body.arguments, s.lang)
         except bridge.ToolError as exc:
             raise HTTPException(409, str(exc)) from exc
+        finally:
+            DRAFTED_BY.reset(drafted)
 
     @app.post("/api/deploy/analyze")
     async def analyze(body: Analyze, _: Session = Depends(operator)) -> dict[str, Any]:

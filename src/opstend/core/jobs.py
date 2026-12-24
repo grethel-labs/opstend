@@ -22,6 +22,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -143,6 +144,10 @@ class Step(Localized):
     finished_at: datetime | None = None
 
 
+# Who worked out the job being prepared, where that is not who asks for it.
+DRAFTED_BY: ContextVar[str] = ContextVar("job_drafted_by", default="")
+
+
 class Job(Localized):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     title: str
@@ -167,6 +172,8 @@ class Job(Localized):
     urgent: bool = False
     message: str = ""
     zorec_summary: str | None = None
+    # "zorec": a person prepared it with a button Zorec offered. The server says so (`DRAFTED_BY`).
+    drafted_by: str = ""
 
     @property
     def by_policy(self) -> bool:
@@ -360,6 +367,7 @@ class Engine:
             if not step.title:
                 step.title = step.effect
         job.fingerprint = self._fingerprint(job)
+        job.drafted_by = DRAFTED_BY.get()
         auto_approve = auto_approve and not needs_a_person(job)
         job.state = JobState.SCHEDULED if auto_approve else JobState.AWAITING_APPROVAL
         if auto_approve:
@@ -370,7 +378,8 @@ class Engine:
             "job.preview",
             job.target,
             job_id=job.id,
-            detail={"title": job.title, "auto": auto_approve},
+            detail={"title": job.title, "auto": auto_approve}
+            | ({"drafted_by": job.drafted_by} if job.drafted_by else {}),
         )
         return job
 
