@@ -280,7 +280,9 @@ async def _checks(
             name=host.name if host else first.id,
             address=host.address if host else "",
             public=public_addresses(first),
-            running=first.state in ("running", "deploying"),
+            # A backup stops it for a moment and an update makes it anew: the job that
+            # publishes waits for either, so it is not refused while they last.
+            running=first.state in ("running", "deploying", "backing-up", "updating"),
             tunnel=bool(host and tunnel and host.address == tunnel),
         )
     if ctx.live:
@@ -1130,6 +1132,14 @@ async def _load(ctx: Ctx, entry: Workload, document: dict[str, Any]) -> None:
             ["podman", "exec", "-i", name, *argv], input_data=text, check=False, timeout=120
         )
         if res.code != 0:
+            if await _down(runner, name):
+                raise EntryError(
+                    tr(
+                        "The public entry is not running at the moment (it stops briefly "
+                        "while it is backed up or updated), so the new configuration was "
+                        "not loaded. The one in use stays. Try again once it runs."
+                    )
+                )
             reason = _last_error(res.stderr or res.stdout)
             if step == "validate":
                 raise EntryError(
@@ -1144,6 +1154,17 @@ async def _load(ctx: Ctx, entry: Workload, document: dict[str, Any]) -> None:
                     reason=reason,
                 )
             )
+
+
+async def _down(runner: Runner, container: str) -> bool:
+    """Whether podman says the container is not up: a command in a stopped one fails without
+    an answer. Only then is that said instead of what the command answered."""
+    res = await runner.run(
+        ["podman", "container", "inspect", "--format", "{{.State.Running}}", container],
+        check=False,
+        timeout=60,
+    )
+    return res.code != 0 or res.stdout.strip() == "false"
 
 
 def _last_error(output: str) -> str:

@@ -53,9 +53,14 @@ checks without changing anything. **Prepare** shows the job; after you approve i
    as well, and the job says that the way from the entry to the application is closed.
    A name limited to address ranges answers this probe with 403 (the probe is not in
    the ranges), which says nothing about the application: OpsTend then asks the target
-   itself, from a container in the entry's own network - the way Caddy takes, through
-   the same firewall rules. Nothing is opened for the probe, and the range check has no
-   exception for anyone.
+   itself, from a container in the entry's own networks - the way Caddy takes, through
+   the same firewall rules; an application on the entry's host is asked over the network
+   the two share. Nothing is opened for the probe, and the range check has no exception
+   for anyone.
+
+A publication never runs while the public entry is being backed up or updated, and the
+other way round: the job that comes second waits and says which job it waits for. All
+publications use the same entry, so they run one after the other.
 
 A target the entry cannot reach (an entry at another site, and the VPN does not lead to
 the target) is refused before a job exists, with the reason; **Check the name** says it

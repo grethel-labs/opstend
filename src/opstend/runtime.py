@@ -385,6 +385,18 @@ def _after_restart() -> str:
     return tr("Starts after OpsTend has restarted for its update, which would interrupt it.")
 
 
+def _behind(title: str | None) -> str:
+    """What a job says that waits for another one working on the same thing."""
+    if title is None:
+        return tr("Waits until other work on the same thing is done.")
+    return tr("Waits until “{title}” is done.", title=title)
+
+
+def _says_behind(job: Job) -> bool:
+    said = i18n.capture({"work": _behind(None), "job": _behind("")})
+    return job.i18n.get("message", {}).get("t") in {meta["t"] for meta in said.values()}
+
+
 class Runtime:
     def __init__(
         self, config: Config, *, demo: bool = False, demo_delay: float = 0.6, scale: int = 0
@@ -1890,6 +1902,11 @@ class Runtime:
         """What a job works on. Two jobs that share anything never run at the same time."""
         found = {job.target}
         for step in job.steps:
+            if step.action.startswith(("publication.", "entry.")):
+                # Every entry serves every publication, and each change loads them all:
+                # none of them is backed up or updated meanwhile.
+                entries = entry_service.entries(self.store, dict(self.adapters()))
+                found.update(f"workload/{e.id}" for e in entries)
             if step.action.startswith("emergency."):
                 found.add("emergency")  # the fleet-wide switch covers all gateway grants
             if workload := step.params.get("workload"):
@@ -1955,7 +1972,15 @@ class Runtime:
             if job.term:  # also when it cannot start in this round
                 held |= touched
             if taken:
+                blocker = next(
+                    (i for i, (_, their, _) in self._active.items() if touched & their), None
+                )
+                said = _behind(self.engine.get(blocker).stored_text("title") if blocker else None)
+                if job.message != said:
+                    await self.engine.retime(job.id, job.not_before, said)
                 continue
+            if _says_behind(job):
+                await self.engine.retime(job.id, job.not_before, "")
             # An operation of the web app (on any controller) holds the location's lease.
             if any(
                 locations.lane_taken(self.store, lane.removeprefix("storage:"))
@@ -2062,7 +2087,10 @@ class Runtime:
             if Category(job.category) in DISRUPTIVE and not job.urgent:
                 open_now = policy.window.is_open(now)
                 not_before = None if open_now else policy.window.next_open(now)[0]
-            if (not_before is None or not_before <= now) and self._held_for_restart(job):
+            due = not_before is None or not_before <= now
+            if due and _says_behind(job):
+                message = job.message  # still true or not: `dispatch` looks at it next
+            if due and self._held_for_restart(job):
                 message = _after_restart()
             if policy.kill_switch:
                 message = tr("Paused: the kill switch is on.")
