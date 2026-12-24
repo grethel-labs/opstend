@@ -2,10 +2,6 @@
   "computed": {
     "POST /api/workloads/{}/reviews?review={path}": [
       "POST /api/workloads/{}/reviews"
-    ],
-    "POST pages/Inference.tsx path": [
-      "POST /api/model-table/admit",
-      "POST /api/model-table/refresh"
     ]
   },
   "groups": {
