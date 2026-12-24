@@ -57,3 +57,39 @@ test("on a phone nothing sticks out", async ({ page: tab }) => {
   await open(tab);
   expect(await sticksOut(tab)).toEqual({ out: [], overflow: 0 });
 });
+
+test.describe("in states the demo is not in", () => {
+  test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
+
+  const builtin = { provider: "builtin", address: "", host: "", unseal: "auto", shares: 1, threshold: 1, has_credentials: false, active: false, setting_up: false,
+    not_ready: "", problem: "", status: null, shares_to_show: false, waiting: [], secrets: { total: 2, built_in: 2, in_openbao: 0 }, access_data: [] };
+
+  test("without OpenBao, one is run or your own is named; only a person saves an outside one", async ({ page: tab }) => {
+    await tab.route("**/api/secrets", (route) => route.fulfill({ json: builtin }));
+    await tab.setViewportSize({ width: 390, height: 844 });
+    await settled(tab, "/settings?tab=secrets");
+    await expect(tab.locator('[name="openbao-host"]')).toBeVisible();
+    expect((await index(tab)).find((e) => e.id === "secrets/unsealing")?.value).toBe("Not run by OpsTend");
+    // Who unseals is asked before the shares are.
+    await expect(tab.locator('[name="openbao-shares"]')).toBeHidden();
+    await tab.getByRole("radio", { name: /A person/ }).check();
+    await expect(tab.locator('[name="openbao-shares"]')).toHaveValue("3");
+    await tab.locator('[name="external-secret"]').fill("made-up-outside-secret");
+    expect(JSON.stringify(await index(tab))).not.toContain("made-up-outside-secret");
+    expect(await invoke(tab, "secrets/external/save", "press")).toMatchObject({ ok: false });
+    expect(await sticksOut(tab)).toEqual({ out: [], overflow: 0 });
+  });
+
+  for (const [state, says] of [["missing", "OpsTend needs more rights in OpenBao once"], ["update", "update OpenBao first"]] as const)
+    test(`rights that are ${state} are said, and only a person gives them`, async ({ page: tab }) => {
+      const rights = { state, provider: "managed", unseal: "manual", threshold: 2, lines: "", problem: "", workload: "openbao" };
+      await tab.route("**/api/secrets/apps", (route) => route.fulfill({ json: { rights, accesses: [] } }));
+      await open(tab);
+      await expect(tab.getByTestId("more-rights")).toContainText(says);
+      await expect(tab.locator('input[name="access-name"]')).toBeHidden();
+      if (state === "update") return;
+      await tab.locator('[name="rights-shares"]').fill("made-up-first-key made-up-second-key");
+      expect(JSON.stringify(await index(tab))).not.toContain("made-up-first-key");
+      expect(await invoke(tab, "secrets/rights/give", "press")).toMatchObject({ ok: false });
+    });
+});
