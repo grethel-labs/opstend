@@ -79,13 +79,14 @@ def test_what_the_copy_wrote_goes_to_the_originals_users_and_nothing_else(tmp_pa
 
     moved, left = walk(root, disk)
 
-    assert moved == 5  # closed, closed/new, file, user, the link itself
+    assert moved == 6  # the folder, closed, closed/new, file, user, the link itself
     assert disk.owners[ino(root / "file")] == (P + 100, P + 100)
     assert disk.owners[ino(root / "closed" / "new")] == (P + 100, P + 100)
     assert disk.owners[ino(root / "user")] == (P + 1099, P + 1099)
     assert disk.owners[ino(root / "way-out")] == (P + 100, P + 100)  # the link, not its target
     assert ino(outside) not in disk.given and ino(outside / "secret") not in disk.given
-    assert ino(root) not in disk.given and ino(root / "own") not in disk.given
+    assert disk.owners[ino(root)] == (P + 100, P + 100)
+    assert ino(root / "own") not in disk.given
     assert stat.S_IMODE((root / "file").stat().st_mode) == 0o644
     assert {(x["path"], x["why"]) for x in left} == {
         ("again", "linked"), ("twice", "linked"), ("pipe", "special"), ("far", "range")
@@ -160,7 +161,7 @@ def test_only_the_applications_own_shared_volumes_are_touched(monkeypatch, tmp_p
     folder, asked = facts(monkeypatch, tmp_path)
     disk = Disk()
     said = vo.handle({**ASK, "volumes": ["/etc"], "base": 0}, disk=disk)
-    assert said == {"moved": 1, "left": [], "more": 0}
+    assert said == {"moved": 2, "left": [], "more": 0}
     assert asked == ["opstend-notes-data"]
     assert disk.owners[ino(folder / "f")] == (P + 100, P + 100)
 

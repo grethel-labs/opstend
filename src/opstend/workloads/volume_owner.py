@@ -706,10 +706,20 @@ def take_back(root: int, maps: Maps, disk: Disk) -> tuple[int, list[dict[str, st
     """Give what a container without a user namespace of its own wrote into a volume
     (host IDs below `HOST_IDS`) to the same IDs of the original's range. The original
     keeps running: every step goes through descriptors, and no link is followed. Its
-    own files lie in its range and are never touched, nor is the volume's folder.
-    Returns (changed, what was left and why); a second run changes nothing."""
+    own files lie in its range and are never touched. The volume's folder counts too:
+    a copy that ran has made it root's. Returns (changed, what was left and why); a second run changes nothing."""
     moved, left = 0, []
     top, mount = os.fstat(root), disk.mount(root)
+    uid, gid = disk.owner(top)
+    if uid < HOST_IDS or gid < HOST_IDS:
+        to_uid = _host(uid, maps.uid) if uid < HOST_IDS else uid
+        to_gid = _host(gid, maps.gid) if gid < HOST_IDS else gid
+        if to_uid is None or to_gid is None:
+            left.append({"path": ".", "why": "range"})
+        else:
+            disk.give(root, to_uid, to_gid)
+            disk.disarm(root, top.st_mode)
+            moved += 1
     stack = [(os.dup(root), "")]
     try:
         while stack:
