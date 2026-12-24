@@ -18,7 +18,7 @@ const at = (tab: Page, id: string) => tab.locator(`[data-el="${id}"]`);
 const quiet = (tab: Page) => tab.waitForFunction(() => !document.querySelector("[data-enter]"));
 
 test("without the demo's address the app is the app; the page is there for tests", async ({ page: tab }) => {
-  await tab.goto("/#/keys"); // a page that has not moved yet
+  await tab.goto("/#/security"); // a page that has not moved yet
   await expect(tab.locator("main h1").first()).toBeVisible();
   const [root, ...others] = await tab.evaluate(async () => { await page.ready(); return page.index(); });
   expect(root).toEqual({ id: "page", parent: null, kind: "page", name: "OpsTend", marks: [], actions: [] });

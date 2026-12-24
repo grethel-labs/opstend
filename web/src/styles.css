@@ -381,3 +381,7 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
   .settings-asked > .ask-for { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 24px; }
   .settings-asked > .ask-for > :not(label, .choice-name, .help) { grid-column: 2; grid-row: 1; }
 }
+/* Zorec's models: a source is a row that opens into what is asked about it. */
+.settings-ai h3 { margin: 12px 0 2px; font-size: 1rem; }
+.settings-source { display: grid; gap: 8px; min-width: 0; }
+.settings-ai .features { margin: 4px 0; padding-left: 18px; }

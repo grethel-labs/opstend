@@ -81,8 +81,7 @@
       "PUT /api/workloads/{}/backup-policy",
       "PUT /api/workloads/{}/network",
       "PUT /api/workloads/{}/recovery-policy",
-      "PUT /api/workloads/{}/update-policy",
-      "PUT /api/zorec/settings"
+      "PUT /api/workloads/{}/update-policy"
     ],
     "person-only": [
       "DELETE /api/ai-keys/{}",
