@@ -61,3 +61,43 @@ test("My subscriptions on the demo: one's own entry is set, shown and removed", 
   await panel(page).getByRole("button", { name: "Remove for good" }).click();
   await expect(panel(page)).toContainText("You have no entry for Netflix yet.");
 });
+
+test("every part of the page has one id, and a value is shown to a person only", async ({ page }) => {
+  let asked = false;
+  page.on("request", (request) => { if (request.url().includes("/reveal")) asked = true; });
+  await page.goto("/#/subscriptions");
+  await page.getByTestId("sub-tile-spotify").click();
+  const show = panel(page).getByTestId("sub-holder-household").getByRole("button", { name: "Show User name" });
+  await expect(show).toBeVisible();
+  await page.evaluate(() => window.page!.ready());
+  const found = (await page.evaluate(() => window.page!.index())) as { id: string; name: string }[];
+  expect(new Set(found.map((e) => e.id)).size).toBe(found.length);
+  const id = found.find((e) => e.name === "Show User name")!.id;
+  const refused = await page.evaluate((id) => window.page!.invoke(id, "press"), id);
+  expect(refused.ok).toBe(false);
+  expect(asked).toBe(false);
+});
+
+test("the state and the button stand at the right of the head, and the chips use the width", async ({ page }) => {
+  await page.goto("/#/subscriptions");
+  await page.getByTestId("sub-tile-spotify").waitFor();
+  const [words, button] = [await page.locator(".sub-head").boundingBox(), await page.getByRole("button", { name: "Add a service" }).boundingBox()];
+  expect(button!.x).toBeGreaterThan(words!.x + words!.width);
+  const [search, chips, filter] = [await page.getByRole("searchbox", { name: "Search services" }).boundingBox(),
+    await page.getByRole("group", { name: "Categories" }).boundingBox(), await page.locator(".sub-filter").boundingBox()];
+  expect(chips!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+  expect(chips!.width).toBeGreaterThan(filter!.width - 2);
+});
+
+test("a button that cannot be pressed says what is missing", async ({ page }) => {
+  await page.goto("/#/subscriptions");
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await panel(page).getByRole("textbox", { name: "Name", exact: true }).fill("Lab");
+  await panel(page).getByRole("textbox", { name: "Id", exact: true }).fill("");
+  await expect(panel(page).getByRole("button", { name: "Add", exact: true })).toHaveAttribute("title", "Give it an id.");
+  await panel(page).getByRole("button", { name: "Cancel" }).click();
+  const connect = page.getByRole("button", { name: "Connect as a job" });
+  await expect(connect).toHaveAttribute("title", "Still missing: Client ID, Client secret, Master password");
+  await page.getByRole("textbox", { name: "Client ID" }).fill("user.made-up");
+  await expect(connect).toHaveAttribute("title", "Still missing: Client secret, Master password");
+});

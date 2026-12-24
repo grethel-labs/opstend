@@ -6,12 +6,7 @@
         "src/demo/model/BrowserModel.tsx",
         "src/pages/Login.tsx",
         "src/pages/Setup.tsx",
-        "src/pages/Users.tsx",
-        "src/subscriptions/AddService.tsx",
-        "src/subscriptions/JobsLine.tsx",
-        "src/subscriptions/ServicePanel.tsx",
-        "src/subscriptions/SubscriptionsPage.tsx",
-        "src/subscriptions/VaultCard.tsx"
+        "src/pages/Users.tsx"
       ],
       "rules": {
         "react/forbid-elements": "off"
