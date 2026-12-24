@@ -80,15 +80,18 @@ class NotTried(Untouched):
         self.reason = reason
 
 
-def _no_verdict(exc: NotTried) -> Untouched:
+class NoVerdict(Untouched):
     """The same for an update: it says nothing against the new version."""
-    return Untouched(
-        tr(
-            "{reason} So the new version could not be tried on a copy of the data, and "
-            "nothing was changed. This says nothing about the new version itself.",
-            reason=exc.reason,
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            tr(
+                "{reason} So the new version could not be tried on a copy of the data, and "
+                "nothing was changed. This says nothing about the new version itself.",
+                reason=reason,
+            )
         )
-    )
+        self.reason = reason
 
 
 def versions(images: dict[str, str]) -> str:
@@ -104,8 +107,8 @@ class UpdateOps(BackupOps):
         return AppUpdates.model_validate(doc) if doc else None
 
     async def _remember(self, found: AppUpdates) -> None:
-        for failure in found.failed.values():
-            failure.remember_texts("reason")
+        for kept in (*found.failed.values(), *found.interrupted.values()):
+            kept.remember_texts("reason")
         await self.write(
             {"op": "put", "kind": KIND, "id": found.id, "data": found.model_dump(mode="json")}
         )
@@ -119,9 +122,22 @@ class UpdateOps(BackupOps):
         no_trial: bool = False,
     ) -> None:
         found = self.known(workload_id) or AppUpdates(id=workload_id)
-        keys = [redefine.failed_key(adapter)] if adapter else []
-        for key in keys or [f"{name} {image}" for name, image in images.items()]:
+        for key in redefine.version_keys(images, adapter):
             found.failed[key] = Failure(reason=reason, no_trial=no_trial)
+            found.interrupted.pop(key, None)  # now something is known about it
+        await self._remember(found)
+
+    async def interrupted(
+        self, workload_id: str, images: dict[str, str], reason: str, adapter: str = ""
+    ) -> None:
+        """A trial of this version could not take place: after `updates.TRIES` of them it
+        is not tried again by itself."""
+        found = self.known(workload_id) or AppUpdates(id=workload_id)
+        for key in redefine.version_keys(images, adapter):
+            before = found.interrupted.get(key)
+            found.interrupted[key] = updates.Interruption(
+                reason=reason, count=before.count + 1 if before else 1
+            )
         await self._remember(found)
 
     async def _installed(self, workload_id: str, images: dict[str, str], adapter: str = "") -> None:
@@ -133,6 +149,7 @@ class UpdateOps(BackupOps):
         if adapter:
             done.add(redefine.failed_key(adapter))
         found.failed = {k: v for k, v in found.failed.items() if k not in done}
+        found.interrupted = {k: v for k, v in found.interrupted.items() if k not in done}
         await self._remember(found)
 
     async def _from_source(
@@ -213,6 +230,7 @@ class UpdateOps(BackupOps):
         result = await self._judged(
             current,
             target,
+            images,
             done=tr("Updated: {versions}.", versions=versions(images)),
             not_on_copy=lambda reason: tr(
                 "The new version did not work on a copy of the data, so nothing was changed: {reason}",
@@ -308,6 +326,8 @@ class UpdateOps(BackupOps):
             result = await self._judged(
                 current,
                 target,
+                offered.images,
+                found.version,
                 done=tr("Updated to version {version} of its adapter.", version=found.version),
                 not_on_copy=lambda reason: tr(
                     "The new version of the adapter did not work on a copy of the data, so "
@@ -491,13 +511,23 @@ class UpdateOps(BackupOps):
         current = self.workload(workload_id)
         return current if current.state == WorkloadState.STOPPED else self.running(workload_id)
 
-    async def _judged(self, current: Workload, target: Workload, **how: Any) -> dict[str, Any]:
+    async def _judged(
+        self,
+        current: Workload,
+        target: Workload,
+        images: dict[str, str],
+        adapter: str = "",
+        **how: Any,
+    ) -> dict[str, Any]:
         """`change` to a new version. Where it could not be tried, the version is not
-        remembered as one that did not work."""
+        remembered as one that did not work. A review counts that itself: what it tries
+        may be a draft for the version offered."""
         try:
             return await self.change(current, target, **how)
         except NotTried as exc:
-            raise _no_verdict(exc) from exc
+            if not how.get("only_try"):
+                await self.interrupted(current.id, images, exc.reason, adapter)
+            raise NoVerdict(exc.reason) from exc
 
     async def change(
         self,

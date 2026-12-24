@@ -198,6 +198,30 @@ def test_what_did_not_work_is_not_tried_again_but_needs_a_person():
     assert planned(news("major", failed=True)) == []
 
 
+def test_what_could_not_be_tried_is_tried_again_a_few_times_then_a_person_is_asked():
+    """Nothing is known against the version: another node was away while its data was copied."""
+    found = news("patch")
+    key = f"web {found['items'][0]['candidate']}"
+    for count in range(1, updates.TRIES):
+        found["interrupted"] = {key: {"reason": "b was away.", "count": count}}
+        assert planned(found) == [(Category.PATCH, False, True)]
+    found["interrupted"][key]["count"] = updates.TRIES
+    assert planned(found) == [(Category.UPGRADE, False, False)]
+    docs = [app().model_dump(mode="json")]
+    [asked] = planner.propose(docs, [found], str)
+    assert asked.title == "The update of notes could not be tried"
+    assert asked.reason.startswith("b was away. Nothing was changed")
+    assert "tried it 3 times" in asked.reason and "under Versions" in asked.reason
+    assert planned(found, updates="off") == []
+
+
+def test_updates_stored_before_interruptions_were_counted_still_load():
+    old = news("patch", failed=True)
+    del old["interrupted"]
+    kept = AppUpdates.model_validate(old)
+    assert kept.interrupted == {} and kept.failed and kept.held("web x") is None
+
+
 # --- carrying out -----------------------------------------------------------------------
 
 
@@ -287,7 +311,74 @@ async def test_a_node_that_stays_away_says_nothing_about_the_version(monkeypatch
     assert after["state"] == "running" and {**after, "pins": {}} == {**before, "pins": {}}
     assert ops.side("linux:a")[0].runner.up
     assert not any("rm -f --time 10 --depend notes-web" in x for x in log)
-    assert not store.get("app_update", "notes")["failed"], "the version is not to blame"
+    known = store.get("app_update", "notes")
+    assert not known["failed"], "the version is not to blame"
+    assert known["interrupted"][f"web {NEW}"]["count"] == 1
+    assert known["interrupted"][f"web {NEW}"]["reason"].startswith("The data could not")
+
+
+async def test_a_version_that_could_not_be_tried_is_counted_until_something_is_known(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    pull = ops.pull
+
+    async def lost(*_args):
+        raise copying.Interrupted("b stayed away.")
+
+    def known():
+        return AppUpdates.model_validate(store.get("app_update", "notes"))
+
+    ops.pull = lost
+    for count in range(1, updates.TRIES + 1):
+        assert known().held(f"web {NEW}") is None
+        with pytest.raises(Untouched):
+            await ops.update("notes", {"web": NEW})
+        assert known().interrupted[f"web {NEW}"].count == count
+    assert known().held(f"web {NEW}")
+    assert not known().due()
+    ops.pull = pull  # a person starts it again
+    await ops.update("notes", {"web": NEW})
+    assert not known().interrupted
+
+
+@pytest.mark.parametrize("way", ["image", "adapter", "autonomous", "autonomous adapter"])
+async def test_a_node_that_stays_away_for_days_does_not_make_updates_without_end(monkeypatch, way):
+    """What self-management starts, over and over, while the trial never takes place."""
+    from opstend.core.jobs import Step
+    from opstend.workloads.redefine import AdapterUpdate
+
+    _log, store, ops = setup(monkeypatch)
+    found = news("patch")
+    store.put("app_update", "notes", found)
+    images = {"web": found["items"][0]["candidate"]}
+    offered, adapters = "", []
+    if "adapter" in way:
+        offered = "2.0.0"
+        offer = AdapterUpdate(current="1.0.0", version=offered, images=images, fixes_only=True)
+        step = Step(action="workload.update", params={"workload": "notes"})
+        adapters = [{"workload": "notes", "offer": offer, "steps": [step], "curated": True}]
+    docs = [
+        app(updates="autonomous" if "autonomous" in way else "automatic").model_dump(mode="json")
+    ]
+    started = 0
+    for _day in range(20):
+        [proposed] = planner.propose(
+            docs, [store.get("app_update", "notes")], str, adapters, reviews=[], reviews_ok=True
+        )
+        if not proposed.steps:
+            break
+        started += 1
+        await ops.interrupted("notes", images, "b stayed away.", offered)
+    assert started == updates.TRIES
+    assert proposed.reason.startswith("b stayed away.")
+
+
+async def test_a_version_that_did_not_work_is_no_longer_one_that_could_not_be_tried(monkeypatch):
+    _log, store, ops = setup(monkeypatch, bad=NEW)
+    await ops.interrupted("notes", {"web": NEW}, "b stayed away.")
+    with pytest.raises(RuntimeError, match="did not work on a copy"):
+        await ops.update("notes", {"web": NEW})
+    after = store.get("app_update", "notes")
+    assert after["failed"] and not after["interrupted"]
 
 
 async def test_a_good_version_is_switched_with_nothing_written_in_between(monkeypatch):

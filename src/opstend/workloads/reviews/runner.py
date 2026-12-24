@@ -20,6 +20,7 @@ from opstend.core.jobs import StepState as JobStepState
 from opstend.core.policy import Autonomy, Category
 from opstend.i18n import said, tr
 from opstend.workloads.models import UpdatePolicy, Workload
+from opstend.workloads.redefine import version_keys
 from opstend.workloads.reviews import adapt, model_io, steps, store
 from opstend.workloads.reviews.model import (
     OPEN,
@@ -349,6 +350,10 @@ class Reviews:
             if (doc := adapt.after_takeover(self.rt.store, review)) is not None:
                 # An adapter written in this cluster: the adapted version is its new one.
                 await self.rt.write({"op": "put", "kind": "adapter", "id": doc["id"], "data": doc})
+        elif job.state == JobState.FAILED and self._not_tried(review, job):
+            # Nothing was tried: it is reviewed again, or waits for a person after too many.
+            await store.drop(self.rt, review.id)
+            return
         elif job.state in (JobState.FAILED, JobState.ROLLED_BACK):
             review.state, changed = ReviewState.TAKEN_BACK, True
             review.reasons.append(Reason(kind="other", text=_why(job)))
@@ -359,6 +364,17 @@ class Reviews:
             )
         if changed:
             await store.save(self.rt, review)
+
+    def _not_tried(self, review: UpdateReview, job: Job) -> bool:
+        """Whether this takeover ended because another node stayed away meanwhile."""
+        from opstend.workloads.updates import AppUpdates
+
+        news = AppUpdates.model_validate(
+            self.rt.store.get("app_update", review.workload) or {"id": review.workload}
+        )
+        adapter = review.to_version if review.kind == "adapter" else ""
+        keys = version_keys(review.images, adapter)
+        return any(k in news.interrupted and news.interrupted[k].at >= job.created_at for k in keys)
 
 
 def _why(job: Job) -> str:
