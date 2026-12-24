@@ -35,7 +35,8 @@ test("an outline that lost its drawing is drawn anew when it comes into sight", 
   await open(tab, "/apps/sources");
   await tab.setViewportSize({ width: 390, height: 844 });
   await tab.evaluate(() => page.ready());
-  const last = tab.locator("main .sketch").filter({ visible: true }).last();
+  // The last button of the page: far below the screen.
+  const last = tab.locator('[data-el="sources/add-docker-hub"] > .sketch');
   await last.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await expect(last.locator("svg.pen")).toHaveCount(1);
   await expect.poll(() => stretched(tab)).toEqual([]);
