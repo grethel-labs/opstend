@@ -5,6 +5,7 @@ format of tool calls for each kind of model server.
 
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 
 import httpx
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
+from opstend.workloads.catalog import load_builtin
 from opstend.zorec import assistant
 from opstend.zorec.providers import (
     Anthropic,
@@ -421,7 +423,7 @@ def test_zorec_guides_application_installation_and_management(client):
     assert source["target"] == "#/apps/new?repo=https%3A%2F%2Fgithub.com%2Facme%2Fdocs"
     navigate, highlight = ask(client, "Help me restore Uptime Kuma")["ui"]
     assert navigate["target"] == "#/apps/kuma"
-    assert highlight["target"] == "application-backups"
+    assert highlight["target"] == "apps/kuma/backups"
     assert len(client.get("/api/jobs").json()) == before
 
 
@@ -449,7 +451,7 @@ def test_zorec_guides_to_protected_identity_import(client):
     )
     navigate, highlight = ask(client, "Connect our central identity provider")["ui"]
     assert navigate["target"] == "#/settings?tab=users"
-    assert highlight["target"] == "oidc-import"
+    assert highlight["target"] == "users/identity/import"
 
 
 def test_zorec_prefills_only_workload_specific_setting_keys(client):
@@ -466,5 +468,13 @@ def test_zorec_prefills_only_workload_specific_setting_keys(client):
     )
     open_page, fill = ask(client, "Use desk-sensor as the MQTT username")["ui"]
     assert open_page["target"] == "#/apps/mqtt-broker"
-    assert fill["target"] == "application-setting-mqtt-broker-username"
+    assert fill["target"] == "app/settings/username"
     assert fill["value"] == "desk-sensor"
+
+
+def test_every_catalog_setting_can_be_offered_in_the_application_form():
+    """The guidance names a setting by the id the form gives it (page_targets.json); a name
+    it could not send would leave that application's setting out."""
+    for adapter in load_builtin().values():
+        for setting in adapter.settings:
+            assert re.fullmatch(r"[a-zA-Z0-9_-]{1,60}", setting.name), (adapter.id, setting.name)
