@@ -51,7 +51,7 @@ def _wrong_shape(setting: Setting, value: Any) -> str:
         )  # fmt: skip
         return "" if number else tr("A number is needed.")
     if setting.type == SettingType.BOOLEAN:
-        yes_no = isinstance(value, bool) or value in ("true", "false")
+        yes_no = isinstance(value, bool) or str(value).lower() in ("true", "false")
         return "" if yes_no else tr("Yes or no (true or false) is needed.")
     if setting.type == SettingType.SELECT:
         chosen = scalar and str(value) in setting.options

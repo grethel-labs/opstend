@@ -349,6 +349,9 @@ def test_a_setting_of_an_application_takes_only_its_kind(client: Any) -> None:
     # What the pages send stays possible: a number as text, yes or no as true or false.
     r = client.post(f"/api/workloads/{app}/settings", json={"settings": {"max_streams": "7"}})
     assert r.status_code == 200, r.text
+    # Yes or no as text is read whatever its case, so it is taken in any case too.
+    r = client.post(f"/api/workloads/{app}/settings", json={"settings": {"guests": "True"}})
+    assert r.status_code == 200, r.text
 
 
 def test_checking_an_applications_secret_refuses_as_the_change_does(client: Any) -> None:
