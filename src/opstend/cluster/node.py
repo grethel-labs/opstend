@@ -473,11 +473,18 @@ def _update_result(found: Any) -> dict[str, Any] | None:
     """What a node says about its last update, cut to what is expected."""
     if not isinstance(found, dict):
         return None
+    jobs = found.get("jobs")
     return {
         "version": str(found.get("version", ""))[:32],
         "ok": found.get("ok") is True,
         "message": _one_line(found.get("message", ""))[:500],
         "at": str(found.get("at", ""))[:40],
+        # Which jobs kept it from restarting (see `selfupdate.JobsStillRun`).
+        **(
+            {"jobs": [_one_line(j)[:200] for j in jobs[:20]]}
+            if isinstance(jobs, list) and jobs
+            else {}
+        ),
     }
 
 

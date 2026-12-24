@@ -652,11 +652,14 @@ same, and `journalctl -u opstend-self-update` shows what an update from the app 
 
 **The five minutes before a restart.** The web app shows "OpsTend updates to … in 4 min
 59 s" to everyone signed in on that node, and Zorec knows of it. Meanwhile the leading
-node starts no job that a restart would interrupt; those start after it. Jobs still
-running when the time is up may finish first, for up to 30 minutes, and the web app says
-until when. A job still running then is interrupted: it ends as failed and says that its
-node stopped, unless it carries on by itself (as the update of a machine does). Only for
-tests, `updates.announce_seconds` in `/etc/opstend/opstend.yaml` shortens the
+node starts no job that a restart would interrupt; those say so and start after it. Jobs
+still running when the time is up may finish first, for up to 30 minutes, and the web app
+says until when; the job of the rollout names them. If one still runs then, OpsTend does
+not restart: the node stays on its version, the rollout stops there and says which jobs
+were in the way, and the jobs that waited start. Start the update again once they are
+done. A job that carries on by itself after a restart (such as the update of a machine)
+holds nothing up. The preview of an update names the jobs that are in the way already.
+Only for tests, `updates.announce_seconds` in `/etc/opstend/opstend.yaml` shortens the
 announcement (10 seconds at least); leave it at 300 everywhere else.
 
 **OpsTend's helper containers change in the maintenance window.** The port forwarders

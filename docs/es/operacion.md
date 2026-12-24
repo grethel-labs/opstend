@@ -662,12 +662,16 @@ lo que hizo una actualización iniciada desde la aplicación.
 **Los cinco minutos antes de un reinicio.** La aplicación web muestra a quien tenga la
 sesión iniciada en ese nodo "OpsTend se actualiza a … en 4 min 59 s", y Zorec lo sabe.
 Mientras tanto, el nodo que dirige no inicia ninguna tarea que un reinicio
-interrumpiría; esas empiezan después. Las tareas que sigan en curso cuando se acaba el
-tiempo pueden terminar primero, hasta 30 minutos, y la aplicación web dice hasta cuándo.
-Una tarea que siga en curso después se interrumpe: termina como fallida y dice que su
-nodo se detuvo, salvo que continúe sola (como la actualización de una máquina). Solo
-para pruebas, `updates.announce_seconds` en `/etc/opstend/opstend.yaml` acorta el
-anuncio (10 segundos como mínimo); en los demás casos deja 300.
+interrumpiría; esas lo dicen y empiezan después. Las tareas que sigan en curso cuando se
+acaba el tiempo pueden terminar primero, hasta 30 minutos, y la aplicación web dice hasta
+cuándo; la tarea del despliegue las nombra. Si entonces alguna sigue en curso, OpsTend no
+se reinicia: el nodo se queda en su versión, el despliegue se detiene ahí y dice qué
+tareas estorbaban, y las tareas que esperaban empiezan. Inicia la actualización de nuevo
+cuando terminen. Una tarea que continúa sola tras un reinicio (como la actualización de
+una máquina) no retrasa nada. La vista previa de una actualización nombra las tareas que
+ya estorban. Solo para pruebas, `updates.announce_seconds` en
+`/etc/opstend/opstend.yaml` acorta el anuncio (10 segundos como mínimo); en los demás
+casos deja 300.
 
 **Los contenedores auxiliares de OpsTend cambian en la ventana de mantenimiento.** Los
 reenviadores de puertos que OpsTend ejecuta junto a las aplicaciones comprueban su
