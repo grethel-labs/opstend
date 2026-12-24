@@ -30,6 +30,12 @@ So the copy is consistent, also for databases, and the stop is short: 0.8 second
 Postgres database of 67 MB in the lab. The time grows with how much changes during the
 first copy and with the number of files.
 
+**When the other host is away for a moment**, for example because OpsTend restarts there
+for its own update, the same copy is made again from the start. While the application
+runs, OpsTend keeps trying for 10 minutes. While it is stopped for the last copy, for 2
+minutes at most: then the application starts again as it was, and the job says that the
+copy did not take place. The same holds for moving an application to another host.
+
 **Each backup adds only what changed.** Only what changed crosses the network, and restic
 stores data that is already in the repository once. Seven nightly backups of a volume of
 1.3 GB in which little changes need about 1.3 GB in the repository (less, as restic

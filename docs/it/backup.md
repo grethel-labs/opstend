@@ -31,6 +31,13 @@ Così la copia è coerente, anche per i database, e la pausa è breve: 0,8 secon
 database Postgres di 67 MB nel lab. Il tempo cresce con quanto cambia durante la prima
 copia e con il numero di file.
 
+**Se l'altro host manca per un momento**, per esempio perché OpsTend vi si riavvia per
+il proprio aggiornamento, la stessa copia viene rifatta dall'inizio. Finché
+l'applicazione è in funzione, OpsTend riprova per 10 minuti. Quando è ferma per l'ultima
+copia, per 2 minuti al massimo: poi l'applicazione riparte com'era, e l'operazione dice
+che la copia non è avvenuta. Lo stesso vale quando un'applicazione si sposta su un altro
+host.
+
 **Ogni backup aggiunge solo ciò che è cambiato.** Solo ciò che è cambiato passa in rete, e
 restic salva una sola volta i dati già presenti nel repository. Sette backup notturni di
 un volume da 1,3 GB che cambia poco occupano circa 1,3 GB nel repository (meno, perché

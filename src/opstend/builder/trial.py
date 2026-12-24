@@ -50,6 +50,10 @@ class Outcome:
     not_staged: list[dict[str, Any]] = field(default_factory=list)
     # The services whose container stopped or restarted, in start order.
     failing: list[str] = field(default_factory=list)
+    # The backup could not be fetched, because the connection between two nodes broke off
+    # and stayed away (`workloads.copying`): the copy never ran, and `error` says nothing
+    # about it.
+    interrupted: bool = False
     # What `Inspect` found while the copy ran (the probes of a review).
     inspected: Any = None
 

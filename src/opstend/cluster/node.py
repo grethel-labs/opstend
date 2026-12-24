@@ -13,11 +13,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
 import re
 import ssl
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -60,6 +62,7 @@ from opstend.logtext import one_line as _one_line
 from opstend.proxmox import firewall_reach
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
+from opstend.workloads import backups, copying
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -469,6 +472,14 @@ def _python_of(found: Any) -> dict[str, Any] | None:
     return {"version": str(found["version"]), "own": found.get("own") is True}
 
 
+def _restart_waits(found: Any) -> list[str] | None:
+    """What a node says its announced restart waits for, cut to what is expected. None: no
+    restart is announced there, or an earlier version, which does not say."""
+    if not isinstance(found, list):
+        return None
+    return [_one_line(w)[:200] for w in found[:20]]
+
+
 def _update_result(found: Any) -> dict[str, Any] | None:
     """What a node says about its last update, cut to what is expected."""
     if not isinstance(found, dict):
@@ -731,13 +742,17 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 raise HTTPException(409, f"OpenBao: {exc}") from exc
             # Anything sent as stdin comes first (a request on one line), the secret after it.
             data = (data or b"") + value.encode()
+        # Storing or unpacking a backup is part of a copy: a restart waits for it too.
+        stores = argv[1:] == [backups.STORE]
+        kept = backups.kept_by(data) if stores else ""
         try:
-            result = await AgentRunner(timeout=timeout).run(
-                argv,
-                check=False,
-                input_data=data,
-                env={str(k): str(v) for k, v in dict(body.get("env") or {}).items()},
-            )
+            with rt.copies.of(kept) if kept else contextlib.nullcontext():
+                result = await AgentRunner(timeout=timeout).run(
+                    argv,
+                    check=False,
+                    input_data=data,
+                    env={str(k): str(v) for k, v in dict(body.get("env") or {}).items()},
+                )
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
         except (ConnectionError, OSError) as exc:
@@ -807,10 +822,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(403, "no ticket for this copy; update every node to one version")
         if not rt.own_hosts():
             raise HTTPException(403, "this node does not manage its machine")
-        return StreamingResponse(
-            export_stream(str(body.get("volume", "")), dict(body.get("options") or {})),
-            media_type="application/x-tar",
-        )
+        volume = str(body.get("volume", ""))
+
+        async def delivered() -> AsyncIterator[bytes]:
+            with rt.copies.of(volume):  # a restart waits for it
+                async for chunk in export_stream(volume, dict(body.get("options") or {})):
+                    yield chunk
+
+        return StreamingResponse(delivered(), media_type="application/x-tar")
 
     @app.post("/cluster/volume/pull")
     async def volume_pull(body: dict[str, Any]) -> dict[str, Any]:
@@ -825,6 +844,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 dict(body.get("import") or {}),
                 str(body.get("ticket", "")),
             )
+        except copying.BrokenOff as exc:  # the leader may ask again
+            raise HTTPException(503, str(exc)[:500]) from exc
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
 
@@ -879,6 +900,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         # A node says what it can do now; an older version says nothing.
         node["features"] = features_of(body.get("features"))
         node["update_result"] = _update_result(body.get("update_result"))
+        node["restart_waits"] = _restart_waits(body.get("restart_waits"))
         node["python"] = _python_of(body.get("python"))
         held = body.get("data_keys")
         node["data_keys"] = (

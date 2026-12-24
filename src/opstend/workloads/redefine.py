@@ -57,6 +57,12 @@ def failed_key(version: str) -> str:
     return f"adapter {version}"
 
 
+def version_keys(images: dict[str, str], adapter: str = "") -> list[str]:
+    """How `AppUpdates` names a version it remembers something about: a version of the
+    adapter, else each new image."""
+    return [failed_key(adapter)] if adapter else [f"{n} {i}" for n, i in images.items()]
+
+
 class AdapterUpdate(Model):
     """A newer version of an application's adapter, as offered."""
 

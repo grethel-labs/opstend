@@ -34,6 +34,13 @@ La copie est donc cohérente, aussi pour les bases de données, et l'arrêt est 
 0,8 seconde pour une base Postgres de 67 Mo dans le lab. La durée augmente avec ce qui
 change pendant la première copie et avec le nombre de fichiers.
 
+**Si l'autre hôte est absent un moment**, par exemple parce qu'OpsTend y redémarre pour
+sa propre mise à jour, la même copie est refaite depuis le début. Tant que l'application
+fonctionne, OpsTend réessaie pendant 10 minutes. Quand elle est arrêtée pour la dernière
+copie, pendant 2 minutes au plus : l'application redémarre alors comme avant, et la
+tâche dit que la copie n'a pas eu lieu. Il en va de même quand une application passe sur
+un autre hôte.
+
 **Chaque sauvegarde n'ajoute que ce qui a changé.** Seul ce qui a changé passe par le
 réseau, et restic n'enregistre qu'une fois les données déjà présentes dans le dépôt. Sept
 sauvegardes nocturnes d'un volume de 1,3 Go qui change peu occupent environ 1,3 Go dans

@@ -16,12 +16,19 @@ from typing import Any
 from opstend.core.jobs import Step
 from opstend.core.models import Finding
 from opstend.core.policy import Category
-from opstend.i18n import tr
+from opstend.i18n import tr, trn
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Workload
-from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
+from opstend.workloads.redefine import AdapterUpdate, covered, failed_key, version_keys
 from opstend.workloads.reviews.model import ReviewState, UpdateReview, needs_key, review_id
-from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
+from opstend.workloads.updates import (
+    FIXES,
+    AppUpdates,
+    ImageUpdate,
+    Interruption,
+    UpdateKind,
+    reference,
+)
 
 ORDER = [UpdateKind.REBUILD, UpdateKind.PATCH, UpdateKind.MINOR, UpdateKind.MAJOR]
 
@@ -47,6 +54,28 @@ def _items(w: Workload, news: AppUpdates) -> list[ImageUpdate]:
 
 def _versions(images: dict[str, str]) -> str:
     return ", ".join(reference(i)[1] for _, i in sorted(images.items()))
+
+
+def not_tried(target: str, name: str, held: Interruption) -> Proposal:
+    """A version whose trials could not take place too often: a person looks at the nodes
+    and starts it again. The version itself is not to blame."""
+    return Proposal(
+        Category.UPGRADE,
+        target,
+        tr("The update of {name} could not be tried", name=name),
+        trn(
+            "{reason} Nothing was changed, and this says nothing about the new version. "
+            "OpsTend tried it {count} time and now waits for you: once both nodes are up, "
+            "start the update again on the application's page under Versions.",
+            "{reason} Nothing was changed, and this says nothing about the new version. "
+            "OpsTend tried it {count} times and now waits for you: once both nodes are up, "
+            "start the update again on the application's page under Versions.",
+            reason=held.stored_text("reason"),
+            count=held.count,
+        ),
+        [],
+        key=f"app-update-interrupted:{target.removeprefix('workload/')}",
+    )
 
 
 def propose(
@@ -117,6 +146,9 @@ def _propose(
                 Proposal(Category.UPGRADE, target, tr("The update of {name} did not work", name=name(w.id)),
                          was_failed.reason, [], key=f"app-update-failed:{w.id}")
             ]  # fmt: skip
+        held = news.held(*version_keys(images, adapter)) if news else None
+        if held is not None:
+            return [not_tried(target, name(w.id), held)]
         params = {"workload": w.id, "review": rid, "kind": kind, "images": images,
                   "adapter": adapter, "from": before, "to": after,
                   "category": str(category)}  # fmt: skip

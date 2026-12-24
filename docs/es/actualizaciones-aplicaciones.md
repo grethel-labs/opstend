@@ -361,6 +361,14 @@ Una versión que no funcionó no se vuelve a intentar por sí sola. Aparece en
 **Operación → Te necesita** con la línea del registro que dice por qué, y puedes volver a
 intentarla.
 
+**Una prueba que no pudo realizarse** no dice nada de la versión. Si se corta la
+conexión con el host que guarda la copia de seguridad, OpsTend vuelve a traer los datos,
+durante 10 minutos como máximo (véase [copias de seguridad](copias-de-seguridad.md)). Si
+ese host sigue ausente, no se cambia nada, la tarea lo dice y OpsTend vuelve a intentar
+la misma versión por sí mismo, tres veces en total. Tras la tercera te espera:
+**Operación → Te necesita** dice por qué, y tú inicias de nuevo la actualización en
+**Versiones** cuando estén los dos hosts.
+
 ## Ejemplo del laboratorio
 
 Un adaptador escrito por un modelo, Miniflux con Postgres, actualizado de 2.2.3 a 2.3.5:

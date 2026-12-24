@@ -144,8 +144,16 @@
   "The cluster has {n} vote (3 are needed).",
   "n"
  ],
+ "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minutes did not help.": [
+  "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minute did not help.",
+  "minutes"
+ ],
  "The download of {model} has not moved for {minutes} minutes. Check that the host reaches huggingface.co; the application stays installed, and its next start goes on from what is there.": [
   "The download of {model} has not moved for {minutes} minute. Check that the host reaches huggingface.co; the application stays installed, and its next start goes on from what is there.",
+  "minutes"
+ ],
+ "The host that keeps the backups did not answer for {minutes} minutes.": [
+  "The host that keeps the backups did not answer for {minutes} minute.",
   "minutes"
  ],
  "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hours ago.": [
@@ -328,6 +336,9 @@
  "{peer} heard from {name} at {address} {seconds} seconds ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.": [
   "{peer} heard from {name} at {address} {seconds} second ago: another machine still runs as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, wait two minutes, then try again.",
   "seconds"
+ ],
+ "{reason} Nothing was changed, and this says nothing about the new version. OpsTend tried it {count} times and now waits for you: once both nodes are up, start the update again on the application's page under Versions.": [
+  "{reason} Nothing was changed, and this says nothing about the new version. OpsTend tried it {count} time and now waits for you: once both nodes are up, start the update again on the application's page under Versions."
  ],
  "{service}: at most {cpus} CPUs and {memory} MB memory": [
   "{service}: at most {cpus} CPU and {memory} MB memory",

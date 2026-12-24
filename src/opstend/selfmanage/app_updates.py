@@ -3,7 +3,8 @@
 Fixes (a rebuilt image or a patch release) follow the automation rule for security
 patches and wait for the maintenance window; newer versions follow the rule for
 upgrades, which asks by default. Every update is first tried on a copy of the data.
-Something that did not work is not tried again by itself.
+Something that did not work is not tried again by itself; something that could not be
+tried, because another node was away, is, a few times (`updates.TRIES`).
 
 A security advisory of the application's own software (see workloads.upstream) makes an
 offer stronger, never automatic beyond the rules above: an update that fixes one says
@@ -27,7 +28,13 @@ from opstend.selfmanage import autonomous
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
 from opstend.workloads.redefine import AdapterUpdate, covered, failed_key
-from opstend.workloads.updates import FIXES, AppUpdates, ImageUpdate, UpdateKind, reference
+from opstend.workloads.updates import (
+    FIXES,
+    AppUpdates,
+    ImageUpdate,
+    UpdateKind,
+    reference,
+)
 from opstend.workloads.upstream import AppNotes, finding_id
 
 
@@ -66,6 +73,8 @@ def propose_adapter(
                 key=f"adapter-update-failed:{w.id}",
             )
         ]
+    if news and (held := news.held(failed_key(offered.version))) is not None:
+        return [autonomous.not_tried(f"workload/{w.id}", name(w.id), held)]
     ask = offered.asks or w.updates == UpdatePolicy.ASK
     category = Category.PATCH if offered.fixes_only and not ask else Category.UPGRADE
     key = hashlib.sha256(f"{w.id} {offered.version} {_list(offered.images)}".encode()).hexdigest()[
@@ -253,4 +262,13 @@ def propose(
                     key=f"app-update-failed:{w.id}",
                 )
             )
+        waiting = [
+            held
+            for i in news.items
+            if i.kind != UpdateKind.MAJOR
+            and i not in stale
+            and (held := news.held(f"{i.service} {i.candidate}")) is not None
+        ]
+        if waiting and w.id not in reviewed:
+            out.append(autonomous.not_tried(f"workload/{w.id}", name(w.id), waiting[0]))
     return out

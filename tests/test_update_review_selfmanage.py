@@ -84,6 +84,18 @@ def test_a_version_that_did_not_work_is_not_reviewed_again():
     assert not p.steps
 
 
+def test_a_version_that_could_not_be_tried_too_often_is_not_reviewed_again():
+    found = news()
+    found["interrupted"] = {f"web {NEW}": {"reason": "b stayed away.", "count": 2}}
+    [p] = plan(found)
+    assert p.steps[0].action == "app.update.review"
+    found["interrupted"][f"web {NEW}"]["count"] = 3
+    [p] = plan(found)
+    assert not p.steps and p.reason.startswith("b stayed away.")
+    # A review that passed since is taken over all the same.
+    assert plan(found, [review(state="passed")])[0].steps
+
+
 def test_while_a_node_is_behind_the_rule_works_as_automatic():
     [p] = plan(news("patch"), reviews_ok=False)
     assert p.steps[0].action == "workload.update" and not p.reviewed

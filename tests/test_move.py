@@ -7,7 +7,7 @@ import tarfile
 import pytest
 
 from opstend.adapters.runner import Result, Runner
-from opstend.workloads import move, transfer
+from opstend.workloads import copying, move, transfer
 from opstend.workloads.address import Request, lan_address
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import container_names, podman_plan, removal_plan
@@ -230,6 +230,26 @@ async def test_a_failed_move_goes_back_to_the_old_host():
         await move.move(w, w, source, target, [], {}, None, pull, settle=0)
     assert position(log, "b: podman rm") < position(log, "a: address add")
     assert position(log, "a: address add") < position(log, "a: podman start mqtt-broker")
+
+
+async def test_a_host_lost_for_the_last_copy_leaves_the_service_running_where_it_was():
+    log: list[str] = []
+    passes = []
+
+    async def pull(*args):
+        passes.append(copying._patience.get())
+        if len(passes) == 2:  # the service is stopped for this one
+            assert any(line.startswith("a: podman stop") for line in log)
+            raise copying.Interrupted("the connection broke off")
+        return {"manifest": {}, "bytes": 0}
+
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    with pytest.raises(RuntimeError, match="runs on the old host again: the connection"):
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert passes == [copying.PATIENT, copying.BRIEF]
+    assert position(log, "a: podman stop") < position(log, "a: podman start mqtt-broker")
 
 
 async def test_the_agent_streams_a_volume_between_two_sockets(tmp_path, monkeypatch):

@@ -2,11 +2,14 @@
 takeover job (docs/design-autonomous-updates.md, "The review", "The plan and the takeover")."""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
 from opstend.builder.trial import Outcome
 from opstend.config import Config
+from opstend.core.jobs import Job
 from opstend.runtime import Runtime
 from opstend.workloads.reviews import runner as review_runner
 from opstend.workloads.reviews import store
@@ -350,6 +353,58 @@ async def test_live_tools_tell_a_trial_that_could_not_be_made_from_a_failed_one(
     tools = LiveTools(rt, new_review("kuma", "patch", "2.0.1", "2.1", {"app": NEW}), w)
     with pytest.raises(NotNow):
         await tools.try_copy([])
+
+
+@pytest.mark.parametrize("kind", ["patch", "adapter"])
+async def test_a_review_cut_off_by_another_node_is_not_made_without_end(rt, monkeypatch, kind):
+    from opstend.workloads.models import Workload
+    from opstend.workloads.reviews.model import new_review
+    from opstend.workloads.reviews.steps import NotNow
+    from opstend.workloads.reviews.tools import LiveTools
+    from opstend.workloads.update_ops import NoVerdict
+
+    counted = []
+
+    class Ops:
+        async def update(self, *_a, **_k):
+            raise NoVerdict("b stayed away.")
+
+        update_adapter = update
+
+        async def interrupted(self, *what):
+            counted.append(what)
+
+    monkeypatch.setattr(rt.backend, "backup_ops", lambda: Ops(), raising=False)
+    w = Workload.model_validate(rt.store.get("workload", "kuma"))
+    tools = LiveTools(rt, new_review("kuma", kind, "2.0.1", "2.1", {"app": NEW}), w)
+    monkeypatch.setattr(tools, "_adapter", lambda: SimpleNamespace(version="2.1"))
+    with pytest.raises(NotNow):
+        await tools.try_copy([])
+    # Under the version offered: self-management looks there before the next review.
+    assert counted == [("kuma", {"app": NEW}, "b stayed away.", "2.1" if kind == "adapter" else "")]
+
+
+async def test_a_takeover_that_could_not_be_tried_is_reviewed_again(rt):
+    reviews, rid = await _passed(rt)
+    _job(rt, "failed", f"app-update-review:{rid}")
+    created = datetime.fromisoformat(str(Job.model_validate(rt.store.get("job", "j1")).created_at))
+
+    def lost(at):
+        kept = {f"app {NEW}": {"reason": "b stayed away.", "at": at.isoformat()}}
+        rt.store.put("app_update", "kuma", {"id": "kuma", "interrupted": kept})
+
+    rt.store.put("job", "j1", {**rt.store.get("job", "j1"), "created_at": created.isoformat()})
+    lost(created + timedelta(minutes=5))
+    await reviews.follow()
+    assert store.get(rt.store, rid) is None
+
+    # An interruption from before this takeover is not why it failed.
+    reviews, rid = await _passed(rt)
+    lost(created - timedelta(hours=1))
+    later = {**rt.store.get("job", "j1"), "created_at": datetime.now(UTC).isoformat()}
+    rt.store.put("job", "j1", later)
+    await reviews.follow()
+    assert store.get(rt.store, rid).state == ReviewState.TAKEN_BACK
 
 
 async def test_a_cancel_another_node_stored_is_not_overwritten(rt):

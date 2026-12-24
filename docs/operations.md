@@ -662,6 +662,11 @@ holds nothing up. The preview of an update names the jobs that are in the way al
 Only for tests, `updates.announce_seconds` in `/etc/opstend/opstend.yaml` shortens the
 announcement (10 seconds at least); leave it at 300 everywhere else.
 
+**A node that is not leading** waits in the same way, and just as long, for copies it is
+part of: a backup it stores, or data another node fetches from it to test an update. The
+job of the rollout names them too, once the leading node runs this version of OpsTend or
+a later one.
+
 **OpsTend's helper containers change in the maintenance window.** The port forwarders
 OpsTend runs beside applications have their health checked every minute. When its agent
 starts after an update, a machine with Podman 5.3 or newer gives forwarders made by

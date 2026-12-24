@@ -31,15 +31,16 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
+import httpx
 from pydantic import Field
 
 from opstend import i18n
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import Result, Runner
 from opstend.builder import trial
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import first_start, transfer
+from opstend.workloads import copying, first_start, transfer
 from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
@@ -151,14 +152,30 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
-async def store_call(runner: Runner, op: str, key: str, **fields: Any) -> dict[str, Any]:
+async def store_call(
+    runner: Runner, op: str, key: str, *, waits: bool = False, **fields: Any
+) -> dict[str, Any]:
     """One operation of `backup_store` on the keeping host. The password goes on
-    standard input, never on a command line.
+    standard input, never on a command line. With `waits`, a host that is away for a
+    moment is asked again (`copying`), but only while nothing was sent: an operation that
+    may have begun is not run twice.
     """
     body = json.dumps({"op": op, "password": key, **fields}) + "\n"
-    result = await runner.run(
-        [OPSTEND, STORE], input_data=body.encode(), check=False, timeout=STORE_TIMEOUT
-    )
+
+    async def once() -> Result:
+        try:
+            return await runner.run(
+                [OPSTEND, STORE], input_data=body.encode(), check=False, timeout=STORE_TIMEOUT
+            )
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise copying.BrokenOff(str(exc) or type(exc).__name__) from exc
+        except httpx.TransportError as exc:
+            log.warning("lost the keeping host during %s: %s", op, exc)
+            raise copying.Interrupted(
+                tr("The connection to the host that keeps the backups broke off.")
+            ) from exc
+
+    result = await (copying.persist(once, _keeper_away) if waits else once())
     lines = (result.stdout or "").strip().splitlines()
     if result.code != 0 or not lines:
         raise RuntimeError(
@@ -170,6 +187,27 @@ async def store_call(runner: Runner, op: str, key: str, **fields: Any) -> dict[s
     return dict(json.loads(lines[-1]))
 
 
+def kept_by(request: bytes | None) -> str:
+    """Which backup a request of `store_call` is about, as `copying.UnderWay` names it:
+    "backup:<application>/<backup>/", or "" when it is about none."""
+    try:
+        found = json.loads(request or b"{}")
+        workload, backup = str(found["workload"]), str(found["backup"])
+        transfer.backup_directory(workload, backup)
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f"backup:{workload}/{backup}/"
+
+
+def _keeper_away(minutes: int) -> str:
+    return trn(
+        "The host that keeps the backups did not answer for {minutes} minute.",
+        "The host that keeps the backups did not answer for {minutes} minutes.",
+        minutes=minutes,
+        by="minutes",
+    )
+
+
 @contextlib.asynccontextmanager
 async def opened(record: Backup, storage: Side, key: str) -> AsyncIterator[None]:
     """While inside, the backup can be read as plain files on its keeping host. A backup
@@ -178,7 +216,9 @@ async def opened(record: Backup, storage: Side, key: str) -> AsyncIterator[None]
     if record.format != Format.RESTIC:
         yield
         return
-    await store_call(storage.runner, "open", key, workload=record.workload_id, backup=record.id)
+    await store_call(
+        storage.runner, "open", key, waits=True, workload=record.workload_id, backup=record.id
+    )
     try:
         yield
     finally:
@@ -268,8 +308,10 @@ async def _begin(record: Backup, storage: Side, key: str) -> str:
         return ""
     try:
         begun = await store_call(
-            storage.runner, "begin", key, workload=record.workload_id, backup=record.id
+            storage.runner, "begin", key, waits=True, workload=record.workload_id, backup=record.id
         )
+    except copying.Interrupted:
+        raise  # a full copy would not reach it either
     except Exception as exc:
         log.warning("backup %s is a full copy: %s", record.id, exc)
         return ""
@@ -304,7 +346,8 @@ async def create(
     }
     passes: dict[str, dict[str, Any]] = {}
     copies = {v: VolumeCopy(volume=v, name=name) for v, (name, _) in volumes.items()}
-    base = await _begin(record, storage, key)
+    with copying.patiently():  # nothing is stopped yet
+        base = await _begin(record, storage, key)
     mirror = record.format == Format.RESTIC
 
     async def copy(volume: str, previous: dict[str, Any] | None) -> None:
@@ -326,8 +369,9 @@ async def create(
         copies[volume].files = len(result["manifest"].get("files", {}))
 
     try:
-        for volume in volumes:
-            await copy(volume, None)
+        with copying.patiently():
+            for volume in volumes:
+                await copy(volume, None)
         stopped_at = time.monotonic()
         copied = False
         try:
@@ -353,7 +397,7 @@ async def create(
             # Without `known` the keeping host is not asked what else it holds.
             listed = {} if known is None else {"known": sorted({*known, record.id})}
             done = await store_call(
-                storage.runner, "commit", key, workload=w.id, backup=record.id,
+                storage.runner, "commit", key, waits=True, workload=w.id, backup=record.id,
                 volumes=sorted(volumes), **listed,
             )  # fmt: skip
             record.repo_snapshot = str(done["snapshot"])
@@ -685,7 +729,8 @@ async def try_out(
                 await backend.execute(plan, side.runner, vault)
             await keep_secrets(plan, side.runner, vault)
             if record is not None and storage is not None:
-                restored = await _fill(record, copy, side, storage, pull, key)
+                with copying.patiently():  # the application runs on meanwhile
+                    restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
                 staging = await copy_caches(copy, production, side, pull)
             if staging.left and not partial:
@@ -700,7 +745,9 @@ async def try_out(
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
             said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
-            return await trial.failed(copy, side.runner, hidden, said)
+            outcome = await trial.failed(copy, side.runner, hidden, said)
+            outcome.interrupted = isinstance(exc, copying.Interrupted)
+            return outcome
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
         if inspect is not None and outcome.ok:

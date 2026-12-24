@@ -70,6 +70,19 @@ class Failure(Localized):
     no_trial: bool = False
 
 
+# So often OpsTend tries a version by itself whose trial could not take place.
+TRIES = 3
+
+
+class Interruption(Localized):
+    """Trials of a version that could not take place, because another node stayed away
+    while the data was copied: nothing is known about the version (`copying`)."""
+
+    reason: str  # of the last one
+    count: int = 1
+    at: datetime = Field(default_factory=utcnow)  # of the last one
+
+
 class AppUpdates(Localized):
     """What is newer than what one application runs. The id is the application's."""
 
@@ -80,6 +93,9 @@ class AppUpdates(Localized):
     # Candidates that did not work, by "service image". They are not tried again by
     # themselves; a person may.
     failed: dict[str, Failure] = Field(default_factory=dict)
+    # Candidates whose trials could not take place, by the same keys. They are tried again
+    # by themselves, up to `TRIES` times in all; then they wait for a person (`held`).
+    interrupted: dict[str, Interruption] = Field(default_factory=dict)
     # Digests of the images a newer version of the adapter names by tag alone, as the
     # registry gave them: an adapter update names exact bytes (see workloads.redefine).
     adapter_digests: dict[str, str] = Field(default_factory=dict)
@@ -90,15 +106,22 @@ class AppUpdates(Localized):
     checking_until: datetime | None = None
 
     def due(self) -> list[ImageUpdate]:
-        """What can be installed next: no major versions, nothing that already failed, and
-        no release built from source, which always waits for a person."""
+        """What can be installed next: no major versions, nothing that already failed or
+        could not be tried too often, and no release built from source, which always waits
+        for a person."""
         return [
             i
             for i in self.items
             if i.kind != UpdateKind.MAJOR
             and i.commit is None
             and f"{i.service} {i.candidate}" not in self.failed
+            and self.held(f"{i.service} {i.candidate}") is None
         ]
+
+    def held(self, *keys: str) -> Interruption | None:
+        """The interruption because of which one of these is not tried again by itself."""
+        found = [self.interrupted[k] for k in keys if k in self.interrupted]
+        return next((i for i in found if i.count >= TRIES), None)
 
 
 def reference(image: str) -> tuple[str, str]:
@@ -175,7 +198,11 @@ async def find(
 ) -> AppUpdates:
     """Newer images within `level`, and the digests of `adapter_images`: the images a
     newer version of the adapter names by tag alone."""
-    found = AppUpdates(id=w.id, failed=previous.failed if previous else {})
+    found = AppUpdates(
+        id=w.id,
+        failed=previous.failed if previous else {},
+        interrupted=previous.interrupted if previous else {},
+    )
     problems = []
     for image in adapter_images or []:
         try:
@@ -232,6 +259,9 @@ async def find(
     candidates = {f"{i.service} {i.candidate}" for i in found.items}
     found.failed = {
         k: v for k, v in found.failed.items() if k in candidates or k.startswith("adapter ")
+    }
+    found.interrupted = {
+        k: v for k, v in found.interrupted.items() if k in candidates or k.startswith("adapter ")
     }
     return found
 

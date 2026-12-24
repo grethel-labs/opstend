@@ -22,7 +22,7 @@ from opstend.workloads import backups, redefine
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.models import Workload
 from opstend.workloads.update_ops import UpdateOps
-from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate
+from opstend.workloads.updates import AppUpdates, Failure, ImageUpdate, Interruption
 from test_app_updates import Updating
 from test_backups import cluster, puller, sides
 from test_vulnerability_data import finish
@@ -336,8 +336,11 @@ def test_an_adapter_update_covers_the_image_offers():
     assert len(redefine.covered(_items(), None, curated=True)) == 2
 
 
-def proposals(w, offered, failed=False):
+def proposals(w, offered, failed=False, lost=0):
     news = AppUpdates(id=w.id)
+    if lost:
+        key = redefine.failed_key(offered.version)
+        news.interrupted[key] = Interruption(reason="b stayed away.", count=lost)
     if failed:
         news.failed[redefine.failed_key(offered.version)] = Failure(reason="boom")
     steps = [Step(action="workload.update", params={"workload": w.id})]
@@ -361,6 +364,11 @@ def test_more_way_out_waits_for_a_person_and_fixes_follow_their_rule():
     assert proposals(off, redefine.offer(off, fixed)) == []
     # One that did not work is not tried again by itself; it needs a person.
     assert proposals(current, redefine.offer(current, fixed), failed=True) == [
+        (Category.UPGRADE, False, False)
+    ]
+    # One that could not be tried is, a few times.
+    assert proposals(current, redefine.offer(current, fixed), lost=2)[0][2]
+    assert proposals(current, redefine.offer(current, fixed), lost=3) == [
         (Category.UPGRADE, False, False)
     ]
 

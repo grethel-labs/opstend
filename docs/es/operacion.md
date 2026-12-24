@@ -673,6 +673,11 @@ ya estorban. Solo para pruebas, `updates.announce_seconds` en
 `/etc/opstend/opstend.yaml` acorta el anuncio (10 segundos como mínimo); en los demás
 casos deja 300.
 
+**Un nodo que no dirige** espera del mismo modo, y el mismo tiempo, las copias en las
+que participa: una copia de seguridad que guarda, o datos que otro nodo toma de él para
+probar una actualización. La tarea del despliegue también las nombra, en cuanto el nodo
+que dirige tiene esta versión de OpsTend o una posterior.
+
 **Los contenedores auxiliares de OpsTend cambian en la ventana de mantenimiento.** Los
 reenviadores de puertos que OpsTend ejecuta junto a las aplicaciones comprueban su
 estado cada minuto. Cuando su agente arranca tras una actualización, una máquina con
