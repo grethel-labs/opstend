@@ -209,7 +209,7 @@ function DataKey() {
           ? <Text id="data-key/running" name={t("Notice")} value={waiting}><div className="banner info small" role="status"><span className="spinner" /> {waiting}</div></Text>
           : <Text id="data-key/last" name={t("Last replaced")}>{data.rotated_at ? t("Last replaced {when}.", { when: when(data.rotated_at, lang) }) : t("Never replaced so far.")}</Text>}
         <Text id="data-key/secrets" name={t("Stored secrets")} quiet>{t("Stored secrets: {count}. Key: {id}", { count: data.secrets, id: data.id })}</Text>
-        {data.blockers.map((b) => <Note key={b} id={`data-key/blocker-${encodeURIComponent(b)}`}>{b}</Note>)}
+        {data.blockers.map((b, i) => <Note key={b} id={`data-key/blocker/${i}`}>{b}</Note>)}
         <div><Button id="data-key/replace" name={t("Replace the key")} effect="look" disabled={(data.rotating && waiting) || data.blockers[0]} onPress={() => setAsking(true)} /></div>
       </div>
       <Dialog id="data-key/dialog" name={t("Replace the key")} open={asking} onClose={close}

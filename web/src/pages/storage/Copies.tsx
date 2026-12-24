@@ -12,22 +12,22 @@ export function Applications({ data }: { data: State }) {
   const lang = useLang();
   const targets = new Set(data.rules.backup_targets.map((x) => x.location));
   const shown = data.locations.filter((l) => targets.has(l.id) || data.applications.some((a) => a.copies[l.id]));
-  const warnings: string[] = [];
+  const warnings: { key: string; text: string }[] = [];
   for (const l of shown) {
     const failing = data.applications.some((a) => {
       const c = a.copies[l.id];
       return c?.state === "failed" && c.at && olderThanADay(c.at);
     });
-    if (failing || (l.checked.ok === false && l.checked.at && olderThanADay(l.checked.at))) warnings.push(t("Copies to {place} have not worked for a day", { place: l.name }));
+    if (failing || (l.checked.ok === false && l.checked.at && olderThanADay(l.checked.at))) warnings.push({ key: `${l.id}/failing`, text: t("Copies to {place} have not worked for a day", { place: l.name }) });
     const share = freeShare(l.checked);
-    if (share !== null && share < LOW_SPACE) warnings.push(t("Less than a tenth of {name} is free.", { name: l.name }));
+    if (share !== null && share < LOW_SPACE) warnings.push({ key: `${l.id}/low`, text: t("Less than a tenth of {name} is free.", { name: l.name }) });
   }
   return (
     <Section id="storage/apps" name={t("Newest backup of each application")}>
-      {warnings.length > 0 && <div className="storage-warnings">{warnings.map((w, i) => <Note key={w} id={`storage/apps/warning-${encodeURIComponent(w)}`} alert={i === 0}>{w}</Note>)}</div>}
+      {warnings.length > 0 && <div className="storage-warnings">{warnings.map((w, i) => <Note key={w.key} id={`storage/apps/warning/${w.key}`} alert={i === 0}>{w.text}</Note>)}</div>}
       <List id="storage/apps/list" name={t("Applications")} items={data.applications} idOf={(a) => a.workload} nameOf={(a) => a.name} empty={t("No application keeps data.")}>
         {(a) => (
-          <div className="stack small" data-testid={`app-${a.workload}`}>
+          <div className="stack small wide-line" data-testid={`app-${a.workload}`}>
             <b>{a.name}</b>
             <span className="muted">{a.backup ? t("Backup from {when}", { when: when(a.backup, lang) }) : t("No backup yet.")}</span>
             <div className="chips">
@@ -79,7 +79,7 @@ export function Copies({ targets }: { targets: { id: string; name: string }[] })
           {(c) => {
             const id = `storage/copies/list/${c.snapshot}`;
             return (
-              <div className="stack small">
+              <div className="stack small wide-line">
                 <span><b>{c.name ?? c.workload}</b> <span className="muted">· {new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</span></span>
                 <span className="row">
                   {c.listed && <Button id={`${id}/check`} name={t("Check now")} small effect="change" onPress={() => flow.start(() => api.post<Job>("/api/offsite/verify", { workload: c.workload, location: at.id, snapshot: c.snapshot }))} />}

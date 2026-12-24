@@ -61,11 +61,17 @@ export function Recovery() {
         <List id="recovery/services" name={t("Services")} items={inventory.data} idOf={(r) => r.slot} nameOf={(r) => r.title} empty={t("Nothing to show yet.")}>
           {(r) => {
             const id = `recovery/services/${r.slot}`;
+            const kind = r.inventory ? kinds[r.inventory.kind] ?? r.inventory.kind : "";
+            const state = r.problems.length ? { tone: "warn" as const, word: t("Needs attention") }
+              : r.inventory?.kind === "stateful" ? { tone: "ok" as const, word: t("Covered") }
+              : { tone: "plain" as const, word: kinds[r.inventory?.kind ?? "planned"] };
+            // What the state at the right says is not said again beside the name.
+            const about = [r.provider, kind].filter((x) => x && x !== state.word && x !== r.inventory?.kind);
             return (
-              <div className="stack small">
+              <div className="stack small wide-line">
                 <div className="row between">
-                  <span><b>{r.title}</b> <span className="muted">· {r.provider}{r.inventory ? ` · ${kinds[r.inventory.kind] ?? r.inventory.kind}` : ""}</span></span>
-                  {r.problems.length ? <State tone="warn">{t("Needs attention")}</State> : r.inventory?.kind === "stateful" ? <State tone="ok">{t("Covered")}</State> : <State tone="plain">{kinds[r.inventory?.kind ?? "planned"]}</State>}
+                  <span><b>{r.title}</b> {about.length > 0 && <span className="muted">· {about.join(" · ")}</span>}</span>
+                  <State tone={state.tone}>{state.word}</State>
                 </div>
                 {r.status && <Steps id={id} status={r.status} />}
                 {r.providers.map((p) => (
@@ -128,7 +134,7 @@ function Drills({ rows, drills, onSaved }: { rows: Row[]; drills: Drill[]; onSav
           )}
           <List id="recovery/drills/list" name={t("Recorded drills")} items={drills} idOf={key} nameOf={(d) => d.what} empty={t("No drill recorded yet.")}>
             {(d) => (
-              <div className="stack small">
+              <div className="stack small wide-line">
                 <span><b>{d.what}</b> <span className="muted">· {scopeName(d.scope)}</span></span>
                 <span className="muted">{d.from === "offsite" ? t("From the storage outside the fleet") : t("From a local copy")} · {t("Recovery point {rpo}", { rpo: span(d.rpo_s, lang) })} · {t("Recovery time {rto}", { rto: span(d.rto_s, lang) })}</span>
                 {d.note && <span>{d.note}</span>}

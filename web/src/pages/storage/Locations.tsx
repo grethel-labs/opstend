@@ -16,6 +16,9 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
   const [removing, setRemoving] = useState<string | null>(null);
   const [signing, setSigning] = useState<string | null>(null);
   const targetOf = (id: string) => data.rules.backup_targets.findIndex((x) => x.location === id);
+  // In the order every backup is copied in; those that are no target follow.
+  const rank = (l: Location) => (targetOf(l.id) < 0 ? data.locations.length : targetOf(l.id));
+  const ordered = [...data.locations].sort((a, b) => rank(a) - rank(b));
   async function test(l: Location): Promise<ActionResult> {
     setBusy(l.id);
     try {
@@ -46,15 +49,15 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
   };
   const roomText = (l: Location) => (freeShare(l.checked) === null ? "–" : t("{free} of {size} free", { free: size(l.checked.free_bytes ?? 0), size: size(l.checked.total_bytes ?? 0) }));
   return (
-    <List id="storage/locations/list" name={t("Storage locations")} items={data.locations} idOf={(l) => l.id} nameOf={(l) => l.name}>
+    <List id="storage/locations/list" name={t("Storage locations")} items={ordered} idOf={(l) => l.id} nameOf={(l) => l.name}>
       {(l) => {
         const id = `storage/locations/list/${l.id}`;
         const low = (freeShare(l.checked) ?? 1) < LOW_SPACE;
         return (
-          <div className="storage-location" data-testid={`location-${l.id}`}>
+          <div className="storage-location wide-line" data-testid={`location-${l.id}`}>
             <div className="row between">
               <b>{l.name}</b>
-              <span className="muted small">
+              <span className="muted small storage-place">
                 {[targetOf(l.id) >= 0 ? t("Backup target {place}", { place: targetOf(l.id) + 1 }) : "", l.append_only ? t("Does not delete") : ""].filter(Boolean).join(" · ")}
               </span>
             </div>

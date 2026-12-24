@@ -31,8 +31,9 @@ export function Rules({ data, names, reload }: { data: State; names: Record<stri
     setError(null);
     try {
       await api.put("/api/storage/rules", { your_password: mine, backup_targets: shown });
-      setList(null);
-      setMine("");
+      // The answer comes only once the job is approved: what was chosen or typed since stays.
+      setList((now) => (now === list ? null : now));
+      setMine((now) => (now === mine ? "" : now));
       reload();
       setBusy(false);
       return { ok: true };
@@ -55,7 +56,7 @@ export function Rules({ data, names, reload }: { data: State; names: Record<stri
             const id = `storage/rules/${x.location}`;
             return (
               <Row key={x.location} id={id} name={name}>
-                <div className="stack small" data-testid={`target-${x.location}`}>
+                <div className="stack small wide-line" data-testid={`target-${x.location}`}>
                   <div className="row between">
                     <b>{i + 1}. {name}</b>
                     <span className="row">

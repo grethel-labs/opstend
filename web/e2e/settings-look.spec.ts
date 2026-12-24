@@ -193,3 +193,30 @@ test.describe("what stands in the way is in the index", () => {
     expect(await tab.evaluate(async () => { await page.ready(); return page.find("automation/cut-off")?.value; })).toContain("cut off from the cluster");
   });
 });
+
+test("what is chosen while a change of the backup targets waits is not thrown away", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=storage");
+  const rows = tab.locator('[data-el^="storage/rules/"].line');
+  const first = await rows.first().getAttribute("data-el");
+  let answer = () => {};
+  const held = new Promise<void>((done) => { answer = done; });
+  let asked = false;
+  await tab.route("**/api/storage/rules", async (route) => {
+    asked = true;
+    await held;
+    await route.fulfill({ json: {} });
+  });
+  await tab.locator(`[data-el="${first}/down"]`).click();
+  const password = tab.locator('input[name="account-password"]');
+  if (await password.count()) await password.fill("anything");
+  await tab.getByRole("button", { name: "Save the backup targets" }).click();
+  await expect.poll(() => asked).toBe(true);
+  const daily = tab.locator(`[data-el="${first}/daily"] input`);
+  await daily.fill("3");
+  const reloaded = tab.waitForResponse((r) => r.url().endsWith("/api/storage"));
+  answer();
+  await reloaded;
+  await tab.waitForLoadState("networkidle");
+  await expect(daily).toHaveValue("3");
+  await expect(rows.nth(1)).toHaveAttribute("data-el", first!);
+});
