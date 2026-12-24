@@ -681,6 +681,7 @@ def test_every_container_opstend_starts_passes():
     from opstend.workloads import guest_forward
     from opstend.workloads.backends.podman import PodmanBackend
     from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.models import Connection
     from opstend.workloads.plan import forwarder_command, one_off_args, podman_plan
 
     catalog = load_builtin()
@@ -699,7 +700,11 @@ def test_every_container_opstend_starts_passes():
             starts.append(entry_image.sealed_argv(w, "caddy:2", ["caddy", "version"]))
             starts.append(entry_service._probe_argv(w, "curl:1", "a.example.org"))
             route = caddy.Route(hostname="a.example.org", upstream="10.0.0.3:80")
-            starts.append(entry_service._upstream_argv(w, "curl:1", route))
+            starts.append(entry_service._upstream_argv(w, "curl:1", route, []))
+            # An application on the entry's host: the probe joins the network they share.
+            near = caddy.Route(hostname="a.example.org", upstream="media-web:80")
+            link = Connection(to_workload="media", to_service="web", port=80, reason="entry")
+            starts.append(entry_service._upstream_argv(w, "curl:1", near, [link]))
             starts.append(anchor(w))
             way = guest_forward.Way("web", 80, "10.0.0.9", 80)
             starts.append(guest_forward.forwarder_command(w, way, "10.0.0.2", ("10.0.0.1",)))

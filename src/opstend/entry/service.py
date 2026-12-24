@@ -1167,6 +1167,17 @@ async def _down(runner: Runner, container: str) -> bool:
     return res.code != 0 or res.stdout.strip() == "false"
 
 
+async def _networks(runner: Runner, container: str) -> set[str]:
+    """The networks a container is connected to."""
+    res = await runner.run(
+        ["podman", "container", "inspect", "--format",
+         "{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}", container],
+        check=False,
+        timeout=60,
+    )  # fmt: skip
+    return set(res.stdout.split()) if res.code == 0 else set()
+
+
 def _last_error(output: str) -> str:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     for line in reversed(lines):
@@ -1604,12 +1615,21 @@ def _probe_argv(entry: Workload, image: str, hostname: str) -> list[str]:
     ]  # fmt: skip
 
 
-def _upstream_argv(entry: Workload, image: str, route: caddy.Route) -> list[str]:
-    """Ask the target itself, from a container in the entry's own network: the way Caddy
+def _upstream_argv(
+    entry: Workload, image: str, route: caddy.Route, links: list[Connection]
+) -> list[str]:
+    """Ask the target itself, from a container in the entry's own networks: the way Caddy
     takes to it, through the same rules, with nothing opened for the probe, and with the
-    same check of its certificate."""
+    same check of its certificate. An application on the entry's host is named by its
+    container, which resolves only in the network the two share (`links`)."""
+    shared = [
+        x
+        for c in links
+        if route.upstream == f"{c.to_workload}-{c.to_service}:{c.port}"
+        for x in ("--network", _link(entry, c))
+    ]
     run = [
-        "podman", "run", "--rm", "--network", entry.network_name, "--cap-drop=ALL",
+        "podman", "run", "--rm", "--network", entry.network_name, *shared, "--cap-drop=ALL",
         "--security-opt=no-new-privileges", "--userns=auto",
     ]  # fmt: skip
     ask = ["-sS", "--max-time", "10", "-o", "/dev/null", "-w", "\n%{http_code}"]
@@ -1712,15 +1732,25 @@ async def probe(ctx: Ctx, entry: Workload, hostname: str) -> Probe:
     seen = parse_probe(res.stdout, res.stderr, res.code)
     if not seen.serving:
         return seen
-    served = desired(ctx.store, ctx.adapters()).routes.get(entry.id, [])
+    want = desired(ctx.store, ctx.adapters())
+    served = want.routes.get(entry.id, [])
     route = next((r for r in served if r.hostname == hostname), None)
     if route is None or not route.ranges:
         return seen
     # Limited to address ranges: the probe is outside them, and what it gets is the range
     # check's 403, which says nothing about the target. The way to the target is asked
     # directly; Caddy's range check stays without an exception for anyone.
-    way = await ctx.runner(entry.host_id).run(
-        _upstream_argv(entry, _image(ctx), route), check=False, timeout=90
+    runner = ctx.runner(entry.host_id)
+    links = want.links.get(entry.id, [])
+    if links:
+        # Only where the entry itself is: the application answering in a network the
+        # entry's container is not part of says nothing about the entry's way to it.
+        joined = await _networks(runner, _container(entry))
+        links = [c for c in links if _link(entry, c) in joined]
+    way = await runner.run(
+        _upstream_argv(entry, _image(ctx), route, links),
+        check=False,
+        timeout=90,
     )
     behind = parse_probe(way.stdout, way.stderr, way.code)
     if behind.code == 0:  # no answer of the target at all: Caddy answers 502 then
