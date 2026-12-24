@@ -685,6 +685,68 @@ def check_volume_source(name: str, code: int, mounts: str) -> None:
         raise refuse(f"the container {name[:60]} has folders of the host; it lends no volumes")
 
 
+# The host's own users and groups. A copy's ID mapping never reaches them: it maps to the
+# range Podman gave the original's user namespace.
+HOST_IDS = 65536
+_RANGE = re.compile(r"@([0-9]{1,10})-([0-9]{1,10})-([0-9]{1,10})")
+
+
+def _copy_ids(ranges: str) -> bool:
+    """`@H-0-N[#@H2-N-M]`: ranges of the original's IDs, in its order from 0."""
+    start = 0
+    for part in ranges.split("#"):
+        found = _RANGE.fullmatch(part)
+        if not found:
+            return False
+        host, inside, size = (int(n) for n in found.groups())
+        if inside != start or not size or host < HOST_IDS or host + size >= 2**32:
+            return False
+        start += size
+    return True
+
+
+def _copy_mapping(value: str) -> bool:
+    """`uids=…;gids=…` of an `idmap=` option, as `_seen_as_by` writes it."""
+    uids, semicolon, gids = value.partition(";")
+    return bool(
+        semicolon
+        and uids.startswith("uids=")
+        and gids.startswith("gids=")
+        and _copy_ids(uids.removeprefix("uids="))
+        and _copy_ids(gids.removeprefix("gids="))
+    )
+
+
+# What OpsTend asks of a named volume: read-only or not, the SELinux label, and for a copy
+# the original's ID mapping. Never `U` (gives the files to the new container).
+VOLUME_OPTIONS = {"ro", "rw", "z", "Z"}
+
+
+def _volume_option(option: str) -> bool:
+    name, eq, given = option.partition("=")
+    if name == "idmap":
+        return _copy_mapping(given)
+    return not eq and name in VOLUME_OPTIONS
+
+
+def _mounted_volume(value: str) -> None:
+    """`--mount` of a named volume, with the options `--volume` takes, each once."""
+    seen: set[str] = set()
+    for field in value.split(","):
+        name, eq, given = field.partition("=")
+        name = {"src": "source", "dst": "target", "destination": "target"}.get(name, name)
+        allowed = name in ("type", "source", "target")
+        if name in ("ro", "readonly", "rw"):
+            allowed = not eq or given in ("true", "false")
+        elif name == "relabel":
+            allowed = given in ("shared", "private")
+        elif not allowed:
+            allowed = _volume_option(field)
+        if not allowed or name in seen:
+            raise refuse(f"the volume option {field[:40]} is not allowed through the agent")
+        seen.add(name)
+
+
 def _run_value(name: str, value: str) -> None:
     lowered = value.lower()
     if name in ("--network", "--net"):
@@ -706,10 +768,16 @@ def _run_value(name: str, value: str) -> None:
     if name == "--userns" and not value.startswith(("auto", "container:")):
         raise refuse("containers keep their own user namespace")
     if name in ("--volume", "-v"):
-        source = value.split(":", 1)[0]
+        source, *rest = value.split(":")
         if not VOLUME_NAME.fullmatch(source):
             raise refuse("containers may use named volumes, not folders of the host")
+        options = rest[1].split(",") if len(rest) == 2 else []
+        if len(rest) > 2 or not all(map(_volume_option, options)):
+            raise refuse(f"the volume options {':'.join(rest[1:])[:40]} are not allowed")
     if name == "--mount":
+        # Podman reads it as CSV: a quoted field would be read differently here.
+        if '"' in value:
+            raise refuse("a mount is written without quotes")
         fields = dict(f.partition("=")[::2] for f in value.split(","))
         kind = fields.get("type", "volume")
         source = fields.get("source") or fields.get("src") or ""
@@ -722,6 +790,8 @@ def _run_value(name: str, value: str) -> None:
             return
         if kind not in ("volume", "tmpfs") or (source and not VOLUME_NAME.fullmatch(source)):
             raise refuse("containers may use named volumes, not folders of the host")
+        if kind == "volume":
+            _mounted_volume(value)
     if name == "--device":
         _device(value)
     if name == "--log-opt" and lowered.startswith("path"):
