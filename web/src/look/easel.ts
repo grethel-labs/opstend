@@ -71,7 +71,10 @@ function start() {
       const [width, height] = [Math.round(borderBoxSize[0].inlineSize), Math.round(borderBoxSize[0].blockSize)];
       if (!job || (width === job.width && height === job.height)) continue;
       Object.assign(job, { width, height, dirty: true });
-      want(job);
+      // Out of sight it is not drawn anew, so the old drawing goes: stretched to the new size
+      // its strokes would reach far beyond the page. The CSS border stands until it is near.
+      if (job.near === false) down(job);
+      else want(job);
     }
   });
   nearby = new IntersectionObserver((entries) => {
