@@ -331,7 +331,7 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 section[data-testid^="section-"] { margin-top: 20px; }
 section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 
-/* Subscriptions: where an application looks, the services as tiles, one service in a dialog. */
+/* Which applications use an entry, or get one by a job. */
 .sub-used { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 
 /* The settings pages drawn from their description (pages/settings). */

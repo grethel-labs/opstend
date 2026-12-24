@@ -77,3 +77,27 @@ test("every part of the page has one id, and a value is shown to a person only",
   expect(refused.ok).toBe(false);
   expect(asked).toBe(false);
 });
+
+test("the state and the button stand at the right of the head, and the chips use the width", async ({ page }) => {
+  await page.goto("/#/subscriptions");
+  await page.getByTestId("sub-tile-spotify").waitFor();
+  const [words, button] = [await page.locator(".sub-head").boundingBox(), await page.getByRole("button", { name: "Add a service" }).boundingBox()];
+  expect(button!.x).toBeGreaterThan(words!.x + words!.width);
+  const [search, chips, filter] = [await page.getByRole("searchbox", { name: "Search services" }).boundingBox(),
+    await page.getByRole("group", { name: "Categories" }).boundingBox(), await page.locator(".sub-filter").boundingBox()];
+  expect(chips!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+  expect(chips!.width).toBeGreaterThan(filter!.width - 2);
+});
+
+test("a button that cannot be pressed says what is missing", async ({ page }) => {
+  await page.goto("/#/subscriptions");
+  await page.getByRole("button", { name: "Add a service" }).click();
+  await panel(page).getByRole("textbox", { name: "Name", exact: true }).fill("Lab");
+  await panel(page).getByRole("textbox", { name: "Id", exact: true }).fill("");
+  await expect(panel(page).getByRole("button", { name: "Add", exact: true })).toHaveAttribute("title", "Give it an id.");
+  await panel(page).getByRole("button", { name: "Cancel" }).click();
+  const connect = page.getByRole("button", { name: "Connect as a job" });
+  await expect(connect).toHaveAttribute("title", "Still missing: Client ID, Client secret, Master password");
+  await page.getByRole("textbox", { name: "Client ID" }).fill("user.made-up");
+  await expect(connect).toHaveAttribute("title", "Still missing: Client secret, Master password");
+});

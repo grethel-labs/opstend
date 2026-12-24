@@ -91,6 +91,7 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   if (!status) return null;
   // Without a connection there is nothing to read: the server answers its default state then.
   const state = shownState(status.connected, status.state);
+  const missing = [!clientId && t("Client ID"), !clientSecret && t("Client secret"), !password && t("Master password")].filter(Boolean).join(", ");
   const [label, sentence] = text(state);
   const steps = [
     t("Vaultwarden has its public HTTPS address (its setting Domain)."),
@@ -129,13 +130,13 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
               {steps.map((s, i) => <li key={i}>{s}</li>)}
               <li>
                 <span>{t("Give OpsTend's personal API key (in the web vault under Account settings, Security, Keys) and its master password here. Until the job is approved, OpsTend keeps what you enter sealed; it is deleted if the job is refused or fails.")}</span>
-                <form className="stack sub-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void connect(true); }}>
+                <form className="stack" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void connect(true); }}>
                   <Field id="subscriptions/vault/organisation" name={t("Organisation")} field="vault-organisation" autoComplete="off" value={organisation} onChange={setOrganisation} />
                   <Field id="subscriptions/vault/client-id" name={t("Client ID")} field="vault-client-id" mono autoComplete="off" spellCheck={false} placeholder="user.…" value={clientId} onChange={setClientId} />
                   <SecretField id="subscriptions/vault/client-secret" label={t("Client secret")} name="vault-client-secret" value={clientSecret} onChange={setClientSecret} />
                   <SecretField id="subscriptions/vault/password" label={t("Master password")} name="vault-password" value={password} onChange={setPassword} />
                   <div><Button id="subscriptions/vault/connect" name={t("Connect as a job")} look="primary" effect="change" call="PUT /api/subscriptions/vault" submit busy={flow.busy}
-                    disabled={(!clientId || !clientSecret || !password) && t("Give at least one field.")} onPress={() => connect(true)} /></div>
+                    disabled={missing !== "" && t("Still missing: {fields}", { fields: missing })} onPress={() => connect(true)} /></div>
                 </form>
               </li>
             </ol>

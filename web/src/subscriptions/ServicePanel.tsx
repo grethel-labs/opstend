@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, ApiError } from "../api";
-import { Button, Field, Link, type ActionResult } from "../elements";
+import { Button, Field, Link, List, type ActionResult } from "../elements";
 import { useLang, useT, when } from "../lib";
 import { JobsLine } from "./JobsLine";
 import { PLAIN_FIELDS, type Holder, type Service } from "./model";
@@ -74,11 +74,12 @@ export function ServicePanel({ service, mine, person, isAdmin, canSeeJobs, who, 
       <p className="small muted">{category(service.category)} · {t("Fields: {fields}", { fields: service.fields.map(field).join(", ") })}{service.domains.length > 0 && <> · {service.domains.join(", ")}</>}</p>
       <h3>{t("Who has an entry")}</h3>
       {service.holders.length === 0 && <p className="muted">{mine ? t("You have no entry for {name} yet.", { name: service.name }) : t("Nobody has an entry for {name} yet.", { name: service.name })}</p>}
-      {service.holders.map((h) => {
+      {service.holders.length > 0 && <List id={`${id}/holders`} name={t("Who has an entry")} items={service.holders}
+        idOf={(h) => `${encodeURIComponent(h.holder)}/${h.found_in}`} nameOf={(h) => who(h.holder)}>{(h) => {
         const vault = !inOpenbao(h);
         const mayAct = h.holder === own && !vault;
         return (
-          <div key={`${h.holder}:${h.found_in}`} className="sub-holder" data-testid={`sub-holder-${h.holder}${vault ? "-vault" : ""}`}>
+          <div className="sub-holder" data-testid={`sub-holder-${h.holder}${vault ? "-vault" : ""}`}>
             <div className="row between"><b>{who(h.holder)}</b><span className="small muted">{found(h)} · {when(h.changed_at, lang)}</span></div>
             <ul className="sub-fields">
               {service.fields.map((f) => <li key={f} className={h.filled[f] ? "" : "missing"}>{h.filled[f] ? `${field(f)} ✓` : t("{field} missing", { field: field(f) })}</li>)}
@@ -96,12 +97,12 @@ export function ServicePanel({ service, mine, person, isAdmin, canSeeJobs, who, 
               : h.holder !== "household" && <span className="small muted">{t("Only {name} sees the values on OpsTend's pages.", { name: who(h.holder) })}</span>}
           </div>
         );
-      })}
+      }}</List>}
       {own && !has && !editing && (
         <div><Button id={`${id}/set`} name={mine ? t("Set for me") : t("Set for the household")} look="primary" effect="look" onPress={() => setEditing(true)} /></div>
       )}
       {editing && (
-        <form className="stack sub-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(); }}>
           <span className="small muted">{has ? t("Only what you type changes; empty fields stay as they are.") : t("Kept in OpenBao; only OpsTend reads there.")}</span>
           {service.fields.map((f) => (
             <Field key={f} id={`${id}/field/${f}`} name={field(f)} field={`sub-${f}`} type={PLAIN_FIELDS.has(f) ? "text" : "password"} autoComplete="off"

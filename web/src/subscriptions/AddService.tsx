@@ -42,7 +42,7 @@ export function AddService({ categories, onClose, onAdded }: { categories: strin
     <Dialog id="subscriptions/add" name={t("Add a service")} open onClose={onClose}
       footer={<><Button id="subscriptions/add/cancel" name={t("Cancel")} effect="look" onPress={onClose} />
         <Button id="subscriptions/add/add" name={t("Add")} look="primary" effect="change" by="person" call="POST /api/subscriptions/services" busy={busy}
-          disabled={!name.trim() ? t("Give it a name.") : (!theId || fields.length === 0) && t("Give at least one field.")} onPress={add} /></>}>
+          disabled={!name.trim() ? t("Give it a name.") : !theId ? t("Give it an id.") : fields.length === 0 && t("Give at least one field.")} onPress={add} /></>}>
       <div className="stack">
         <Field id="subscriptions/add/name" name={t("Name")} field="service-name" value={name} onChange={setName} />
         <Field id="subscriptions/add/id" name={t("Id")} field="service-id" mono value={theId} onChange={setId} help={t("Lower case letters, digits and dashes; it never changes.")} />

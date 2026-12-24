@@ -105,7 +105,7 @@ function Head({ mine, action }: { mine: boolean; action?: React.ReactNode }) {
   const t = useT();
   return (
     <div className="page-head">
-      <div>
+      <div className="sub-head">
         <h1>{mine ? t("My subscriptions") : t("Subscriptions")}</h1>
         <p className="muted">{mine
           ? t("Your own credentials for streaming and other services. Administrators do not see the values on OpsTend's pages. When an application uses your entry, the value lies with it, and whoever manages it can read it there. Here you see which applications use it.")
