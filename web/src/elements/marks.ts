@@ -135,14 +135,17 @@ function underlay(node: Element, kind: MarkKind): HTMLElement | null {
 
 // --- a node in a drawing ---------------------------------------------------------------
 
-/** An element inside an SVG. The map still draws the marks on its nodes itself. */
-const drawnBySvg = (node: Element): node is SVGGraphicsElement =>
-  node instanceof SVGElement && node.ownerSVGElement !== null && node.getAttribute("data-kind") !== "node";
+/** An element inside an SVG. */
+const drawnBySvg = (node: Element): node is SVGGraphicsElement => node instanceof SVGElement && node.ownerSVGElement !== null;
+/** The class of a part of a mark. A drawing may name itself in `data-drawing`; its own name for
+ * the part is then added (`map-mark`), so that its style sheet reaches it. */
+const classes = (node: Element, part: "mark" | "gap" | "badge", own: string) =>
+  node.hasAttribute("data-drawing") ? `${own} ${node.getAttribute("data-drawing")}-${part}` : own;
 /** Whether the node can hold its copy and badge; a single shape has them beside it. */
 const holds = (node: Element) => /^(g|a|switch)$/.test(node.localName);
 const behind = (node: Element, part: Element) => (holds(node) ? node.prepend(part) : node.before(part));
 const above = (node: Element, part: Element) => (holds(node) ? node.append(part) : node.after(part));
-const OWN = ".mark-svg, .mark-badge";
+const OWN = "[data-mark-part]";
 
 /** The outline of a node once more, without its words. A node made of several parts of the
  * drawing names them with a selector in `data-outline`. */
@@ -165,13 +168,15 @@ function outline(node: Element): SVGGElement {
 
 function copied(node: SVGGraphicsElement, kind: MarkKind): SVGGElement {
   const under = document.createElementNS(SVG, "g");
-  under.setAttribute("class", `mark-svg mark-${kind}`);
+  under.setAttribute("class", classes(node, "mark", `mark-svg mark-${kind}`));
+  under.setAttribute("data-kind", kind);
+  under.setAttribute("data-mark-part", "");
   under.setAttribute("aria-hidden", "true");
   under.append(outline(node));
   if (kind === "problem") {
     // Double: a gap in the colour of the paper, and a thin line in it again.
     const gap = outline(node);
-    gap.setAttribute("class", "mark-gap");
+    gap.setAttribute("class", classes(node, "gap", "mark-gap"));
     under.append(gap, outline(node));
   }
   behind(node, under);
@@ -181,7 +186,8 @@ function copied(node: SVGGraphicsElement, kind: MarkKind): SVGGElement {
 function badge(node: SVGGraphicsElement, kind: MarkKind): SVGElement {
   const box = node.getBBox();
   const badge = document.createElementNS(SVG, "g");
-  badge.setAttribute("class", `mark-badge mark-${kind}`);
+  badge.setAttribute("class", classes(node, "badge", `mark-badge mark-${kind}`));
+  badge.setAttribute("data-mark-part", "");
   badge.setAttribute("aria-hidden", "true");
   const own = holds(node) ? "" : `${node.getAttribute("transform") ?? ""} `;
   badge.setAttribute("transform", `${own}translate(${box.x + box.width}, ${box.y})`);
