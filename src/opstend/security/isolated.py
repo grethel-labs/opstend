@@ -255,6 +255,23 @@ async def scan(
         return await _scan(runner, trivy, ref, mode, known)
 
 
+async def scan_leaving_nothing(
+    runner: Any,
+    trivy: str,
+    ref: str,
+    mode: Mode,
+    known: Callable[[str], dict[str, Any] | None] | None = None,
+) -> Outcome:
+    """`scan` of an image that only has to be read: what was loaded for it does not stay
+    on the machine. Without `--force`, Podman keeps an image that any container uses."""
+    had = await runner.run(["podman", "image", "exists", ref], check=False, timeout=60)
+    try:
+        return await scan(runner, trivy, ref, mode, known)
+    finally:
+        if had.code != 0:
+            await runner.run(["podman", "image", "rm", ref], check=False, timeout=120)
+
+
 async def _scan(
     runner: Any,
     trivy: str,

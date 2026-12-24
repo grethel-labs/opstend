@@ -176,14 +176,9 @@ async def _check(rt: Runtime, runner: Any, ref: str, arch: str) -> ImageCheck:
     if not status.usable:
         reason = tr("The scanner is not trusted: {reason}", reason=status.reason or status.state)
         return ImageCheck(ref=ref, arch=arch, error=reason)
-    had = await runner.run(["podman", "image", "exists", ref], check=False, timeout=60)
-    try:
-        done = await images.scan_image([runner], ref, imagechecks.CHECKS, images._known)
-    finally:
-        # What was loaded only to be read does not stay. Without --force, Podman keeps
-        # an image that any container uses.
-        if had.code != 0:
-            await runner.run(["podman", "image", "rm", ref], check=False, timeout=120)
+    done = await isolated.scan_leaving_nothing(
+        runner, images.TRIVY, ref, imagechecks.CHECKS, images._known
+    )
     if done.report is None:
         return ImageCheck(ref=ref, arch=arch, error=done.reason)
     checks = imagechecks.from_report(done.report)
