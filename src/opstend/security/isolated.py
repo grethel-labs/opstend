@@ -261,14 +261,16 @@ async def scan_leaving_nothing(
     ref: str,
     mode: Mode,
     known: Callable[[str], dict[str, Any] | None] | None = None,
+    keep: Callable[[], bool] = lambda: False,
 ) -> Outcome:
     """`scan` of an image that only has to be read: what was loaded for it does not stay
-    on the machine. Without `--force`, Podman keeps an image that any container uses."""
+    on the machine. Without `--force`, Podman keeps an image that any container uses;
+    `keep`, asked right before removing, says that something is about to make one."""
     had = await runner.run(["podman", "image", "exists", ref], check=False, timeout=60)
     try:
         return await scan(runner, trivy, ref, mode, known)
     finally:
-        if had.code != 0:
+        if had.code != 0 and not keep():
             await runner.run(["podman", "image", "rm", ref], check=False, timeout=120)
 
 

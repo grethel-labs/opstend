@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
+from opstend.core.jobs import JobState
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
 from opstend.i18n import joined, tr
@@ -107,14 +108,24 @@ async def check_offer(rt: Runtime, workload_id: str) -> None:
     tags = (rt.store.get("host", host_id) or {}).get("tags") or []
     arch = next((t.split("=", 1)[1] for t in tags if t.startswith("arch=")), "amd64")
     lock = _hosts.setdefault(rt, {}).setdefault(host_id, asyncio.Lock())
+    tried: set[str] = set()
+
+    def untried() -> dict[str, str]:
+        doc = rt.store.get(KIND, workload_id) or {}
+        return {k: v for k, v in wanted(doc).items() if k not in tried}
+
     try:
-        for key, ref in wanted(rt.store.get(KIND, workload_id) or {}).items():
+        # A newer offer may be stored while this one is checked (`start` then leaves it
+        # to this task): look again until there is nothing new.
+        while todo := untried():
+            key, ref = next(iter(todo.items()))
+            tried.add(key)
             async with lock:  # one image at a time on one host
                 have = ((rt.store.get(KIND, workload_id) or {}).get("checks") or {}).get(key)
                 if have and not have.get("error") and have.get("arch") == arch:
                     continue
                 found = _elsewhere(rt.store, ref, arch) or await _check(
-                    rt, rt.machines[host_id].runner, ref, arch
+                    rt, rt.machines[host_id].runner, ref, arch, workload_id
                 )
                 doc = rt.store.get(KIND, workload_id)
                 if doc is None or key not in wanted(doc):
@@ -166,7 +177,22 @@ def _elsewhere(store: Store, ref: str, arch: str) -> ImageCheck | None:
     return None
 
 
-async def _check(rt: Runtime, runner: Any, ref: str, arch: str) -> ImageCheck:
+def _about_to_use(rt: Runtime, ref: str, workload_id: str) -> bool:
+    """Whether a job under way may have loaded this image without a container of it yet:
+    one of the application, or one that names the digest."""
+    digest = ref.partition("@")[2]
+    under_way = (JobState.SCHEDULED, JobState.RUNNING, JobState.VERIFYING)
+    return any(
+        job.state in under_way
+        and (
+            job.target == f"workload/{workload_id}"
+            or any(digest in str(step.params) for step in job.steps)
+        )
+        for job in rt.engine.list(open_only=True)
+    )
+
+
+async def _check(rt: Runtime, runner: Any, ref: str, arch: str, workload_id: str) -> ImageCheck:
     from opstend.security import fleet
 
     # Only an approved, verified release of the scanner runs (see scanner_trust).
@@ -177,7 +203,12 @@ async def _check(rt: Runtime, runner: Any, ref: str, arch: str) -> ImageCheck:
         reason = tr("The scanner is not trusted: {reason}", reason=status.reason or status.state)
         return ImageCheck(ref=ref, arch=arch, error=reason)
     done = await isolated.scan_leaving_nothing(
-        runner, images.TRIVY, ref, imagechecks.CHECKS, images._known
+        runner,
+        images.TRIVY,
+        ref,
+        imagechecks.CHECKS,
+        images._known,
+        keep=lambda: _about_to_use(rt, ref, workload_id),
     )
     if done.report is None:
         return ImageCheck(ref=ref, arch=arch, error=done.reason)

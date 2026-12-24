@@ -10,6 +10,7 @@ import pytest
 
 from opstend import agent, i18n
 from opstend.adapters.runner import Result
+from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import utcnow
 from opstend.core.policy import Governor, Policy
 from opstend.security import candidates, imagechecks, scanner_trust
@@ -342,3 +343,59 @@ async def test_a_check_that_broke_releases_the_proposal(rt, monkeypatch):  # noq
     with pytest.raises(ValueError):
         await candidates.check_offer(rt, "blog")
     assert len(proposed(rt)) == 1
+
+
+async def test_an_offer_that_arrives_during_a_check_is_checked_before_anything_is_released(rt):  # noqa: F811
+    host = Host(trivy_report())
+    host.gate = asyncio.Event()
+    doc = offered(CANDIDATE)
+    doc.checking_until = utcnow() + timedelta(seconds=candidates.LIMIT_SECONDS)
+    setup(rt, host, doc)
+    candidates.start(rt, "blog")
+    (task,) = rt._tasks
+    for _ in range(50):
+        await asyncio.sleep(0.01)
+    newer = f"docker.io/library/blog:1.2@{OLD}"
+    found = offered(newer)
+    found.checking_until = utcnow() + timedelta(seconds=candidates.LIMIT_SECONDS)
+    rt.store.put("app_update", "blog", found.model_dump(mode="json"))
+    candidates.start(rt, "blog")  # one is running: it has to see the new offer itself
+    assert proposed(rt) == []
+    host.gate.set()
+    await task
+    assert stored(rt)[newer]["image_id"] == ID
+    assert not rt.store.get("app_update", "blog")["checking_until"]
+
+
+def job_on(rt, state, images, target="workload/blog"):  # noqa: F811
+    step = Step(action="workload.update", params={"workload": "blog", "images": images})
+    job = Job(title="Update", category="deploy", target=target, steps=[step], state=state,
+              requested_by="admin")  # fmt: skip
+    rt.store.put("job", job.id, job.model_dump(mode="json"))
+
+
+@pytest.mark.parametrize("state", [JobState.SCHEDULED, JobState.RUNNING, JobState.VERIFYING])
+async def test_the_image_of_an_open_update_is_not_taken_away_under_it(rt, state):  # noqa: F811
+    """The job loaded the image and has no container of it yet: Podman would let it go."""
+    host = Host(trivy_report())
+    setup(rt, host)
+    job_on(rt, state, {"app": CANDIDATE}, target="workload/other")
+    await candidates.check_offer(rt, "blog")
+    assert PULLED in host.images and stored(rt)[CANDIDATE]["image_id"] == ID
+
+
+async def test_any_open_job_of_the_application_keeps_what_was_loaded(rt):  # noqa: F811
+    host = Host(trivy_report())
+    setup(rt, host)
+    job_on(rt, JobState.RUNNING, {})
+    await candidates.check_offer(rt, "blog")
+    assert PULLED in host.images
+
+
+@pytest.mark.parametrize("state", [JobState.AWAITING_APPROVAL, JobState.SUCCEEDED])
+async def test_a_job_that_is_not_under_way_keeps_nothing(rt, state):  # noqa: F811
+    host = Host(trivy_report())
+    setup(rt, host)
+    job_on(rt, state, {"app": CANDIDATE})
+    await candidates.check_offer(rt, "blog")
+    assert PULLED not in host.images
