@@ -91,6 +91,7 @@
  "A node runs another scanner than the verified one": "Un nœud exécute un autre scanner que celui qui a été vérifié",
  "A node takes its networks from the datacenter. Add one there first, then turn on the node's firewall.": "Un nœud prend ses réseaux du centre de données. Ajoutez-en un d'abord là-bas, puis activez le pare-feu du nœud.",
  "A number is needed.": "Il faut un nombre.",
+ "Text is needed.": "Il faut un texte ici.",
  "A one-off command in a Proxmox container runs inside it (run_one_off).": "Une commande unique dans un conteneur Proxmox s'exécute à l'intérieur (run_one_off).",
  "A person": "Une personne",
  "A person asked for it. On a copy of its data, without changing the application.": "Une personne l'a demandé. Sur une copie de ses données, sans modifier l'application.",
