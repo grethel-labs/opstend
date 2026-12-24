@@ -3853,6 +3853,7 @@
  "Tested: waits for approval": "Probado: espera aprobación",
  "Testing models …": "Probando modelos …",
  "Tests the models your providers offer with fixed checks in the maintenance window and switches only to a better one. The previous model stays as a fallback.": "Prueba los modelos que ofrecen tus proveedores con comprobaciones fijas en la ventana de mantenimiento y solo cambia a uno mejor. El modelo anterior se queda como respaldo.",
+ "Text is needed.": "Aquí se necesita un texto.",
  "Text on the button": "Texto del botón",
  "That code is not right.": "Ese código no es correcto.",
  "That code is not right. Check the clock of your phone.": "Ese código no es correcto. Comprueba la hora de tu teléfono.",
