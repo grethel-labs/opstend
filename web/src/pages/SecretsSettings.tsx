@@ -100,7 +100,7 @@ export function SecretsSettings() {
       </Section>
       {data.status?.sealed && <Unseal state={data} onDone={reload} />}
       {data.shares_to_show && <ShowShares onDone={reload} />}
-      {data.provider === "managed" && data.active && <UnsealMode state={data} onDone={reload} />}
+      <UnsealMode state={data} onDone={reload} />
       <AppsOverview />
       {data.active && <NodeAccess />}
       {data.active && <AppAccess />}
@@ -251,16 +251,18 @@ function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
     onDone();
   });
   const name = t("Unsealing after a restart");
-  const who = state.unseal === "auto" ? t("OpsTend unseals OpenBao by itself.") : t("A person unseals OpenBao; your phone hears about it.");
+  const ours = state.provider === "managed";
+  const who = !ours ? t("Not run by OpsTend") : state.unseal === "auto" ? t("OpsTend unseals OpenBao by itself.") : t("A person unseals OpenBao; your phone hears about it.");
+  const changes = ours && state.active;
   return (
     <Section id="secrets/mode" name={name}>
       <div className="stack">
         <Setting id="secrets/unsealing" name={entries?.get("secrets/unsealing")?.name ?? name} type="read" value={who}>
-          {state.unseal === "auto"
+          {!changes ? null : state.unseal === "auto"
             ? <Button id="secrets/unsealing/person" name={t("Let a person unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" onPress={() => change("manual")} />
             : <Button id="secrets/unsealing/auto" name={t("Let OpsTend unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" disabled={!keys.trim() && t("Paste an unseal key first.")} onPress={() => change("auto")} />}
         </Setting>
-        {state.unseal !== "auto" && <Field id="secrets/mode/keys" name={tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}
+        {changes && state.unseal !== "auto" && <Field id="secrets/mode/keys" name={tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}
           type="password" lines={2} mono field="mode-shares" value={keys} onChange={setKeys} />}
         {problem && <Note id="secrets/mode/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
       </div>
@@ -348,18 +350,17 @@ function AppAccess() {
   const { problem, call } = useCall();
   if (error) return <Note id="secrets/apps/not-loaded" name={t("Problem")} text={error} tone="warn" />;
   if (!data) return <Loading />;
-  const at = (a: AccessDoc) => `/api/secrets/apps/${encodeURIComponent(a.name)}`;
   const renew = (a: AccessDoc) => {
     setRemoved("");
     return call(async () => {
-      setIssued(await api.post<Issued>(`${at(a)}/secret-id`, { keep_old: false }));
+      setIssued(await api.post<Issued>(`/api/secrets/apps/${encodeURIComponent(a.name)}/secret-id`, { keep_old: false }));
       reload();
     });
   };
   const remove = (a: AccessDoc) => {
     setRemoved("");
     return call(async () => {
-      await api.del(at(a));
+      await api.del(`/api/secrets/apps/${encodeURIComponent(a.name)}`);
       setRemoved(t("Removed. Its values stay in OpenBao until you remove them."));
       reload();
     });
