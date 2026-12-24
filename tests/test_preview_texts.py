@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 import settings_jobs
 from opstend import actions, settings_change
+from opstend.i18n import translate
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress
 from opstend.workloads.plan import isolation_summary
@@ -64,7 +65,9 @@ def test_a_change_of_settings_is_titled_with_their_labels(client: Any) -> None:
     )
     assert r.status_code == 200, r.text
     job = r.json()
-    assert "Kontakt-E-Mail für die Zertifizierungsstelle" in job["steps"][0]["effect"], job
+    label = "Contact e-mail for the certificate authority"
+    assert translate(label, "de") != label
+    assert translate(label, "de") in job["steps"][0]["effect"], job
     assert "acme_email" not in job["title"]
     english = client.get(f"/api/jobs/{job['id']}").json()["job"]
     assert "Contact e-mail for the certificate authority" in english["title"], english
