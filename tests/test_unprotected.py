@@ -10,13 +10,17 @@ import os
 import stat
 
 import pytest
+from fastapi.testclient import TestClient
 
 from opstend.actions import LiveBackend
 from opstend.adapters import linux
 from opstend.adapters.runner import CommandError, Result
 from opstend.agent import check as agent_check
+from opstend.api.app import build_app
+from opstend.config import Config
 from opstend.core.jobs import NOTE
 from opstend.core.store import Store
+from opstend.runtime import Runtime
 from opstend.security import scanner
 from opstend.workloads import volume_owner as vo
 from opstend.workloads.volume_owner import Maps, Refused, Volume
@@ -355,3 +359,18 @@ async def test_the_job_says_what_it_did_and_what_it_left():
     backend = LiveBackend(Store(), {}, {}, {HOST: machine(Podman(fail="left"))})
     done = await backend._call("container.protect", {"host": HOST, "name": "app-copy"})
     assert "opstend-notes-data/pipe (it is a device, socket or pipe)" in str(done[NOTE])
+
+
+def test_the_job_has_a_short_title_and_says_the_rest_as_its_effect():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        session = client.get("/api/session", headers={"accept-language": "en"}).json()
+        client.headers["x-csrf-token"] = session["csrf"]
+        [found] = scanner.unprotected_findings(
+            "linux:nuc-c", [linux.Unprotected("web-copy", "web", True)]
+        )
+        rt.store.put("finding", found.id, found.model_dump(mode="json"))
+        job = client.post(f"/api/security/findings/{found.id}/fix").json()
+        assert job["title"] == "Create the copy web-copy anew with protection"
+        assert "Its original keeps running" in job["steps"][0]["effect"]
+        assert job["state"] == "awaiting_approval"

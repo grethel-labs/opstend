@@ -966,6 +966,15 @@ def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
     )
 
 
+def short_title(action: str, params: dict[str, Any]) -> str:
+    """The title of a job whose preview (`descriptions`) is a paragraph; "" otherwise."""
+    if action == "container.protect":
+        return tr("Create the copy {name} anew with protection", name=params["name"])
+    if action == "container.remove_unprotected":
+        return tr("Remove the copy {name} without protection", name=params["name"])
+    return ""
+
+
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
     n = lambda kind, key: lambda p: _name(store, kind, p.get(key))  # noqa: E731
     w = n("workload", "workload")
