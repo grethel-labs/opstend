@@ -4,12 +4,16 @@ the update says it (#231, #232)."""
 import asyncio
 import json
 import logging
+from datetime import timedelta
 
 import pytest
 
 from opstend import agent, i18n
 from opstend.adapters.runner import Result
+from opstend.core.models import utcnow
+from opstend.core.policy import Governor, Policy
 from opstend.security import candidates, imagechecks, scanner_trust
+from opstend.selfmanage.reconciler import Observations, Reconciler
 from opstend.workloads import updates
 from test_image_checks import APP, TOKEN, trivy_report
 from test_vulnerability_data import rt  # noqa: F401
@@ -273,3 +277,68 @@ async def test_why_a_check_did_not_run_is_told_in_the_readers_language(rt):  # n
     german = i18n.render(line.meta(), "de")
     assert "wurde nicht geprüft" in german and ".." not in german
     assert line.split(": ", 1)[1].split(":")[0] not in german
+
+
+# --- what OpsTend proposes itself waits for the check, but not for ever (#231) -----------
+
+
+def proposed(rt, now=None):  # noqa: F811
+    running = {"name": "app", "image": f"docker.io/library/blog:1.0@{OLD}"}
+    w = rt.store.get("workload", "blog")
+    rt.store.put("workload", "blog", {**w, "state": "running", "services": [running]})
+    obs = Observations(
+        workloads=[rt.store.get("workload", "blog")], app_updates=rt.store.list("app_update")
+    )
+    found = Reconciler(Governor(Policy()), rt.engine).propose(obs, now)
+    return [p for p in found if any(s.action == "workload.update" for s in p.steps)]
+
+
+async def test_a_new_offer_says_until_when_its_check_is_awaited():
+    class Registry:
+        async def tags(self, image):
+            return ["1.0", "1.1"]
+
+        async def digest(self, image):
+            return NEW
+
+    w = updates.Workload.model_validate(
+        {**APP, "services": [{"name": "app", "image": f"docker.io/library/blog:1.0@{OLD}"}]}
+    )
+    found = await updates.find(w, "minor", Registry(), Host())
+    wait = (found.checking_until - found.checked_at).total_seconds()
+    assert 0 < wait <= candidates.LIMIT_SECONDS + 1
+    found.checks = {CANDIDATE: candidates.ImageCheck(image_id=ID)}
+    again = await updates.find(w, "minor", Registry(), Host(), found)
+    assert again.checking_until is None
+
+
+async def test_the_proposal_waits_for_the_check_and_then_carries_its_result(rt):  # noqa: F811
+    host = Host(trivy_report())
+    doc = offered(CANDIDATE)
+    doc.checking_until = utcnow() + timedelta(seconds=candidates.LIMIT_SECONDS)
+    setup(rt, host, doc)
+    assert proposed(rt) == []
+    await candidates.check_offer(rt, "blog")
+    (proposal,) = proposed(rt)
+    text = await rt.engine.registry.get("workload.update").preview(proposal.steps[0].params, None)
+    assert "github-pat" in text
+
+
+async def test_a_check_that_never_ends_does_not_hold_the_proposal_back(rt):  # noqa: F811
+    doc = offered(CANDIDATE)
+    doc.checking_until = utcnow() - timedelta(seconds=1)
+    setup(rt, Host(), doc)
+    assert len(proposed(rt)) == 1
+
+
+async def test_a_check_that_broke_releases_the_proposal(rt, monkeypatch):  # noqa: F811
+    async def broken(*_):
+        raise ValueError("broken")
+
+    doc = offered(CANDIDATE)
+    doc.checking_until = utcnow() + timedelta(seconds=candidates.LIMIT_SECONDS)
+    setup(rt, Host(), doc)
+    monkeypatch.setattr(candidates, "_check", broken)
+    with pytest.raises(ValueError):
+        await candidates.check_offer(rt, "blog")
+    assert len(proposed(rt)) == 1

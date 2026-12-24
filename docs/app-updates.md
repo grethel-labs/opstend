@@ -51,6 +51,9 @@ downloads it again), and an image a container uses is never removed. Each digest
 once per platform, one image at a time on a host. The look follows the catalog's look
 schedule. A check that is still running, failed or was not possible never holds back or delays
 an offer: the preview says that the image was not checked, and you can approve all the same.
+The update OpsTend proposes by itself waits for the check, so that the job you approve says
+what is inside the new image; at the latest after the scanner's time limit (45 minutes) it is
+proposed without a result. You can update by hand at any time.
 A release built from source is checked when it is built, which is after you approve its
 update.
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import weakref
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
@@ -23,7 +23,7 @@ from pydantic import Field
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
 from opstend.i18n import joined, tr
-from opstend.security import imagechecks, images, scanner_trust
+from opstend.security import imagechecks, images, isolated, scanner_trust
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -32,6 +32,9 @@ log = logging.getLogger("opstend.security")
 
 KIND = "app_update"
 SHOWN = 5  # findings of one image named in a preview
+# How long OpsTend's own proposal waits for a check: what the scanner may take for one
+# image, to download and to read it.
+LIMIT_SECONDS = 1800 + isolated.SCAN_SECONDS
 
 
 class ImageCheck(Localized):
@@ -104,21 +107,54 @@ async def check_offer(rt: Runtime, workload_id: str) -> None:
     tags = (rt.store.get("host", host_id) or {}).get("tags") or []
     arch = next((t.split("=", 1)[1] for t in tags if t.startswith("arch=")), "amd64")
     lock = _hosts.setdefault(rt, {}).setdefault(host_id, asyncio.Lock())
-    for key, ref in wanted(rt.store.get(KIND, workload_id) or {}).items():
-        async with lock:  # one image at a time on one host
-            have = ((rt.store.get(KIND, workload_id) or {}).get("checks") or {}).get(key)
-            if have and not have.get("error") and have.get("arch") == arch:
-                continue
-            found = _elsewhere(rt.store, ref, arch) or await _check(
-                rt, rt.machines[host_id].runner, ref, arch
-            )
-            doc = rt.store.get(KIND, workload_id)
-            if doc is None or key not in wanted(doc):
-                continue  # no longer offered
-            checks = {**(doc.get("checks") or {}), key: found.model_dump(mode="json")}
-            await rt.write(
-                {"op": "put", "kind": KIND, "id": workload_id, "data": {**doc, "checks": checks}}
-            )
+    try:
+        for key, ref in wanted(rt.store.get(KIND, workload_id) or {}).items():
+            async with lock:  # one image at a time on one host
+                have = ((rt.store.get(KIND, workload_id) or {}).get("checks") or {}).get(key)
+                if have and not have.get("error") and have.get("arch") == arch:
+                    continue
+                found = _elsewhere(rt.store, ref, arch) or await _check(
+                    rt, rt.machines[host_id].runner, ref, arch
+                )
+                doc = rt.store.get(KIND, workload_id)
+                if doc is None or key not in wanted(doc):
+                    continue  # no longer offered
+                checks = {**(doc.get("checks") or {}), key: found.model_dump(mode="json")}
+                await rt.write(
+                    {
+                        "op": "put",
+                        "kind": KIND,
+                        "id": workload_id,
+                        "data": {**doc, "checks": checks},
+                    }
+                )
+    finally:
+        if not (task := asyncio.current_task()) or not task.cancelling():
+            await _release(rt, workload_id)
+
+
+async def _release(rt: Runtime, workload_id: str) -> None:
+    """Nothing is awaited any more: what has no result by now was not checked."""
+    doc = rt.store.get(KIND, workload_id)
+    if doc and doc.get("checking_until"):
+        data = {**doc, "checking_until": None}
+        await rt.write({"op": "put", "kind": KIND, "id": workload_id, "data": data})
+
+
+def awaiting(doc: dict[str, Any], found_at: datetime) -> datetime | None:
+    """Until when the check of a freshly found offer is awaited; None: nothing to check."""
+    if wanted(doc).keys() <= (doc.get("checks") or {}).keys():
+        return None
+    return found_at + timedelta(seconds=LIMIT_SECONDS)
+
+
+def awaited(docs: list[dict[str, Any]], now: datetime) -> set[str]:
+    """The applications whose offered images are still being checked."""
+    return {
+        str(d.get("id"))
+        for d in docs
+        if (until := d.get("checking_until")) and now < datetime.fromisoformat(until)
+    }
 
 
 def _elsewhere(store: Store, ref: str, arch: str) -> ImageCheck | None:
