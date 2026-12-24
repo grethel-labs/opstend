@@ -251,7 +251,7 @@ function RunForm({ hosts, start, guided, engines }: { hosts: HostChoice[]; start
               ) : (
                 <>
                   {chosenSource.model === "text"
-                    ? <Field id="models/run/model-text" name={t("Model")} field="model-service-model-text" mono share="value" value={modelText} onChange={setModelText} />
+                    ? <Field id="models/run/model-text" name={t("Model")} field="model-service-model-text" mono value={modelText} onChange={setModelText} />
                     : <b className="small">{t("Model")}</b>}
                   {chosen && <span className="small muted">{where(chosen)} · {room(chosen)}</span>}
                   {chosen?.notes.map((n) => <span key={n} className="small">{n}</span>)}
@@ -266,11 +266,11 @@ function RunForm({ hosts, start, guided, engines }: { hosts: HostChoice[]; start
             </>
           )}
           {chosenSource?.names && (
-            <Field id="models/run/names" name={t("Address or name clients use")} field="model-service-names" mono share="value" value={names} onChange={setNames}
+            <Field id="models/run/names" name={t("Address or name clients use")} field="model-service-names" mono value={names} onChange={setNames}
               help={t("It goes into the service's own certificate. Several are separated by commas.")} />
           )}
           {chosenSource && !chosenSource.connection && (
-            <Field id="models/run/url" name={t("Address of its API")} field="model-service-url" mono share="value" value={url} onChange={setUrl}
+            <Field id="models/run/url" name={t("Address of its API")} field="model-service-url" mono value={url} onChange={setUrl}
               help={t("OpenAI-compatible, at the host's address and port {port}. The adapter has no action connection, so OpsTend cannot ask the service where it is.", { port: chosenSource.port })} />
           )}
           {chosenSource?.context && (

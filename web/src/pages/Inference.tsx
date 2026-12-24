@@ -140,7 +140,7 @@ export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: Start 
               <ul>{other.map((c) => <li key={key(c)}>{c.name} · {where(c)}: {c.reasons.join("; ")}</li>)}</ul>
             </details>
           )}
-          <Field id="models/setup/names" name={t("Address or name clients use")} field="inference-names" mono share="value" value={names} onChange={setNames}
+          <Field id="models/setup/names" name={t("Address or name clients use")} field="inference-names" mono value={names} onChange={setNames}
             help={t("It goes into the service's own certificate. Several are separated by commas.")} />
           <Switch id="models/setup/use" name={t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")} field="inference-use" on={use} onChange={setUse} />
           {chosen && (
@@ -445,7 +445,7 @@ function AddModel({ base, start, engine, models, verified }: {
   };
   return (
     <form className="stack" data-testid="model-add" onSubmit={(e) => { e.preventDefault(); void prepare(); }}>
-      <Field id={`${base}/repository`} name={t("Hugging Face repository")} field="hub-repository" mono share="value" placeholder="owner/name" readOnly={!!verified} value={repository} onChange={setRepository} />
+      <Field id={`${base}/repository`} name={t("Hugging Face repository")} field="hub-repository" mono placeholder="owner/name" readOnly={!!verified} value={repository} onChange={setRepository} />
       <Choice id={`${base}/like`} name={t("Same architecture as")} field="hub-like" value={like} onChange={setLike}
         options={[{ value: "", name: "–" }, ...models.map((m) => ({ value: m.id, name: m.id }))]}
         help={t("Its options, context and reviewed chat template are taken; the template in the file is never used.")} />
@@ -462,7 +462,7 @@ function AddModel({ base, start, engine, models, verified }: {
                 {f.profiles && Object.entries(f.profiles).map(([name, p]) => ` · ${name}: ${p.fits ? t("fits ({need} MB)", { need: p.need_mb }) : t("does not fit ({need} of {budget} MB)", { need: p.need_mb, budget: p.budget_mb })}`).join("")}
               </span></span>,
             }))} />
-          <Field id={`${base}/model-id`} name={t("Model id")} field="hub-id" mono share="value" placeholder="qwen4-35b-a3b-uncensored" value={id} onChange={setId} />
+          <Field id={`${base}/model-id`} name={t("Model id")} field="hub-id" mono placeholder="qwen4-35b-a3b-uncensored" value={id} onChange={setId} />
           <div><Button id={`${base}/prepare`} name={t("Prepare")} look="primary" effect="change" submit call="POST /api/model-table"
             disabled={!chosen && t("Choose a model")} onPress={prepare} /></div>
         </>
