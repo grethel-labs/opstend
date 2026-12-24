@@ -372,6 +372,15 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 .settings-rows > div + div { border-top: 1px solid var(--line); }
 /* three ways beside each other also on a narrow phone */
 @media (max-width: 599px) { .settings-rows .chips { gap: 6px; } .settings-rows .chips button { padding-inline: 10px; font-size: 1rem; } }
+.settings-entry { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* asked, not set: each box beside its name, as a setting stands */
+.settings-asked > * { padding-block: 12px; }
+.settings-ticks { border: 0; margin: 0; padding-inline: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.settings-ticks legend { font-weight: 600; font-size: 0.9375rem; float: left; width: 100%; }
+@media (min-width: 700px) {
+  .settings-asked > .ask-for { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); column-gap: 24px; }
+  .settings-asked > .ask-for > :not(label, .choice-name, .help) { grid-column: 2; grid-row: 1; }
+}
 
 /* Storage and recovery (design-look.md section 16) */
 .storage-location { display: grid; gap: 8px; }
