@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Job } from "../api";
 import { Icon } from "../components/Icon";
-import { Card, useJobFlow } from "../components/ui";
+import { useJobFlow } from "../components/ui";
+import { Button, Field, Section, type ActionResult } from "../elements";
 import { useLang, useT, useTn, when } from "../lib";
 import { JobsLine } from "./JobsLine";
 import type { Use, VaultState } from "./model";
@@ -69,11 +70,11 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   const answered = status !== null || absent || error !== null;
   useEffect(() => { if (answered) onAnswer?.(); }, [answered, onAnswer]);
 
-  function connect(connected: boolean) {
+  function connect(connected: boolean): Promise<ActionResult> {
     const sent = connected
       ? { connected, organisation, client_id: clientId, client_secret: clientSecret, password }
       : { connected };
-    void flow.start(async () => {
+    return flow.start(async () => {
       try {
         const made = await api.put<{ job: string }>("/api/subscriptions/vault", sent);
         return (await api.get<{ job: Job }>(`/api/jobs/${encodeURIComponent(made.job)}`)).job;
@@ -85,10 +86,12 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   }
 
   if (absent) return null;
-  if (error && !status) return <Card title={t("Password manager")}><div className="banner warn" role="alert">{error}</div></Card>;
+  const card = (inside: ReactNode) => <Section id="subscriptions/vault" name={t("Password manager")}>{inside}</Section>;
+  if (error && !status) return card(<div className="banner warn" role="alert">{error}</div>);
   if (!status) return null;
   // Without a connection there is nothing to read: the server answers its default state then.
   const state = shownState(status.connected, status.state);
+  const missing = [!clientId && t("Client ID"), !clientSecret && t("Client secret"), !password && t("Master password")].filter(Boolean).join(", ");
   const [label, sentence] = text(state);
   const steps = [
     t("Vaultwarden has its public HTTPS address (its setting Domain)."),
@@ -98,8 +101,7 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
     t("Confirm OpsTend's account in the organisation."),
     t("Create the collection \"Household\" and one per person, named like the person in the Directory; give OpsTend \"can view\" and each person their own."),
   ];
-  return (
-    <Card title={t("Password manager")}>
+  return card(
       <div className="stack" data-testid="sub-vault-card">
         <div className="row">
           <StatePill state={state} testId="sub-vault-state">{label}</StatePill>
@@ -121,28 +123,28 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
           </div>
         )}
         {status.connected ? (
-          <div><button type="button" className="btn" disabled={flow.busy} onClick={() => connect(false)}>{t("Disconnect")}</button></div>
+          <div><Button id="subscriptions/vault/disconnect" name={t("Disconnect")} effect="change" call="PUT /api/subscriptions/vault" busy={flow.busy} onPress={() => connect(false)} /></div>
         ) : (
           <>
             <ol className="sub-setup" data-testid="sub-vault-steps">
               {steps.map((s, i) => <li key={i}>{s}</li>)}
               <li>
                 <span>{t("Give OpsTend's personal API key (in the web vault under Account settings, Security, Keys) and its master password here. Until the job is approved, OpsTend keeps what you enter sealed; it is deleted if the job is refused or fails.")}</span>
-                <form className="stack sub-form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); connect(true); }}>
-                  <label className="lbl">{t("Organisation")}<input className="field" name="vault-organisation" autoComplete="off" value={organisation} onChange={(e) => setOrganisation(e.target.value)} /></label>
-                  <label className="lbl">{t("Client ID")}<input className="field mono" name="vault-client-id" autoComplete="off" spellCheck={false} placeholder="user.…" value={clientId} onChange={(e) => setClientId(e.target.value)} /></label>
-                  <SecretField label={t("Client secret")} name="vault-client-secret" value={clientSecret} onChange={setClientSecret} />
-                  <SecretField label={t("Master password")} name="vault-password" value={password} onChange={setPassword} />
-                  <div><button className="btn primary" disabled={flow.busy || !clientId || !clientSecret || !password}>{t("Connect as a job")}</button></div>
+                <form className="stack" autoComplete="off" onSubmit={(e) => { e.preventDefault(); void connect(true); }}>
+                  <Field id="subscriptions/vault/organisation" name={t("Organisation")} field="vault-organisation" autoComplete="off" value={organisation} onChange={setOrganisation} />
+                  <Field id="subscriptions/vault/client-id" name={t("Client ID")} field="vault-client-id" mono autoComplete="off" spellCheck={false} placeholder="user.…" value={clientId} onChange={setClientId} />
+                  <SecretField id="subscriptions/vault/client-secret" label={t("Client secret")} name="vault-client-secret" value={clientSecret} onChange={setClientSecret} />
+                  <SecretField id="subscriptions/vault/password" label={t("Master password")} name="vault-password" value={password} onChange={setPassword} />
+                  <div><Button id="subscriptions/vault/connect" name={t("Connect as a job")} look="primary" effect="change" call="PUT /api/subscriptions/vault" submit busy={flow.busy}
+                    disabled={missing !== "" && t("Still missing: {fields}", { fields: missing })} onPress={() => connect(true)} /></div>
                 </form>
               </li>
             </ol>
           </>
         )}
-        {status.connected && state !== "unsupported" && <ReadNow uses={uses} onRead={async () => { await load(); await reload(); }} />}
+        {status.connected && state !== "unsupported" && <ReadNow base="subscriptions/vault" uses={uses} onRead={async () => { await load(); await reload(); }} />}
         {flow.dialog}
       </div>
-    </Card>
   );
 }
 
@@ -171,48 +173,45 @@ export function StatePill({ state, testId, children }: { state: ShownState; test
 
 /** A field for a secret being typed: hidden by default, an eye button shows what was typed. The
  * value stays in the form's own state only. */
-function SecretField({ label, name, value, onChange }: { label: string; name: string; value: string; onChange: (v: string) => void }) {
+function SecretField({ id, label, name, value, onChange }: { id: string; label: string; name: string; value: string; onChange: (v: string) => void }) {
   const t = useT();
   const [shown, setShown] = useState(false);
-  const id = useId();
   return (
-    <div className="lbl">
-      <label htmlFor={id}>{label}</label>
-      <span className="secret-field">
-        <input id={id} className="field" type={shown ? "text" : "password"} name={name} autoComplete="new-password" spellCheck={false}
-          value={value} onChange={(e) => onChange(e.target.value)} />
-        <button type="button" className="btn small" aria-pressed={shown} aria-label={t("Show what is typed in {field}", { field: label })}
-          onClick={() => setShown(!shown)}><Icon name="eye" size={16} /></button>
-      </span>
+    <div className="secret-field">
+      <Field id={id} name={label} field={name} type={shown ? "text" : "password"} secret autoComplete="new-password" spellCheck={false} value={value} onChange={onChange} />
+      <Button id={`${id}/show`} name={t("Show what is typed in {field}", { field: label })} icon="eye" iconOnly small effect="look" by="person" pressed={shown} onPress={() => setShown(!shown)} />
     </div>
   );
 }
 
 /** Read the password manager now instead of at its next quarter hour (operators). */
-export function ReadNow({ onRead, uses }: { onRead: () => Promise<unknown>; uses: Use[] }) {
+export function ReadNow({ base, onRead, uses }: { base: string; onRead: () => Promise<unknown>; uses: Use[] }) {
   const t = useT();
   const tn = useTn();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Synced | null>(null);
   const [error, setError] = useState<string | null>(null);
-  async function read() {
+  async function read(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     setDone(null);
     try {
       setDone(await api.post<Synced>("/api/subscriptions/sync", {}));
       await onRead();
+      return { ok: true };
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : String(e));
+      const reason = e instanceof ApiError ? e.message : String(e);
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
   return (
     <div className="stack" data-testid="sub-read-now">
-      <div><button type="button" className="btn" disabled={busy} onClick={() => void read()}>{busy ? t("Reading …") : t("Read now")}</button></div>
+      <div><Button id={`${base}/read`} name={busy ? t("Reading …") : t("Read now")} effect="change" by="person" call="POST /api/subscriptions/sync" busy={busy} onPress={read} /></div>
       {done && <span className="small" role="status">{done.connected ? tn("Read: {count} entry changed.", "Read: {count} entries changed.", done.changed) : t("The password manager is not connected.")}</span>}
-      {done && <JobsLine ids={done.jobs ?? []} canSeeJobs uses={uses} />}
+      {done && <JobsLine base={base} ids={done.jobs ?? []} canSeeJobs uses={uses} />}
       {error && <div className="banner warn" role="alert">{error}</div>}
     </div>
   );
