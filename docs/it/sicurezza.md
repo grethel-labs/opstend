@@ -266,6 +266,11 @@ noto resta, l'hardening degli host continua a essere controllato, e i passi di
 protezione basati su rilievi noti vanno avanti. OpsTend ripara e sposta un servizio che
 gestisce come ogni applicazione.
 
+Un'immagine proposta da un aggiornamento viene controllata già quando viene proposta (segreti
+incorporati e impostazioni dell'immagine), e l'anteprima dell'aggiornamento ne dice il risultato
+([Aggiornamenti delle applicazioni](aggiornamenti-applicazioni.md#che-cosa-contiene-unimmagine-appena-proposta)). I rilievi sono da esaminare;
+non bloccano nulla.
+
 Oltre alle falle nei pacchetti di un'immagine, la scansione segnala gli **avvisi di
 sicurezza del software dell'applicazione stessa** che riguardano la sua versione in
 esecuzione: gli avvisi di GitHub sul suo repository sorgente e le voci di OSV che lo

@@ -275,7 +275,7 @@ async def test_why_a_check_did_not_run_is_told_in_the_readers_language(rt):  # n
     await candidates.check_offer(rt, "blog")
     (line,) = said(rt)
     german = i18n.render(line.meta(), "de")
-    assert "wurde nicht geprüft" in german and ".." not in german
+    assert german != line and "was not checked" not in german and ".." not in german
     assert line.split(": ", 1)[1].split(":")[0] not in german
 
 

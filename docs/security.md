@@ -275,8 +275,9 @@ Findings are for review; nothing is blocked yet.
 **Containerfiles and image settings.** The exact Containerfile of a source build is checked
 before the build, in the stages the build really runs (the chosen target or the last stage,
 and the stages it builds on; a file whose stages cannot be told apart for sure, for example
-with heredocs, is checked as a whole) (the scanner reads it from a volume made for that scan, without network), and the configuration of the
-finished or pulled image (user, health check, environment) after it, including what a
+with heredocs, is checked as a whole). The scanner reads it from a volume made for that scan, without
+network. The configuration of the
+finished or pulled image (user, health check, environment) is checked after the build or pull, including what a
 mounted file system does not show. Each finding names the rule, where it applies (a line, an
 instruction, the image configuration) and the remedy for the person who writes the adapter or
 the image. Where OpsTend's own deployment does not use or contains an image's default, the

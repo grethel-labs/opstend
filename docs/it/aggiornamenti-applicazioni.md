@@ -38,6 +38,27 @@ l'aggiornamento si ferma prima che cambi qualcosa e lo dice. Un'immagine indicat
 digest (quella di ogni servizio di sistema) resta indicata così dopo l'aggiornamento;
 una indicata dal solo tag mantiene il suo tag ed esegue il digest approvato.
 
+## Che cosa contiene un'immagine appena proposta
+
+Dopo aver salvato un'offerta, OpsTend controlla ogni immagine di un registry appena proposta
+in cerca di [segreti incorporati e impostazioni dell'immagine](sicurezza.md), in secondo
+piano, sull'host dell'applicazione. L'anteprima dell'aggiornamento dice che cosa ha trovato,
+per esattamente quel digest: la regola, il punto nell'immagine, la gravità e l'ID
+dell'immagine, mai un valore; e quali impostazioni la distribuzione sostituisce o limita.
+
+**Da sapere:** l'host scarica un'immagine appena proposta già per questo controllo, non solo
+quando approvi. Ciò che è stato scaricato solo per il controllo viene rimosso subito dopo
+(approvando la si scarica di nuovo), e un'immagine usata da un container non viene mai
+rimossa. Ogni digest viene controllato una volta per piattaforma, un'immagine alla volta su
+un host. La ricerca segue la pianificazione del catalogo. Un controllo ancora in corso,
+fallito o impossibile non trattiene né ritarda mai un'offerta: l'anteprima dice che
+l'immagine non è stata controllata, e puoi approvare lo stesso. L'aggiornamento che OpsTend
+propone da sé aspetta il controllo, così l'operazione che approvi dice che cosa contiene la
+nuova immagine; al più tardi dopo il limite di tempo dello scanner (45 minuti) viene
+proposto senza risultato. Puoi aggiornare a mano in qualsiasi momento. Una versione
+costruita dai sorgenti viene controllata quando viene costruita, quindi dopo che hai
+approvato il suo aggiornamento.
+
 ## Note di rilascio e avvisi di sicurezza
 
 In **Versioni**, nella pagina di un'applicazione, ogni versione offerta (tranne una
