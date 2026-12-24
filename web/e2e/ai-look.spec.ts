@@ -54,6 +54,18 @@ test("who answers whom is drawn from Zorec over the gateway to the engines", asy
   await expect(page.getByRole("img", { name: /^Replacing downloads and checks/ })).toContainText("Standard battery");
 });
 
+test("states stand at the right edge of their card, and the reference beside the heading", async ({ page }) => {
+  await open(page);
+  for (const card of await page.locator(".ai-card").all()) {
+    const state = card.locator(".row.between .pill");
+    const [outer, inner] = [await card.boundingBox(), await state.boundingBox()];
+    expect(Math.abs(outer!.x + outer!.width - (inner!.x + inner!.width))).toBeLessThan(2);
+  }
+  await page.goto("/#/apps/write");
+  const [words, link] = [await page.locator(".ai-head").boundingBox(), await page.getByRole("link", { name: "Every field explained" }).boundingBox()];
+  expect(link!.x).toBeGreaterThan(words!.x + words!.width);
+});
+
 test("Inference has one id for each part, and asking an engine is for a person", async ({ page }) => {
   let asked: unknown = null;
   await page.route("**/api/model-table/refresh", (route) => { asked = route.request().postDataJSON(); return route.fulfill({ status: 202, json: {} }); });

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Loading } from "../components/ui";
-import { Button, Choice, Field, Link, List, Section, Switch, Table, type ActionResult } from "../elements";
+import { Button, Choice, Field, Link, List, Section, State, Switch, Table, type ActionResult, type Tone } from "../elements";
 import { useCan, useData, useT, useTn } from "../lib";
 import { Flow } from "../look/drawings";
 import "./ai.css";
@@ -44,7 +44,7 @@ export function InferenceCards({ engines, gateway }: { engines: EngineCard[]; ga
   const head = (c: { id: string; name: string; state: string }) => (
     <div className="row between">
       <Link id={`models/running/${enc(c.id)}/open`} name={c.name} to={`/apps/${c.id}`} />
-      <span className="small">{c.state === "running" ? t("Running") : c.state}</span>
+      <State tone={c.state === "running" ? "ok" : "plain"}>{c.state === "running" ? t("Running") : c.state}</State>
     </div>
   );
   return (
@@ -328,6 +328,8 @@ function Discovered({ engine, discovery, models, start, reload }: {
   );
 }
 
+const ADMISSION_TONE: Record<string, Tone> = { verified: "ok", blocked: "bad", checking: "info" };
+
 function CandidateCard({ candidate: c, base, engine, discovery, models, start, admit }: {
   candidate: Candidate; base: string; engine: string; discovery: Discovery; models: TableModel[];
   start: Start; admit: (files: string[]) => Promise<ActionResult>;
@@ -359,7 +361,7 @@ function CandidateCard({ candidate: c, base, engine, discovery, models, start, a
     <div className="stack ai-card" data-testid="model-candidate">
       <div className="row between">
         <b className="mono ai-long">{c.repository}</b>
-        <span className="small">{admission[c.admission] ?? c.admission}</span>
+        <State tone={ADMISSION_TONE[c.admission] ?? "plain"}>{admission[c.admission] ?? c.admission}</State>
       </div>
       <span className="small muted">
         {t("Commit {commit}, license {license}", { commit: c.revision?.slice(0, 12) || "–", license: c.license || "–" })}

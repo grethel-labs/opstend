@@ -56,7 +56,7 @@ export function WriteAdapter() {
   return (
     <>
       <div className="page-head">
-        <div>
+        <div className="ai-head">
           <div className="eyebrow"><Link id="write-adapter/applications" name={t("Applications")} to="/apps" /></div>
           <h1>{t("Write an adapter")}</h1>
           <p className="muted">{t("Describe how the software runs. OpsTend checks it, you try it in a sealed sandbox, and an administrator approves it for operation.")}</p>
