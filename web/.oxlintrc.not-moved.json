@@ -2,12 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "overrides": [
     {
-      "files": [
-        "src/demo/model/BrowserModel.tsx",
-        "src/pages/Login.tsx",
-        "src/pages/Setup.tsx",
-        "src/pages/Users.tsx"
-      ],
+      "files": [],
       "rules": {
         "react/forbid-elements": "off"
       }
