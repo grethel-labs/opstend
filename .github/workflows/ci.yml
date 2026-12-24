@@ -299,7 +299,9 @@ jobs:
         include:
           - { browser: chromium, projects: "desktop desktop-management guide fresh" }
           - { browser: chromium, projects: "phone narrow zorec" }
-          - { browser: chromium, projects: "accessibility large online-demo unit" }
+          - { browser: chromium, projects: "accessibility online-demo unit" }
+          # Measures times: alone on its runner, or what runs beside it is measured too.
+          - { browser: chromium, projects: "large" }
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           # Two jobs: together they were the longest one, and so the whole run's length.
           - { browser: webkit, projects: "safari" }

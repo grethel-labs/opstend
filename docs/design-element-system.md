@@ -12,6 +12,7 @@ Where the build differs from this design:
 - `data-zorec-private` stays: it marks what only a person sees (typed text counts as
   secret, Zorec closes his eyes).
 - The server's own guidance names elements by the ids in `src/opstend/zorec/page_targets.json`.
+
 Goes together with the new look of the web app (designed separately): both replace the
 same base components, so they should be built once.
 
@@ -362,7 +363,9 @@ How it is held:
 - A test `elements.perf.spec.ts` in the `large` project (the demo with 200 machines and
   800 guests) opens the heaviest pages, slows the CPU four times through the browser's
   debugging protocol, runs each operation 50 times and compares the 95th percentile with
-  the budget. Over budget fails CI.
+  the budget. Over budget fails CI. What is too short to be timed alone under the slowed
+  processor, such as the index after one change, is measured as a group of calls, and in CI
+  the `large` project runs on a machine of its own.
 - "0 renders" is checked with React's profiler: marking 500 elements commits nothing.
 - A unit test fills the register with 5,000 and 50,000 entries in Node and checks that
   the time grows no faster than the count.
