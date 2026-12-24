@@ -1,5 +1,6 @@
 // Before a self-update restarts the service, everyone signed in sees it coming, five
-// minutes ahead. Jobs a restart would cut off may finish first, up to a latest time. Then
+// minutes ahead. Jobs a restart would cut off may finish first, up to a latest time; if one
+// still runs then, OpsTend does not restart and the notice goes. Otherwise
 // the page waits for OpsTend to answer again and loads itself anew, with the new version's
 // web app. Sessions survive the restart, so nobody has to sign in again.
 import { useEffect, useState } from "react";
@@ -30,6 +31,7 @@ export function RestartNotice() {
   useEffect(
     () =>
       onLive((event) => {
+        if (event.type === "restart" && event.version === null) setAnnounced(null); // called off
         if (event.type === "restart" && typeof event.version === "string" && typeof event.at === "string") {
           setNow(Date.now()); // the clock only ticks while a restart is announced
           setAnnounced({
@@ -92,8 +94,8 @@ export function RestartNotice() {
           ? t("OpsTend is restarting with version {version}. This page connects again by itself, and you stay signed in.", { version: announced.version })
           : waiting
             ? tn(
-                "OpsTend updates to {version} once {count} running job has finished, at the latest at {time}; a job still running then is interrupted. You stay signed in.",
-                "OpsTend updates to {version} once {count} running jobs have finished, at the latest at {time}; jobs still running then are interrupted. You stay signed in.",
+                "OpsTend updates to {version} once {count} running job has finished. If it still runs at {time}, OpsTend stays on its version. You stay signed in.",
+                "OpsTend updates to {version} once {count} running jobs have finished. If they still run at {time}, OpsTend stays on its version. You stay signed in.",
                 jobs,
                 { version: announced.version, count: jobs, time: latest },
               )

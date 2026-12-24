@@ -837,17 +837,23 @@ def test_after_the_countdown_running_jobs_finish_before_the_restart(tmp_path, mo
     assert latest - at == timedelta(seconds=selfupdate.JOB_GRACE)
 
 
-def test_jobs_that_run_too_long_are_interrupted_as_announced(tmp_path, monkeypatch, capsys):
+def test_jobs_that_run_too_long_keep_the_node_as_it_is(tmp_path, monkeypatch):
+    """After the limit nothing is switched or restarted, and the result names the jobs."""
     from opstend.updates import selfupdate
 
     ran: list = []
     forever = iter(lambda: [{"id": "j1", "title": "Back up files"}], None)
     up, _ = waiting_updater(tmp_path, monkeypatch, ran, forever)
-    up.apply(release("0.2.0"), "https://x")
+    before = up.layout.active_version()
+    with pytest.raises(UpdateError, match="Back up files"):
+        up.apply(release("0.2.0"), "https://x")
     waits = [r for r in ran if r.startswith("waited")]
     assert len(waits) == 1 + selfupdate.JOB_GRACE // selfupdate.JOB_POLL
-    assert ran[-2:] == ["opstend", "opstend-agent"]
-    assert "Back up files" in capsys.readouterr().out
+    assert ran == waits, "neither the service nor its agent restarted"
+    assert up.layout.active_version() == before
+    assert announced(tmp_path) is None, "no longer announced: held jobs may start"
+    told = selfupdate.read_result(tmp_path)
+    assert told["ok"] is False and told["jobs"] == ["Back up files"]
 
 
 def test_only_a_fresh_list_of_jobs_holds_the_restart(tmp_path):
