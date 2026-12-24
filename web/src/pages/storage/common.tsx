@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ApiError } from "../../api";
 import { Text } from "../../elements";
 import { useSession, useT } from "../../lib";
+import "./storage.css";
 
 export type Kind = "s3" | "sftp" | "webdav" | "internxt" | "rclone" | "rest";
 export type Target = {

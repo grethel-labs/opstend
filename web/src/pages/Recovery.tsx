@@ -7,6 +7,7 @@ import { Button, Choice, Fact, Facts, Field, List, Section, State, Switch, type 
 import { useCan, useData, useLang, useT, when } from "../lib";
 import { Timeline } from "../look/drawings";
 import { Note } from "./storage/common";
+import "./storage/storage.css";
 
 type Status = {
   latest_backup: string | null;
