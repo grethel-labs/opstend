@@ -47,6 +47,9 @@ class Hosts(Runner):
         self.limited: set[str] = set()  # names Caddy refuses outside their ranges (403)
         self.target: dict = {"found": {"check": "public", "name": "target.example.org"}}
         self.down: set[str] = set()  # address:port the entry's network does not reach
+        self.stopped = False  # the entry's container: stopped, as during its backup
+        self.unsaid = False  # an inspect that answers nothing about whether it runs
+        self.joined: set[str] = set()  # networks the entry's container was connected to
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -76,8 +79,20 @@ class Hosts(Runner):
             if self.refuse == "entry-apply":
                 return answer(1, err="nft: syntax error")
             return answer(out="ok")
+        if argv[:3] == ["podman", "container", "inspect"] and "Networks" in argv[4]:
+            return answer(out=" ".join(sorted({"opstend-wl-entry", *self.joined})) + "\n")
+        if argv[:3] == ["podman", "container", "inspect"] and self.unsaid:
+            return answer()
+        if argv[:3] == ["podman", "container", "inspect"]:
+            return (
+                answer(125, err="Error: no such container")
+                if self.stopped
+                else answer(out="true\n")
+            )
         if argv[:3] == ["podman", "exec", "-i"]:
             step = argv[5]
+            if self.stopped:
+                return answer(125)
             if step == "version":
                 return answer(out=f"v{self.version} h1:abc=\n")
             if self.refuse == step:
@@ -95,6 +110,8 @@ class Hosts(Runner):
             return answer()
         if argv[:3] == ["podman", "network", "connect"] and self.refuse == "connect":
             return answer(125, err="Error: no container with name")
+        if argv[:3] == ["podman", "network", "connect"] and argv[-1] == "entry-server":
+            self.joined.add(argv[-2])
         if argv[:2] == ["podman", "run"] and "--connect-to" in argv:
             name = argv[-1].removeprefix("https://").strip("/")
             if name in self.serving and name in self.limited:
@@ -107,6 +124,13 @@ class Hosts(Runner):
             return answer(out="\n421", err=CERT)
         if argv[:2] == ["podman", "run"] and argv[-1].startswith(("http://", "https://")):
             target = argv[-1].split("://")[1].strip("/")
+            name = target.rpartition(":")[0]
+            networks = [argv[i + 1] for i, a in enumerate(argv) if a == "--network"]
+            # A container's name resolves only in a network it was joined to.
+            if not name[:1].isdigit() and f"opstend-link-entry-{name.rpartition('-')[0]}" not in (
+                networks
+            ):
+                return answer(6, out="\n000", err="curl: (6) Could not resolve host: " + name)
             if target in self.down:
                 return answer(28, out="\n000", err="curl: (28) Connection timed out after 10002 ms")
             return answer(out="\n200")
@@ -465,6 +489,26 @@ async def test_a_configuration_caddy_refuses_never_replaces_the_one_in_use():
     assert world.hosts.loaded == in_use and world.stored("pub-wiki-example-org") is None
 
 
+async def test_a_stopped_entry_is_named_instead_of_no_answer():
+    # #717: the entry's backup stops its container; what a person reads says that, and a
+    # configuration Caddy refuses is still told with Caddy's own sentence.
+    world = World(entry(), app("media", HOME))
+    world.hosts.stopped = True
+    with pytest.raises(service.EntryError, match="is not running") as told:
+        await service.run(world.ctx, "publication.publish", world.new())
+    assert "no answer" not in str(told.value)
+    world.hosts.stopped, world.hosts.refuse = False, "validate"
+    with pytest.raises(service.EntryError, match=r'Caddy refused.*unknown field "x"'):
+        await service.run(world.ctx, "publication.publish", world.new())
+
+
+async def test_caddys_answer_stays_unless_podman_says_the_entry_is_down():
+    world = World(entry(), app("media", HOME))
+    world.hosts.unsaid, world.hosts.refuse = True, "validate"
+    with pytest.raises(service.EntryError, match=r'Caddy refused.*unknown field "x"'):
+        await service.run(world.ctx, "publication.publish", world.new())
+
+
 async def test_a_host_whose_firewall_cannot_be_set_stops_publishing_but_not_withdrawing():
     world = World(entry(), app("media", HOME))
     world.hosts.refuse = "entry-apply"
@@ -690,6 +734,45 @@ async def test_the_watch_says_when_the_entry_no_longer_reaches_the_application()
     seen = world.stored()["status"]
     assert seen["serving"] is True, "the name is still served, with its certificate"
     assert "does not reach the application" in seen["error"] and "502" in seen["error"]
+
+
+async def test_a_name_limited_to_ranges_on_the_entrys_own_host_stays_published():
+    # #656: the way to the application is asked where its name resolves, the network the
+    # entry reaches it through; outside the ranges the entry goes on refusing.
+    world = World(entry(), app("media", EDGE, exposure="lan"))
+    p = world.new(access=["192.168.7.0/24"])
+    await service.run(world.ctx, "publication.publish", p)
+    assert await service.verify(world.ctx, "publication.publish", p, {})
+    assert world.stored()["status"]["serving"] is True
+    config = world.hosts.loaded["apps"]["http"]["servers"]["entry"]["routes"]
+    limited = next(
+        r for r in config if r.get("match", [{}])[0].get("host") == ["media.example.org"]
+    )
+    assert "192.168.7.0/24" in json.dumps(limited), "the limit stays in Caddy"
+
+
+async def test_the_probe_is_red_when_the_entry_is_not_in_the_shared_network():
+    # #656: the application answers in that network, but the entry is not part of it (its
+    # container was made anew): the probe asks only where the entry itself can ask.
+    world = World(entry(), app("media", EDGE, exposure="lan"))
+    p = world.new(access=["192.168.7.0/24"])
+    await service.run(world.ctx, "publication.publish", p)
+    world.hosts.joined.clear()
+    with pytest.raises(service.EntryError, match="does not reach the application"):
+        await service.verify(world.ctx, "publication.publish", p, {})
+
+
+@pytest.mark.parametrize("state", ["backing-up", "updating"])
+async def test_a_publication_is_prepared_while_the_entry_is_backed_up_or_updated(state):
+    # #717: the job waits for it, so it is not refused when it is made.
+    world = World(entry(), app("media", HOME))
+    doc = world.store.get("workload", "entry")
+    world.store.put("workload", "entry", {**doc, "state": state})
+    found = await service.checks(world.ctx, "media.example.org", "internal")
+    assert not [c for c in found if c.id == "entry" and not c.ok]
+    world.store.put("workload", "entry", {**doc, "state": "stopped"})
+    found = await service.checks(world.ctx, "media.example.org", "internal")
+    assert [c for c in found if c.id == "entry" and not c.ok], "a stopped entry is still said"
 
 
 # --- reading what curl saw --------------------------------------------------------------

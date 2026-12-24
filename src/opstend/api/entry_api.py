@@ -15,7 +15,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from opstend import ai_keys
 from opstend.api import settings_index_api
@@ -28,6 +28,7 @@ from opstend.entry import image as own_image
 from opstend.entry import service as entry
 from opstend.entry.endpoint import GROUP, Endpoint, PathRule, SignIn, path_of
 from opstend.i18n import tr
+from opstend.refusals import Said
 from opstend.workloads import manager
 from opstend.workloads.models import Environment, Workload
 
@@ -98,6 +99,17 @@ class PathsChoice(BaseModel):
     path_groups: list[str] = Field(default_factory=list, max_length=32)
 
 
+def one_authority(pem: str) -> str:
+    """The authority a person hands in is one certificate; checked with the request, so
+    every caller is told the same."""
+    if pem.strip():
+        try:
+            trust.one_certificate(pem.strip())
+        except ValueError:
+            raise Said(tr("The authority is one certificate in PEM format.")) from None
+    return pem
+
+
 class NewPublication(BaseModel):
     """Publish one port of an application, a virtual machine or container, a host or a
     private address under a host name: over HTTPS through the entry's reverse proxy, or
@@ -127,6 +139,15 @@ class NewPublication(BaseModel):
     # (the certificate of the authority that issues it, PEM) where one is given.
     upstream_check: Literal["verify", "none"] = "verify"
     upstream_authority: str = Field(default="", max_length=trust.MAX_PEM)
+
+    @field_validator("upstream_authority")
+    @classmethod
+    def _upstream_authority(cls, value: str, info: ValidationInfo) -> str:
+        # Only where it is used: a target that is not checked has no authority to read.
+        if info.data.get("upstream_https") and info.data.get("upstream_check") == "verify":
+            return one_authority(value)
+        return value
+
     # Address ranges that may open it (such as the VPN and the local network). Empty:
     # anyone.
     access: list[str] = Field(default_factory=list, max_length=32)
@@ -168,6 +189,11 @@ class TargetCheck(BaseModel):
     check: Literal["verify", "none"] = "verify"
     authority: str = Field(default="", max_length=trust.MAX_PEM)
 
+    @field_validator("authority")
+    @classmethod
+    def _authority(cls, value: str, info: ValidationInfo) -> str:
+        return one_authority(value) if info.data.get("check") == "verify" else value
+
 
 class ProtectedApplication(BaseModel):
     """An HTTPS publication of one application port for named sign-in groups."""
@@ -183,6 +209,15 @@ class ProtectedApplication(BaseModel):
     upstream_https: bool = False
     upstream_check: Literal["verify", "none"] = "verify"  # as in `NewPublication`
     upstream_authority: str = Field(default="", max_length=trust.MAX_PEM)
+
+    @field_validator("upstream_authority")
+    @classmethod
+    def _upstream_authority(cls, value: str, info: ValidationInfo) -> str:
+        # Here too: the handler builds a `NewPublication` from this, past the request's check.
+        if info.data.get("upstream_https") and info.data.get("upstream_check") == "verify":
+            return one_authority(value)
+        return value
+
     max_upload_mb: int = Field(default=1024, ge=1, le=102400)
     # As in `NewPublication`; the name asks for sign-in as a whole, so a path is blocked
     # or open to those who signed in.
@@ -279,13 +314,6 @@ def routes(
         if not rt.demo and (old := trust.old_nodes(rt.store)):
             raise HTTPException(409, trust.wait_text(old))
         authority = authority.strip()
-        if authority:
-            try:
-                trust.one_certificate(authority)
-            except ValueError as exc:
-                raise HTTPException(
-                    422, tr("The authority is one certificate in PEM format.")
-                ) from exc
         seen = await entry.read_target(rt.entry_ctx(), pub, authority=authority)
         if seen.found is None:
             raise HTTPException(

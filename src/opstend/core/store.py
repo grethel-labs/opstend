@@ -7,6 +7,7 @@ optimistic concurrency: a caller that read version N can only write N + 1.
 
 from __future__ import annotations
 
+import builtins
 import json
 import sqlite3
 import threading
@@ -75,6 +76,16 @@ class Store:
         with self._lock:
             rows = self._db.execute(
                 "SELECT data FROM docs WHERE kind=? ORDER BY id", (kind,)
+            ).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def where(self, kind: str, field: str, value: str) -> builtins.list[dict[str, Any]]:
+        """The documents of one kind whose field has this value. The database picks them:
+        the others are not read, however many there are."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT data FROM docs WHERE kind=? AND json_extract(data, ?)=? ORDER BY id",
+                (kind, f"$.{field}", value),
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
