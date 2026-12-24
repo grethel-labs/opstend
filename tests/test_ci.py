@@ -172,6 +172,33 @@ def test_the_saved_copy_stands_in_when_the_web_page_stays(tmp_path):
     assert asked == 4
 
 
+# The registry asked for a sign-in on a pull of a public image (seen in a merge queue run).
+NO_SIGN_IN = "Error response from daemon: unauthorized: authentication required"
+
+
+def test_a_pull_that_asks_for_a_sign_in_is_tried_again(tmp_path):
+    done, asked = pulled(tmp_path, [(1, NO_SIGN_IN), (0, "Status: Downloaded newer image")])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 2
+
+
+def test_the_saved_copy_stands_in_when_the_sign_in_is_still_asked_for(tmp_path):
+    copy = tmp_path / "image.tar"
+    copy.write_bytes(b"saved")
+    done, asked = pulled(
+        tmp_path, [(1, NO_SIGN_IN)] * 3 + [(0, "Loaded image")], IMAGE_COPY=str(copy)
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 4
+    assert (tmp_path / "args4").read_text().split() == ["load", "-i", str(copy)]
+
+
+def test_a_sign_in_that_is_still_asked_for_fails_loudly_without_a_copy(tmp_path):
+    done, asked = pulled(tmp_path, [(1, NO_SIGN_IN)] * 3)
+    assert done.returncode != 0 and asked == 3
+    assert "::error::ubuntu:24.04 could not be fetched in 3 attempts" in done.stdout
+
+
 @pytest.mark.parametrize(
     "denial",
     [
