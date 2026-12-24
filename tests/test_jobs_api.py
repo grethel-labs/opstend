@@ -1,14 +1,18 @@
 """Jobs asked for through the API and through Zorec: a wrong value answers with a sentence
-(#840)."""
+(#840), Zorec offers a model without tools only what `POST /api/jobs` takes (#757)."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
 
 import settings_jobs
 from opstend import actions
+from opstend.zorec.assistant import Mode
+from opstend.zorec.providers import Reply
+from test_zorec import Fake, cfg
 
 client = settings_jobs.client
 
@@ -52,3 +56,31 @@ def test_a_name_that_is_no_text_is_refused(client: Any) -> None:
     r = post(client, "publication.remove", {"publication": ["a"]})
     assert r.status_code == 422, r.text
     assert r.json()["detail"] == "The parameter “publication” of publication.remove must be text."
+
+
+class Recording(Fake):
+    """A model that calls no tools and keeps the system prompt it was given."""
+
+    system = ""
+
+    async def complete(self, system: str, messages: Any, max_tokens: Any = None) -> Reply:
+        self.system = system
+        return Reply("OK", self.model, seconds=1.0)
+
+
+async def test_a_model_without_tools_is_offered_only_what_the_api_takes(client: Any) -> None:
+    model = Recording(cfg(model="small", context_tokens=8192), ["small"])
+    zorec = client.rt.zorec()
+    zorec.provider, zorec.capabilities = model, zorec.capabilities | {"propose", "chat"}
+    await zorec.ask("Please stop an application for me", mode=Mode.EDIT)
+    found = re.search(r'"action": "<one of ([^>]*)>"', model.system)
+    assert found, model.system[-600:]
+    offered = found[1].split(", ")
+    assert "workload.power" in offered
+    for action in offered:
+        if action in ("deploy.analyze", "rollout.plan"):  # the app itself opens their page
+            continue
+        r = post(client, action, {})
+        said = r.text
+        assert "own page" not in said and "adds by itself" not in said, f"{action}: {said}"
+        assert "unknown action" not in said, f"{action}: {said}"
