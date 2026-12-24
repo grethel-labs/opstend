@@ -79,7 +79,7 @@ export const views = [
     title: { en: "Restore from the storage outside the fleet" },
     intro: { en: "You need the storage's details, the repository password and the recovery code. They are used for this restore only." },
     marks: [
-      { find: css(".seg"), en: "S3, SFTP, WebDAV, Internxt, rclone or REST, as in **Settings → Storage**." },
+      { find: css('[data-el="storage/fields/kind"]'), en: "S3, SFTP, WebDAV, Internxt, rclone or REST, as in **Settings → Storage**." },
       { find: field("storage-password"), en: "The repository password OpsTend showed when the storage was set up." },
       { find: button("Look for copies"), en: "Lists the copies there, newest first. Then enter the recovery code and restore." },
     ],

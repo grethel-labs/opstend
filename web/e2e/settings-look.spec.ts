@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settled, sticksOut } from "./pages";
+import { approveChange, settled, sticksOut } from "./pages";
 
 // A page may still be fetching through a route when its test ends.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
@@ -15,7 +15,7 @@ const NOT_MOVED_YET = ["ai/", "api/token-rights", "secrets/unsealing"];
 const OTHER_PAGES: [string, string][] = [
   ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
   ["hosts/", "D10"], ["cluster/controllers/", "D10"],
-  ["entry/", "D11"], ["storage/", "D13"],
+  ["entry/", "D11"],
 ];
 const starts = (id: string, prefixes: string[]) => prefixes.some((p) => id.startsWith(p));
 const elsewhere = (id: string) => starts(id, OTHER_PAGES.map(([p]) => p));
@@ -36,6 +36,8 @@ test("every setting of these pages is an element on them, and every such element
   const all = (await listed(tab)).map((e) => e.id);
   const seen = new Set<string>();
   await settled(tab, "/settings?tab=automation");
+  for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=storage");
   for (const id of await settingElements(tab)) seen.add(id);
   await settled(tab, "/settings?tab=notifications");
   // The page shows what belongs to the chosen way: each way is tried as a draft.
@@ -95,6 +97,28 @@ test.describe("with the answer given here", () => {
     expect(JSON.stringify(sent!.changes)).not.toContain("not-a-real-token");
     await expect(tab.locator('input[name="notifications-token"]')).toHaveValue("not-a-real-token");
   });
+});
+
+test("how long the old copy of a moved application is kept is changed by a job, within its limits", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=storage");
+  const days = tab.getByLabel("Days the old copy of a moved application is kept");
+  const band = tab.getByRole("region", { name: "Unsaved changes" });
+  const save = () => band.getByRole("button", { name: "Save", exact: true }).click();
+  const before = await days.inputValue();
+  // The server says what is wrong, where it was changed.
+  await days.fill("366");
+  await save();
+  await expect(band.getByRole("alert")).toContainText("365");
+  await days.fill("1.5");
+  await save();
+  await expect(band.getByRole("alert")).toContainText("whole number");
+  for (const value of ["0", "365", before]) {
+    await days.fill(value);
+    await save();
+    await approveChange(tab);
+    await expect(days).toHaveValue(value);
+    await expect(band).toHaveCount(0);
+  }
 });
 
 test("the address of the app says which one it would be", async ({ page: tab }) => {

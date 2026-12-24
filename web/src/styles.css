@@ -372,3 +372,12 @@ section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 .settings-rows > div + div { border-top: 1px solid var(--line); }
 /* three ways beside each other also on a narrow phone */
 @media (max-width: 599px) { .settings-rows .chips { gap: 6px; } .settings-rows .chips button { padding-inline: 10px; font-size: 1rem; } }
+
+/* Storage and recovery (design-look.md section 16) */
+.storage-location { display: grid; gap: 8px; }
+.storage-said { display: block; }
+.storage-warnings { display: grid; gap: 8px; margin-bottom: 10px; }
+.storage-look { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.storage-look .ask-for { min-width: 0; max-width: 20rem; }
+.storage-order .line > .stack, .storage-order .line > div { width: 100%; }
+.storage-keep { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: 10px; }

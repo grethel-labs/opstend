@@ -1,7 +1,12 @@
-import { useState } from "react";
+// What can be recovered, per service: what is saved, what is outside, what was checked and
+// rehearsed; and the drills, as a line.
+import { useState, type FormEvent } from "react";
 import { api, type Job } from "../api";
-import { Card, Empty, Loading, Pill, useJobFlow } from "../components/ui";
+import { Loading, useJobFlow } from "../components/ui";
+import { Button, Choice, Fact, Facts, Field, List, Section, State, Switch, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
+import { Timeline } from "../look/drawings";
+import { Note } from "./storage/common";
 
 type Status = {
   latest_backup: string | null;
@@ -38,55 +43,65 @@ export function span(seconds: number, lang: string) {
   return unit(seconds, "second");
 }
 
-/** What can be recovered, per service: what is saved, what outside, what was checked and rehearsed. */
 export function Recovery() {
   const t = useT();
-  const lang = useLang();
   const isAdmin = useCan("admin");
   const inventory = useData<Row[]>(isAdmin ? "/api/disaster/inventory" : null, ["job", "tick"]);
   const drills = useData<Drill[]>(isAdmin ? "/api/disaster/drills" : null, ["tick"]);
   const flow = useJobFlow();
   if (!isAdmin) return null;
+  const failed = inventory.error || drills.error;
+  if (failed && !(inventory.data && drills.data)) return <Note id="recovery/load-error" alert>{failed}</Note>;
   if (!inventory.data || !drills.data) return <Loading />;
   const kinds: Record<string, string> = { stateful: t("keeps data"), stateless: t("keeps no data"), operator: t("managed by you"), planned: t("planned") };
-  const line = (label: string, value: string | null, never: string) => (
-    <div className="row between small"><span className="muted">{label}</span><span>{value ? when(value, lang) : <span className="muted">{never}</span>}</span></div>
-  );
-  const steps = (s: Status, workload?: string) => (
-    <div className="stack">
-      {line(t("Newest backup"), s.latest_backup, t("none yet"))}
-      {line(t("Newest copy outside the fleet"), s.latest_offsite_copy, t("none yet"))}
-      {line(t("Checked outside (read back and compared)"), s.latest_offsite_verified, t("never"))}
-      {s.latest_offsite_verify_failed && <div className="banner warn small">{t("The last check of the copy outside did not pass ({when}).", { when: when(s.latest_offsite_verify_failed, lang) })}</div>}
-      {line(t("Newest restore test or drill"), s.latest_restore_test, t("never"))}
-      {line(t("Restored from a copy outside"), s.latest_restore_from_offsite, t("never"))}
-      {s.latest_drill && <div className="small muted">{t("Last drill: recovery point {rpo}, recovery time {rto}.", { rpo: span(s.latest_drill.rpo_s, lang), rto: span(s.latest_drill.rto_s, lang) })}</div>}
-      {workload && s.latest_offsite_copy && (
-        <div><button className="btn small" onClick={() => flow.start(() => api.post<Job>("/api/offsite/verify", { workload }))}>{t("Check the copy now")}</button></div>
-      )}
-    </div>
-  );
+  const verify = (workload: string) => flow.start(() => api.post<Job>("/api/offsite/verify", { workload }));
   return (
     <>
-      <Card title={t("Recovery status")} sub={t("For every service: what is saved, whether a copy is outside the fleet, whether that copy was read back and compared, and when recovery was last rehearsed.")} flush>
-        {inventory.data.length === 0 && <Empty>{t("Nothing to show yet.")}</Empty>}
-        {inventory.data.map((r) => (
-          <div key={r.slot} className="item small">
-            <div className="row between">
-              <span><b>{r.title}</b> <span className="muted">· {r.provider}{r.inventory ? ` · ${kinds[r.inventory.kind] ?? r.inventory.kind}` : ""}</span></span>
-              {r.problems.length ? <Pill state="warning">{t("Needs attention")}</Pill> : r.inventory?.kind === "stateful" ? <Pill state="ok">{t("Covered")}</Pill> : <Pill state="unknown">{kinds[r.inventory?.kind ?? "planned"]}</Pill>}
-            </div>
-            {r.status && steps(r.status)}
-            {r.providers.map((p) => (
-              <div key={p.application} className="stack"><b>{p.name}</b>{steps(p.status, p.application)}</div>
-            ))}
-            {r.problems.length > 0 && <ul>{r.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-          </div>
-        ))}
-      </Card>
+      <Section id="recovery" name={t("Recovery status")} sub={t("For every service: what is saved, whether a copy is outside the fleet, whether that copy was read back and compared, and when recovery was last rehearsed.")}>
+        <List id="recovery/services" name={t("Services")} items={inventory.data} idOf={(r) => r.slot} nameOf={(r) => r.title} empty={t("Nothing to show yet.")}>
+          {(r) => {
+            const id = `recovery/services/${r.slot}`;
+            return (
+              <div className="stack small">
+                <div className="row between">
+                  <span><b>{r.title}</b> <span className="muted">· {r.provider}{r.inventory ? ` · ${kinds[r.inventory.kind] ?? r.inventory.kind}` : ""}</span></span>
+                  {r.problems.length ? <State tone="warn">{t("Needs attention")}</State> : r.inventory?.kind === "stateful" ? <State tone="ok">{t("Covered")}</State> : <State tone="plain">{kinds[r.inventory?.kind ?? "planned"]}</State>}
+                </div>
+                {r.status && <Steps id={id} status={r.status} />}
+                {r.providers.map((p) => (
+                  <div key={p.application} className="stack"><b>{p.name}</b><Steps id={`${id}/${p.application}`} status={p.status} onCheck={() => verify(p.application)} /></div>
+                ))}
+                {r.problems.length > 0 && <ul>{r.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+              </div>
+            );
+          }}
+        </List>
+      </Section>
       <Drills rows={inventory.data} drills={drills.data} onSaved={drills.reload} />
       {flow.dialog}
     </>
+  );
+}
+
+function Steps({ id, status: s, onCheck }: { id: string; status: Status; onCheck?: () => Promise<ActionResult> }) {
+  const t = useT();
+  const lang = useLang();
+  const line = (key: string, name: string, value: string | null, never: string) => (
+    <Fact id={`${id}/${key}`} name={name} value={value ? when(value, lang) : never}>{value ? when(value, lang) : <span className="muted">{never}</span>}</Fact>
+  );
+  return (
+    <div className="stack">
+      <Facts>
+        {line("backup", t("Newest backup"), s.latest_backup, t("none yet"))}
+        {line("offsite", t("Newest copy outside the fleet"), s.latest_offsite_copy, t("none yet"))}
+        {line("checked", t("Checked outside (read back and compared)"), s.latest_offsite_verified, t("never"))}
+        {line("tested", t("Newest restore test or drill"), s.latest_restore_test, t("never"))}
+        {line("from-outside", t("Restored from a copy outside"), s.latest_restore_from_offsite, t("never"))}
+      </Facts>
+      {s.latest_offsite_verify_failed && <Note id={`${id}/check-failed`}>{t("The last check of the copy outside did not pass ({when}).", { when: when(s.latest_offsite_verify_failed, lang) })}</Note>}
+      {s.latest_drill && <div className="small muted">{t("Last drill: recovery point {rpo}, recovery time {rto}.", { rpo: span(s.latest_drill.rpo_s, lang), rto: span(s.latest_drill.rto_s, lang) })}</div>}
+      {onCheck && s.latest_offsite_copy && <div><Button id={`${id}/check-copy`} name={t("Check the copy now")} small effect="change" onPress={onCheck} /></div>}
+    </div>
   );
 }
 
@@ -98,6 +113,36 @@ function Drills({ rows, drills, onSaved }: { rows: Row[]; drills: Drill[]; onSav
   const lang = useLang();
   const apps = rows.flatMap((r) => r.providers.map((p) => ({ id: p.application, name: p.name })));
   const [open, setOpen] = useState(false);
+  const scopes = [{ value: "fleet", name: t("The whole fleet") }, { value: "controller", name: t("OpsTend's own state") }, ...apps.map((a) => ({ value: a.id, name: a.name }))];
+  const scopeName = (scope: string) => scopes.find((s) => s.value === scope)?.name ?? scope;
+  const key = (d: Drill) => d.recorded_at ?? d.at;
+  const worked = drills.filter((d) => d.ok).length;
+  return (
+    <Section id="recovery/drills" name={t("Recovery drills")} sub={t("Rehearse recovery on spare machines, then record what you restored and how long it took. The recovery point is how much was lost; the recovery time is how long it took.")}
+      action={<Button id="recovery/drills/record" name={t("Record a drill")} small effect="look" pressed={open} onPress={() => setOpen(!open)} />}>
+      {open ? <DrillForm scopes={scopes} onDone={(saved) => { setOpen(false); if (saved) onSaved(); }} /> : (
+        <div className="stack">
+          {drills.length > 0 && (
+            <Timeline label={t("Recovery drills, the newest first: {count}, of which {worked} worked.", { count: String(drills.length), worked: String(worked) })}
+              events={drills.map((d) => ({ key: key(d), name: d.what, when: when(d.at, lang), by: "person", state: d.ok ? { tone: "ok", word: t("Worked") } : { tone: "bad", word: t("Failed") } }))} />
+          )}
+          <List id="recovery/drills/list" name={t("Recorded drills")} items={drills} idOf={key} nameOf={(d) => d.what} empty={t("No drill recorded yet.")}>
+            {(d) => (
+              <div className="stack small">
+                <span><b>{d.what}</b> <span className="muted">· {scopeName(d.scope)}</span></span>
+                <span className="muted">{d.from === "offsite" ? t("From the storage outside the fleet") : t("From a local copy")} · {t("Recovery point {rpo}", { rpo: span(d.rpo_s, lang) })} · {t("Recovery time {rto}", { rto: span(d.rto_s, lang) })}</span>
+                {d.note && <span>{d.note}</span>}
+              </div>
+            )}
+          </List>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function DrillForm({ scopes, onDone }: { scopes: { value: string; name: string }[]; onDone: (saved: boolean) => void }) {
+  const t = useT();
   const [scope, setScope] = useState("fleet");
   const [what, setWhat] = useState("");
   const [ok, setOk] = useState(true);
@@ -108,8 +153,7 @@ function Drills({ rows, drills, onSaved }: { rows: Row[]; drills: Drill[]; onSav
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  async function save(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
@@ -117,50 +161,33 @@ function Drills({ rows, drills, onSaved }: { rows: Row[]; drills: Drill[]; onSav
         scope, what, ok, from_offsite: offsite, note,
         failure_at: new Date(failure).toISOString(), recovery_point: new Date(point).toISOString(), recovered_at: new Date(done).toISOString(),
       });
-      setOpen(false);
-      setWhat("");
-      setNote("");
-      onSaved();
-    } catch (err) {
-      setError(String((err as Error).message));
+      onDone(true);
+      return { ok: true };
+    } catch (e) {
+      const reason = String((e as Error).message);
+      setError(reason);
+      setBusy(false);
+      return { ok: false, reason };
     }
-    setBusy(false);
-  };
+  }
+  const off = !what && t("Say what was restored first.");
   return (
-    <Card title={t("Recovery drills")} sub={t("Rehearse recovery on spare machines, then record what you restored and how long it took. The recovery point is how much was lost; the recovery time is how long it took.")}
-      action={<button className="btn small" onClick={() => setOpen(!open)}>{t("Record a drill")}</button>} flush={!open}>
-      {open && (
-        <form className="stack" onSubmit={save}>
-          {error && <div className="banner warn small">{error}</div>}
-          <label className="lbl">{t("What was recovered")}
-            <select className="field" name="drill-scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="fleet">{t("The whole fleet")}</option>
-              <option value="controller">{t("OpsTend's own state")}</option>
-              {apps.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select></label>
-          <label className="lbl">{t("What was restored, and onto what")}<input className="field" name="drill-what" maxLength={200} value={what} onChange={(e) => setWhat(e.target.value)} /></label>
-          <label className="row small"><input type="checkbox" name="drill-offsite" checked={offsite} onChange={(e) => setOffsite(e.target.checked)} />{t("From the storage outside the fleet (not from a local copy)")}</label>
-          <label className="row small"><input type="checkbox" name="drill-ok" checked={ok} onChange={(e) => setOk(e.target.checked)} />{t("It worked: the service served its users again")}</label>
-          <div className="row">
-            <label className="lbl">{t("The data was taken as lost")}<input className="field" type="datetime-local" name="drill-failure" value={failure} onChange={(e) => setFailure(e.target.value)} /></label>
-            <label className="lbl">{t("The copy used is from")}<input className="field" type="datetime-local" name="drill-point" value={point} onChange={(e) => setPoint(e.target.value)} /></label>
-            <label className="lbl">{t("It worked again at")}<input className="field" type="datetime-local" name="drill-done" value={done} onChange={(e) => setDone(e.target.value)} /></label>
-          </div>
-          <label className="lbl">{t("Note (optional)")}<input className="field" name="drill-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-          <div className="row"><button className="btn primary" disabled={busy || !what}>{t("Save")}</button><button type="button" className="btn ghost" onClick={() => setOpen(false)}>{t("Cancel")}</button></div>
-        </form>
-      )}
-      {!open && drills.length === 0 && <Empty>{t("No drill recorded yet.")}</Empty>}
-      {!open && drills.map((d) => (
-        <div key={d.recorded_at ?? d.at} className="item small">
-          <div className="row between">
-            <span><b>{d.what}</b> <span className="muted">· {d.scope} · {when(d.at, lang)}</span></span>
-            {d.ok ? <Pill state="ok">{t("Worked")}</Pill> : <Pill state="failed">{t("Failed")}</Pill>}
-          </div>
-          <span className="muted">{d.from === "offsite" ? t("From the storage outside the fleet") : t("From a local copy")} · {t("Recovery point {rpo}", { rpo: span(d.rpo_s, lang) })} · {t("Recovery time {rto}", { rto: span(d.rto_s, lang) })}</span>
-          {d.note && <span>{d.note}</span>}
-        </div>
-      ))}
-    </Card>
+    <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); if (!off && !busy) void save(); }}>
+      {error && <Note id="recovery/drills/form/error" alert>{error}</Note>}
+      <Choice id="recovery/drills/form/scope" name={t("What was recovered")} field="drill-scope" value={scope} onChange={setScope} options={scopes} />
+      <Field id="recovery/drills/form/what" name={t("What was restored, and onto what")} field="drill-what" maxLength={200} value={what} onChange={setWhat} />
+      <Switch id="recovery/drills/form/offsite" name={t("From the storage outside the fleet (not from a local copy)")} field="drill-offsite" on={offsite} onChange={setOffsite} />
+      <Switch id="recovery/drills/form/ok" name={t("It worked: the service served its users again")} field="drill-ok" on={ok} onChange={setOk} />
+      <div className="storage-keep">
+        <Field id="recovery/drills/form/failure" name={t("The data was taken as lost")} type="datetime-local" field="drill-failure" value={failure} onChange={setFailure} />
+        <Field id="recovery/drills/form/point" name={t("The copy used is from")} type="datetime-local" field="drill-point" value={point} onChange={setPoint} />
+        <Field id="recovery/drills/form/done" name={t("It worked again at")} type="datetime-local" field="drill-done" value={done} onChange={setDone} />
+      </div>
+      <Field id="recovery/drills/form/note" name={t("Note (optional)")} field="drill-note" maxLength={500} value={note} onChange={setNote} />
+      <div className="row">
+        <Button id="recovery/drills/form/save" name={t("Save")} look="primary" effect="change" call="POST /api/disaster/drills" submit busy={busy} disabled={off} onPress={save} />
+        <Button id="recovery/drills/form/cancel" name={t("Cancel")} look="quiet" effect="look" onPress={() => onDone(false)} />
+      </div>
+    </form>
   );
 }
