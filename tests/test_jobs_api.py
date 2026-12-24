@@ -1,0 +1,54 @@
+"""Jobs asked for through the API and through Zorec: a wrong value answers with a sentence
+(#840)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+import settings_jobs
+from opstend import actions
+
+client = settings_jobs.client
+
+# Values no parameter knows, of every kind JSON has.
+WRONG: list[Any] = ["x", 5, {}, [], None]
+
+
+def post(client: Any, action: str, params: dict[str, Any]) -> Any:
+    step = {"action": action, "params": params}
+    return client.post("/api/jobs", json={"title": "t", "target": "x", "steps": [step]})
+
+
+@pytest.mark.parametrize("wrong", WRONG, ids=repr)
+@pytest.mark.parametrize("action", sorted(actions.FREEFORM))
+def test_a_wrong_value_is_never_a_server_error(client: Any, action: str, wrong: Any) -> None:
+    """Fill in one reported parameter after the other with a value that does not fit."""
+    real = {"workload": "openbao", "host": client.rt.store.list("host")[0]["id"]}
+    params: dict[str, Any] = {}
+    for _ in range(14):
+        r = post(client, action, params)
+        assert r.status_code < 500, r.text
+        if r.status_code != 422 or "is missing" not in r.text:
+            return
+        name = r.json()["detail"].split("“")[1].split("”")[0]
+        assert name not in params
+        params[name] = real.get(name, wrong)
+    raise AssertionError(f"still missing after {params}")
+
+
+def test_an_unknown_value_says_what_the_parameter_may_be(client: Any) -> None:
+    r = post(client, "workload.power", {"workload": "openbao", "action": "x"})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == (
+        "The parameter “action” of workload.power must be one of: restart, start, stop."
+    )
+    r = post(client, "guest.power", {"guest": "x", "action": "x"})
+    assert "must be one of: " in r.json()["detail"] and "reboot" in r.json()["detail"]
+
+
+def test_a_name_that_is_no_text_is_refused(client: Any) -> None:
+    r = post(client, "publication.remove", {"publication": ["a"]})
+    assert r.status_code == 422, r.text
+    assert r.json()["detail"] == "The parameter “publication” of publication.remove must be text."

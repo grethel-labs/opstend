@@ -1849,6 +1849,25 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     action=own[0],
                 ),
             )
+        try:
+            for st in body.steps:
+                actions.check_values(st.action, st.params)
+        except actions.WrongParameter as exc:
+            text = (
+                tr(
+                    "The parameter “{name}” of {action} must be one of: {values}.",
+                    name=exc.name,
+                    action=exc.action,
+                    values=", ".join(exc.allowed),
+                )
+                if exc.allowed
+                else tr(
+                    "The parameter “{name}” of {action} must be text.",
+                    name=exc.name,
+                    action=exc.action,
+                )
+            )
+            raise HTTPException(422, text) from exc
         job = Job(
             title=body.title,
             category=body.steps[0].action.split(".")[0],

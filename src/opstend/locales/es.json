@@ -4444,6 +4444,8 @@
  "The page has no text.": "La página no tiene texto.",
  "The page shows what holds now. The change follows when the job has run.": "La página muestra lo que vale ahora. El cambio llega cuando la tarea se haya ejecutado.",
  "The parameter “{name}” is missing for {action}.": "Falta el parámetro «{name}» para {action}.",
+ "The parameter “{name}” of {action} must be one of: {values}.": "El parámetro «{name}» de {action} debe ser uno de estos valores: {values}.",
+ "The parameter “{name}” of {action} must be text.": "El parámetro «{name}» de {action} debe ser un texto.",
  "The password manager cannot be read now; the application keeps the value it has.": "El gestor de contraseñas no se puede leer ahora; la aplicación conserva el valor que tiene.",
  "The password manager could not be read.": "No se pudo leer el gestor de contraseñas.",
  "The password manager could not be read. Applications keep the values they have.": "No se pudo leer el gestor de contraseñas. Las aplicaciones conservan sus valores.",

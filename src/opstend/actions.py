@@ -77,6 +77,29 @@ class Given(dict[str, Any]):
         raise MissingParameter(self.action, name)
 
 
+class WrongParameter(ValueError):
+    """A job of `POST /api/jobs` gives a parameter a value that its action does not take."""
+
+    def __init__(self, action: str, name: str, allowed: tuple[str, ...] = ()) -> None:
+        super().__init__(name)
+        self.action, self.name, self.allowed = action, name, allowed
+
+
+# Parameters that name a thing OpsTend keeps: looked up in tables, so text only.
+NAMED = ("device", "guest", "host", "node", "publication", "workload")
+
+
+def check_values(action: str, params: dict[str, Any]) -> None:
+    """Refuse values that the description of a step could not look up (#840)."""
+    for name in NAMED:
+        if params.get(name) is not None and not isinstance(params[name], str):
+            raise WrongParameter(action, name)
+    allowed = CHOICES.get(action, {})
+    for name, choices in allowed.items():
+        if name in params and params[name] not in choices:
+            raise WrongParameter(action, name, choices)
+
+
 def _name(store: Store, kind: str, oid: str | None) -> str:
     doc = store.get(kind, oid or "") if oid else None
     return str(doc.get("name", oid)) if doc else str(oid)
@@ -89,6 +112,12 @@ POWER: dict[str, Callable[[str], str]] = {
     "reboot": lambda g: tr("Reboot {guest}", guest=g),
     "suspend": lambda g: tr("Pause {guest}", guest=g),
     "resume": lambda g: tr("Resume {guest}", guest=g),
+}
+APPLICATION_POWER = ("restart", "start", "stop")  # what `power_text` says
+# Parameters that take one of a few values.
+CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
+    "guest.power": {"action": tuple(sorted(POWER))},
+    "workload.power": {"action": APPLICATION_POWER},
 }
 
 
