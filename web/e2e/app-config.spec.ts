@@ -248,6 +248,9 @@ test("without the endpoint (404) there is no tab; another error shows the tab wi
   await page.unroute("**/api/workloads/mqtt-broker/config");
   await page.route("**/api/workloads/mqtt-broker/config", (r) => r.fulfill({ status: 500, json: { detail: "The state could not be read." } }));
   await page.goto("/#/apps/kuma");
+  // The other application is on screen before going back: two changes of the address in a row
+  // are one to the page, which then never asks again.
+  await expect(page.getByRole("heading", { level: 1, name: "Uptime Kuma" })).toBeVisible();
   await page.goto(TAB);
   await expect(page.getByRole("link", { name: "Settings and secrets" })).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("The state could not be read.");

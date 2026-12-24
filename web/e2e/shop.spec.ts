@@ -102,6 +102,27 @@ test("the fleet's rule is chosen on the page; the switches belong to the autonom
   await expect.poll(() => saved).toEqual([{ policy: "autonomous", options: { majors: false, wider_rights: false } }]);
 });
 
+test("a rule chosen the moment the menu is drawn is not taken back", async ({ page }) => {
+  await page.route("**/api/apps/update-default", (route) => route.fulfill({ json: { policy: "automatic", options: { majors: false, wider_rights: false } } }));
+  await page.addInitScript(() => {
+    // Chooses as soon as the menu is on the page: before React has run the effects of that draw,
+    // where a quick person, or a test on a busy machine, can be.
+    new MutationObserver((_, watcher) => {
+      const menu = document.querySelector<HTMLSelectElement>('[data-testid="update-default"] select');
+      if (!menu) return;
+      watcher.disconnect();
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(menu, "autonomous");
+      menu.dispatchEvent(new Event("change", { bubbles: true }));
+      menu.dataset.chosen = "yes";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/#/apps");
+  const menu = page.getByTestId("update-default").getByRole("combobox");
+  await expect(menu).toHaveAttribute("data-chosen", "yes");
+  await expect(page.locator(".saveband").getByRole("button", { name: "Save" })).toBeVisible();
+  await expect(menu).toHaveValue("autonomous");
+});
+
 test("an application's rule shows the switches, the report link and the note for older nodes", async ({ page }) => {
   const saved: unknown[] = [];
   await page.route("**/api/workloads/ai/updates", (route) => route.fulfill({ json: { workload: "ai", name: "AI gateway", policy: "autonomous", options: { majors: true, wider_rights: false },
