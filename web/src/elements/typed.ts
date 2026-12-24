@@ -4,7 +4,8 @@
 // stands in the page's address (a search), and shortens that to its length (zorec/page.py).
 
 const NOT_TYPED = /^(checkbox|radio|number|range|date|time|month|week|datetime-local|color|file)$/;
-const SECRET = "[type=password], [data-zorec-private] *, [data-kind=secret] *, [data-kind=password] *";
+/** The sign may stand around a field or on the field itself. */
+const SECRET = "[type=password], [data-zorec-private], [data-zorec-private] *, [data-kind=secret], [data-kind=secret] *, [data-kind=password], [data-kind=password] *";
 /** Below this a text is everywhere by chance. */
 const SHORTEST = 3;
 /** A shorter text counts only as a whole word: "app" is not taken out of "application". */
