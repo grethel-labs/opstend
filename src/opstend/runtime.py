@@ -162,6 +162,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     backends,
+    copying,
     declined,
     emergency,
     engines,
@@ -458,6 +459,7 @@ class Runtime:
         self.demo_copies: dict[str, bytes] = {}  # the demo writes no files
         self.removed = False  # the cluster told this node that it was removed
         self._exports: dict[str, tuple[str, str, float]] = {}  # ticket -> volume, node, until
+        self.copies = copying.UnderWay()  # what this node delivers or receives now
         if demo:
             from opstend.demo import config as demo_config
             from opstend.demo import fixtures
@@ -1404,6 +1406,7 @@ class Runtime:
     ) -> dict[str, Any]:
         """Copy a volume from node `source` onto this machine. `volume` is what is read there;
         `into` in the import options names where it goes here, if that differs (backups).
+        One try: `copying.BrokenOff` when `source` cannot be reached or is lost on the way.
         """
         from opstend.workloads.stream import export_stream, import_stream
 
@@ -1415,16 +1418,26 @@ class Runtime:
         if source not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {source}")
         timeout = httpx.Timeout(30, read=600, write=600)
-        async with (
-            httpx.AsyncClient(verify=self.identity.client_context(), timeout=timeout) as client,
-            client.stream(
-                "POST",
-                f"{peers[source]}/cluster/volume/export",
-                json={"volume": volume, "options": export_options, "ticket": ticket},
-            ) as resp,
-        ):
-            resp.raise_for_status()
-            return await import_stream(into, import_options, resp.aiter_bytes())
+        try:
+            async with (
+                httpx.AsyncClient(verify=self.identity.client_context(), timeout=timeout) as client,
+                client.stream(
+                    "POST",
+                    f"{peers[source]}/cluster/volume/export",
+                    json={"volume": volume, "options": export_options, "ticket": ticket},
+                ) as resp,
+            ):
+                resp.raise_for_status()
+                with self.copies.of(into):
+                    return await import_stream(into, import_options, resp.aiter_bytes())
+        except httpx.TransportError as exc:
+            raise copying.BrokenOff(str(exc) or type(exc).__name__) from exc
+        except httpx.HTTPStatusError as exc:  # restarted since: it forgot the ticket
+            raise copying.Incomplete(str(exc)) from exc
+        except RuntimeError as exc:
+            if copying.incomplete(str(exc)):
+                raise copying.Incomplete(str(exc)) from exc
+            raise
 
     async def pull_volume(
         self,
@@ -1434,7 +1447,42 @@ class Runtime:
         export_options: dict[str, Any],
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
-        """Ask node `target` to copy a volume from node `source`; data goes directly."""
+        """Ask node `target` to copy a volume from node `source`; data goes directly. When
+        one of the two is away for a moment, the same copy is made again (`copying`).
+        """
+
+        def name(node_id: str) -> str:
+            return str((self.store.get("node", node_id) or {}).get("name") or node_id)
+
+        return await copying.persist(
+            lambda: self._pull_once(target, volume, source, export_options, import_options),
+            lambda minutes: copying.not_copied(name(source), name(target), minutes),
+        )
+
+    async def _pull_once(
+        self,
+        target: str,
+        volume: str,
+        source: str,
+        export_options: dict[str, Any],
+        import_options: dict[str, Any],
+    ) -> dict[str, Any]:
+        """One try, with a ticket of its own: a ticket is good for one copy."""
+        try:
+            return await self._pull_with_ticket(
+                target, volume, source, export_options, import_options
+            )
+        except httpx.TransportError as exc:
+            raise copying.BrokenOff(str(exc) or type(exc).__name__) from exc
+
+    async def _pull_with_ticket(
+        self,
+        target: str,
+        volume: str,
+        source: str,
+        export_options: dict[str, Any],
+        import_options: dict[str, Any],
+    ) -> dict[str, Any]:
         ticket = await self._export_ticket(source, volume, target)
         if target == self.config.node.id:
             return await self.pull_volume_here(
@@ -1455,7 +1503,10 @@ class Runtime:
                 },
             )
         if resp.status_code != 200:
-            raise RuntimeError(str(resp.json().get("detail", resp.status_code))[:500])
+            detail = str(resp.json().get("detail", resp.status_code))[:500]
+            if resp.status_code == 503:  # it lost the source
+                raise copying.BrokenOff(detail)
+            raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result
 

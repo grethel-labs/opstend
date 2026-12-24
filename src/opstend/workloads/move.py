@@ -24,7 +24,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice
 from opstend.i18n import tr
 from opstend.secrets import Vault
-from opstend.workloads import apply_settings, manager
+from opstend.workloads import apply_settings, copying, manager
 from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import OPSTEND, address_request, volume_owners
@@ -105,13 +105,14 @@ async def move(
         target_maps = {v: await there.id_map(target.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
         for volume in volumes:
-            result = await pull(
-                target.node_id,
-                volume,
-                source.node_id,
-                {"idmap": source_maps[volume]},
-                {"idmap": target_maps[volume]},
-            )
+            with copying.patiently():  # the service still runs on the old host
+                result = await pull(
+                    target.node_id,
+                    volume,
+                    source.node_id,
+                    {"idmap": source_maps[volume]},
+                    {"idmap": target_maps[volume]},
+                )
             passes[volume] = result["manifest"]
             stats["bytes"] += result["bytes"]
     except BaseException:

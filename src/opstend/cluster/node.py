@@ -60,6 +60,7 @@ from opstend.logtext import one_line as _one_line
 from opstend.proxmox import firewall_reach
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
+from opstend.workloads import copying
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -825,6 +826,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                 dict(body.get("import") or {}),
                 str(body.get("ticket", "")),
             )
+        except copying.BrokenOff as exc:  # the leader may ask again
+            raise HTTPException(503, str(exc)[:500]) from exc
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
 
