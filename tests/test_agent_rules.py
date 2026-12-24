@@ -884,7 +884,14 @@ def test_a_quoted_field_does_not_hide_a_volume_behind_a_tmpfs():
 
 
 def test_a_copy_as_opstend_writes_it_passes():
-    made = ["podman", "run", "--detach", "--name", "a", *_with_volume("--volume", "data:/data:Z")[2:]]
+    made = [
+        "podman",
+        "run",
+        "--detach",
+        "--name",
+        "a",
+        *_with_volume("--volume", "data:/data:Z")[2:],
+    ]
     ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
     command = agent_rules.copy_of(made, "b", ids=ids)
     assert command is not None and f"data:/data:Z,{COPY}" in command

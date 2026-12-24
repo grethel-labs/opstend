@@ -352,7 +352,7 @@ def test_mosquitto_starts_through_the_one_loader_of_its_image(tmp_path, loaders)
         loader.chmod(0o755)
     env = {"MQTT_USER": "u", "MQTT_PASSWORD": "p", "PATH": "/usr/bin:/bin"}
     done = subprocess.run(
-        ["sh", "-c", _broker_start(tmp_path)], env=env, capture_output=True, text=True
+        ["/bin/sh", "-c", _broker_start(tmp_path)], env=env, capture_output=True, text=True
     )
     if len(loaders) != 1:
         assert done.returncode == 1 and "MQTT broker not started" in done.stderr
