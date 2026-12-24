@@ -1,6 +1,6 @@
 // What an application may reach, and its paths to other applications: a draft, put forward by
 // whoever uses it (the installation, or "Change" on the application's page).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Choice, Field, List, Section, Switch } from "../elements";
 import { useData, useT } from "../lib";
 import type { Connection, Network, Workload } from "./workload";
@@ -11,8 +11,13 @@ export function NetworkEditor({ id, network, setNetwork, connections, setConnect
 }) {
   const t = useT();
   const { data: workloads } = useData<Workload[]>("/api/workloads", []);
-  const [hostText, setHostText] = useState(network.egress_hosts.join("\n"));
-  useEffect(() => setHostText(network.egress_hosts.join("\n")), [network.egress]);
+  // What is typed, blank lines and all, is shown while it names the network's hosts; else the
+  // network's own list is. No effect copies one into the other: it would run after the draw and
+  // take back what was typed in between.
+  const [typed, setTyped] = useState("");
+  const hostsIn = (text: string) => text.split(/\s+/).filter(Boolean);
+  const listed = network.egress_hosts.join("\n");
+  const hostText = hostsIn(typed).join("\n") === listed ? typed : listed;
   const targets = (workloads ?? []).filter((w) => w.id !== self && w.environment === "production");
   return (
     <div className="grid cols-2">
@@ -26,7 +31,7 @@ export function NetworkEditor({ id, network, setNetwork, connections, setConnect
             ]} />
           {network.egress === "allowlist" && (
             <Field id={`${id}/hosts`} name={t("Allowed hosts, one per line")} field="egress-hosts" lines={4} value={hostText}
-              onChange={(text) => { setHostText(text); setNetwork({ ...network, egress_hosts: text.split(/\s+/).filter(Boolean) }); }} />
+              onChange={(text) => { setTyped(text); setNetwork({ ...network, egress_hosts: hostsIn(text) }); }} />
           )}
           {network.egress === "internet" && (
             <Switch id={`${id}/lan`} name={t("May reach devices in your local network")} field="lan-access" on={network.lan === true} onChange={(lan) => setNetwork({ ...network, lan })}>

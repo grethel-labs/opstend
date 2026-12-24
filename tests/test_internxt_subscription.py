@@ -231,7 +231,8 @@ def test_a_two_factor_key_taken_out_of_the_entry_is_taken_out_of_the_application
     job = client.get(f"/api/jobs/{follow_drive(client)}").json()["job"]
     assert job["state"] == "awaiting_approval"
     assert job["steps"][0]["params"]["removed"] == ["otp_token"]
-    assert "Taken out" in job["steps"][0]["effect"] and "otp_token" in job["steps"][0]["effect"]
+    effect = job["steps"][0]["effect"]
+    assert "Taken out" in effect and "Two-factor secret of the account" in effect
     assert "no longer holds" in job["reason"]
     assert KEY not in json.dumps(job)
     assert approve(client, job) == "succeeded"
@@ -330,7 +331,8 @@ def test_a_job_names_only_the_values_that_differ(client, holder):  # noqa: F811
     job = client.get(f"/api/jobs/{follow_drive(client)}").json()["job"]
     params = job["steps"][0]["params"]
     assert list(params["secrets"]) == ["otp_token"] and params["settings"] == {}
-    assert "account" not in job["title"] and "otp_token" in job["title"]
+    assert "Internxt account" not in job["title"]
+    assert "Two-factor secret of the account" in job["title"]
     assert approve(client, job) == "succeeded"
     assert value(client, "INXT_PASSWORD") == PASSWORD and value(client, "INXT_OTPTOKEN") == KEY
     assert account(client) == MAIL
