@@ -17,16 +17,32 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
   const t = useT();
   const { data: sources, reload } = useSources();
   const routes = sources?.some((m) => m.type === "linux-router" && m.host_id === hostId) ?? false;
-  const [chosen, setChosen] = useState<Mode | undefined>(mode?.chosen);
-  const [router, setRouter] = useState(routes);
+  // A draft is what the person chose and the server does not hold yet; null shows what it holds.
+  const [modeDraft, setModeDraft] = useState<Mode | null>(null);
+  const [routerDraft, setRouterDraft] = useState<boolean | null>(null);
+  const chosen = modeDraft ?? mode?.chosen;
+  const router = routerDraft ?? routes;
+  // An approved job changes what the server holds before the page has it. Until then, choosing
+  // the old value again is a change, not an undo.
+  const awaited = useRef({ mode: false, router: false });
   const [waits, setWaits] = useState(false); // the preview was closed, the job waits
-  const sent = useRef<{ approved: boolean } | null>(null);
+  const sent = useRef<{ approved: boolean; mode: boolean; router: boolean } | null>(null);
   const flow = useJobFlow(() => {
-    if (sent.current) sent.current.approved = true;
+    if (sent.current) {
+      sent.current.approved = true;
+      awaited.current = { mode: sent.current.mode, router: sent.current.router };
+    }
     return window.location.hash.slice(1); // stay on the host
   });
-  useEffect(() => setChosen(mode?.chosen), [mode?.chosen]);
-  useEffect(() => setRouter(routes), [routes]);
+  // What arrives settles a draft that says the same, and leaves every other one.
+  useEffect(() => {
+    awaited.current.mode = false;
+    setModeDraft((draft) => (draft === mode?.chosen ? null : draft));
+  }, [mode?.chosen]);
+  useEffect(() => {
+    awaited.current.router = false;
+    setRouterDraft((draft) => (draft === routes ? null : draft));
+  }, [routes]);
 
   const names: Record<Mode, string> = {
     auto: t("Automatic"), security: t("Security updates by themselves"),
@@ -52,7 +68,7 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
         ...(routerChanged ? { [`hosts/${hostId}/router`]: router } : {}),
       },
     }));
-    sent.current = result.ok ? { approved: false } : null;
+    sent.current = result.ok ? { approved: false, mode: modeChanged, router: routerChanged } : null;
     return result;
   };
   useEffect(() => {
@@ -69,7 +85,7 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
         <Section id="host/update-rule" name={t("Update rule")} data-testid="update-mode">
           <div className="stack small">
             <Choice id="host/update-rule/mode" name={t("Installs by itself in the maintenance window")} field="update-mode" value={chosen ?? mode.chosen}
-              disabled={!isAdmin && t("Only an administrator can switch this on.")} onChange={(value) => setChosen(value as Mode)}
+              disabled={!isAdmin && t("Only an administrator can switch this on.")} onChange={(value) => setModeDraft(value === mode.chosen && !awaited.current.mode ? null : (value as Mode))}
               options={(mode.knows_security ? ["auto", "security", "all", "manual"] as const : ["auto", "all", "manual"] as const).map((value) => ({ value, name: word(value) }))} />
             <Text id="host/update-rule/why" name={t("Update rule")} quiet>{mode.why}</Text>
             {mode.problem && <div className="banner warn small" data-testid="update-security-problem">{mode.problem}</div>}
@@ -79,13 +95,13 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
       )}
       {showRouter && (
         <Section id="host/router" name={t("Router")} sub={t("If this machine routes between your networks, OpsTend shows them with their clients and can block traffic between them.")}>
-          <Switch id="host/router/on" name={t("This machine routes between networks")} field="router" on={router} onChange={setRouter}
+          <Switch id="host/router/on" name={t("This machine routes between networks")} field="router" on={router} onChange={(on) => setRouterDraft(on === routes && !awaited.current.router ? null : on)}
             disabled={!canRoute && !!settable && t("Only a Linux machine OpsTend manages can be a router.")} />
         </Section>
       )}
       {waits && <div className="banner warn" role="alert">{t("Not changed yet: the job waits under Jobs.")}</div>}
       <SaveBand id="host/rules/band" changes={changes.length} save={t("Save")} busy={flow.busy}
-        onDiscard={() => { setChosen(mode?.chosen); setRouter(routes); setWaits(false); }} onSave={save}
+        onDiscard={() => { setModeDraft(null); setRouterDraft(null); setWaits(false); }} onSave={save}
         details={<ul className="small">{changes.map((c) => <li key={c}>{c}</li>)}</ul>} />
       {flow.dialog}
     </>
