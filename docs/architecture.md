@@ -30,10 +30,11 @@ pinned host key (Linux); network devices are read through network sources.
   member of the consensus keeps a full copy; managed nodes get only a view
   (`cluster/views.py`). Writes are Raft log entries; followers and managed nodes forward writes to
   the leader over mutual TLS.
-- **Jobs** (`core/jobs.py`): every change. Preview with a fingerprint of the facts it
-  depends on → approval (person or policy) → run on the leader, fenced by the Raft
-  term → readback → rollback of completed steps on failure. All transitions go to the
-  hash-chained audit log (`core/audit.py`).
+- **Jobs** (`core/jobs.py`): every change. Preview with a fingerprint of what each step
+  does (its parameters) and the facts it depends on (an application's host, whether it is
+  stopped) → approval (person or policy), refused when either changed since → run on the
+  leader, fenced by the Raft term → readback → rollback of completed steps on failure.
+  All transitions go to the hash-chained audit log (`core/audit.py`).
 - **Policy** (`core/policy.py`): autonomy per category (report, propose, do it),
   budgets and cooldowns per target, maintenance windows in local time, kill switch.
 

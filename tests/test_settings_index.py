@@ -370,6 +370,7 @@ def test_a_waiting_job_with_a_value_of_the_wrong_shape_fails_and_changes_nothing
     # A job as an earlier version made it: nothing looked at the shape then.
     job = rt.engine.get(r.json()["id"])
     job.steps[0].params["settings"] = {"max_streams": {"a": []}}
+    job.fingerprint = rt.engine._fingerprint(job)  # previewed with that value
     client.portal.call(rt.engine._save, job)
     before = rt.store.get("workload", app)["settings"]
     done = approve(client, client.get(f"/api/jobs/{job.id}").json()["job"])

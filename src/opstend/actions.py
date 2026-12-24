@@ -727,12 +727,11 @@ def power_text(action: str, workload: str) -> str:
     }[action]
 
 
-def _who_stopped_it(store: Store, p: dict[str, Any], text: str) -> str:
-    """Starting an application someone stopped on purpose says who did, with which job and
-    why: they may need it to stay stopped (a test that has its memory, say)."""
+def _the_stop(store: Store, p: dict[str, Any]) -> dict[str, Any] | None:
+    """The job with which someone stopped, on purpose, the application this step starts."""
     doc = store.get("workload", p["workload"]) or {}
     if p["action"] == "stop" or not (doc.get("state") == "stopped" and doc.get("keep_stopped")):
-        return text
+        return None
     stops = [
         j
         for j in store.list("job")
@@ -743,9 +742,15 @@ def _who_stopped_it(store: Store, p: dict[str, Any], text: str) -> str:
             for s in j.get("steps") or []
         )
     ]
-    if not stops:
+    return max(stops, key=lambda j: str(j.get("updated_at")), default=None)
+
+
+def _who_stopped_it(store: Store, p: dict[str, Any], text: str) -> str:
+    """Starting an application someone stopped on purpose says who did, with which job and
+    why: they may need it to stay stopped (a test that has its memory, say)."""
+    job = _the_stop(store, p)
+    if job is None:
         return text
-    job = max(stops, key=lambda j: str(j.get("updated_at")))
     known = {
         "text": text,
         "who": _name(store, "user", job.get("requested_by")),
@@ -1940,7 +1945,124 @@ def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
         raise JobError(exc.args[0]) from exc
 
 
+# States an application stays in until someone acts. The others it only passes through (a
+# backup, an update, a failed check): they alone make no preview stale.
+AT_REST = frozenset({"draft", "stopped", "expired", "removed"})
+
+
+def _app_facts(p: dict[str, Any], s: Store) -> Any:
+    """The application a step acts on: whether it is there, on which host, and whether it
+    is stopped."""
+    doc = s.get("workload", str(p.get("workload")))
+    if doc is None:
+        return None
+    state = doc.get("state")
+    return [doc.get("host_id"), state if state in AT_REST else ""]
+
+
+def _host_of_app(p: dict[str, Any], s: Store) -> Any:
+    """Only where the application is: a step of a job that itself changes its state."""
+    doc = s.get("workload", str(p.get("workload")))
+    return None if doc is None else [doc.get("host_id")]
+
+
+def _images(p: dict[str, Any], s: Store) -> Any:
+    doc = s.get("workload", str(p.get("workload"))) or {}
+    return [[i.get("name"), i.get("image")] for i in doc.get("services") or []]
+
+
+def _guest_place(p: dict[str, Any], s: Store) -> Any:
+    """The guest is there, and on which host."""
+    doc = s.get("guest", str(p.get("guest")))
+    return None if doc is None else [doc.get("host_id")]
+
+
+def _snapshot_facts(p: dict[str, Any], s: Store) -> Any:
+    """The snapshot of that name, not one made since under the same name."""
+    doc = s.get("guest", str(p.get("guest"))) or {}
+    return [x.get("created_at") for x in doc.get("snapshots") or [] if x["name"] == p.get("name")]
+
+
+def _host_address(p: dict[str, Any], s: Store) -> Any:
+    return (s.get("host", str(p.get("host"))) or {}).get("address")
+
+
+def _device_facts(p: dict[str, Any], s: Store) -> Any:
+    """The device, its firmware and the one it would get; of a port, its profile."""
+    doc = s.get("device", str(p.get("device")))
+    if doc is None:
+        return None
+    ports = [x for x in doc.get("ports") or [] if x.get("index") == p.get("port")]
+    return [doc.get("firmware"), doc.get("upgrade_to"), [x.get("profile") for x in ports]]
+
+
+def _vpn_facts(p: dict[str, Any], s: Store) -> Any:
+    """Where the VPN runs, and what the peer may reach now."""
+    from opstend.vpn.manager import DOC
+
+    doc = s.get("vpn", DOC) or {}
+    peers = [x.get("access") for x in doc.get("peers") or [] if x.get("name") == p.get("peer")]
+    return [doc.get("hub_node"), peers]
+
+
 FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
+    # Starting names who stopped the application: another stop since needs another look.
+    "workload.power": lambda p, s: [
+        _app_facts(p, s),
+        _images(p, s),
+        (_the_stop(s, p) or {}).get("id"),
+    ],
+    "workload.backup": _app_facts,
+    "workload.close": _app_facts,
+    "workload.forwarders": _app_facts,
+    "workload.move": _app_facts,
+    "workload.own_data": _app_facts,
+    "workload.remove": _app_facts,
+    "workload.reopen": lambda p, s: [
+        _app_facts(p, s),
+        (s.get("workload", str(p.get("workload"))) or {}).get("closed_off"),
+    ],
+    "workload.verify_backup": lambda p, s: (s.get("backup", str(p.get("backup"))) or {}).get(
+        "state"
+    ),
+    "workload.first_start": _host_of_app,
+    "workload.test": _host_of_app,
+    "entry.release": _host_of_app,
+    "app.update.review": lambda p, s: [_host_of_app(p, s), _images(p, s)],
+    "model_service.start": _host_of_app,
+    "model_service.add": _host_of_app,
+    "model_service.prepare": _host_of_app,
+    "model_service.prove": _host_of_app,
+    "vulnerability_data.connect": _host_of_app,
+    "vulnerability_data.load": _host_of_app,
+    "emergency.revoke": lambda p, s: (s.get("workload", str(p.get("workload"))) or {}).get(
+        "emergency"
+    ),
+    "guest.snapshot": _guest_place,
+    "guest.snapshot_delete": _snapshot_facts,
+    "guest.backup": _guest_place,
+    "guest.migrate": _guest_place,
+    "guest.clone": lambda p, s: _guest_place({"guest": p.get("template")}, s),
+    "pve.ha_enable": _guest_place,
+    "pve.ha_disable": _guest_place,
+    "service.restart": lambda p, s: [
+        (s.get("service", str(p.get("service"))) or {}).get(k) for k in ("host_id", "guest_id")
+    ],
+    "host.reboot": _host_address,
+    "host.ssh_keys_only": _host_address,
+    "router.block": _host_address,
+    "router.unblock": _host_address,
+    "network.device_restart": _device_facts,
+    "network.device_upgrade": _device_facts,
+    "network.poe_cycle": _device_facts,
+    "network.port_profile": _device_facts,
+    "vpn.access": _vpn_facts,
+    "vpn.move": _vpn_facts,
+    # What the node runs now: updated by another job since, this one is for nothing.
+    "opstend.self_update": lambda p, s: (s.get("node", str(p.get("node"))) or {}).get("version"),
+    "cluster.replace_node": lambda p, s: (
+        (s.get("node", str(p.get("node"))) or {}).get("state") == "left"
+    ),
     "emergency.approve": _emergency_facts,
     "emergency.grant": _emergency_facts,
     "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
