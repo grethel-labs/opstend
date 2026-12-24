@@ -50,5 +50,5 @@
 }
 
 /* work that goes on: a spinner */
-.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 0.8s linear infinite; vertical-align: -2px; }
+.spinner { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin calc(var(--t-slow) * 10 / 3) linear infinite; vertical-align: -2px; }
 @keyframes spin { to { rotate: 360deg; } }
