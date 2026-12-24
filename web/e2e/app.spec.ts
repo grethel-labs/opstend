@@ -680,7 +680,8 @@ test("a setting of an installed application is changed as a job", async ({ page 
     await expect(button).toBeDisabled();
     await page.locator('input[name="change-allow_anonymous"]').check();
     await button.click();
-    await expect(page.getByRole("dialog")).toContainText("allow_anonymous");
+    await expect(page.getByRole("dialog")).toContainText("Allow clients without a password");
+    await expect(page.getByRole("dialog")).not.toContainText("allow_anonymous");
     await expect(page.getByRole("dialog")).toContainText("copy of the data");
     await page.getByRole("button", { name: "Cancel" }).click();
   });
