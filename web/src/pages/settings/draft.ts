@@ -3,7 +3,7 @@
 // every value before and after, and nothing holds before a person approved it.
 import { useEffect, useMemo, useState } from "react";
 import { api, waitForApproval, type Job } from "../../api";
-import type { ActionResult } from "../../elements";
+import { useHold, type ActionResult } from "../../elements";
 import { useData, useLang, useT } from "../../lib";
 
 export interface Entry {
@@ -27,6 +27,8 @@ export function useSettings() {
   const lang = useLang();
   const { data, error, reload } = useData<Entry[]>("/api/settings/index", ["job"]);
   useEffect(() => { reload(); }, [lang]); // the names come in the language of the reader
+  // The page is not ready before the list is there, or known to be unreadable.
+  useHold(data === null && error === null);
   const entries = useMemo(() => (data ? new Map(data.map((e) => [e.id, e])) : null), [data]);
   return { entries, error, reload };
 }

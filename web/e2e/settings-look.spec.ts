@@ -64,6 +64,35 @@ test("every setting of these pages is an element on them, and every such element
   expect([...seen].filter((id) => starts(id, NOT_MOVED_YET) || elsewhere(id))).toEqual([]);
 });
 
+// `ready()` answers for the settings of a page too, also for a part that draws nothing until
+// they are there. Once failed: a slow answer, and the setting was not in the index yet.
+test.describe("the list of settings, slow or not readable", () => {
+  // Through the service worker a route would not see the request.
+  test.use({ serviceWorkers: "block" });
+
+  test("a page is not ready before its settings are there", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=api");
+    let asked = 0;
+    await tab.route("**/api/settings/index", async (route) => {
+      asked++;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.fallback();
+    });
+    await tab.goto("/#/settings?tab=storage");
+    expect(await settingElements(tab)).toContain("storage/old-copy-days");
+    expect(asked).toBeGreaterThan(0);
+  });
+
+  test("a page becomes ready when its settings cannot be read", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=api");
+    await tab.route("**/api/settings/index", (route) => route.fulfill({ status: 500, json: { detail: "no list" } }));
+    const refused = tab.waitForResponse((r) => r.url().endsWith("/api/settings/index") && r.status() === 500);
+    await tab.goto("/#/settings?tab=storage");
+    await refused;
+    expect(await settingElements(tab)).not.toContain("storage/old-copy-days");
+  });
+});
+
 test("no page of another part draws a setting that is still listed as its own to do", async ({ page: tab }) => {
   const paths = [...new Set((await listed(tab)).filter((e) => elsewhere(e.id)).map((e) => e.page.replaceAll(":", "%3A")))];
   for (const path of paths) {
