@@ -1386,6 +1386,12 @@ def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
     return True, tr("Reachable only by OpsTend.")
 
 
+def _allowed_only(hosts: list[str]) -> str:
+    if not hosts:
+        return tr("No host on the internet can be reached until one is allowed.")
+    return tr("Internet only for: {hosts}", hosts=", ".join(hosts))
+
+
 def isolation_summary(
     w: Workload, host_address: str | None = None, published: list[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -1404,11 +1410,12 @@ def isolation_summary(
         },
         {"ok": True, "text": tr("Runs in its own network; other workloads cannot reach it.")},
         {
-            "ok": egress == Egress.NONE,
+            "ok": egress == Egress.NONE
+            or (egress == Egress.ALLOWLIST and not w.network.egress_hosts),
             "text": tr("No internet access.")
             if egress == Egress.NONE
             else (
-                tr("Internet only for: {hosts}", hosts=", ".join(w.network.egress_hosts))
+                _allowed_only(w.network.egress_hosts)
                 if egress == Egress.ALLOWLIST
                 else tr("Full internet access.")
             ),

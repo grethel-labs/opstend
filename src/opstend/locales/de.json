@@ -2276,6 +2276,7 @@
  "No host has room to build the image: it needs one free CPU, 2 GB memory and {storage} GB disk.": "Kein Host hat Platz, um das Image zu bauen: Es braucht eine freie CPU, 2 GB Speicher und {storage} GB Platte.",
  "No host is known yet, so there is nowhere to run {name}.": "Es ist noch kein Host bekannt, darum kann {name} nirgends laufen.",
  "No host of the fleet can run containers yet.": "Noch kann kein Host der Flotte Container betreiben.",
+ "No host on the internet can be reached until one is allowed.": "Kein Host im Internet ist erreichbar, bis einer erlaubt wird.",
  "No hosts yet.": "Noch keine Hosts.",
  "No image changes; there is nothing new to scan.": "Keine Image-Änderungen; es gibt nichts Neues zu scannen.",
  "No incidents. Everything runs.": "Keine Störungen. Alles läuft.",
