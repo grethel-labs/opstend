@@ -11,9 +11,17 @@ type Value = { rule: UpdateRule; options: UpdateOptions };
 type Chosen = { rule?: UpdateRule; options?: Partial<UpdateOptions> };
 const KEYS = ["majors", "wider_rights", "marked_fixes"] as const;
 
-export function UpdateRuleForm({ id, rule, options, note, disabled, onSave }: Value & {
+type Props = Value & {
   id: string; note?: string | null; disabled?: boolean; onSave: (rule: UpdateRule, options: UpdateOptions) => Promise<unknown>;
-}) {
+};
+
+export function UpdateRuleForm(props: Props) {
+  // Another application starts afresh: a choice for the last one is not one for this. By key,
+  // not by an effect: an effect runs after the draw and would take back a choice made meanwhile.
+  return <Form key={props.id} {...props} />;
+}
+
+function Form({ id, rule, options, note, disabled, onSave }: Props) {
   const t = useT();
   const words = useRuleWords();
   // What holds: what the page loaded last, and right after a save what was saved, until the page has loaded again.
@@ -22,7 +30,6 @@ export function UpdateRuleForm({ id, rule, options, note, disabled, onSave }: Va
   const [chosen, setChosen] = useState<Chosen>({});
   // Why the last save changed nothing: the job was not approved, or did not work.
   const [problem, setProblem] = useState("");
-  useEffect(() => { setChosen({}); setProblem(""); }, [id]); // another application: a choice for the last one is not one for this
   const draft: Value = { rule: chosen.rule ?? held.rule, options: { ...held.options, ...chosen.options } };
   const choose = (r: UpdateRule, o: UpdateOptions) => setChosen({
     rule: r === draft.rule ? chosen.rule : r,

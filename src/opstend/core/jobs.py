@@ -77,6 +77,11 @@ RESUMABLE = frozenset(
     }
 )
 
+# Later steps of a job whose earlier step restarts OpsTend (a rollout: its nodes, then the
+# firmware of a switch). They run after the restart if they had not begun; one that had is
+# not run again.
+AFTER_RESTART = frozenset({"network.device_upgrade", "unifi.device_upgrade"})
+
 # Steps that try a change on a sealed copy of the application first. The copy and its
 # secrets belong to the node that ran them; another node taking over has neither, and
 # these steps are not run again from the middle: a whole new job tries again.
@@ -522,7 +527,13 @@ class Engine:
 
     def survives_restart(self, job: Job) -> bool:
         """Whether the job carries on by itself when the leader restarts (see `adopt`)."""
-        return all(self.registry.carries_on(s) for s in job.steps if s.state != StepState.DONE)
+        under_way = any(s.state == StepState.RUNNING for s in job.steps)
+        return all(
+            self.registry.carries_on(s)
+            or (under_way and s.state == StepState.PENDING and s.action in AFTER_RESTART)
+            for s in job.steps
+            if s.state != StepState.DONE
+        )
 
     async def adopt(self, job_id: str) -> Job:
         """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""

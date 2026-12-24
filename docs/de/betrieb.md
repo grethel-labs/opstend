@@ -721,13 +721,16 @@ Knoten selbst tut `sudo opstend self-update` dasselbe, und
 **Die fünf Minuten vor einem Neustart.** Die Web-App zeigt allen, die an diesem Knoten
 angemeldet sind, „OpsTend wird in 4 Min. 59 Sek. auf … aktualisiert“, und Zorec weiß
 davon. Währenddessen startet der führende Knoten keinen Auftrag, den ein Neustart
-unterbrechen würde; solche starten danach. Aufträge, die bei Ablauf der Zeit noch laufen,
-dürfen zuerst fertig werden, bis zu 30 Minuten lang, und die Web-App sagt, bis wann. Ein
-Auftrag, der dann noch läuft, wird unterbrochen: Er endet als fehlgeschlagen und sagt,
-dass sein Knoten angehalten wurde, außer er macht von selbst weiter (wie das Update einer
-Maschine). Nur für Tests verkürzt `updates.announce_seconds` in
-`/etc/opstend/opstend.yaml` die Ankündigung (mindestens 10 Sekunden); überall sonst
-bleibt es bei 300.
+unterbrechen würde; solche sagen das und starten danach. Aufträge, die bei Ablauf der
+Zeit noch laufen, dürfen zuerst fertig werden, bis zu 30 Minuten lang, und die Web-App
+sagt, bis wann; der Auftrag des Rollouts nennt sie. Läuft dann noch einer, startet
+OpsTend nicht neu: Der Knoten bleibt auf seiner Version, der Rollout hält dort an und
+sagt, welche Aufträge im Weg waren, und die wartenden Aufträge starten. Starte das Update
+noch einmal, wenn sie fertig sind. Ein Auftrag, der nach einem Neustart von selbst
+weitermacht (wie das Update einer Maschine), hält nichts auf. Die Vorschau eines Updates
+nennt die Aufträge, die schon im Weg sind. Nur für Tests verkürzt
+`updates.announce_seconds` in `/etc/opstend/opstend.yaml` die Ankündigung (mindestens 10
+Sekunden); überall sonst bleibt es bei 300.
 
 **Die Hilfscontainer von OpsTend ändern sich im Wartungsfenster.** Die
 Port-Weiterleitungen, die OpsTend neben Anwendungen betreibt, werden jede Minute auf

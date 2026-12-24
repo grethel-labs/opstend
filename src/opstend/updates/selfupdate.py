@@ -13,7 +13,8 @@ The release pipeline publishes the wheel, `SHA256SUMS` and a Sigstore bundle for
    earlier Pythons stay, so that the previous release still starts,
 4. announces the restart for `ANNOUNCE_SECONDS` (five minutes; the web app shows it to
    everyone signed in), then lets the jobs finish that a restart would break, for up
-   to `JOB_GRACE` (the leading node holds new ones meanwhile, see `hold`), then
+   to `JOB_GRACE` (the leading node holds new ones meanwhile, see `hold`). If one
+   still runs then, it stops here and the node stays as it is. Otherwise it
    switches the `current` link atomically and restarts the service,
 5. waits until the new version answers, otherwise switches back and restarts again,
 6. restarts the host agent, so that it runs the new version too; a starting agent
@@ -69,7 +70,7 @@ ANNOUNCED = "restart-announced.json"
 ANNOUNCE_SECONDS = 300
 # Then jobs that a restart would break may finish: the service lists them in its data
 # directory (`hold`); the update waits for them up to `JOB_GRACE`, looking every
-# `JOB_POLL` seconds. Jobs still running then are interrupted, as announced.
+# `JOB_POLL` seconds. If one still runs then, the update stops and changes nothing.
 HOLDS = "restart-holds.json"
 JOB_GRACE = 1800
 JOB_POLL = 5
@@ -84,6 +85,17 @@ SYSTEMD = Path("/run/systemd/system")
 
 class UpdateError(RuntimeError):
     pass
+
+
+class JobsStillRun(UpdateError):
+    """The restart would have cut these jobs off, so it did not happen."""
+
+    def __init__(self, version: str, jobs: list[str]) -> None:
+        super().__init__(
+            f"not restarted into {version}: still running after {JOB_GRACE // 60} minutes: "
+            + "; ".join(jobs)
+        )
+        self.jobs = jobs
 
 
 # Build metadata after "+" (a build of your own, such as 1.2.3+mine.1) is part of the
@@ -372,12 +384,16 @@ def read_result(root: Path = Path("/opt/opstend")) -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
-def write_result(root: Path, version: str, ok: bool, message: str = "") -> None:
+def write_result(
+    root: Path, version: str, ok: bool, message: str = "", jobs: list[str] | None = None
+) -> None:
+    """`jobs`: what still ran, so that OpsTend was not restarted (see `JobsStillRun`)."""
     record = {
         "version": version,
         "ok": ok,
         "message": message[:500],
         "at": datetime.now(UTC).isoformat(),
+        **({"jobs": jobs[:20]} if jobs else {}),
     }
     path = root / RESULT
     part = path.with_suffix(".part")
@@ -748,14 +764,14 @@ class SelfUpdater:
 
     def _let_jobs_finish(self, version: str, at: datetime) -> None:
         """Wait while the service runs jobs that a restart would break, up to `JOB_GRACE`;
-        the announcement stays up and says until when at the latest."""
+        the announcement stays up and says until when at the latest. Raises
+        `JobsStillRun` when one runs even then: nothing was switched yet."""
         if self.holds is None:
             return
         start = self.clock()
         while jobs := running_jobs(self.holds):
             if self.clock() - start >= JOB_GRACE:
-                print(f"restarting although these jobs still run: {'; '.join(jobs)}")
-                return
+                raise JobsStillRun(version, jobs)
             announce(self.layout.root, version, 0, at=at)  # still waiting
             self.wait(JOB_POLL)
 
@@ -786,7 +802,8 @@ class SelfUpdater:
             announce(self.layout.root, rel.version, 0, at=at)
             healthy_now = True
         except Exception as exc:
-            write_result(self.layout.root, rel.version, False, str(exc))
+            jobs = exc.jobs if isinstance(exc, JobsStillRun) else None
+            write_result(self.layout.root, rel.version, False, str(exc), jobs)
             raise
         finally:
             if not healthy_now:

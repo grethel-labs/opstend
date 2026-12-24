@@ -176,3 +176,20 @@ test("a move without a known host draws only where to", async ({ page }) => {
   await page.getByRole("button", { name: "Move to another host" }).click();
   await expect(page.getByTestId("move-dialog").locator(".flow")).toHaveAttribute("aria-label", "MQTT Broker moves to second-box.");
 });
+
+// Jellyfin starts with "only selected hosts", so the field is drawn as soon as the adapter is read.
+// Typed into at that very moment (only a script can: the section is still closed), the text stays.
+test("hosts typed the moment the field is drawn are not taken back", async ({ page }) => {
+  await page.addInitScript(() => {
+    new MutationObserver((_, seen) => {
+      const field = document.querySelector<HTMLTextAreaElement>('[name="egress-hosts"]');
+      if (!field) return;
+      seen.disconnect();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "typed.example.org");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/#/apps/install/jellyfin");
+  await page.getByTestId("advanced").locator("summary").first().click();
+  await expect(page.locator('[name="egress-hosts"]')).toHaveValue("typed.example.org");
+});

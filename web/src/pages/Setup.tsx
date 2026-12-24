@@ -2,7 +2,11 @@ import { asset } from "../mode";
 import { useEffect, useRef, useState } from "react";
 import { api, type ApiError, type Session } from "../api";
 import { Icon } from "../components/Icon";
+import { Button, Choice, Field, Section, Switch, type ActionResult } from "../elements";
 import { size, useLang, useT } from "../lib";
+import { Stations } from "../look/drawings";
+import { Figure } from "../look/zorec/Figure";
+import "./people.css";
 import { EMPTY, NO_SECRETS, StorageFields, whereIs, type StorageSecrets, type Target } from "./Storage";
 
 type Path = "new" | "join" | "restore";
@@ -17,14 +21,48 @@ function codeFromLink(): string {
 }
 
 function Frame({ children }: { children: React.ReactNode }) {
+  const t = useT();
   return (
-    <main className="setup">
-      <div className="card setup-card">
-        <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
-        {children}
+    <main className="door">
+      <div className="door-card">
+        <Section id="setup" name={t("Set up")} title="">
+          <div className="stack">
+            <div className="row"><img src={asset("brand/opstend.svg")} alt="" width={40} /><h1>OpsTend</h1></div>
+            {children}
+          </div>
+        </Section>
       </div>
     </main>
   );
+}
+
+/** Where the setup stands: the stations of the chosen way, and Zorec beside the sentence on the
+ * next step. Drawing only: nothing here goes to a language model. */
+function Way({ names, at, say }: { names: string[]; at: number; say: React.ReactNode }) {
+  const t = useT();
+  const step = Math.min(at, names.length - 1);
+  return (
+    <div className="way" data-testid="setup-way">
+      {names.length > 0 && <>
+        <Stations done={at} total={names.length} label={names[step]} />
+        <p className="small"><b>{t("Step {step} of {total}: {name}", { step: step + 1, total: names.length, name: names[step] })}</b></p>
+      </>}
+      <div className="way-say">
+        <Figure pose={names.length === 0 ? "waves" : "listens"} size={56} />
+        <p className="muted">{say}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The names of the stations of each way, the choice itself being the first. */
+function useWays(): Record<Path, string[]> {
+  const t = useT();
+  return {
+    new: [t("Choose"), t("Account")],
+    join: [t("Choose"), t("Connection code"), t("Connect")],
+    restore: [t("Choose"), t("Storage"), t("Copy")],
+  };
 }
 
 /** First start: begin a new OpsTend, or make this machine part of an existing one. */
@@ -40,35 +78,32 @@ export function Setup({ session, onDone }: { session: Session; onDone: () => voi
   if (restoring) return <Joining onDone={onDone} restoring />;
 
   const codeField = session.needs_code && !hadCode && (
-    <label className="lbl">{t("Setup code")}
-      <input className="field mono" name="setup-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} />
-      <span className="help">{t("Shown at the end of the installation. On this machine, `sudo opstend setup-code` shows it again.")}</span>
-    </label>
+    <Field id="setup/code" name={t("Setup code")} field="setup-code" secret mono value={code} onChange={setCode} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false}
+      help={t("Shown at the end of the installation. On this machine, `sudo opstend setup-code` shows it again.")} />
   );
 
   return (
     <Frame>
       {!path && (
         <>
-          <p className="muted">{session.node ? t("{name} ({address}) is ready. What should it be?", session.node) : t("This machine is ready. What should it be?")}</p>
-          <button className="preset" onClick={() => setPath("new")} data-zorec="setup-new">
-            <span className="row"><Icon name="spark" /><b>{t("A new OpsTend")}</b></span>
-            <span className="small">{t("This is the first machine. You create your account and add the others from here.")}</span>
-          </button>
-          <button className="preset" onClick={() => setPath("join")} data-zorec="setup-join">
-            <span className="row"><Icon name="link" /><b>{t("Connect to my existing OpsTend")}</b></span>
-            <span className="small">{t("This machine becomes another node of it. You keep your account, hosts and settings.")}</span>
-          </button>
-          <button className="preset" onClick={() => setPath("restore")} data-zorec="setup-restore">
-            <span className="row"><Icon name="download" /><b>{t("Restore my OpsTend")}</b></span>
-            <span className="small">{t("All controllers are lost. This machine takes over from OpsTend's copy in your storage outside the fleet. You need the repository password and the recovery code.")}</span>
-          </button>
+          <Way names={[]} at={0} say={session.node ? t("{name} ({address}) is ready. What should it be?", session.node) : t("This machine is ready. What should it be?")} />
+          <Choose id="new" icon="spark" name={t("A new OpsTend")} say={t("This is the first machine. You create your account and add the others from here.")} onPress={() => setPath("new")} />
+          <Choose id="join" icon="link" name={t("Connect to my existing OpsTend")} say={t("This machine becomes another node of it. You keep your account, hosts and settings.")} onPress={() => setPath("join")} />
+          <Choose id="restore" icon="download" name={t("Restore my OpsTend")} say={t("All controllers are lost. This machine takes over from OpsTend's copy in your storage outside the fleet. You need the repository password and the recovery code.")} onPress={() => setPath("restore")} />
         </>
       )}
       {path === "new" && <NewOpsTend code={code} codeField={codeField} onBack={() => setPath(null)} onDone={onDone} />}
       {path === "restore" && <RestoreFromOutside code={code} codeField={codeField} needsCode={session.needs_code === true} onBack={() => setPath(null)} onStarted={() => setRestoring(true)} />}
       {path === "join" && <JoinExisting code={code} codeField={codeField} needsCode={session.needs_code === true} onBack={() => setPath(null)} onStarted={() => setJoining(true)} />}
     </Frame>
+  );
+}
+
+function Choose({ id, icon, name, say, onPress }: { id: Path; icon: string; name: string; say: string; onPress: () => void }) {
+  return (
+    <Button id={`setup/way/${id}`} name={name} effect="look" data-zorec={`setup-${id}`} onPress={onPress}>
+      <span className="way-tile"><span className="row"><Icon name={icon} /><b>{name}</b></span><span className="small">{say}</span></span>
+    </Button>
   );
 }
 
@@ -80,41 +115,52 @@ function NewOpsTend({ code, codeField, onBack, onDone }: { code: string; codeFie
   const [ownVault, setOwnVault] = useState(false);
   const [directory, setDirectory] = useState("directory");
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
-    if (password !== again) return setError(t("The two passwords differ."));
+  const ways = useWays();
+  async function submit(): Promise<ActionResult> {
+    if (password !== again) {
+      const reason = t("The two passwords differ.");
+      setError(reason);
+      return { ok: false, reason };
+    }
     setError(null);
     try {
       await api.post("/api/setup", { username, password, code, secrets: ownVault ? "own" : "openbao", directory });
       onDone();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
+      return { ok: false, reason };
     }
   }
+  const short = password.length > 0 && password.length < 12;
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <p className="muted">{t("Create the first administrator account.")}</p>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <Way names={ways.new} at={1} say={t("Create the first administrator account.")} />
       {codeField}
-      <label className="lbl">{t("User name")}<input className="field" name="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus /></label>
-      <label className="lbl">{t("Password")}<span className="help">{t("At least 12 characters")}</span>
-        <input className="field" type="password" name="new-password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-      <label className="lbl">{t("Repeat the password")}<input className="field" type="password" name="repeat-password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} /></label>
+      <Field id="setup/new/username" name={t("User name")} field="username" autoComplete="username" value={username} onChange={setUsername} autoFocus />
+      <Field id="setup/new/password" name={t("Password")} help={t("At least 12 characters")} type="password" field="new-password" autoComplete="new-password" value={password} onChange={setPassword} />
+      <Field id="setup/new/repeat" name={t("Repeat the password")} type="password" field="repeat-password" autoComplete="new-password" value={again} onChange={setAgain} />
       <div className="stack small" data-testid="setup-secrets">
         <b>{t("Secrets")}</b>
         <span className="muted">{ownVault
           ? t("You enter your own OpenBao or Vault under Settings, Secrets after signing in. Nothing is installed; until then, applications that need a secret wait.")
           : t("OpsTend runs its secrets service, OpenBao, for the passwords and keys of your applications and services. It installs, seals, backs up and repairs it by itself; there is nothing for you to do.")}</span>
-        <label className="chk"><input type="checkbox" name="own-vault" checked={ownVault} onChange={(e) => setOwnVault(e.target.checked)} />{t("Use my own OpenBao or Vault instead")}</label>
+        <Switch id="setup/new/own-vault" name={t("Use my own OpenBao or Vault instead")} field="own-vault" on={ownVault} onChange={setOwnVault} />
       </div>
-      <label className="lbl">{t("Linux directory, DNS and certificates")}
-        <select className="field" name="directory" value={directory} onChange={(e) => setDirectory(e.target.value)}>
-          <option value="directory">{t("Grethel Labs Directory (FreeIPA)")}</option>
-          <option value="own">{t("Use my own FreeIPA server")}</option>
-          <option value="disabled">{t("Continue without FreeIPA")}</option>
-        </select>
-        <span className="help">{t("OpsTend connects over a private network after the server and its CA are configured.")}</span>
-      </label>
+      <Choice id="setup/new/directory" name={t("Linux directory, DNS and certificates")} field="directory" value={directory} onChange={setDirectory}
+        help={t("OpsTend connects over a private network after the server and its CA are configured.")}
+        options={[
+          { value: "directory", name: t("Grethel Labs Directory (FreeIPA)") },
+          { value: "own", name: t("Use my own FreeIPA server") },
+          { value: "disabled", name: t("Continue without FreeIPA") },
+        ]} />
       {error && <div className="banner warn">{error}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button><button className="btn primary" disabled={!username || password.length < 12 || !again}>{t("Create account")}</button></div>
+      <div className="row">
+        <Button id="setup/new/back" name={t("Back")} look="quiet" effect="look" onPress={onBack} />
+        <Button id="setup/new/create" name={t("Create account")} look="primary" effect="change" by="person" call="POST /api/setup" submit
+          disabled={!username ? t("Still missing: {fields}", { fields: t("User name") }) : short || !password ? t("At least 12 characters") : !again && t("Still missing: {fields}", { fields: t("Repeat the password") })} onPress={submit} />
+      </div>
     </form>
   );
 }
@@ -125,33 +171,42 @@ function JoinExisting({ code, codeField, needsCode, onBack, onStarted }: { code:
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function submit() {
+  const ways = useWays();
+  async function submit(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
       await api.post("/api/setup/join", { code, connection_code: connection.trim(), name: name.trim() });
       onStarted();
+      return { ok: true };
     } catch (e) {
-      setError(String((e as Error).message));
+      const reason = String((e as Error).message);
+      setError(reason);
       setBusy(false);
+      return { ok: false, reason };
     }
   }
+  const missing = [!connection.trim() && t("Connection code"), needsCode && !code && t("Setup code")].filter(Boolean).join(", ");
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <Way names={ways.join} at={1} say={t("Get a connection code from your existing OpsTend.")} />
       <ol className="small muted setup-how">
         <li>{t("Open your existing OpsTend.")}</li>
         <li>{t("Go to Cluster and roles → Connect a node.")}</li>
         <li>{t("Copy the connection code and paste it here. It works once, for 30 minutes.")}</li>
       </ol>
       {codeField}
-      <label className="lbl">{t("Connection code")}<textarea className="field mono" name="connection-code" rows={4} value={connection} onChange={(e) => setConnection(e.target.value)} spellCheck={false} autoFocus /></label>
+      <Field id="setup/join/code" name={t("Connection code")} field="connection-code" secret mono lines={4} value={connection} onChange={setConnection} spellCheck={false} autoFocus />
       <details>
         <summary className="small">{t("Use another name for this machine")}</summary>
-        <label className="lbl" style={{ marginTop: 8 }}>{t("Name")}<input className="field" name="node-name" value={name} onChange={(e) => setName(e.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9-]*" /></label>
+        <Field id="setup/join/name" name={t("Name")} field="node-name" value={name} onChange={setName} pattern="[A-Za-z0-9][A-Za-z0-9-]*" />
       </details>
       {error && <div className="banner warn">{error}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button>
-        <button className="btn primary" disabled={busy || !connection.trim() || (needsCode && !code)}>{busy ? <span className="spinner" /> : <Icon name="link" size={14} />}{t("Connect")}</button></div>
+      <div className="row">
+        <Button id="setup/join/back" name={t("Back")} look="quiet" effect="look" onPress={onBack} />
+        <Button id="setup/join/connect" name={t("Connect")} icon="link" look="primary" effect="change" by="person" call="POST /api/setup/join" submit busy={busy}
+          disabled={missing !== "" && t("Still missing: {fields}", { fields: missing })} onPress={submit} />
+      </div>
     </form>
   );
 }
@@ -182,68 +237,79 @@ function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: {
   // `code` of the page is the setup code; the two-factor code of Internxt travels as `login_code`.
   const { code: loginCode, ...rest } = secret;
   const storage = { code, target, ...rest, login_code: loginCode };
-  async function look() {
+  const ways = useWays();
+  async function look(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
       const copies = await api.post<Found[]>("/api/setup/outside/copies", storage);
       setFound(copies);
       setChosen(copies[0]?.snapshot ?? "");
+      setBusy(false);
+      return { ok: true };
     } catch (e) {
-      if (wantsCode(e)) setAsksCode(true);
-      setError(said(e));
+      return failed(e);
     }
-    setBusy(false);
   }
-  async function restore() {
+  const failed = (e: unknown) => {
+    const reason = said(e);
+    if (wantsCode(e)) setAsksCode(true);
+    setError(reason);
+    setBusy(false);
+    return { ok: false as const, reason };
+  };
+  async function restore(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
       await api.post("/api/setup/outside", { ...storage, snapshot: chosen, recovery_code: recovery.trim(), take_over: takeOver.trim() });
       onStarted();
+      return { ok: true };
     } catch (e) {
-      if (wantsCode(e)) setAsksCode(true);
-      setError(said(e));
-      setBusy(false);
+      return failed(e);
     }
   }
   if (found) {
+    const missing = [!chosen && t("Copy"), !recovery.trim() && t("Recovery code")].filter(Boolean).join(", ");
     return (
-      <form className="stack" data-testid="restore-copies" onSubmit={(e) => { e.preventDefault(); restore(); }}>
-        <p className="muted">{t("Copies of OpsTend in {where}. The newest is chosen.", { where: whereIs(target) })}</p>
-        <div className="stack" role="radiogroup" aria-label={t("Copies")}>
-          {found.map((c, i) => (
-            <label key={c.snapshot} className="row small">
-              <input type="radio" name="copy" value={c.snapshot} checked={chosen === c.snapshot} onChange={() => setChosen(c.snapshot)} />
-              <span><b>{new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {size(c.bytes)}{i === 0 ? ` · ${t("newest")}` : ""}</span></span>
-            </label>
-          ))}
-        </div>
-        <label className="lbl">{t("Recovery code")}
-          <input className="field mono" name="recovery-code" placeholder="XXXX-XXXX-…" autoComplete="off" spellCheck={false} value={recovery} onChange={(e) => setRecovery(e.target.value)} autoFocus />
-          <span className="help">{t("Shown once when it was created. Everything saved after the copy is not in it.")}</span>
-        </label>
+      <form className="stack" data-testid="restore-copies" onSubmit={(e) => { e.preventDefault(); void restore(); }}>
+        <Way names={ways.restore} at={2} say={t("Copies of OpsTend in {where}. The newest is chosen.", { where: whereIs(target) })} />
+        <Choice id="setup/restore/copy" name={t("Copies")} look="list" field="copy" value={chosen} onChange={setChosen}
+          options={found.map((c, i) => ({
+            value: c.snapshot,
+            name: new Date(c.time).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }),
+            help: `${size(c.bytes)}${i === 0 ? ` · ${t("newest")}` : ""}`,
+          }))} />
+        <Field id="setup/restore/recovery" name={t("Recovery code")} field="recovery-code" secret mono placeholder="XXXX-XXXX-…" autoComplete="off" spellCheck={false} value={recovery} onChange={setRecovery} autoFocus
+          help={t("Shown once when it was created. Everything saved after the copy is not in it.")} />
         <details>
           <summary className="small">{t("Take the place of another lost controller")}</summary>
-          <label className="lbl" style={{ marginTop: 8 }}>{t("Name")}<input className="field" name="take-over" value={takeOver} onChange={(e) => setTakeOver(e.target.value)} pattern="[A-Za-z0-9][A-Za-z0-9-]*" /></label>
+          <Field id="setup/restore/take-over" name={t("Name")} field="take-over" value={takeOver} onChange={setTakeOver} pattern="[A-Za-z0-9][A-Za-z0-9-]*" />
           <span className="help small">{t("Empty: the first controller in the copy. Machines that survived recognise this machine by that name.")}</span>
         </details>
         {error && <div className="banner warn">{error}</div>}
-        <div className="row"><button type="button" className="btn ghost" onClick={() => { setFound(null); setError(null); }}>{t("Back")}</button>
-          <button className="btn primary" disabled={busy || !chosen || !recovery.trim()}>{busy ? <span className="spinner" /> : <Icon name="download" size={14} />}{t("Restore")}</button></div>
+        <div className="row">
+          <Button id="setup/restore/back" name={t("Back")} look="quiet" effect="look" onPress={() => { setFound(null); setError(null); }} />
+          <Button id="setup/restore/restore" name={t("Restore")} icon="download" look="primary" effect="change" by="person" call="POST /api/setup/outside" submit busy={busy}
+            disabled={missing !== "" && t("Still missing: {fields}", { fields: missing })} onPress={restore} />
+        </div>
       </form>
     );
   }
+  const missing = [!secret.password && t("Repository password"), needsCode && !code && t("Setup code")].filter(Boolean).join(", ");
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); look(); }}>
-      <p className="muted">{t("Enter the storage as it was in Settings → Storage. It is used for this restore only; the settings come back with your OpsTend.")}</p>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); void look(); }}>
+      <Way names={ways.restore} at={1} say={t("Enter the storage as it was in Settings → Storage. It is used for this restore only; the settings come back with your OpsTend.")} />
       {codeField}
       <StorageFields target={target} onTarget={setTarget} secret={secret} onSecret={setSecret} needCode={asksCode} />
-      <label className="lbl">{t("Repository password")}<input className="field" type="password" autoComplete="off" name="storage-password" value={secret.password} onChange={(e) => setSecret({ ...secret, password: e.target.value })} />
-        <span className="help">{t("OpsTend showed it once when the storage was set up.")}</span></label>
+      <Field id="setup/restore/password" name={t("Repository password")} help={t("OpsTend showed it once when the storage was set up.")} type="password" autoComplete="off" field="storage-password"
+        value={secret.password} onChange={(password) => setSecret({ ...secret, password })} />
       {error && <div className="banner warn">{error}</div>}
-      <div className="row"><button type="button" className="btn ghost" onClick={onBack}>{t("Back")}</button>
-        <button className="btn primary" disabled={busy || !secret.password || (needsCode && !code)}>{busy ? <span className="spinner" /> : <Icon name="search" size={14} />}{busy ? t("Looking …") : t("Look for copies")}</button></div>
+      <div className="row">
+        <Button id="setup/restore/back-to-ways" name={t("Back")} look="quiet" effect="look" onPress={onBack} />
+        <Button id="setup/restore/look" name={busy ? t("Looking …") : t("Look for copies")} icon="search" look="primary" effect="change" by="person" call="POST /api/setup/outside/copies" submit busy={busy}
+          disabled={missing !== "" && t("Still missing: {fields}", { fields: missing })} onPress={look} />
+      </div>
     </form>
   );
 }
@@ -251,6 +317,7 @@ function RestoreFromOutside({ code, codeField, needsCode, onBack, onStarted }: {
 /** The node restarts as a member and receives the cluster's state, or with a restored state. */
 function Joining({ onDone, restoring = false }: { onDone: () => void; restoring?: boolean }) {
   const t = useT();
+  const ways = useWays();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const started = Date.now();
@@ -265,7 +332,7 @@ function Joining({ onDone, restoring = false }: { onDone: () => void; restoring?
   return (
     <Frame>
       <div className="stack" data-testid="joining">
-        <p><span className="spinner" /> <b>{restoring ? t("Restoring …") : t("Connecting …")}</b></p>
+        <Way names={restoring ? ways.restore : ways.join} at={restoring ? ways.restore.length : 2} say={<><span className="spinner" /> <b>{restoring ? t("Restoring …") : t("Connecting …")}</b></>} />
         <p className="muted small">{restoring ? t("This machine restarts with your OpsTend's data. Then you sign in with your existing account.") : t("This machine restarts and receives the data of your OpsTend. Then you sign in with your existing account.")}</p>
         {slow && restoring && <div className="banner warn">{t("This takes longer than usual. On this machine, `sudo journalctl -u opstend` shows why.")}</div>}
         {slow && !restoring && <div className="banner warn">{t("This takes longer than usual. Check that this machine can reach port 47471 of your other nodes, and that they can reach this one.")}</div>}
