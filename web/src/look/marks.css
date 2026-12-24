@@ -3,12 +3,14 @@
 :root { --mark-gap: 5px; }
 :where([data-mark]) { position: relative; }
 [data-mark] { isolation: isolate; --mc: var(--look-accent); --mf: transparent; }
-[data-mark="important"] { --badge: "→"; --mf: var(--look-soft); }
-[data-mark="edited"] { --badge: "•"; --mc: var(--look-info); }
-[data-mark="missing"] { --badge: "?"; --mc: var(--look-warn); }
-[data-mark="problem"] { --badge: "!"; --mc: var(--look-bad); --mf: color-mix(in srgb, var(--look-bad) 30%, transparent); }
-[data-mark="new"] { --badge: "+"; }
-[data-mark="done"] { --badge: "✓"; --mc: var(--look-ok); --mf: var(--look-ok-soft); }
+/* the copy and the badge of a node in a drawing may stand beside their node, not inside it */
+.mark-svg, .mark-badge { --mc: var(--look-accent); }
+[data-mark="important"], .mark-svg.mark-important, .mark-badge.mark-important { --badge: "→"; --mf: var(--look-soft); }
+[data-mark="edited"], .mark-svg.mark-edited, .mark-badge.mark-edited { --badge: "•"; --mc: var(--look-info); }
+[data-mark="missing"], .mark-svg.mark-missing, .mark-badge.mark-missing { --badge: "?"; --mc: var(--look-warn); }
+[data-mark="problem"], .mark-svg.mark-problem, .mark-badge.mark-problem { --badge: "!"; --mc: var(--look-bad); --mf: color-mix(in srgb, var(--look-bad) 30%, transparent); }
+[data-mark="new"], .mark-svg.mark-new, .mark-badge.mark-new { --badge: "+"; }
+[data-mark="done"], .mark-svg.mark-done, .mark-badge.mark-done { --badge: "✓"; --mc: var(--look-ok); --mf: var(--look-ok-soft); }
 
 /* its own classes (mark-<kind>, mark-as-<shape>) say everything: in a table row it lies in the first cell */
 .mark-under { position: absolute; inset: calc(-1 * var(--mark-gap)); z-index: -2; pointer-events: none; box-sizing: border-box; border: 2.2px solid var(--mc); border-radius: 8px; background: var(--mf); --rs: var(--mc); --rf: var(--mf); --rw: 2.2; }
@@ -40,9 +42,26 @@
 :is(input, select, textarea, img, video, canvas, iframe)[data-mark="new"] { outline-style: dotted; }
 :is(input, select, textarea, img, video, canvas, iframe)[data-mark="problem"] { outline-style: double; outline-width: 5px; }
 
+/* A node in a drawing: a second copy of its outline behind it, wider, and the badge as two
+   shapes of its own. The widths are units of the drawing. */
+.mark-svg * { fill: none; stroke: var(--mc); stroke-width: 12; stroke-linejoin: round; stroke-linecap: round; vector-effect: none; }
+.mark-svg.mark-important * { stroke-width: 16; fill: var(--look-soft); }
+.mark-svg.mark-missing * { stroke-dasharray: 18 14; }
+.mark-svg.mark-new * { stroke-dasharray: 2 18; }
+.mark-svg.mark-done * { stroke-width: 7; }
+.mark-svg.mark-problem * { stroke-width: 20; }
+.mark-svg.mark-problem .mark-gap * { stroke: var(--look-card); stroke-width: 12; }
+.mark-svg.mark-problem .mark-gap + g * { stroke-width: 6; }
+/* three classes: a drawing that colours its own words does not reach the sign */
+.mark-badge.mark-badge.mark-badge > circle { fill: var(--mc); stroke: none; }
+.mark-badge.mark-badge.mark-badge > text { fill: var(--look-bg); stroke: none; font: 700 16px var(--look-read); }
+
 .mark-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (forced-colors: active) {
   .mark-under { border-color: Highlight; background: none; }
+  .mark-svg.mark-svg * { stroke: Highlight; }
+  .mark-badge.mark-badge.mark-badge > circle { forced-color-adjust: none; fill: Highlight; }
+  .mark-badge.mark-badge.mark-badge > text { forced-color-adjust: none; fill: HighlightText; }
   [data-mark]:not(tr)::after, tr[data-mark] > :last-child::after { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
