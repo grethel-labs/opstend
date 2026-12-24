@@ -4,10 +4,8 @@
     {
       "files": [
         "src/demo/model/BrowserModel.tsx",
-        "src/pages/Inference.tsx",
         "src/pages/Island.tsx",
         "src/pages/Login.tsx",
-        "src/pages/ModelService.tsx",
         "src/pages/OwnBackup.tsx",
         "src/pages/Recovery.tsx",
         "src/pages/SecretsSettings.tsx",
@@ -16,7 +14,6 @@
         "src/pages/Storage.tsx",
         "src/pages/Updates.tsx",
         "src/pages/Users.tsx",
-        "src/pages/WriteAdapter.tsx",
         "src/subscriptions/AddService.tsx",
         "src/subscriptions/JobsLine.tsx",
         "src/subscriptions/ServicePanel.tsx",

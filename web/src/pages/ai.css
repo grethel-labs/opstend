@@ -1,0 +1,14 @@
+/* The pages about AI (docs/design-look.md, section 7): models, the model service and adapters. */
+.ai-card { gap: 4px; padding: 4px 0; min-width: 0; }
+/* A card takes its whole row, so its state stands at the same place on the right. */
+.line > .ai-card { flex: 1 1 100%; }
+/* Beside the link while there is room for both, above it where there is not. */
+.ai-head { flex: 1 1 20rem; }
+.ai-long { overflow-wrap: anywhere; min-width: 0; }
+.ai-help { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ai-file { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.ai-more > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.ai-more > summary::before { content: "▸"; margin-right: 8px; }
+.ai-more[open] > summary::before { content: "▾"; }
+/* A box in the way holds a sentence: it needs more room than a name alone. */
+[data-el="models/inference"] .flow-stage, [data-el="models/service"] .flow-stage { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }

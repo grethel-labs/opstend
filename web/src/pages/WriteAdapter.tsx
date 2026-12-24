@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Icon } from "../components/Icon";
-import { Card, Loading } from "../components/ui";
-import { href, useCan, useData, useRoute, useT } from "../lib";
+import { Loading } from "../components/ui";
+import { Button, Choice, Field, Link, Section, type ActionResult } from "../elements";
+import { useCan, useData, useRoute, useT } from "../lib";
+import { Flow } from "../look/drawings";
+import "./ai.css";
 
 type Entry = { id: string; name: string };
 
@@ -26,45 +28,55 @@ export function WriteAdapter() {
     load(from ? `/api/catalog/${encodeURIComponent(from)}/yaml` : "/api/catalog-template");
   }, [from]);
 
-  async function save() {
+  async function save(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
       setResult(await api.post("/api/catalog/import", { adapter_yaml: text }));
+      return { ok: true };
     } catch (e) {
+      const reason = String((e as Error).message);
       setResult(null);
-      setError(String((e as Error).message));
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
 
   if (text === null && !error) return <Loading />;
+  // Where the adapter stands: written here, then tried in the sandbox once it is saved.
+  const here = { state: { tone: "info" as const, word: t("You are here") } };
+  const way = [
+    { key: "write", name: t("Write"), ...(result?.saved ? {} : here) },
+    { key: "sandbox", name: t("Sandbox"), ...(result?.saved ? here : {}) },
+    { key: "approval", name: t("Approval") },
+    { key: "operation", name: t("Operation") },
+  ];
   return (
     <>
       <div className="page-head">
-        <div>
-          <div className="eyebrow"><a href={href("/apps")}>{t("Applications")}</a></div>
+        <div className="ai-head">
+          <div className="eyebrow"><Link id="write-adapter/applications" name={t("Applications")} to="/apps" /></div>
           <h1>{t("Write an adapter")}</h1>
           <p className="muted">{t("Describe how the software runs. OpsTend checks it, you try it in a sealed sandbox, and an administrator approves it for operation.")}</p>
         </div>
-        <a className="btn" href="https://grethel-labs.github.io/opstend/reference/adapter.html" target="_blank" rel="noreferrer">{t("Every field explained")}</a>
+        <Link id="write-adapter/reference" name={t("Every field explained")} look="plain" href="https://grethel-labs.github.io/opstend/reference/adapter.html" />
       </div>
-      <Card>
+      <Section id="write-adapter/way" name={t("The way of an adapter")}>
+        <Flow label={t("The way of an adapter: write it, try it in a sandbox, have it approved, then it runs in operation.")} stages={way.map((stage) => ({ things: [stage] }))} />
+      </Section>
+      <Section id="write-adapter/form" name={t("Adapter (YAML)")} title={false}>
         <div className="stack">
-          <label className="lbl">{t("Start from")}
-            <select className="field" name="adapter-start" value={from ?? ""} onChange={(e) => { window.location.hash = e.target.value ? `/apps/write?from=${encodeURIComponent(e.target.value)}` : "/apps/write"; }}>
-              <option value="">{t("The commented example")}</option>
-              {(catalog ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-          </label>
-          <label className="lbl">{t("Adapter (YAML)")}
-            <textarea className="field mono code" name="adapter-yaml" rows={24} spellCheck={false} value={text ?? ""} onChange={(e) => { setText(e.target.value); setResult(null); }} />
-          </label>
+          <Choice id="write-adapter/form/start" name={t("Start from")} field="adapter-start" effect="look" value={from ?? ""}
+            onChange={(v) => { window.location.hash = v ? `/apps/write?from=${encodeURIComponent(v)}` : "/apps/write"; }}
+            options={[{ value: "", name: t("The commented example") }, ...(catalog ?? []).map((a) => ({ value: a.id, name: a.name }))]} />
+          <Field id="write-adapter/form/yaml" name={t("Adapter (YAML)")} field="adapter-yaml" lines={24} mono spellCheck={false} value={text ?? ""} onChange={(v) => { setText(v); setResult(null); }} />
           <div className="row">
-            <button className="btn primary" disabled={!canAct || busy || !text?.trim()} onClick={save}><Icon name="check" />{t("Check and save")}</button>
+            <Button id="write-adapter/form/save" name={t("Check and save")} look="primary" icon="check" effect="change" by="person" call="POST /api/catalog/import" busy={busy}
+              disabled={!canAct ? t("Only an operator or an administrator can do this.") : !text?.trim() && t("Give a text.")} onPress={save} />
           </div>
-          {error && <div className="banner warn">{error}</div>}
+          {error && <div className="banner warn" role="alert">{error}</div>}
           {result && result.problems.length > 0 && (
             <div className="banner warn" data-zorec="adapter-problems">
               <div><b>{t("Not saved yet. Fix these points:")}</b><ul>{result.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
@@ -73,17 +85,17 @@ export function WriteAdapter() {
           {result?.saved && !result.pending && (
             <div className="banner info" data-zorec="adapter-saved">
               <span><b>{t("Saved as a draft.")}</b> {t("It runs in sandboxes only until its checks passed and it was approved.")}{" "}
-                <a className="btn small primary" href={href(`/apps/install/${result.saved}`)}>{t("Try it in a sandbox")}</a></span>
+                <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}`} /></span>
             </div>
           )}
           {result?.saved && result.pending && (
             <div className="banner info" data-zorec="adapter-saved">
               <span><b>{t("Saved as version {version}, beside the approved one.", { version: result.pending })}</b> {t("Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.")}{" "}
-                <a className="btn small primary" href={href(`/apps/install/${result.saved}?pending=1`)}>{t("Try it in a sandbox")}</a></span>
+                <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}?pending=1`} /></span>
             </div>
           )}
         </div>
-      </Card>
+      </Section>
     </>
   );
 }

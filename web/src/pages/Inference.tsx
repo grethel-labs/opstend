@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
 import { Loading } from "../components/ui";
-import { href, useCan, useData, useT, useTn } from "../lib";
+import { Button, Choice, Field, Link, List, Section, State, Switch, Table, type ActionResult, type Tone } from "../elements";
+import { useCan, useData, useT, useTn } from "../lib";
+import { Flow } from "../look/drawings";
+import "./ai.css";
 
 export type EngineCard = {
   id: string; name: string; adapter: string; state: string; host: string | null; host_name: string | null;
@@ -22,6 +25,9 @@ export type EngineChoice = {
 type HostChoice = { id: string; name: string; address: string; gpu: "yes" | "unknown" | "no" };
 type Choices = { host: string; names: string; engines: EngineChoice[]; gateway: GatewayCard | null };
 
+export type Start = (create: () => Promise<Job>) => Promise<ActionResult>;
+
+const enc = encodeURIComponent;
 const gb = (bytes: number) => (bytes / 1e9).toFixed(1);
 const key = (c: EngineChoice) => `${c.adapter}/${c.model}`;
 
@@ -31,50 +37,62 @@ export function InferenceCards({ engines, gateway }: { engines: EngineCard[]; ga
   const tn = useTn();
   if (!engines.length && !gateway) return null;
   const checks = (c: { ok: number; all: number }) => (c.all ? t("Checks {ok}/{all}", { ok: c.ok, all: c.all }) : t("No checks"));
+  const cards: ({ id: string; name: string; engine: EngineCard } | { id: string; name: string; gateway: GatewayCard })[] = [
+    ...engines.map((e) => ({ id: e.id, name: e.name, engine: e })),
+    ...(gateway ? [{ id: gateway.id, name: gateway.name, gateway }] : []),
+  ];
+  const head = (c: { id: string; name: string; state: string }) => (
+    <div className="row between">
+      <Link id={`models/running/${enc(c.id)}/open`} name={c.name} to={`/apps/${c.id}`} />
+      <State tone={c.state === "running" ? "ok" : "plain"}>{c.state === "running" ? t("Running") : c.state}</State>
+    </div>
+  );
   return (
-    <div className="stack" data-testid="inference-cards">
-      {engines.map((e) => (
-        <div key={e.id} className="slot" data-testid="engine-card">
-          <div className="row between">
-            <a className="chip role-system" href={href(`/apps/${e.id}`)}>{e.name}</a>
-            <span className="small">{e.state === "running" ? t("Running") : e.state}</span>
-          </div>
-          <span><b>{e.model_name}</b>{e.context ? ` · ${tn("{tokens} token context", "{tokens} tokens context", e.context, { tokens: e.context.toLocaleString() })}` : ""}</span>
-          <span className="small muted">
-            {e.host_name ?? e.host} · {e.gpu ? (e.gpu_name || t("on the GPU")) : t("on the CPU")} · {t("reserves {memory} MB memory", { memory: e.memory_mb })}
-            {e.gpu_memory && e.gpu_memory.used_mb != null && ` · ${t("GPU memory {used} of {total} MB in use", { used: e.gpu_memory.used_mb, total: e.gpu_memory.total_mb })}`}
-          </span>
-          <span className="small">
-            {checks(e.checks)}
-            {e.speed != null && ` · ${t("{speed} tokens/s in the last answer", { speed: e.speed })}`}
-            {gateway && ` · ${e.connected ? t("connected to the gateway") : t("not connected to the gateway yet")}`}
-          </span>
-        </div>
-      ))}
-      {gateway && (
-        <div className="slot" data-testid="gateway-card">
-          <div className="row between">
-            <a className="chip role-system" href={href(`/apps/${gateway.id}`)}>{gateway.name}</a>
-            <span className="small">{gateway.state === "running" ? t("Running") : gateway.state}</span>
-          </div>
-          <span className="small muted">{gateway.host_name ?? gateway.host} · {checks(gateway.checks)}</span>
-          <span className="small">
-            {gateway.engines.length
-              ? t("Connects: {engines}", { engines: gateway.engines.join(", ") })
-              : t("No engine is connected: Zorec cannot use a local model through it yet.")}
-          </span>
-        </div>
-      )}
+    <div data-testid="inference-cards">
+      <List id="models/running" name={t("Running")} items={cards} idOf={(c) => enc(c.id)} nameOf={(c) => c.name}>
+        {(card) => {
+          if ("gateway" in card) {
+            const g = card.gateway;
+            return (
+              <div className="stack ai-card" data-testid="gateway-card">
+                {head(g)}
+                <span className="small muted">{g.host_name ?? g.host} · {checks(g.checks)}</span>
+                <span className="small">
+                  {g.engines.length
+                    ? t("Connects: {engines}", { engines: g.engines.join(", ") })
+                    : t("No engine is connected: Zorec cannot use a local model through it yet.")}
+                </span>
+              </div>
+            );
+          }
+          const e = card.engine;
+          return (
+            <div className="stack ai-card" data-testid="engine-card">
+              {head(e)}
+              <span><b>{e.model_name}</b>{e.context ? ` · ${tn("{tokens} token context", "{tokens} tokens context", e.context, { tokens: e.context.toLocaleString() })}` : ""}</span>
+              <span className="small muted">
+                {e.host_name ?? e.host} · {e.gpu ? (e.gpu_name || t("on the GPU")) : t("on the CPU")} · {t("reserves {memory} MB memory", { memory: e.memory_mb })}
+                {e.gpu_memory && e.gpu_memory.used_mb != null && ` · ${t("GPU memory {used} of {total} MB in use", { used: e.gpu_memory.used_mb, total: e.gpu_memory.total_mb })}`}
+              </span>
+              <span className="small">
+                {checks(e.checks)}
+                {e.speed != null && ` · ${t("{speed} tokens/s in the last answer", { speed: e.speed })}`}
+                {gateway && ` · ${e.connected ? t("connected to the gateway") : t("not connected to the gateway yet")}`}
+              </span>
+            </div>
+          );
+        }}
+      </List>
     </div>
   );
 }
 
 /** One choice: an engine for the model, the gateway beside it, connected, and Zorec using it. */
-export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: (create: () => Promise<Job>) => void }) {
+export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: Start }) {
   const t = useT();
   const tn = useTn();
   const [host, setHost] = useState(hosts[0]?.id ?? "");
-  const { data } = useData<Choices>(host ? `/api/model-service/choices?host=${encodeURIComponent(host)}` : null, []);
+  const { data } = useData<Choices>(host ? `/api/model-service/choices?host=${enc(host)}` : null, []);
   const [picked, setPicked] = useState("");
   const [names, setNames] = useState("");
   const [use, setUse] = useState(true);
@@ -90,44 +108,41 @@ export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: (creat
   const chosen = usable.find((c) => key(c) === picked);
   const hostName = hosts.find((h) => h.id === host)?.name ?? host;
   const where = (c: EngineChoice) => (c.gpu ? t("on the GPU") : t("on the CPU"));
+  const prepare = async (): Promise<ActionResult> => {
+    if (!chosen) return { ok: false, reason: t("Choose a model") };
+    return start(() => api.post<Job>("/api/model-service/setup", { host, adapter: chosen.adapter, model: chosen.model, names, use }));
+  };
   return (
-    <form className="stack" data-testid="inference-setup" onSubmit={(e) => {
-      e.preventDefault();
-      if (!chosen) return;
-      start(() => api.post<Job>("/api/model-service/setup", { host, adapter: chosen.adapter, model: chosen.model, names, use }));
-    }}>
-      <label className="lbl">{t("Host")}
-        <select className="field" name="inference-host" value={host} onChange={(e) => setHost(e.target.value)}>
-          {hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-        </select></label>
+    <form className="stack" data-testid="inference-setup" onSubmit={(e) => { e.preventDefault(); void prepare(); }}>
+      <Choice id="models/setup/host" name={t("Host")} field="inference-host" value={host} onChange={setHost} options={hosts.map((h) => ({ value: h.id, name: h.name }))} />
       {!data ? <Loading /> : (
-        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
-          <legend className="lbl">{t("Model")}</legend>
+        <>
           {usable.length === 0 && <p className="small muted">{t("No model fits on this host.")}</p>}
-          {usable.map((c) => (
-            <label key={key(c)} className="chk" style={{ alignItems: "flex-start" }}>
-              <input type="radio" name="inference-model" value={key(c)} checked={picked === key(c)} onChange={() => setPicked(key(c))} />
-              <span className="stack" style={{ gap: 2 }}>
-                <span><b>{c.name}</b> · {where(c)}</span>
-                <span className="small muted">
-                  {c.speed != null ? t("about {speed} tokens/s", { speed: c.speed }) : t("speed not measured on this kind of machine")}
-                  {" · "}{tn("{tokens} token context", "{tokens} tokens context", c.context, { tokens: c.context.toLocaleString() })}
-                  {" · "}{tn("{size} GB download, reserves {memory} MB memory and {cpus} CPU", "{size} GB download, reserves {memory} MB memory and {cpus} CPUs", c.cpus, { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })}
-                </span>
-                {c.notes.map((n) => <span key={n} className="small">{n}</span>)}
-              </span>
-            </label>
-          ))}
+          {usable.length > 0 && (
+            <Choice id="models/setup/model" name={t("Model")} look="list" field="inference-model" value={picked} onChange={setPicked}
+              options={usable.map((c) => ({
+                value: key(c), name: `${c.name} · ${where(c)}`,
+                help: (
+                  <span className="ai-help">
+                    <span>
+                      {c.speed != null ? t("about {speed} tokens/s", { speed: c.speed }) : t("speed not measured on this kind of machine")}
+                      {" · "}{tn("{tokens} token context", "{tokens} tokens context", c.context, { tokens: c.context.toLocaleString() })}
+                      {" · "}{tn("{size} GB download, reserves {memory} MB memory and {cpus} CPU", "{size} GB download, reserves {memory} MB memory and {cpus} CPUs", c.cpus, { size: gb(c.size), memory: c.memory_mb, cpus: c.cpus })}
+                    </span>
+                    {c.notes.map((n) => <span key={n}>{n}</span>)}
+                  </span>
+                ),
+              }))} />
+          )}
           {other.length > 0 && (
-            <details className="small">
+            <details className="small ai-more">
               <summary>{t("Not possible on this host: {count}", { count: other.length })}</summary>
               <ul>{other.map((c) => <li key={key(c)}>{c.name} · {where(c)}: {c.reasons.join("; ")}</li>)}</ul>
             </details>
           )}
-          <label className="lbl">{t("Address or name clients use")}
-            <input className="field mono" name="inference-names" value={names} onChange={(e) => setNames(e.target.value)} />
-            <span className="help">{t("It goes into the service's own certificate. Several are separated by commas.")}</span></label>
-          <label className="chk"><input type="checkbox" name="inference-use" checked={use} onChange={(e) => setUse(e.target.checked)} />{t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")}</label>
+          <Field id="models/setup/names" name={t("Address or name clients use")} field="inference-names" mono value={names} onChange={setNames}
+            help={t("It goes into the service's own certificate. Several are separated by commas.")} />
+          <Switch id="models/setup/use" name={t("Zorec uses this model once it answers (AI is turned on; a model Zorec uses now stays as the fallback)")} field="inference-use" on={use} onChange={setUse} />
           {chosen && (
             <p className="small" data-testid="inference-plan">
               {data.gateway
@@ -136,9 +151,10 @@ export function SetupForm({ hosts, start }: { hosts: HostChoice[]; start: (creat
               {" "}{t("The first start downloads {size} GB before the service answers. The job waits up to {wait} and shows how far the download is.", { size: gb(chosen.size), wait: chosen.wait })}
             </p>
           )}
-        </fieldset>
+        </>
       )}
-      <div><button className="btn primary" disabled={!chosen}>{t("Prepare")}</button></div>
+      <div><Button id="models/setup/prepare" name={t("Prepare")} look="primary" effect="change" submit call="POST /api/model-service/setup"
+        disabled={!chosen && t("Choose a model")} onPress={prepare} /></div>
     </form>
   );
 }
@@ -175,7 +191,7 @@ type HubFile = {
 };
 
 /** The live model table: what engines can load, which runs, switching and replacing it. */
-export function ModelTable({ start }: { start: (create: () => Promise<Job>) => void }) {
+export function ModelTable({ start }: { start: Start }) {
   const t = useT();
   const { data, reload } = useData<ModelTableData>("/api/model-table", ["job"]);
   const [adding, setAdding] = useState(false);
@@ -191,88 +207,104 @@ export function ModelTable({ start }: { start: (create: () => Promise<Job>) => v
   const profileName = (p: string) => (p === "fast" ? t("fast (MTP, 262,144 tokens)") : p === "long" ? t("long (no MTP, up to the model's most)") : p);
   const replace = (to: string, profile: string) =>
     start(() => api.post<Job>("/api/model-service/replace", { to, profile, engine: engine?.id ?? "" }));
-  return (
-    <div className="stack" data-testid="model-table">
-      <h3 className="lbl">{t("Models")}</h3>
-      {data.engines.map((e) => (
-        <p key={e.id} className="small">
-          {e.error
-            ? t("{engine} did not say which models it has: {reason}", { engine: e.name, reason: e.error })
-            : t("{engine} runs {model} with the profile {profile}.", { engine: e.name, model: e.active.id || "–", profile: profileName(e.active.profile || "–") })}
-        </p>
-      ))}
-      <div className="table-wrap" tabIndex={0}>
-        <table>
-          <thead><tr><th>{t("Model")}</th><th>{t("Size")}</th><th>{t("Origin")}</th><th>{t("On the engine")}</th><th /></tr></thead>
-          <tbody>
-            {data.models.map((m) => {
-              const on = engine?.models?.[m.id];
-              const active = engine?.active.id === m.id;
-              const other = active && engine?.active.profile === "fast" ? "long" : "fast";
-              return (
-                <tr key={m.id} data-testid="model-row">
-                  <td><b>{m.name}</b><br /><span className="small muted mono">{m.id}</span></td>
-                  <td>{gb(m.size)} GB{m.quantization ? ` · ${m.quantization}` : ""}{m.draft ? ` · ${t("MTP head")}` : ""}</td>
-                  <td className="small">{m.origin?.kind === "added" ? t("added by {who}", { who: m.origin.by || "–" }) : t("suggested by the release")}</td>
-                  <td className="small">{active ? t("active") : on?.downloaded ? t("downloaded") : t("not downloaded")}</td>
-                  <td>
-                    {engine && !engine.error && active && engine.options_changed && (
-                      <button className="btn" data-testid="apply-options" onClick={() => replace(m.id, engine.active.profile)}>{t("Apply the new options")}</button>
-                    )}
-                    {engine && !engine.error && (active
-                      ? <button className="btn" onClick={() => replace(m.id, other)}>{t("Switch to {profile}", { profile: other })}</button>
-                      : <button className="btn" onClick={() => replace(m.id, "fast")}>{t("Replace the model")}</button>)}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+  const act = (m: TableModel) => {
+    const active = engine?.active.id === m.id;
+    const other = active && engine?.active.profile === "fast" ? "long" : "fast";
+    const base = `models/table/${enc(m.id)}`;
+    if (!engine || engine.error) return null;
+    return (
+      <div className="row">
+        {active && engine.options_changed && (
+          <Button id={`${base}/apply`} name={t("Apply the new options")} data-testid="apply-options" effect="change" call="POST /api/model-service/replace"
+            onPress={() => replace(m.id, engine.active.profile)} />
+        )}
+        {active
+          ? <Button id={`${base}/switch`} name={t("Switch to {profile}", { profile: other })} effect="change" call="POST /api/model-service/replace" onPress={() => replace(m.id, other)} />
+          : <Button id={`${base}/replace`} name={t("Replace the model")} effect="change" call="POST /api/model-service/replace" onPress={() => replace(m.id, "fast")} />}
       </div>
-      <p className="small muted">{t("Replacing downloads and checks the new model while the old one answers, then switches (the AI pauses for one to two minutes), runs the standard battery, and deletes the old model only if every check passed; otherwise the old model comes back.")}</p>
-      {data.battery && (
-        <details className="small" data-testid="model-battery">
-          <summary>{data.battery.ok ? t("Last standard battery: {model} passed", { model: data.battery.model }) : t("Last standard battery: {model} failed", { model: data.battery.model })}</summary>
-          <ul>{data.battery.checks.map((c) => <li key={c.name}>{c.ok ? "✓" : "✗"} {c.name}: {c.value}{c.limit ? ` (${c.limit})` : ""}</li>)}</ul>
-        </details>
-      )}
-      {adding ? <AddModel start={start} engine={engine?.id ?? ""} models={data.models} /> : (
-        <div><button className="btn" onClick={() => setAdding(true)}>{t("Add from Hugging Face")}</button></div>
-      )}
+    );
+  };
+  return (
+    <>
+      <Section id="models/table" name={t("Models")} data-testid="model-table">
+        {data.engines.map((e) => (
+          <p key={e.id} className="small">
+            {e.error
+              ? t("{engine} did not say which models it has: {reason}", { engine: e.name, reason: e.error })
+              : t("{engine} runs {model} with the profile {profile}.", { engine: e.name, model: e.active.id || "–", profile: profileName(e.active.profile || "–") })}
+          </p>
+        ))}
+        <Table id="models/table/list" name={t("Models")} items={data.models} idOf={(m) => enc(m.id)} nameOf={(m) => m.name} columns={[
+          { key: "model", name: t("Model"), cell: (m) => <div data-testid="model-row"><b>{m.name}</b><br /><span className="small muted mono">{m.id}</span></div> },
+          { key: "size", name: t("Size"), cell: (m) => <>{gb(m.size)} GB{m.quantization ? ` · ${m.quantization}` : ""}{m.draft ? ` · ${t("MTP head")}` : ""}</> },
+          { key: "origin", name: t("Origin"), cell: (m) => <span className="small">{m.origin?.kind === "added" ? t("added by {who}", { who: m.origin.by || "–" }) : t("suggested by the release")}</span> },
+          { key: "engine", name: t("On the engine"), cell: (m) => <span className="small">{engine?.active.id === m.id ? t("active") : engine?.models?.[m.id]?.downloaded ? t("downloaded") : t("not downloaded")}</span> },
+          { key: "do", name: t("Actions"), cell: act },
+        ]} />
+        <SwapWay />
+        {data.battery && (
+          <details className="small ai-more" data-testid="model-battery">
+            <summary>{data.battery.ok ? t("Last standard battery: {model} passed", { model: data.battery.model }) : t("Last standard battery: {model} failed", { model: data.battery.model })}</summary>
+            <ul>{data.battery.checks.map((c) => <li key={c.name}>{c.ok ? "✓" : "✗"} {c.name}: {c.value}{c.limit ? ` (${c.limit})` : ""}</li>)}</ul>
+          </details>
+        )}
+        {adding ? <AddModel base="models/table/add" start={start} engine={engine?.id ?? ""} models={data.models} /> : (
+          <div><Button id="models/table/add-open" name={t("Add from Hugging Face")} effect="look" onPress={() => setAdding(true)} /></div>
+        )}
+      </Section>
       {data.engines.map((e) => e.discovery && (
         <Discovered key={e.id} engine={e} discovery={e.discovery} models={data.models} start={start} reload={reload} />
       ))}
-    </div>
+    </>
   );
+}
+
+/** What replacing a model does, in order. */
+function SwapWay() {
+  const t = useT();
+  const stages = [
+    { key: "check", name: t("Download and check"), note: t("the old model keeps answering") },
+    { key: "switch", name: t("Switch the model"), note: t("the AI pauses for one to two minutes") },
+    { key: "battery", name: t("Standard battery") },
+    { key: "delete", name: t("Delete the old model"), note: t("only if every check passed; otherwise the old model comes back") },
+  ];
+  return <Flow label={t("Replacing downloads and checks the new model while the old one answers, then switches (the AI pauses for one to two minutes), runs the standard battery, and deletes the old model only if every check passed; otherwise the old model comes back.")}
+    stages={stages.map((stage) => ({ things: [stage] }))} />;
 }
 
 /** The candidates one engine found in its approved repositories (docs/design-model-candidates.md).
  *  Names and licenses are the registry's words: shown, never acted on. */
 function Discovered({ engine, discovery, models, start, reload }: {
   engine: TableEngine; discovery: Discovery; models: TableModel[];
-  start: (create: () => Promise<Job>) => void; reload: () => void;
+  start: Start; reload: () => void;
 }) {
   const t = useT();
   const admin = useCan("admin");
   const [error, setError] = useState("");
-  const ask = async (path: string, body: object) => {
+  const base = `models/discovered/${enc(engine.id)}`;
+  const answer = async (sent: Promise<unknown>): Promise<ActionResult> => {
     setError("");
     try {
-      await api.post(path, body);
+      await sent;
       reload();
-    } catch (e) { setError(String((e as Error).message ?? e)); }
+      return { ok: true };
+    } catch (e) {
+      const reason = String((e as Error).message ?? e);
+      setError(reason);
+      return { ok: false, reason };
+    }
   };
   const refresh = async () => {
-    await ask("/api/model-table/refresh", { engine: engine.id });
+    const done = await answer(api.post("/api/model-table/refresh", { engine: engine.id }));
     setTimeout(reload, 5000); // the engine reads in the background
+    return done;
   };
   return (
-    <section className="stack" data-testid="model-candidates">
-      <h3 className="lbl">{t("Discovered models on {engine}", { engine: engine.name })}</h3>
+    <Section id={base} name={t("Discovered models on {engine}", { engine: engine.name })} data-testid="model-candidates">
       {discovery.approved.length === 0 ? (
         <p className="small muted">
           {t("No repository is approved: name some in the setting “Approved Hugging Face model repositories” of the engine.")}{" "}
-          <a href={href(`/apps/${engine.id}`)}>{engine.name}</a>
+          <Link id={`${base}/engine`} name={engine.name} to={`/apps/${engine.id}`} />
         </p>
       ) : (
         <>
@@ -281,21 +313,26 @@ function Discovered({ engine, discovery, models, start, reload }: {
               {t("This engine has no scanner rules (YARA-X), so it cannot verify files. Adding a discovered model stays closed until it does. Adding from Hugging Face by hand works as before, without this scan.")}
             </div>
           )}
-          {admin && <div><button className="btn" onClick={refresh}>{t("Read the repositories again")}</button></div>}
+          {admin && <div><Button id={`${base}/refresh`} name={t("Read the repositories again")} effect="change" by="person" call="POST /api/model-table/refresh" onPress={refresh} /></div>}
           {error && <div className="banner warn small" role="alert">{error}</div>}
-          {discovery.candidates.map((c) => (
-            <CandidateCard key={`${c.repository}@${c.revision}`} candidate={c} engine={engine.id} discovery={discovery}
-              models={models} start={start} admit={(files) => ask("/api/model-table/admit", { engine: engine.id, repository: c.repository, revision: c.revision, files })} />
-          ))}
+          <List id={`${base}/candidates`} name={t("Discovered models on {engine}", { engine: engine.name })} items={discovery.candidates}
+            idOf={(c) => enc(`${c.repository}@${c.revision}`)} nameOf={(c) => c.repository}>
+            {(c) => (
+              <CandidateCard candidate={c} base={`${base}/candidates/${enc(`${c.repository}@${c.revision}`)}`} engine={engine.id} discovery={discovery}
+                models={models} start={start} admit={(files) => answer(api.post("/api/model-table/admit", { engine: engine.id, repository: c.repository, revision: c.revision, files }))} />
+            )}
+          </List>
         </>
       )}
-    </section>
+    </Section>
   );
 }
 
-function CandidateCard({ candidate: c, engine, discovery, models, start, admit }: {
-  candidate: Candidate; engine: string; discovery: Discovery; models: TableModel[];
-  start: (create: () => Promise<Job>) => void; admit: (files: string[]) => void;
+const ADMISSION_TONE: Record<string, Tone> = { verified: "ok", blocked: "bad", checking: "info" };
+
+function CandidateCard({ candidate: c, base, engine, discovery, models, start, admit }: {
+  candidate: Candidate; base: string; engine: string; discovery: Discovery; models: TableModel[];
+  start: Start; admit: (files: string[]) => Promise<ActionResult>;
 }) {
   const t = useT();
   const tn = useTn();
@@ -314,11 +351,17 @@ function CandidateCard({ candidate: c, engine, discovery, models, start, admit }
   };
   const nameOf = (sha: string) => c.artifacts.find((a) => a.sha256 === sha)?.file ?? sha.slice(0, 12);
   const bytes = c.artifacts.filter((a) => picked.includes(a.file)).reduce((sum, a) => sum + (a.size_bytes ?? 0), 0);
+  const why = !discovery.scanner_ready ? t("This engine has no scanner rules (YARA-X), so it cannot verify files. Adding a discovered model stays closed until it does. Adding from Hugging Face by hand works as before, without this scan.")
+    : c.state !== "fresh" ? (listing[c.state] ?? c.state)
+    : v?.state === "checking" ? (admission.checking)
+    : picked.length < 1 ? t("Choose at least one file.")
+    : picked.length > 16 ? t("Choose at most 16 files.")
+    : false;
   return (
-    <div className="slot stack" data-testid="model-candidate">
+    <div className="stack ai-card" data-testid="model-candidate">
       <div className="row between">
-        <b className="mono">{c.repository}</b>
-        <span className="small">{admission[c.admission] ?? c.admission}</span>
+        <b className="mono ai-long">{c.repository}</b>
+        <State tone={ADMISSION_TONE[c.admission] ?? "plain"}>{admission[c.admission] ?? c.admission}</State>
       </div>
       <span className="small muted">
         {t("Commit {commit}, license {license}", { commit: c.revision?.slice(0, 12) || "–", license: c.license || "–" })}
@@ -327,23 +370,19 @@ function CandidateCard({ candidate: c, engine, discovery, models, start, admit }
       </span>
       {c.error && <span className="small">{c.error}</span>}
       {c.admission !== "pending" && c.admission_reason && <span className="small muted">{c.admission_reason}</span>}
-      <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0, gap: 4 }}>
-        <legend className="small">{t("Files")}</legend>
-        {c.artifacts.map((a) => (
-          <label key={a.file} className="chk" style={{ alignItems: "flex-start" }}>
-            <input type="checkbox" checked={picked.includes(a.file)} disabled={!admin || a.pin_state !== "pinned"}
-              onChange={(e) => setPicked(e.target.checked ? [...picked, a.file] : picked.filter((f) => f !== a.file))} />
-            <span className="stack" style={{ gap: 2 }}>
-              <span className="mono">{a.file}</span>
-              <span className="small muted">
-                {a.size_bytes != null ? `${gb(a.size_bytes)} GB` : "–"}
-                {a.pin_state !== "pinned" && ` · ${t("the registry gives no size and SHA-256")}`}
-                {` · ${t("ClamAV: {state}", { state: a.malware_scan.state ?? "–" })}`}
-              </span>
-            </span>
-          </label>
-        ))}
-      </fieldset>
+      <span className="small">{t("Files")}</span>
+      {c.artifacts.map((a) => (
+        <div key={a.file} className="ai-file">
+          <Switch id={`${base}/file/${enc(a.file)}`} name={a.file} on={picked.includes(a.file)}
+            disabled={!admin ? t("Only an administrator can change this.") : a.pin_state !== "pinned" && t("the registry gives no size and SHA-256")}
+            onChange={(on) => setPicked((now) => (on ? [...now.filter((f) => f !== a.file), a.file] : now.filter((f) => f !== a.file)))} />
+          <span className="small muted">
+            {a.size_bytes != null ? `${gb(a.size_bytes)} GB` : "–"}
+            {a.pin_state !== "pinned" && ` · ${t("the registry gives no size and SHA-256")}`}
+            {` · ${t("ClamAV: {state}", { state: a.malware_scan.state ?? "–" })}`}
+          </span>
+        </div>
+      ))}
       {mine && (
         <div className="small" data-testid="model-verification">
           <span>{mine.state === "checking" ? t("The engine is verifying these files in quarantine.") : mine.verified ? t("The engine verified these files.") : t("The verification did not pass.")}</span>
@@ -363,8 +402,7 @@ function CandidateCard({ candidate: c, engine, discovery, models, start, admit }
       )}
       {admin && (
         <div>
-          <button className="btn" disabled={!discovery.scanner_ready || c.state !== "fresh" || v?.state === "checking" || picked.length < 1 || picked.length > 16}
-            onClick={() => admit(picked)}>{t("Verify the files")}</button>
+          <Button id={`${base}/verify`} name={t("Verify the files")} effect="change" by="person" call="POST /api/model-table/admit" disabled={why} onPress={() => admit(picked)} />
         </div>
       )}
       {picked.length > 0 && discovery.scanner_ready && (
@@ -373,16 +411,16 @@ function CandidateCard({ candidate: c, engine, discovery, models, start, admit }
         </span>
       )}
       {mine?.state === "done" && mine.verified && operator && (adding
-        ? <AddModel start={start} engine={engine} models={models} verified={{ repository: mine.repository, revision: mine.revision, files: mine.files }} />
-        : <div><button className="btn primary" onClick={() => setAdding(true)}>{t("Add to the model table")}</button></div>)}
+        ? <AddModel base={`${base}/add`} start={start} engine={engine} models={models} verified={{ repository: mine.repository, revision: mine.revision, files: mine.files }} />
+        : <div><Button id={`${base}/add-open`} name={t("Add to the model table")} look="primary" effect="look" onPress={() => setAdding(true)} /></div>)}
     </div>
   );
 }
 
 /** `verified`: a discovered candidate the engine verified; only those files are offered, and
  *  the server checks the verification again. */
-function AddModel({ start, engine, models, verified }: {
-  start: (create: () => Promise<Job>) => void; engine: string; models: TableModel[];
+function AddModel({ base, start, engine, models, verified }: {
+  base: string; start: Start; engine: string; models: TableModel[];
   verified?: { repository: string; revision: string; files: string[] };
 }) {
   const t = useT();
@@ -403,41 +441,33 @@ function AddModel({ start, engine, models, verified }: {
   const chosen = found?.files.find((f) => f.file === file);
   // A draft head the engine did not verify is left out.
   const head = (f: HubFile) => (f.draft && offered(f.draft) ? f.draft : "");
+  const prepare = async (): Promise<ActionResult> => {
+    if (!found || !chosen) return { ok: false, reason: t("Choose a model") };
+    return start(() => api.post<Job>("/api/model-table", { repository, revision: found.revision, file, draft: head(chosen), like, id, engine, discovered: !!verified }));
+  };
   return (
-    <form className="stack" data-testid="model-add" onSubmit={(e) => {
-      e.preventDefault();
-      if (!found || !chosen) return;
-      start(() => api.post<Job>("/api/model-table", { repository, revision: found.revision, file, draft: head(chosen), like, id, engine, discovered: !!verified }));
-    }}>
-      <label className="lbl">{t("Hugging Face repository")}
-        <input className="field mono" name="hub-repository" placeholder="owner/name" readOnly={!!verified} value={repository} onChange={(e) => setRepository(e.target.value)} /></label>
-      <label className="lbl">{t("Same architecture as")}
-        <select className="field" name="hub-like" value={like} onChange={(e) => setLike(e.target.value)}>
-          <option value="">–</option>
-          {models.map((m) => <option key={m.id} value={m.id}>{m.id}</option>)}
-        </select>
-        <span className="help">{t("Its options, context and reviewed chat template are taken; the template in the file is never used.")}</span></label>
-      <div><button type="button" className="btn" disabled={!repository} onClick={look}>{t("Look up")}</button></div>
-      {error && <div className="banner warn small">{error}</div>}
+    <form className="stack" data-testid="model-add" onSubmit={(e) => { e.preventDefault(); void prepare(); }}>
+      <Field id={`${base}/repository`} name={t("Hugging Face repository")} field="hub-repository" mono placeholder="owner/name" readOnly={!!verified} value={repository} onChange={setRepository} />
+      <Choice id={`${base}/like`} name={t("Same architecture as")} field="hub-like" value={like} onChange={setLike}
+        options={[{ value: "", name: "–" }, ...models.map((m) => ({ value: m.id, name: m.id }))]}
+        help={t("Its options, context and reviewed chat template are taken; the template in the file is never used.")} />
+      <div><Button id={`${base}/look`} name={t("Look up")} effect="look" disabled={!repository && t("Give a repository.")} onPress={look} /></div>
+      {error && <div className="banner warn small" role="alert">{error}</div>}
       {found && (
-        <fieldset className="stack" style={{ border: "none", padding: 0, margin: 0 }}>
-          <legend className="small muted">{t("Commit {commit}, license {license}", { commit: found.revision.slice(0, 12), license: found.license || "–" })}</legend>
-          {found.files.filter((f) => f.kind === "model" && offered(f.file)).map((f) => (
-            <label key={f.file} className="chk" style={{ alignItems: "flex-start" }}>
-              <input type="radio" name="hub-file" value={f.file} checked={file === f.file} onChange={() => setFile(f.file)} />
-              <span className="stack" style={{ gap: 2 }}>
-                <span className="mono">{f.file}</span>
-                <span className="small muted">
-                  {gb(f.size)} GB · {f.quantization || "–"}{head(f) ? ` · ${t("MTP head {file}", { file: head(f) })}` : ""}
-                  {f.profiles && Object.entries(f.profiles).map(([name, p]) => ` · ${name}: ${p.fits ? t("fits ({need} MB)", { need: p.need_mb }) : t("does not fit ({need} of {budget} MB)", { need: p.need_mb, budget: p.budget_mb })}`).join("")}
-                </span>
-              </span>
-            </label>
-          ))}
-          <label className="lbl">{t("Model id")}
-            <input className="field mono" name="hub-id" placeholder="qwen4-35b-a3b-uncensored" value={id} onChange={(e) => setId(e.target.value)} /></label>
-          <div><button className="btn primary" disabled={!chosen}>{t("Prepare")}</button></div>
-        </fieldset>
+        <>
+          <span className="small muted">{t("Commit {commit}, license {license}", { commit: found.revision.slice(0, 12), license: found.license || "–" })}</span>
+          <Choice id={`${base}/file`} name={t("Files")} look="list" field="hub-file" value={file} onChange={setFile}
+            options={found.files.filter((f) => f.kind === "model" && offered(f.file)).map((f) => ({
+              value: f.file, name: f.file,
+              help: <span className="ai-help"><span>
+                {gb(f.size)} GB · {f.quantization || "–"}{head(f) ? ` · ${t("MTP head {file}", { file: head(f) })}` : ""}
+                {f.profiles && Object.entries(f.profiles).map(([name, p]) => ` · ${name}: ${p.fits ? t("fits ({need} MB)", { need: p.need_mb }) : t("does not fit ({need} of {budget} MB)", { need: p.need_mb, budget: p.budget_mb })}`).join("")}
+              </span></span>,
+            }))} />
+          <Field id={`${base}/model-id`} name={t("Model id")} field="hub-id" mono placeholder="qwen4-35b-a3b-uncensored" value={id} onChange={setId} />
+          <div><Button id={`${base}/prepare`} name={t("Prepare")} look="primary" effect="change" submit call="POST /api/model-table"
+            disabled={!chosen && t("Choose a model")} onPress={prepare} /></div>
+        </>
       )}
     </form>
   );
