@@ -634,7 +634,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
                     <Says fresh={fresh.current.has(m.id)} onSeen={() => fresh.current.delete(m.id)}>
                       {m.offline && BrowserModel ? (
                         <Suspense fallback={<Text text={m.text} />}>
-                          <BrowserModel question={m.offline} sorry={m.text} answer={m.model} latest={m.id === log[log.length - 1]?.id}
+                          <BrowserModel id={`zorec/${m.id}/model`} question={m.offline} sorry={m.text} answer={m.model} latest={m.id === log[log.length - 1]?.id}
                             onAnswer={(model) => setLog((l) => l.map((x) => (x.id === m.id ? { ...x, model } : x)))} />
                         </Suspense>
                       ) : <Text text={m.text} />}

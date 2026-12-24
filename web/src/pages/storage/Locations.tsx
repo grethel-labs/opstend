@@ -103,7 +103,7 @@ function Remove({ location, onDone }: { location: Location; onDone: () => void }
     <form className="stack small" onSubmit={(e: FormEvent) => { e.preventDefault(); if (!missing) void remove(); }}>
       <span>{t("What is stored in {name} stays there. OpsTend only forgets how to reach it.", { name: location.name })}</span>
       {error && <Note id={`${id}/error`} alert>{error}</Note>}
-      <ConfirmYourself name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
+      <ConfirmYourself id={`storage/locations/remove/${location.id}/confirm`} name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div><Button id={`${id}/confirm`} name={t("Remove {name}", { name: location.name })} small look="danger" effect="change" by="person" call="DELETE /api/storage/locations/{}" submit disabled={missing} onPress={remove} /></div>
     </form>
   );
@@ -140,7 +140,7 @@ function SignIn({ location, onDone }: { location: Location; onDone: () => void }
       {error && <Note id={`${id}/error`} alert>{error}</Note>}
       <Field id={`${id}/login`} name={t("Internxt password")} field="storage-login" type="password" autoComplete="off" value={login} onChange={setLogin} />
       {asked && <Field id={`${id}/code`} name={t("Two-factor code")} field="storage-code" inputMode="numeric" autoComplete="one-time-code" secret value={code} onChange={setCode} />}
-      <ConfirmYourself name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
+      <ConfirmYourself id={`storage/locations/sign-in/${location.id}/confirm`} name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div><Button id={`${id}/go`} name={t("Sign in")} small look="primary" effect="change" by="person" call="POST /api/storage/locations/{}/sign-in" submit busy={busy} disabled={off} onPress={go}>{busy ? t("Trying the storage …") : t("Sign in")}</Button></div>
     </form>
   );

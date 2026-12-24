@@ -14,8 +14,8 @@ test.beforeEach(async ({ page }) => {
 
 test("the emergency account is labelled, explained and cannot be removed or demoted", async ({ page }) => {
   await page.goto("/#/settings?tab=users");
-  const anna = page.locator(".item", { hasText: "Anna" });
-  const bert = page.locator(".item", { hasText: "Bert" });
+  const anna = page.getByRole("listitem").filter({ hasText: "Anna" });
+  const bert = page.getByRole("listitem").filter({ hasText: "Bert" });
   await expect(anna).toContainText("Emergency account");
   await expect(bert).not.toContainText("Emergency account");
   await expect(page.getByTestId("emergency-note")).toContainText("sudo opstend emergency-reset");
@@ -41,7 +41,7 @@ test("handing the emergency account over sends the choice", async ({ page }) => 
     return route.fulfill({ json: { ...accounts[1], emergency: true } });
   });
   await page.goto("/#/settings?tab=users");
-  await page.locator(".item", { hasText: "Bert" }).getByRole("button", { name: "Change" }).click();
+  await page.getByRole("listitem").filter({ hasText: "Bert" }).getByRole("button", { name: "Change" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.locator('input[name="make-emergency"]').check();
   await dialog.locator('input[name="admin-password"]').fill("the demo asks for none");
@@ -54,7 +54,7 @@ test.describe("in German", () => {
   test.use({ locale: "de-DE" });
   test("the label and the sentence on the account page are translated", async ({ page }) => {
     await page.goto("/#/settings?tab=users");
-    const anna = page.locator(".item", { hasText: "Anna" });
+    const anna = page.getByRole("listitem").filter({ hasText: "Anna" });
     await expect(anna).toContainText("Notfallkonto");
     await expect(page.getByTestId("emergency-note")).toContainText("sudo opstend emergency-reset");
     await expect(page.getByTestId("emergency-note")).toContainText("Passwort verloren");

@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../components/Icon";
 import { Text } from "../../components/ZorecText";
+import { Button } from "../../elements";
 import { useT } from "../../lib";
 import { recorded } from "../online";
 import { memoryWarning } from "./context";
@@ -32,7 +33,7 @@ function useFailureText() {
   };
 }
 
-function Progress({ state }: { state: State }) {
+function Progress({ id, state }: { id: string; state: State }) {
   const t = useT();
   const step = state.step;
   let label = t("Starting …");
@@ -50,12 +51,14 @@ function Progress({ state }: { state: State }) {
     <div className="bm-progress" data-testid="browser-model-progress">
       <div className="small">{label}</div>
       <progress max={1} value={value} aria-label={label} />
-      <button className="btn small ghost" onClick={cancel}><Icon name="close" size={14} />{t("Cancel")}</button>
+      <Button id={`${id}/cancel`} name={t("Cancel")} icon="close" small look="quiet" effect="look" onPress={cancel} />
     </div>
   );
 }
 
 export default function BrowserModel(props: {
+  /** Under `zorec/`: his own window, so no part of the page and nothing he presses. */
+  id: string;
   question: string;
   sorry: string;
   latest: boolean;
@@ -121,8 +124,8 @@ export default function BrowserModel(props: {
           </div>
         )}
         <div className="row bm-actions">
-          {!done && <button className="btn small ghost" onClick={() => running.current?.abort()}><Icon name="stop" size={14} />{t("Stop")}</button>}
-          {done && !removed && state.stored && <button className="btn small ghost" onClick={drop}><Icon name="close" size={14} />{t("Remove the model from this device")}</button>}
+          {!done && <Button id={`${props.id}/stop`} name={t("Stop")} icon="stop" small look="quiet" effect="look" onPress={() => running.current?.abort()} />}
+          {done && !removed && state.stored && <Button id={`${props.id}/remove`} name={t("Remove the model from this device")} icon="close" small look="quiet" effect="look" by="person" onPress={drop} />}
           {removed && <span className="small muted" role="status">{t("The model was removed from this device.")}</span>}
           {state.notKept && <span className="small muted" data-testid="browser-model-not-kept">{t("This browser did not keep the model ({error}), so it runs from memory and is downloaded again next time. A private window often has too little room.", { error: state.notKept })}</span>}
         </div>
@@ -135,25 +138,25 @@ export default function BrowserModel(props: {
     <>
       <Text text={props.sorry} />
       <div className="bm-offer" data-testid="browser-model-offer">
-        {state.phase === "preparing" ? <Progress state={state} />
+        {state.phase === "preparing" ? <Progress id={props.id} state={state} />
           : state.phase === "ready" ? (
-            <button className="btn small primary" onClick={() => void run()}><Icon name="spark" size={14} />{t("Answer with the model in your browser")}</button>
+            <Button id={`${props.id}/answer`} name={t("Answer with the model in your browser")} icon="spark" small look="primary" effect="look" onPress={() => void run()} />
           ) : (
             <>
               {state.phase === "failed" && state.failure && <div className="small warn-text" role="alert">{failureText(state.failure, state.detail)}</div>}
               {state.stored ? (
                 <>
-                  <button className="btn small primary" onClick={() => void start(false)}><Icon name="spark" size={14} />{t("Answer with the model on this device")}</button>
+                  <Button id={`${props.id}/answer-stored`} name={t("Answer with the model on this device")} icon="spark" small look="primary" effect="look" onPress={() => void start(false)} />
                   <div className="small muted">{t("The model ({model}, {size} MB) is already on this device. It runs here; nothing is sent anywhere.", { model: MODEL.name, size: MB(MODEL.size) })}</div>
                 </>
               ) : (
                 <>
-                  <button className="btn small primary" onClick={() => void start(true)}><Icon name="download" size={14} />{t("Try Zorec with a small model in your browser")}</button>
+                  <Button id={`${props.id}/download`} name={t("Try Zorec with a small model in your browser")} icon="download" small look="primary" effect="look" by="person" onPress={() => void start(true)} />
                   <div className="small muted">{t("About {size} MB, downloaded once from Hugging Face. It runs on this device; nothing is sent anywhere.", { size: MB(MODEL.size) })}</div>
                 </>
               )}
               {warn && <div className="small warn-text">{t("This device may not have enough memory: the model needs about 1 GB while it runs, and the page may become slow or close.")}</div>}
-              {state.stored && <button className="btn small ghost" onClick={drop}><Icon name="close" size={14} />{t("Remove the model from this device")}</button>}
+              {state.stored && <Button id={`${props.id}/remove-offer`} name={t("Remove the model from this device")} icon="close" small look="quiet" effect="look" by="person" onPress={drop} />}
               {(removed || state.phase === "removed") && !state.stored && <span className="small muted" role="status">{t("The model was removed from this device.")}</span>}
             </>
           )}
