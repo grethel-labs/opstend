@@ -2033,6 +2033,7 @@
  "Memory": "Memoria",
  "Memory (MB)": "Memoria (MB)",
  "Memory the host keeps available, in MB": "Memoria disponibile sull'host, in MB",
+ "Messages are sent by {way} through {server}": "I messaggi vengono inviati tramite {way} attraverso {server}",
  "Messages are signed as the Standard Webhooks specification describes (webhook-id, webhook-timestamp, webhook-signature), so your service can check that they come from OpsTend. Its libraries take this secret as it is.": "I messaggi sono firmati come descritto dalla specifica Standard Webhooks (webhook-id, webhook-timestamp, webhook-signature), così il tuo servizio può verificare che provengano da OpsTend. Le sue librerie accettano questo segreto così com'è.",
  "Meters and controllers": "Contatori e controller",
  "Migration": "Migrazione",

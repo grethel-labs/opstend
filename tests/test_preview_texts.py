@@ -13,6 +13,7 @@ from opstend import actions
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress
 from opstend.workloads.plan import isolation_summary
+from settings_jobs import approve
 from test_api_storage import api as api
 
 client = settings_jobs.client
@@ -64,3 +65,40 @@ def test_a_change_of_settings_is_titled_with_their_labels(client: Any) -> None:
     assert "acme_email" not in job["title"]
     english = client.get(f"/api/jobs/{job['id']}").json()["job"]
     assert "Contact e-mail for the certificate authority" in english["title"], english
+
+
+def ask(client: Any, changes: dict[str, Any]) -> str:
+    r = client.post("/api/settings/changes", json={"changes": changes, "secrets": {}})
+    assert r.status_code == 200, r.text
+    return str(r.json()["steps"][0]["effect"])
+
+
+def test_switching_notifications_on_names_the_server_that_stays(client: Any) -> None:
+    said = ask(client, {"notifications/enabled": True, "notifications/topic": "a-long-topic"})
+    assert "Messages are sent by ntfy (app for Android and iOS) through https://ntfy.sh" in said
+
+
+def test_a_server_that_changes_is_said_once(client: Any) -> None:
+    said = ask(
+        client,
+        {
+            "notifications/enabled": True,
+            "notifications/topic": "a-long-topic",
+            "notifications/server": "https://ntfy.example.org",
+        },
+    )
+    assert said.count("https://ntfy.example.org") == 1, said
+    assert "Messages are sent" not in said
+
+
+def test_the_mail_server_is_named_when_mail_is_switched_on_again(client: Any) -> None:
+    mail = {
+        "notifications/way": "email",
+        "notifications/mail/server": "smtp.example.org",
+        "notifications/mail/sender": "ops@example.org",
+        "notifications/mail/recipients": "somebody@example.org",
+    }
+    r = client.post("/api/settings/changes", json={"changes": mail, "secrets": {}})
+    assert approve(client, r.json())["state"] == "succeeded"
+    said = ask(client, {"notifications/enabled": True})
+    assert "Messages are sent by E-mail through smtp.example.org" in said, said

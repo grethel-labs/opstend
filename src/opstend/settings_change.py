@@ -281,7 +281,29 @@ def lines(rt: Runtime, c: Change, *, whole: bool = False) -> list[str]:
     for key, typed in c.secrets.items():
         text = "{setting}: a new value, not shown" if typed else "{setting}: is removed"
         out.append(tr(text, setting=known[key].name))
-    return out + c.group.remarks(rt, c)
+    return out + _now_in_effect(c, known) + c.group.remarks(rt, c)
+
+
+def _now_in_effect(c: Change, known: dict[str, Setting]) -> list[str]:
+    """What starts to count with the change although its value stays: whom notifications
+    go to, when they are switched on or take another way (#789). The default is a public
+    server, and whoever approves should read where messages will go."""
+    if c.group.key != "notifications" or not c.new["enabled"]:
+        return []
+    if c.old["enabled"] and c.old["kind"] == c.new["kind"]:
+        return []
+    mail = c.new["kind"] == "email"
+    key = "notifications/mail/server" if mail else "notifications/server"
+    if key in c.values:
+        return []
+    address = str(known[key].of(c.new))
+    return [
+        tr(
+            "Messages are sent by {way} through {server}",
+            server=_beginning(address) if known[key].private else address,
+            way=said(known["notifications/way"], c.new["kind"]),
+        )
+    ]
 
 
 # -- the job ----------------------------------------------------------------------------
