@@ -46,6 +46,10 @@ test.describe("with the answer given here", () => {
     const shown = tab.getByTestId("app-access-issued");
     await expect(shown.locator('[name="issued-secret-id"]')).toHaveValue("made-up-secret-id");
     await expect(shown).toHaveAttribute("data-zorec-private", "");
+    // On a phone the two IDs stand below each other and are wide enough to be copied.
+    await tab.setViewportSize({ width: 390, height: 844 });
+    for (const name of ["issued-role-id", "issued-secret-id"])
+      expect((await shown.locator(`[name="${name}"]`).boundingBox())!.width, name).toBeGreaterThan(200);
     const all = JSON.stringify(await index(tab));
     expect(all).not.toContain("made-up-secret-id");
     expect(all).not.toContain("made-up-role-id");
