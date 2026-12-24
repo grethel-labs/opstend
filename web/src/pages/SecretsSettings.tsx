@@ -96,11 +96,11 @@ export function SecretsSettings() {
             <div><Button id="secrets/move" name={t("Move them into OpenBao")} look="primary" effect="change" call="POST /api/secrets/move"
               onPress={() => flow.start(() => api.post<Job>("/api/secrets/move", { to: "openbao" }))} /></div>
           )}
+          <UnsealMode state={data} onDone={reload} />
         </div>
       </Section>
       {data.status?.sealed && <Unseal state={data} onDone={reload} />}
       {data.shares_to_show && <ShowShares onDone={reload} />}
-      <UnsealMode state={data} onDone={reload} />
       <AppsOverview />
       {data.active && <NodeAccess />}
       {data.active && <AppAccess />}
@@ -255,18 +255,16 @@ function UnsealMode({ state, onDone }: { state: State; onDone: () => void }) {
   const who = !ours ? t("Not run by OpsTend") : state.unseal === "auto" ? t("OpsTend unseals OpenBao by itself.") : t("A person unseals OpenBao; your phone hears about it.");
   const changes = ours && state.active;
   return (
-    <Section id="secrets/mode" name={name}>
-      <div className="stack">
-        <Setting id="secrets/unsealing" name={entries?.get("secrets/unsealing")?.name ?? name} type="read" value={who}>
-          {!changes ? null : state.unseal === "auto"
-            ? <Button id="secrets/unsealing/person" name={t("Let a person unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" onPress={() => change("manual")} />
-            : <Button id="secrets/unsealing/auto" name={t("Let OpsTend unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" disabled={!keys.trim() && t("Paste an unseal key first.")} onPress={() => change("auto")} />}
-        </Setting>
-        {changes && state.unseal !== "auto" && <Field id="secrets/mode/keys" name={tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}
-          type="password" lines={2} mono field="mode-shares" value={keys} onChange={setKeys} />}
-        {problem && <Note id="secrets/mode/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
-      </div>
-    </Section>
+    <div className="settings-rows">
+      <Setting id="secrets/unsealing" name={entries?.get("secrets/unsealing")?.name ?? name} type="read" value={who}>
+        {!changes ? null : state.unseal === "auto"
+          ? <Button id="secrets/unsealing/person" name={t("Let a person unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" onPress={() => change("manual")} />
+          : <Button id="secrets/unsealing/auto" name={t("Let OpsTend unseal it")} effect="change" by="person" call="PUT /api/secrets/unseal-mode" disabled={!keys.trim() && t("Paste an unseal key first.")} onPress={() => change("auto")} />}
+      </Setting>
+      {changes && state.unseal !== "auto" && <Field id="secrets/mode/keys" name={tn("To let OpsTend do it again, give {count} unseal key", "To let OpsTend do it again, give {count} unseal keys", state.threshold)}
+        type="password" lines={2} mono field="mode-shares" value={keys} onChange={setKeys} />}
+      {problem && <Note id="secrets/mode/why" name={t("Why nothing changed")} text={problem} tone="warn" />}
+    </div>
   );
 }
 
