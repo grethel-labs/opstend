@@ -187,6 +187,18 @@ async def store_call(
     return dict(json.loads(lines[-1]))
 
 
+def kept_by(request: bytes | None) -> str:
+    """Which backup a request of `store_call` is about, as `copying.UnderWay` names it:
+    "backup:<application>/<backup>/", or "" when it is about none."""
+    try:
+        found = json.loads(request or b"{}")
+        workload, backup = str(found["workload"]), str(found["backup"])
+        transfer.backup_directory(workload, backup)
+    except (ValueError, KeyError, TypeError):
+        return ""
+    return f"backup:{workload}/{backup}/"
+
+
 def _keeper_away(minutes: int) -> str:
     return trn(
         "The host that keeps the backups did not answer for {minutes} minute.",

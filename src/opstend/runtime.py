@@ -656,13 +656,15 @@ class Runtime:
 
         Leading, list the running jobs that the restart would cut off (`selfupdate.hold`):
         the update lets them finish first, for a while. New ones wait (see `dispatch`).
+        Any other node lists the copies it is part of: it cuts off the leader's jobs.
         """
         found = self._read_restart()
         holds = self.data_dir / selfupdate.HOLDS
         held: list[dict[str, str]] = []
         try:
-            if found is not None and self.raft.role == Role.LEADER:
-                held = self._cut_off_by_restart()
+            if found is not None:
+                leads = self.raft.role == Role.LEADER
+                held = self._cut_off_by_restart() if leads else self._copies_under_way()
                 selfupdate.hold(holds, held)
                 if held:
                     found = {**found, "jobs": len(held)}
@@ -700,10 +702,30 @@ class Runtime:
                 out.append({"id": job.id, "title": str(job.title)})
         return out
 
+    def _copies_under_way(self) -> list[dict[str, str]]:
+        """What this node delivers to or receives from another one now."""
+        out = {}
+        for volume in self.copies.volumes():
+            ident = volume
+            if volume.startswith("backup:"):  # backup:<application>/<backup>/<volume>
+                ident = volume.removeprefix("backup:").split("/")[0]
+            name = str((self.store.get("workload", ident) or {}).get("name") or ident)
+            out[ident] = {"id": ident, "title": tr("copying the data of {name}", name=name)}
+        return list(out.values())
+
     def _restart_waits(self, node_id: str) -> list[str] | None:
-        """For the step that updates a node: the jobs its announced restart waits for.
-        None where no restart of this node is announced, as far as this one knows."""
-        if node_id != self.config.node.id or self.restart_announced is None:
+        """For the step that updates a node: what its announced restart waits for.
+        None where no restart of this node is announced, as far as this one knows: a node
+        says so with its heartbeat (an earlier version does not), and what it said last
+        no longer counts once it went silent."""
+        if node_id != self.config.node.id:
+            node = self.store.get("node", node_id) or {}
+            heard = node.get("last_seen")
+            if not heard or datetime.now(UTC) - datetime.fromisoformat(str(heard)) > SUSPECT_AFTER:
+                return None
+            waits = node.get("restart_waits")
+            return list(waits) if isinstance(waits, list) else None
+        if self.restart_announced is None:
             return None
         return list(self.restart_waits_for)
 
@@ -1309,6 +1331,7 @@ class Runtime:
                             "features": FEATURES,
                             "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
+                            "restart_waits": self._restart_waits(self.config.node.id),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
                                 iter(reversed(state_copies.local_names(self))), None

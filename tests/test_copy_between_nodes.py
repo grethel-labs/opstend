@@ -290,3 +290,146 @@ async def test_the_time_told_is_the_wait_and_not_the_copy_before_it(monkeypatch)
     with pytest.raises(copying.Interrupted):
         await copying.persist(once, lambda m: told.append(m) or str(m))
     assert told == [2]
+
+
+# --- the node that restarts --------------------------------------------------------------
+
+
+@pytest.fixture
+def announced(pair, monkeypatch, tmp_path):
+    """Node b follows and is about to restart for its update; `held()` is what it lists."""
+    from opstend.cluster.consensus import Role
+    from opstend.updates import selfupdate
+
+    pair.b.raft.role, pair.b.raft.leader_id = Role.FOLLOWER, "node-a"
+    pair.b.data_dir = tmp_path
+    pair.b.store.put("workload", "notes", {"id": "notes", "name": "Notes"})
+    real = selfupdate.announced
+    monkeypatch.setattr(selfupdate, "announced", lambda: real(tmp_path))
+    selfupdate.announce(tmp_path, "9.9.9", 0)
+
+    async def held():
+        await pair.b._watch_restart()
+        return selfupdate.running_jobs(tmp_path / selfupdate.HOLDS)
+
+    return SimpleNamespace(held=held, root=tmp_path)
+
+
+async def test_a_node_does_not_restart_while_it_delivers_a_copy(pair, announced):
+    under_way, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow():
+        under_way.set()
+        await go_on.wait()
+
+    pair.cut = [slow]
+    assert await announced.held() == []
+    fetching = asyncio.create_task(pair.fetch())
+    await under_way.wait()
+    assert await announced.held() == ["copying the data of Notes"]
+    assert pair.b._restart_waits("node-b") == ["copying the data of Notes"]
+    go_on.set()
+    await fetching
+    assert await announced.held() == [], "nothing keeps it any longer"
+    assert len(pair.sent) == 1
+
+
+async def test_a_copy_that_broke_off_no_longer_keeps_the_node(pair, announced):
+    pair.cut = [broken]
+    await pair.fetch()
+    assert await announced.held() == []
+
+
+async def test_the_update_gives_up_after_the_same_limit_as_for_jobs(pair, announced):
+    """No second number: what is listed is what `_let_jobs_finish` waits `JOB_GRACE` for."""
+    from datetime import UTC, datetime
+
+    from opstend.updates import selfupdate
+
+    updater = selfupdate.SelfUpdater.__new__(selfupdate.SelfUpdater)
+    updater.holds = announced.root / selfupdate.HOLDS
+    updater.layout = SimpleNamespace(root=announced.root)
+    now = [0.0]
+    updater.clock = lambda: now[0]
+    updater.wait = lambda seconds: now.__setitem__(0, now[0] + seconds)
+    with pair.b.copies.of(VOLUME):
+        assert await announced.held()
+        with pytest.raises(selfupdate.JobsStillRun, match="copying the data of Notes"):
+            updater._let_jobs_finish("9.9.9", datetime.now(UTC))
+    assert now[0] == selfupdate.JOB_GRACE
+
+
+async def test_storing_a_backup_keeps_the_node_too(pair, announced, monkeypatch):
+    from opstend import agent
+    from opstend.workloads.plan import OPSTEND
+
+    seen = []
+
+    async def run(self, argv, **_kwargs):
+        seen.append(await announced.held())
+        return Result(argv, 0, "{}", "")
+
+    monkeypatch.setattr(agent.AgentRunner, "run", run)
+    url = f"http://127.0.0.1:{pair.node.port}/cluster/exec"
+    import base64
+
+    request = b'{"op": "commit", "workload": "notes", "backup": "aaaaaaaa"}\n'
+    async with httpx.AsyncClient() as c:
+        for argv, body in (
+            ([OPSTEND, "backup-store"], request),
+            ([OPSTEND, "backup-store"], b'{"op": "survey", "workload": "notes"}\n'),
+            (["true"], request),
+        ):
+            sent = {"argv": argv, "stdin": base64.b64encode(body).decode()}
+            assert (await c.post(url, json=sent)).status_code == 200
+    assert seen == [["copying the data of Notes"], [], []]
+
+
+# --- nodes of different versions --------------------------------------------------------
+
+
+async def beat(rt, monkeypatch, **more):
+    """Node b's heartbeat as the leading node a receives it."""
+    monkeypatch.setattr(Caller, "of", lambda *_: SimpleNamespace(node_id="node-b"))
+    app = cluster_node.cluster_app(rt, Caller())
+
+    async def write(command):
+        rt.store.apply(command)
+
+    monkeypatch.setattr(rt, "write", write)
+    transport = httpx.ASGITransport(app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://a") as c:
+        answer = await c.post("/cluster/heartbeat", json={"id": "node-b", "version": "1", **more})
+    assert answer.status_code == 200, answer.text
+
+
+async def test_the_leader_hears_what_a_node_waits_for(pair, monkeypatch):
+    a = pair.a
+    await beat(a, monkeypatch, restart_waits=["copying the data of Notes", "x\ny" * 200])
+    waits = a._restart_waits("node-b")
+    assert waits[0] == "copying the data of Notes"
+    assert "\n" not in waits[1] and len(waits[1]) <= 200
+    await beat(a, monkeypatch, restart_waits=[])
+    assert a._restart_waits("node-b") == []
+    await beat(a, monkeypatch, restart_waits=None)
+    assert a._restart_waits("node-b") is None
+    # Gone silent in the middle: what it said last does not hold the rollout for ever.
+    await beat(a, monkeypatch, restart_waits=["copying the data of Notes"])
+    doc = a.store.get("node", "node-b")
+    a.store.put("node", "node-b", {**doc, "last_seen": "2026-01-01T00:00:00+00:00"})
+    assert a._restart_waits("node-b") is None
+
+
+async def test_an_earlier_node_says_nothing_and_its_copies_are_made_again(pair, monkeypatch):
+    """The keeping node runs the version before: no field, and no waiting."""
+    pair.cut = [broken]
+    assert (await pair.fetch())["files"] == 1
+    await beat(pair.a, monkeypatch)
+    assert pair.a._restart_waits("node-b") is None
+
+
+async def test_a_leader_ignores_what_it_does_not_know_in_a_heartbeat(pair, monkeypatch):
+    """Why an earlier leader gets along with the new field: it takes what it knows by name.
+    Shown with a field this version does not know."""
+    await beat(pair.a, monkeypatch, of_a_later_version=["x"])
+    assert "of_a_later_version" not in pair.a.store.get("node", "node-b")
