@@ -4,8 +4,6 @@
     {
       "files": [
         "src/demo/model/BrowserModel.tsx",
-        "src/pages/AiKeys.tsx",
-        "src/pages/AiSettings.tsx",
         "src/pages/Island.tsx",
         "src/pages/Login.tsx",
         "src/pages/OwnBackup.tsx",

@@ -174,12 +174,12 @@ test("the older ways to point and to fill in still work, by element and by name"
 
 test("he does not widen what his own model may read, though he may point at the switch", async ({ page: tab }) => {
   const { sent } = await stub(tab, [
-    step("invoke", "ai/share-typed", { action: "switch", changes: true }),
-    step("mark", "ai/share-typed", { action: "important", label: "Only you can switch it" }),
+    step("invoke", "ai/share-typed/switch", { action: "switch", changes: true }),
+    step("mark", "ai/share-typed/switch", { action: "important", label: "Only you can switch it" }),
   ]);
   await settled(tab, "/settings?tab=ai");
   await ask(tab);
-  await expect(element(tab, "ai/share-typed")).toHaveAttribute("data-mark", /important/);
+  await expect(element(tab, "ai/share-typed/switch")).toHaveAttribute("data-mark", /important/);
   await expect(window_(tab)).toContainText("not done: Only you can change what Zorec's model may read.");
   await expect(tab.getByRole("dialog")).toHaveCount(0);
   expect(sent).toEqual([]);
