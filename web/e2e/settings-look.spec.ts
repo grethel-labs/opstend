@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { settled, sticksOut } from "./pages";
+import { approveChange, settled, sticksOut } from "./pages";
 
 // A page may still be fetching through a route when its test ends.
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
@@ -15,7 +15,7 @@ const NOT_MOVED_YET: string[] = [];
 const OTHER_PAGES: [string, string][] = [
   ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
   ["hosts/", "D10"], ["cluster/controllers/", "D10"],
-  ["entry/", "D11"], ["storage/", "D13"],
+  ["entry/", "D11"],
 ];
 const starts = (id: string, prefixes: string[]) => prefixes.some((p) => id.startsWith(p));
 const elsewhere = (id: string) => starts(id, OTHER_PAGES.map(([p]) => p));
@@ -36,6 +36,8 @@ test("every setting of these pages is an element on them, and every such element
   const all = (await listed(tab)).map((e) => e.id);
   const seen = new Set<string>();
   await settled(tab, "/settings?tab=automation");
+  for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=storage");
   for (const id of await settingElements(tab)) seen.add(id);
   await settled(tab, "/settings?tab=notifications");
   // The page shows what belongs to the chosen way: each way is tried as a draft.
@@ -109,6 +111,54 @@ test.describe("with the answer given here", () => {
   });
 });
 
+/** Puts a setting back the way a person does: a job, approved. */
+async function putBack(tab: Page, id: string, value: unknown) {
+  const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf as string };
+  const holds = (await (await tab.request.get("/api/settings/index")).json() as { id: string; value: unknown }[]).find((e) => e.id === id)!.value;
+  if (holds === value) return; // the server refuses a change that changes nothing
+  const saved = await tab.request.post("/api/settings/changes", { headers, data: { changes: { [id]: value } } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const body = await saved.json();
+  const job = "job" in body ? body.job : body;
+  expect((await tab.request.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await tab.request.get(`/api/jobs/${job.id}`)).json()).job.state).toBe("succeeded");
+}
+
+test("how long the old copy of a moved application is kept is changed by a job, within its limits", async ({ page: tab }) => {
+  await settled(tab, "/settings?tab=storage");
+  const days = tab.getByLabel("Days the old copy of a moved application is kept");
+  const band = tab.getByRole("region", { name: "Unsaved changes" });
+  const save = () => band.getByRole("button", { name: "Save", exact: true }).click();
+  const before = await days.inputValue();
+  /** Types a value and saves it; a failure names what was typed, what the setting held when
+   * the test began, and where it got stuck (a first such case is in issue #832). */
+  const put = (value: string) => {
+    const at = `typed ${value}, started at ${before}`;
+    return test.step(at, async () => {
+      await days.fill(value);
+      await expect(days, at).toHaveValue(value);
+      await expect(band, `${at}: nothing to save`).toBeVisible();
+      await save();
+    });
+  };
+  try {
+    // The server says what is wrong, where it was changed.
+    await put("366");
+    await expect(band.getByRole("alert")).toContainText("365");
+    await put("1.5");
+    await expect(band.getByRole("alert")).toContainText("whole number");
+    // Each step changes something, whatever the demo held when the test began.
+    for (const value of ["0", "365", "30"].filter((v, i) => i > 0 || v !== before)) {
+      await put(value);
+      await approveChange(tab);
+      await expect(days).toHaveValue(value);
+      await expect(band).toHaveCount(0);
+    }
+  } finally {
+    await putBack(tab, "storage/old-copy-days", Number(before));
+  }
+});
+
 test("the address of the app says which one it would be", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=notifications");
   await expect(tab.locator('[data-el="notifications/app-address"]')).toContainText(new URL(tab.url()).origin);
@@ -177,5 +227,37 @@ test.describe("what stands in the way is in the index", () => {
     await settled(tab, "/settings?tab=automation");
     await expect(tab.locator('[data-el="automation/cut-off"]')).toContainText("cut off from the cluster");
     expect(await tab.evaluate(async () => { await page.ready(); return page.find("automation/cut-off")?.value; })).toContain("cut off from the cluster");
+  });
+});
+
+// The answer is held back by a route, which does not see what a service worker passes on.
+test.describe("a change that waits", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("what is chosen while a change of the backup targets waits is not thrown away", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=storage");
+    const rows = tab.locator('[data-el^="storage/rules/"].line');
+    const first = await rows.first().getAttribute("data-el");
+    let answer = () => {};
+    const held = new Promise<void>((done) => { answer = done; });
+    let asked = false;
+    await tab.route("**/api/storage/rules", async (route) => {
+      asked = true;
+      await held;
+      await route.fulfill({ json: {} });
+    });
+    await tab.locator(`[data-el="${first}/down"]`).click();
+    const password = tab.locator('input[name="account-password"]');
+    if (await password.count()) await password.fill("anything");
+    await tab.getByRole("button", { name: "Save the backup targets" }).click();
+    await expect.poll(() => asked).toBe(true);
+    const daily = tab.locator(`[data-el="${first}/daily"] input`);
+    await daily.fill("3");
+    const reloaded = tab.waitForResponse((r) => r.url().endsWith("/api/storage"));
+    answer();
+    await reloaded;
+    await tab.waitForLoadState("networkidle");
+    await expect(daily).toHaveValue("3");
+    await expect(rows.nth(1)).toHaveAttribute("data-el", first!);
   });
 });
