@@ -145,6 +145,73 @@ def test_a_real_error_is_not_tried_again(tmp_path):
     assert "::error::ubuntu:24.04 cannot be fetched" in done.stdout
 
 
+# The service in front of Docker Hub answered with its challenge page, and docker reports
+# that as "denied" (seen in a merge queue run).
+CHALLENGE = (
+    'Error response from daemon: Head "https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04": '
+    'denied: <!DOCTYPE html><html lang="en-US"><head><title>Just a moment...</title></head></html>'
+)
+
+
+@pytest.mark.parametrize(
+    "page", [CHALLENGE, "error parsing HTTP 403 response body: <html>\r\n<head>"]
+)
+def test_a_web_page_instead_of_the_registrys_answer_is_tried_again(tmp_path, page):
+    done, asked = pulled(tmp_path, [(1, page), (0, "Status: Downloaded newer image")])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 2
+
+
+def test_the_saved_copy_stands_in_when_the_web_page_stays(tmp_path):
+    copy = tmp_path / "image.tar"
+    copy.write_bytes(b"saved")
+    done, asked = pulled(
+        tmp_path, [(1, CHALLENGE)] * 3 + [(0, "Loaded image")], IMAGE_COPY=str(copy)
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 4
+
+
+# The registry asked for a sign-in on a pull of a public image (seen in a merge queue run).
+NO_SIGN_IN = "Error response from daemon: unauthorized: authentication required"
+
+
+def test_a_pull_that_asks_for_a_sign_in_is_tried_again(tmp_path):
+    done, asked = pulled(tmp_path, [(1, NO_SIGN_IN), (0, "Status: Downloaded newer image")])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 2
+
+
+def test_the_saved_copy_stands_in_when_the_sign_in_is_still_asked_for(tmp_path):
+    copy = tmp_path / "image.tar"
+    copy.write_bytes(b"saved")
+    done, asked = pulled(
+        tmp_path, [(1, NO_SIGN_IN)] * 3 + [(0, "Loaded image")], IMAGE_COPY=str(copy)
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert asked == 4
+    assert (tmp_path / "args4").read_text().split() == ["load", "-i", str(copy)]
+
+
+def test_a_sign_in_that_is_still_asked_for_fails_loudly_without_a_copy(tmp_path):
+    done, asked = pulled(tmp_path, [(1, NO_SIGN_IN)] * 3)
+    assert done.returncode != 0 and asked == 3
+    assert "::error::ubuntu:24.04 could not be fetched in 3 attempts" in done.stdout
+
+
+@pytest.mark.parametrize(
+    "denial",
+    [
+        "Error response from daemon: denied: requested access to the resource is denied",
+        'Error response from daemon: {"errors":[{"code":"DENIED","message":"access forbidden"}]}',
+        "Error response from daemon: pull access denied for nothing, repository does not exist",
+    ],
+)
+def test_a_denial_of_the_registry_itself_still_fails_at_once(tmp_path, denial):
+    done, asked = pulled(tmp_path, [(1, denial)])
+    assert done.returncode != 0 and asked == 1
+
+
 def test_jobs_that_start_a_distribution_image_fetch_it_first():
     """`docker run` would pull by itself, without trying again; the jobs fetch the image
     first (scripts/ci/pull-image.sh) and then run it without pulling."""

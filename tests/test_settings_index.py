@@ -322,13 +322,8 @@ def test_no_setting_answers_a_value_of_a_wrong_shape_with_a_server_error(client:
                 except Exception as exc:  # what a running server answers with 500
                     wrong.append(f"{key}={value!r} {path}: {type(exc).__name__}: {exc}")
                     continue
-                # An application's own settings go to its adapter's job (`change_app`), which
-                # does not look at their shape here: they are held to "no server error".
-                if key.startswith("apps/") and "/config/" in key:
-                    if r.status_code >= 500:
-                        wrong.append(f"{key}={value!r} {path}: {r.status_code} {r.text[:200]}")
                 # 409: it is so already, or cannot be changed now.
-                elif r.status_code not in (403, 409, 422):
+                if r.status_code not in (403, 409, 422):
                     wrong.append(f"{key}={value!r} {path}: {r.status_code} {r.text[:200]}")
                 elif (
                     r.status_code == 422
@@ -338,3 +333,46 @@ def test_no_setting_answers_a_value_of_a_wrong_shape_with_a_server_error(client:
                     if SENTENCE[kind] not in r.json()["detail"]:
                         wrong.append(f"{key}={value!r}: {r.json()['detail']}")
     assert not wrong, f"{len(wrong)}:\n" + "\n".join(wrong[:60])
+
+
+# -- the settings of an application are held to their adapter's kinds (#807) ----------
+def test_a_setting_of_an_application_takes_only_its_kind(client: Any) -> None:
+    app = "media-library"
+    number = f"apps/{app}/config/max_streams"
+    for path in ("/api/settings/changes", "/api/settings/changes/check"):
+        r = client.post(path, json={"changes": {number: {"a": []}}})
+        assert r.status_code == 422, r.text
+        assert "A number is needed." in r.json()["detail"]
+    for name, value in (("max_streams", "many"), ("guests", "maybe"), ("guests", None)):
+        r = client.post(f"/api/workloads/{app}/settings", json={"settings": {name: value}})
+        assert r.status_code == 422, (name, value, r.text)
+    # What the pages send stays possible: a number as text, yes or no as true or false.
+    r = client.post(f"/api/workloads/{app}/settings", json={"settings": {"max_streams": "7"}})
+    assert r.status_code == 200, r.text
+    # Yes or no as text is read whatever its case, so it is taken in any case too.
+    r = client.post(f"/api/workloads/{app}/settings", json={"settings": {"guests": "True"}})
+    assert r.status_code == 200, r.text
+
+
+def test_checking_an_applications_secret_refuses_as_the_change_does(client: Any) -> None:
+    key = "apps/media-library/config/mail_password"
+    r = client.post("/api/settings/changes/check", json={"changes": {key: "x"}})
+    assert r.status_code == 403, r.text
+
+
+def test_a_waiting_job_with_a_value_of_the_wrong_shape_fails_and_changes_nothing(
+    client: Any,
+) -> None:
+    app = "media-library"
+    r = client.post(f"/api/workloads/{app}/settings", json={"settings": {"max_streams": 7}})
+    assert r.status_code == 200, r.text
+    rt = client.rt
+    # A job as an earlier version made it: nothing looked at the shape then.
+    job = rt.engine.get(r.json()["id"])
+    job.steps[0].params["settings"] = {"max_streams": {"a": []}}
+    client.portal.call(rt.engine._save, job)
+    before = rt.store.get("workload", app)["settings"]
+    done = approve(client, client.get(f"/api/jobs/{job.id}").json()["job"])
+    assert done["state"] == "failed", done
+    assert "A number is needed." in str(done)
+    assert rt.store.get("workload", app)["settings"] == before

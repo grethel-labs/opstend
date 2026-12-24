@@ -100,10 +100,14 @@ test("notifications say Saved only once the change holds", async ({ page }) => {
   await settled(page, "/settings?tab=notifications");
   const topic = page.locator('input[name="notifications-topic"]');
   await topic.fill("a-topic-of-this-test");
+  const answered = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/settings/changes"));
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("→ a-topic-of-this-test");
   // The job itself, which everybody reads, shows only the beginning; its page the whole again.
-  const [waiting] = (await (await page.request.get("/api/jobs")).json()).filter((j: { state: string; title: string }) => j.state === "awaiting_approval" && j.title === "Change settings");
+  // The job of this Save: the demo is shared, and other files' settings jobs wait beside it.
+  const made = await (await answered).json();
+  const waiting = (await (await page.request.get("/api/jobs")).json()).find((j: { id: string }) => j.id === (made.job ?? made).id);
+  expect(waiting.state).toBe("awaiting_approval");
   expect(JSON.stringify(waiting)).not.toContain("a-topic-of-this-test");
   expect(waiting.steps[0].effect).toContain("→ a-to…");
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
