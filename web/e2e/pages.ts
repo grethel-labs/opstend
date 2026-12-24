@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 // belongs in this list.
 export const PAGES = [
   "/",
+  "/sheet",
   "/infra",
   "/infra/add",
   "/infra/clusters",

@@ -1,4 +1,3 @@
 {
-  "/": { "by": "D12 (Operations)", "findings": ["target a", "target a.small"] },
   "/security": { "by": "D13 (security and updates)", "findings": ["target a.small"] }
 }

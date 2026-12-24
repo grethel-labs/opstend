@@ -33,6 +33,7 @@ export function areas(t: Translate, admin: boolean): Area[] {
     { id: "cluster", path: "/cluster", icon: "cluster", name: t("Cluster and roles"), short: t("Cluster"), group: "OpsTend" },
     { id: "settings", path: "/settings", icon: "settings", name: t("Settings"), short: t("Settings"), group: "OpsTend" },
     { id: "my-keys", path: "/keys", icon: "link", name: t("My API keys"), short: t("My API keys"), group: "OpsTend", aside: true },
+    { id: "sheet", path: "/sheet", icon: "map", name: t("Your fleet on one sheet"), short: t("Sheet"), group: t("Help"), aside: true },
     { id: "my-subscriptions", path: "/subscriptions/mine", icon: "card", name: t("My subscriptions"), short: t("My subscriptions"), group: "OpsTend", aside: true },
   ];
 }
