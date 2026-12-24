@@ -7,7 +7,7 @@ import { t } from "../words";
 import { useFormMarks, type FormState } from "./formMarks";
 import { TextBox, type InputProps } from "./native";
 
-type Props = Data & FormState & Pick<InputProps, "placeholder" | "autoComplete" | "inputMode" | "min" | "max" | "step" | "maxLength" | "pattern" | "required" | "readOnly" | "autoFocus" | "spellCheck"> & {
+type Props = Data & FormState & Pick<InputProps, "placeholder" | "autoComplete" | "inputMode" | "min" | "max" | "step" | "maxLength" | "pattern" | "required" | "readOnly" | "autoFocus" | "spellCheck" | "onFocus"> & {
   id: string;
   name: string;
   value: string;

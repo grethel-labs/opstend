@@ -8,7 +8,6 @@
         "src/pages/Login.tsx",
         "src/pages/OwnBackup.tsx",
         "src/pages/Recovery.tsx",
-        "src/pages/SecretsSettings.tsx",
         "src/pages/Security.tsx",
         "src/pages/Setup.tsx",
         "src/pages/Storage.tsx",
