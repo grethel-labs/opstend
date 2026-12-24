@@ -7,7 +7,8 @@ import { room } from "./speed";
 //
 // A budget holds for the 95th percentile of 50 runs. The clock of the browser moves in
 // steps of 0.1 ms and the slowed processor pauses for longer than that, so what is shorter is
-// measured as many calls at once. A busy machine only
+// measured as many calls at once: a single call of a millisecond took twice as long or not, as
+// the pauses fell. A busy machine only
 // ever lengthens a time, so the runs are done three times and the quietest time counts.
 //
 // The budgets are those of the design, for a machine that does `reference` in REFERENCE
@@ -120,10 +121,16 @@ test("the index of 5,000 elements", async ({ page: tab }) => {
     for (let i = 0; i < runs; i++) {
       out.reference.push(reference());
       out.jsonReference.push(jsonReference());
-      page.mark(`many/${i}`, i % 2 ? "new" : "done");
-      out.changed.push(take(() => page.index()));
+      // Ten changes, the index after each: a single one is so short that it took twice as long
+      // or not, as the pauses of the slowed processor happened to fall.
+      let sum = 0;
+      for (let j = 0; j < 10; j++) {
+        page.mark(`many/${10 * i + j}`, j % 2 ? "new" : "done");
+        sum += take(() => page.index());
+      }
+      out.changed.push(sum / 10);
       out.kept.push(take(() => page.index(), 100));
-      out.json.push(take(() => JSON.stringify(page.index())));
+      out.json.push(take(() => JSON.stringify(page.index()), 5));
       out.find.push(take(() => page.find(`many/${(i * 97) % count}`), 1000));
     }
     if (page.index().length < count) throw new Error("the elements are not in the index");
