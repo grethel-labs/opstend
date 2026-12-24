@@ -996,6 +996,11 @@ def explain(stderr: str, service: str) -> str:
             "The data of {service} changed while OpsTend gave it to its new container. Nothing should run with it meanwhile; try again.",
             service=service,
         )  # fmt: skip
+    if reason == "request" and said.get("volume"):
+        return tr(
+            "The data of {service} could not be given to its new container: the volume {volume} exists, but was not made for this application. OpsTend changed nothing. Remove or rename that volume on the host, then try again.",
+            service=service, volume=str(said["volume"])[:80],
+        )  # fmt: skip
     return tr(
         "The data of {service} could not be given to its new container: {why}",
         service=service, why=(stderr.strip()[:200] or "–"),

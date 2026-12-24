@@ -2912,6 +2912,9 @@ class LiveBackend:
         for prefix, adapter in self.compute.items():
             if guest.host_id.startswith(prefix):
                 return guest, adapter
+        # The machines of the cluster's nodes, and a configured Linux host.
+        if machine := self.linux.get(guest.host_id):
+            return guest, machine
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
     async def _roles_moved(self, node_id: str) -> None:
