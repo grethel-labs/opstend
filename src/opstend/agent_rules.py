@@ -609,9 +609,13 @@ def volume_sources(argv: list[str]) -> list[str]:
 def _seen_as_by(volume: str, ids: dict[str, list[str]]) -> str:
     """A named volume as another user namespace sees it: mounted with the original's ID
     mapping (`ids`, from `.HostConfig.IDMappings`), so both use the same files and no
-    owner changes on disk."""
+    owner changes on disk. `U` of the original stays behind: in the copy it would give
+    the files to the copy's range and take them from the original."""
     name, _, rest = volume.partition(":")
     path, _, options = rest.partition(":")
+    if "U" in options.split(","):
+        options = ",".join(o for o in options.split(",") if o != "U")
+        volume = ":".join(filter(None, (name, path, options)))
     uids, gids = (
         "#".join(
             "@{1}-{0}-{2}".format(*m.split(":"))
@@ -717,9 +721,10 @@ def _copy_mapping(value: str) -> bool:
     )
 
 
-# What OpsTend asks of a named volume: read-only or not, the SELinux label, and for a copy
-# the original's ID mapping. Never `U` (gives the files to the new container).
-VOLUME_OPTIONS = {"ro", "rw", "z", "Z"}
+# What OpsTend asks of a named volume (read-only or not, the SELinux label, for a copy
+# the original's ID mapping), and what only narrows the mount, which a copy of a container
+# made by hand may carry. Never `U` (gives the files to the new container).
+VOLUME_OPTIONS = {"ro", "rw", "z", "Z", "noexec", "nodev", "nosuid", "nocopy"}
 
 
 def _volume_option(option: str) -> bool:

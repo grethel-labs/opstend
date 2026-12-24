@@ -791,7 +791,22 @@ SPLIT = "idmap=uids=@2147483647-0-1000#@3000000000-1000-64536;gids=@2147483647-0
 
 @pytest.mark.parametrize(
     "options",
-    ["", "ro", "rw", "z", "Z", "ro,Z", COPY, f"Z,{COPY}", SPLIT],
+    [
+        "",
+        "ro",
+        "rw",
+        "z",
+        "Z",
+        "ro,Z",
+        "noexec",
+        "nodev",
+        "nosuid",
+        "nocopy",
+        "Z,noexec,nodev,nosuid,nocopy",
+        COPY,
+        f"Z,{COPY}",
+        SPLIT,
+    ],
 )
 @pytest.mark.parametrize("flag", ["--volume", "-v", "--volume="])
 def test_a_named_volume_with_an_option_opstend_sends_is_mounted(flag, options):
@@ -802,8 +817,9 @@ def test_a_named_volume_with_an_option_opstend_sends_is_mounted(flag, options):
 REFUSED_VOLUME_OPTIONS = [
     "U",  # gives every file of the volume to the new container
     "Z,U",
-    "nocopy",
-    "noexec",
+    "exec",
+    "dev",
+    "suid",
     "shared",
     "idmap",
     "idmap=",
@@ -841,6 +857,10 @@ def test_any_other_option_of_a_named_volume_is_refused(flag, options):
         "type=volume,source=data,target=/data,rw=true",
         "type=volume,source=data,target=/data,Z",
         "type=volume,source=data,target=/data,z",
+        "type=volume,source=data,target=/data,noexec",
+        "type=volume,source=data,target=/data,nodev",
+        "type=volume,source=data,target=/data,nosuid",
+        "type=volume,source=data,target=/data,nocopy",
         "type=volume,source=data,target=/data,relabel=private",
         "type=volume,source=data,target=/data,relabel=shared",
         f"type=volume,source=data,target=/data,{COPY}",
@@ -857,7 +877,6 @@ def test_a_named_volume_mounted_with_mount_takes_the_same_options(fields):
         "U=true",
         '"U"',
         "chown",
-        "nocopy",
         "volume-opt=device=/",
         "subpath=x",
         "bind-propagation=shared",
@@ -896,3 +915,16 @@ def test_a_copy_as_opstend_writes_it_passes():
     command = agent_rules.copy_of(made, "b", ids=ids)
     assert command is not None and f"data:/data:Z,{COPY}" in command
     check(command)
+
+
+@pytest.mark.parametrize("options, kept", [("U", ""), ("Z,U", "Z,"), ("U,ro,noexec", "ro,noexec,")])
+def test_a_copy_of_a_container_made_by_hand_leaves_the_change_of_owner_behind(options, kept):
+    volume = _with_volume("--volume", f"data:/data:{options}")
+    made = ["podman", "run", "--detach", "--name", "a", *volume[2:]]
+    ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+    command = agent_rules.copy_of(made, "b", ids=ids)
+    assert command is not None and f"data:/data:{kept}{COPY}" in command
+    check(command)
+    plain = agent_rules.copy_of(made, "b")  # no ID mapping to see the volume with
+    assert plain is not None and ("data:/data:" + kept.rstrip(",")).rstrip(":") in plain
+    check(plain)
