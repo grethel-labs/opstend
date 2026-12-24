@@ -18,15 +18,16 @@ const at = (tab: Page, id: string) => tab.locator(`[data-el="${id}"]`);
 const quiet = (tab: Page) => tab.waitForFunction(() => !document.querySelector("[data-enter]"));
 
 test("without the demo's address the app is the app; the page is there for tests", async ({ page: tab }) => {
-  await tab.goto("/#/security"); // a page that has not moved yet
+  await tab.goto("/#/security"); // a real page: what it holds is its own
   await expect(tab.locator("main h1").first()).toBeVisible();
   const [root, ...others] = await tab.evaluate(async () => { await page.ready(); return page.index(); });
   expect(root).toEqual({ id: "page", parent: null, kind: "page", name: "OpsTend", marks: [], actions: [] });
-  // Everything else belongs to the frame: it, or what it stands in, is one of these.
+  // Everything else belongs to the frame or to the page itself: it, or what it stands in,
+  // is one of these or one of the page's own parts.
   const frame = ["brand", ...["operations", "systems", "applications", "jobs", "network", "security", "updates", "subscriptions", "cluster", "settings", "sheet", "my-keys", "my-subscriptions"].map((area) => `nav/${area}`), "theme", "search", "zorec"];
   const parents = new Map(others.map((entry) => [entry.id, entry.parent]));
   const top = (id: string): string => { const up = parents.get(id); return !up || up === "page" ? id : top(up); };
-  expect(others.map((entry) => entry.id).filter((id) => !frame.includes(top(id)))).toEqual([]);
+  expect(others.map((entry) => entry.id).filter((id) => !frame.includes(top(id)) && !top(id).startsWith("security/"))).toEqual([]);
   // None of the demo page's elements is here.
   await open(tab);
   const demo = await tab.evaluate((known) => page.index().map((entry) => entry.id).filter((id) => id !== "page" && !known.includes(id)), frame);
