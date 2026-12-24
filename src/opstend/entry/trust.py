@@ -383,7 +383,7 @@ def wanted(store: Store, adapters: dict[str, Any]) -> list[dict[str, Any]]:
 
     if service.provider(store, adapters) != "managed" or old_nodes(store):
         return []
-    declined = {j.get("idempotency_key") for j in store.list("job") if j.get("state") == "rejected"}
+    declined = {j.get("idempotency_key") for j in store.where("job", "state", "rejected")}
     out: list[dict[str, Any]] = []
     for pub in service.publications(store):
         trust, status = pub.upstream_trust, pub.status

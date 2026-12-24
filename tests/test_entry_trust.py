@@ -10,8 +10,9 @@ from cryptography import x509
 from pydantic import ValidationError
 
 from https_target import ADDRESS, HERE, Made, serving
-from opstend import runtime
+from opstend import i18n, runtime
 from opstend.agent import check
+from opstend.api import entry_api
 from opstend.core.models import Publication
 from opstend.entry import service, trust
 from opstend.entry.endpoint import Endpoint
@@ -255,6 +256,22 @@ async def test_a_declined_certificate_is_not_asked_about_again_but_stays_a_findi
     assert again["steps"] == [] and "declined" in again["rule"]
 
 
+async def test_the_confirmations_that_wait_are_found_without_reading_every_job(monkeypatch):
+    # #729: a fleet with a long history of jobs must not be read job by job.
+    world = await published(held(BOX))
+    world.hosts.target = {"ok": False, "found": held(NEXT)}
+    await service.observe(world.ctx, force=True)
+    every = world.store.list
+
+    def listed(kind):
+        assert kind != "job", "every job was read"
+        return every(kind)
+
+    monkeypatch.setattr(world.store, "list", listed)
+    [item] = trust.wanted(world.store, CATALOG)
+    assert item["steps"]
+
+
 async def test_a_name_published_before_is_asked_about_and_goes_on_meanwhile():
     world = await published(None)
     world.hosts.target = {"found": held(BOX)}
@@ -351,6 +368,40 @@ def test_the_preview_says_how_the_target_is_checked(client, monkeypatch):  # noq
     assert refused.status_code == 422 and "choose explicitly" in json.dumps(refused.json())
 
 
+def test_a_wrong_authority_is_said_the_same_to_every_caller(client):  # noqa: F811
+    said = "The authority is one certificate in PEM format."
+    body = {**GUEST, "access": ["10.20.0.0/16"], "upstream_https": True}
+    wrong = {**body, "upstream_authority": f"not {BOX.pem[:20]}"}
+    refused = client.post("/api/publications", json=wrong)
+    assert refused.status_code == 422
+    assert [e["msg"] for e in refused.json()["detail"]] == [said]
+    two = client.post("/api/publications", json={**body, "upstream_authority": BOX.pem + NEXT.pem})
+    assert [e["msg"] for e in two.json()["detail"]] == [said]
+    protected = {"workload": "kuma", "service": "app", "port": 3001, "groups": ["staff"]}
+    protected |= {"hostname": "kuma.workshop.example", "upstream_https": True}
+    signed_in = client.post(
+        "/api/publications/protected-application",
+        json={**protected, "upstream_authority": "x"},
+    )
+    assert signed_in.status_code == 422
+    assert [e["msg"] for e in signed_in.json()["detail"]] == [said]
+    # Nothing is checked, so nothing is looked at.
+    unused = {**wrong, "upstream_check": "none"}
+    finish(client, client.post("/api/publications", json=unused))
+    [row] = [p for p in client.get("/api/publications").json() if p["hostname"] == body["hostname"]]
+    url = f"/api/publications/{row['id']}/target-certificate"
+    changed = client.put(url, json={"authority": "x"})
+    assert changed.status_code == 422
+    assert [e["msg"] for e in changed.json()["detail"]] == [said]
+    token = i18n.current.set("de")
+    try:
+        with pytest.raises(ValueError) as told:
+            entry_api.TargetCheck.model_validate({"authority": "x"})
+    finally:
+        i18n.current.reset(token)
+    assert "Zertifizierungsstelle" in str(told.value)
+
+
 def test_an_approval_stands_for_the_whole_document_and_no_route_changes_a_waiting_job(client):  # noqa: F811
     from opstend.core.jobs import Job
 
@@ -385,3 +436,14 @@ def test_a_target_without_https_has_nothing_to_check(client):  # noqa: F811
     row = next(p for p in client.get("/api/publications").json() if not p["upstream_https"])
     url = f"/api/publications/{row['id']}/target-certificate"
     assert client.put(url, json={"check": "none"}).status_code == 422
+
+
+def test_the_store_picks_documents_by_a_field_without_reading_the_others():
+    from opstend.core.store import Store
+
+    store = Store()
+    store.put("job", "a", {"state": "rejected"})
+    store.put("job", "b", {"state": "succeeded"})
+    store.put("other", "c", {"state": "rejected"})
+    assert store.where("job", "state", "rejected") == [{"state": "rejected"}]
+    assert store.where("job", "state", "none of these") == []
