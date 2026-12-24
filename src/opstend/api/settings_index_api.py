@@ -219,9 +219,8 @@ def routes(
             raise HTTPException(403, tr("Only administrators see these values."))
         return {"effects": list(i18n.localize(found))}
 
-    async def in_the_app(names: dict[str, tuple[str, str]], body: Changes, s: Any) -> Any:
-        from opstend.api.workloads import NewSettings
-
+    async def of_that_app(names: dict[str, tuple[str, str]], body: Changes, s: Any) -> str:
+        """The application these settings belong to, once each of them may be changed so."""
         subject = next(iter(names.values()))[0]
         blocks = (await app.state.app_config(subject, s))["blocks"]
         known = {x["id"]: x for x in of_adapter(subject, blocks)}
@@ -230,6 +229,12 @@ def routes(
                 raise HTTPException(404, tr("There is no setting {id}.", id=key[:120]))
             if key in body.changes and known[key]["type"] == "secret":
                 raise HTTPException(403, tr("Only a person types a secret, on its page."))
+        return subject
+
+    async def in_the_app(names: dict[str, tuple[str, str]], body: Changes, s: Any) -> Any:
+        from opstend.api.workloads import NewSettings
+
+        subject = await of_that_app(names, body, s)
         return await app.state.change_app_settings(
             subject,
             NewSettings(
@@ -244,7 +249,10 @@ def routes(
         """Whether `POST /api/settings/changes` would take these `changes`, without preparing
         anything: `effect` is what the preview would say, empty where your role does not see
         the values (an administrator has to ask). Refuses as that call does."""
-        if of_an_app(list(body.changes)):
+        if adapters := of_an_app(list(body.changes)):
+            subject = await of_that_app(adapters, body, s)
+            values = {adapters[k][1]: v for k, v in body.changes.items() if k in adapters}
+            app.state.check_app_settings(subject, values)
             return {"effect": ""}
         changes = wanted(Changes(changes=body.changes))
         if not changes:
