@@ -38,7 +38,7 @@ test("the attribute of the older search is gone", () => {
   // Left are what only a person sees (private) and the mascot's own drawing (follow, idle).
   const old = /data-zorec(?!-private|-follow|-idle)/;
   const here = (file: string) => file === "lint.unit.spec.ts";
-  expect([...found("src", /\.(tsx?|css)$/, old), ...found("e2e", /\.ts$/, old, here), ...found("scripts", /\.mjs$/, old, (file) => file === "docs/zorec.mjs")]).toEqual([]);
+  expect([...found("src", /\.(tsx?|css)$/, old), ...found("e2e", /\.ts$/, old, here), ...found("scripts", /\.mjs$/, old, (file) => file.endsWith("zorec.mjs"))]).toEqual([]);
 });
 
 test("only the base components write a control themselves, and only look/ calls the pen", () => {
