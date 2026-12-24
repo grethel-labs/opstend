@@ -198,3 +198,20 @@ test("after the map was drawn again, its nodes still act on what is shown now", 
   await page.evaluate((id) => window.page!.invoke(id, "select"), sw.id);
   await expect(page.getByRole("link", { name: "Open details" })).toBeVisible();
 });
+
+test("the legend says everything in one size", async ({ page }) => {
+  await page.goto("/#/network/topology?layers=physical,network");
+  const legend = page.locator('[data-el="network/legend"]');
+  await expect(legend).toContainText("Independent application");
+  const sizes = await legend.locator(".map-legend > span, .legend > span").evaluateAll((all) => [...new Set(all.map((s) => getComputedStyle(s).fontSize))]);
+  expect(sizes).toHaveLength(1);
+});
+
+test("Zorec may check a path, which only reads", async ({ page }) => {
+  await page.goto("/#/network/path");
+  await page.getByLabel(/^From/).selectOption({ label: "phone-tom (Client)" });
+  await page.getByLabel(/^To/).selectOption({ label: "media (VM)" });
+  await page.evaluate(() => window.page!.ready());
+  expect(await page.evaluate(() => window.page!.invoke("network/path/check", "press"))).toMatchObject({ ok: true });
+  await expect(page.locator(".steps li").first()).toBeVisible();
+});

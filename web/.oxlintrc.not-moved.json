@@ -20,7 +20,6 @@
         "src/pages/Storage.tsx",
         "src/pages/Updates.tsx",
         "src/pages/Users.tsx",
-        "src/pages/Vpn.tsx",
         "src/pages/WriteAdapter.tsx",
         "src/subscriptions/AddService.tsx",
         "src/subscriptions/JobsLine.tsx",

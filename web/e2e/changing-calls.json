@@ -10,6 +10,7 @@
   },
   "groups": {
     "reads": [
+      "POST /api/network/explain",
       "POST /api/publications/preflight",
       "POST /api/workloads/preview"
     ],
@@ -188,7 +189,6 @@
       "POST /api/hosts/{}/read",
       "POST /api/images/{}/licenses",
       "POST /api/model-table/refresh",
-      "POST /api/network/explain",
       "POST /api/network/sources/certificate",
       "POST /api/notifications/test",
       "POST /api/onboarding/fingerprint",

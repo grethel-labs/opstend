@@ -1,0 +1,5 @@
+/* The VPN page: the choice of a host and its button, the targets of a move, whole addresses. */
+.vpn-centre { justify-content: center; }
+.vpn-targets { margin-top: 12px; }
+.vpn-reach { gap: 6px; min-width: 170px; }
+.vpn-address { white-space: nowrap; }

@@ -26,3 +26,5 @@
 }
 /* the name of a device is its link, and the whole cell takes the tap */
 [data-el="network/devices/list"] td .text-link { display: grid; min-height: 44px; min-width: 44px; align-content: center; }
+/* the two roles stand in the legend's own size */
+[data-el="network/legend"] .legend.small { font-size: inherit; padding: 0; }
