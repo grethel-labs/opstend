@@ -6,7 +6,8 @@ same lifecycle:
     preview -> (approval) -> run -> verify (readback) -> done
                                 \\-> rollback on failure
 
-A preview records a fingerprint of the state it was computed from. Approving
+A preview records a fingerprint of its steps, their parameters and the state it was
+computed from. Approving
 a stale preview is refused, so nobody approves a change against facts that no
 longer hold; the job is withdrawn (cancelled, not rejected: nobody said no).
 Each job carries the leader term that admitted it; a deposed leader cannot
@@ -235,7 +236,8 @@ class Action(Protocol):
     ) -> None: ...
 
     def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
-        """Facts the preview depends on. A change invalidates approval."""
+        """Facts the preview depends on, besides the parameters (they always count). A
+        change invalidates approval."""
 
 
 class ActionRegistry:
@@ -325,10 +327,15 @@ class Engine:
     # -- lifecycle -------------------------------------------------------
 
     def _fingerprint(self, job: Job) -> str:
+        """Every step counts with its parameters, whatever facts its action names: two jobs
+        that do different things never look the same (#620). The parameters count as they
+        are stored, so that reading the job again changes nothing. They hold no secrets,
+        only the ids sealed values wait under."""
         facts = []
         for step in job.steps:
             action = self.registry.get(step.action)
-            facts.append([step.action, action.fingerprint(step.params, self.store)])
+            params = step.model_dump(mode="json", include={"params"})["params"]
+            facts.append([step.action, params, action.fingerprint(step.params, self.store)])
         blob = json.dumps(facts, sort_keys=True, default=str)
         return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
