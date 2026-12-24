@@ -87,3 +87,42 @@ test("on a phone an account's marks have a line of their own", async ({ page }) 
   expect(mark!.y).toBeGreaterThanOrEqual(name!.y + name!.height);
   expect(mark!.height).toBeLessThan(30);
 });
+
+const provider = async (page: Page) => {
+  const asked: string[] = [];
+  await page.route("**/api/session", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { ...outside, oidc: { label: "the house" } } });
+    asked.push("local");
+    return route.fulfill({ status: 401, json: { detail: "Wrong user name or password." } });
+  });
+  await page.route("**/api/auth/oidc/login*", (route) => {
+    asked.push(`provider ${route.request().method()} ${route.request().resourceType()}`);
+    return route.fulfill({ contentType: "text/html", body: "<title>provider</title>" });
+  });
+  await page.goto("/");
+  return asked;
+};
+
+for (const [how, press] of [
+  ["a click", (page: Page) => page.getByRole("button", { name: "Sign in with the house" }).click()],
+  ["Enter on the button", (page: Page) => page.getByRole("button", { name: "Sign in with the house" }).press("Enter")],
+] as const) {
+  test(`the identity provider is reached in the same tab by ${how}`, async ({ page, context }) => {
+    const asked = await provider(page);
+    await press(page);
+    await expect(page).toHaveTitle("provider");
+    expect(asked).toEqual(["provider GET document"]);
+    expect(context.pages()).toHaveLength(1);
+  });
+}
+
+for (const field of ["User name", "Password"]) {
+  test(`Enter in ${field} signs in locally, not at the provider`, async ({ page }) => {
+    const asked = await provider(page);
+    await page.getByLabel("User name").fill("anna");
+    await page.getByLabel("Password").fill("not-the-password");
+    await page.getByLabel(field).press("Enter");
+    await expect(page.getByText("Wrong user name or password.")).toBeVisible();
+    expect(asked).toEqual(["local"]);
+  });
+}

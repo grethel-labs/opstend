@@ -189,10 +189,11 @@ function JoinExisting({ code, codeField, needsCode, onBack, onStarted }: { code:
   const missing = [!connection.trim() && t("Connection code"), needsCode && !code && t("Setup code")].filter(Boolean).join(", ");
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Way names={ways.join} at={1} say={t("Copy the connection code and paste it here. It works once, for 30 minutes.")} />
+      <Way names={ways.join} at={1} say={t("Get a connection code from your existing OpsTend.")} />
       <ol className="small muted setup-how">
         <li>{t("Open your existing OpsTend.")}</li>
         <li>{t("Go to Cluster and roles → Connect a node.")}</li>
+        <li>{t("Copy the connection code and paste it here. It works once, for 30 minutes.")}</li>
       </ol>
       {codeField}
       <Field id="setup/join/code" name={t("Connection code")} field="connection-code" secret mono lines={4} value={connection} onChange={setConnection} spellCheck={false} autoFocus />

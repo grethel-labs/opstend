@@ -1346,6 +1346,7 @@
  "Gateway only (engines elsewhere)": "Passerelle seule (moteurs ailleurs)",
  "Generated": "Généré",
  "Generated secrets": "Secrets générés",
+ "Get a connection code from your existing OpsTend.": "Obtenez un code de connexion depuis votre OpsTend existant.",
  "Get notified when OpsTend needs you": "Être prévenu quand OpsTend a besoin de vous",
  "Gets direct access to a {kind} device: {reason}": "Obtient un accès direct à un appareil {kind} : {reason}",
  "Git hosting with issues, pull requests and packages.": "Hébergement Git avec tickets, pull requests et paquets.",
