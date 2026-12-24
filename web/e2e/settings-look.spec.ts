@@ -101,25 +101,47 @@ test.describe("with the answer given here", () => {
   });
 });
 
+/** Puts a setting back the way a person does: a job, approved. */
+async function putBack(tab: Page, id: string, value: unknown) {
+  const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf as string };
+  const holds = (await (await tab.request.get("/api/settings/index")).json() as { id: string; value: unknown }[]).find((e) => e.id === id)!.value;
+  if (holds === value) return; // the server refuses a change that changes nothing
+  const saved = await tab.request.post("/api/settings/changes", { headers, data: { changes: { [id]: value } } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const body = await saved.json();
+  const job = "job" in body ? body.job : body;
+  expect((await tab.request.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await tab.request.get(`/api/jobs/${job.id}`)).json()).job.state).toBe("succeeded");
+}
+
 test("how long the old copy of a moved application is kept is changed by a job, within its limits", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=storage");
   const days = tab.getByLabel("Days the old copy of a moved application is kept");
   const band = tab.getByRole("region", { name: "Unsaved changes" });
   const save = () => band.getByRole("button", { name: "Save", exact: true }).click();
   const before = await days.inputValue();
-  // The server says what is wrong, where it was changed.
-  await days.fill("366");
-  await save();
-  await expect(band.getByRole("alert")).toContainText("365");
-  await days.fill("1.5");
-  await save();
-  await expect(band.getByRole("alert")).toContainText("whole number");
-  for (const value of ["0", "365", before]) {
+  /** Types a value and saves it; a failure names what was typed and where it got stuck. */
+  const put = (value: string) => test.step(`save ${value}`, async () => {
     await days.fill(value);
+    await expect(days, `typed ${value}`).toHaveValue(value);
+    await expect(band, `typed ${value}: nothing to save`).toBeVisible();
     await save();
-    await approveChange(tab);
-    await expect(days).toHaveValue(value);
-    await expect(band).toHaveCount(0);
+  });
+  try {
+    // The server says what is wrong, where it was changed.
+    await put("366");
+    await expect(band.getByRole("alert")).toContainText("365");
+    await put("1.5");
+    await expect(band.getByRole("alert")).toContainText("whole number");
+    // Each step changes something, whatever the demo held when the test began.
+    for (const value of ["0", "365", "30"].filter((v, i) => i > 0 || v !== before)) {
+      await put(value);
+      await approveChange(tab);
+      await expect(days).toHaveValue(value);
+      await expect(band).toHaveCount(0);
+    }
+  } finally {
+    await putBack(tab, "storage/old-copy-days", Number(before));
   }
 });
 
