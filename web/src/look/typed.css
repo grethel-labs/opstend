@@ -5,6 +5,8 @@
 .typed-whole { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media print { .typed-later { visibility: visible; } }
 
-/* the same inside an element that holds more than plain text (typing.ts) */
-::highlight(look-untyped) { color: transparent; text-decoration-color: transparent; }
+/* The same inside an element that holds more than plain text (typing.ts), only while it is
+   typed: a highlight rule that names no element makes the browser work out a style for it on
+   every element of every page. */
+[data-typing]::highlight(look-untyped), [data-typing] ::highlight(look-untyped) { color: transparent; text-decoration-color: transparent; }
 [data-untyped] { opacity: 0; }
