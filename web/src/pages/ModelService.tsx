@@ -45,16 +45,21 @@ export function ModelService({ guided = false }: { guided?: boolean }) {
   if (error) return <div className="banner warn">{error}</div>;
   if (!data) return <Loading />;
   const app = data.application;
+  const intro = t("Choose a model that fits a host: OpsTend installs an engine for it and the AI gateway, connects them and lets Zorec use it, in one job.");
+  // With nothing running yet there is nothing to show above the choice.
+  const runs = Boolean(app || data.engines?.length || data.gateway);
   if (guided) return (
     <div className="stack" data-testid="model-service">
-      <Section id="models/inference" name="Inference" sub={t("Choose a model that fits a host: OpsTend installs an engine for it and the AI gateway, connects them and lets Zorec use it, in one job.")}>
-        <AnswersWay data={data} />
-        <InferenceCards engines={data.engines ?? []} gateway={data.gateway ?? null} />
-        {app && <Status data={data} start={flow.start} />}
-      </Section>
+      {runs && (
+        <Section id="models/inference" name="Inference" sub={intro}>
+          <AnswersWay data={data} />
+          <InferenceCards engines={data.engines ?? []} gateway={data.gateway ?? null} />
+          {app && <Status data={data} start={flow.start} />}
+        </Section>
+      )}
       {(data.engines?.length ?? 0) > 0 && <ModelTable start={flow.start} />}
       {data.not_installable ? <div className="banner warn small">{data.not_installable}</div> : (
-        <Section id="models/choose" name={data.engines?.length || app ? t("Add a model") : t("Choose a model")}>
+        <Section id="models/choose" name={data.engines?.length || app ? t("Add a model") : t("Choose a model")} sub={runs ? undefined : intro}>
           <SetupForm hosts={data.hosts} start={flow.start} />
           {!app && (
             <details className="small ai-more">
