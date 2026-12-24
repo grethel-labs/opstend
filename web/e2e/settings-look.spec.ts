@@ -11,7 +11,7 @@ declare const page: NonNullable<Window["page"]>; // in the browser
 
 // The groups these pages draw. Those still to move get shorter with every part until it is
 // empty; the others belong to the pages of other parts of the look work.
-const NOT_MOVED_YET = ["ai/", "secrets/unsealing"];
+const NOT_MOVED_YET = ["secrets/unsealing"];
 const OTHER_PAGES: [string, string][] = [
   ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
   ["hosts/", "D10"], ["cluster/controllers/", "D10"],
@@ -21,7 +21,7 @@ const starts = (id: string, prefixes: string[]) => prefixes.some((p) => id.start
 const elsewhere = (id: string) => starts(id, OTHER_PAGES.map(([p]) => p));
 
 /** The list, with the session the demo gives whoever opens it. */
-const listed = async (tab: Page): Promise<{ id: string; page: string }[]> => {
+const listed = async (tab: Page): Promise<{ id: string; page: string; limits: { items?: string } }[]> => {
   await tab.request.get("/api/session");
   return (await tab.request.get("/api/settings/index")).json();
 };
@@ -46,6 +46,14 @@ test("every setting of these pages is an element on them, and every such element
   }
   await settled(tab, "/settings?tab=api");
   for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=ai");
+  // A source's key stands in the source once it is opened.
+  for (const id of await tab.evaluate(async () => { await page.ready(); return page.index().map((e) => e.id).filter((i) => /^ai\/providers\/[^/]+\/edit$/.test(i)); }))
+    expect(await tab.evaluate((i) => page.invoke(i, "press"), id)).toEqual({ ok: true });
+  for (const id of await settingElements(tab)) seen.add(id);
+  // A setting that holds several things of one kind, such as the model sources, is a list.
+  const objects = (await listed(tab)).filter((e) => e.limits.items === "object").map((e) => e.id);
+  for (const id of await tab.evaluate(async (ids) => { await page.ready(); return ids.filter((i) => page.find(i)?.kind === "list"); }, objects)) seen.add(id);
   expect([...seen].filter((id) => !all.includes(id))).toEqual([]);
   expect(all.filter((id) => !seen.has(id) && !elsewhere(id) && !starts(id, NOT_MOVED_YET))).toEqual([]);
   // Once a page draws one that is listed as waiting, it comes off the list.
@@ -108,7 +116,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("one choice instead of thirteen tabs, and nothing sticks out", async ({ page: tab }) => {
-    for (const where of ["automation", "notifications", "general"]) {
+    for (const where of ["ai", "automation", "notifications", "general"]) {
       await settled(tab, `/settings?tab=${where}`);
       expect(await sticksOut(tab), where).toEqual({ out: [], overflow: 0 });
     }
@@ -150,7 +158,7 @@ test("a sentence that stands over a box of settings is not said again below them
 test.describe("what stands in the way is in the index", () => {
   test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 
-  for (const where of ["automation", "notifications"])
+  for (const where of ["automation", "notifications", "ai"])
     test(`why the ${where} page could not be loaded`, async ({ page: tab }) => {
       await tab.route("**/api/settings/index", (route) => route.fulfill({ status: 500, json: { detail: "The list is not there." } }));
       await settled(tab, `/settings?tab=${where}`);

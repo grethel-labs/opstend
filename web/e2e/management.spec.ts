@@ -41,10 +41,10 @@ test("AI settings show what a permission adds before saving", async ({ page }) =
   await page.goto("/#/settings?tab=ai");
   await expect(page.getByText("Zorec works with rules")).toBeVisible();
   await expect(page.getByText("Works without AI")).toBeVisible();
-  await page.locator(".cap", { hasText: "Act on its own" }).locator("input").check({ force: true });
+  await page.locator('[data-el="ai/permissions/run"]').getByRole("checkbox").check({ force: true });
   const diff = page.locator(".diff");
   await expect(diff).toContainText("+ Fixes problems at night without waiting for you");
-  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
   await page.getByRole("button", { name: "Discard" }).click();
   await expect(diff).toHaveCount(0);
   await expect(page.getByText("gemma4:e2b-it-q4_K_M")).toBeVisible();
@@ -53,7 +53,7 @@ test("AI settings show what a permission adds before saving", async ({ page }) =
 test("the model search reaches beyond your network only with the permission to send data out", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
   const reach = page.getByRole("group", { name: "Models from" });
-  const external = page.locator("[name=cap-external]");
+  const external = page.locator('[data-el="ai/permissions/external"]').getByRole("checkbox");
   if (await external.isChecked()) await external.uncheck();
   await expect(reach.getByRole("button", { name: "Only my network" })).toHaveAttribute("aria-pressed", "true");
   await expect(reach.getByRole("button", { name: "Also cloud APIs" })).toBeDisabled();
@@ -248,11 +248,11 @@ test("Zorec runs read-only diagnostics on its own and shows the output", async (
 
 test("command execution is set per mode in the AI settings", async ({ page }) => {
   await page.goto("/#/settings?tab=ai");
-  const row = page.locator(".exec-row", { hasText: "In the chat" });
+  const row = page.locator('[data-el="ai/commands/chat"]');
   await expect(row.getByRole("button", { name: "Read-only on its own" })).toHaveAttribute("aria-pressed", "true");
   await row.getByRole("button", { name: "Everything on its own" }).click();
   await expect(row).toContainText("Everything that is not blocked runs at once");
-  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Unsaved changes" })).toBeVisible();
 });
 
 test("adding a host from a network search takes a few clicks", async ({ page }) => {

@@ -237,6 +237,12 @@ function TokenReach() {
   useHold(!(data || loadError) || !(entries || listError));
   const [error, setError] = useState<string | null>(null);
   const entry = entries?.get("api/token-rights");
+  const why = loadError || listError;
+  if (why) return (
+    <Section id="api/rights" name={t("What tokens may do")}>
+      <Text id="api/rights/not-loaded" name={t("Problem")} value={why}><div className="banner warn small" role="alert">{why}</div></Text>
+    </Section>
+  );
   if (!data || !entry) return null;
   const allowed = data.connection_codes_and_automation;
   async function change(): Promise<ActionResult> {
