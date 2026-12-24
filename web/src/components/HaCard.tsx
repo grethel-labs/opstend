@@ -16,7 +16,7 @@ export function HaCard({ guestId }: { guestId: string }) {
   return (
     <Section id="guest/ha" name={t("High availability")} action={data.available && canAct && (data.protected
       ? <Button id="guest/ha/off" name={t("Turn off")} effect="change" call="POST /api/proxmox/guests/{}/ha" small onPress={() => change(false)} />
-      : <Button id="guest/ha/on" name={t("Turn on")} effect="change" call="POST /api/proxmox/guests/{}/ha" small look="primary" data-zorec="ha-enable"
+      : <Button id="guest/ha/on" name={t("Turn on")} effect="change" call="POST /api/proxmox/guests/{}/ha" small look="primary"
         disabled={!data.ready && t("Not everything it needs is met.")} onPress={() => change(true)} />)}>
       <div className="stack small" data-testid="ha-card">
         {!data.available && <span className="muted">{data.reason} <Link id="guest/ha/clusters" name={t("Proxmox clusters")} to="/infra/clusters" /></span>}

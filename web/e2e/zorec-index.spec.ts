@@ -158,17 +158,34 @@ test("he cannot operate his own window", async ({ page: tab }) => {
   expect(sent).toEqual([]);
 });
 
-test("the older ways to point and to fill in still work, by element and by name", async ({ page: tab }) => {
-  const { sent } = await stub(tab, [
+test("the shorter ways to point and to fill in take an element by its id, and nothing else", async ({ page: tab }) => {
+  const { asked, sent } = await stub(tab, [
     step("highlight", "config/settings/username", { label: "User name" }),
     step("fill", "config/settings/max_connections", { value: "120" }),
+    step("fill", "config/settings/max_connections", { value: "many" }),
+    step("fill", "config/settings/log_level", { value: "loud" }),
     step("fill", "cfg-username", { value: "anna" }),
   ]);
   await settled(tab, APP);
   await ask(tab);
   await expect(tab.locator('[name="cfg-max_connections"]')).toHaveValue("120");
-  await expect(tab.locator('[name="cfg-username"]')).toHaveValue("anna");
   await expect(element(tab, "config/settings/username")).toHaveAttribute("data-mark", /important/);
+  await expect(window_(tab)).toContainText("not done: Give a number.");
+  await expect(window_(tab)).toContainText("not done: That is not one of the choices.");
+  await expect(window_(tab)).toContainText("There is no such element on this page.");
+  await expect(tab.locator('[name="cfg-username"]')).not.toHaveValue("anna");
+  expect(sent).toEqual([]);
+  // The page goes out as its index only.
+  expect(Object.keys(asked[0].page).sort()).toEqual(["index", "params", "route", "title"]);
+});
+
+test("a rule of an application he fills in is a draft: it is saved by its own job, not by him", async ({ page: tab }) => {
+  const { sent } = await stub(tab, [step("fill", "apps/mqtt-broker/backups/rule/enabled", { value: "false" })]);
+  await settled(tab, "/apps/mqtt-broker");
+  const rule = element(tab, "apps/mqtt-broker/backups/rule/enabled");
+  const before = await rule.isChecked();
+  await ask(tab);
+  await expect(rule).toBeChecked({ checked: !before ? true : false });
   expect(sent).toEqual([]);
 });
 

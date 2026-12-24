@@ -219,7 +219,7 @@ export function SystemServices() {
           <h3 className="slot-group-heading small muted">{words[provider]}</h3>
           <List id={`slots/${provider}`} name={words[provider]} items={slots} idOf={(s) => s.slot} nameOf={(s) => s.title}>
             {(s) => (
-              <div className={`slot ${s.provider}`} data-zorec={`slot-${s.slot}`}>
+              <div className={`slot ${s.provider}`} data-testid={`slot-${s.slot}`}>
                 <div className="row between">
                   <b>{s.title}</b>
                   <State tone={s.provider === "planned" || s.provider === "none" ? "plain" : "ok"}>{words[s.provider]}</State>
@@ -227,7 +227,7 @@ export function SystemServices() {
                 <span className="small muted">{s.detail}</span>
                 <span className="row small">
                   {s.applications.map((a) => (
-                    <Link key={a.id} id={`slots/${s.slot}/app-${a.id}`} name={[a.name, a.host_name, down[a.state], a.in_use ? null : t("not in use")].filter(Boolean).join(" · ")} to={`/apps/${a.id}`} small look="quiet" data-zorec={`slot-app-${a.id}`} />
+                    <Link key={a.id} id={`slots/${s.slot}/app-${a.id}`} name={[a.name, a.host_name, down[a.state], a.in_use ? null : t("not in use")].filter(Boolean).join(" · ")} to={`/apps/${a.id}`} small look="quiet" />
                   ))}
                   {/* The pages these applications bring (panel), right under their slot. */}
                   {s.applications.flatMap((a) => (a.pages ?? []).map((p) => (

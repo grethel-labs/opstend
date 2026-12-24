@@ -413,7 +413,9 @@ the page repeats it, for example in a label. His own window is not part of the o
   send"). *change* comes back as a job in preview, or stops at the open confirmation;
   Zorec shows it and waits. An action with `by: "person"` is refused with one sentence,
   and Zorec may mark the element instead.
-- `navigate`, `highlight` and `fill` keep working during the move as thin wrappers.
+- `navigate`, `highlight` and `fill` stay as short forms; `highlight` and `fill` take an
+  element id. The ids the server's own guidance names are in
+  `src/opstend/zorec/page_targets.json`, and a test of the web app finds each on its page.
 - What stays true for secrets: Zorec sees that a secret exists, its name and when it was
   changed. It never gets the value, cannot fill it in and cannot reveal it; a person
   types it. This is today's rule (`canFill`), now a property of the `setting` control

@@ -564,12 +564,12 @@ test("system services and applications are told apart", async ({ page }) => {
   // The old address of the tab leads to the new page of system services.
   await page.goto("/#/apps?tab=system");
   await expect(page).toHaveURL(/#\/apps\/system$/);
-  await expect(page.locator('[data-zorec="slot-notifications"]')).toContainText("Run by OpsTend");
-  await expect(page.locator('[data-zorec="slot-storage"]')).toContainText("Not possible yet");
+  await expect(page.getByTestId("slot-notifications")).toContainText("Run by OpsTend");
+  await expect(page.getByTestId("slot-storage")).toContainText("Not possible yet");
   // The demo's ntfy server offers the slot, but no channel points at it; the entry is used.
-  await expect(page.locator('[data-zorec="slot-app-push"]')).toContainText("not in use");
-  await expect(page.locator('[data-zorec="slot-app-entry"]')).not.toContainText("not in use");
-  await expect(page.locator('[data-zorec="slot-backups"]')).toContainText("A copy goes outside the fleet, encrypted, to");
+  await expect(page.locator('[data-el="slots/notifications/app-push"]')).toContainText("not in use");
+  await expect(page.locator('[data-el="slots/public-entry/app-entry"]')).not.toContainText("not in use");
+  await expect(page.getByTestId("slot-backups")).toContainText("A copy goes outside the fleet, encrypted, to");
 });
 
 /** Puts Uptime Kuma's rule back to "ask", so that a test that failed half way leaves the demo
@@ -938,7 +938,7 @@ test("the security page says where its data comes from, scans when asked and sho
 
 test("vulnerability data is a system service OpsTend runs: stopped, it says since when, and one job brings it back", async ({ page }) => {
   await page.goto("/#/apps?tab=system");
-  const slot = page.locator("[data-zorec='slot-vulnerability-data']");
+  const slot = page.getByTestId("slot-vulnerability-data");
   await expect(slot).toContainText("Run by OpsTend");
   const card = page.getByTestId("vulnerability-data");
   await expect(card).toContainText("A vulnerability data service that OpsTend runs");
@@ -996,12 +996,12 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
 test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
   await page.goto("/#/settings?tab=automation");
   await expect(page.locator('[data-el="automation/areas/system"]')).toContainText("such as the one for vulnerability data");
-  const careful = page.locator("[data-zorec='preset-careful']");
+  const careful = page.locator('[data-el="automation/presets/careful"]');
   await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
   await careful.click();
   await approveChange(page);
   await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
-  await page.locator("[data-zorec='preset-balanced']").click();
+  await page.locator('[data-el="automation/presets/balanced"]').click();
   await approveChange(page);
   await expect(page.getByTestId("system-approvals")).toHaveCount(0);
 });
