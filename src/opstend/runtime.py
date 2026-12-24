@@ -134,6 +134,7 @@ from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import firewall_left as pve_firewall_left
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
+from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
@@ -2116,6 +2117,7 @@ class Runtime:
                 )
         data = found.model_dump(mode="json")
         await self.write({"op": "put", "kind": "app_update", "id": w.id, "data": data})
+        candidates.start(self, w.id)
         await self._read_notes(w, found, adapter)
         return data
 

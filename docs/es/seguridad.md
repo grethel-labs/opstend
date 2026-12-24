@@ -268,6 +268,11 @@ comprobando el endurecimiento de los hosts, y los pasos de protección que depen
 hallazgos conocidos siguen adelante. OpsTend repara y traslada un servicio que gestiona
 como cualquier aplicación.
 
+Una imagen que ofrece una actualización se comprueba en cuanto se ofrece (secretos incrustados
+y ajustes de la imagen), y la vista previa de la actualización dice el resultado
+([Actualizaciones de aplicaciones](actualizaciones-aplicaciones.md#que-contiene-una-imagen-recien-ofrecida)). Los hallazgos son para revisarlos;
+no bloquean nada.
+
 Además de los fallos en los paquetes de una imagen, el análisis informa de los **avisos de
 seguridad del propio software de la aplicación** que afectan a su versión en marcha: los
 avisos de GitHub de su repositorio de origen y las entradas de OSV sobre él, que obtiene el

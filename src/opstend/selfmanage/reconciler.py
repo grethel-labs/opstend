@@ -42,6 +42,7 @@ from opstend.core.models import (
 from opstend.core.policy import Category, Decision, Governor, SecurityTiming, Verdict
 from opstend.i18n import I18nStr, tr, trn
 from opstend.proxmox.firewall_left import KEY as LEFT_KEY
+from opstend.security import candidates
 from opstend.selfmanage import (
     app_updates,
     backups,
@@ -737,10 +738,17 @@ class Reconciler:
                     )
                 )
         out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
-        out += app_updates.propose(
-            obs.workloads, obs.app_updates, obs.name, obs.adapter_updates,
-            obs.app_notes, obs.findings, obs.update_reviews, obs.reviews_ok,
-        )  # fmt: skip
+        # What installs a new image waits until that was checked (security.candidates),
+        # so that the job somebody approves says what is inside it.
+        unchecked = candidates.awaited(obs.app_updates, now)
+        out += [
+            p for p in app_updates.propose(
+                obs.workloads, obs.app_updates, obs.name, obs.adapter_updates,
+                obs.app_notes, obs.findings, obs.update_reviews, obs.reviews_ok,
+            )
+            if p.target.removeprefix("workload/") not in unchecked
+            or all(step.action != "workload.update" for step in p.steps)
+        ]  # fmt: skip
         # The setting for security updates decides which of them run at once.
         out += service_uses.propose(obs.rewires, obs.name)
         for kept in obs.relocations_due:

@@ -40,6 +40,26 @@ Una imagen nombrada por su digest (la de cada servicio del sistema) sigue nombra
 después de la actualización; una nombrada solo por su etiqueta conserva su etiqueta y
 ejecuta el digest aprobado.
 
+## Qué contiene una imagen recién ofrecida
+
+Después de guardar una oferta, OpsTend comprueba cada imagen de un registro recién ofrecida
+en busca de [secretos incrustados y ajustes de la imagen](seguridad.md), en segundo plano,
+en el host de la aplicación. La vista previa de la actualización dice qué encontró, para
+exactamente ese resumen: la regla, el lugar en la imagen, la gravedad y el ID de imagen,
+nunca un valor; y qué ajustes anula o limita el despliegue.
+
+**Conviene saber:** el host descarga una imagen recién ofrecida ya para esta comprobación,
+no solo cuando apruebas. Lo que se descargó solo para comprobarla se elimina justo después
+(al aprobar se descarga de nuevo), y una imagen que usa un contenedor nunca se elimina. Cada
+resumen se comprueba una vez por plataforma, una imagen cada vez en un host. La búsqueda
+sigue el calendario del catálogo. Una comprobación que aún está en curso, que falló o que no
+fue posible nunca retiene ni retrasa una oferta: la vista previa dice que la imagen no se
+comprobó, y puedes aprobar igualmente. La actualización que OpsTend propone por sí mismo
+espera a la comprobación, para que la tarea que apruebas diga qué contiene la imagen nueva;
+a más tardar tras el límite de tiempo del escáner (45 minutos) se propone sin resultado.
+Puedes actualizar a mano en cualquier momento. Una versión construida desde el código fuente
+se comprueba al construirla, es decir, después de que apruebes su actualización.
+
 ## Notas de la versión y avisos de seguridad
 
 En **Versiones**, en la página de una aplicación, cada versión ofrecida (salvo una

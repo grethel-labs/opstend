@@ -38,6 +38,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
+from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import apply_settings, closeoff, locations, outside, requirements
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
@@ -1210,31 +1211,36 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: _stays_stopped(
+            lambda p: candidates.with_checks(
                 store,
                 p,
-                (
-                    _adapter_update_text(p, w(p))
-                    if p.get("adapter")
-                    else tr(
-                        "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                        workload=w(p),
-                        versions=", ".join(
-                            f"{name} {_version(image)}"
-                            for name, image in sorted(p["images"].items())
-                        ),
-                    )
-                    if any(
-                        str(i).startswith("localhost/opstend-built/") for i in p["images"].values()
-                    )
-                    else tr(
-                        "Update {workload}: {versions}. First tried on a copy of its data",
-                        workload=w(p),
-                        versions=", ".join(
-                            f"{name} {_version(image)}"
-                            for name, image in sorted(p["images"].items())
-                        ),
-                    )
+                _stays_stopped(
+                    store,
+                    p,
+                    (
+                        _adapter_update_text(p, w(p))
+                        if p.get("adapter")
+                        else tr(
+                            "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                            workload=w(p),
+                            versions=", ".join(
+                                f"{name} {_version(image)}"
+                                for name, image in sorted(p["images"].items())
+                            ),
+                        )
+                        if any(
+                            str(i).startswith("localhost/opstend-built/")
+                            for i in p["images"].values()
+                        )
+                        else tr(
+                            "Update {workload}: {versions}. First tried on a copy of its data",
+                            workload=w(p),
+                            versions=", ".join(
+                                f"{name} {_version(image)}"
+                                for name, image in sorted(p["images"].items())
+                            ),
+                        )
+                    ),
                 ),
             ),
         ),
