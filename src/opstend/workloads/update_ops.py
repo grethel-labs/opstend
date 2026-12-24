@@ -29,10 +29,18 @@ from typing import Any
 from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
-from opstend.core.jobs import NOTE, StepFailed
-from opstend.i18n import tr
+from opstend.core.jobs import NOTE, StepFailed, Untouched
+from opstend.i18n import said, tr
 from opstend.selfmanage import known_causes
-from opstend.workloads import apply_settings, backups, manager, redefine, requirements, updates
+from opstend.workloads import (
+    apply_settings,
+    backups,
+    copying,
+    manager,
+    redefine,
+    requirements,
+    updates,
+)
 from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
@@ -55,6 +63,32 @@ _TMPFS_NOTE = re.compile(
     r'for volumes-from"\n?',
     re.M,
 )
+
+
+class NotTried(Untouched):
+    """The data could not be copied, because another node stayed away: nothing was tried,
+    nothing changed, and nothing is known about the change. `reason` is for people."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            tr(
+                "{reason} So the change could not be tried on a copy of the data first, and "
+                "nothing was changed.",
+                reason=reason,
+            )
+        )
+        self.reason = reason
+
+
+def _no_verdict(exc: NotTried) -> Untouched:
+    """The same for an update: it says nothing against the new version."""
+    return Untouched(
+        tr(
+            "{reason} So the new version could not be tried on a copy of the data, and "
+            "nothing was changed. This says nothing about the new version itself.",
+            reason=exc.reason,
+        )
+    )
 
 
 def versions(images: dict[str, str]) -> str:
@@ -176,7 +210,7 @@ class UpdateOps(BackupOps):
         async def failed(reason: str, no_trial: bool) -> None:
             await self._failed(current.id, images, reason, no_trial=no_trial)
 
-        result = await self.change(
+        result = await self._judged(
             current,
             target,
             done=tr("Updated: {versions}.", versions=versions(images)),
@@ -271,7 +305,7 @@ class UpdateOps(BackupOps):
             )
 
         try:
-            result = await self.change(
+            result = await self._judged(
                 current,
                 target,
                 done=tr("Updated to version {version} of its adapter.", version=found.version),
@@ -457,6 +491,14 @@ class UpdateOps(BackupOps):
         current = self.workload(workload_id)
         return current if current.state == WorkloadState.STOPPED else self.running(workload_id)
 
+    async def _judged(self, current: Workload, target: Workload, **how: Any) -> dict[str, Any]:
+        """`change` to a new version. Where it could not be tried, the version is not
+        remembered as one that did not work."""
+        try:
+            return await self.change(current, target, **how)
+        except NotTried as exc:
+            raise _no_verdict(exc) from exc
+
     async def change(
         self,
         current: Workload,
@@ -474,6 +516,8 @@ class UpdateOps(BackupOps):
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
         policy of a new definition, which the copy needs to work as it describes.
+
+        `NotTried` when the data could not be copied because another node stayed away.
 
         A copy whose downloads cannot be staged beside the application (no room for them
         a second time) cannot be tried. Then nothing changes, and `failed` hears that no
@@ -509,7 +553,7 @@ class UpdateOps(BackupOps):
         proof: Backup | None = None
         try:
             if has_data:
-                proof = await self.backup(current.id, BackupKind.BEFORE_UPDATE)
+                proof = await self._copied(current.id)
                 try:
                     outcome = await self.rehearse(
                         proof, target, way_out, partial=True, inspect=inspect
@@ -525,6 +569,8 @@ class UpdateOps(BackupOps):
                 await self.delete(proof.id)
             await failed(str(exc), False)
             raise StepFailed(not_on_copy(str(exc)), {}) from None
+        if outcome.interrupted:
+            raise NotTried(outcome.error)
         no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
@@ -553,7 +599,7 @@ class UpdateOps(BackupOps):
             }
         final: Backup | None = None
         if has_data:
-            final = await self.backup(current.id, BackupKind.BEFORE_UPDATE, leave_stopped=True)
+            final = await self._copied(current.id, leave_stopped=True)
         await self._state(current.id, WorkloadState.UPDATING)
         try:
             await self._switch(current, target)
@@ -587,6 +633,15 @@ class UpdateOps(BackupOps):
                 why=no_trial,
             )
         return result
+
+    async def _copied(self, workload_id: str, leave_stopped: bool = False) -> Backup:
+        """The backup before a change. One that failed left the application as it was."""
+        try:
+            return await self.backup(
+                workload_id, BackupKind.BEFORE_UPDATE, leave_stopped=leave_stopped
+            )
+        except copying.Interrupted as exc:
+            raise NotTried(said(exc)) from exc
 
     async def _switch_stopped(
         self,

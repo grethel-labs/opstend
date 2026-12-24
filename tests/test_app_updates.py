@@ -8,13 +8,14 @@ from fastapi.testclient import TestClient
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import Untouched
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.deploy.spec import EnvVar
 from opstend.runtime import Runtime
 from opstend.selfmanage import app_updates as planner
-from opstend.workloads import updates
+from opstend.workloads import copying, updates
 from opstend.workloads.plan import podman_plan
 from opstend.workloads.registry import RegistryError, image_parts
 from opstend.workloads.update_ops import UpdateOps
@@ -259,6 +260,34 @@ async def test_a_new_version_is_tried_on_a_copy_before_anything_changes(monkeypa
     assert not any("rm -f --time 10 --depend notes-web" in x for x in log)
     failed = store.get("app_update", "notes")["failed"]
     assert list(failed) == [f"web {NEW}"]
+
+
+@pytest.mark.parametrize(
+    "lost_at", [1, 2, 3, 5, 6], ids=["copying", "stopped", "sandbox", "last-copy", "last-stopped"]
+)
+async def test_a_node_that_stays_away_says_nothing_about_the_version(monkeypatch, lost_at):
+    """Seen on two nodes (#848): the node that keeps the backups restarted meanwhile."""
+    log, store, ops = setup(monkeypatch)
+    pull, count = ops.pull, []
+
+    async def lost(*args):
+        count.append(1)
+        if len(count) == lost_at:
+            raise copying.Interrupted("The data could not be copied from b to a.")
+        return await pull(*args)
+
+    ops.pull = lost
+    before = store.get("workload", "notes")
+    with pytest.raises(Untouched) as told:
+        await ops.update("notes", {"web": NEW})
+    assert str(told.value).startswith("The data could not be copied from b to a. ")
+    assert "nothing was changed" in str(told.value)
+    assert "says nothing about the new version" in str(told.value)
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and {**after, "pins": {}} == {**before, "pins": {}}
+    assert ops.side("linux:a")[0].runner.up
+    assert not any("rm -f --time 10 --depend notes-web" in x for x in log)
+    assert not store.get("app_update", "notes")["failed"], "the version is not to blame"
 
 
 async def test_a_good_version_is_switched_with_nothing_written_in_between(monkeypatch):
