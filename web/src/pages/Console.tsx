@@ -208,7 +208,7 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
     };
   }, [target, reload, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return <div ref={host} className="console-term" data-zorec="terminal" />;
+  return <div ref={host} className="console-term" />;
 }
 
 /** Full page console (direct links); detail pages embed a ConsolePanel instead. */

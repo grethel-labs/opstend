@@ -66,7 +66,7 @@ export function ProgramTile({ program: p, canAct, actions }: { program: Program;
     : <State tone={instanceTone(inst)}>{t(inst.state)}</State>);
   const live = inst && !idle && !sandbox && ["running", "stopped"].includes(inst.state);
   return (
-    <Section id={id} name={p.name} data-testid="program-tile" data-shop="tile" data-program={p.id} data-zorec={`program-${p.id}`}
+    <Section id={id} name={p.name} data-testid="program-tile" data-shop="tile" data-program={p.id}
       title={<Link id={`${id}/name`} name={p.name} to={programPath(p.id)} look="text" />} sub={meta}>
       <div className="tile-body">
         {stateWord && <div>{stateWord}</div>}

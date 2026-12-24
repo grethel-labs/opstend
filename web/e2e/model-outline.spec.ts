@@ -85,3 +85,24 @@ for (const path of PAGES)
     expect(messages.find((m) => m.role === "tool")!.content!.length).toBeLessThanOrEqual(BRANCH);
     expect(messages[0].content).not.toContain(told.title || "no title");
   });
+
+// From the model's call over the server to the page: the ids the server names are on it.
+test("the server's guidance marks and fills the named parts of the pages", async ({ page }) => {
+  const ask = async (tool: string, args: object) => {
+    if (!(await page.locator("#zorec-q").isVisible())) await page.keyboard.press("Control+Shift+K");
+    await page.locator("#zorec-q").fill(`Please call:${tool} ${JSON.stringify(args)}`);
+    await page.locator("#zorec-q").press("Enter");
+  };
+  const element = (id: string) => page.locator(`#main [data-el="${id}"]`);
+  await settled(page, "/jobs");
+  for (const section of ["settings", "backups", "jobs"]) {
+    await ask("guide_manage_application", { id: "mqtt-broker", section });
+    const id = section === "settings" ? "app/settings" : `apps/mqtt-broker/${section === "jobs" ? "past" : "backups"}`;
+    await expect(element(id)).toHaveAttribute("data-mark", /important/);
+  }
+  await ask("guide_identity_provider", {});
+  await expect(element("users/identity/import")).toHaveAttribute("data-mark", /important/);
+  await ask("guide_application_settings", { id: "mqtt-broker", settings: { username: "desk-sensor" } });
+  await expect(page.locator('[name="change-username"]')).toHaveValue("desk-sensor");
+  await expect(element("app/settings/username")).toHaveAttribute("data-mark", /edited/);
+});

@@ -103,7 +103,7 @@ export function AddSoftware() {
           <h1>{t("Add any software")}</h1>
           <p className="muted">{t("A model reads the project and writes an adapter. OpsTend tries it in a sealed sandbox, and the model improves it until the checks pass. You approve the result.")}</p>
         </div>
-        {canAct && <Link id="new/write" name={t("Write the adapter yourself")} to="/apps/write" look="plain" icon="link" data-zorec="write-adapter" />}
+        {canAct && <Link id="new/write" name={t("Write the adapter yourself")} to="/apps/write" look="plain" icon="link" />}
       </div>
       {waiting.length > 0 && (
         <Section id="new/waiting" name={t("Waits for you")} flush>

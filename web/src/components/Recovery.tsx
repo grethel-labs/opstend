@@ -48,10 +48,10 @@ export function Recovery({ base, workload, name, hostName, canAct, onAction }: {
         status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </>
   );
-  if (!data.host_gone) return setting ? <div data-zorec="recovery">{setting}</div> : null;
+  if (!data.host_gone) return setting ? <div>{setting}</div> : null;
   const to = data.hosts.find((h) => h.id === chosen.host)?.name;
   return (
-    <Section id={`${base}/recovery`} name={t("Its host is gone")} sub={t("What changed after the chosen backup will be missing. If the old host returns, it stops its copy and keeps its data.")} data-zorec="recovery">
+    <Section id={`${base}/recovery`} name={t("Its host is gone")} sub={t("What changed after the chosen backup will be missing. If the old host returns, it stops its copy and keeps its data.")}>
       {hostName && to && <Flow label={t("{name} moves from {from} to {to}.", { name, from: hostName, to })}
         stages={[{ things: [{ key: "from", name: hostName, note: t("gone") }] }, { by: name, things: [{ key: "to", name: to }] }]} />}
       {data.warning && <div className="banner warn small">{data.warning}.</div>}

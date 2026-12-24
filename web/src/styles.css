@@ -123,11 +123,7 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .zorec-canvas { position: fixed; top: 16px; bottom: 16px; right: calc(min(440px, 100vw) + 16px); width: min(640px, calc(100vw - 500px)); z-index: 49; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 24px 64px rgb(0 0 0 / 20%); overflow: hidden; }
 .zorec-canvas header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .zorec-canvas .diagram { flex: 1; padding: 12px; overflow: auto; }
-.zorec-spot { position: fixed; z-index: 48; pointer-events: none; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 24px var(--accent); animation: spot 1.2s ease-in-out 4; transition: opacity 0.4s; }
-.zorec-spot.out { opacity: 0; }
-.zorec-tip { position: absolute; left: 0; top: calc(100% + 8px); padding: 6px 10px; border-radius: 8px; background: var(--accent); color: white; font-size: 0.82rem; font-weight: 600; white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
 @keyframes spot { 50% { box-shadow: 0 0 0 9999px rgb(0 0 0 / 18%), 0 0 6px var(--accent); } }
-.zorec-filled { outline: 2px solid #7c3aed !important; outline-offset: 2px; background-image: linear-gradient(90deg, color-mix(in srgb, #7c3aed 10%, transparent), transparent) !important; }
 
 /* --- console and screen panels: the drawn box of a section, the surface inside it ---- */
 .halves { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }

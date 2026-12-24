@@ -28,7 +28,7 @@ export function ConnectNode() {
   }
   return (
     <>
-      <Button id="cluster/connect" name={t("Connect a node")} look="primary" icon="plus" effect="change" call="POST /api/cluster/tokens" data-zorec="connect-node" onPress={create} />
+      <Button id="cluster/connect" name={t("Connect a node")} look="primary" icon="plus" effect="change" call="POST /api/cluster/tokens" onPress={create} />
       <Dialog id="cluster/connect/dialog" name={t("Connect a node")} open={token !== null || error !== null} onClose={close}
         footer={(token !== null || error !== null) && <Button id="cluster/connect/dialog/close" name={t("Close")} effect="look" onPress={close} />}>
         {error && <div className="banner warn">{error}</div>}

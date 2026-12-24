@@ -96,14 +96,13 @@ function LivePanel({ target, label, kind, start }: {
   if (size === "closed") {
     return (
       <section className="console-panel closed" aria-label={title}>
-        <Section id="console" name={title} title={<>{icon} {title}</>} data-zorec="console-panel">
+        <Section id="console" name={title} title={<>{icon} {title}</>}>
           <p className="muted">
             {kind === "terminal"
               ? t("A shell on {name}. Type @zorec and a question to get help with what you see.", { name: label })
               : t("The screen of {name}, with keyboard and mouse.", { name: label })}
           </p>
-          <Button id="console/open" name={kind === "terminal" ? t("Open console") : t("Open screen")} look="primary" icon="play" effect="change" by="person" call={call}
-            data-zorec="console-open" onPress={() => done(() => setSize("compact"))} />
+          <Button id="console/open" name={kind === "terminal" ? t("Open console") : t("Open screen")} look="primary" icon="play" effect="change" by="person" call={call} onPress={() => done(() => setSize("compact"))} />
         </Section>
       </section>
     );
@@ -113,7 +112,7 @@ function LivePanel({ target, label, kind, start }: {
   return (
     <section ref={box} className={`console-panel ${size}${standalone ? " standalone" : ""}`} aria-label={title}
       data-enter={size === "expanded" && !standalone ? "window" : undefined}>
-      <Section id="console" name={full} title={<>{icon} {full}</>} flush data-zorec="console-panel"
+      <Section id="console" name={full} title={<>{icon} {full}</>} flush
         sub={<span className={`pill ${state === "open" ? "ok" : state === "connecting" ? "info" : "plain"}`}>
           {{ connecting: t("Connecting …"), open: t("Connected"), closed: t("Closed") }[state]}
         </span>}
@@ -122,8 +121,7 @@ function LivePanel({ target, label, kind, start }: {
           {kind === "screen" && state === "open" && <Button id="console/ctrl-alt-del" name="Ctrl+Alt+Del" small effect="change" by="person" onPress={() => done(() => rfb.current?.sendCtrlAltDel())} />}
           {state === "closed" && <Button id="console/reconnect" name={t("Reconnect")} icon="refresh" iconOnly small effect="change" by="person" call={call} onPress={() => done(() => setReload((r) => r + 1))} />}
           {!standalone && (
-            <Button id="console/resize" name={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`} icon={size === "expanded" ? "shrink" : "expand"} iconOnly small effect="look"
-              data-zorec="console-resize" onPress={() => setSize(size === "expanded" ? "compact" : "expanded")} />
+            <Button id="console/resize" name={`${size === "expanded" ? t("Make smaller") : t("Enlarge")} (Ctrl+Shift+F)`} icon={size === "expanded" ? "shrink" : "expand"} iconOnly small effect="look" onPress={() => setSize(size === "expanded" ? "compact" : "expanded")} />
           )}
           {!standalone && <Button id="console/close" name={t("Close")} icon="close" iconOnly small effect="look" onPress={() => setSize("closed")} />}
         </div>}>
