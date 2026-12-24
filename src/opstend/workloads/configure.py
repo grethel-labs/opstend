@@ -7,6 +7,7 @@ was created with), and secrets composed from others are recomposed.
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Any
 
 from opstend import i18n
@@ -29,6 +30,44 @@ def _engine_of_the_table(adapter: Adapter) -> bool:
     from opstend import model_service as ms
 
     return adapter.id in ms.TABLES and ms.is_engine(adapter)
+
+
+def _number(text: str) -> bool:
+    try:
+        return math.isfinite(float(text))
+    except ValueError:
+        return False
+
+
+def _wrong_shape(setting: Setting, value: Any) -> str:
+    """Why a value is not of the setting's kind, or nothing. Empty text takes a value out,
+    whatever the kind; numbers and yes or no may come as text, as the pages send them."""
+    scalar = isinstance(value, (str, int, float))
+    if setting.type == SettingType.SECRET or value == "":
+        return ""
+    if setting.type == SettingType.NUMBER:
+        number = _number(value) if isinstance(value, str) else (
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        )  # fmt: skip
+        return "" if number else tr("A number is needed.")
+    if setting.type == SettingType.BOOLEAN:
+        yes_no = isinstance(value, bool) or str(value).lower() in ("true", "false")
+        return "" if yes_no else tr("Yes or no (true or false) is needed.")
+    if setting.type == SettingType.SELECT:
+        chosen = scalar and str(value) in setting.options
+        return "" if chosen else tr("{name}: choose one of the options.", name=setting.label)
+    return "" if scalar else tr("Text is needed.")
+
+
+def check_shapes(adapter: Adapter, values: dict[str, Any]) -> None:
+    """Every value is of its setting's kind: before a job exists, and again when it runs
+    (a job an earlier version made may hold anything). Unknown names are not judged here."""
+    by_name = {s.name: s for s in adapter.settings}
+    for name, value in values.items():
+        setting = by_name.get(name)
+        if setting is not None and (why := _wrong_shape(setting, value)):
+            named = setting.type == SettingType.SELECT  # its sentence names it already
+            raise ValueError(why if named else tr("{group}: {name}", group=setting.label, name=why))
 
 
 def changed_settings(
@@ -89,6 +128,7 @@ def reconfigured(
     """`w` with new settings. `secret_ids` names a new stored secret per changed setting;
     `subscriptions` the services bound anew (`workloads.subscribed`). A plain value that is
     empty takes the setting out, also one held as a secret."""
+    check_shapes(adapter, plain)  # a waiting job of an earlier version may hold anything
     out = w.model_copy(deep=True)
     out.subscriptions = {**out.subscriptions, **(subscriptions or {})}
     services = {s.name: s for s in out.services}

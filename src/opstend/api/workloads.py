@@ -1374,15 +1374,11 @@ def routes(
         w = get(workload_id)
         return config_view.export(w, redefine.definition(w, rt.adapters().get(w.adapter or "")))
 
-    @app.post("/api/workloads/{workload_id}/settings")
-    async def change_settings(
-        workload_id: str, body: NewSettings, s: Any = Depends(operator)
-    ) -> Any:
-        """Change settings of an installed application. Only what a person set can change,
-        and only settings of the adapter version the application runs: a setting that only
-        a newer version has is refused (409) until the application is updated to it.
-        Returns a job; the new settings are first tried on a copy of the data.
-        """
+    def shaped(
+        workload_id: str, values: dict[str, Any], secrets: Iterable[str] = ()
+    ) -> tuple[Workload, Adapter]:
+        """The application and its adapter, when it has every named setting and each value
+        given is of its setting's kind."""
         w = get(workload_id)
         catalog = rt.adapters().get(w.adapter or "")
         adapter = redefine.declared(w, catalog)
@@ -1392,7 +1388,7 @@ def routes(
                 tr("The adapter of this application is gone. Install it again from the catalog."),
             )
         runs = {x.name for x in adapter.settings}
-        for name in [*body.settings, *body.secrets]:
+        for name in [*values, *secrets]:
             newer = next((x for x in catalog.settings if x.name == name), None) if catalog else None
             if name not in runs and newer is not None and catalog is not None:
                 raise HTTPException(
@@ -1404,6 +1400,22 @@ def routes(
                         running=w.adapter_version or "–",
                     ),
                 )
+        try:
+            configure.check_shapes(adapter, values)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return w, adapter
+
+    @app.post("/api/workloads/{workload_id}/settings")
+    async def change_settings(
+        workload_id: str, body: NewSettings, s: Any = Depends(operator)
+    ) -> Any:
+        """Change settings of an installed application. Only what a person set can change,
+        and only settings of the adapter version the application runs: a setting that only
+        a newer version has is refused (409) until the application is updated to it.
+        Returns a job; the new settings are first tried on a copy of the data.
+        """
+        w, adapter = shaped(workload_id, body.settings, body.secrets)
         if w.state != WorkloadState.RUNNING:
             raise HTTPException(
                 409, tr("Only a running application can be changed like this. Start it first.")
@@ -1490,6 +1502,7 @@ def routes(
 
     # The same two, for the list of all settings (`settings_index_api`).
     app.state.app_config, app.state.change_app_settings = config, change_settings
+    app.state.check_app_settings = shaped
 
     @app.get("/api/workloads/{workload_id}/recovery")
     async def recovery_options(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:

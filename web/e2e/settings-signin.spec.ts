@@ -87,4 +87,11 @@ test.describe("with a late answer", () => {
     await tab.getByRole("tab", { name: "API access" }).click(); // no new page load: nothing to wait for but the page itself
     expect((await index(tab)).map((e) => e.id)).toContain("api/token-rights");
   });
+
+  for (const [what, address] of [["token rights", "**/api/tokens/settings"], ["list of settings", "**/api/settings/index"]] as const)
+    test(`the block about token rights says why, when the ${what} could not be loaded`, async ({ page: tab }) => {
+      await tab.route(address, (route) => route.fulfill({ status: 500, json: { detail: "It is not there." } }));
+      await settled(tab, "/settings?tab=api");
+      await expect(tab.locator('[data-el="api/rights/not-loaded"]')).toHaveText("It is not there.");
+    });
 });

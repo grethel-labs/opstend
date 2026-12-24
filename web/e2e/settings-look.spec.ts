@@ -11,7 +11,7 @@ declare const page: NonNullable<Window["page"]>; // in the browser
 
 // The groups these pages draw. Those still to move get shorter with every part until it is
 // empty; the others belong to the pages of other parts of the look work.
-const NOT_MOVED_YET = ["ai/", "secrets/unsealing"];
+const NOT_MOVED_YET: string[] = [];
 const OTHER_PAGES: [string, string][] = [
   ["updates/", "D9"], ["apps/", "D9"], ["catalog/", "D9"], ["security/service/", "D9"], ["directory/", "D9"],
   ["hosts/", "D10"], ["cluster/controllers/", "D10"],
@@ -21,7 +21,7 @@ const starts = (id: string, prefixes: string[]) => prefixes.some((p) => id.start
 const elsewhere = (id: string) => starts(id, OTHER_PAGES.map(([p]) => p));
 
 /** The list, with the session the demo gives whoever opens it. */
-const listed = async (tab: Page): Promise<{ id: string; page: string }[]> => {
+const listed = async (tab: Page): Promise<{ id: string; page: string; limits: { items?: string } }[]> => {
   await tab.request.get("/api/session");
   return (await tab.request.get("/api/settings/index")).json();
 };
@@ -48,6 +48,16 @@ test("every setting of these pages is an element on them, and every such element
   }
   await settled(tab, "/settings?tab=api");
   for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=secrets");
+  for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/settings?tab=ai");
+  // A source's key stands in the source once it is opened.
+  for (const id of await tab.evaluate(async () => { await page.ready(); return page.index().map((e) => e.id).filter((i) => /^ai\/providers\/[^/]+\/edit$/.test(i)); }))
+    expect(await tab.evaluate((i) => page.invoke(i, "press"), id)).toEqual({ ok: true });
+  for (const id of await settingElements(tab)) seen.add(id);
+  // A setting that holds several things of one kind, such as the model sources, is a list.
+  const objects = (await listed(tab)).filter((e) => e.limits.items === "object").map((e) => e.id);
+  for (const id of await tab.evaluate(async (ids) => { await page.ready(); return ids.filter((i) => page.find(i)?.kind === "list"); }, objects)) seen.add(id);
   expect([...seen].filter((id) => !all.includes(id))).toEqual([]);
   expect(all.filter((id) => !seen.has(id) && !elsewhere(id) && !starts(id, NOT_MOVED_YET))).toEqual([]);
   // Once a page draws one that is listed as waiting, it comes off the list.
@@ -101,25 +111,51 @@ test.describe("with the answer given here", () => {
   });
 });
 
+/** Puts a setting back the way a person does: a job, approved. */
+async function putBack(tab: Page, id: string, value: unknown) {
+  const headers = { "x-csrf-token": (await (await tab.request.get("/api/session")).json()).csrf as string };
+  const holds = (await (await tab.request.get("/api/settings/index")).json() as { id: string; value: unknown }[]).find((e) => e.id === id)!.value;
+  if (holds === value) return; // the server refuses a change that changes nothing
+  const saved = await tab.request.post("/api/settings/changes", { headers, data: { changes: { [id]: value } } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const body = await saved.json();
+  const job = "job" in body ? body.job : body;
+  expect((await tab.request.post(`/api/jobs/${job.id}/approve`, { headers, data: { fingerprint: job.fingerprint } })).ok()).toBe(true);
+  await expect.poll(async () => (await (await tab.request.get(`/api/jobs/${job.id}`)).json()).job.state).toBe("succeeded");
+}
+
 test("how long the old copy of a moved application is kept is changed by a job, within its limits", async ({ page: tab }) => {
   await settled(tab, "/settings?tab=storage");
   const days = tab.getByLabel("Days the old copy of a moved application is kept");
   const band = tab.getByRole("region", { name: "Unsaved changes" });
   const save = () => band.getByRole("button", { name: "Save", exact: true }).click();
   const before = await days.inputValue();
-  // The server says what is wrong, where it was changed.
-  await days.fill("366");
-  await save();
-  await expect(band.getByRole("alert")).toContainText("365");
-  await days.fill("1.5");
-  await save();
-  await expect(band.getByRole("alert")).toContainText("whole number");
-  for (const value of ["0", "365", before]) {
-    await days.fill(value);
-    await save();
-    await approveChange(tab);
-    await expect(days).toHaveValue(value);
-    await expect(band).toHaveCount(0);
+  /** Types a value and saves it; a failure names what was typed, what the setting held when
+   * the test began, and where it got stuck (a first such case is in issue #832). */
+  const put = (value: string) => {
+    const at = `typed ${value}, started at ${before}`;
+    return test.step(at, async () => {
+      await days.fill(value);
+      await expect(days, at).toHaveValue(value);
+      await expect(band, `${at}: nothing to save`).toBeVisible();
+      await save();
+    });
+  };
+  try {
+    // The server says what is wrong, where it was changed.
+    await put("366");
+    await expect(band.getByRole("alert")).toContainText("365");
+    await put("1.5");
+    await expect(band.getByRole("alert")).toContainText("whole number");
+    // Each step changes something, whatever the demo held when the test began.
+    for (const value of ["0", "365", "30"].filter((v, i) => i > 0 || v !== before)) {
+      await put(value);
+      await approveChange(tab);
+      await expect(days).toHaveValue(value);
+      await expect(band).toHaveCount(0);
+    }
+  } finally {
+    await putBack(tab, "storage/old-copy-days", Number(before));
   }
 });
 
@@ -132,7 +168,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("one choice instead of thirteen tabs, and nothing sticks out", async ({ page: tab }) => {
-    for (const where of ["automation", "notifications", "general"]) {
+    for (const where of ["ai", "automation", "notifications", "general"]) {
       await settled(tab, `/settings?tab=${where}`);
       expect(await sticksOut(tab), where).toEqual({ out: [], overflow: 0 });
     }
@@ -174,7 +210,7 @@ test("a sentence that stands over a box of settings is not said again below them
 test.describe("what stands in the way is in the index", () => {
   test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 
-  for (const where of ["automation", "notifications"])
+  for (const where of ["automation", "notifications", "ai"])
     test(`why the ${where} page could not be loaded`, async ({ page: tab }) => {
       await tab.route("**/api/settings/index", (route) => route.fulfill({ status: 500, json: { detail: "The list is not there." } }));
       await settled(tab, `/settings?tab=${where}`);

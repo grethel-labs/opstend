@@ -4,15 +4,9 @@
     {
       "files": [
         "src/demo/model/BrowserModel.tsx",
-        "src/pages/AiKeys.tsx",
-        "src/pages/AiSettings.tsx",
-        "src/pages/Inference.tsx",
         "src/pages/Login.tsx",
-        "src/pages/ModelService.tsx",
-        "src/pages/SecretsSettings.tsx",
         "src/pages/Setup.tsx",
         "src/pages/Users.tsx",
-        "src/pages/WriteAdapter.tsx",
         "src/subscriptions/AddService.tsx",
         "src/subscriptions/JobsLine.tsx",
         "src/subscriptions/ServicePanel.tsx",
