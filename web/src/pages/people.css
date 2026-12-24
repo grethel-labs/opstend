@@ -16,3 +16,5 @@
 .way-tile { display: grid; gap: 4px; text-align: left; white-space: normal; width: 100%; }
 .way-tile .row { flex-wrap: nowrap; }
 .door-card .btn:has(.way-tile) { width: 100%; justify-content: flex-start; padding: 12px 14px; }
+.person-marks:empty { display: none; }
+@media (max-width: 760px) { .person-marks { order: 1; flex-basis: 100%; } }

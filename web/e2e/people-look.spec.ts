@@ -77,3 +77,13 @@ for (const path of ["/", "/#/setup"]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
+
+test("on a phone an account's marks have a line of their own", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.route("**/api/users", (route) => route.fulfill({ json: [{ id: "a", name: "anna", role: "admin", second_factor: true, created_at: null, source: "local", emergency: true }] }));
+  await page.goto("/#/settings?tab=users");
+  const row = page.getByRole("listitem").filter({ hasText: "anna" });
+  const [name, mark] = [await row.locator(".person-name").boundingBox(), await row.getByText("Emergency account").boundingBox()];
+  expect(mark!.y).toBeGreaterThanOrEqual(name!.y + name!.height);
+  expect(mark!.height).toBeLessThan(30);
+});
