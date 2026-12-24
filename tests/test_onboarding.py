@@ -259,6 +259,101 @@ async def _handle(process):
     process.exit(0)
 
 
+# A `sudo` on the far side that behaves as the real one does with standard input: it reads
+# a line only when it has to ask for the password.
+_SUDO = """#!/bin/sh
+ask=1; stdin=
+while :; do
+  case "$1" in
+    -n) ask=; shift ;;
+    -S) stdin=1; shift ;;
+    -k) shift ;;
+    -p) shift 2 ;;
+    *) break ;;
+  esac
+done
+if [ "$SUDO_NEEDS_PASSWORD" = 1 ]; then
+  if [ -z "$stdin" ]; then echo 'sudo: a password is required' >&2; exit 1; fi
+  read -r given
+  [ "$given" = right ] || { echo 'sudo: 1 incorrect password attempt' >&2; exit 1; }
+fi
+exec "$@"
+"""
+
+
+async def _sudo_server(tmp_path, needs_password: bool):
+    """An SSH server whose user has a sudo rule, with or without a password."""
+    sudo = tmp_path / "sudo"
+    sudo.write_text(_SUDO)
+    sudo.chmod(0o755)
+    received: list[str] = []
+
+    async def handle(process):
+        received.append(process.command)
+        env = {
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "SUDO_NEEDS_PASSWORD": "1" if needs_password else "0",
+        }
+        child = await asyncio.create_subprocess_shell(
+            process.command,
+            env=env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        async def give():
+            # What the client sends reaches the command; a client with nothing to send
+            # never ends its input, so this is not waited for.
+            child.stdin.write((await process.stdin.read()).encode())
+            child.stdin.close()
+
+        giving = asyncio.create_task(give())
+        out, err = await asyncio.gather(child.stdout.read(), child.stderr.read())
+        await child.wait()
+        giving.cancel()
+        process.stdout.write(out.decode())
+        process.stderr.write(err.decode())
+        process.exit(child.returncode)
+
+    key = asyncssh.generate_private_key("ssh-ed25519")
+    server = await asyncssh.create_server(
+        _Server, "127.0.0.1", 0, server_host_keys=[key], process_factory=handle
+    )
+    port = server.sockets[0].getsockname()[1]
+    public = key.export_public_key().decode().strip()
+    session = await Session.connect("127.0.0.1", public, "boss", "right", port=port)
+    return server, session, received
+
+
+@pytest.mark.parametrize("needs_password", [False, True])
+async def test_sudo_gets_the_password_only_when_it_asks_for_it(tmp_path, needs_password):
+    server, session, received = await _sudo_server(tmp_path, needs_password)
+    try:
+        await session.run("true", root=True)
+        # What a command reads is what was given to it, never the password before it.
+        out = await session.run("cat", root=True, stdin="join-token\n")
+        assert out.stdout == "join-token\n"
+        assert (await session.run("echo ok", root=True)).stdout == "ok\n"
+        assert not any("right" in command for command in received)
+    finally:
+        await session.close()
+        server.close()
+        await asyncio.wait_for(server.wait_closed(), 5)
+
+
+async def test_a_wrong_sudo_password_is_still_said_plainly(tmp_path):
+    server, session, _ = await _sudo_server(tmp_path, True)
+    session.password = "wrong"
+    try:
+        with pytest.raises(SSHError, match="incorrect password"):
+            await session.run("true", root=True)
+    finally:
+        await session.close()
+        server.close()
+        await asyncio.wait_for(server.wait_closed(), 5)
+
+
 async def test_ssh_sends_credentials_only_to_the_confirmed_host_key():
     server_key = asyncssh.generate_private_key("ssh-ed25519")
     server = await asyncssh.create_server(

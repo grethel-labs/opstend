@@ -59,6 +59,14 @@ class Session:
         self.conn = conn
         self.user = user
         self.password = password
+        self._asks: bool | None = None
+
+    async def _sudo_asks(self) -> bool:
+        """Whether sudo wants the password for what we run (`-k`: whatever it remembers).
+        A sudo that does not ask reads nothing: the password would reach the command."""
+        if self._asks is None:
+            self._asks = (await self.run("sudo -k -n sh -c true", check=False)).code != 0
+        return self._asks
 
     @classmethod
     async def connect(
@@ -107,8 +115,8 @@ class Session:
         wrapped = f"sh -c {shlex.quote(command)}"
         input_data = stdin
         if root and self.user != "root":
-            if self.password:
-                wrapped = f"sudo -S -p '' {wrapped}"
+            if self.password and await self._sudo_asks():
+                wrapped = f"sudo -S -k -p '' {wrapped}"
                 input_data = f"{self.password}\n{stdin or ''}"
             else:
                 wrapped = f"sudo -n {wrapped}"

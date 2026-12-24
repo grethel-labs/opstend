@@ -3069,7 +3069,18 @@ class LiveBackend:
         machine = self.linux.get(host_id)
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
-        done = await machine.runner.run([OPSTEND, "ssh-keys-only"], timeout=120)
+        try:
+            done = await machine.runner.run([OPSTEND, "ssh-keys-only"], timeout=120)
+        except PermissionError as exc:
+            # The command is fixed, so only an agent that does not know it refuses it.
+            name = (self.store.get("host", host_id) or {}).get("name", host_id)
+            raise JobError(
+                tr(
+                    "Nothing was changed: OpsTend on {name} has to be updated first. The "
+                    "version there cannot switch SSH to keys only.",
+                    name=name,
+                )
+            ) from exc
         why = str(json.loads(done.stdout.strip().splitlines()[-1])["refused"])
         if why:
             raise JobError(ssh_keys.refusal(why))

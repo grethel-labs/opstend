@@ -6,6 +6,7 @@ import random
 
 import pytest
 
+from opstend import agent_rules
 from opstend.adapters.runner import ALLOWED
 from opstend.agent import check
 from opstend.workloads.plan import OPSTEND
@@ -774,3 +775,156 @@ def test_the_earlier_forms_are_bound_to_their_exact_shape(extra):
         check(["podman", "run", "--rm", "--network", "net", curl])  # no --cap-drop=ALL
     with pytest.raises(PermissionError):  # the probe's shape, another image
         check(["podman", "run", "--rm", "--network", "net", "--cap-drop=ALL", "alpine:3"])
+
+
+def _with_volume(*volume: str) -> list[str]:
+    argv = _service_create()
+    at = argv.index("--volume")
+    return [*argv[:at], *volume, *argv[at + 2 :]]
+
+
+# The ID mapping of a copy, as `agent_rules._seen_as_by` writes it.
+COPY = "idmap=uids=@2147483647-0-65536;gids=@2147483647-0-65536"
+# A mapping that is split into two ranges.
+SPLIT = "idmap=uids=@2147483647-0-1000#@3000000000-1000-64536;gids=@2147483647-0-65536"
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        "",
+        "ro",
+        "rw",
+        "z",
+        "Z",
+        "ro,Z",
+        "noexec",
+        "nodev",
+        "nosuid",
+        "nocopy",
+        "Z,noexec,nodev,nosuid,nocopy",
+        COPY,
+        f"Z,{COPY}",
+        SPLIT,
+    ],
+)
+@pytest.mark.parametrize("flag", ["--volume", "-v", "--volume="])
+def test_a_named_volume_with_an_option_opstend_sends_is_mounted(flag, options):
+    value = "data:/data" + (f":{options}" if options else "")
+    check(_with_volume(flag + value) if flag.endswith("=") else _with_volume(flag, value))
+
+
+REFUSED_VOLUME_OPTIONS = [
+    "U",  # gives every file of the volume to the new container
+    "Z,U",
+    "exec",
+    "dev",
+    "suid",
+    "shared",
+    "idmap",
+    "idmap=",
+    "idmap=uids=0-0-65536;gids=0-0-65536",  # real root inside the volume
+    "idmap=uids=@0-0-65536;gids=@0-0-65536",
+    "idmap=uids=@1000-0-65536;gids=@2147483647-0-65536",  # the host's own IDs
+    "idmap=uids=@2147483647-0-65536;gids=@65535-0-65536",
+    "idmap=uids=@2147483647-1000-65536;gids=@2147483647-0-65536",  # not from 0
+    "idmap=uids=2147483647-0-65536;gids=2147483647-0-65536",  # relative form
+    "idmap=uids=@2147483647-0-65536",  # groups unmapped
+    "idmap=uids=@2147483647-0-0;gids=@2147483647-0-65536",
+    "idmap=uids=@4294967000-0-65536;gids=@2147483647-0-65536",  # past the last ID
+    f"{COPY};uids=0-0-1",
+    f"{COPY},U",
+    "ro:Z",
+]
+
+
+@pytest.mark.parametrize("options", REFUSED_VOLUME_OPTIONS)
+@pytest.mark.parametrize("flag", ["--volume", "-v", "--volume="])
+def test_any_other_option_of_a_named_volume_is_refused(flag, options):
+    value = f"data:/data:{options}"
+    argv = _with_volume(flag + value) if flag.endswith("=") else _with_volume(flag, value)
+    with pytest.raises(PermissionError):
+        check(argv)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        "src=data,dst=/data",
+        "type=volume,source=data,target=/data,ro",
+        "type=volume,source=data,destination=/data,ro=true",
+        "type=volume,source=data,target=/data,readonly=false",
+        "type=volume,source=data,target=/data,rw=true",
+        "type=volume,source=data,target=/data,Z",
+        "type=volume,source=data,target=/data,z",
+        "type=volume,source=data,target=/data,noexec",
+        "type=volume,source=data,target=/data,nodev",
+        "type=volume,source=data,target=/data,nosuid",
+        "type=volume,source=data,target=/data,nocopy",
+        "type=volume,source=data,target=/data,relabel=private",
+        "type=volume,source=data,target=/data,relabel=shared",
+        f"type=volume,source=data,target=/data,{COPY}",
+    ],
+)
+def test_a_named_volume_mounted_with_mount_takes_the_same_options(fields):
+    check(_with_volume("--mount", fields))
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "U",
+        "U=true",
+        '"U"',
+        "chown",
+        "volume-opt=device=/",
+        "subpath=x",
+        "bind-propagation=shared",
+        "relabel=other",
+        "ro=yes",
+        "Z=U",
+        "idmap",
+        "idmap=",
+        "idmap=uids=0-0-65536;gids=0-0-65536",
+        "idmap=uids=@1000-0-65536;gids=@2147483647-0-65536",
+        "source=other",
+        "src=other",
+        "type=bind",
+    ],
+)
+def test_any_other_option_of_a_mounted_volume_is_refused(option):
+    with pytest.raises(PermissionError):
+        check(_with_volume("--mount", f"type=volume,source=data,target=/data,{option}"))
+
+
+def test_a_quoted_field_does_not_hide_a_volume_behind_a_tmpfs():
+    with pytest.raises(PermissionError):
+        check(_with_volume("--mount", 'type=tmpfs,"type=volume",source=data,target=/d,U'))
+
+
+def test_a_copy_as_opstend_writes_it_passes():
+    made = [
+        "podman",
+        "run",
+        "--detach",
+        "--name",
+        "a",
+        *_with_volume("--volume", "data:/data:Z")[2:],
+    ]
+    ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+    command = agent_rules.copy_of(made, "b", ids=ids)
+    assert command is not None and f"data:/data:Z,{COPY}" in command
+    check(command)
+
+
+@pytest.mark.parametrize("options, kept", [("U", ""), ("Z,U", "Z,"), ("U,ro,noexec", "ro,noexec,")])
+def test_a_copy_of_a_container_made_by_hand_leaves_the_change_of_owner_behind(options, kept):
+    volume = _with_volume("--volume", f"data:/data:{options}")
+    made = ["podman", "run", "--detach", "--name", "a", *volume[2:]]
+    ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+    command = agent_rules.copy_of(made, "b", ids=ids)
+    assert command is not None and f"data:/data:{kept}{COPY}" in command
+    check(command)
+    plain = agent_rules.copy_of(made, "b")  # no ID mapping to see the volume with
+    assert plain is not None and ("data:/data:" + kept.rstrip(",")).rstrip(":") in plain
+    check(plain)

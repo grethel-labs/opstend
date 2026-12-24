@@ -4,17 +4,20 @@ finding about the Directory's `allow_all`."""
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from subprocess import CompletedProcess
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from opstend import directory, ssh_keys
+from opstend.actions import LiveBackend
 from opstend.adapters import freeipa
+from opstend.adapters.runner import Runner
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, JobState
+from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, JobError, JobState
 from opstend.core.models import Finding, FindingKind, Host, Platform, Severity
 from opstend.core.policy import Governor, Policy
 from opstend.core.store import Store
@@ -111,6 +114,20 @@ def test_the_agent_runs_the_step_and_nothing_else_of_it():
 def test_every_refusal_has_a_sentence():
     for why in (ssh_keys.NO_KEY, ssh_keys.NO_KEYS_ALLOWED, ssh_keys.NOT_USED, ssh_keys.BROKEN):
         assert ssh_keys.refusal(why).startswith("Nothing was changed")
+
+
+async def test_a_node_with_an_older_agent_says_to_update_it_first():
+    """While a fleet updates, the older agent does not know the step and refuses it (#696)."""
+
+    class Older(Runner):
+        async def run(self, argv, **kw):
+            raise PermissionError("opstend is not allowed through the agent")
+
+    store = Store()
+    store.put("host", "linux:b", {"id": "linux:b", "name": "node-b"})
+    backend = SimpleNamespace(linux={"linux:b": SimpleNamespace(runner=Older())}, store=store)
+    with pytest.raises(JobError, match="OpsTend on node-b has to be updated first"):
+        await LiveBackend._keys_only(backend, "linux:b")  # type: ignore[arg-type]
 
 
 def test_the_finding_offers_the_change_and_the_job_waits_for_approval():
