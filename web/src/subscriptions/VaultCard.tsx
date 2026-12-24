@@ -45,7 +45,11 @@ export function useStateText() {
 /** The password manager as a source: its state, what needs a person, the setup steps and the
  * sign-in that becomes a job. The client secret and the master password live only in this form
  * and are emptied as soon as they were sent, whatever the answer. */
-export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unknown>; uses: Use[]; onState?: (state: ShownState | null) => void }) {
+export function VaultCard({ reload, uses, onState, onAnswer }: {
+  reload: () => Promise<unknown>; uses: Use[]; onState?: (state: ShownState | null) => void;
+  /** Told once the server has answered: from then on the card has its height. */
+  onAnswer?: () => void;
+}) {
   const t = useT();
   const lang = useLang();
   const text = useStateText();
@@ -62,6 +66,8 @@ export function VaultCard({ reload, uses, onState }: { reload: () => Promise<unk
     (e: unknown) => (e instanceof ApiError && e.status === 404 ? setAbsent(true) : setError(String((e as Error).message ?? e)))), []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { onState?.(status ? shownState(status.connected, status.state) : null); }, [status, onState]);
+  const answered = status !== null || absent || error !== null;
+  useEffect(() => { if (answered) onAnswer?.(); }, [answered, onAnswer]);
 
   function connect(connected: boolean) {
     const sent = connected
