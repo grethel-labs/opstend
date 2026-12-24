@@ -18,6 +18,7 @@ OUT = {
     ("sshd", "-T"): "passwordauthentication no\n",
     ("nft", "list", "ruleset"): "table inet f { chain input { policy drop; } }",
     ("ss", "-Htlnp"): "",
+    ("podman", "ps", "-a", "--filter", "label=opstend.workload", "--format", "{{.Names}}"): "",
     ("systemctl", "is-enabled", "unattended-upgrades.service"): "enabled\n",
 }
 

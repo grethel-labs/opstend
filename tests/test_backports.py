@@ -86,6 +86,15 @@ class Host:
         self.out = {
             ("cat", "/etc/os-release"): os_release,
             ("uname", "-n", "-m", "-r"): "h 6.4 x86_64\n",
+            (
+                "podman",
+                "ps",
+                "-a",
+                "--filter",
+                "label=opstend.workload",
+                "--format",
+                "{{.Names}}",
+            ): "",
             RPM: "".join(f"{n}\t0:{v}\tx86_64\n" for n, v in packages.items()),
         }
 

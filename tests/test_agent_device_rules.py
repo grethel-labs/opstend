@@ -292,3 +292,71 @@ async def test_the_agent_looks_at_the_container_before_lending_its_volumes(tmp_p
             await runner.run(run_with("--volumes-from", "handmade"))
     started = [a for a in ran if a[1] == "run"]
     assert len(started) == 1, "the container with host folders never started"
+
+
+ASIDE = agent_rules.SET_ASIDE
+
+
+@pytest.mark.parametrize("old, new", [("app", "app" + ASIDE), ("app" + ASIDE, "app")])
+def test_a_container_is_set_aside_and_brought_back(old, new):
+    check(["podman", "rename", old, new])
+    assert agent_rules.renamed(["podman", "rename", old, new]) == old
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["app", "other"],
+        ["app", "other" + ASIDE],
+        ["app" + ASIDE, "other"],
+        ["app", "app"],
+        ["app", "app" + ASIDE, "x"],
+        ["app"],
+        ["--latest", "app" + ASIDE],
+        ["../app", "../app" + ASIDE],
+    ],
+)
+def test_no_other_name_is_given_through_the_agent(args):
+    with pytest.raises(PermissionError):
+        check(["podman", "rename", *args])
+
+
+@pytest.mark.parametrize(
+    "code, labels, ok",
+    [
+        (0, '{"opstend.workload": "kuma"}', True),
+        (0, '{"opstend.workload": ""}', False),
+        (0, '{"other": "x"}', False),
+        (0, "null", False),
+        (125, "", False),
+    ],
+)
+def test_only_a_container_of_an_application_is_renamed(code, labels, ok):
+    if ok:
+        agent_rules.check_renamed("app", code, labels)
+    else:
+        with pytest.raises(PermissionError):
+            agent_rules.check_renamed("app", code, labels)
+
+
+async def test_the_agent_looks_at_the_container_before_renaming_it(tmp_path):
+    ran: list[list[str]] = []
+
+    class Host:
+        async def run(self, argv, **kw):
+            ran.append(argv)
+            if argv[1:3] == ["container", "inspect"]:
+                labels = {"opstend.workload": "kuma"} if argv[-1] == "kuma-app" else {}
+                return Result(argv, 0, json.dumps(labels), "")
+            return Result(argv, 0, "ok\n", "")
+
+    me = pwd.getpwuid(os.getuid()).pw_name
+    path = tmp_path / "agent.sock"
+    agent = Agent(user=me, path=path, runner=Host())
+    server = await asyncio.start_unix_server(agent.handle, path=str(path))
+    async with server:
+        runner = AgentRunner(path)
+        await runner.run(["podman", "rename", "kuma-app", "kuma-app" + ASIDE])
+        with pytest.raises(PermissionError):
+            await runner.run(["podman", "rename", "handmade", "handmade" + ASIDE])
+    assert [a[2] for a in ran if a[1] == "rename"] == ["kuma-app"]

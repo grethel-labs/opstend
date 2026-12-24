@@ -25,6 +25,7 @@ from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.core.jobs import (
+    NOTE,
     PERSON,
     ActionRegistry,
     Context,
@@ -463,6 +464,8 @@ INTERNAL = frozenset(
 # a new action is refused there until it is placed on purpose.
 FREEFORM = frozenset(
     {
+        "container.protect",
+        "container.remove_unprotected",
         "directory.dns",
         "directory.enroll",
         "directory.reach",
@@ -993,6 +996,15 @@ def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
     )
 
 
+def short_title(action: str, params: dict[str, Any]) -> str:
+    """The title of a job whose preview (`descriptions`) is a paragraph; "" otherwise."""
+    if action == "container.protect":
+        return tr("Create the copy {name} anew with protection", name=params["name"])
+    if action == "container.remove_unprotected":
+        return tr("Remove the copy {name} without protection", name=params["name"])
+    return ""
+
+
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
     n = lambda kind, key: lambda p: _name(store, kind, p.get(key))  # noqa: E731
     w = n("workload", "workload")
@@ -1117,6 +1129,27 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
+        "container.protect": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Create the copy {name} on {host} anew with protection (own user namespace, "
+                "dropped capabilities, no new privileges). Its original keeps running. The "
+                "old copy is stopped and set aside; it is removed only when the new one "
+                "stands as it stood, otherwise it comes back as it was. Files the old copy "
+                "wrote as root are given to the original's users and lose set-user-ID.",
+                name=p["name"],
+                host=h(p),
+            ),
+        ),
+        "container.remove_unprotected": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Remove the copy {name} without protection from {host}. Its volumes and "
+                "their data stay.",
+                name=p["name"],
+                host=h(p),
+            ),
+        ),
         ssh_keys.ACTION: (
             Category.NETWORK,
             lambda p: trn(
@@ -2113,6 +2146,8 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     ],
     "host.reboot": _host_address,
     "host.ssh_keys_only": _host_address,
+    "container.protect": _host_address,
+    "container.remove_unprotected": _host_address,
     "router.block": _host_address,
     "router.unblock": _host_address,
     "network.device_restart": _device_facts,
@@ -2593,6 +2628,12 @@ class DemoBackend:
                       "host.update_apps_start"):  # fmt: skip
             await self._wait()
             return {}
+        if action.startswith("container."):
+            await self._wait()
+            for f in s.list("finding"):
+                if f.get("action") == action and f.get("params", {}).get("name") == p["name"]:
+                    s.delete("finding", f["id"])
+            return {}
         if action == ssh_keys.ACTION:
             await self._wait()
             for f in s.list("finding"):
@@ -2947,6 +2988,9 @@ class LiveBackend:
         for prefix, adapter in self.compute.items():
             if guest.host_id.startswith(prefix):
                 return guest, adapter
+        # The machines of the cluster's nodes, and a configured Linux host.
+        if machine := self.linux.get(guest.host_id):
+            return guest, machine
         raise RuntimeError(f"no adapter manages {guest.host_id}")
 
     async def _roles_moved(self, node_id: str) -> None:
@@ -3075,6 +3119,8 @@ class LiveBackend:
             guest, adapter = self._guest(svc["guest_id"])
             await adapter.power(guest, GuestAction.REBOOT)
             return {}
+        if action.startswith("container."):
+            return await self._unprotected_copy(action, p["host"], p["name"])
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == "host.reboot":
@@ -3120,6 +3166,41 @@ class LiveBackend:
         if why:
             raise JobError(ssh_keys.refusal(why))
         return {}
+
+    async def _unprotected_copy(self, action: str, host_id: str, name: str) -> dict[str, Any]:
+        machine = self.linux.get(host_id)
+        if machine is None:
+            raise JobError(tr("OpsTend does not manage this host."))
+        if action == "container.remove_unprotected":
+            await machine.remove_copy(name)
+            return {}
+        taken = await machine.protect_copy(name)
+        left = taken.get("left") or []
+        if left:
+            log.info("%s: left as they were on %s: %s", name, host_id, left)
+        why = {
+            "range": tr("its user is beyond the original's range"),
+            "linked": tr("it has several names"),
+            "special": tr("it is a device, socket or pipe"),
+            "mount": tr("something else is mounted there"),
+        }
+        shown = "; ".join(f"{x['path'][:80]} ({why.get(x['why'], x['why'])})" for x in left[:5])
+        note = trn(
+            "{name} has its protection again. {count} file got a new owner.",
+            "{name} has its protection again. {count} files got a new owner.",
+            by="count",
+            name=name,
+            count=int(taken.get("moved", 0)),
+        )
+        if left:
+            note = tr(
+                "{name} has its protection again. Files that got a new owner: {count}. Left "
+                "as they were: {left}",
+                name=name,
+                count=int(taken.get("moved", 0)),
+                left=shown,
+            )
+        return {NOTE: note, "moved": taken.get("moved", 0), "left": left}
 
     def host_updates(self) -> Any:
         from opstend.updates.host_update_ops import HostUpdates

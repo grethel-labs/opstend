@@ -46,6 +46,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from opstend.agent_rules import HOST_IDS
 from opstend.workloads.hostprep import RANGE
 from opstend.workloads.transfer import VOLUME, IdMap, parse_idmap
 
@@ -191,6 +192,24 @@ class Disk:
 
     def chmod_fd(self, fd: int, mode: int) -> None:
         os.fchmod(fd, mode)
+
+    # Through the descriptor itself (also an O_PATH one, and of a link): no name is
+    # looked up again, so nothing can be swapped in between.
+    def give(self, fd: int, uid: int, gid: int) -> None:
+        os.chown(f"/proc/self/fd/{fd}", uid, gid)
+
+    def disarm(self, fd: int, mode: int) -> None:
+        """No set-user-ID, set-group-ID or file capability stays on what changed owner."""
+        at = f"/proc/self/fd/{fd}"
+        if mode & (stat.S_ISUID | stat.S_ISGID):
+            os.chmod(at, stat.S_IMODE(mode) & ~(stat.S_ISUID | stat.S_ISGID))
+        with contextlib.suppress(OSError):
+            os.removexattr(at, CAPABILITY)
+
+    def mount(self, fd: int) -> str:
+        """The mount a descriptor lies in: a bind mount has the same device number."""
+        with open(f"/proc/self/fdinfo/{fd}") as fh:
+            return next((ln.split()[1] for ln in fh if ln.startswith("mnt_id:")), "")
 
 
 @dataclass
@@ -680,6 +699,97 @@ def give_back(
     return follow(v, new, records, disk, in_use, by=by)
 
 
+# --- what a copy without protection wrote (#689) -----------------------------------------
+
+
+def take_back(root: int, maps: Maps, disk: Disk) -> tuple[int, list[dict[str, str]]]:
+    """Give what a container without a user namespace of its own wrote into a volume
+    (host IDs below `HOST_IDS`) to the same IDs of the original's range. The original
+    keeps running: every step goes through descriptors, and no link is followed. Its
+    own files lie in its range and are never touched. The volume's folder counts too:
+    a copy that ran has made it root's. Returns (changed, what was left and why); a second run changes nothing."""
+    moved, left = 0, []
+    top, mount = os.fstat(root), disk.mount(root)
+    uid, gid = disk.owner(top)
+    if uid < HOST_IDS or gid < HOST_IDS:
+        to_uid = _host(uid, maps.uid) if uid < HOST_IDS else uid
+        to_gid = _host(gid, maps.gid) if gid < HOST_IDS else gid
+        if to_uid is None or to_gid is None:
+            left.append({"path": ".", "why": "range"})
+        else:
+            disk.give(root, to_uid, to_gid)
+            disk.disarm(root, top.st_mode)
+            moved += 1
+    stack = [(os.dup(root), "")]
+    try:
+        while stack:
+            folder, where = stack.pop()
+            try:
+                for name in sorted(os.listdir(folder)):
+                    path = f"{where}/{name}" if where else name
+                    try:
+                        fd = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+                    except FileNotFoundError:
+                        continue  # the original removed it meanwhile
+                    try:
+                        info = os.fstat(fd)
+                        if info.st_dev != top.st_dev or disk.mount(fd) != mount:
+                            left.append({"path": path, "why": "mount"})
+                            continue
+                        if stat.S_ISDIR(info.st_mode):
+                            stack.append((os.open(".", _DIR, dir_fd=fd), path))
+                        uid, gid = disk.owner(info)
+                        if uid >= HOST_IDS and gid >= HOST_IDS:
+                            continue
+                        kind = stat.S_IFMT(info.st_mode)
+                        if kind not in (stat.S_IFREG, stat.S_IFDIR, stat.S_IFLNK):
+                            left.append({"path": path, "why": "special"})
+                            continue
+                        if kind == stat.S_IFREG and info.st_nlink > 1:
+                            left.append({"path": path, "why": "linked"})
+                            continue
+                        to_uid = _host(uid, maps.uid) if uid < HOST_IDS else uid
+                        to_gid = _host(gid, maps.gid) if gid < HOST_IDS else gid
+                        if to_uid is None or to_gid is None:
+                            left.append({"path": path, "why": "range"})
+                            continue
+                        disk.give(fd, to_uid, to_gid)
+                        if kind != stat.S_IFLNK:
+                            disk.disarm(fd, info.st_mode)
+                        moved += 1
+                    finally:
+                        os.close(fd)
+            finally:
+                os.close(folder)
+    finally:
+        for folder, _ in stack:
+            os.close(folder)
+    return moved, left
+
+
+def reclaim(original: str, copy: str, disk: Disk) -> dict[str, Any]:
+    """The volumes a copy without protection shares with its original. Everything is
+    read from Podman here: the caller only names the two containers."""
+    ours, theirs = container_facts(original), container_facts(copy)
+    if ours is None or theirs is None or not ours[0] or ours[0] != theirs[0]:
+        raise Refused("request")
+    if theirs[1] or theirs[2].uid or theirs[2].gid:
+        raise Refused("request")  # only a stopped copy that has no range of its own
+    check_pool(ours[2])
+    moved, left = 0, []
+    for name in sorted(ours[3] & theirs[3]):
+        if not name.startswith(f"opstend-{ours[0]}-"):
+            continue
+        found = volume_facts(name)
+        if found is None or found[0] != ours[0]:
+            continue
+        with _root(found[1].folder) as root:
+            changed, stayed = take_back(root, ours[2], disk)
+        moved += changed
+        left += [{**x, "path": f"{name}/{x['path']}"} for x in stayed]
+    return {"moved": moved, "left": left[:200], "more": max(0, len(left) - 200)}
+
+
 # --- Podman and the command line (run as root by the agent) --------------------------------
 
 
@@ -875,6 +985,11 @@ def handle(
     records, disk = records or Records(), disk or Disk()
     action, container = request.get("action"), str(request.get("container", ""))
     volumes = request.get("volumes")
+    if action == "reclaim":
+        copy = str(request.get("copy", ""))
+        if not re.fullmatch(CONTAINER, container) or not re.fullmatch(CONTAINER, copy):
+            raise Refused("request")
+        return reclaim(container, copy, disk)
     if action not in ACTIONS or not re.fullmatch(CONTAINER, container):
         raise Refused("request")
     if action == "settle":
@@ -995,6 +1110,11 @@ def explain(stderr: str, service: str) -> str:
         return tr(
             "The data of {service} changed while OpsTend gave it to its new container. Nothing should run with it meanwhile; try again.",
             service=service,
+        )  # fmt: skip
+    if reason == "request" and said.get("volume"):
+        return tr(
+            "The data of {service} could not be given to its new container: the volume {volume} exists, but was not made for this application. OpsTend changed nothing. Remove or rename that volume on the host, then try again.",
+            service=service, volume=str(said["volume"])[:80],
         )  # fmt: skip
     return tr(
         "The data of {service} could not be given to its new container: {why}",

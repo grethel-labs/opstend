@@ -613,6 +613,7 @@ class Finding(Localized):
     resolved_at: datetime | None = None
     recommendation: str | None = None
     action: str = ""  # a job OpsTend can prepare to fix it (POST .../{id}/fix)
+    params: dict[str, str] = Field(default_factory=dict)  # of that job; empty: the host
 
 
 class Update(Stored):

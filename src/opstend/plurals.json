@@ -303,6 +303,9 @@
  "{name} failed its check {count} times in a row: {detail}": [
   "{name} failed its check: {detail}"
  ],
+ "{name} has its protection again. {count} files got a new owner.": [
+  "{name} has its protection again. {count} file got a new owner."
+ ],
  "{name}: {count} files, {size}": [
   "{name}: {count} file, {size}"
  ],

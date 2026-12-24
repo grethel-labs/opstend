@@ -1622,10 +1622,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             target=found.target,
             reason=found.title,
             requested_by=s.user,
-            steps=[Step(action=found.action, params={"host": found.target})],
+            steps=[Step(action=found.action, params=found.params or {"host": found.target})],
         )
         job = await rt.engine.preview(job)
-        job.title = job.steps[0].effect
+        step = job.steps[0]
+        job.title = actions.short_title(step.action, step.params) or step.effect
         await rt.engine._save(job)
         return dump(job)
 

@@ -223,6 +223,13 @@ class Agent:
                     timeout=30,
                 )
                 agent_rules.check_volume_source(source, seen.code, seen.stdout)
+            if name := agent_rules.renamed(argv):
+                seen = await runner.run(
+                    [argv[0], "container", "inspect", "--format", "{{json .Config.Labels}}", name],
+                    check=False,
+                    timeout=30,
+                )
+                agent_rules.check_renamed(name, seen.code, seen.stdout)
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
             result = await runner.run(
                 argv,
