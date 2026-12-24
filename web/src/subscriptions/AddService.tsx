@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Dialog } from "../components/ui";
+import { Button, Choice, Dialog, Field, Switch, type ActionResult } from "../elements";
 import { useT } from "../lib";
 import { slug } from "./model";
 import { useCategoryLabel, useFieldLabel } from "./labels";
@@ -20,7 +20,7 @@ export function AddService({ categories, onClose, onAdded }: { categories: strin
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const theId = id ?? slug(name);
-  async function add() {
+  async function add(): Promise<ActionResult> {
     setBusy(true);
     setError(null);
     try {
@@ -29,34 +29,32 @@ export function AddService({ categories, onClose, onAdded }: { categories: strin
         domains: domains.split(/[\s,]+/).map((d) => d.trim()).filter(Boolean), fields: FIELDS.filter((f) => fields.includes(f)),
       });
       await onAdded(theId);
+      return { ok: true };
     } catch (e) {
-      setError((e as Error).message);
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Dialog open onClose={onClose} title={t("Add a service")}
-      footer={<><button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
-        <button type="button" className="btn primary" disabled={busy || !name.trim() || !theId || fields.length === 0} onClick={() => void add()}>{t("Add")}</button></>}>
+    <Dialog id="subscriptions/add" name={t("Add a service")} open onClose={onClose}
+      footer={<><Button id="subscriptions/add/cancel" name={t("Cancel")} effect="look" onPress={onClose} />
+        <Button id="subscriptions/add/add" name={t("Add")} look="primary" effect="change" by="person" call="POST /api/subscriptions/services" busy={busy}
+          disabled={!name.trim() ? t("Give it a name.") : (!theId || fields.length === 0) && t("Give at least one field.")} onPress={add} /></>}>
       <div className="stack">
-        <label className="lbl">{t("Name")}<input className="field" name="service-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="lbl">{t("Id")}
-          <input className="field mono" name="service-id" aria-describedby="sub-add-id-help" value={theId} onChange={(e) => setId(e.target.value)} /></label>
-        <span id="sub-add-id-help" className="help">{t("Lower case letters, digits and dashes; it never changes.")}</span>
-        <label className="lbl">{t("Category")}
-          <select className="field" name="service-category" value={cat} onChange={(e) => setCat(e.target.value)}>
-            {categories.map((c) => <option key={c} value={c}>{category(c)}</option>)}
-          </select></label>
-        <label className="lbl">{t("Addresses it signs in at")}
-          <input className="field" name="service-domains" aria-describedby="sub-add-domains-help" value={domains} onChange={(e) => setDomains(e.target.value)} /></label>
-        <span id="sub-add-domains-help" className="help">{t("Like example.com, separated by commas. A password manager's entry is found by them.")}</span>
-        <fieldset className="bare stack">
-          <legend className="lbl">{t("Fields")}</legend>
-          <div className="row">{FIELDS.map((f) => (
-            <label key={f} className="row small"><input type="checkbox" checked={fields.includes(f)} onChange={(e) => setFields(e.target.checked ? [...fields, f] : fields.filter((x) => x !== f))} />{field(f)}</label>
+        <Field id="subscriptions/add/name" name={t("Name")} field="service-name" value={name} onChange={setName} />
+        <Field id="subscriptions/add/id" name={t("Id")} field="service-id" mono value={theId} onChange={setId} help={t("Lower case letters, digits and dashes; it never changes.")} />
+        <Choice id="subscriptions/add/category" name={t("Category")} field="service-category" value={cat} onChange={setCat} options={categories.map((c) => ({ value: c, name: category(c) }))} />
+        <Field id="subscriptions/add/domains" name={t("Addresses it signs in at")} field="service-domains" value={domains} onChange={setDomains}
+          help={t("Like example.com, separated by commas. A password manager's entry is found by them.")} />
+        <div className="stack" role="group" aria-label={t("Fields")}>
+          <b className="small">{t("Fields")}</b>
+          <div className="sub-checks">{FIELDS.map((f) => (
+            <Switch key={f} id={`subscriptions/add/field/${f}`} name={field(f)} on={fields.includes(f)} onChange={(on) => setFields((now) => (on ? [...now, f] : now.filter((x) => x !== f)))} />
           ))}</div>
-        </fieldset>
+        </div>
         {error && <div className="banner warn" role="alert">{error}</div>}
       </div>
     </Dialog>

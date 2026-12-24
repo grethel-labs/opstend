@@ -1,0 +1,9 @@
+/* What the elements need on the subscriptions pages; the rest of .sub-* is in styles.css. */
+.sub-filter > .ask-for { flex: 1 1 220px; max-width: 360px; }
+.sub-tiles > .btn { display: flex; gap: 12px; align-items: flex-start; justify-content: flex-start; padding: 12px 14px; text-align: left; white-space: normal; font: inherit; min-width: 0; }
+@media (max-width: 760px) {
+  .sub-filter > .ask-for { max-width: none; }
+}
+.secret-field { align-items: flex-end; }
+.secret-field > .ask-for { flex: 1; }
+.sub-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }

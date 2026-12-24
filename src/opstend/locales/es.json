@@ -5305,6 +5305,7 @@
  "Where OpsTend looks for new services and versions. Nothing is installed from them without your approval.": "Dónde busca OpsTend nuevos servicios y versiones. No se instala nada sin tu aprobación.",
  "Where OpsTend looks for services that projects publish for it.": "Dónde busca OpsTend los servicios que los proyectos publican para él.",
  "Where Zorec's answers come from. Keys are kept in OpenBao.": "De dónde vienen las respuestas de Zorec. Las claves se guardan en OpenBao.",
+ "Where an entry is looked for": "Dónde se busca una entrada",
  "Where and how": "Dónde y cómo",
  "Where and when": "Dónde y cuándo",
  "Where applications come from and where they run": "De dónde vienen las aplicaciones y dónde se ejecutan",
