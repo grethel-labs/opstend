@@ -120,13 +120,17 @@ test("how long the old copy of a moved application is kept is changed by a job, 
   const band = tab.getByRole("region", { name: "Unsaved changes" });
   const save = () => band.getByRole("button", { name: "Save", exact: true }).click();
   const before = await days.inputValue();
-  /** Types a value and saves it; a failure names what was typed and where it got stuck. */
-  const put = (value: string) => test.step(`save ${value}`, async () => {
-    await days.fill(value);
-    await expect(days, `typed ${value}`).toHaveValue(value);
-    await expect(band, `typed ${value}: nothing to save`).toBeVisible();
-    await save();
-  });
+  /** Types a value and saves it; a failure names what was typed, what the setting held when
+   * the test began, and where it got stuck (a first such case is in issue #832). */
+  const put = (value: string) => {
+    const at = `typed ${value}, started at ${before}`;
+    return test.step(at, async () => {
+      await days.fill(value);
+      await expect(days, at).toHaveValue(value);
+      await expect(band, `${at}: nothing to save`).toBeVisible();
+      await save();
+    });
+  };
   try {
     // The server says what is wrong, where it was changed.
     await put("366");
