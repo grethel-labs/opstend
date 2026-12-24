@@ -68,6 +68,8 @@ test("a browser that does not keep the model still runs it, and says it will dow
   await page.addInitScript(() => ((window as unknown as Record<string, unknown>).refuseKeep = true));
   await page.goto("./#/");
   await ask(page, "Is anything wrong with my backups?");
+  // His own window: under "zorec/", so no part of the page he reads or presses.
+  await expect(page.getByTestId("browser-model-offer").getByRole("button").first()).toHaveAttribute("data-el", /^zorec\//);
   await page.getByTestId("browser-model-offer").getByRole("button", { name: "Try Zorec with a small model in your browser" }).click();
   const answer = page.getByTestId("browser-model-answer");
   await expect(answer).toContainText("Two incidents are open.");

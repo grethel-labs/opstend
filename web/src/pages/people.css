@@ -1,0 +1,18 @@
+/* Accounts, signing in and the first start (pages/Users, Login, Setup). */
+.person { display: flex; flex-wrap: wrap; flex: 1 1 100%; align-items: center; gap: 6px 12px; }
+.person-name { overflow-wrap: anywhere; min-width: 0; }
+.person-marks { flex: 1; }
+.person-acts { margin-left: auto; }
+.people-two { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.people-long { overflow-wrap: anywhere; }
+.door { display: grid; place-items: center; min-height: 100%; padding: 16px; }
+.door-card { width: min(460px, 100%); }
+.door h1 { font-size: 1.4rem; margin: 0; }
+.door-or { text-align: center; }
+.door-card .btn { max-width: 100%; }
+.way { display: grid; gap: 8px; }
+.way-say { display: flex; gap: 10px; align-items: center; }
+.way-say p { margin: 0; min-width: 0; }
+.way-tile { display: grid; gap: 4px; text-align: left; white-space: normal; width: 100%; }
+.way-tile .row { flex-wrap: nowrap; }
+.door-card .btn:has(.way-tile) { width: 100%; justify-content: flex-start; padding: 12px 14px; }
