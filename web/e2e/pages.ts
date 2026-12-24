@@ -44,6 +44,8 @@ export const PAGES = [
   "/jobs?tab=log",
   "/cluster",
   "/keys",
+  "/subscriptions",
+  "/subscriptions/mine",
   ...["automation", "ai", "connections", "api", "notifications", "secrets", "entry", "users", "signin", "recovery", "storage", "general", "inference"].map(
     (tab) => `/settings?tab=${tab}`,
   ),

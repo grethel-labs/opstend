@@ -4,16 +4,8 @@
     {
       "files": [
         "src/pages/Island.tsx",
-        "src/pages/OwnBackup.tsx",
-        "src/pages/Recovery.tsx",
         "src/pages/Security.tsx",
-        "src/pages/Storage.tsx",
-        "src/pages/Updates.tsx",
-        "src/subscriptions/AddService.tsx",
-        "src/subscriptions/JobsLine.tsx",
-        "src/subscriptions/ServicePanel.tsx",
-        "src/subscriptions/SubscriptionsPage.tsx",
-        "src/subscriptions/VaultCard.tsx"
+        "src/pages/Updates.tsx"
       ],
       "rules": {
         "react/forbid-elements": "off"

@@ -331,36 +331,8 @@ fieldset.bare { border: 0; padding: 0; margin: 0; min-width: 0; }
 section[data-testid^="section-"] { margin-top: 20px; }
 section[data-testid^="section-"] h2 { margin-bottom: 2px; }
 
-/* Subscriptions: where an application looks, the services as tiles, one service in a dialog. */
-.sub-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.sub-steps li { display: flex; gap: 10px; align-items: flex-start; }
-.sub-steps li > div { display: grid; gap: 2px; min-width: 0; }
-.sub-steps .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
-.sub-steps li.off b { color: var(--muted); }
-.sub-steps li.off .num { background: var(--surface-2); color: var(--muted); }
-.sub-filter { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.sub-filter input[type="search"] { flex: 1 1 220px; max-width: 360px; }
-.sub-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
-.sub-tile { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
-.sub-tile:hover { border-color: var(--accent); }
-.sub-tile:focus-visible { outline: 3px solid var(--look-focus); outline-offset: 2px; }
-.sub-ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
-.sub-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
-.sub-warn { color: var(--warn); font-weight: 600; }
-.sub-holder { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
-.sub-fields { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
-.sub-fields .missing { color: var(--warn); }
+/* Which applications use an entry, or get one by a job. */
 .sub-used { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
-.sub-form { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
-.sub-panel .secret-value { overflow-wrap: anywhere; }
-@media (max-width: 760px) {
-  .sub-tiles { grid-template-columns: minmax(0, 1fr); }
-  .sub-filter input[type="search"] { max-width: none; }
-}
-.sub-setup { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
-.sub-setup .sub-form { margin-top: 8px; max-width: 520px; }
-.secret-field { display: flex; gap: 6px; align-items: center; min-width: 0; }
-.secret-field .field { flex: 1; min-width: 0; }
 
 /* The settings pages drawn from their description (pages/settings). */
 .settings-automation, .settings-ai, .settings-keys, .settings-secrets { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }

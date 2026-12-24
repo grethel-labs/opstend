@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Job } from "../api";
-import { href, useTn, useT } from "../lib";
+import { Link } from "../elements";
+import { useTn, useT } from "../lib";
 import type { Use } from "./model";
 
 const WAITING = new Set(["previewed", "awaiting_approval"]);
@@ -8,7 +9,7 @@ const WAITING = new Set(["previewed", "awaiting_approval"]);
 /** After a subscription entry changed: the jobs that adjust the applications using it (`jobs: [id]`
  * of PUT, DELETE and sync). Somebody who may see jobs gets a link to each; a person without that
  * right gets the count and the names of their applications, never a link they could not open. */
-export function JobsLine({ ids, canSeeJobs, uses, holder }: { ids: string[]; canSeeJobs: boolean; uses: Use[]; holder?: string | null }) {
+export function JobsLine({ base, ids, canSeeJobs, uses, holder }: { base: string; ids: string[]; canSeeJobs: boolean; uses: Use[]; holder?: string | null }) {
   const t = useT();
   const tn = useTn();
   const [jobs, setJobs] = useState<Job[] | null>(null);
@@ -50,11 +51,11 @@ export function JobsLine({ ids, canSeeJobs, uses, holder }: { ids: string[]; can
   return (
     <div className="banner small stack" data-testid="sub-jobs" role="status">
       {jobs && jobs.length === 1 ? (
-        <span>{count}: <a href={href(`/jobs/${jobs[0].id}`)}>{nameOf(jobs[0])}</a></span>
+        <span>{count}: <Link id={`${base}/job/${encodeURIComponent(jobs[0].id)}`} name={nameOf(jobs[0])} to={`/jobs/${jobs[0].id}`} /></span>
       ) : (
         <>
           <span>{count}:</span>
-          <ul className="sub-used">{(jobs ?? []).map((j) => <li key={j.id}><a href={href(`/jobs/${j.id}`)}>{nameOf(j)}</a></li>)}</ul>
+          <ul className="sub-used">{(jobs ?? []).map((j) => <li key={j.id}><Link id={`${base}/job/${encodeURIComponent(j.id)}`} name={nameOf(j)} to={`/jobs/${j.id}`} /></li>)}</ul>
         </>
       )}
       {(waits || allWait) && <span>{waits ? t("Some jobs wait for approval; until then those applications keep the value they have.") : t("Until then they keep the value they have.")}</span>}

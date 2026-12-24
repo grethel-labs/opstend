@@ -1,0 +1,30 @@
+/* Subscriptions (docs/design-subscriptions.md). */
+.sub-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.sub-steps li { display: flex; gap: 10px; align-items: flex-start; }
+.sub-steps li > div { display: grid; gap: 2px; min-width: 0; }
+.sub-steps .num { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.sub-steps li.off b { color: var(--muted); }
+.sub-steps li.off .num { background: var(--surface-2); color: var(--muted); }
+/* The head's words leave room for the state and the button beside them. */
+.sub-head { flex: 1 1 20rem; }
+/* The search, and under it the chips over the whole width. */
+.sub-filter { display: grid; gap: 10px; }
+.sub-filter > .ask-for:first-child { max-width: 360px; }
+.sub-tiles { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.sub-tiles > .btn { display: flex; gap: 12px; align-items: flex-start; justify-content: flex-start; padding: 12px 14px; text-align: left; white-space: normal; font: inherit; min-width: 0; }
+.sub-ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); font-weight: 800; }
+.sub-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sub-warn { color: var(--warn); font-weight: 600; }
+.sub-holder { display: grid; flex: 1 1 100%; gap: 8px; }
+.sub-fields { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
+.sub-fields .missing { color: var(--warn); }
+.sub-panel .secret-value { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .sub-tiles { grid-template-columns: minmax(0, 1fr); }
+  .sub-filter > .ask-for:first-child { max-width: none; }
+}
+.sub-setup { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.sub-setup form { margin-top: 8px; max-width: 520px; }
+.secret-field { display: flex; gap: 6px; align-items: flex-end; min-width: 0; }
+.secret-field > .ask-for { flex: 1; }
+.sub-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
