@@ -40,7 +40,7 @@ export function ProxmoxClusters() {
           <p className="muted">{t("One or more Proxmox nodes joined into one HA host.")}</p>
         </div>
         {isAdmin && standalone.length >= 2 && !joining && (
-          <Button id="pve/join" name={t("Join into an HA cluster")} look="primary" icon="cluster" effect="look" data-zorec="pve-join" onPress={() => setJoining(true)} />
+          <Button id="pve/join" name={t("Join into an HA cluster")} look="primary" icon="cluster" effect="look" onPress={() => setJoining(true)} />
         )}
       </div>
       {waits}
@@ -170,7 +170,7 @@ function JoinWizard({ nodes, onClose }: { nodes: Cluster[]; onClose: () => void 
           )}
           <div className="row">
             <Button id="pve-join/check" name={t("Check")} icon="check" effect="change" by="person" call="POST /api/proxmox/preflight" busy={busy === "check"} disabled={notReady || (busy === "create" && t("Loading …"))} onPress={check} />
-            <Button id="pve-join/create" name={t("Create the cluster")} look="primary" icon="cluster" effect="change" by="person" call="POST /api/proxmox/cluster" data-zorec="pve-create"
+            <Button id="pve-join/create" name={t("Create the cluster")} look="primary" icon="cluster" effect="change" by="person" call="POST /api/proxmox/cluster"
               busy={busy === "create"} disabled={notReady || (!checks?.ok && t("Check the nodes first.")) || (busy === "check" && t("Loading …"))} onPress={create} />
           </div>
         </div>

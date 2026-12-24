@@ -2,7 +2,7 @@ import { ONLINE_DEMO } from "./mode";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { api, offline, setCsrf, type Session } from "./api";
 import { Icon } from "./components/Icon";
-import { Button, Choice, Link } from "./elements";
+import { Button, Choice, Link, Text } from "./elements";
 import { Frame } from "./frame/Frame";
 import { Search } from "./frame/Search";
 import { areas, currentArea, ownAreas } from "./look/nav";
@@ -178,12 +178,14 @@ function Shell() {
       )}
       {offline && <div className="banner warn">{t("Offline: you are seeing the last loaded state.")}</div>}
       {ONLINE_DEMO && (
-        <div className="banner info" role="note" data-zorec="online-demo">
-          <span>
-            <b>{t("Online demo with example data.")}</b> {t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}{" "}
-            <Link id="documentation" name={t("Documentation")} href="../" />
-          </span>
-        </div>
+        <Text id="app/online-demo" name={t("Online demo with example data.")} value={t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}>
+          <div className="banner info" role="note" data-testid="online-demo">
+            <span>
+              <b>{t("Online demo with example data.")}</b> {t("No server runs here and nothing really changes. Click around, preview jobs and approve them.")}{" "}
+              <Link id="documentation" name={t("Documentation")} href="../" />
+            </span>
+          </div>
+        </Text>
       )}
       {page}
     </Frame>

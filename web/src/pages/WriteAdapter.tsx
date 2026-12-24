@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Loading } from "../components/ui";
-import { Button, Choice, Field, Link, Section, type ActionResult } from "../elements";
+import { Button, Choice, Field, Link, Section, Text, type ActionResult } from "../elements";
 import { useCan, useData, useRoute, useT } from "../lib";
 import { Flow } from "../look/drawings";
 import "./ai.css";
@@ -78,21 +78,27 @@ export function WriteAdapter() {
           </div>
           {error && <div className="banner warn" role="alert">{error}</div>}
           {result && result.problems.length > 0 && (
-            <div className="banner warn" data-zorec="adapter-problems">
-              <div><b>{t("Not saved yet. Fix these points:")}</b><ul>{result.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
-            </div>
+            <Text id="write-adapter/form/problems" name={t("Not saved yet. Fix these points:")} value={result.problems.join(" ")}>
+              <div className="banner warn">
+                <div><b>{t("Not saved yet. Fix these points:")}</b><ul>{result.problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
+              </div>
+            </Text>
           )}
           {result?.saved && !result.pending && (
-            <div className="banner info" data-zorec="adapter-saved">
-              <span><b>{t("Saved as a draft.")}</b> {t("It runs in sandboxes only until its checks passed and it was approved.")}{" "}
-                <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}`} /></span>
-            </div>
+            <Text id="write-adapter/form/saved" name={t("Saved as a draft.")} value={t("It runs in sandboxes only until its checks passed and it was approved.")}>
+              <div className="banner info">
+                <span><b>{t("Saved as a draft.")}</b> {t("It runs in sandboxes only until its checks passed and it was approved.")}{" "}
+                  <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}`} /></span>
+              </div>
+            </Text>
           )}
           {result?.saved && result.pending && (
-            <div className="banner info" data-zorec="adapter-saved">
-              <span><b>{t("Saved as version {version}, beside the approved one.", { version: result.pending })}</b> {t("Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.")}{" "}
-                <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}?pending=1`} /></span>
-            </div>
+            <Text id="write-adapter/form/saved" name={t("Saved as version {version}, beside the approved one.", { version: result.pending })} value={t("Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.")}>
+              <div className="banner info">
+                <span><b>{t("Saved as version {version}, beside the approved one.", { version: result.pending })}</b> {t("Applications keep the approved version until this one passed its sandbox, was approved, and they are updated.")}{" "}
+                  <Link id="write-adapter/form/sandbox" name={t("Try it in a sandbox")} look="primary" small to={`/apps/install/${result.saved}?pending=1`} /></span>
+              </div>
+            </Text>
           )}
         </div>
       </Section>

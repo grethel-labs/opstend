@@ -21,7 +21,7 @@ export function FirstSteps({ state }: { state: FirstStepsState }) {
   const pill = (s: Step["state"]) =>
     s === "done" ? <State tone="ok">{t("Done")}</State> : s === "failing" ? <State tone="bad">{t("Failing")}</State> : <State tone="plain">{t("To do")}</State>;
   return (
-    <Section id="sheet/first-steps" name={t("First steps")} sub={t("Done: {done} of {total}", { done: state.done, total: state.total })} flush data-zorec="first-steps">
+    <Section id="sheet/first-steps" name={t("First steps")} sub={t("Done: {done} of {total}", { done: state.done, total: state.total })} flush>
       <List id="sheet/steps" name={t("First steps")} items={state.steps} idOf={(s) => s.id} nameOf={(s) => s.title}
         stateOf={(s) => (s.state === "failing" ? "problem" : s.state === "done" ? "ok" : "warning")}>
         {(step) => (
@@ -57,7 +57,7 @@ export function StopOffering({ dismissed, reload }: { dismissed: boolean; reload
   const stop = async () => { await offerSheet(false); setAsking(false); reload(); return { ok: true } as const; };
   return (
     <>
-      <Button id="sheet/stop-offering" name={t("Do not offer at the start again")} look="quiet" effect="change" data-zorec="first-steps-hide" onPress={ask} />
+      <Button id="sheet/stop-offering" name={t("Do not offer at the start again")} look="quiet" effect="change" onPress={ask} />
       <Dialog id="sheet/stop" name={t("Do not offer at the start again")} open={asking} onClose={() => setAsking(false)}
         footer={asking && <>
           <Button id="sheet/stop/cancel" name={t("Cancel")} effect="look" onPress={() => setAsking(false)} />

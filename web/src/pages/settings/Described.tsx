@@ -21,7 +21,6 @@ type Props = {
   after?: (value: string) => void;
   disabled?: string | false;
   field?: string;
-  "data-zorec"?: string;
 };
 
 /** "Loop limits: At most" under the heading "Loop limits" is "At most". */

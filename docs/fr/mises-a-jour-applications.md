@@ -39,6 +39,27 @@ s'arrête avant que quoi que ce soit ne change et le dit. Une image nommée par 
 (celle de chaque service système) reste nommée ainsi après la mise à jour ; une image
 nommée par son seul tag garde son tag et exécute le digest approuvé.
 
+## Ce que contient une image nouvellement proposée
+
+Une fois une offre enregistrée, OpsTend vérifie chaque image nouvellement proposée par un
+registre, à la recherche de [secrets intégrés et de réglages de l'image](securite.md), en
+arrière-plan, sur l'hôte de l'application. L'aperçu de la mise à jour dit ce qui a été
+trouvé, pour ce condensat exactement : la règle, l'endroit dans l'image, la gravité et l'ID
+de l'image, jamais une valeur ; et quels réglages le déploiement remplace ou limite.
+
+**Bon à savoir :** l'hôte télécharge une image nouvellement proposée dès cette
+vérification, pas seulement quand vous approuvez. Ce qui n'a été téléchargé que pour la
+vérification est supprimé juste après (l'approbation la télécharge à nouveau), et une image
+qu'un conteneur utilise n'est jamais supprimée. Chaque condensat est vérifié une fois par
+plateforme, une image à la fois sur un hôte. La recherche suit le calendrier du catalogue.
+Une vérification encore en cours, échouée ou impossible ne retient ni ne retarde jamais une
+offre : l'aperçu dit que l'image n'a pas été vérifiée, et vous pouvez approuver quand même.
+La mise à jour qu'OpsTend propose de lui-même attend la vérification, pour que la tâche que
+vous approuvez dise ce que contient la nouvelle image ; au plus tard après la limite de
+temps du scanner (45 minutes), elle est proposée sans résultat. Vous pouvez mettre à jour à
+la main à tout moment. Une version construite à partir du code source est vérifiée à sa
+construction, donc après que vous avez approuvé sa mise à jour.
+
 ## Notes de version et avis de sécurité
 
 Sous **Versions**, sur la page d'une application, chaque version proposée (sauf une

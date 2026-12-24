@@ -39,6 +39,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
+from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import apply_settings, closeoff, locations, outside, requirements
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
@@ -78,6 +79,29 @@ class Given(dict[str, Any]):
         raise MissingParameter(self.action, name)
 
 
+class WrongParameter(ValueError):
+    """A job of `POST /api/jobs` gives a parameter a value that its action does not take."""
+
+    def __init__(self, action: str, name: str, allowed: tuple[str, ...] = ()) -> None:
+        super().__init__(name)
+        self.action, self.name, self.allowed = action, name, allowed
+
+
+# Parameters that name a thing OpsTend keeps: looked up in tables, so text only.
+NAMED = ("device", "guest", "host", "node", "publication", "workload")
+
+
+def check_values(action: str, params: dict[str, Any]) -> None:
+    """Refuse values that the description of a step could not look up (#840)."""
+    for name in NAMED:
+        if params.get(name) is not None and not isinstance(params[name], str):
+            raise WrongParameter(action, name)
+    allowed = CHOICES.get(action, {})
+    for name, choices in allowed.items():
+        if name in params and params[name] not in choices:
+            raise WrongParameter(action, name, choices)
+
+
 def _name(store: Store, kind: str, oid: str | None) -> str:
     doc = store.get(kind, oid or "") if oid else None
     return str(doc.get("name", oid)) if doc else str(oid)
@@ -90,6 +114,12 @@ POWER: dict[str, Callable[[str], str]] = {
     "reboot": lambda g: tr("Reboot {guest}", guest=g),
     "suspend": lambda g: tr("Pause {guest}", guest=g),
     "resume": lambda g: tr("Resume {guest}", guest=g),
+}
+APPLICATION_POWER = ("restart", "start", "stop")  # what `power_text` says
+# Parameters that take one of a few values.
+CHOICES: dict[str, dict[str, tuple[str, ...]]] = {
+    "guest.power": {"action": tuple(sorted(POWER))},
+    "workload.power": {"action": APPLICATION_POWER},
 }
 
 
@@ -1243,31 +1273,36 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: _stays_stopped(
+            lambda p: candidates.with_checks(
                 store,
                 p,
-                (
-                    _adapter_update_text(p, w(p))
-                    if p.get("adapter")
-                    else tr(
-                        "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                        workload=w(p),
-                        versions=", ".join(
-                            f"{name} {_version(image)}"
-                            for name, image in sorted(p["images"].items())
-                        ),
-                    )
-                    if any(
-                        str(i).startswith("localhost/opstend-built/") for i in p["images"].values()
-                    )
-                    else tr(
-                        "Update {workload}: {versions}. First tried on a copy of its data",
-                        workload=w(p),
-                        versions=", ".join(
-                            f"{name} {_version(image)}"
-                            for name, image in sorted(p["images"].items())
-                        ),
-                    )
+                _stays_stopped(
+                    store,
+                    p,
+                    (
+                        _adapter_update_text(p, w(p))
+                        if p.get("adapter")
+                        else tr(
+                            "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                            workload=w(p),
+                            versions=", ".join(
+                                f"{name} {_version(image)}"
+                                for name, image in sorted(p["images"].items())
+                            ),
+                        )
+                        if any(
+                            str(i).startswith("localhost/opstend-built/")
+                            for i in p["images"].values()
+                        )
+                        else tr(
+                            "Update {workload}: {versions}. First tried on a copy of its data",
+                            workload=w(p),
+                            versions=", ".join(
+                                f"{name} {_version(image)}"
+                                for name, image in sorted(p["images"].items())
+                            ),
+                        )
+                    ),
                 ),
             ),
         ),

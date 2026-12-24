@@ -141,7 +141,7 @@ function Waiting({ decisions, flow }: { decisions: Job[]; flow: ReturnType<typeo
     <Section id="ops/waits-box" name={t("Pending decisions")} action={<span className="pill plain">{decisions.length}</span>}>
       <List id="ops/waits" name={t("Pending decisions")} items={decisions} idOf={(j) => j.id} nameOf={(j) => j.title} stateOf={(j) => rowState(j.state)} empty={t("Nothing is waiting for you.")}>
         {(j) => (
-          <Note place={decisions.indexOf(j)} job={j}>
+          <Note place={decisions.indexOf(j)}>
             <div className="row between">
               <h3>{j.title}</h3>
               <State tone="warn">{j.requested_by === "zorec" ? t("Suggested by Zorec") : t("Your approval")}</State>
@@ -163,10 +163,10 @@ function Waiting({ decisions, flow }: { decisions: Job[]; flow: ReturnType<typeo
 }
 
 /** One note comes after the other, 50 ms apart; with less movement they are simply there. */
-function Note({ place, job, children }: { place: number; job: Job; children: ReactNode }) {
+function Note({ place, children }: { place: number; children: ReactNode }) {
   const node = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { enter(node.current!, "note"); }, []);
-  return <div ref={node} className="item ops-note" style={{ "--i": place } as object} data-zorec={`job-${job.id}`}>{children}</div>;
+  return <div ref={node} className="item ops-note" style={{ "--i": place } as object}>{children}</div>;
 }
 
 function Working({ jobs }: { jobs: Job[] }) {
@@ -195,7 +195,6 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
   const t = useT();
   const canAct = useCan("operator");
   const problems = troubles(data);
-  const incidents = problems.flatMap((p) => p.incident ?? []);
   return (
     <>
       <Section id="ops/incidents-box" name={t("Incidents")} action={<span className="pill plain">{problems.length}</span>} flush>
@@ -205,7 +204,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
             if (p.incident) {
               const i = p.incident;
               return (
-                <div className={`item sev-stripe ${i.severity}`} data-zorec={`incident-${incidents.indexOf(i)}`}>
+                <div className={`item sev-stripe ${i.severity}`}>
                   <div className="row between"><span className="title">{i.title}</span><Pill state={i.state} /></div>
                   <span className="muted small">{i.detail}</span>
                   {i.job_id && <div><Link id={`ops/incidents/${p.id}/job`} name={i.state === "waiting" ? t("Review details") : t("Follow the check")} to={`/jobs/${i.job_id}`} look={i.state === "waiting" ? "primary" : "plain"} small /></div>}
@@ -244,7 +243,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
         <List id="ops/insights" name={t("Network insights")} items={data.insights} idOf={(i) => i.id.replace(/[^\w-]+/g, "-")} nameOf={(i) => i.title}
           empty={t("Nothing unusual.")}>
           {(i) => (
-            <div className={`item sev-stripe ${i.severity}`} data-zorec={`insight-${i.id}`}>
+            <div className={`item sev-stripe ${i.severity}`}>
               <div className="row between"><span className="title">{i.title}</span><Pill state={i.severity} /></div>
               <span className="muted small">{i.detail}</span>
               {i.fix?.unavailable && <span className="small"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}

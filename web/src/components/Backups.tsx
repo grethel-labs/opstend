@@ -105,12 +105,12 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
 
   return (
     <div ref={here}>
-      <Section id={base} name={t("Backups")} title={<span data-zorec="application-backups">{t("Backups")}</span>} data-testid="app-backups"
+      <Section id={base} name={t("Backups")} data-testid="app-backups"
         sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
         action={canAct && <Button id={`${base}/now`} name={t("Back up now")} icon="copy" look="primary" small effect="change" onPress={() => onAction("backup")} />}>
         {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
         {canAct && (
-          <div className="app-rule" data-zorec="backup-policy" data-zorec-manual>
+          <div className="app-rule">
             <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ enabled })} />
             <Choice id={`${base}/rule/every`} name={t("How often")} disabled={off} value={String(p.every_hours)} onChange={(v) => change({ every_hours: Number(v) })}
               options={[{ value: "6", name: t("every 6 hours") }, { value: "24", name: t("every night") }, { value: "168", name: t("every week") }, ...every]} />

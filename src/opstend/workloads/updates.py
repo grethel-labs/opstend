@@ -22,6 +22,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import Localized, Stored, utcnow
+from opstend.security.candidates import ImageCheck, awaiting, wanted
 from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import (
@@ -82,6 +83,11 @@ class AppUpdates(Localized):
     # Digests of the images a newer version of the adapter names by tag alone, as the
     # registry gave them: an adapter update names exact bytes (see workloads.redefine).
     adapter_digests: dict[str, str] = Field(default_factory=dict)
+    # What is inside the offered registry images, by candidate (adapter images: by
+    # "name@digest"), appended after the offer is stored (`security.candidates`).
+    checks: dict[str, ImageCheck] = Field(default_factory=dict)
+    # OpsTend's own proposal waits for the check until then, at the latest.
+    checking_until: datetime | None = None
 
     def due(self) -> list[ImageUpdate]:
         """What can be installed next: no major versions, nothing that already failed, and
@@ -217,6 +223,11 @@ async def find(
         except RegistryError as exc:
             problems.append(f"{service.name}: {exc}")
     found.error = "; ".join(problems)[:500]
+    # What was checked stays for what is still offered (`security.candidates`).
+    if previous is not None:
+        offered = wanted(found.model_dump(mode="json"))
+        found.checks = {k: v for k, v in previous.checks.items() if k in offered}
+    found.checking_until = awaiting(found.model_dump(mode="json"), found.checked_at)
     # A failed rebuild may be tried again once the tag points somewhere new.
     candidates = {f"{i.service} {i.candidate}" for i in found.items}
     found.failed = {

@@ -83,8 +83,8 @@ What the page is today (`web/src/pages/Apps.tsx`):
   mid-file, not at the end.
 - The existing endpoints (`/api/catalog`, `/api/catalog/published`, `/api/workloads`) stay
   as they are: the MCP server, the CLI and Zorec use them.
-- Zorec's page guidance (`data-zorec` marks) and the end-to-end tests name parts of the
-  page. Marks that move keep their names.
+- Zorec's page guidance names parts of the page by their element ids
+  (`src/opstend/zorec/page_targets.json`). A part that moves keeps its id.
 
 ## Approaches considered
 

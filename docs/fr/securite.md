@@ -278,6 +278,11 @@ qui était connu reste, le durcissement des hôtes est toujours vérifié, et le
 protection fondées sur des constats connus continuent. OpsTend répare et déplace un
 service qu'il gère comme toute application.
 
+Une image qu'une mise à jour propose est vérifiée dès qu'elle est proposée (secrets intégrés
+et réglages de l'image), et l'aperçu de la mise à jour en donne le résultat
+([Mises à jour des applications](mises-a-jour-applications.md#ce-que-contient-une-image-nouvellement-proposee)). Les constats sont à examiner ;
+ils ne bloquent rien.
+
 En plus des failles des paquets d'une image, l'analyse signale les **avis de sécurité du
 logiciel de l'application lui-même** qui concernent sa version en service : les avis de
 GitHub sur son dépôt source et les entrées d'OSV le concernant, que le service de données de

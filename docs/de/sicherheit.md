@@ -275,6 +275,11 @@ die Hosts werden weiter auf Härtung geprüft, und schützende Schritte, die auf
 Befunden beruhen, gehen weiter. Einen Dienst, den OpsTend betreibt, repariert und
 verschiebt es wie jede Anwendung.
 
+Ein Image, das ein Update anbietet, wird schon beim Anbieten auf eingebettete Geheimnisse
+und Image-Einstellungen geprüft, und die Vorschau des Updates sagt das Ergebnis
+([Anwendungs-Updates](anwendungs-updates.md#was-in-einem-neu-angebotenen-image-steckt)). Funde dienen der
+Prüfung durch dich; nichts wird dadurch gesperrt.
+
 Neben den Lücken in den Paketen eines Images meldet der Scan die **Sicherheitsmeldungen der
 Software der Anwendung selbst**, von denen ihre laufende Version betroffen ist: die
 Sicherheitsmeldungen von GitHub zu ihrem Quell-Repository und die Einträge von OSV dazu,

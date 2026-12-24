@@ -38,6 +38,27 @@ Update an, bevor sich etwas ändert, und sagt das. Ein Image, das über seinen D
 benannt ist (das jedes Systemdienstes), bleibt nach dem Update so benannt; eines, das nur
 über seinen Tag benannt ist, behält seinen Tag und führt den freigegebenen Digest aus.
 
+## Was in einem neu angebotenen Image steckt
+
+Nachdem OpsTend ein Angebot gespeichert hat, prüft es jedes neu angebotene Image aus einer
+Registry auf [eingebettete Geheimnisse und Image-Einstellungen](sicherheit.md), im
+Hintergrund, auf dem Host der Anwendung. Die Vorschau des Updates sagt, was es gefunden hat,
+für genau diesen Digest: die Regel, wo im Image, die Schwere und die Image-ID, nie einen
+Wert; und welche Einstellungen der Betrieb außer Kraft setzt oder einschränkt.
+
+**Gut zu wissen:** Der Host lädt ein neu angebotenes Image schon für diese Prüfung, nicht
+erst bei deiner Freigabe. Was nur für die Prüfung geladen wurde, wird direkt danach entfernt
+(beim Freigeben wird es erneut geladen), und ein Image, das ein Container nutzt, wird nie
+entfernt. Jeder Digest wird je Plattform einmal geprüft, auf einem Host ein Image nach dem
+anderen. Die Suche folgt dem Suchplan des Katalogs. Eine Prüfung, die noch läuft,
+gescheitert ist oder nicht möglich war, hält ein Angebot nie zurück und verzögert es nicht:
+Die Vorschau sagt, dass das Image nicht geprüft wurde, und du kannst trotzdem freigeben.
+Das Update, das OpsTend selbst vorschlägt, wartet auf die Prüfung, damit der Auftrag, den du
+freigibst, sagt, was im neuen Image steckt; spätestens nach der Zeitgrenze des Scanners
+(45 Minuten) wird es ohne Ergebnis vorgeschlagen. Von Hand aktualisieren kannst du
+jederzeit. Ein aus dem Quellcode gebautes Release wird beim Bauen geprüft, also nachdem du
+sein Update freigegeben hast.
+
 ## Versionshinweise und Sicherheitsmeldungen
 
 Unter **Versionen** auf der Seite einer Anwendung hat jede angebotene Version (außer einem

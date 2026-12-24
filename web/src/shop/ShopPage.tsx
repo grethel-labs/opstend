@@ -142,7 +142,7 @@ export function ShopPage() {
         </details>
       </Section>
 
-      <div className="shop-bar" data-zorec="apps-search">
+      <div className="shop-bar">
         <Field id="shop-search" name={t("Search applications")} labelHidden type="search" value={q} onChange={setQ} placeholder={t("Search applications")} />
         <Choice id="shop-filter" name={t("Show")} labelHidden look="chips" effect="look" value={seg} onChange={(value) => setSeg(value as Segment)}
           options={SEGMENTS.map((value) => ({ value, name: `${segments[value]} ${n[value]}` }))} />

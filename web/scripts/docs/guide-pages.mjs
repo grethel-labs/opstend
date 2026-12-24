@@ -68,14 +68,14 @@ export const views = [
       en: "After the installation, open the link the installer prints. It carries the setup code; without it nobody can take over the machine.",
     },
     marks: [
-      { find: css('[data-zorec="setup-new"]'), en: "**A new OpsTend:** the first machine. You create your account." },
-      { find: css('[data-zorec="setup-join"]'), en: "**Connect:** the machine becomes another node of your existing OpsTend." },
-      { find: css('[data-zorec="setup-restore"]'), en: "**Restore:** every controller is lost; the machine takes over from OpsTend's copy outside the fleet." },
+      { find: css('[data-el="setup/way/new"]'), en: "**A new OpsTend:** the first machine. You create your account." },
+      { find: css('[data-el="setup/way/join"]'), en: "**Connect:** the machine becomes another node of your existing OpsTend." },
+      { find: css('[data-el="setup/way/restore"]'), en: "**Restore:** every controller is lost; the machine takes over from OpsTend's copy outside the fleet." },
     ],
   },
   {
     id: "restore-outside", area: "start", url: "/#/setup?code=ABCD-EFGH-JKMN", before: freshNode,
-    steps: async (page) => page.locator('[data-zorec="setup-restore"]').click(),
+    steps: async (page) => page.locator('[data-el="setup/way/restore"]').click(),
     title: { en: "Restore from the storage outside the fleet" },
     intro: { en: "You need the storage's details, the repository password and the recovery code. They are used for this restore only." },
     marks: [
@@ -86,7 +86,7 @@ export const views = [
   },
   {
     id: "join", area: "start", url: "/#/setup?code=ABCD-EFGH-JKMN", before: freshNode,
-    steps: async (page) => page.locator('[data-zorec="setup-join"]').click(),
+    steps: async (page) => page.locator('[data-el="setup/way/join"]').click(),
     title: { en: "Connect to an existing OpsTend" },
     intro: { en: "All you need is one connection code." },
     marks: [
@@ -111,15 +111,15 @@ export const views = [
     title: { en: "Add a host" },
     intro: { en: "**Systems → Add a host** is the usual way." },
     marks: [
-      { find: css('[data-zorec="add-lan"]'), en: "Network search: finds Proxmox, Linux and waiting OpsTend machines." },
-      { find: css('[data-zorec="add-external"]'), en: "External host (such as a VPS): connected through the VPN OpsTend finds or sets up." },
-      { find: css('[data-zorec="add-command"]'), en: "Rather yourself: one command line to paste on the host." },
+      { find: css('[data-el="systems/add/way/lan"]'), en: "Network search: finds Proxmox, Linux and waiting OpsTend machines." },
+      { find: css('[data-el="systems/add/way/external"]'), en: "External host (such as a VPS): connected through the VPN OpsTend finds or sets up." },
+      { find: css('[data-el="systems/add/way/command"]'), en: "Rather yourself: one command line to paste on the host." },
     ],
   },
   {
     id: "search", area: "start", url: "/#/infra/add",
     steps: async (page) => {
-      await page.locator('[data-zorec="add-lan"]').click();
+      await page.locator('[data-el="systems/add/way/lan"]').click();
       await page.getByTestId("candidates").getByText("minipc").waitFor();
     },
     title: { en: "Network search" },
@@ -133,7 +133,7 @@ export const views = [
   {
     id: "external-vpn", area: "start", url: "/#/infra/add",
     steps: async (page, t) => {
-      await page.locator('[data-zorec="add-external"]').click();
+      await page.locator('[data-el="systems/add/way/external"]').click();
       await page.locator('input[name="external-address"]').fill("203.0.113.20");
       await button("Next")(page, t).click();
       await button("Yes, this is my host")(page, t).click();
@@ -162,7 +162,7 @@ export const views = [
     title: { en: "Systems" },
     intro: { en: "Proxmox, Linux servers, VMs, LXC and containers with the same actions." },
     marks: [
-      { find: css('a[data-zorec="add-host"]'), en: "Add a new host." },
+      { find: css('a[data-el="systems/add"]'), en: "Add a new host." },
       { find: (page, t) => page.getByRole("link", { name: t("Proxmox clusters") }).first(), en: "Join Proxmox nodes into an HA cluster." },
       { find: css('[data-testid="host-boxes"]'), en: "Each host as a box with what runs on it, then load and updates. A name opens its details." },
     ],

@@ -76,7 +76,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
         { find: css('[data-el="new/from"] details summary'), en: "No repository? Paste the installation instructions here (for example a `docker run`) and give a name." },
         { find: css('[data-el="new/from"] p.small'), en: "Which model writes and where data goes: a local one keeps everything at home; otherwise project files and sandbox logs go to the provider." },
         { find: button("Build the adapter with AI"), en: "Creates a job first. Nothing happens yet." },
-        { find: css('[data-zorec="write-adapter"]'), en: "Way B: write it yourself ([step 11](#11-way-b-write-it-yourself))." },
+        { find: css('[data-el="new/write"]'), en: "Way B: write it yourself ([step 11](#11-way-b-write-it-yourself))." },
       ],
     },
     {
@@ -196,12 +196,12 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
         const text = await area.inputValue();
         await area.fill(text.replace(":1.27-alpine", ":latest").replace("exposure: lan", "exposure: public"));
         await button("Check and save")(page, t).click();
-        await page.locator('[data-zorec="adapter-problems"]').scrollIntoViewIfNeeded();
+        await page.locator('[data-el="write-adapter/form/problems"]').scrollIntoViewIfNeeded();
       },
       title: { en: "12. Fix problems" },
       intro: { en: "Your own adapters follow the same safety rules as a model's drafts. Here `latest` and a public port were entered on purpose." },
       marks: [
-        { find: css('[data-zorec="adapter-problems"]'), en: "All points at once, in plain words. Nothing is saved until none is left." },
+        { find: css('[data-el="write-adapter/form/problems"]'), en: "All points at once, in plain words. Nothing is saved until none is left." },
       ],
     },
     {
@@ -209,12 +209,12 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       steps: async (page, t) => {
         await page.locator('[name="adapter-yaml"]').waitFor();
         await button("Check and save")(page, t).click();
-        await page.locator('[data-zorec="adapter-saved"]').scrollIntoViewIfNeeded();
+        await page.locator('[data-el="write-adapter/form/saved"]').scrollIntoViewIfNeeded();
       },
       title: { en: "13. Saved: into the sandbox" },
       intro: { en: "Go on as in steps 8 to 10. When the checks pass in the sandbox, the adapter counts as **tested**, and an administrator can approve it in the catalog." },
       marks: [
-        { find: css('[data-zorec="adapter-saved"]'), en: "The draft is saved and runs in sandboxes only." },
+        { find: css('[data-el="write-adapter/form/saved"]'), en: "The draft is saved and runs in sandboxes only." },
       ],
     },
     {
@@ -223,7 +223,7 @@ All rules and fields: [adapter format](../../reference/adapter.md). Background a
       intro: { en: "Once approved, install as above, but **for operation**. The application's page then has everything else: state, backups with restore tests, updates, commands, settings, moving and what happens when its host fails." },
       marks: [
         { find: css(".content .page-head"), en: "State and the main actions." },
-        { find: css('[data-zorec="backup-policy"]'), en: "[Backups](../../backups.md): when, how many, how often a restore is rehearsed." },
+        { find: css('.app-rule'), en: "[Backups](../../backups.md): when, how many, how often a restore is rehearsed." },
         { find: css('[data-testid="app-actions"] summary'), en: "Move to another host." },
       ],
     },

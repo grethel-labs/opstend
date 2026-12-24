@@ -134,7 +134,7 @@ export function AddHost() {
       {!where && (
         <div className="add-ways">
           {ways.map((w) => (
-            <Button key={w.key} id={`systems/add/way/${w.key}`} name={w.name} data-zorec={`add-${w.key}`}
+            <Button key={w.key} id={`systems/add/way/${w.key}`} name={w.name}
               {...(w.sends ? { effect: "change" as const, by: "person" as const, call: w.sends, onPress: async () => { setWhere(w.key); return { ok: true as const }; } } : { effect: "look" as const, onPress: () => setWhere(w.key) })}>
               <span className="add-tile">
                 <span className="row"><Icon name={w.icon} /><b>{w.name}</b></span>
@@ -239,7 +239,7 @@ function Search({ initialAddress, onPick, onBack }: { initialAddress: string; on
               <span className="add-who"><b>{c.name ?? c.address}</b><span className="small muted">{c.address} · {waiting ? t("OpsTend, waiting to be connected") : label(c)}</span></span>
               {c.managed ? <span className="pill ok">{t("already added")}</span>
                 : source ? <Button id={`${id}/add`} name={t("add as a network source")} effect="look" small onPress={() => go(`/network/sources?type=unifi&url=${encodeURIComponent(`https://${c.address}`)}`)} />
-                : addable ? <Button id={`${id}/add`} name={waiting ? t("Connect") : t("Add")} look="primary" small icon="plus" effect="change" by="person" call="POST /api/onboarding/fingerprint" data-zorec={`candidate-${c.address}`}
+                : addable ? <Button id={`${id}/add`} name={waiting ? t("Connect") : t("Add")} look="primary" small icon="plus" effect="change" by="person" call="POST /api/onboarding/fingerprint"
                   onPress={async () => { onPick({ address: c.address, kind: waiting ? "opstend" : c.kind === "proxmox" ? "proxmox" : "linux", name: c.name }); return { ok: true }; }} />
                 : c.kind === "opstend-node" ? <span className="pill plain">{t("has its own account")}</span> : null}
             </>
@@ -384,7 +384,7 @@ function LinuxLogin({ target, identity, external, initialUser, initialName, onSt
           {error && <Warn>{error}</Warn>}
           <div className="row">
             <Button id={`${login}/suggest`} name={t("Suggest a node name")} effect="draft" call="POST /api/onboarding/linux/name" disabled={noLogin} onPress={suggestName} />
-            <Button id={`${login}/start`} name={t("Add the host")} look="primary" icon="plus" effect="change" call="POST /api/onboarding/linux" submit data-zorec="add-start"
+            <Button id={`${login}/start`} name={t("Add the host")} look="primary" icon="plus" effect="change" call="POST /api/onboarding/linux" submit
               disabled={noLogin || (external && via === "wireguard" && !wgConfig.trim() && t("Paste the WireGuard configuration first."))} onPress={submit} />
           </div>
         </form>
@@ -392,7 +392,7 @@ function LinuxLogin({ target, identity, external, initialUser, initialName, onSt
       {external && (
         <Section id={vpn} name={t("VPN")} sub={t("How the new host reaches your network")}>
           <div className="stack">
-            <Choice id={`${vpn}/trust`} name={t("How far do you trust this machine?")} look="list" field="host-trust" data-zorec="host-trust" value={trust} onChange={(v) => setTrust(v as "managed" | "member")}
+            <Choice id={`${vpn}/trust`} name={t("How far do you trust this machine?")} look="list" field="host-trust" value={trust} onChange={(v) => setTrust(v as "managed" | "member")}
               options={[
                 { value: "managed", name: t("Managed (recommended)"), help: t("It gets the same updates, backups and applications, but only carries out. A break-in there cannot decide anything about your other machines.") },
                 { value: "member", name: t("Fully trusted"), help: t("It may become a controller and take over applications when another host fails, e.g. in a cluster of rented servers. Whoever takes it over controls the whole fleet.") },
@@ -489,7 +489,7 @@ function ProxmoxLogin({ target, identity, onStart, onBack }: {
       <form className="stack add-narrow" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <Field id="systems/add/proxmox/password" name={t("Password of root@pam")} type="password" field="pve-password" value={password} onChange={setPassword} autoComplete="new-password" autoFocus />
         {error && <Warn>{error}</Warn>}
-        <div className="row"><Button id="systems/add/proxmox/start" name={t("Add the host")} look="primary" icon="plus" effect="change" call="POST /api/onboarding/proxmox" submit data-zorec="add-start"
+        <div className="row"><Button id="systems/add/proxmox/start" name={t("Add the host")} look="primary" icon="plus" effect="change" call="POST /api/onboarding/proxmox" submit
           disabled={!password && t("Enter the password first.")} onPress={submit} /></div>
       </form>
     </Section>

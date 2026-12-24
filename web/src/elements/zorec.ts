@@ -6,7 +6,7 @@ import { withoutTyped } from "./typed";
 import type { ActionSpec, IndexEntry, MarkKind } from "./types";
 import { ROOT, type PageView } from "./view";
 import { t } from "./words";
-import { acceptsFill, canFill, controlOf, find, glide, labelOf, oldParts, SHOWN_MS, spotlight, typeInto, wait, type OldParts } from "./zorec-old";
+import { reduced } from "../look/motion";
 
 /** What Zorec asks for on a page; the server names it (`UiAction` in zorec/assistant.py). */
 export interface Wanted {
@@ -27,12 +27,17 @@ export type Did =
   | { did: "prepared"; thing: string; job: string }
   | { did: "refused"; thing: string; reason: string };
 
-export interface PageData extends OldParts {
+export interface PageData {
   route: string;
   params: Record<string, string>;
   title: string;
   index: object[];
 }
+
+/** How long Zorec points at something. */
+const SHOWN_MS = 5000;
+const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+const glide = () => (reduced() ? "auto" : "smooth") as ScrollBehavior;
 
 /** Zorec's own window is no part of the page, and nothing he operates himself. */
 const own = (id: string) => id === "zorec" || id.startsWith("zorec/");
@@ -43,14 +48,11 @@ const own = (id: string) => id === "zorec" || id.startsWith("zorec/");
  * unless its author allows the value or the setting shares it, also where the page repeats it. */
 export function pageContext(page: PageView, path: string, params: URLSearchParams, shareTyped: boolean): PageData {
   const clean = withoutTyped(shareTyped, (id) => page.spec(id)?.share === "value");
-  const { elements, fields } = oldParts(shareTyped);
   return {
     route: `#${path}`,
     params: Object.fromEntries(params),
     title: clean(document.querySelector("#main h1")?.textContent ?? ""),
     index: page.index().filter(({ id }) => id !== ROOT && !own(id)).map((entry) => told(page, entry, shareTyped, clean)),
-    elements: elements.filter(({ key }) => clean(key) === key).map((e) => ({ ...e, label: clean(e.label) })),
-    fields: fields.map((f) => ({ ...f, label: clean(f.label), ...(f.value && !f.closed ? { value: clean(f.value) } : {}) })),
   };
 }
 
@@ -89,7 +91,7 @@ export async function act(page: PageView, wanted: Wanted, onPoint: (points: bool
   try {
     await page.ready();
   } catch (error) {
-    // A page that has not moved may never stand still; the old search waits by itself.
+    // Pointing and filling in wait for their element by themselves.
     if (wanted.kind === "mark" || wanted.kind === "invoke") return refused(target, page.say((error as Error).message));
   }
   if (own(target)) return refused(target, page.say(t("There is no such element on this page.")));
@@ -128,34 +130,18 @@ async function invoke(page: PageView, id: string, name: string, input: unknown, 
   return { did: "filled", thing };
 }
 
-/** The older way to point: an element by its id or its `data-zorec`, or an old part of a page. */
-async function highlight(page: PageView, key: string, label: string, onPoint: (points: boolean) => void): Promise<Did> {
-  const known = () => (page.find(key) ? key : find(key)?.dataset.el);
-  const node = await until(() => known() ?? find(key));
-  const id = known();
-  if (id) return mark(page, id, "important", label, onPoint);
-  if (!(node instanceof HTMLElement)) return refused(label || key, page.say(t("There is no such element on this page.")));
-  onPoint(true);
-  spotlight(node, label, () => onPoint(false));
-  return { did: "showed", thing: label || labelOf(node).slice(0, 60) };
+/** The shorter way to point: an element by its id. */
+async function highlight(page: PageView, id: string, label: string, onPoint: (points: boolean) => void): Promise<Did> {
+  if (!(await until(() => page.find(id)))) return refused(label || id, page.say(t("There is no such element on this page.")));
+  return mark(page, id, "important", label, onPoint);
 }
 
-/** The older way to fill in: a control by its id or the name of its field, or an old field. */
-async function fill(page: PageView, key: string, value: string): Promise<Did> {
-  const known = () => (page.find(key) ? key : null);
-  const found = await until(() => known() ?? find(key));
-  const id = known() ?? (found instanceof HTMLElement ? controlOf(found) : null);
-  if (id) {
-    const actions = actionsOf(page, id);
-    const set = actions.find((a) => a.effect === "draft" && a.input) ?? actions.find((a) => personOnly(a));
-    return invoke(page, id, set?.name ?? "set", value, false);
-  }
-  if (!(found instanceof HTMLElement)) return refused(key, page.say(t("There is no such element on this page.")));
-  const thing = labelOf(found).slice(0, 60) || key;
-  if (!canFill(found)) return refused(thing, page.say(t("Only you can fill this in.")));
-  if (!acceptsFill(found, value)) return refused(thing, page.say(t("That is not one of the choices.")));
-  await typeInto(found, value);
-  return { did: "filled", thing };
+/** The shorter way to fill in: a control by its id. */
+async function fill(page: PageView, id: string, value: string): Promise<Did> {
+  if (!(await until(() => page.find(id)))) return refused(id, page.say(t("There is no such element on this page.")));
+  const actions = actionsOf(page, id);
+  const set = actions.find((a) => a.effect === "draft" && a.input) ?? actions.find((a) => personOnly(a));
+  return invoke(page, id, set?.name ?? "set", value, false);
 }
 
 const nodeOf = (id: string) => document.querySelector(`[data-el="${CSS.escape(id)}"]`);

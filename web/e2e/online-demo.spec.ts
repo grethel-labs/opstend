@@ -34,7 +34,7 @@ test("every page of the online demo has its data and keeps to its Content-Securi
     console.error(`CSP: ${e.violatedDirective} ${e.blockedURI}`)));
   await page.goto("./#/");
   await expect(page.locator('meta[http-equiv="Content-Security-Policy"]')).toHaveAttribute("content", /connect-src 'self' https:\/\/huggingface\.co/);
-  await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online demo");
+  await expect(page.getByTestId("online-demo")).toContainText("Online demo");
   for (const path of PAGES) {
     await page.goto(`./#${path}`);
     await settled(page);
@@ -81,7 +81,7 @@ test("a job can be previewed, approved and watched, and the rest says it cannot"
 test("the online demo speaks English too", async ({ page }) => {
   await page.goto("./#/settings?tab=general");
   await page.locator('select[name="language"]').selectOption("en");
-  await expect(page.locator('[data-zorec="online-demo"]')).toContainText("Online demo with example data.");
+  await expect(page.getByTestId("online-demo")).toContainText("Online demo with example data.");
   await page.goto("./#/apps");
   await expect(page.getByRole("heading", { name: "Applications" })).toBeVisible();
   expect(await misses(page)).toEqual([]);
@@ -97,7 +97,7 @@ for (const code of LANGUAGES.map((l) => l.code).filter((c) => c !== "en")) {
   test(`the online demo speaks ${code}`, async ({ page }) => {
     await page.goto("./#/settings?tab=general");
     await page.locator('select[name="language"]').selectOption(code);
-    await expect(page.locator('[data-zorec="online-demo"]')).toContainText(text);
+    await expect(page.getByTestId("online-demo")).toContainText(text);
     await page.goto("./#/apps");
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
     expect(await misses(page)).toEqual([]);
