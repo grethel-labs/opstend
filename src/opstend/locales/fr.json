@@ -2492,6 +2492,7 @@
  "Nothing waits right now.": "Rien n'attend pour le moment.",
  "Nothing was changed here yet.": "Rien n'a encore été modifié ici.",
  "Nothing was changed.": "Rien n'a été modifié.",
+ "Nothing was changed: OpsTend on {name} has to be updated first. The version there cannot switch SSH to keys only.": "Rien n’a été modifié : OpsTend sur {name} doit d’abord être mis à jour. La version installée ne sait pas limiter SSH aux clés.",
  "Nothing was changed: SSH does not accept its configuration with OpsTend's file.": "Rien n'a été modifié : SSH n'accepte pas sa configuration avec le fichier d'OpsTend.",
  "Nothing was changed: SSH does not use OpsTend's file, because another setting comes first or the folder sshd_config.d is not read.": "Rien n'a été modifié : SSH n'utilise pas le fichier d'OpsTend, car un autre réglage passe avant ou le dossier sshd_config.d n'est pas lu.",
  "Nothing was changed: SSH on this host does not accept keys (PubkeyAuthentication no), so turning passwords off would lock everyone out.": "Rien n'a été modifié : SSH sur cet hôte n'accepte pas les clés (PubkeyAuthentication no), désactiver les mots de passe bloquerait tout le monde.",
