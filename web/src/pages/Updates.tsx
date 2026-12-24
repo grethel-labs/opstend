@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { api, type Host, type Job } from "../api";
 import { AllAppVersions } from "../components/AppVersions";
+import { Note } from "../components/Note";
 import { Loading, useJobFlow } from "../components/ui";
 import { updateProblem } from "../components/UpdateProblem";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
@@ -21,7 +22,7 @@ export function Updates() {
   const flow = useJobFlow();
   const { data, reload, error } = useData<Data>("/api/updates");
   const { data: hosts } = useData<Host[]>("/api/hosts");
-  if (error && !data) return <div className="banner warn" role="alert">{error}</div>;
+  if (error && !data) return <Note id="updates/load-error" alert>{error}</Note>;
   if (!data) return <Loading />;
   const unsure = (hosts ?? []).filter((h) => h.update_problem);
   const removes = Object.fromEntries((hosts ?? []).map((h) => [h.id, h.update_removes ?? []]));
@@ -32,7 +33,7 @@ export function Updates() {
   const next = new Date(data.next_window).toLocaleString(lang, { weekday: "long", hour: "2-digit", minute: "2-digit" });
   return (
     <>
-      <div className="page-head">
+      <div className="page-head care-head">
         <div>
           <h1>{t("Updates")}</h1>
           <Text id="updates/about" name={t("Updates")} quiet>{t("OpsTend installs security updates in the maintenance window. Everything else runs as one coordinated rollout across all systems.")}</Text>
@@ -42,13 +43,11 @@ export function Updates() {
       {data.opstend && (data.opstend.checking || data.opstend.latest) && <OwnReleases own={data.opstend} canAct={canAct} reload={reload} />}
       <AllAppVersions />
       {unsure.length > 0 && (
-        <div className="banner warn">
-          <div className="stack">
-            <b>{t("Updates may be missing for these systems:")}</b>
+        <div className="stack">
+            <Note id="updates/may-be-missing">{t("Updates may be missing for these systems:")}</Note>
             <List id="updates/unsure" name={t("Updates may be missing for these systems:")} items={unsure} idOf={(h) => encodeURIComponent(h.id)} nameOf={(h) => h.name}>
               {(h) => <span><Link id={`updates/unsure/${encodeURIComponent(h.id)}/open`} name={h.name} to={`/hosts/${encodeURIComponent(h.id)}`} />: {updateProblem(t, h)}</span>}
             </List>
-          </div>
         </div>
       )}
       <div className="grid split">
@@ -56,10 +55,10 @@ export function Updates() {
           <List id="updates/available/list" name={t("Available")} items={Object.keys(groups)} idOf={(g) => encodeURIComponent(g)} nameOf={name}
             empty={unsure.length ? t("No updates found.") : t("Everything is up to date.")}>
             {(target) => (
-              <div className="stack small">
+              <div className="stack small wide-line">
                 <div className="row between"><b>{name(target)}</b><span className="muted">{kind[groups[target][0].kind] ?? groups[target][0].kind}</span></div>
                 {(removes[target] ?? []).length > 0 && (
-                  <div className="banner warn small">{t("Installing all updates removes {packages}. A person has to approve that.", { packages: removes[target].join(", ") })}</div>
+                  <Note id={`updates/available/list/${encodeURIComponent(target)}/removes`}>{t("Installing all updates removes {packages}. A person has to approve that.", { packages: removes[target].join(", ") })}</Note>
                 )}
                 {groups[target].map((u) => (
                   <div key={u.id} className="row">
@@ -75,7 +74,7 @@ export function Updates() {
         </Section>
         <Section id="updates/rollout" name={t("Coordinated rollout")} sub={t("Order that keeps quorum and updates edge devices before the core")}>
           <div className="stack">
-            {data.plan_error && <div className="banner warn" role="alert">{data.plan_error}</div>}
+            {data.plan_error && <Note id="updates/rollout/plan-error" alert>{data.plan_error}</Note>}
             {data.waves.length > 0 && (
               <Flow label={t("A rollout waits for the maintenance window, runs wave by wave and checks health after each.")}
                 stages={[
@@ -130,7 +129,7 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
     <Section id="updates/opstend" name="OpsTend" sub={own.checked_at ? t("Looked for a new release {when}.", { when: when(own.checked_at, lang) }) : t("Not looked for a new release yet.")}
       action={canAct && own.checking ? <Button id="updates/opstend/check" name={t("Check now")} icon="refresh" small effect="change" call="POST /api/updates/check" busy={busy} onPress={check} /> : undefined}>
       <div className="stack">
-        {failed && <div className="banner warn small" role="alert">{failed}</div>}
+        {failed && <Note id="updates/opstend/error" alert>{failed}</Note>}
         {own.latest && <Text id="updates/opstend/latest" name={t("Newest release")} value={own.latest}>{t("Newest release: {version}", { version: own.latest })}</Text>}
         <div className="row small muted">{Object.entries(own.versions).map(([node, version]) => <span key={node}>{node}: <span className="mono">{version || "–"}</span></span>)}</div>
       </div>

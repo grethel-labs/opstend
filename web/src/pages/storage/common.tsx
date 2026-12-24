@@ -2,8 +2,8 @@
 // words, and the confirmation with one's own password.
 import { useState } from "react";
 import { ApiError } from "../../api";
-import { Text } from "../../elements";
 import { useSession, useT } from "../../lib";
+import { Note } from "../../components/Note";
 import "./storage.css";
 
 export type Kind = "s3" | "sftp" | "webdav" | "internxt" | "rclone" | "rest";
@@ -91,12 +91,4 @@ export function useConfirmation() {
   return { mine, setMine, ready, missing: ready ? false as const : t("Enter your password first.") };
 }
 
-/** A sentence in a coloured box, that Zorec can point at too. */
-export function Note({ id, tone = "warn", alert = false, children }: { id: string; tone?: "warn" | "ok" | "info"; alert?: boolean; children: string }) {
-  const t = useT();
-  return (
-    <Text id={id} name={t("Notice")} value={children}>
-      <div className={`banner ${tone} small`} role={alert ? "alert" : undefined}>{children}</div>
-    </Text>
-  );
-}
+export { Note };

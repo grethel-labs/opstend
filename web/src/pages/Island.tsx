@@ -1,7 +1,8 @@
 // Island mode: what this node does for its own machine while it is cut off, and its journal.
 import { useState } from "react";
 import { api, type IslandEntry, type IslandStatus } from "../api";
-import { Loading, Pill } from "../components/ui";
+import { Note } from "../components/Note";
+import { Loading } from "../components/ui";
 import { Button, Link, List, Section, State, Table, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn, type Island } from "../lib";
 import { Flow } from "../look/drawings";
@@ -35,7 +36,7 @@ export function IslandEntries({ entries, nodes }: { entries: IslandEntry[]; node
       columns={[
         { key: "time", name: t("Time"), numbers: true, cell: (e) => <span className="small">{new Date(e.at).toLocaleString(lang)}</span> },
         ...(nodes ? [{ key: "node", name: t("Node"), cell: (e: IslandEntry) => e.node_name ?? e.node }] : []),
-        { key: "what", name: t("What"), cell: (e) => <>{e.text}{e.ok === false && <> <Pill state="failed">{t("failed")}</Pill></>}</> },
+        { key: "what", name: t("What"), cell: (e) => <>{e.text}{e.ok === false && <> <State tone="bad">{t("failed")}</State></>}</> },
         { key: "who", name: t("Who"), cell: (e) => <span className="small">{e.by || "OpsTend"}</span> },
       ]} />
   );
@@ -47,8 +48,8 @@ export function IslandPage() {
   const canAct = useCan("operator");
   const { data, reload, error } = useData<IslandStatus>("/api/island");
   const [busy, setBusy] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  if (error && !data) return <div className="banner warn" role="alert">{error}</div>;
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  if (error && !data) return <Note id="island/load-error" alert>{error}</Note>;
   if (!data) return <Loading />;
   async function act(app: string, what: "restart" | "backup"): Promise<ActionResult> {
     setBusy(`${app}:${what}`);
@@ -56,11 +57,11 @@ export function IslandPage() {
     try {
       const done = await api.post<{ done: boolean; detail?: string }>(`/api/island/apps/${encodeURIComponent(app)}/${what}`);
       const said = done.done ? t("Done. It is recorded in the journal.") : done.detail ?? t("That did not work");
-      setMessage(said);
+      setMessage({ text: said, ok: done.done });
       return done.done ? { ok: true } : { ok: false, reason: said };
     } catch (e) {
       const reason = String((e as Error).message);
-      setMessage(reason);
+      setMessage({ text: reason, ok: false });
       return { ok: false, reason };
     } finally {
       setBusy(null);
@@ -69,7 +70,7 @@ export function IslandPage() {
   }
   return (
     <>
-      <div className="page-head">
+      <div className="page-head care-head">
         <div>
           <h1>{t("Cut off from the cluster")}</h1>
           <Text id="island/about" name={t("Island mode")} quiet>{t("When a node hears no leader for 90 seconds, it looks after its own machine only, within your automation rules, and records what it does. Once it reaches the cluster again, it hands this journal to the cluster's history.")}</Text>
@@ -81,7 +82,7 @@ export function IslandPage() {
           { things: [{ key: "node", name: data.node.name, note: t("This node"), state: data.active ? { tone: "warn", word: t("Cut off") } : { tone: "ok", word: t("Connected") } }] },
           { by: data.active ? t("no connection") : t("reports"), things: [{ key: "cluster", name: t("The cluster"), note: data.waiting > 0 && !data.active ? t("Handed to the cluster as soon as it answers.") : undefined }] },
         ]} />
-      {message && <div className="banner" role="status">{message}</div>}
+      {message && <div role="status"><Note id="island/said" tone={message.ok ? "ok" : "warn"}>{message.text}</Note></div>}
       {data.active && (
         <div className="grid cols-2">
           <Section id="island/now" name={t("What this node does now")}>
@@ -103,13 +104,13 @@ export function IslandPage() {
         </div>
       )}
       {data.active && data.backups && (
-        <div className="banner" role="note">{t("A copy on the same machine does not protect against losing the machine. The cluster's backups go on once it is reachable again.")}</div>
+        <div role="note"><Note id="island/same-machine" tone="info">{t("A copy on the same machine does not protect against losing the machine. The cluster's backups go on once it is reachable again.")}</Note></div>
       )}
       {data.active && (
         <Section id="island/apps" name={t("Applications of this machine")}>
           <List id="island/apps/list" name={t("Applications of this machine")} items={data.apps} idOf={(a) => a.id} nameOf={(a) => a.name} empty={t("No applications run on this machine.")}>
             {(a) => (
-              <div className="stack small">
+              <div className="stack small wide-line">
                 <div className="row between">
                   <b>{a.name}</b>
                   <span className="muted">{a.checks.length === 0 ? t("Not checked yet") : a.checks[a.checks.length - 1] === "healthy" ? t("Last check passed") : t("Last check failed")}</span>

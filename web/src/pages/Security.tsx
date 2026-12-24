@@ -2,7 +2,8 @@
 // of urgency, with what was fixed lately.
 import { useState } from "react";
 import { api, type Finding, type Insight, type Job } from "../api";
-import { Loading, Pill, useJobFlow } from "../components/ui";
+import { Note } from "../components/Note";
+import { Loading, useJobFlow } from "../components/ui";
 import { BigFact, Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { HostBox } from "../look/drawings";
@@ -10,19 +11,26 @@ import { type ScanSource, useSourceLine, useUnavailable } from "./VulnerabilityD
 import "./care.css";
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
+const TONES = { critical: "bad", high: "bad", medium: "warn", low: "info" } as const;
+
+function useSeverity() {
+  const t = useT();
+  return { critical: t("Critical"), high: t("High"), medium: t("Medium"), low: t("Low") };
+}
 
 export function Security() {
   const t = useT();
   const tn = useTn();
   const lang = useLang();
   const canScan = useCan("operator");
+  const severity = useSeverity();
   const line = useSourceLine();
   const unavailable = useUnavailable();
   const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const flow = useJobFlow();
-  if (error && !data) return <div className="banner warn" role="alert">{error}</div>;
+  if (error && !data) return <Note id="security/load-error" alert>{error}</Note>;
   if (!data) return <Loading />;
   const f = data.findings;
   const source = data.source;
@@ -54,7 +62,7 @@ export function Security() {
   ];
   return (
     <>
-      <div className="page-head">
+      <div className="page-head care-head">
         <div>
           <h1>{t("Security")}</h1>
           <Text id="security/about" name={t("Security")} quiet>{t("Independent scans of packages, images and hardening. Known exploitation (KEV), exploit probability (EPSS) and exposure set the order.")}</Text>
@@ -69,9 +77,9 @@ export function Security() {
         <p className="small"><b>{t("Vulnerability data")}:</b> {line(source)} <Link id="security/source" name={t("Change the source")} to="/apps/system" /></p>
         {source.incomplete > 0 && <p className="small muted">{tn("{count} host or application could not be checked completely; it is listed below as incomplete.", "{count} hosts or applications could not be checked completely; they are listed below as incomplete.", source.incomplete)}</p>}
         {source.unreachable_since
-          ? <div className="banner warn small" data-testid="vulnerability-unavailable">{unavailable(source.unreachable_since, source.problem)}</div>
-          : source.problem && <div className="banner warn small">{source.problem}</div>}
-        {note && <div className="banner warn small" role="alert">{note}</div>}
+          ? <div data-testid="vulnerability-unavailable"><Note id="security/unavailable">{unavailable(source.unreachable_since, source.problem)}</Note></div>
+          : source.problem && <Note id="security/problem">{source.problem}</Note>}
+        {note && <Note id="security/scan-error" alert>{note}</Note>}
       </div>
       <div className="grid cols-4">
         {counts.map(([name, value, hint], i) => <BigFact key={name} id={`security/count/${["high", "exploited", "exposed", "hardening"][i]}`} name={name} value={String(value)} hint={hint} />)}
@@ -82,7 +90,7 @@ export function Security() {
           <div data-testid="release-coverage">
             <List id="security/coverage/list" name={t("Coverage of the running OpsTend release and security services")} items={release} idOf={(r) => r.key} nameOf={(r) => r.name}>
               {({ version: v, service: s }) => v ? (
-                <div className="stack small">
+                <div className="stack small wide-line">
                   <div className="row between">
                     <b>{t("OpsTend")} {v.version}</b>
                     <State tone={v.evidence === "verified" ? "ok" : "warn"}>
@@ -94,7 +102,7 @@ export function Security() {
                   {v.mismatched.length > 0 && <span>{v.mismatched.join("; ")}</span>}
                 </div>
               ) : s && (
-                <div className="stack small">
+                <div className="stack small wide-line">
                   <div className="row between"><b>{s.name}</b><State tone={s.scanned ? "ok" : "warn"}>{s.scanned ? t("image scanned") : t("image not scanned")}</State></div>
                   <span className="muted">{s.node} · {s.images.map((i) => i.image.split("@")[1]?.slice(0, 19) ?? i.image).join(", ")}</span>
                 </div>
@@ -108,14 +116,14 @@ export function Security() {
           stateOf={(x) => (x.severity === "low" ? undefined : x.severity === "medium" ? "warning" : "problem")}
           empty={source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}>
           {(x) => (
-            <div className={`stack small sev-stripe security-finding ${x.severity}`} data-zorec={`finding-${x.id}`}>
+            <div className={`stack small wide-line sev-stripe security-finding ${x.severity}`} data-zorec={`finding-${x.id}`}>
               <div className="row between">
                 <b>{x.title}</b>
                 <div className="row">
                   {x.kev && <State tone="bad">KEV</State>}
                   {x.exposed && <State tone="warn">{t("public")}</State>}
                   {x.epss != null && <State tone="plain">{`EPSS ${(x.epss * 100).toFixed(0)} %`}</State>}
-                  <Pill state={x.severity} />
+                  <State tone={TONES[x.severity]}>{severity[x.severity]}</State>
                 </div>
               </div>
               {x.detail && <span className="muted">{x.detail}</span>}
@@ -130,7 +138,7 @@ export function Security() {
         <Section id="security/fixed" name={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")}>
           <List id="security/fixed/list" name={t("Fixed in the last 30 days")} items={data.resolved} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}>
             {(x) => (
-              <div className="stack small" data-zorec={`fixed-${x.id}`}>
+              <div className="stack small wide-line" data-zorec={`fixed-${x.id}`}>
                 <div className="row between"><b>{x.title}</b><State tone="ok">{t("fixed")}</State></div>
                 <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
                 <span className="muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
@@ -143,7 +151,7 @@ export function Security() {
         <Section id="security/network" name={t("Network segmentation")}>
           <List id="security/network/list" name={t("Network segmentation")} items={data.network} idOf={(i) => encodeURIComponent(i.id)} nameOf={(i) => i.title}>
             {(i) => (
-              <div className={`stack small sev-stripe security-finding ${i.severity}`}>
+              <div className={`stack small wide-line sev-stripe security-finding ${i.severity}`}>
                 <b>{i.title}</b><span className="muted">{i.detail}</span>
                 <div>
                   <Link id={`security/network/list/${encodeURIComponent(i.id)}/firewall`} name={t("View firewall")} to="/network/vlans" look="plain" small />
@@ -162,9 +170,8 @@ export function Security() {
 function Places({ findings }: { findings: Finding[] }) {
   const t = useT();
   const tn = useTn();
+  const words = useSeverity();
   if (findings.length === 0) return null;
-  const words = { critical: t("Failing"), high: t("High"), medium: t("Medium"), low: t("Low") };
-  const tones = { critical: "bad", high: "bad", medium: "warn", low: "info" } as const;
   const by = new Map<string, Finding[]>();
   findings.forEach((x) => by.set(x.target, [...(by.get(x.target) ?? []), x]));
   const open = (n: number) => tn("{count} finding", "{count} findings", n);
@@ -174,7 +181,7 @@ function Places({ findings }: { findings: Finding[] }) {
         {[...by].map(([target, list]) => (
           <HostBox key={target} label={`${target}: ${open(list.length)}`} host={{ key: target, name: target, note: open(list.length) }}
             inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
-              key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: tones[s], word: words[s] },
+              key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: TONES[s], word: words[s] },
             }))} />
         ))}
       </div>
