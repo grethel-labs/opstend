@@ -947,7 +947,8 @@ class Runtime:
             self.fleet(),
             self.engine,
             active,
-            self.registry.names() + UI_ACTIONS,
+            # Only what `POST /api/jobs` takes: the rest is prepared on its own page (#757).
+            [n for n in self.registry.names() if n in actions.FREEFORM] + UI_ACTIONS,
             capabilities=caps,
             fallback=fallback,
             events=self.audit.entries(limit=40),
