@@ -2,11 +2,7 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "overrides": [
     {
-      "files": [
-        "src/pages/Island.tsx",
-        "src/pages/Security.tsx",
-        "src/pages/Updates.tsx"
-      ],
+      "files": [],
       "rules": {
         "react/forbid-elements": "off"
       }

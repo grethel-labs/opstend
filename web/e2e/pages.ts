@@ -40,6 +40,7 @@ export const PAGES = [
   "/network/sources",
   "/security",
   "/updates",
+  "/island",
   "/jobs",
   "/jobs?tab=log",
   "/cluster",
