@@ -44,10 +44,10 @@ export function Updates() {
       <AllAppVersions />
       {unsure.length > 0 && (
         <div className="stack">
-            <Note id="updates/may-be-missing">{t("Updates may be missing for these systems:")}</Note>
-            <List id="updates/unsure" name={t("Updates may be missing for these systems:")} items={unsure} idOf={(h) => encodeURIComponent(h.id)} nameOf={(h) => h.name}>
-              {(h) => <span><Link id={`updates/unsure/${encodeURIComponent(h.id)}/open`} name={h.name} to={`/hosts/${encodeURIComponent(h.id)}`} />: {updateProblem(t, h)}</span>}
-            </List>
+          <Note id="updates/may-be-missing">{t("Updates may be missing for these systems:")}</Note>
+          <List id="updates/unsure" name={t("Updates may be missing for these systems:")} items={unsure} idOf={(h) => encodeURIComponent(h.id)} nameOf={(h) => h.name}>
+            {(h) => <span><Link id={`updates/unsure/${encodeURIComponent(h.id)}/open`} name={h.name} to={`/hosts/${encodeURIComponent(h.id)}`} />: {updateProblem(t, h)}</span>}
+          </List>
         </div>
       )}
       <div className="grid split">
