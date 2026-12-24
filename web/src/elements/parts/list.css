@@ -2,6 +2,8 @@
 .line { --rs: var(--look-line); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 52px; padding: 8px 0; }
 .line > * { min-width: 0; }
 .line:last-child { --rs: transparent; }
+/* What stands in a row over its whole width, so a state can stand at the right edge. */
+.line > .wide-line { flex: 1 1 100%; }
 
 .item { display: grid; gap: 6px; padding: 14px 18px; border-top: 1px solid var(--look-line); }
 .item:first-child, .sketch + .item { border-top: 0; }

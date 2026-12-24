@@ -4,6 +4,5 @@
 .storage-warnings { display: grid; gap: 8px; margin-bottom: 10px; }
 .storage-look { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .storage-look .ask-for { min-width: 0; max-width: 20rem; }
-.line > .wide-line { flex: 1 1 100%; }
 .storage-place { margin-left: auto; }
 .storage-keep { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: 10px; }
