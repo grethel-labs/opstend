@@ -42,6 +42,17 @@ for (const count of [0, 1, 20]) {
 }
 
 test("waiting jobs are notes that only a person approves, one after the other", async ({ page }) => {
+  // The entrance is over after a moment and leaves nothing to read: note each delay as it begins.
+  await page.addInitScript(() => {
+    const seen: number[] = [];
+    Object.assign(window, { noteDelays: seen });
+    new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        const el = target as HTMLElement;
+        if (el.dataset.enter === "note") seen.push(Math.round(parseFloat(getComputedStyle(el).animationDelay) * 1000));
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-enter"] });
+  });
   await settled(page, "/");
   const notes = page.locator('[data-el="ops/waits"] .ops-note');
   await expect(notes.first()).toBeVisible();
@@ -51,8 +62,8 @@ test("waiting jobs are notes that only a person approves, one after the other", 
   const approve = index.find((e) => e.id === `${rows[0].id}/approve`)!;
   expect(approve.actions).toEqual([{ name: "press", effect: "change" }]);
   expect(await page.evaluate((id) => window.page!.invoke(id, "press"), approve.id)).toMatchObject({ ok: false });
-  const delays = await notes.evaluateAll((els) => els.map((el) => Math.round(parseFloat(getComputedStyle(el).animationDelay) * 1000)));
-  expect(delays).toEqual(Array.from({ length: rows.length }, (_, i) => i * 50));
+  await expect.poll(() => page.evaluate(() => (window as unknown as { noteDelays: number[] }).noteDelays))
+    .toEqual(Array.from({ length: rows.length }, (_, i) => i * 50));
 });
 
 test("on a phone what waits for a person comes before the warnings and the first steps", async ({ page }) => {
