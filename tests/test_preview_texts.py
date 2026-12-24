@@ -9,11 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import settings_jobs
-from opstend import actions
+from opstend import actions, settings_change
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress
 from opstend.workloads.plan import isolation_summary
-from settings_jobs import approve
+from settings_jobs import approve, waits
+from test_api_storage import PW as STORAGE_PW
+from test_api_storage import S3
+from test_api_storage import add as add_storage
 from test_api_storage import api as api
 
 client = settings_jobs.client
@@ -102,3 +105,16 @@ def test_the_mail_server_is_named_when_mail_is_switched_on_again(client: Any) ->
     assert approve(client, r.json())["state"] == "succeeded"
     said = ask(client, {"notifications/enabled": True})
     assert "Messages are sent by E-mail through smtp.example.org" in said, said
+
+
+def test_the_retention_of_backup_targets_is_said_in_words(api: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr(settings_change, "old_nodes", lambda *_a, **_k: [])
+    one = add_storage(api).json()["id"]
+    two = add_storage(api, "Offsite", target={**S3, "bucket": "other"}).json()["id"]
+    keep = {"daily": 3, "weekly": 4, "monthly": 6}
+    targets = {"backup_targets": [{"location": one}, {"location": two, "keep": keep}]}
+    body = {**targets, "your_password": STORAGE_PW}
+    job = waits(api, api.put("/api/storage/rules", json=body))
+    said = job["steps"][0]["effect"]
+    assert "Offsite changes (daily copies: 7 → 3)" in said, said
+    assert "{" not in said

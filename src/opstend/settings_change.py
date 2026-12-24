@@ -229,16 +229,19 @@ def _objects(old: Any, new: Any, masks: tuple[str, ...], names: dict[str, str]) 
         v = o.get(k)
         return json.dumps(_beginning(v) if v and k in masks else v, ensure_ascii=False)
 
+    def changes(a: Doc, b: Doc, k: str) -> list[str]:
+        if k not in masks and (isinstance(a.get(k), dict) or isinstance(b.get(k), dict)):
+            return _inside(k, a.get(k) or {}, b.get(k) or {}, bool(a))
+        return [f"{k}: {text(a, k)} → {text(b, k)}" if a else f"{k}: {text(b, k)}"]
+
     had, has = ({str(o["id"]): o for o in x or []} for x in (old, new))
     out: list[str] = []
     for key in dict.fromkeys([*had, *has]):
         a, b = had.get(key, {}), has.get(key, {})
         name = str((b or a).get("label") or names.get(key, key))
-        shown = "; ".join(
-            f"{k}: {text(a, k)} → {text(b, k)}" if a and b else f"{k}: {text(b, k)}"
-            for k in b
-            if a.get(k) != b.get(k)
-        )[:LONGEST]
+        shown = joined((x for k in b if a.get(k) != b.get(k) for x in changes(a, b, k)), "; ")
+        if len(shown) > LONGEST:
+            shown = shown[:LONGEST]
         if not b:
             out.append(tr("{name} is removed", name=name))
         elif not a:
@@ -248,6 +251,43 @@ def _objects(old: Any, new: Any, masks: tuple[str, ...], names: dict[str, str]) 
     if not out and old != new:
         out.append(tr("another order"))
     return out
+
+
+def _named(path: str) -> str:
+    """The words for a field inside a field; its own name where there are none."""
+    words = {
+        "keep.daily": tr("daily copies"),
+        "keep.weekly": tr("weekly copies"),
+        "keep.monthly": tr("monthly copies"),
+    }
+    return words.get(path) or path.replace(".", " ").replace("_", " ")
+
+
+def _inside(path: str, old: Any, new: Any, changed: bool) -> list[str]:
+    """What changes inside a field that is itself an object, field by field in words.
+    `changed`: there is a before to say."""
+    if isinstance(old, dict) or isinstance(new, dict):
+        old, new = old or {}, new or {}
+        return [
+            line
+            for k in dict.fromkeys([*old, *new])
+            if not changed or old.get(k) != new.get(k)
+            for line in _inside(f"{path}.{k}", old.get(k), new.get(k), changed)
+        ]
+    before, after = (_plainly(v) for v in (old, new))
+    if not changed:
+        return [tr("{setting}: {after}", setting=_named(path), after=after)]
+    return [tr("{setting}: {before} → {after}", setting=_named(path), before=before, after=after)]
+
+
+def _plainly(value: Any) -> str:
+    if isinstance(value, bool):
+        return tr("yes") if value else tr("no")
+    if value in (None, "", []):
+        return tr("empty")
+    if isinstance(value, list):
+        return ", ".join(map(str, value))
+    return str(value)
 
 
 def _beginning(value: Any) -> str:
