@@ -237,6 +237,9 @@ test("a second factor is set up with a code from an authenticator app", async ({
     await mine.getByLabel("Code", { exact: true }).fill(totp(key));
     await mine.getByRole("button", { name: "Turn on", exact: true }).click();
     await expect(mine.getByTestId("recovery-codes")).toContainText("-");
+    const known = await mine.evaluate(() => JSON.stringify((window as any).page.index()));
+    expect(known).not.toContain(key);
+    expect(known).not.toContain((await mine.getByTestId("recovery-codes").innerText()).split("\n")[0]);
     const recovery = (await mine.getByTestId("recovery-codes").innerText()).split("\n")[0];
     await mine.getByRole("button", { name: "I have saved them" }).click();
     await expect(mine.getByText("10 recovery codes left")).toBeVisible();
