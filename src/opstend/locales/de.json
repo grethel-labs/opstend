@@ -5727,6 +5727,7 @@
  "hours (1 to 24)": "Stunden nachsehen (1 bis 24)",
  "https://, or http:// only for an address inside your own network.": "https://, oder http:// nur für eine Adresse in deinem eigenen Netz.",
  "ids use lowercase letters, digits and dashes": "IDs bestehen aus Kleinbuchstaben, Ziffern und Bindestrichen",
+ "image configuration": "der Image-Konfiguration",
  "image has no tag; OpsTend pins it to a digest on deploy": "Image ohne Tag; OpsTend fixiert beim Deploy den Digest",
  "image not scanned": "Image nicht gescannt",
  "image scanned": "Image gescannt",

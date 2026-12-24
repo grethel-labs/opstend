@@ -215,7 +215,9 @@ def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:
                 title=s["title"],
                 rule=s["rule"],
                 severity=_severity(s["severity"]),
-                where=s["location"],
+                where=tr("image configuration")
+                if s["location"] == imagechecks.CONFIGURATION
+                else s["location"],
             )
             for s in check.secrets
         ]

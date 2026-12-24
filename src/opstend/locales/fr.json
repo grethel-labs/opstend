@@ -5727,6 +5727,7 @@
  "hours (1 to 24)": "heures (1 à 24)",
  "https://, or http:// only for an address inside your own network.": "https://, ou http:// uniquement pour une adresse dans votre propre réseau.",
  "ids use lowercase letters, digits and dashes": "les identifiants utilisent des lettres minuscules, des chiffres et des tirets",
+ "image configuration": "la configuration de l’image",
  "image has no tag; OpsTend pins it to a digest on deploy": "l'image n'a pas d'étiquette ; OpsTend la fige sur un condensat au déploiement",
  "image not scanned": "image non analysée",
  "image scanned": "image analysée",
