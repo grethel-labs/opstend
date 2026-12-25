@@ -13,6 +13,7 @@ from opstend.ai_tools import bridge, catalog
 from opstend.api.app import build_app
 from opstend.api.auth import Role, Session
 from opstend.config import Config
+from opstend.i18n import translate
 from opstend.runtime import Runtime
 from opstend.subscriptions import changes, lookup, store
 from opstend.workloads import subscribed
@@ -247,7 +248,8 @@ def test_the_reason_keeps_the_full_stop_after_an_allowlist(client):
     })  # fmt: skip
     assert r.status_code == 200, r.text
     reason = client.get(f"/api/jobs/{r.json()['id']}").json()["job"]["reason"]
-    assert "Internet nur für: api.example.org." in reason, reason
+    said = translate("Internet only for: {hosts}", "de").format(hosts="api.example.org")
+    assert f"{said}." in reason, reason
 
 
 def test_zorec_offers_no_button_for_an_installation_with_a_secret_in_it(client):
