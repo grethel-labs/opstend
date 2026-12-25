@@ -908,6 +908,13 @@
     "search"
    ]
   },
+  "MCP list_subscriptions": {
+   "required": [],
+   "body": [
+    "limit",
+    "search"
+   ]
+  },
   "MCP list_systems": {
    "required": [],
    "body": [
@@ -1002,6 +1009,21 @@
     "id"
    ]
   },
+  "MCP prepare_application_install": {
+   "required": [
+    "body:adapter",
+    "body:id",
+    "body:name"
+   ],
+   "body": [
+    "adapter",
+    "host",
+    "id",
+    "name",
+    "settings",
+    "subscriptions"
+   ]
+  },
   "MCP prepare_application_settings": {
    "required": [
     "body:id",
@@ -1078,6 +1100,10 @@
    "body": [
     "id"
    ]
+  },
+  "MCP prepare_password_manager_disconnect": {
+   "required": [],
+   "body": []
   },
   "MCP prepare_protected_publication": {
    "required": [
@@ -1171,6 +1197,24 @@
     "changes"
    ]
   },
+  "MCP prepare_subscription_binding": {
+   "required": [
+    "body:id",
+    "body:subscriptions"
+   ],
+   "body": [
+    "id",
+    "subscriptions"
+   ]
+  },
+  "MCP prepare_subscription_follow": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
   "MCP prepare_update_review": {
    "required": [
     "body:id"
@@ -1211,6 +1255,10 @@
    "body": []
   },
   "MCP publication_sign_in_source": {
+   "required": [],
+   "body": []
+  },
+  "MCP read_password_manager_now": {
    "required": [],
    "body": []
   },

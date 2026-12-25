@@ -15,7 +15,7 @@ const id = (key: string, name = "") => targets[key].replace("{app}", APP).replac
 const element = (page: Page, at: string) => page.locator(`#main [data-el="${at}"]`);
 
 test("every target of the server's guidance is checked here", () => {
-  expect(Object.keys(targets).sort()).toEqual(["application.backups", "application.jobs", "application.setting", "application.settings", "identity.import"]);
+  expect(Object.keys(targets).sort()).toEqual(["application.backups", "application.jobs", "application.setting", "application.settings", "identity.import", "subscriptions.new_service", "subscriptions.password_manager", "subscriptions.search", "subscriptions.service"]);
 });
 
 test("the parts of an application and the identity import are elements", async ({ page }) => {
@@ -23,6 +23,16 @@ test("the parts of an application and the identity import are elements", async (
   for (const key of ["application.settings", "application.backups", "application.jobs"]) await expect(element(page, id(key))).toBeAttached();
   await settled(page, "/settings?tab=users");
   await expect(element(page, id("identity.import"))).toBeAttached();
+});
+
+test("the places of the page Subscriptions are elements", async ({ page }) => {
+  await settled(page, "/subscriptions");
+  for (const key of ["subscriptions.new_service", "subscriptions.password_manager"]) await expect(element(page, id(key))).toBeAttached();
+  await expect(element(page, id("subscriptions.service", "tmdb"))).toBeAttached();
+  await settled(page, "/subscriptions/mine");
+  // A service without an entry is behind "Show more": Zorec searches for it first.
+  await element(page, id("subscriptions.search")).locator("input").fill("tmdb");
+  await expect(element(page, id("subscriptions.service", "tmdb"))).toBeAttached();
 });
 
 test("every setting a person may change has its id, for every application of the catalog", async ({ page }) => {

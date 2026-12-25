@@ -325,6 +325,14 @@ In `GET /api/workloads/{id}/config` an item carries
 `nowhere`, `gone`. While OpenBao or the password manager cannot be read the row says
 which of the two it waits for, not `nowhere`.
 
+### Zorec and AI programs
+
+The tools are in [mcp.md](mcp.md#subscriptions). No value goes through a model. A model
+never has an administrator's rights in a binding, and binds no person's entry itself:
+text it read could make it do that, and a policy approve the job. The person presses a
+button, which names whose entry goes into which application; so does the job.
+"Removed on purpose" (`lost/confirm`) has no tool.
+
 ### Order
 
 1. **Proof first**: on a throwaway machine, OpsTend's account reads an entry of a shared

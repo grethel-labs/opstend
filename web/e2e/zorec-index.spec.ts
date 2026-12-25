@@ -215,3 +215,43 @@ test("sharing typed values is one switch in the settings, off, and only prepares
   await expect(part).toContainText("off");
   expect(await tab.evaluate(() => page.twice())).toEqual([]);
 });
+
+test("equal names in one answer get ids of their own, and each button sends its own", async ({ page: tab }) => {
+  const power = (workload: string) => ({ title: "Restart it", action: "workload.power", params: { workload, action: "restart" } });
+  const offer = (name: string) => ({ title: "Same offer", action: "x", tool: name, params: {}, preview: name });
+  const link = { label: "Jobs", href: "#/jobs" };
+  const drawing = { ...step("diagram", ""), value: "@startuml\na->b\n@enduml", label: "Flow" };
+  const command = { target: "host:a", command: "uptime", why: "", kind: "look", decision: "confirm" };
+  const prepared: unknown[] = [];
+  await tab.route("**/api/zorec", (route) => route.fulfill({ json: {
+    text: "Twice.", source: "model", model: "m", provider: "p", seconds: 1,
+    links: [link, link], actions: [power("one"), power("two"), offer("first"), offer("second")], ui: [drawing, drawing], commands: [command, command] } }));
+  await tab.route("**/api/zorec/prepare", (route) => { prepared.push(route.request().postDataJSON()); return route.fulfill({ status: 409, json: { detail: "no" } }); });
+  await settled(tab, "/network");
+  await ask(tab);
+  const ids = () => window_(tab).locator(".msg:not(.me) [data-el]").evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-el")!.replace(/^zorec\/[^/]+\//, "")));
+  for (const id of ["do/Restart it", "prepare/Same offer", "link/#/jobs", "diagram/Flow", "command/a/uptime/run", "command/a/uptime/skip"])
+    await expect.poll(ids).toEqual(expect.arrayContaining([id, id.replace(/(\/run|\/skip)?$/, "~2$1")]));
+  expect(await tab.evaluate(() => page.twice())).toEqual([]);
+  for (const id of ["do/Restart it", "do/Restart it~2", "prepare/Same offer", "prepare/Same offer~2"])
+    await window_(tab).locator(`[data-el$="/${id}"]`).click();
+  await expect.poll(() => prepared.length).toBe(4);
+  expect(prepared).toEqual([
+    expect.objectContaining({ job: expect.objectContaining({ target: "one" }) }),
+    expect.objectContaining({ job: expect.objectContaining({ target: "two" }) }),
+    { tool: "first", arguments: {} },
+    { tool: "second", arguments: {} },
+  ]);
+});
+
+test("he brings a service of My subscriptions forward, also one without an entry", async ({ page: tab }) => {
+  await stub(tab, [
+    step("navigate", "#/subscriptions/mine"),
+    step("invoke", "subscriptions/search", { action: "set", value: "tmdb" }),
+    step("highlight", "subscriptions/tiles/tmdb"),
+  ]);
+  await settled(tab, "/jobs");
+  await ask(tab);
+  await expect(tab.getByRole("searchbox", { name: "Search services" })).toHaveValue("tmdb");
+  await expect(element(tab, "subscriptions/tiles/tmdb")).toBeVisible();
+});

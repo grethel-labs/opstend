@@ -257,6 +257,25 @@ async def own_names(rt: Runtime, w: Workload, adapter: Adapter, person: str) -> 
     return out
 
 
+def bindings_said(rt: Runtime, application: str, chosen: Mapping[str, str]) -> list[str]:
+    """Whose entry goes into which application, a sentence per service, for whoever decides
+    about the job and for the button of Zorec."""
+    out = []
+    for service, holder in sorted(chosen.items()):
+        name = store.service_of(rt, service).name
+        person = None if holder == TYPED else store.person_of(holder)
+        if person is not None:
+            out.append(tr("{application} gets {service} from {person}'s entry.",
+                          application=application, service=name, person=person))  # fmt: skip
+        elif holder == store.HOUSEHOLD:
+            out.append(tr("{application} gets {service} from the household's entry.",
+                          application=application, service=name))  # fmt: skip
+        else:
+            out.append(tr("{application} keeps the value for {service} that a person typed.",
+                          application=application, service=name))  # fmt: skip
+    return out
+
+
 def said(rt: Runtime, taken: Taken) -> list[str]:
     """Where the values a job takes over come from, a sentence per service: the entry that
     changed need not be the one the lookup finds now."""

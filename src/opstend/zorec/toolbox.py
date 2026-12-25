@@ -21,8 +21,9 @@ from mcp import Client, types
 from starlette.types import ASGIApp
 
 from opstend.ai_tools import bridge, server
-from opstend.ai_tools.catalog import FOR_ZOREC, Tool
+from opstend.ai_tools.catalog import BY_NAME, FOR_ZOREC, Tool
 from opstend.api.auth import RANK, Role, Session
+from opstend.i18n import tr
 from opstend.zorec.commands import Kind, classify, decide
 from opstend.zorec.page import MARKS, Page, Refused
 
@@ -161,6 +162,8 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
             if len(found.offers) >= 5:
                 raise bridge.ToolError("five buttons are enough for one answer")
             preview = await _checked(toolbox, tool, arguments)
+            said = await _bindings(toolbox, tool, arguments)
+            preview = "\n".join([*said, *([preview] if preview else [])])
             entry = {"title": label or tool.title, "tool": tool.name, "arguments": arguments}
             if preview:
                 entry["preview"] = preview
@@ -201,14 +204,57 @@ def offers(toolbox: Toolbox, found: Collected, *, agent: bool = False) -> list[s
     return [make(tool) for tool in toolbox.changing(human_admin_offer=not agent)]
 
 
+# Tools that choose whose credentials an application gets: their button says it.
+BINDING = ("prepare_subscription_binding", "prepare_application_install")
+
+
+async def _bindings(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> list[str]:
+    """Which entry goes into which application, in OpsTend's words: the button's own text
+    is the model's, this is not."""
+    chosen = arguments.get("subscriptions")
+    if tool.name not in BINDING or not isinstance(chosen, dict) or not chosen:
+        return []
+    name = str(arguments.get("name") or "")
+    if tool.name == "prepare_subscription_binding":
+        look = BY_NAME["get_application"]
+        found = await bridge.call(toolbox.app, toolbox.session, look, {"id": arguments["id"]})
+        name = str(found.get("workload", found).get("name") or arguments["id"])
+    listed = await bridge.call(
+        toolbox.app, toolbox.session, BY_NAME["list_subscriptions"], {"limit": 500}
+    )
+    names = {s["id"]: s["name"] for s in listed["services"]}
+    out = []
+    for service, holder in sorted(chosen.items()):
+        service_name = names.get(service, str(service))
+        kind, _, person = str(holder).partition(":")
+        if kind == "person":
+            out.append(tr("{application} gets {service} from {person}'s entry.",
+                          application=name, service=service_name, person=person))  # fmt: skip
+        elif kind == "household":
+            out.append(tr("{application} gets {service} from the household's entry.",
+                          application=name, service=service_name))  # fmt: skip
+        else:
+            out.append(tr("{application} keeps the value for {service} that a person typed.",
+                          application=name, service=service_name))  # fmt: skip
+    return out
+
+
 async def _checked(toolbox: Toolbox, tool: Tool, arguments: dict[str, Any]) -> str:
     """Ask the tool's check whether its button would work: raises `ToolError` with the
     reason when not, so that the model hears it now. The check may name the target as it
     really is (a Proxmox system by its cluster name): the button then uses that."""
     if tool.check is None:
         return ""
+    asked = arguments
+    if isinstance(arguments.get("subscriptions"), dict):
+        # The check runs in the model's session, which may not bind a person's entry. It
+        # sees the household's in its place; the person's button is checked as that person.
+        asked = {**arguments, "subscriptions": {
+            service: "household" if str(holder).startswith("person:") else holder
+            for service, holder in arguments["subscriptions"].items()
+        }}  # fmt: skip
     found = await bridge.call(
-        toolbox.app, toolbox.session, dataclasses.replace(tool, path=tool.check), arguments
+        toolbox.app, toolbox.session, dataclasses.replace(tool, path=tool.check), asked
     )
     if not isinstance(found, dict):
         return ""
@@ -291,6 +337,7 @@ def app_tools(
     may_change: bool = False,
     host_guidance: bool = False,
     application_guidance: bool = False,
+    admin: bool = False,
 ) -> list[server.Local]:
     """Zorec acting in the web app: open a page, mark, do what an element offers, draw."""
 
@@ -371,6 +418,46 @@ def app_tools(
             ),
         ),
     ]
+
+    def subscriptions_page(args: dict[str, Any]) -> str:
+        what = str(args["what"])
+        mine = args.get("whose") == "mine"
+        if what not in ("entry", "new_service", "password_manager"):
+            raise bridge.ToolError("what is entry, new_service or password_manager")
+        if not admin and not (what == "entry" and mine):
+            raise bridge.ToolError(
+                "only an administrator does this; a person's own entry is on My subscriptions"
+            )
+        add("navigate", "#/subscriptions/mine" if mine and what == "entry" else "#/subscriptions")
+        service = str(args.get("service") or "")
+        if what == "entry" and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", service):
+            # A service without an entry is behind "Show more": the search brings it forward.
+            add("invoke", PAGE_TARGETS["subscriptions.search"], service, action="set")
+            add("highlight", PAGE_TARGETS["subscriptions.service"].format(name=service))
+        elif what != "entry":
+            add("highlight", PAGE_TARGETS[f"subscriptions.{what}"])
+        return {
+            "entry": "Tell the person to open the service and set or remove the values there.",
+            "new_service": "Tell the person to press Add a service and fill in the form.",
+            "password_manager": "Tell the person to enter the sign-in of OpsTend's own account "
+            "there and to press Connect as a job.",
+        }[what] + " Never ask for a password or key here."
+
+    tools.append(
+        _own(
+            "guide_subscriptions",
+            "Open the page Subscriptions where a person does what you cannot: set or remove "
+            "an entry (their own with whose=mine), add a service of the fleet's own, or connect "
+            "the password manager.",
+            {
+                "what": {"type": "string", "enum": ["entry", "new_service", "password_manager"]},
+                "service": text,
+                "whose": {"type": "string", "enum": ["household", "mine"]},
+            },
+            ["what"],
+            subscriptions_page,
+        )
+    )
     if application_guidance:
 
         def application_id(value: Any) -> str:

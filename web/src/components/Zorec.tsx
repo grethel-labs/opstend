@@ -21,6 +21,7 @@ import { Icon } from "./Icon";
 import { Pill } from "./Pill";
 import { useWholeValues } from "./jobFlow";
 import { Text } from "./ZorecText";
+import { named } from "./zorecNames";
 
 type Ui = Wanted | (Omit<Wanted, "kind"> & { kind: "navigate" }) | (Omit<Wanted, "kind"> & { kind: "diagram" });
 type Answer = {
@@ -652,25 +653,25 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
               )}
               {m.answer && (m.answer.links.length > 0 || m.answer.actions.length > 0 || m.answer.ui?.some((u) => u.kind === "diagram")) && (
                 <div className="chips">
-                  {m.answer.links.map((l) => <Link key={l.href} id={`zorec/${m.id}/link/${l.href}`} name={l.label} to={l.href.replace(/^#/, "")} look="plain" small />)}
-                  {m.answer.ui?.filter((u) => u.kind === "diagram").map((u) => (
-                    <Button key={u.value} id={`zorec/${m.id}/diagram/${u.label}`} name={u.label || t("Diagram")} effect="look" small icon="diagram" onPress={() => openSketch(u.label || t("Diagram"), u.value)} />
+                  {named(m.answer.links, (l) => l.href).map(([as, l]) => <Link key={as} id={`zorec/${m.id}/link/${as}`} name={l.label} to={l.href.replace(/^#/, "")} look="plain" small />)}
+                  {named(m.answer.ui?.filter((u) => u.kind === "diagram") ?? [], (u) => u.label ?? "").map(([as, u]) => (
+                    <Button key={as} id={`zorec/${m.id}/diagram/${as}`} name={u.label || t("Diagram")} effect="look" small icon="diagram" onPress={() => openSketch(u.label || t("Diagram"), u.value)} />
                   ))}
-                  {m.answer.actions.filter((a) => !a.preview).map((a) => (
-                    <Button key={a.title} id={`zorec/${m.id}/do/${a.title}`} name={a.title} effect="change" look="primary" small icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
+                  {named(m.answer.actions.filter((a) => !a.preview), (a) => a.title).map(([as, a]) => (
+                    <Button key={as} id={`zorec/${m.id}/do/${as}`} name={a.title} effect="change" look="primary" small icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
                   ))}
                 </div>
               )}
-              {m.answer?.actions.filter((a) => a.preview).map((a) => (
+              {named(m.answer?.actions.filter((a) => a.preview) ?? [], (a) => a.title).map(([as, a]) => (
                 // A change Zorec checked already: what it would do, and one clear button.
-                <div key={a.title} className="offer" data-testid="zorec-offer">
+                <div key={as} className="offer" data-testid="zorec-offer">
                   <b>{a.title}</b>
                   <pre className="offer-preview">{a.preview}</pre>
-                  <Button id={`zorec/${m.id}/prepare/${a.title}`} name={t("Prepare for approval")} effect="change" look="primary" icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
+                  <Button id={`zorec/${m.id}/prepare/${as}`} name={t("Prepare for approval")} effect="change" look="primary" icon="arrow" onPress={async () => { await act(m.id, a); return done; }} />
                 </div>
               ))}
-              {m.cmds?.map((c, i) => (
-                <CommandCard key={i} id={`zorec/${m.id}/command/${targetLabel(c.target)}/${c.command}`} c={c}
+              {named(m.cmds ?? [], (c) => `${targetLabel(c.target)}/${c.command}`).map(([as, c], i) => (
+                <CommandCard key={as} id={`zorec/${m.id}/command/${as}`} c={c}
                   onRun={() => runCmd(m.id, i, true).then(() => followUp(m.id))}
                   onSkip={() => { patchCmd(m.id, i, { state: "skipped" }); followUp(m.id); }} />
               ))}

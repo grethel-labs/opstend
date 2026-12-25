@@ -47,7 +47,7 @@ Browsers and programs that trusted the old certificate must then trust the new o
 | --- | --- |
 | Read the state of systems, VMs and containers, applications, backups, network, security findings, updates, jobs, events and the cluster | Approve or reject any job, its own included |
 | Ask Zorec, or hand it a task ([Zorec in other agent systems](agents.md)) | See or set a password, key or any other secret |
-| With *prepare*: prepare jobs for applications, including non-secret settings, outbound allowlists and group-protected HTTPS publications. Prepare jobs for VMs and containers, update rollouts and network fixes. They wait until a person approves them. A separate [host management grant](#manage-hosts) can authorize host changes | Install applications, enter application credentials, manage users or tokens, open consoles, change system settings |
+| With *prepare*: prepare jobs for applications, including non-secret settings, installing from the catalog, choosing the household's entry for a service and taking changed entries over, outbound allowlists and group-protected HTTPS publications. Prepare jobs for VMs and containers, update rollouts and network fixes. They wait until a person approves them. A separate [host management grant](#manage-hosts) can authorize host changes | Enter application credentials, bind a person's own entry, manage users or tokens, open consoles, change system settings |
 
 These rules do not depend on the model behaving well:
 
@@ -151,6 +151,17 @@ Names, descriptions and input schemas come from the server (`tools/list`); the l
 depends on the access's rights. Tools whose names start with `prepare_` submit a job. Each job requires
 human or server policy authorization. Tools that return lists take `search` and `limit`. Very large results are cut, and
 say so. The list lives in one place, `src/opstend/ai_tools/catalog.py`.
+
+### Subscriptions
+
+`list_subscriptions` says who has an entry and what uses it, never a value.
+`prepare_subscription_binding`, `prepare_application_install` and
+`prepare_subscription_follow` prepare the same jobs as the pages; a password or key is
+never a parameter. A person's own entry is bound only when that person, or an
+administrator, presses the button Zorec offers; an AI that tries itself is refused.
+`read_password_manager_now` reads at most once a minute. Disconnecting the password
+manager is an administrator's, so only Zorec offers it, to an administrator. Connecting,
+setting and removing entries and adding a service stay on the page; Zorec opens it.
 
 ## Tested
 

@@ -80,7 +80,13 @@ def request_for(tool: Tool, arguments: dict[str, Any]) -> tuple[str, dict[str, A
 
 
 def narrow(tool: Tool, found: Any, arguments: dict[str, Any]) -> Any:
-    """Apply `search` and `limit` to the list in an answer."""
+    """Apply `search` and `limit` to the list in an answer, and `bare_job` to a job."""
+    if tool.bare_job and isinstance(found, dict) and "steps" in found:
+        steps = [
+            {k: v for k, v in x.items() if k != "params"} if isinstance(x, dict) else x
+            for x in found["steps"]
+        ]
+        return {**found, "steps": steps}
     if tool.items is None:
         return found
     entries = found if tool.items == "" else found.get(tool.items)
