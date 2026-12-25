@@ -49,6 +49,8 @@ html[data-touring] [data-mark] { scroll-margin-top: 80px; }
 
 /* a row is as wide as its list: its state word stands at the right edge */
 :is([data-el^="ops/"], [data-el^="sheet/"]) .line > .item { flex: 1 1 100%; }
+/* also when a long title leaves no room beside it and it goes to a line of its own */
+:is([data-el^="ops/"], [data-el^="sheet/"]) .line .row.between > :last-child { margin-left: auto; }
 [data-el="ops/control"] .fact dd { justify-self: end; text-align: right; }
 
 /* on a phone a warning's button goes under its words */
