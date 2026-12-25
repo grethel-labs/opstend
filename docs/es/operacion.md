@@ -22,6 +22,8 @@ En la página **Tareas**, una tarea que espera una aprobación o la ventana de m
 
 API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start` y `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funciona como antes.
 
+Un trabajo que una persona preparó con un botón ofrecido por Zorec dice **Preparado por Zorec** en su página y en su entrada `job.preview` del registro (`drafted_by`); quien lo pidió sigue siendo la persona. Qué se avisa cuando falla: [notificaciones](../notifications.md).
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
