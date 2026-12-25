@@ -148,7 +148,9 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   function stays(hash: string) {
     const [path, query] = hash.replace(/^#/, "").split("?");
     if (inJob && path === `/jobs/${inJob}`) return true;
-    return decodeURIComponent(path) === `/apps/${workload}` && new URLSearchParams(query).get("tab") === "config";
+    // Compared as written, never decoded: a broken "%" in a typed address must not throw while drawing.
+    const here = path === `/apps/${workload}` || path === `/apps/${encodeURIComponent(workload)}`;
+    return here && new URLSearchParams(query).get("tab") === "config";
   }
 
   const blocks = visibleBlocks(config);
