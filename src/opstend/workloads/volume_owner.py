@@ -772,9 +772,12 @@ def reclaim(original: str, copy: str, disk: Disk) -> dict[str, Any]:
     read from Podman here: the caller only names the two containers."""
     ours, theirs = container_facts(original), container_facts(copy)
     if ours is None or theirs is None or not ours[0] or ours[0] != theirs[0]:
-        raise Refused("request")
-    if theirs[1] or theirs[2].uid or theirs[2].gid:
-        raise Refused("request")  # only a stopped copy that has no range of its own
+        raise Refused("copy_other")
+    # Only a stopped copy that has no range of its own.
+    if theirs[1]:
+        raise Refused("copy_runs")
+    if theirs[2].uid or theirs[2].gid:
+        raise Refused("copy_mapped")
     check_pool(ours[2])
     moved, left = 0, []
     for name in sorted(ours[3] & theirs[3]):
@@ -1109,6 +1112,21 @@ def explain(stderr: str, service: str) -> str:
     if reason == "changed":
         return tr(
             "The data of {service} changed while OpsTend gave it to its new container. Nothing should run with it meanwhile; try again.",
+            service=service,
+        )  # fmt: skip
+    if reason == "copy_runs":
+        return tr(
+            "The old copy {service} still runs, so its files cannot be given to another user. Stop it, then try again.",
+            service=service,
+        )  # fmt: skip
+    if reason == "copy_mapped":
+        return tr(
+            "The old copy {service} already has a user range of its own, so there is nothing to create anew. Look for findings again.",
+            service=service,
+        )  # fmt: skip
+    if reason == "copy_other":
+        return tr(
+            "The old copy {service} and its original do not belong to the same application, so no files are given from one to the other. Remove the old copy instead.",
             service=service,
         )  # fmt: skip
     if reason == "request" and said.get("volume"):
