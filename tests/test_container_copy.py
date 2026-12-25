@@ -201,3 +201,23 @@ async def test_a_failed_copy_leaves_nothing_behind_and_tells_no_secret(fails):
 def test_the_agent_refuses_podmans_own_clone():
     with pytest.raises(PermissionError, match="loses its protection"):
         check(["podman", "container", "clone", "tpl", "copy"])
+
+
+HARDENED = ["--cap-drop=ALL", "--security-opt=no-new-privileges", "--userns=auto"]
+
+
+@pytest.mark.parametrize(
+    "volume, said",
+    [
+        (["--volume", "data:/data:idmap=uids=0-1000-10;gids=0-1000-10"], "user mapping of its own"),
+        (["--mount", "source=data,target=/data,idmap"], "user mapping of its own"),
+        (["--volume", "data:/data:shared"], "shared or slave"),
+        (["--mount", "source=data,target=/data,bind-propagation=rslave"], "shared or slave"),
+    ],
+)
+async def test_a_volume_a_copy_cannot_keep_is_named(volume, said):
+    """(#849) Said in a sentence, before the agent refuses something it cannot read."""
+    podman = Podman([*HANDMADE[:2], *HARDENED, *volume, *HANDMADE[-1:]])
+    with pytest.raises(RuntimeError, match=said):
+        await _clone(podman)
+    assert podman.calls == []
