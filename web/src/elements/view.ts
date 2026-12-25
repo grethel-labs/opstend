@@ -114,6 +114,8 @@ export class PageView {
     const spec = this.register.spec(id);
     if (!spec || id === ROOT || !(kind in WORDS)) return false;
     this.register.mark(id, { kind, owner, why });
+    // What stands in a closed group is opened, or the mark would not be seen.
+    for (let box = this.register.place(id)?.closest("details"); box; box = box.parentElement?.closest("details")) box.open = true;
     this.draw(id);
     if (owner === "zorec") announce(`${spec.name}: ${why ?? this.say(WORDS[kind])}`);
     return true;

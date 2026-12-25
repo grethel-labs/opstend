@@ -1,0 +1,7 @@
+.group { border-bottom: 1px solid var(--look-line); }
+.group:last-child { border-bottom: 0; }
+/* The whole heading opens and closes the group, and is high enough for a finger. */
+.group > summary { cursor: pointer; min-height: 48px; padding: 10px 0; overflow-wrap: anywhere; }
+.group > summary:focus-visible, .group > .list:focus-visible { outline: 3px solid var(--look-focus); outline-offset: 2px; }
+.group > summary > * { display: inline-flex; vertical-align: top; max-width: calc(100% - 1.5em); }
+.group > .list.bounded { max-height: min(60vh, 24rem); overflow-y: auto; padding-inline: 2px 8px; }
