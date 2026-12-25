@@ -5,14 +5,16 @@ saw its target half made, and said that nothing was to be done.
 """
 
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from opstend import notify
 from opstend.cluster.consensus import NotLeader, Role
 from opstend.config import Config
 from opstend.core.jobs import RESUMABLE, FunctionAction, Job, JobState, Step, StepState
-from opstend.runtime import Runtime
+from opstend.runtime import STUCK_ROUNDS, Runtime
 
 GOES_ON = sorted(RESUMABLE)[0]  # an action that carries on after a restart
 ENDS = "test.other"
@@ -226,3 +228,67 @@ async def test_an_error_after_the_write_is_not_taken_for_a_failed_write(lead, mo
     with pytest.raises(RuntimeError, match="went away"):
         await lead.rt.engine.adopt(left)
     assert lead.rt.engine.get(left).state == JobState.SCHEDULED
+
+
+async def test_a_takeover_that_never_gets_written_is_told_once_and_then_goes(lead, monkeypatch):
+    """#779: the job stays as it is, and somebody hears of it: once, with the job and why."""
+    rt = lead.rt
+    left = await lead.add("Restart the wiki", action=GOES_ON, interrupted=True)
+    put = rt.engine._writer
+
+    async def down(_command):
+        raise RuntimeError("the majority did not answer")
+
+    async def write(command):
+        rt.store.apply(command)
+
+    sent: list[str] = []
+
+    async def deliver(channel, message, token=None, transport=None):
+        sent.append(f"{message['title']} {message['message']}")
+
+    monkeypatch.setattr(rt.engine, "_writer", down)
+    monkeypatch.setattr(rt, "write", write)
+    monkeypatch.setattr(notify, "deliver", deliver)
+    monkeypatch.setattr(notify, "SETTLE", timedelta(0))
+    rt.store.set_meta(notify.CONFIG, notify.Channel(enabled=True, topic="t").model_dump_json())
+    for _ in range(STUCK_ROUNDS - 1):
+        await rt._adopt_jobs()
+    assert not rt.incidents, "one bad moment is no news"
+    for _ in range(3):
+        await rt._adopt_jobs()
+        await rt._notify()
+    [incident] = rt.incidents
+    assert incident["state"] == "needs_operator" and incident["job_id"] == left
+    assert "Restart the wiki" in incident["title"]
+    assert "the majority did not answer" in incident["detail"]
+    assert len(sent) == 1, sent
+    assert rt.engine.get(left).state == JobState.RUNNING
+    monkeypatch.setattr(rt.engine, "_writer", put)
+    await rt._adopt_jobs()
+    assert not rt.incidents
+
+
+async def test_the_message_is_not_repeated_while_nothing_can_be_stored(lead, monkeypatch):
+    rt = lead.rt
+    await lead.add("Restart the wiki", action=GOES_ON, interrupted=True)
+
+    async def down(_command):
+        raise NotLeader(None)
+
+    sent: list[str] = []
+
+    async def deliver(channel, message, token=None, transport=None):
+        sent.append(message["title"])
+
+    monkeypatch.setattr(rt.engine, "_writer", down)
+    monkeypatch.setattr(rt, "write", down)
+    monkeypatch.setattr(notify, "deliver", deliver)
+    monkeypatch.setattr(notify, "SETTLE", timedelta(0))
+    rt.store.set_meta(notify.CONFIG, notify.Channel(enabled=True, topic="t").model_dump_json())
+    for _ in range(STUCK_ROUNDS):
+        await rt._adopt_jobs()
+    for _ in range(3):
+        with pytest.raises(NotLeader):
+            await rt._notify()
+    assert len(sent) == 1, sent
