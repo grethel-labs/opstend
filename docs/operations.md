@@ -48,6 +48,10 @@ job works on its target meanwhile. Work another system does by itself (a task on
 an update on another node) is not stopped. The job ends as **Ended by** you; pressing
 again while it takes back stops that too.
 
+An update of OpsTend waits for running jobs its restart would cut off. A job whose
+steps carry on after a restart (the updates of a host, a reboot) does not hold it up; an
+application's deployment or update does.
+
 If running jobs held up an update of OpsTend, the failed update offers **Update anyway**:
 a job of its own, which names them and which a person approves. It ends exactly those
 jobs first; one that has not ended after ten minutes is cut off by the restart. A job

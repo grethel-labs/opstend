@@ -793,9 +793,9 @@ class Runtime:
         for doc in self.store.list("job"):
             if doc.get("state") != JobState.FAILED:
                 continue
-            job = Job.model_validate(doc)
-            if job.updated_at < recent:
+            if datetime.fromisoformat(doc["updated_at"]) < recent:
                 continue
+            job = Job.model_validate(doc)
             for step in job.steps:
                 for title in set(step.output.get("in_the_way") or []):
                     held[title] = held.get(title, 0) + 1
@@ -2586,13 +2586,17 @@ class Runtime:
             self._review_items(lang, channel.scheduled_updates),
         )
         items += notify.sandbox_items(self._ended(), lang, now)
-        return items + notify.ended_items(self._failed(), lang, datetime.fromisoformat(since), now)
+        start = datetime.fromisoformat(since)
+        return items + notify.ended_items(self._failed(start), lang, start, now)
 
-    def _failed(self) -> list[Job]:
+    def _failed(self, since: datetime) -> list[Job]:
+        """The jobs that ended as failed or rolled back since then. Only those are read
+        as jobs: a long history costs no more."""
         return [
             Job.model_validate(d)
             for d in self.store.list("job")
             if d.get("state") in ("failed", "rolled_back")
+            and datetime.fromisoformat(d["updated_at"]) >= since
         ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:
