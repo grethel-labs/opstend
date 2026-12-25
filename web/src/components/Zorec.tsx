@@ -530,7 +530,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     if (a.action === "deploy.analyze") return go(`/apps/new?repo=${encodeURIComponent(String(a.params.repo ?? ""))}`);
     const target = String(a.params.guest ?? a.params.device ?? a.params.host ?? a.params.service ?? a.params.workload ?? "fleet");
     try {
-      const job = await api.post<Job>("/api/jobs", { title: a.title, target, reason: "Zorec", steps: [{ action: a.action, params: a.params }] });
+      const job = await api.post<Job>("/api/zorec/prepare", { job: { title: a.title, target, reason: "Zorec", steps: [{ action: a.action, params: a.params }] } });
       setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), job.id] } : m)));
     } catch (e) {
       note(index, String((e as Error).message));
