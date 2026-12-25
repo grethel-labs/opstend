@@ -315,13 +315,17 @@ def test_the_move_waits_until_every_node_knows_it(player, monkeypatch):
 def test_the_move_changes_nothing_while_the_secret_cannot_be_stored(player, monkeypatch):
     household_as_before_888(player)
     before = app(player).model_dump()
+    said: list[object] = []
 
     def away(*_a, **_k):
         raise RuntimeError("OpenBao is away")
 
     with monkeypatch.context() as m:
         m.setattr(player.rt.vault, "seal", away)
+        m.setattr(subscribed.log, "warning", lambda *a: said.append(a))
         move(player)
+        move(player)
+    assert len(said) == 1, "the same reason is said once"
     assert app(player).model_dump() == before
     move(player)
     assert "netflix_user" not in app(player).settings

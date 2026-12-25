@@ -604,6 +604,8 @@ class Runtime:
         # What `_notify` remembers and could not save: it still counts.
         self._unsaved_sent: dict[str, Any] = {}
         self._jobs_since = ""
+        # Why an application's account name could not move yet, said once (`seal_names`).
+        self.names_held_back: dict[str, str] = {}
         # The term this node leads in, and when it first saw that (see _membership).
         self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
@@ -2588,23 +2590,28 @@ class Runtime:
         )
         items += notify.sandbox_items(self._ended(), lang, now)
         start = datetime.fromisoformat(since)
-        items += notify.ended_items(self._ended_since(start, "failed", "rolled_back"),
+        recent = max(start, now - notify.RECENT)  # older ones are told no more
+        items += notify.ended_items(self._ended_since(recent, "failed", "rolled_back"),
                                     lang, start, now)  # fmt: skip
         return items + notify.succeeded_items(
-            self._ended_since(start, "succeeded"),
+            self._ended_since(recent, "succeeded", may=self.engine.registry.may_tell_success),
             self.engine.registry.success_notice,
             lang,
             start,
             now,
         )
 
-    def _ended_since(self, since: datetime, *states: str) -> list[Job]:
-        """The jobs that ended in one of `states` since then. Only those are read as
-        jobs: a long history costs no more."""
+    def _ended_since(
+        self, since: datetime, *states: str, may: Callable[[str], bool] | None = None
+    ) -> list[Job]:
+        """The jobs that ended in one of `states` since then, with `may` only those with a
+        step of such an action. Only those are read as jobs: a long history costs no more."""
         return [
             Job.model_validate(d)
             for d in self.store.list("job")
-            if d.get("state") in states and datetime.fromisoformat(d["updated_at"]) >= since
+            if d.get("state") in states
+            and datetime.fromisoformat(d["updated_at"]) >= since
+            and (may is None or any(may(str(s.get("action"))) for s in d.get("steps") or []))
         ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:

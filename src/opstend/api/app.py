@@ -10,7 +10,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -530,7 +529,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def security(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        _SHOWN_JOB.set(partial(subscribed.shown_job, rt))
+        _SHOWN_JOB.set(subscribed.shower(rt))
         bearer = bearer_value(request)
         # A tool call from inside this process (see ai_tools.bridge).
         bridged: Session | None = request.scope.get(bridge.SESSION)

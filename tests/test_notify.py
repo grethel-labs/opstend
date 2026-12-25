@@ -441,3 +441,29 @@ async def test_a_firewall_every_network_already_reached_asks_for_nothing(monkeyp
     await s.rt._notify()
     [told] = s.channel
     assert "SSH" not in told and "every network" in told
+
+
+async def test_old_and_silent_jobs_are_not_even_read(monkeypatch):
+    s = Sent(monkeypatch)
+    s.rt.store.set_meta(notify.JOBS_SINCE, (datetime.now(UTC) - timedelta(days=90)).isoformat())
+    silent = await s.job("Update Wiki", "succeeded")
+    silent.steps = [Step(action="workload.update", state="done")]
+    old = await s.job("Firewall", "succeeded")
+    old.steps = [_enabled_firewall([])]
+    old.updated_at = datetime.now(UTC) - notify.RECENT - timedelta(hours=1)
+    failed = await s.job("Old failure", "failed")
+    failed.updated_at = old.updated_at
+    for found in (silent, old, failed):
+        s.rt.store.put("job", found.id, found)
+    asked, real = [], s.rt._ended_since
+
+    def looking(since, *states, **kwargs):
+        found = real(since, *states, **kwargs)
+        asked.append((states, [j.title for j in found]))
+        return found
+
+    monkeypatch.setattr(s.rt, "_ended_since", looking)
+    await s.rt._notify()
+    assert {states for states, _ in asked} == {("failed", "rolled_back"), ("succeeded",)}
+    read = {title for _, titles in asked for title in titles}
+    assert not {"Update Wiki", "Firewall", "Old failure"} & read

@@ -17,6 +17,7 @@ No value leaves this module except into the application's own stored secrets.
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import json
 import logging
@@ -339,8 +340,11 @@ async def seal_names(rt: Runtime) -> None:
                               "found_in": str(where)}  # fmt: skip
                 await _seal(rt.vault, rt.write, w, name, secret_ids[name], value, source)
         except Exception as exc:  # tried again with the next round
-            log.warning("the account names of %s stay in the clear for now: %s", w.id, exc)
+            if rt.names_held_back.get(w.id) != str(exc):
+                rt.names_held_back[w.id] = str(exc)
+                log.warning("the account names of %s stay in the clear for now: %s", w.id, exc)
             continue
+        rt.names_held_back.pop(w.id, None)
         now = rt.store.get("workload", w.id)
         if now != doc or _has_open_job(rt, w.id):
             continue  # changed meanwhile: looked at again with the next round
@@ -377,35 +381,57 @@ async def seal_waiting(
     return settings, secrets
 
 
-def shown_job(rt: Runtime, job: dict[str, Any]) -> dict[str, Any]:
-    """A job as it is shown: an account name that a `workload.configure` step of an earlier
-    version of OpsTend holds as a plain setting is hidden. The stored job stays as it is."""
-    for step in job.get("steps") or []:
-        params = step.get("params") or {}
-        settings = params.get("settings")
-        if step.get("action") != "workload.configure" or not settings:
-            continue
-        hidden = _names_among(rt, params)
-        params["settings"] = {
-            k: HIDDEN if k in hidden and v not in (None, "") else v for k, v in settings.items()
-        }
-    return job
+def shower(rt: Runtime) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """How jobs are shown in one request: an account name that a `workload.configure` step
+    of an earlier version of OpsTend holds as a plain setting is hidden. The stored job
+    stays as it is. A long list costs one look at each application, and at the catalog."""
+    catalog = functools.cache(rt.adapters)
+    seen: dict[tuple[str, str], set[str] | None] = {}
+
+    def names(params: Mapping[str, Any]) -> set[str] | None:
+        chosen = params.get("subscriptions") or {}
+        key = (str(params.get("workload")), json.dumps(chosen, sort_keys=True))
+        if key not in seen:
+            seen[key] = _names_among(rt, key[0], chosen, catalog)
+        return seen[key]
+
+    def shown(job: dict[str, Any]) -> dict[str, Any]:
+        for step in job.get("steps") or []:
+            params = step.get("params") or {}
+            settings = params.get("settings")
+            if step.get("action") != "workload.configure" or not settings:
+                continue
+            hidden = names(params)
+            if hidden is None:  # nothing says what they are: all of a job with subscriptions
+                of_one = any(params.get(k) for k in ("sources", "subscriptions", "seen"))
+                hidden = set(settings) if of_one else set()
+            params["settings"] = {
+                k: HIDDEN if k in hidden and v not in (None, "") else v for k, v in settings.items()
+            }
+        return job
+
+    return shown
 
 
-def _names_among(rt: Runtime, params: Mapping[str, Any]) -> set[str]:
-    """Which settings of a step may be account names of a subscription. Where nothing says
-    what a setting is any more, every one of a job that dealt with subscriptions."""
-    settings = params.get("settings") or {}
-    of_a_subscription = any(params.get(k) for k in ("sources", "subscriptions", "seen"))
-    doc = rt.store.get("workload", str(params.get("workload")))
+def _names_among(
+    rt: Runtime,
+    workload_id: str,
+    chosen: Mapping[str, str],
+    catalog: Callable[[], Mapping[str, Adapter]],
+) -> set[str] | None:
+    """Which settings of an application are account names of a subscription; None when
+    nothing says any more what its settings are."""
+    doc = rt.store.get("workload", workload_id)
     if doc is None:
-        return set(settings) if of_a_subscription else set()
+        return None
     w = Workload.model_validate(doc)
-    binding = {**w.subscriptions, **(params.get("subscriptions") or {})}
+    binding = {**w.subscriptions, **chosen}
     bound_now = w.model_copy(update={"subscriptions": binding})
-    adapter = redefine.definition(bound_now, rt.adapters().get(w.adapter or ""))
+    adapter = redefine.definition(
+        bound_now, None if w.definition else catalog().get(w.adapter or "")
+    )
     if adapter is None:
-        return set(settings) if of_a_subscription or binding else set()
+        return None
     return {
         s.name
         for s in adapter.settings
