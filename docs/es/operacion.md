@@ -24,6 +24,12 @@ API: `GET /api/jobs/waiting` (la lista con huellas), `POST /api/jobs/{id}/start`
 
 Un trabajo que una persona preparó con un botón ofrecido por Zorec dice **Preparado por Zorec** en su página y en su entrada `job.preview` del registro (`drafted_by`); quien lo pidió sigue siendo la persona. Qué se avisa cuando falla: [notificaciones](../notifications.md).
 
+## Terminar un trabajo en marcha
+
+Un trabajo colgado o muy largo se puede terminar desde su página (operador; administrador para los trabajos solo para administradores; solo una persona que ha iniciado sesión, ni un token ni una IA). Primero ves lo que deja atrás: el paso en marcha, lo que se deshace, lo que se queda. Termina cuando ya no hay ningún comando suyo en marcha en una máquina – cada comando tiene su propio límite de tiempo –, así que entretanto ningún otro trabajo actúa sobre su destino. Lo que otro sistema hace por sí mismo (una tarea en Proxmox, una actualización en otro nodo) no se detiene. El trabajo acaba como **terminado por ti**; pulsar de nuevo mientras se deshace también lo detiene.
+
+Si trabajos en marcha frenaron una actualización de OpsTend, la actualización fallida ofrece **Actualizar de todos modos**: un trabajo aparte, que los nombra y que aprueba una persona. Primero termina exactamente esos trabajos; el que no haya terminado tras diez minutos lo corta el reinicio. Un trabajo que ha frenado más de una actualización aparece en **te necesita**.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).

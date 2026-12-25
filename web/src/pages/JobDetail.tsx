@@ -5,7 +5,7 @@ import { waitsAt } from "../components/firewallWaits";
 import { Loading } from "../components/Loading";
 import { useWholeValues } from "../components/jobFlow";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
-import { useCan, useData, useIsland, useLang, useT, when } from "../lib";
+import { go, useCan, useData, useIsland, useLang, useT, useTn, when } from "../lib";
 import { Timeline, type Event } from "../look/drawings";
 import { JobWay } from "../jobs/JobWay";
 import { rowState, useStateWord } from "../jobs/way";
@@ -35,6 +35,73 @@ function TrialContainers({ output }: { output?: Record<string, unknown> }) {
           {c.log ? <pre className="cmdout" aria-label={t("Last log lines")}>{c.log}</pre> : <div className="muted small">{t("The container wrote nothing to its log.")}</div>}
         </details>
       ))}
+    </div>
+  );
+}
+
+type EndPreview = {
+  running: string[]; takes_back: string[]; stays: string[]; not_started: string[];
+  wait_seconds: number; ended_by: string; fingerprint: string;
+};
+
+/** End a running job: first what it leaves behind, then a person says so (#839). */
+function EndJob({ job, blocked, done }: { job: Job; blocked: string | null; done: () => void }) {
+  const t = useT();
+  const tn = useTn();
+  const [said, setSaid] = useState<EndPreview | null>(null);
+  const at = `/api/jobs/${encodeURIComponent(job.id)}/end`;
+  async function look(): Promise<ActionResult> {
+    try {
+      setSaid(await api.get<EndPreview>(at));
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
+  async function end(): Promise<ActionResult> {
+    try {
+      await api.post(at, { fingerprint: said?.fingerprint });
+      setSaid(null);
+      done();
+      return { ok: true, job: job.id };
+    } catch (e) {
+      setSaid(null);
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
+  const lists: [string, string[]][] = said ? [
+    [t("Under way now"), said.running],
+    [t("Will be taken back"), said.takes_back],
+    [t("Stays as it is"), said.stays],
+    [t("Will not start"), said.not_started],
+  ] : [];
+  return (
+    <div className="job-note" data-testid="end">
+      <Text id="end" name={t("End this job")}>
+        {blocked ?? t("You see first what it leaves behind.")}
+      </Text>
+      {said && (
+        <div className="job-end" data-testid="end-preview">
+          {lists.filter(([, items]) => items.length > 0).map(([name, items]) => (
+            <div key={name}><b>{name}</b><ul>{items.map((item, i) => <li key={i} className="job-end-step">{item}</li>)}</ul></div>
+          ))}
+          {said.wait_seconds > 0 && (
+            <p>{tn("A command is under way on a machine. The job ends once it is done, at the latest in {minutes} minute, and its target stays taken until then.", "A command is under way on a machine. The job ends once it is done, at the latest in {minutes} minutes, and its target stays taken until then.", Math.ceil(said.wait_seconds / 60), { minutes: Math.ceil(said.wait_seconds / 60) })}</p>
+          )}
+          <p className="small muted">{t("What another system is doing by itself (a task on Proxmox, an update on another node) is not stopped.")}</p>
+          {said.ended_by && <p>{t("Ending it again stops the taking back.")}</p>}
+        </div>
+      )}
+      <div className="row">
+        {said === null ? (
+          <Button id="end/look" name={t("End job …")} effect="look" call="GET /api/jobs/{}/end" disabled={blocked ?? false} onPress={look} />
+        ) : (
+          <>
+            <Button id="end/keep" name={t("Let it run")} effect="look" onPress={async () => { setSaid(null); return { ok: true }; }} />
+            <Button id="end/confirm" name={said.ended_by ? t("Stop taking back") : t("End it now")} look="primary" effect="change" by="person" call="POST /api/jobs/{}/end" disabled={blocked ?? false} onPress={end} />
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -77,6 +144,17 @@ export function JobDetail({ id }: { id: string }) {
       return { ok: false, reason };
     }
   }
+  const underWay = ["running", "verifying"].includes(j.state);
+  const heldUp = j.state === "failed" && j.steps.some((s) => Array.isArray(s.output?.in_the_way));
+  async function anyway(): Promise<ActionResult> {
+    try {
+      const made = await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {});
+      go(`/jobs/${made.id}`);
+      return { ok: true, job: made.id };
+    } catch (e) {
+      return { ok: false, reason: String((e as Error).message) };
+    }
+  }
   const waits = ["running", "verifying"].includes(j.state) ? waitsAt(j) : null;
   // A job withdrawn or rejected never ran its steps: say so, not "pending".
   const ended = j.state === "cancelled" || j.state === "rejected";
@@ -114,6 +192,17 @@ export function JobDetail({ id }: { id: string }) {
           <div className="row">
             {!byPolicy && <Button id="decide/reject" name={t("Reject")} effect="change" by="person" call="POST /api/jobs/{}/reject" disabled={blocked ?? false} onPress={() => act("reject")} />}
             <Button id="decide/approve" name={t("Approve")} look={byPolicy ? "plain" : "primary"} icon="check" effect="change" by="person" call="POST /api/jobs/{}/approve" disabled={blocked ?? false} onPress={() => act("approve")} />
+          </div>
+        </div>
+      )}
+      {canAct && underWay && <EndJob job={j} blocked={blocked} done={reload} />}
+      {canAct && heldUp && (
+        <div className="job-note" data-testid="anyway">
+          <Text id="anyway" name={t("Running jobs held up this update")}>
+            {blocked ?? t("You can end exactly those jobs and update. It is a job of its own, which you approve after seeing what it does.")}
+          </Text>
+          <div className="row">
+            <Button id="anyway/prepare" name={t("Update anyway …")} effect="change" by="person" call="POST /api/jobs/{}/update-anyway" disabled={blocked ?? false} onPress={anyway} />
           </div>
         </div>
       )}

@@ -563,6 +563,7 @@ class Runtime:
         self._rescans: set[asyncio.Task[None]] = set()  # hosts looked at again after updates
         self.backend.router = lambda host_id: network_modules.router_for(self, host_id)
         self.backend.in_the_way = self._in_the_way
+        self.backend.interrupt = self._end_for_update
         if isinstance(self.backend, actions.DemoBackend):
             self.backend.vpn = self.vpn
         if isinstance(self.backend, actions.LiveBackend):
@@ -597,6 +598,8 @@ class Runtime:
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
         self._stuck: dict[str, tuple[int, Job, str]] = {}
+        # Jobs an approved update ends that would not end in time: it restarts anyway.
+        self._cut_anyway: set[str] = set()
         # What `_notify` remembers and could not save: it still counts.
         self._unsaved_sent: dict[str, Any] = {}
         self._jobs_since = ""
@@ -711,6 +714,8 @@ class Runtime:
         is updating OpsTend itself: the restart would wait for the job that waits for it."""
         out = []
         for job_id in self._active:
+            if job_id in self._cut_anyway:
+                continue
             job = self.engine.get(job_id)
             if any(
                 s.action == "opstend.self_update" and s.state == StepState.RUNNING
@@ -764,6 +769,56 @@ class Runtime:
             elif job.state == JobState.SCHEDULED:
                 approved.append(title)
         return running, approved
+
+    async def _end_for_update(self, update: Job, ids: list[str]) -> None:
+        """End the jobs a person agreed to interrupt for this update (#839). Those that
+        have not ended after `END_WAIT` do not hold the restart: it cuts them off."""
+        under_way = (JobState.RUNNING, JobState.VERIFYING)
+        for job_id in ids:
+            with contextlib.suppress(JobError):  # it ended meanwhile
+                await self.engine.end(job_id, update.approved_by or update.requested_by)
+        loop = asyncio.get_running_loop()
+        until = loop.time() + actions.END_WAIT
+        while (left := {i for i in ids if self.engine.get(i).state in under_way}) and (
+            loop.time() < until
+        ):
+            await asyncio.sleep(1)
+        self._cut_anyway |= left
+
+    def _held_up_incidents(self) -> list[Incident]:
+        """A job that still runs and has kept more than one update of OpsTend from
+        restarting (#839)."""
+        recent = datetime.now(UTC) - timedelta(days=30)
+        held: dict[str, int] = {}
+        for doc in self.store.list("job"):
+            if doc.get("state") != JobState.FAILED:
+                continue
+            job = Job.model_validate(doc)
+            if job.updated_at < recent:
+                continue
+            for step in job.steps:
+                for title in set(step.output.get("in_the_way") or []):
+                    held[title] = held.get(title, 0) + 1
+        return [
+            Incident(
+                f"job-holds-updates:{job.id}",
+                job.target,
+                trn(
+                    "The job “{job}” has kept OpsTend from updating {count} time",
+                    "The job “{job}” has kept OpsTend from updating {count} times",
+                    job=job.stored_text("title"),
+                    count=count,
+                    by="count",
+                ),
+                tr("It is still running. End it on its page, or wait until it is done."),
+                Severity.MEDIUM,
+                "needs_operator",
+                job.id,
+            )
+            for job in self.engine.list(open_only=True)
+            if job.state in (JobState.RUNNING, JobState.VERIFYING)
+            and (count := held.get(str(job.title), 0)) > 1
+        ]
 
     def _held_for_restart(self, job: Job) -> bool:
         """A restart is announced that would cut this job off: it starts afterwards."""
@@ -3168,6 +3223,7 @@ class Runtime:
         found += self._uses_incidents()
         found += self._storage_incidents()
         found += self._stuck_incidents()
+        found += self._held_up_incidents()
         if (unchecked := ai_keys.incident(self)) is not None:
             found.append(unchecked)
         if not self.demo:

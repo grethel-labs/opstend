@@ -156,6 +156,9 @@
   "The host that keeps the backups did not answer for {minutes} minute.",
   "minutes"
  ],
+ "The job “{job}” has kept OpsTend from updating {count} times": [
+  "The job “{job}” has kept OpsTend from updating {count} time"
+ ],
  "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hours ago.": [
   "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data {hours} hour ago.",
   "hours"
@@ -343,6 +346,10 @@
  "{service}: at most {cpus} CPUs and {memory} MB memory": [
   "{service}: at most {cpus} CPU and {memory} MB memory",
   "cpus"
+ ],
+ "{text}. OpsTend first ends these running jobs and takes back what it can: {jobs}. If one has not ended after {minutes} minutes, the update restarts anyway and that job ends as stopped with its node": [
+  "{text}. OpsTend first ends these running jobs and takes back what it can: {jobs}. If one has not ended after {minutes} minute, the update restarts anyway and that job ends as stopped with its node",
+  "minutes"
  ],
  "{text}. The restart waits up to {minutes} minutes for these running jobs: {jobs}. If they still run then, the node stays as it is": [
   "{text}. The restart waits up to {minutes} minute for these running jobs: {jobs}. If they still run then, the node stays as it is",

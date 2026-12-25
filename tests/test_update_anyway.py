@@ -1,0 +1,107 @@
+"""A job that never ends keeps OpsTend from updating; a person may end it for the update
+(#839). Uses the leading node of test_rollout_waits."""
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from opstend import actions
+from opstend.api.app import build_app
+from opstend.core.jobs import FunctionAction, Job, JobState, Step
+from test_rollout_waits import SLOW, UPDATE, lead
+
+__all__ = ["lead"]
+
+
+def failed_update(rt, *titles, at="1"):
+    step = Step(action=UPDATE, params={"node": rt.config.node.id, "version": "9.9.9"})
+    step.output = {"in_the_way": list(titles), "node": rt.config.node.id, "version": "9.9.9"}
+    job = Job(id=f"failed{at}", title="Update", category="upgrade", target="fleet", steps=[step])
+    job.state = JobState.FAILED
+    rt.store.put("job", job.id, job)
+    return job
+
+
+async def test_the_second_update_a_job_holds_up_is_said(lead):
+    held = await lead.add("Copy a lot", Step(action=SLOW))
+    await lead.rounds()
+    failed_update(lead.rt, "Copy a lot", at="1")
+    assert lead.rt._held_up_incidents() == []
+    failed_update(lead.rt, "Copy a lot", at="2")
+    [incident] = lead.rt._held_up_incidents()
+    assert incident.job_id == held.id and incident.state == "needs_operator"
+    assert "Copy a lot" in str(incident.title) and "2 times" in str(incident.title)
+    lead.release.set()
+    await lead.rounds()
+    assert lead.rt._held_up_incidents() == [], "gone with the job"
+
+
+async def test_the_update_ends_the_named_jobs_first_and_no_others(lead, monkeypatch):
+    hang = await lead.add("Hangs", Step(action=SLOW))
+    other = await lead.add("Other", Step(action=SLOW), target="workload/b")
+    await lead.rounds()
+    update = Job(title="u", category="upgrade", target="node/x", requested_by="anna")
+    update.approved_by = "ben"
+    await lead.rt._end_for_update(update, [hang.id])
+    ended = lead.get(hang)
+    assert ended.state == JobState.FAILED and ended.ended_by == "ben"
+    assert lead.get(other).state == JobState.RUNNING
+    lead.release.set()
+    await lead.rounds()
+
+
+async def test_a_job_that_will_not_end_does_not_hold_the_restart(lead, monkeypatch):
+    monkeypatch.setattr(actions, "END_WAIT", 0)
+    command = asyncio.Event()
+
+    async def stubborn(params, ctx):
+        while True:
+            try:
+                await command.wait()
+                return {}
+            except asyncio.CancelledError:
+                if command.is_set():
+                    raise
+
+    lead.rt.registry._actions[SLOW] = FunctionAction(
+        SLOW, "deploy", describe=lambda p: "x", execute=stubborn
+    )
+    hang = await lead.add("Hangs", Step(action=SLOW))
+    await lead.rounds()
+    assert [j["title"] for j in lead.rt._cut_off_by_restart()] == ["Hangs"]
+    update = Job(title="u", category="upgrade", target="node/x", requested_by="anna")
+    await lead.rt._end_for_update(update, [hang.id])
+    assert lead.rt._cut_off_by_restart() == []
+    command.set()
+    await lead.rounds()
+
+
+def test_only_a_person_can_approve_the_update_that_interrupts(lead):
+    """The new job names the jobs, and neither the policy nor a token approves it."""
+    rt = lead.rt
+
+    async def go():
+        held = await lead.add("Hangs", Step(action=SLOW))
+        await lead.rounds()
+        return held
+
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        held = client.portal.call(go)
+        rt.store.put("job", "failed1", failed_update(rt, "Hangs"))
+        made = client.post("/api/jobs/failed1/update-anyway")
+        assert made.status_code == 200, made.text
+        job = made.json()
+        assert job["state"] == "awaiting_approval"
+        [step] = job["steps"]
+        assert step["params"]["interrupt"] == [held.id]
+        assert step["params"]["approved_by_a_person"] is True
+        assert client.post("/api/jobs/nope/update-anyway").status_code == 404
+        client.portal.call(lead.release.set)
+
+
+def test_the_preview_names_them_and_says_what_happens(lead):
+    said = actions._names_jobs_in_the_way(lead.rt.backend, lambda p: "Update")(
+        {"node": "n", "interrupt": ["1"], "interrupt_titles": ["Copy a lot"]}
+    )
+    assert "Copy a lot" in said and "10 minutes" in said and "stopped with its node" in said

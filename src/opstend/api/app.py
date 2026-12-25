@@ -108,6 +108,7 @@ from opstend.core import starting
 from opstend.core.audit import condensed
 from opstend.core.jobs import (
     DRAFTED_BY,
+    PERSON,
     Job,
     JobError,
     JobState,
@@ -229,6 +230,10 @@ class GuestJob(BaseModel):
 
 class Approve(BaseModel):
     fingerprint: str | None = None
+
+
+class EndJob(BaseModel):
+    fingerprint: str = Field(max_length=64)
 
 
 class Reject(BaseModel):
@@ -2070,6 +2075,77 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return dump(await rt.engine.reject(job_id, s.user, body.reason))
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
+
+    def may_decide(request: Request, s: Session, steps: list[Step]) -> None:
+        decided_by_a_person(s)
+        if not in_person(request, s):
+            raise HTTPException(403, tr("Only a person signed in to OpsTend can end a job."))
+        if s.role != Role.ADMIN and actions.admin_only(steps):
+            raise HTTPException(403, tr("Only administrators can approve this."))
+
+    def known_job(job_id: str) -> Job:
+        try:
+            return rt.engine.get(job_id)
+        except JobError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/api/jobs/{job_id}/end")
+    async def end_preview(job_id: str, _: Session = Depends(operator)) -> Any:
+        """What ending a running job would leave behind: the step under way, what is taken
+        back, what stays, and how long a command under way may still take."""
+        known_job(job_id)
+        try:
+            return dump(rt.engine.end_preview(job_id))
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/jobs/{job_id}/end")
+    async def end_job(
+        job_id: str, body: EndJob, request: Request, s: Session = Depends(operator)
+    ) -> Any:
+        """End a running job, against the `fingerprint` of the preview you saw. Only a
+        person signed in to the web app; asked again while it takes back, it stops that."""
+        may_decide(request, s, known_job(job_id).steps)
+        try:
+            return dump(await rt.engine.end(job_id, s.user, body.fingerprint))
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/jobs/{job_id}/update-anyway")
+    async def update_anyway(job_id: str, s: Session = Depends(operator)) -> Any:
+        """For an update of OpsTend that running jobs held up: prepare a job that ends
+        exactly those and updates. A person signed in approves it."""
+        failed = known_job(job_id)
+        held = next((st for st in failed.steps if st.output.get("in_the_way")), None)
+        if failed.state != JobState.FAILED or held is None:
+            raise HTTPException(409, tr("No running job held up this one."))
+        titles = set(held.output["in_the_way"])
+        running = [
+            j
+            for j in rt.engine.list(open_only=True)
+            if j.state in (JobState.RUNNING, JobState.VERIFYING) and str(j.title) in titles
+        ]
+        if not running:
+            raise HTTPException(409, tr("Nothing is in the way any more. Start the update again."))
+        node = str(held.output["node"])
+        params = {
+            "node": node,
+            "version": str(held.output["version"]),
+            "interrupt": [j.id for j in running],
+            "interrupt_titles": [str(j.title) for j in running],
+            PERSON: True,
+        }
+        if any(actions.admin_only(j.steps) for j in running):
+            params["ends_admin_jobs"] = True
+        name = (rt.store.get("node", node) or {}).get("name", node)
+        job = Job(
+            title=tr("Update OpsTend on {node} and end the jobs in the way", node=name),
+            category=failed.category,
+            target=f"node/{node}",
+            requested_by=s.user,
+            steps=[Step(action="opstend.self_update", params=params)],
+        )
+        return dump(await rt.engine.preview(job))
 
     @app.get("/api/events")
     async def events(

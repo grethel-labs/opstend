@@ -365,6 +365,12 @@
    ],
    "body": []
   },
+  "GET /api/jobs/{job_id}/end": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "GET /api/jobs/{job_id}/panel-result": {
    "required": [
     "path:job_id"
@@ -1701,6 +1707,15 @@
     "fingerprint"
    ]
   },
+  "POST /api/jobs/{job_id}/end": {
+   "required": [
+    "path:job_id",
+    "body:fingerprint"
+   ],
+   "body": [
+    "fingerprint"
+   ]
+  },
   "POST /api/jobs/{job_id}/reject": {
    "required": [
     "path:job_id"
@@ -1718,6 +1733,12 @@
     "fingerprint",
     "when"
    ]
+  },
+  "POST /api/jobs/{job_id}/update-anyway": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
   },
   "POST /api/model-service": {
    "required": [

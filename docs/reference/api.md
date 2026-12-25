@@ -255,6 +255,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/jobs/{job_id}` | viewer | One job with its steps and audit events |
 | `POST /api/jobs/{job_id}/approve` | operator | Approve a previewed job; it runs on the cluster leader |
 | `POST /api/jobs/{job_id}/reject` | operator | Reject a job that waits for approval |
+| `GET /api/jobs/{job_id}/end` | operator | What ending a running job would leave behind: the step under way, what is taken back, what stays, and how long a command under way may still take |
+| `POST /api/jobs/{job_id}/end` | operator | End a running job, against the `fingerprint` of the preview you saw |
+| `POST /api/jobs/{job_id}/update-anyway` | operator | For an update of OpsTend that running jobs held up: prepare a job that ends exactly those and updates |
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
 | `GET /api/cluster` | viewer | Cluster state: Raft (with each voter's vote), nodes, what happens if each node fails, which node runs which role and why, and discovered systems |
@@ -4881,6 +4884,45 @@ Body (`Reject`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `reason` | string |  |  |
+
+### `GET /api/jobs/{job_id}/end`
+
+What ending a running job would leave behind: the step under way, what is taken
+back, what stays, and how long a command under way may still take.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
+### `POST /api/jobs/{job_id}/end`
+
+End a running job, against the `fingerprint` of the preview you saw. Only a
+person signed in to the web app; asked again while it takes back, it stops that.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
+Body (`EndJob`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `fingerprint` | string | **required** |  |
+
+### `POST /api/jobs/{job_id}/update-anyway`
+
+For an update of OpsTend that running jobs held up: prepare a job that ends
+exactly those and updates. A person signed in approves it.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
 
 ### `GET /api/policy`
 
