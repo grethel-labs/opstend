@@ -19,11 +19,16 @@ that waits for approval can be approved right from the message.
   in the browser only to the persons who asked for or approved the job. Rejected and
   withdrawn jobs are not told. Where an incident about the same target is about to be
   told, its message names the job instead.
+- a **Proxmox firewall of a datacenter or node that a job turned on**, once, to whoever
+  approved the job: it is on, and from which of the people's networks in the preview no new
+  connection was seen while it was watched, so open SSH and the web interface from there
+  once. It goes over the channel and to that person's browser. Other jobs that worked stay
+  silent.
 
 A takeover of a job that cannot be saved for about a minute (another node took the lead
 and the job stays "running") shows under **needs you**, with the job and the reason.
 
-Each is sent once; all but the ended jobs after it has lasted **two minutes**, so that something that sorts
+Each is sent once; all but what jobs report after it has lasted **two minutes**, so that something that sorts
 itself out stays quiet. If it disappears and comes back, it is sent again. More than
 three new ones arrive as a single message. If the server cannot be reached, OpsTend
 tries again every half minute. Offers whose reason is gone are withdrawn.

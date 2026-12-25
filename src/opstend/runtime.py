@@ -2587,16 +2587,23 @@ class Runtime:
         )
         items += notify.sandbox_items(self._ended(), lang, now)
         start = datetime.fromisoformat(since)
-        return items + notify.ended_items(self._failed(start), lang, start, now)
+        items += notify.ended_items(self._ended_since(start, "failed", "rolled_back"),
+                                    lang, start, now)  # fmt: skip
+        return items + notify.succeeded_items(
+            self._ended_since(start, "succeeded"),
+            self.engine.registry.success_notice,
+            lang,
+            start,
+            now,
+        )
 
-    def _failed(self, since: datetime) -> list[Job]:
-        """The jobs that ended as failed or rolled back since then. Only those are read
-        as jobs: a long history costs no more."""
+    def _ended_since(self, since: datetime, *states: str) -> list[Job]:
+        """The jobs that ended in one of `states` since then. Only those are read as
+        jobs: a long history costs no more."""
         return [
             Job.model_validate(d)
             for d in self.store.list("job")
-            if d.get("state") in ("failed", "rolled_back")
-            and datetime.fromisoformat(d["updated_at"]) >= since
+            if d.get("state") in states and datetime.fromisoformat(d["updated_at"]) >= since
         ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:

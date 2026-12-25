@@ -602,3 +602,37 @@ async def test_the_preview_says_so_when_nobody_s_network_is_known(tmp_path):
     assert "OpsTend knows no network that people reach the hosts from." in effect
     assert "add it under Systems → Proxmox clusters, “Who keeps access”" in effect
     assert "`management`" not in effect  # no field of the API: a person reads this
+
+
+@pytest.mark.parametrize(
+    ("peer", "unseen"),
+    [("198.51.100.7", []), ("203.0.113.50", ["198.51.100.7/32"])],
+)
+async def test_the_watch_says_which_of_the_people_s_networks_it_saw_nobody_from(
+    tmp_path, peer, unseen
+):
+    _fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    real, asked = agent.run, []
+
+    async def run(argv, **kw):
+        if argv[:2] == ["ss", "-Htn"]:
+            asked.append(argv)
+            if len(asked) > 1:  # opened while the firewall was watched
+                return Result(argv, 0, f"ESTAB 0 0 192.0.2.2:22 {peer}:5000\n", "")
+            return Result(argv, 0, "", "")
+        return await real(argv, **kw)
+
+    agent.run = run  # type: ignore[method-assign]
+    result = await action.run(step.params, ctx)
+    assert result["watch"]["unseen"] == unseen
+    title, detail = action.success_notice(step.params, result)
+    assert CLUSTER in title
+    assert ("198.51.100.7/32" in detail) == bool(unseen)
+
+
+async def test_a_change_that_turns_nothing_on_has_no_notice(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, guest_enable())
+    result = await action.run(step.params, ctx)
+    assert action.success_notice(step.params, result) is None

@@ -686,6 +686,29 @@ class FirewallWrite:
         """Only a change that waits for a person: it keeps what it needs to carry on."""
         return firewall_confirm.by_person(params)
 
+    def success_notice(
+        self, params: dict[str, Any], output: dict[str, Any]
+    ) -> tuple[str, str] | None:
+        """What to tell whoever approved it once it worked (title, text): only for a
+        datacenter or node firewall that was turned on and watched."""
+        watch = output.get("watch") or {}
+        if "unseen" not in watch:
+            return None
+        where = output.get("where") or {}
+        title = tr(
+            "The Proxmox firewall of {name} is on", name=where.get("node") or params.get("cluster")
+        )
+        if not watch["unseen"]:
+            return title, tr(
+                "It drops packets as the change wanted. While it was watched, new connections "
+                "came from every network people use."
+            )
+        return title, tr(
+            "It drops packets as the change wanted. While it was watched, no new connection "
+            "came from {networks}. Please open SSH and the web interface from there once.",
+            networks=", ".join(watch["unseen"]),
+        )
+
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         return (await self.look(params))[1]
 
@@ -1178,7 +1201,9 @@ class FirewallWrite:
         what must get through. Returns what was seen, for the result."""
         needs, served = resolved.needs or Needs(), resolved.served
         end = time.monotonic() + self.watch_seconds
+        people = firewall_access.people_networks(needs, resolved.kept)
         came: set[str] = set()
+        reached: set[str] = set()
         drops: list[dict[str, Any]] = []
         while True:
             answer = await self._guard(runner, "drops", guard_id, 0, resolved, {}, since=since)
@@ -1191,9 +1216,9 @@ class FirewallWrite:
                         what=firewall_watch.drops_text(cut),
                     )
                 )
-            came |= firewall_watch.came_from(
-                connected, await self._connections(runner), needs, served
-            )
+            now = await self._connections(runner)
+            came |= firewall_watch.came_from(connected, now, needs, served)
+            reached |= firewall_watch.reached_from(connected, now, needs, served, people)
             left = end - time.monotonic()
             if left <= 0:
                 break
@@ -1217,6 +1242,7 @@ class FirewallWrite:
             "dropped": len(drops),
             "cut_off": [],
             "came_from": sorted(came),
+            "unseen": [net for net in people if net not in reached],
             "note": note,
         }
 
