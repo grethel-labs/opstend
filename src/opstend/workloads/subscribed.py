@@ -17,6 +17,7 @@ No value leaves this module except into the application's own stored secrets.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -144,6 +145,8 @@ class Taken:
     # Per service whose values `follow` takes over: {holder, found_in}. A job made of them
     # is approved against the state of these entries (`source_facts`).
     followed: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Per followed service: the state of its entry, short (`tried`); never a value.
+    seen: dict[str, str] = field(default_factory=dict)
     # Optional settings the application holds a value for that its entry no longer has.
     removed: list[str] = field(default_factory=list)
     # Per name in `removed`: (service, the setting's label), for the job's sentences.
@@ -373,15 +376,20 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
                 changed = True
                 break
         note = None
+        take = False  # whether a person may ask for the job: none waits
         if changed and w.environment == Environment.SANDBOX:
             note = tr("The entry has changed; a sandbox keeps the values it was made with.")
-        elif changed:
+        elif changed and waits_for_a_job(rt, w.id):
             note = tr("The entry has changed; a job takes the new value over once it is approved.")
+        elif changed:
+            take = True
+            note = _old_value(rt, w.id, service)
         out[service] = {
             "bound_to": holder,
             "found_in": found.found_in,
             "state": "changed" if changed else None,
             "note": note,
+            "take": take,
         }
     return out
 
@@ -404,6 +412,7 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
         if not outdated:
             continue
         out.followed[service] = {"holder": holder, "found_in": found.found_in}
+        out.seen[service] = _seen(rt.store, service, out.followed[service])
         for setting in [s for s in settings if s in outdated or s.name in clear]:
             if setting.subscription is None:  # `bound` chose only settings with one
                 continue
@@ -455,6 +464,63 @@ FOLLOWED = "subscriptions:"  # `Job.idempotency_key` of the jobs `follow` makes,
 
 def followed_key(workload_id: str) -> str:
     return f"{FOLLOWED}{workload_id}"
+
+
+def _seen(db: Store, service: str, where: Mapping[str, str]) -> str:
+    """The state of an entry a job was made from, short: a digest of `source_facts`, which
+    holds the entry's revision marks (the password manager's ids and revision dates, or
+    OpenBao's record of who set which field when) and no value, so none can be guessed
+    from it."""
+    facts = json.dumps(source_facts(db, {service: where}), sort_keys=True, default=str)
+    return hashlib.sha256(facts.encode()).hexdigest()[:16]
+
+
+def tried(rt: Runtime, workload_id: str, seen: Mapping[str, str]) -> bool:
+    """Whether every entry in `seen` (`Taken.seen`), as it is now, already had its job and that ended
+    without taking the value over (refused, withdrawn, failed, taken back). Then it is not
+    made again by itself; the tab offers it."""
+    from opstend.core.jobs import TERMINAL, JobState
+
+    ended: set[tuple[str, str]] = set()
+    refused: set[str] = set()  # of a job made before "seen" was noted
+    for job in rt.engine.list():
+        if job.idempotency_key != followed_key(workload_id):
+            continue
+        if job.state not in TERMINAL or job.state == JobState.SUCCEEDED:
+            continue
+        for step in job.steps:
+            noted = step.params.get("seen")
+            if noted is not None:
+                ended.update((service, str(state)) for service, state in noted.items())
+            elif job.state == JobState.REJECTED:
+                refused.update(step.params.get("sources") or {})
+    return all((service, state) in ended or service in refused for service, state in seen.items())
+
+
+def _last_ended(rt: Runtime, workload_id: str, service: str) -> str | None:
+    """How the newest job of `follow` for the application's `service` ended."""
+    key = followed_key(workload_id)
+    jobs = [j for j in rt.engine.list() if j.idempotency_key == key
+            and any(service in (s.params.get("sources") or {}) for s in j.steps)]  # fmt: skip
+    return str(max(jobs, key=lambda j: j.created_at).state) if jobs else None
+
+
+def _old_value(rt: Runtime, workload_id: str, service: str) -> str:
+    """What the tab says of a changed entry no job waits for: what really happened."""
+    ended = _last_ended(rt, workload_id, service)
+    if ended == "rejected":
+        return tr("The entry has changed; its job was refused, so the application still has "
+                  "the old value.")  # fmt: skip
+    if ended in ("failed", "rolled_back"):
+        return tr("The entry has changed; the job for it did not succeed, so the application "
+                  "still has the old value.")  # fmt: skip
+    return tr("The entry has changed; the application still has the old value.")
+
+
+def waits_for_a_job(rt: Runtime, workload_id: str) -> bool:
+    """Whether a job of `follow` for the application has not ended."""
+    key = followed_key(workload_id)
+    return any(j.idempotency_key == key for j in rt.engine.list(open_only=True))
 
 
 async def left_behind(rt: Runtime, job: Any) -> None:

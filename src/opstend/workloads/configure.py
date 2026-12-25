@@ -222,7 +222,7 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
         await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": sealed})
     where = i18n.joined([reason, *subscribed.said(rt, taken)], " ")
     params = {"workload": w.id, "settings": dict(taken.plain), "secrets": secret_ids,
-              "sources": taken.followed}  # fmt: skip
+              "sources": taken.followed, "seen": taken.seen}  # fmt: skip
     if taken.removed:
         take_out(params, taken.removed)
     created = await rt.engine.preview(

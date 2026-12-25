@@ -161,6 +161,8 @@ def _subscription(
         # `note` says it in the reader's language.
         "state": now.get("state"),
         "note": now.get("note"),
+        # Whether the value can be asked for (`POST /api/subscriptions/follow/{id}`).
+        "take": bool(now.get("take")),
     }
 
 

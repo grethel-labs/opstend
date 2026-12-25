@@ -191,6 +191,10 @@ field: the page lists them under *Needs you* and uses none.
   trial on a copy, way back, and the same approval a change of settings by a person
   would need. An entry that is gone changes nothing; the application keeps its value
   and the page says *source gone*.
+- A sandbox gets no job. Once it is in operation, the next run every 15 minutes makes
+  one for what it still holds differently. A job that was refused or did not succeed is
+  not made again by itself before the entry changes once more; the tab says so and
+  offers *Take the new value over*.
 - *Used by* on the page lists the applications per service and per person.
 
 ### The first application
@@ -310,6 +314,7 @@ Nodes get no access to `opstend/subscriptions/`; only OpsTend reads it.
 | `PUT /api/subscriptions/vault` | administrator | connect or disconnect Vaultwarden (a job) |
 | `POST /api/subscriptions/vault/lost/{collection}/confirm` | administrator, web app only | a collection that is gone was removed on purpose |
 | `POST /api/subscriptions/sync` | operator | sync with the password manager now |
+| `POST /api/subscriptions/follow/{id}` | operator | ask for the job that takes an application's changed values over |
 
 `POST /api/workloads` and `POST /api/workloads/{id}/settings` take
 `subscriptions: {"<service>": "household" | "person:<name>" | "typed"}`.

@@ -27,6 +27,7 @@ from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
 from opstend.subscriptions.vault import snapshot
 from opstend.subscriptions.vault.setup import SetupFailed
+from opstend.workloads import configure
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -342,6 +343,19 @@ def routes(
                     "manager.", collection=collection)  # fmt: skip
         jobs = await changes.followed(rt, gone, s.user, lambda _service: reason)
         return {"jobs": jobs}
+
+    @app.post("/api/subscriptions/follow/{workload_id}", tags=["Subscriptions"])
+    async def follow_now(workload_id: str, s: Session = Depends(operator)) -> dict[str, str]:
+        """Ask for the job that takes the changed values of an application's subscriptions
+        over (also one refused or failed before). It waits for approval like every change;
+        answers its id."""
+        if rt.store.get("workload", workload_id) is None:
+            raise HTTPException(404, tr("There is no application {name}.", name=workload_id))
+        reason = tr("Asked for on the application's page.")
+        made = await guarded(configure.follow_source(rt, workload_id, s.user, reason))
+        if made is None:
+            raise HTTPException(409, tr("There is nothing to take over now."))
+        return {"job": made}
 
     @app.post("/api/subscriptions/sync", tags=["Subscriptions"])
     async def vault_sync(s: Session = Depends(operator)) -> dict[str, Any]:
