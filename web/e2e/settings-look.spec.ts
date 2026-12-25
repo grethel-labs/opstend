@@ -46,6 +46,8 @@ test("every setting of these pages is an element on them, and every such element
     expect(await set(tab, "notifications/way", way)).toEqual({ ok: true });
     for (const id of await settingElements(tab)) seen.add(id);
   }
+  // Dropped by hand: leaving with drafts would ask first.
+  expect(await tab.evaluate(() => page.invoke("notifications/band/discard", "press"))).toEqual({ ok: true });
   await settled(tab, "/settings?tab=api");
   for (const id of await settingElements(tab)) seen.add(id);
   await settled(tab, "/settings?tab=secrets");

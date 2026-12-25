@@ -58,7 +58,7 @@ function Form({ id, rule, options, note, disabled, onSave }: Props) {
   return (
     <>
       <UpdateRuleChoice id={id} rule={draft.rule} options={draft.options} note={note} disabled={disabled} onChange={choose} />
-      <SaveBand id={`${id}/band`} changes={changes.length} save={t("Save")} onDiscard={() => { setChosen({}); setProblem(""); }} onSave={save}
+      <SaveBand id={`${id}/band`} changes={changes.length} values={chosen} save={t("Save")} onDiscard={() => { setChosen({}); setProblem(""); }} onSave={save}
         status={problem && changes.length > 0 ? <span className="banner warn small">{problem}</span> : undefined}
         details={<ul className="band-changes">{changes.map((c) => <li key={c}>{c}</li>)}</ul>} />
     </>

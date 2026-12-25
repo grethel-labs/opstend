@@ -92,7 +92,7 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
       {isAdmin && <Setting id={`${base}/hosts`} name={t("Hosts the build may reach, one per line")} type="list" field="build-hosts" value={hosts ?? build.egress_hosts} onChange={setHosts} />}
       {isAdmin && built.length > 0 && <Switch id={`${base}/loose-files`} name={t("License reports also look at loose files (slower)")} field="licenses-files" on={extended} onChange={setExtended} />}
       {error && <div className="banner warn small">{error}</div>}
-      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => { setHosts(null); setError(null); }} />
+      <SaveBand id={`${base}/band`} changes={changed} values={hosts} save={t("Save")} onSave={save} onDiscard={() => { setHosts(null); setError(null); }} />
     </Section>
   );
 }

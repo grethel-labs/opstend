@@ -53,7 +53,25 @@ export function onWaitingChange(ask: AskAbout): () => void {
 }
 
 /** For a call that answers with the job itself: resolves as for a `202`, once it has run. */
-export const waitForApproval = (job: Job): Promise<void> => askAbout?.(job) ?? Promise.resolve();
+export const waitForApproval = (job: Job): Promise<void> => {
+  const outcome = askAbout?.(job) ?? Promise.resolve();
+  jobWatchers.forEach((watch) => watch(outcome));
+  return outcome;
+};
+
+/** The job was not decided or is not over yet: it waits under Jobs and holds what was sent. Any
+ * other failure of `waitForApproval` means that the job did not take it. */
+export class StillWaiting extends Error {}
+
+type JobWatcher = (outcome: Promise<void>) => void;
+const jobWatchers = new Set<JobWatcher>();
+/** Be told of every job a person is asked about from now on. Returns how to stop. */
+export function watchJobs(watch: JobWatcher): () => void {
+  jobWatchers.add(watch);
+  return () => {
+    jobWatchers.delete(watch);
+  };
+}
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   if (ONLINE_DEMO) {
@@ -85,7 +103,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   // Settings change by a job: the caller goes on once it has run, with what holds then.
   const job = res.headers.get("location");
   if (res.status === 202 && job?.startsWith("/api/jobs/") && askAbout) {
-    await askAbout((await request<{ job: Job }>("GET", job)).job);
+    await waitForApproval((await request<{ job: Job }>("GET", job)).job);
     const now = res.headers.get("content-location");
     if (now) return request<T>("GET", now);
   }

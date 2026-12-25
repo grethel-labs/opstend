@@ -1,6 +1,6 @@
 // A change as a job: make it, show what it does, approve it where the person is.
 import { useEffect, useRef, useState } from "react";
-import { api, onWaitingChange, type Job } from "../api";
+import { api, onWaitingChange, StillWaiting, type Job } from "../api";
 import { Button, Dialog as Sheet, Link, type ActionResult } from "../elements";
 import { go, useData, useIsland, useT, watchLeaving } from "../lib";
 
@@ -109,7 +109,7 @@ export function WaitingChange() {
     if (asked.current) asked.current.approved = true;
     return window.location.hash.slice(1); // stay on the page
   });
-  const waits = () => new Error(t("Not changed yet: the job waits under Jobs."));
+  const waits = () => new StillWaiting(t("Not changed yet: the job waits under Jobs."));
   const [slow, setSlow] = useState<string | null>(null); // a job that runs longer than a page waits
   useEffect(() => onWaitingChange((job) => new Promise<void>((done, fail) => {
     asked.current?.fail(waits());
@@ -123,7 +123,7 @@ export function WaitingChange() {
     if (now.approved) finished(now.id).then((job) => {
       if (job?.state === "succeeded") return now.done();
       if (!job) setSlow(now.id);
-      now.fail(new Error(job ? [job.message, reasonOf(job)].filter(Boolean).join(" ") : t("Approved, still running: see Jobs.")));
+      now.fail(job ? new Error([job.message, reasonOf(job)].filter(Boolean).join(" ")) : new StillWaiting(t("Approved, still running: see Jobs.")));
     }, now.fail);
     else now.fail(waits());
   }, [open]);

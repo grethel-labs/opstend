@@ -4,8 +4,8 @@ import { useT, useTn } from "../lib";
 
 /** The band of the tab: how many changes wait, Apply and Discard; once applied, the job's
  * state until it is over. It never says "applied" before the job succeeded. */
-export function ChangeBand({ count, changes, job, canApply, busy, onApply, onDiscard, onClose }: {
-  count: number; changes: string[]; job: Job | null; canApply: boolean; busy: boolean;
+export function ChangeBand({ count, values, unsent, stays, changes, job, canApply, busy, onApply, onDiscard, onClose }: {
+  count: number; values: unknown; unsent: number; stays: (hash: string) => boolean; changes: string[]; job: Job | null; canApply: boolean; busy: boolean;
   onApply: () => Promise<ActionResult>; onDiscard: () => void; onClose: () => void;
 }) {
   const t = useT();
@@ -24,7 +24,7 @@ export function ChangeBand({ count, changes, job, canApply, busy, onApply, onDis
   };
   const over = job && ["succeeded", "failed", "rolled_back", "rejected", "cancelled"].includes(job.state);
   return (
-    <SaveBand id="config/unsaved" data-testid="cfg-band" changes={count} save={t("Apply")} busy={busy}
+    <SaveBand id="config/unsaved" data-testid="cfg-band" changes={count} values={values} unsent={unsent} stays={stays} save={t("Apply")} busy={busy}
       summary={tn("{count} change is not applied yet.", "{count} changes are not applied yet.", count)}
       onSave={canApply ? onApply : undefined} onDiscard={onDiscard} onClose={over && count === 0 ? onClose : undefined}
       status={job ? <span>{states[job.state] ?? job.state} <Link id="config/unsaved/job" name={t("Open the job")} to={`/jobs/${job.id}`} /></span> : undefined}

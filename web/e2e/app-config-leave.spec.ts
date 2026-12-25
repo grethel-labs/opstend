@@ -183,7 +183,7 @@ test("what Zorec drafted counts, and only a person may drop it", async ({ page }
   expect(await page.evaluate(() => window.page!.invoke("config/settings/log_level", "set", "debug"))).toEqual({ ok: true });
   await page.getByRole("link", { name: "Overview", exact: true }).click();
   await asked(page);
-  const dropped = await page.evaluate(() => window.page!.invoke("config/leave/go", "press"));
+  const dropped = await page.evaluate(() => window.page!.invoke("leave/go", "press"));
   expect(dropped.ok).toBe(false);
   await expect(question(page)).toBeVisible();
 });

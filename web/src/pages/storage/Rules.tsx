@@ -82,7 +82,7 @@ export function Rules({ data, names, reload }: { data: State; names: Record<stri
         </ul>
         {list && <ConfirmYourself id="storage/rules/confirm" name="account-password" label={t("Your password")} value={mine} onChange={setMine} />}
         {list && missing && <Text id="storage/rules/password-first" name={t("Notice")} quiet>{missing}</Text>}
-        <SaveBand id="storage/rules/band" changes={list ? 1 : 0} save={t("Save the backup targets")} busy={busy} onSave={missing ? undefined : save}
+        <SaveBand id="storage/rules/band" changes={list ? 1 : 0} values={list} save={t("Save the backup targets")} busy={busy} onSave={missing ? undefined : save}
           onDiscard={() => { setList(null); setError(null); }}
           status={error ? <span className="banner warn small" role="alert">{error}</span> : undefined} />
       </div>
