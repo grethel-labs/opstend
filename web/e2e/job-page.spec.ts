@@ -7,7 +7,7 @@ test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-const LINES = ["IP sets: +management", "Rules: 2 added", "Options: policy_in DROP"];
+const LINES = ["IP sets: +management", "  + management: 10.0.0.0/24", "Rules: 2 added", "Options: policy_in DROP"];
 const now = new Date().toISOString();
 const job = {
   id: "lines-1", title: "Change the firewall", category: "network", target: "cluster/demo", reason: "", requested_by: "admin",
