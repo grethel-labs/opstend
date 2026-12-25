@@ -7,6 +7,7 @@ export { act, pageContext, type Did, type Wanted } from "./zorec";
 // parts: they show something
 export { Dialog } from "./parts/Dialog";
 export { BigFact, Fact, Facts, Meter } from "./parts/Fact";
+export { Groups } from "./parts/Groups";
 export { List } from "./parts/List";
 export { Row } from "./parts/Row";
 export { SaveBand } from "./parts/SaveBand";

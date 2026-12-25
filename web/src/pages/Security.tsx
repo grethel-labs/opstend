@@ -1,11 +1,11 @@
-// What the independent scans found: first on which machine or application, then in the order
-// of urgency, with what was fixed lately.
+// What the independent scans found: first on which machine or application, then per place
+// in the order of urgency, with what was fixed lately.
 import { useState } from "react";
 import { api, type Finding, type Insight, type Job } from "../api";
 import { Note } from "../components/Note";
 import { Loading } from "../components/Loading";
 import { useJobFlow } from "../components/jobFlow";
-import { BigFact, Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
+import { BigFact, Button, Groups, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { HostBox } from "../look/drawings";
 import { type ScanSource, useSourceLine, useUnavailable } from "./VulnerabilityData";
@@ -13,6 +13,16 @@ import "./care.css";
 
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const TONES = { critical: "bad", high: "bad", medium: "warn", low: "info" } as const;
+/** Up to this many findings every group is open: that is a page of a few screens. */
+const ALL_OPEN = 20;
+const urgent = (x: Finding) => x.severity === "critical" || x.severity === "high";
+type Names = Record<string, string>;
+
+/** What a place is called. A target the server does not name no longer exists. */
+function useNameOf(names: Names | undefined) {
+  const t = useT();
+  return (target: string) => names?.[target] ?? t("No longer exists");
+}
 
 function useSeverity() {
   const t = useT();
@@ -27,10 +37,11 @@ export function Security() {
   const severity = useSeverity();
   const line = useSourceLine();
   const unavailable = useUnavailable();
-  const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
+  const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource; names?: Names }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const flow = useJobFlow();
+  const nameOf = useNameOf(data?.names);
   if (error && !data) return <Note id="security/load-error" alert>{error}</Note>;
   if (!data) return <Loading />;
   const f = data.findings;
@@ -56,7 +67,7 @@ export function Security() {
     ...(source.release?.services ?? []).map((s) => ({ key: `service-${s.workload}`, name: s.name, version: null, service: s })),
   ];
   const counts: [string, number, string?][] = [
-    [t("Critical or high"), f.filter((x) => ["critical", "high"].includes(x.severity)).length],
+    [t("Critical or high"), f.filter(urgent).length],
     [t("Known exploited"), f.filter((x) => x.kev).length, "CISA KEV"],
     [t("Reachable from outside"), f.filter((x) => x.exposed).length],
     [t("Hardening"), f.filter((x) => x.kind === "hardening").length, t("open items")],
@@ -85,7 +96,7 @@ export function Security() {
       <div className="grid cols-4">
         {counts.map(([name, value, hint], i) => <BigFact key={name} id={`security/count/${["high", "exploited", "exposed", "hardening"][i]}`} name={name} value={String(value)} hint={hint} />)}
       </div>
-      <Places findings={f} />
+      <Places findings={f} nameOf={nameOf} />
       {release.length > 0 && (
         <Section id="security/coverage" name={t("Coverage of the running OpsTend release and security services")}>
           <div data-testid="release-coverage">
@@ -113,7 +124,10 @@ export function Security() {
         </Section>
       )}
       <Section id="security/findings" name={t("Findings by urgency")}>
-        <List id="security/findings/list" name={t("Findings by urgency")} items={f} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}
+        <Groups id="security/findings/list" name={t("Findings by urgency")} items={f} idOf={(x) => encodeURIComponent(x.id)} nameOf={(x) => x.title}
+          groupOf={(x) => x.target} groupName={(target) => `${t("Findings by urgency")}: ${nameOf(target)}`}
+          openAtFirst={(within) => f.length <= ALL_OPEN || within.some(urgent)} bounded={f.length > ALL_OPEN}
+          heading={(target, within) => <PlaceHeading target={target} name={nameOf(target)} findings={within} />}
           stateOf={(x) => (x.severity === "low" ? undefined : x.severity === "medium" ? "warning" : "problem")}
           empty={source.unreachable_since ? t("No open findings are known, but without vulnerability data new flaws are not found.") : t("No open findings.")}>
           {(x) => (
@@ -128,12 +142,12 @@ export function Security() {
                 </div>
               </div>
               {x.detail && <span className="muted">{x.detail}</span>}
-              <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+              <span><span title={x.target}>{nameOf(x.target)}</span>{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
               {x.recommendation && <span><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
               {x.action && canScan && <div><Button id={`security/findings/list/${encodeURIComponent(x.id)}/prepare`} name={t("Prepare the change")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))} /></div>}
             </div>
           )}
-        </List>
+        </Groups>
       </Section>
       {data.resolved.length > 0 && (
         <Section id="security/fixed" name={t("Fixed in the last 30 days")} sub={t("Findings a later scan no longer found.")}>
@@ -141,7 +155,7 @@ export function Security() {
             {(x) => (
               <div className="stack small wide-line">
                 <div className="row between"><b>{x.title}</b><State tone="ok">{t("fixed")}</State></div>
-                <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+                <span><span title={x.target}>{nameOf(x.target)}</span> <span className="muted mono security-id">{x.target}</span>{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
                 <span className="muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
               </div>
             )}
@@ -168,7 +182,7 @@ export function Security() {
 }
 
 /** Each machine or application with findings, as a box that holds how many of which urgency. */
-function Places({ findings }: { findings: Finding[] }) {
+function Places({ findings, nameOf }: { findings: Finding[]; nameOf: (target: string) => string }) {
   const t = useT();
   const tn = useTn();
   const words = useSeverity();
@@ -180,12 +194,30 @@ function Places({ findings }: { findings: Finding[] }) {
     <Section id="security/places" name={t("Where they are")}>
       <div className="security-places">
         {[...by].map(([target, list]) => (
-          <HostBox key={target} label={`${target}: ${open(list.length)}`} host={{ key: target, name: target, note: open(list.length) }}
-            inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
-              key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: TONES[s], word: words[s] },
-            }))} />
+          <div key={target} title={target}>
+            <HostBox label={`${nameOf(target)}: ${open(list.length)}`} host={{ key: target, name: nameOf(target), note: open(list.length) }}
+              inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
+                key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: TONES[s], word: words[s] },
+              }))} />
+          </div>
         ))}
       </div>
     </Section>
+  );
+}
+
+/** The head of a group: where, and how many of which urgency. */
+function PlaceHeading({ target, name, findings }: { target: string; name: string; findings: Finding[] }) {
+  const tn = useTn();
+  const words = useSeverity();
+  return (
+    <span className="row security-group">
+      <b>{name}</b>
+      <span className="muted small mono security-id">{target}</span>
+      <span className="small">{tn("{count} finding", "{count} findings", findings.length)}</span>
+      {SEVERITIES.filter((s) => findings.some((x) => x.severity === s)).map((s) => (
+        <State key={s} tone={TONES[s]}>{`${findings.filter((x) => x.severity === s).length} ${words[s]}`}</State>
+      ))}
+    </span>
   );
 }

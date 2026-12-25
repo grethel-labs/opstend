@@ -1,6 +1,6 @@
 import { Note } from "../components/Note";
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type Host, type Job } from "../api";
+import { api, ApiError, type Host, type Job } from "../api";
 import { Loading } from "../components/Loading";
 import { useJobFlow } from "../components/jobFlow";
 import { Button, Choice, Field, Link, List, Section, Setting, State as Pill, Switch, Table, Text, type ActionResult, type Column } from "../elements";
@@ -266,6 +266,13 @@ type GrantDoc = { node: string; area: string; access: "read" | "write"; reason: 
 type NodeDoc = { node: string; name: string; external: boolean; applications: string[]; grants: GrantDoc[] };
 type Access = { nodes: NodeDoc[]; state: { ready?: boolean; problem?: string } };
 
+/** A refused field of the grant comes with a whole sentence from the server: that alone is
+ * shown, without the field's technical name before it. */
+function inSentences(error: unknown): never {
+  const detail = error instanceof ApiError ? error.body?.detail : null;
+  throw Array.isArray(detail) ? new Error(detail.map((d: { msg?: string }) => d.msg ?? "").join(" ")) : error;
+}
+
 /** What each node may read in OpenBao: its applications' secrets by itself, more only if a person grants it. */
 function NodeAccess() {
   const t = useT();
@@ -280,7 +287,7 @@ function NodeAccess() {
   const grant = () => {
     setTaken("");
     return call(async () => {
-      await api.post("/api/secrets/grants", { ...form, node });
+      await api.post("/api/secrets/grants", { ...form, node }).catch(inSentences);
       setForm((f) => ({ ...f, area: "", reason: "" }));
       reload();
     });
