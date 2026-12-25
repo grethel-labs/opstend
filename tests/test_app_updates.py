@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
-from opstend.core.jobs import Untouched
+from opstend.core.jobs import NOTE, Untouched
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -896,3 +896,14 @@ def test_the_write_check_tells_a_taken_name_from_unwritable_data(tmp_path):
                          capture_output=True, text=True, check=False)  # fmt: skip
     assert run.returncode == 1 and run.stdout.strip() == f"taken {taken}"
     assert not (ok / WRITE_CHECK).exists(), "the check file is removed again"
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_the_update_says_that_its_backup_stayed_on_the_same_machine(monkeypatch, stopped):
+    """(#856) The second host is away: the update goes on and says where the backup is."""
+    _log, store, ops = setup(monkeypatch)
+    store.put("node", "node-b", {**store.get("node", "node-b"), "state": "down"})
+    if stopped:
+        stop_it(store, ops)
+    result = await ops.update("notes", {"web": NEW})
+    assert "because no other host can take it right now" in str(result[NOTE])

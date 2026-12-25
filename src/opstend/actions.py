@@ -3934,7 +3934,12 @@ class LiveBackend:
             return await self._rewire(ops, p)
         if action == "workload.backup":
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
-            return {"backup": record.id, "bytes": record.bytes, "downtime_s": record.downtime_s}
+            return {
+                "backup": record.id,
+                "bytes": record.bytes,
+                "downtime_s": record.downtime_s,
+                **ops.kept_here(record),
+            }
         if action == "workload.restore":
             return await ops.restore(p["backup"])
         if action == "workload.offsite_push":

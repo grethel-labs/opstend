@@ -616,6 +616,14 @@ def _seen_as_by(volume: str, ids: dict[str, list[str]]) -> str:
     if "U" in options.split(","):
         options = ",".join(o for o in options.split(",") if o != "U")
         volume = ":".join(filter(None, (name, path, options)))
+    idmap = _idmap(ids)
+    if not path or not idmap or "idmap" in options:
+        return volume  # a copy of a copy already carries it
+    return f"{name}:{path}:{options + ',' if options else ''}{idmap}"
+
+
+def _idmap(ids: dict[str, list[str]]) -> str:
+    """The `idmap=` option for these mappings, "" when they say nothing."""
     uids, gids = (
         "#".join(
             "@{1}-{0}-{2}".format(*m.split(":"))
@@ -624,10 +632,50 @@ def _seen_as_by(volume: str, ids: dict[str, list[str]]) -> str:
         )
         for key in ("UidMap", "GidMap")
     )
-    if not path or not uids or not gids or "idmap" in options:
-        return volume  # a copy of a copy already carries it
-    idmap = f"idmap=uids={uids};gids={gids}"
-    return f"{name}:{path}:{options + ',' if options else ''}{idmap}"
+    return f"idmap=uids={uids};gids={gids}" if uids and gids else ""
+
+
+def _mounted_as_by(mount: str, ids: dict[str, list[str]]) -> str:
+    """`_seen_as_by` for a named volume given with `--mount`. A quoted value stays as it
+    is: the rules refuse it."""
+    fields = mount.split(",")
+    said = dict(f.partition("=")[::2] for f in fields)
+    named = said.get("source") or said.get("src")
+    if '"' in mount or said.get("type", "volume") != "volume" or not named:
+        return mount
+    kept = [f for f in fields if f.partition("=")[0] not in ("U", "chown")]
+    idmap = _idmap(ids)
+    if idmap and "idmap" not in said:
+        kept.append(idmap)
+    return ",".join(kept)
+
+
+_MOUNTING = {"--volume": _seen_as_by, "-v": _seen_as_by, "--mount": _mounted_as_by}
+
+
+_PROPAGATION = {"shared", "rshared", "slave", "rslave"}
+
+
+def copy_obstacle(command: list[str]) -> str:
+    """What about a volume of `command` (as `copy_of` writes it) no copy can keep:
+    "idmap" (a user mapping made by hand), "propagation" (mounts passed on), or ""."""
+    for i, arg in enumerate(command):
+        option, value = _option(arg)
+        if option not in _MOUNTING:
+            continue
+        value = value if value is not None else command[i + 1] if i + 1 < len(command) else ""
+        if option == "--mount":
+            fields = value.split(",")
+        else:
+            parts = value.split(":")
+            fields = parts[2].split(",") if len(parts) > 2 else []
+        for field in fields:
+            name, _, given = field.partition("=")
+            if name == "idmap" and not _copy_mapping(given):
+                return "idmap"
+            if name in _PROPAGATION or (name == "bind-propagation" and given in _PROPAGATION):
+                return "propagation"
+    return ""
 
 
 def copy_of(
@@ -659,8 +707,9 @@ def copy_of(
         if option not in ("--name", "--replace", "--detach", "-d") and not (
             restart and option == "--restart"
         ):
-            if option in ("--volume", "-v") and value:
-                seen = _seen_as_by(value, ids or {})
+            rewrite = _MOUNTING.get(option)
+            if rewrite and value:
+                seen = rewrite(value, ids or {})
                 kept += [option, seen] if seen != value else args[i : i + width]
             else:
                 kept += args[i : i + width]

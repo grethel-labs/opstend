@@ -1843,3 +1843,40 @@ async def test_an_unknown_state_is_not_stopped():
     with pytest.raises(RuntimeError):
         await backups._stop(Busy(log, "a"), ["x-egress", "x-web"])
     assert "a: inspect timeout=120" in log, "as long as before the runtime interface"
+
+
+# --- a backup that stayed on the application's own host (#856) ------------------------------
+
+AWAY = "because no other host can take it right now"
+ALONE = "because there is no second host"
+
+
+@pytest.mark.parametrize(
+    "others, said",
+    [
+        ([("b", "home", NodeState.DOWN, False)], AWAY),
+        ([], ALONE),
+        ([("b", "home", NodeState.HEALTHY, False)], ""),
+    ],
+    ids=["away", "none", "kept elsewhere"],
+)
+async def test_the_job_says_that_the_backup_stayed_on_the_same_machine(monkeypatch, others, said):
+    """ "Back up now" runs as `workload.backup`; a restore makes a backup first."""
+    from opstend.actions import LiveBackend
+    from opstend.core.jobs import NOTE
+    from opstend.workloads.backup_ops import other_host_away
+
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store = cluster(("a", "home", NodeState.HEALTHY, False), *others)
+    store.put("workload", "notes", app())
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    backend = LiveBackend(store, {}, {}, {})
+    monkeypatch.setattr(backend, "backup_ops", lambda *_: ops)
+    done = await backend._call("workload.backup", {"workload": "notes", "kind": "manual"})
+    restored = await ops.restore(done["backup"])
+    for result in (done, restored):
+        assert (said in str(result[NOTE])) if said else (NOTE not in result)
+    assert other_host_away(store, app()) is (said == AWAY)

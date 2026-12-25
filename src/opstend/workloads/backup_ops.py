@@ -113,6 +113,23 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     )[0]
 
 
+def second_host(store: Store, w: Workload) -> bool:
+    """Whether there is a Linux host besides the one `w` runs on, usable now or not."""
+    hosts = {d["id"]: d for d in store.list("host")}
+    return any(
+        d.get("host_id") not in (None, "", w.host_id)
+        and hosts.get(d["host_id"], {}).get("platform") == Platform.LINUX
+        for d in store.list("node")
+    )
+
+
+def other_host_away(store: Store, w: Workload) -> bool:
+    """Backups of `w` stay on its own machine although there is a second host: none of
+    the others can take them right now."""
+    node = storage_node(store, w)
+    return node is not None and node.host_id == w.host_id and second_host(store, w)
+
+
 def telling_line(logs: dict[str, str]) -> tuple[str, str] | None:
     """The line that most likely says why. Logs come in start order: what others depend
     on is first, so its complaint is the cause and theirs are consequences.
@@ -323,6 +340,26 @@ class BackupOps:
         await self.tidy(w, storage, key, found)
         await self.prune(w)
         return record
+
+    def kept_here(self, record: Backup | None) -> dict[str, Any]:
+        """For the result of a job that made `record`: when it stayed on the machine of
+        the application, say so and why. {} otherwise."""
+        if record is None or record.stored_on != record.host_id:
+            return {}
+        host = str((self.store.get("host", record.host_id) or {}).get("name") or record.host_id)
+        if second_host(self.store, self.workload(record.workload_id)):
+            note = tr(
+                "The backup of {name} stayed on {host}, the machine it runs on, because no other host can take it right now. It does not survive the loss of that machine.",
+                name=record.name,
+                host=host,
+            )  # fmt: skip
+        else:
+            note = tr(
+                "The backup of {name} stayed on {host}, the machine it runs on, because there is no second host. It does not survive the loss of that machine.",
+                name=record.name,
+                host=host,
+            )  # fmt: skip
+        return {NOTE: note}
 
     async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
         """Deal with backups a keeping host holds without a record there. One whose record
@@ -1387,7 +1424,7 @@ class BackupOps:
                 "data": target.model_dump(mode="json"),
             }
         )
-        return {"safety_backup": safety.id if safety else ""}
+        return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
 
     async def recover(self, busy: set[str]) -> None:
         """End what no job works on any more. `busy` names what running jobs touch."""

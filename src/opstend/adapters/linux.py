@@ -1393,6 +1393,8 @@ class Linux:
                     name=source,
                 )
             )
+        if obstacle := self._obstacle(command):
+            raise RuntimeError(tr("{name} was not copied: {why}", name=source, why=obstacle))
         try:
             await self._create(made, command, name)
         except (CommandError, PermissionError) as exc:
@@ -1400,6 +1402,23 @@ class Linux:
             for value in _env_values(command):
                 why = why.replace(value, "…")
             raise RuntimeError(tr("{name} was not copied: {why}", name=source, why=why)) from None
+
+    @staticmethod
+    def _obstacle(command: list[str]) -> str:
+        """Why no copy can be made of the volumes this command mounts, "" when it can."""
+        match agent_rules.copy_obstacle(command):
+            case "idmap":
+                return tr(
+                    "One of its volumes has a user mapping of its own (idmap), which a "
+                    "copy cannot keep. Create the container without it, or copy it by hand."
+                )
+            case "propagation":
+                return tr(
+                    "One of its volumes passes mounts on to the host or to other "
+                    "containers (shared or slave), which a copy may not do. Create the "
+                    "container without it, or copy it by hand."
+                )
+        return ""
 
     @staticmethod
     def _command_for(
@@ -1516,6 +1535,13 @@ class Linux:
             raise RuntimeError(
                 tr("{name} was not copied: the way it was made cannot be read.", name=name)
             )
+        if obstacle := self._obstacle(command):
+            raise RuntimeError(
+                tr(
+                    "{name} cannot be created anew. {why} Nothing was changed.",
+                    name=name, why=obstacle,
+                )
+            )  # fmt: skip
         aside = name + agent_rules.SET_ASIDE
         try:
             await self.runner.run(["podman", "rename", name, aside])

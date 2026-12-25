@@ -37,9 +37,16 @@ change pendant la première copie et avec le nombre de fichiers.
 **Si l'autre hôte est absent un moment**, par exemple parce qu'OpsTend y redémarre pour
 sa propre mise à jour, la même copie est refaite depuis le début. Tant que l'application
 fonctionne, OpsTend réessaie pendant 10 minutes. Quand elle est arrêtée pour la dernière
-copie, pendant 2 minutes au plus : l'application redémarre alors comme avant, et la
-tâche dit que la copie n'a pas eu lieu. Il en va de même quand une application passe sur
-un autre hôte.
+copie, il y a une seule limite pour tout l'arrêt et tous ses volumes : dès qu'un essai
+échoue, OpsTend lance de nouveaux essais pendant 2 minutes et pas davantage, et un essai en
+cours n'est pas interrompu. L'arrêt peut durer ces 2 minutes plus la copie elle-même.
+L'application redémarre alors comme avant, et la tâche dit que la copie n'a pas eu lieu. Il
+en va de même quand une application passe sur un autre hôte.
+
+Quand aucun autre hôte ne peut garder une sauvegarde, elle reste sur l'hôte de
+l'application. La tâche qui l'a faite le dit dans son résultat, et si le second hôte est
+seulement absent ou s'il n'y en a pas. La section **Sauvegardes** de l'application dit la
+même chose. Une telle sauvegarde ne survit pas à la perte de cette machine.
 
 **Chaque sauvegarde n'ajoute que ce qui a changé.** Seul ce qui a changé passe par le
 réseau, et restic n'enregistre qu'une fois les données déjà présentes dans le dépôt. Sept

@@ -573,7 +573,10 @@ has none of the three, so root inside it is root on the host. The agent refuses 
 Linux host OpsTend creates the copy anew from the command that made the original, under the
 new name, with the networks and restart policy the original has now; volumes are shared and
 mounted with the original's ID mapping, so no owner changes on disk. The agent checks it like
-every new container: without the protection it is refused, whoever made the original. The
+every new container: without the protection it is refused, whoever made the original. This
+holds for volumes given with `--volume` and with `--mount`; the change of owner (`U`) of the
+original stays behind. A volume with a user mapping of its own (`idmap`), or one that passes
+mounts on (`shared`, `slave`), keeps a copy from being made, and the job says so. The
 container's `.Config.Env` is not read. Values given with `--env` are part of the create command:
 they go on to the copy and are removed from error messages.
 
@@ -586,7 +589,12 @@ first value wins. Nothing is written unless somebody who still has an account si
 a key in the last 90 days; `sshd -t` and the effective settings are checked before SSH is
 reloaded, and the old state comes back if anything is wrong. For a host the internet reaches
 OpsTend offers the job by itself; declining it keeps the passwords. It never changes anything
-without an approved job. To allow passwords again, delete the file and reload SSH.
+without an approved job.
+
+Jobs that fix a security finding have their own rule, **Fix security findings** under
+**Settings → Automation**, separate from network changes. A job you start from a finding always
+waits for your approval. With **Report only**, OpsTend also offers none on its own. Until you
+set this rule, it follows the one for network changes. To allow passwords again, delete the file and reload SSH.
 
 With a Directory connected, the scan also reports FreeIPA's rule `allow_all` (every account
 on every host). OpsTend does not change the Directory's rules.

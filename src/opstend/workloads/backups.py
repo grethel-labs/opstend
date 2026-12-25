@@ -377,8 +377,9 @@ async def create(
         try:
             if was_running:
                 await _stop(source.runner, names)
-            for volume in volumes:
-                await copy(volume, passes[volume])
+            with copying.stopped():
+                for volume in volumes:
+                    await copy(volume, passes[volume])
             copied = True
         finally:
             if was_running and not (copied and leave_stopped):

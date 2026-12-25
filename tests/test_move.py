@@ -343,3 +343,19 @@ async def test_a_stopped_application_stays_stopped_on_its_new_host():
     created = [line for line in log if line.startswith("b: podman create")]
     assert created and all("--restart=no" in line for line in created)
     assert not any(line.startswith("b: podman start") for line in log)
+
+
+async def test_the_last_copy_of_a_move_is_under_the_one_limit_of_a_stopped_application():
+    log: list[str] = []
+    seen = []
+
+    async def pull(*args):
+        stopped = any(line.startswith("a: podman stop") for line in log)
+        seen.append((stopped, copying._stop.get() is not None))
+        return {"manifest": {}, "bytes": 0}
+
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert seen == [(False, False), (True, True)]

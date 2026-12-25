@@ -433,3 +433,102 @@ async def test_a_leader_ignores_what_it_does_not_know_in_a_heartbeat(pair, monke
     Shown with a field this version does not know."""
     await beat(pair.a, monkeypatch, of_a_later_version=["x"])
     assert "of_a_later_version" not in pair.a.store.get("node", "node-b")
+
+
+async def test_a_stopped_application_waits_for_one_limit_however_often_the_copy_breaks(
+    monkeypatch,
+):
+    """A try that ran long before it broke off does not begin the wait anew while the
+    application is stopped (#873)."""
+    clock = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: clock[0])
+    sleep = asyncio.sleep
+
+    async def pause(seconds):
+        clock[0] += seconds
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    one_try = 100.0
+    broke: list[float] = []
+
+    async def once():
+        clock[0] += one_try
+        broke.append(clock[0])
+        raise copying.BrokenOff("gone")
+
+    with copying.stopped(), pytest.raises(copying.Interrupted):
+        await copying.persist(once, str)
+    # No try starts later than `BRIEF` after the first break.
+    assert broke[-1] - broke[0] <= copying.BRIEF + one_try
+
+
+async def test_the_limit_of_a_stopped_application_holds_for_all_its_volumes(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(asyncio.get_running_loop(), "time", lambda: clock[0])
+    sleep = asyncio.sleep
+
+    async def pause(seconds):
+        clock[0] += seconds
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", pause)
+
+    def volume(breaks):
+        left = [None] * breaks
+
+        async def once():
+            if left:
+                left.pop()
+                raise copying.BrokenOff("gone")
+            return True
+
+        return once
+
+    with copying.stopped():
+        assert await copying.persist(volume(1), str)
+        clock[0] += copying.BRIEF
+        with pytest.raises(copying.Interrupted):
+            await copying.persist(volume(1), str)
+    # Outside, and in the next stop, the wait begins anew.
+    with copying.stopped():
+        assert await copying.persist(volume(1), str)
+
+
+async def test_the_copy_after_stopping_an_application_is_under_that_limit(monkeypatch):
+    from test_backups import app, new_record, sides
+
+    source, storage = sides([])
+    seen = []
+
+    async def pull(target, volume, src, out, into):
+        seen.append((source.runner.up, copying._stop.get() is not None))
+        return {"manifest": {"files": {}}, "bytes": 0}
+
+    w = app()
+    await backups.create(w, new_record(w), source, storage, pull)
+    assert seen == [(True, False), (False, True)]
+
+
+async def test_a_ticket_the_source_forgot_is_asked_for_again_when_another_node_receives(
+    pair, monkeypatch
+):
+    """Node b receives (a backup): its refusal by the source reaches the leader as text."""
+    tries = []
+
+    async def pull_here(*args):
+        tries.append(args)
+        if len(tries) == 1:
+            url = "https://host-a/cluster/volume/export"
+            request = httpx.Request("POST", url)
+            refused = httpx.Response(403, request=request)
+            try:
+                refused.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                raise copying.Incomplete(str(exc)) from exc
+        return {"bytes": 1}
+
+    monkeypatch.setattr(pair.b, "pull_volume_here", pull_here)
+    done = await pair.a.pull_volume("node-b", "opstend-notes-db", "node-a", {}, {})
+    assert done == {"bytes": 1}
+    assert len(tries) == 2

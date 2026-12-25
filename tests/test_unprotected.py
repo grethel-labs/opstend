@@ -171,14 +171,20 @@ def test_only_the_applications_own_shared_volumes_are_touched(monkeypatch, tmp_p
 
 
 @pytest.mark.parametrize(
-    "copy",
-    [{"app": "other"}, {"app": ""}, {"running": True}, {"maps": Maps([(0, P, 10)], [(0, P, 10)])}],
+    "copy, reason",
+    [
+        ({"app": "other"}, "copy_other"),
+        ({"app": ""}, "copy_other"),
+        ({"running": True}, "copy_runs"),
+        ({"maps": Maps([(0, P, 10)], [(0, P, 10)])}, "copy_mapped"),
+    ],
 )
-def test_a_copy_that_is_not_one_without_protection_is_refused(monkeypatch, tmp_path, copy):
+def test_a_copy_that_is_not_one_without_protection_is_refused(monkeypatch, tmp_path, copy, reason):
     facts(monkeypatch, tmp_path, **copy)
     disk = Disk()
-    with pytest.raises(Refused):
+    with pytest.raises(Refused) as refused:
         vo.handle(ASK, disk=disk)
+    assert refused.value.reason == reason
     assert disk.given == []
 
 
@@ -248,6 +254,8 @@ class Podman:
         elif verb == "volume-owner":
             if self.fail == "owner":
                 code, err = 1, '{"refused": "request"}'
+            elif self.fail.startswith("copy_"):
+                code, err = 1, json.dumps({"refused": self.fail})
             elif self.fail == "files":
                 code, err = 1, '{"refused": "failed", "why": "disk"}'
             else:
@@ -298,6 +306,9 @@ async def test_a_stopped_copy_stays_stopped():
     "fail, said",
     [
         ("owner", "has to be updated first"),
+        ("copy_runs", "still runs"),
+        ("copy_mapped", "user range of its own"),
+        ("copy_other", "same application"),
         ("files", "the old copy is back"),
         ("create", "no space"),
         ("start", "stopped right after its start"),

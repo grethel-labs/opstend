@@ -34,10 +34,17 @@ ersten Kopie ändert, und mit der Zahl der Dateien.
 
 **Ist der andere Host kurz nicht da**, zum Beispiel weil OpsTend dort für sein eigenes
 Update neu startet, wird dieselbe Kopie von vorn wiederholt. Solange die Anwendung
-läuft, versucht OpsTend es 10 Minuten lang. Ist sie für die letzte Kopie angehalten,
-sind es höchstens 2 Minuten: Dann startet die Anwendung wieder wie zuvor, und der
-Auftrag sagt, dass die Kopie nicht zustande kam. Dasselbe gilt, wenn eine Anwendung auf
-einen anderen Host umzieht.
+läuft, versucht OpsTend es 10 Minuten lang. Ist sie für die letzte Kopie angehalten, gilt
+eine Grenze für den ganzen Halt und alle Volumes: Sobald ein Versuch scheitert, beginnt
+OpsTend 2 Minuten lang neue Versuche und nicht länger; ein laufender Versuch wird nicht
+abgebrochen. Der Halt kann also diese 2 Minuten und das Kopieren selbst dauern. Dann
+startet die Anwendung wieder wie zuvor, und der Auftrag sagt, dass die Kopie nicht zustande
+kam. Dasselbe gilt, wenn eine Anwendung auf einen anderen Host umzieht.
+
+Kann kein anderer Host ein Backup aufbewahren, bleibt es auf dem eigenen Host der
+Anwendung. Der Auftrag, der es gemacht hat, sagt das in seinem Ergebnis, und ob der zweite
+Host nur weg ist oder es keinen gibt. Der Abschnitt **Backups** der Anwendung sagt dasselbe.
+Ein solches Backup übersteht den Verlust dieses Rechners nicht.
 
 **Jedes Backup fügt nur Geändertes hinzu.** Nur Geändertes geht über das Netz, und restic
 speichert Daten, die schon im Repository sind, nur einmal. Sieben nächtliche Backups eines

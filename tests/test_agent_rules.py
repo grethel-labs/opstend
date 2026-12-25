@@ -933,3 +933,44 @@ def test_a_copy_of_a_container_made_by_hand_leaves_the_change_of_owner_behind(op
     plain = agent_rules.copy_of(made, "b")  # no ID mapping to see the volume with
     assert plain is not None and ("data:/data:" + kept.rstrip(",")).rstrip(":") in plain
     check(plain)
+
+
+@pytest.mark.parametrize(
+    "fields, kept",
+    [
+        ("type=volume,source=data,target=/data", ""),
+        ("source=data,target=/data,U", ""),
+        ("type=volume,src=data,dst=/data,U=true,ro", "ro"),
+        ("type=volume,source=data,target=/data,chown=true,noexec", "noexec"),
+    ],
+)
+@pytest.mark.parametrize("joined", [False, True])
+def test_a_copy_of_a_volume_given_with_mount_sees_it_like_one_given_with_volume(
+    fields, kept, joined
+):
+    """(#849) Without the original's mapping the copy could not use the files."""
+    mount = [f"--mount={fields}"] if joined else ["--mount", fields]
+    made = (
+        ["podman", "run", "--detach", "--name", "a", *_with_volume(*mount)[2:]]
+        if joined
+        else ["podman", "run", "--detach", "--name", "a", *_with_volume("--mount", fields)[2:]]
+    )
+    ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+    command = agent_rules.copy_of(made, "b", ids=ids)
+    assert command is not None
+    [given] = [
+        a.removeprefix("--mount=") for a in command if "target=/data" in a or "dst=/data" in a
+    ]
+    fields_given = given.split(",")
+    assert COPY in fields_given
+    assert not {f.partition("=")[0] for f in fields_given} & {"U", "chown"}
+    assert not kept or kept in fields_given
+    check(command)
+
+
+@pytest.mark.parametrize("fields", ["type=tmpfs,target=/data", "type=image,source=x,target=/data"])
+def test_a_copy_leaves_other_mounts_as_they_are(fields):
+    made = ["podman", "run", "--name", "a", "--mount", fields, "img"]
+    ids = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+    command = agent_rules.copy_of(made, "b", ids=ids)
+    assert command is not None and fields in command

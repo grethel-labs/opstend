@@ -19,7 +19,7 @@ from opstend.config import Config
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, JobError, JobState
 from opstend.core.models import Finding, FindingKind, Host, Platform, Severity
-from opstend.core.policy import Governor, Policy
+from opstend.core.policy import Autonomy, Governor, Policy
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.security import fleet, scanner
@@ -139,6 +139,7 @@ def test_the_finding_offers_the_change_and_the_job_waits_for_approval():
         assert r.status_code == 200, r.text
         job = r.json()
         assert job["state"] == "awaiting_approval"
+        assert job["category"] == "hardening"  # not the rule for switches and VLANs (#859)
         assert job["steps"][0]["action"] == ssh_keys.ACTION
         assert job["steps"][0]["params"]["host"] == "linux:nuc-c"
         assert "keys only" in job["title"]
@@ -264,3 +265,27 @@ async def test_the_rule_is_read_from_the_directory(monkeypatch, answer, expected
     monkeypatch.setattr(freeipa, "not_found", lambda exc: "NotFound" in str(exc))
     assert await directory.everyone_may_sign_in(rt) is expected
     assert asked == [("hbacrule_show", ["allow_all"])]
+
+
+async def _asked(autonomy):
+    """The jobs OpsTend offers on its own under a stored policy."""
+    r, now = _reconciler(), datetime.now(UTC)
+    r.governor = Governor(Policy.model_validate({"autonomy": autonomy}))
+    await r.act(r.propose(_seen(), now), now)
+    return [(j.category, j.state) for j in r.engine.list()]
+
+
+@pytest.mark.parametrize("network", list(Autonomy))
+async def test_a_policy_stored_without_hardening_offers_as_network_did(network):
+    """(#859) The offer ran under `network`; its rule holds until somebody changes it."""
+    offered = [] if network == Autonomy.OBSERVE else [("hardening", JobState.AWAITING_APPROVAL)]
+    assert await _asked({"network": network}) == offered
+
+
+async def test_hardening_set_on_its_own_rules_the_offer_and_leaves_the_network_alone():
+    assert await _asked({"network": "observe", "hardening": "propose"}) == [
+        ("hardening", JobState.AWAITING_APPROVAL)
+    ]
+    assert await _asked({"network": "auto", "hardening": "observe"}) == []
+    policy = Policy.model_validate({"autonomy": {"network": "auto", "hardening": "observe"}})
+    assert policy.autonomy["network"] == Autonomy.AUTO

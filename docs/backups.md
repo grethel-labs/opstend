@@ -32,9 +32,17 @@ first copy and with the number of files.
 
 **When the other host is away for a moment**, for example because OpsTend restarts there
 for its own update, the same copy is made again from the start. While the application
-runs, OpsTend keeps trying for 10 minutes. While it is stopped for the last copy, for 2
-minutes at most: then the application starts again as it was, and the job says that the
-copy did not take place. The same holds for moving an application to another host.
+runs, OpsTend keeps trying for 10 minutes. While it is stopped for the last copy, there is
+one limit for the whole stop and all its volumes: once a try fails, OpsTend starts new tries
+for 2 minutes and no longer, and a try already under way is not cut off. So the stop can
+last those 2 minutes plus the copying itself. Then the application starts again as it was,
+and the job says that the copy did not take place. The same holds for moving an application
+to another host.
+
+When no other host can keep a backup, it stays on the application's own host. The job that
+made it says so in its result, and whether the second host is only away or there is none. The
+application's **Backups** section says the same. Such a backup does not survive the loss of
+that machine.
 
 **Each backup adds only what changed.** Only what changed crosses the network, and restic
 stores data that is already in the repository once. Seven nightly backups of a volume of

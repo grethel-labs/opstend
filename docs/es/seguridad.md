@@ -556,7 +556,10 @@ orden que creó el original, con el nuevo nombre, con las redes y la regla de re
 original tiene ahora; los volúmenes se comparten y se montan con la asignación de ID del
 original, de modo que en el disco no cambia ningún propietario.
 El agente la comprueba como cualquier contenedor nuevo: sin la protección se rechaza, sea
-quien sea que creó el original. El `.Config.Env` del contenedor no se lee. Los valores dados
+quien sea que creó el original. Esto vale para los volúmenes dados con `--volume` y con `--mount`; el cambio de propietario
+(`U`) del original no pasa a la copia. Un volumen con su propia asignación de usuarios (`idmap`),
+o uno que propaga montajes (`shared`, `slave`), impide la copia, y la tarea lo dice.
+El `.Config.Env` del contenedor no se lee. Los valores dados
 con `--env` forman parte de la orden: pasan a la copia y se quitan de los mensajes de
 error.
 
@@ -571,6 +574,11 @@ ajustes efectivos se comprueban antes de recargar SSH, y si algo falla vuelve el
 anterior. Para un host al que se llega desde Internet, OpsTend ofrece el trabajo por sí
 mismo; rechazarlo conserva las contraseñas. Nada cambia sin un trabajo aprobado. Para volver
 a permitir contraseñas, borra el archivo y recarga SSH.
+
+Las tareas que corrigen un hallazgo de seguridad tienen su propia regla, **Corregir hallazgos
+de seguridad** en **Ajustes → Automatización**, aparte de los cambios de red. Una tarea que
+inicias desde un hallazgo siempre espera tu aprobación. Con **Solo informar**, OpsTend tampoco
+propone ninguna por su cuenta. Hasta que fijes esta regla, sigue la de los cambios de red.
 
 Con un directorio conectado, el análisis señala también la regla `allow_all` de FreeIPA
 (cualquier cuenta en todos los hosts). OpsTend no cambia las reglas del directorio.

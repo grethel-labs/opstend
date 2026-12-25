@@ -576,7 +576,11 @@ créé l'original, sous le nouveau nom, avec les réseaux et la règle de redém
 l'original a maintenant ; les volumes sont partagés et montés avec la correspondance
 d'identifiants de l'original, aucun propriétaire ne change sur le disque.
 L'agent la vérifie comme tout nouveau conteneur : sans la protection elle est refusée, quel
-que soit l'auteur de l'original. Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
+que soit l'auteur de l'original. Cela vaut pour les volumes donnés avec `--volume` et avec `--mount` ; le changement de
+propriétaire (`U`) de l'original ne passe pas à la copie. Un volume avec sa propre
+correspondance d'utilisateurs (`idmap`), ou qui propage les montages (`shared`, `slave`),
+empêche la copie, et la tâche le dit.
+Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
 données avec `--env` font partie de la commande : elles passent à la copie et sont retirées
 des messages d'erreur.
 
@@ -591,6 +595,12 @@ jours ; `sshd -t` et les réglages effectifs sont vérifiés avant le rechargeme
 état revient en cas de problème. Pour un hôte accessible depuis Internet, OpsTend propose la
 tâche de lui-même ; la refuser garde les mots de passe. Rien ne change sans tâche approuvée.
 Pour autoriser à nouveau les mots de passe, supprimez le fichier et rechargez SSH.
+
+Les tâches qui corrigent un constat de sécurité ont leur propre règle, **Corriger les constats
+de sécurité** dans **Paramètres → Automatisation**, distincte des changements réseau. Une tâche
+lancée depuis un constat attend toujours votre approbation. Avec **Signaler seulement**,
+OpsTend n'en propose pas non plus de lui-même. Tant que vous ne fixez pas cette règle, elle
+suit celle des changements réseau.
 
 Avec un annuaire connecté, l'analyse signale aussi la règle FreeIPA `allow_all` (tout compte
 sur tous les hôtes). OpsTend ne modifie pas les règles de l'annuaire.

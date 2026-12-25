@@ -36,9 +36,16 @@ lo que cambia durante la primera copia y con el número de archivos.
 **Si el otro host falta un momento**, por ejemplo porque OpsTend se reinicia allí para
 su propia actualización, la misma copia se repite desde el principio. Mientras la
 aplicación funciona, OpsTend lo intenta durante 10 minutos. Cuando está parada para la
-última copia, durante 2 minutos como máximo: entonces la aplicación arranca de nuevo
-como estaba, y la tarea dice que la copia no tuvo lugar. Lo mismo vale cuando una
-aplicación se traslada a otro host.
+última copia, hay un solo límite para toda la parada y todos sus volúmenes: en cuanto falla
+un intento, OpsTend inicia intentos nuevos durante 2 minutos y no más, y un intento en curso
+no se interrumpe. La parada puede durar esos 2 minutos más la copia misma. Entonces la
+aplicación arranca de nuevo como estaba, y la tarea dice que la copia no tuvo lugar. Lo
+mismo vale cuando una aplicación se traslada a otro host.
+
+Si ningún otro host puede guardar una copia de seguridad, esta se queda en el propio host de
+la aplicación. La tarea que la hizo lo dice en su resultado, y si el segundo host solo falta
+o no hay ninguno. La sección **Copias de seguridad** de la aplicación dice lo mismo. Una copia
+así no sobrevive a la pérdida de esa máquina.
 
 **Cada copia añade solo lo que ha cambiado.** Solo lo que ha cambiado pasa por la red, y
 restic guarda una sola vez los datos que ya están en el repositorio. Siete copias

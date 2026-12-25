@@ -117,7 +117,7 @@ from opstend.core.jobs import (
     needs_a_person,
 )
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
-from opstend.core.policy import Policy
+from opstend.core.policy import Category, Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
@@ -1618,7 +1618,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(404, tr("This finding has no change OpsTend can make."))
         job = Job(
             title="",
-            category="network",
+            category=Category.HARDENING,
             target=found.target,
             reason=found.title,
             requested_by=s.user,
