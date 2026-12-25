@@ -579,3 +579,18 @@ def test_the_tab_counts_the_secrets_like_settings_secrets(client):
     row = next(r for r in rows if r["id"] == "media-library")
     assert tab["secrets_held"] == row["secrets"]
     assert row["secrets"] > len(next(b for b in tab["blocks"] if b["kind"] == "secrets")["items"])
+
+
+def test_an_application_taken_into_operation_counts_the_secrets_it_holds(client):
+    """#649: after a sandbox is taken into operation its secrets are still filed under
+    the sandbox's name; the application holds them all the same."""
+    before = client.get("/api/workloads/media-library/config").json()["secrets_held"]
+    assert before > 0
+    for doc in client.rt.store.list("secret"):
+        if doc.get("owner") == "workload/media-library":
+            moved = {**doc, "owner": "workload/media-library-sbx"}
+            put = {"op": "put", "kind": "secret", "id": doc["id"], "data": moved}
+            client.portal.call(client.rt.write, put)
+    assert client.get("/api/workloads/media-library/config").json()["secrets_held"] == before
+    rows = client.get("/api/secrets/applications").json()["applications"]
+    assert next(r for r in rows if r["id"] == "media-library")["secrets"] == before

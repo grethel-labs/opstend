@@ -467,11 +467,20 @@ ORDER = {"needs_you": 0, "waits": 1, "complete": 2}
 
 
 def held_by(store: Any) -> dict[str, int]:
-    """How many stored secrets each owner has (`secretstore.overview` counts the same)."""
+    """How many stored secrets each owner has (`secretstore.overview` counts the same),
+    and for an application also those it holds that are filed under another name: a
+    sandbox taken into operation leaves its secrets under the sandbox's."""
     out: dict[str, int] = {}
+    owners: dict[str, str] = {}
     for doc in store.list("secret"):
-        owner = str(doc.get("owner", ""))
+        owner = owners[str(doc.get("id"))] = str(doc.get("owner", ""))
         out[owner] = out.get(owner, 0) + 1
+    for w in store.list("workload"):
+        mine = f"workload/{w.get('id')}"
+        held = set((w.get("secrets") or {}).values())
+        more = sum(1 for sid in held if owners.get(sid, mine) != mine)
+        if more:
+            out[mine] = out.get(mine, 0) + more
     return out
 
 
