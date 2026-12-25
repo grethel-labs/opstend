@@ -33,3 +33,6 @@
   .cfg-where .drawn-box { padding-block: 6px; }
 }
 @container (min-width: 900px) { .cfg-where .flow-stage:first-child { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* All targets of a service: long names of variables and paths break, none is cut off. */
+.cfg-targets { overflow-wrap: anywhere; }
