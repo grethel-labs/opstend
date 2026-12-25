@@ -209,6 +209,10 @@ test("the state word of every row stands at its right edge", async ({ page }) =>
     data.unhealthy = [];
     data.working = [{ ...data.decisions[0], id: "w1", title: "Go", reason: "x", state: "running", not_before: null }];
     data.insights = [{ id: "n1", severity: "low", title: "A", detail: "b", fix: null }];
+    // A short and a long title: beside the long one there is no room for the time. What the
+    // demo's log holds depends on what ran on it before, so the test brings its own.
+    data.activity = ["Go", "Check the copy of an application outside the fleet, from the storage it was put into, and say what it holds"]
+      .map((title, seq) => ({ seq, at: "2026-01-01T12:00:00Z", actor: "demo", action: "job.start", target: "workload/x", job_id: null, outcome: "ok", detail: { title } }));
   });
   await settled(page, "/");
   for (const list of ["ops/incidents", "ops/working", "ops/insights", "ops/sites", "ops/activity/entries"]) {

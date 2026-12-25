@@ -13,7 +13,8 @@ test("an administrator walks the demo's subscriptions: all services, set, reveal
   await expect(page.getByTestId("sub-steps")).toContainText("skipped: Vaultwarden is not connected");
   const total = await page.getByTestId(/^sub-tile-/).count();
   await page.getByRole("button", { name: /^Show \d+ more services$/ }).click();
-  expect(await page.getByTestId(/^sub-tile-/).count()).toBeGreaterThan(total);
+  // The click does not wait for the page to draw the others.
+  await expect.poll(() => page.getByTestId(/^sub-tile-/).count()).toBeGreaterThan(total);
   await expect(page.getByRole("button", { name: /^All · \d+$/ })).toBeVisible();
 
   // A service of the fleet's own, set for the household and removed again.

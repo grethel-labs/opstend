@@ -21,6 +21,21 @@ jobs:
       node-version: "26"
       ruff-paths: src tests
 
+  # "Ruff and mypy" above runs without the optional packages, whose types are then unknown:
+  # this one installs them, so that what is passed to them is checked too.
+  mypy-extras:
+    name: mypy with the optional packages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+      - run: scripts/ci/retry.sh 300 3 uv sync --locked --all-extras
+      - run: uv run mypy
+
   # Only documentation changed? Then the jobs that cannot be affected are left out
   # (scripts/ci/changes.py); "CI passed" checks that nothing else was.
   changes:
@@ -154,7 +169,19 @@ jobs:
       - run: scripts/ci/retry.sh 300 3 uv sync --locked
       # Work stealing gives the first (island) test a worker of its own.
       # Round-robin would queue another cluster test behind it.
-      - run: uv run pytest -m cluster -n 6 --dist=worksteal tests/integration -v --durations=6
+      - run: uv run pytest -m cluster -n 6 --dist=worksteal tests/integration -v --durations=6 --basetemp=/tmp/cluster
+      # What the nodes said, to see why. Only the logs: the data directories beside them
+      # hold keys and codes (throwaway ones, but nothing needs them).
+      - name: Keep the logs of the nodes
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cluster-node-logs-${{ github.run_attempt }}
+          path: |
+            /tmp/cluster/**/log
+            /tmp/cluster/**/agent.log
+          retention-days: 7
+          if-no-files-found: warn
 
   entry:
     needs: changes
@@ -516,7 +543,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [changes, checks, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
+    needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
