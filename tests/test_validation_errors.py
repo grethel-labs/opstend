@@ -174,3 +174,46 @@ def test_no_refusal_of_our_own_checks_starts_with_pydantics_words():
     found = [{"loc": ("body", "password"), "type": "value_error",
               "msg": "Value error, passwords need at least 12 characters", "input": "x"}]  # fmt: skip
     assert validation.errors(found)[0]["msg"] == "passwords need at least 12 characters"
+
+
+AREA_SENTENCE = (
+    "An area is one to five names separated by slashes, for example shared/backup/. Each "
+    "name starts with a lowercase letter or a digit, has at most 41 characters, and uses only "
+    "lowercase letters, digits, dots, hyphens and underscores."
+)
+
+
+@pytest.mark.parametrize("area", ["Shared/Backup/", "/shared", "shared//backup", "a b", ""])
+def test_a_malformed_area_says_what_an_area_looks_like(admin, area):
+    _app, client = admin
+    r = client.post("/api/secrets/grants", json={"node": "n1", "area": area})
+    assert r.status_code == 422
+    assert [e["msg"] for e in r.json()["detail"]] == [AREA_SENTENCE]
+
+
+@pytest.mark.parametrize(
+    ("body", "sentence"),
+    [
+        ({"reason": "x" * 201}, "The reason may have at most 200 characters."),
+        ({"access": "all"}, "Choose whether the node may only read, or read and change."),
+        ({"node": "x" * 101}, "Choose a node from the list."),
+    ],
+)
+def test_the_other_fields_of_a_grant_answer_in_sentences(admin, body, sentence):
+    _app, client = admin
+    r = client.post("/api/secrets/grants", json={"node": "n1", "area": "shared/", **body})
+    assert r.status_code == 422
+    assert [e["msg"] for e in r.json()["detail"]] == [sentence]
+
+
+def test_the_sentence_of_a_malformed_area_is_told_in_the_readers_language(admin):
+    app, _client = admin
+    reader = TestClient(app)
+    csrf = reader.get("/api/session", headers={"accept-language": "de"}).json()["csrf"]
+    r = reader.post(
+        "/api/secrets/grants",
+        json={"node": "n1", "area": "A"},
+        headers={"x-csrf-token": csrf},
+    )
+    (msg,) = [e["msg"] for e in r.json()["detail"]]
+    assert msg.startswith("Ein Bereich besteht")

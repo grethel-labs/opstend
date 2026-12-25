@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
@@ -62,7 +63,39 @@ class Grant(BaseModel):
         # Before the pattern: odd spellings of a closed area get the reason, not a pattern error.
         if isinstance(area, str) and secretstore.closed(area):
             raise Said(secretstore.closed_why())
+        if isinstance(area, str) and not re.fullmatch(secretstore.AREA, area):
+            raise Said(
+                tr(
+                    "An area is one to five names separated by slashes, for example "
+                    "shared/backup/. Each name starts with a lowercase letter or a digit, has "
+                    "at most 41 characters, and uses only lowercase letters, digits, dots, "
+                    "hyphens and underscores."
+                )
+            )
         return area
+
+    # The other fields of this form answer in sentences too (the pattern and the limits
+    # above stay in the schema).
+    @field_validator("node", mode="before")
+    @classmethod
+    def node_named(cls, node: Any) -> Any:
+        if isinstance(node, str) and len(node) > 100:
+            raise Said(tr("Choose a node from the list."))
+        return node
+
+    @field_validator("access", mode="before")
+    @classmethod
+    def access_known(cls, access: Any) -> Any:
+        if access not in ("read", "write"):
+            raise Said(tr("Choose whether the node may only read, or read and change."))
+        return access
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def reason_short(cls, reason: Any) -> Any:
+        if isinstance(reason, str) and len(reason) > 200:
+            raise Said(tr("The reason may have at most 200 characters."))
+        return reason
 
 
 class Revoke(BaseModel):
