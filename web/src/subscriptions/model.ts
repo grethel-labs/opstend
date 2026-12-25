@@ -38,12 +38,15 @@ export const isSet = (s: Service) => s.holders.length > 0;
 
 export type Filter = { category: string; q: string; setOnly: boolean };
 
-/** Services matching the search (name, id or a domain) and the chosen category; set ones first. */
+/** Services matching the search (name, id or a domain) and the chosen category; set ones first,
+ * then the fleet's own. */
 export function filterServices(list: Service[], f: Filter): Service[] {
   const q = f.q.trim().toLowerCase();
   const hit = (s: Service) => !q || s.name.toLowerCase().includes(q) || s.id.includes(q) || s.domains.some((d) => d.includes(q));
   const shown = list.filter((s) => hit(s) && (f.category === "all" || s.category === f.category) && (!f.setOnly || isSet(s)));
-  return [...shown.filter(isSet), ...shown.filter((s) => !isSet(s))];
+  // Of those without an entry the fleet's own come first: a service just added is seen.
+  const unset = shown.filter((s) => !isSet(s));
+  return [...shown.filter(isSet), ...unset.filter((s) => s.own), ...unset.filter((s) => !s.own)];
 }
 
 /** How many services each chip stands for, under the current search. */

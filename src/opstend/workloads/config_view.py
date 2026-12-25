@@ -161,6 +161,8 @@ def _subscription(
         # `note` says it in the reader's language.
         "state": now.get("state"),
         "note": now.get("note"),
+        # Whether the value can be asked for (`POST /api/subscriptions/follow/{id}`).
+        "take": bool(now.get("take")),
     }
 
 
@@ -420,7 +422,7 @@ async def compose(
     stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
     secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
     mine = [j.model_dump(mode="json") for j in jobs if j.target == f"workload/{w.id}"]
-    return view(
+    found_view = view(
         w,
         _localized(running),
         _localized(found),
@@ -435,6 +437,10 @@ async def compose(
         subscriptions=await subscribed.state(rt, w, running) if running else {},
         names=await subscribed.own_names(rt, w, running, person) if running and person else {},
     )
+    # The count of "Where it lies", as Settings, Secrets counts it: the stored secrets of
+    # the application, also those of its subscriptions and services.
+    found_view["secrets_held"] = held_by(rt.store).get(f"workload/{w.id}", 0)
+    return found_view
 
 
 def summary(w: Workload, found: dict[str, Any], held: Mapping[str, int]) -> dict[str, Any]:
@@ -461,11 +467,20 @@ ORDER = {"needs_you": 0, "waits": 1, "complete": 2}
 
 
 def held_by(store: Any) -> dict[str, int]:
-    """How many stored secrets each owner has (`secretstore.overview` counts the same)."""
+    """How many stored secrets each owner has (`secretstore.overview` counts the same),
+    and for an application also those it holds that are filed under another name: a
+    sandbox taken into operation leaves its secrets under the sandbox's."""
     out: dict[str, int] = {}
+    owners: dict[str, str] = {}
     for doc in store.list("secret"):
-        owner = str(doc.get("owner", ""))
+        owner = owners[str(doc.get("id"))] = str(doc.get("owner", ""))
         out[owner] = out.get(owner, 0) + 1
+    for w in store.list("workload"):
+        mine = f"workload/{w.get('id')}"
+        held = set((w.get("secrets") or {}).values())
+        more = sum(1 for sid in held if owners.get(sid, mine) != mine)
+        if more:
+            out[mine] = out.get(mine, 0) + more
     return out
 
 

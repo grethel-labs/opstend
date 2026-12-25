@@ -110,6 +110,15 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
       }
     });
   }
+  function take(): Promise<ActionResult> {
+    return flow.start(async () => {
+      const made = await api.post<{ job: string }>(`/api/subscriptions/follow/${encodeURIComponent(workload)}`, {});
+      setMade(made.job);
+      setClosed(null);
+      state.reload();
+      return (await api.get<{ job: Job }>(`/api/jobs/${encodeURIComponent(made.job)}`)).job;
+    });
+  }
   function bind(service: string, holder: string) {
     const names = items.filter((i) => i.subscription?.service === service).map((i) => i.name);
     const was = items.find((i) => i.subscription?.service === service)?.subscription?.bound_to;
@@ -170,6 +179,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
                   service={item.subscription ? serviceOf(item.subscription.service) : undefined}
                   bound={item.subscription ? pending.subscriptions[item.subscription.service] : undefined}
                   onBind={item.subscription ? (h) => bind(item.subscription!.service, h) : undefined}
+                  onTake={item.subscription ? take : undefined}
                   value={item.name in pending.settings ? pending.settings[item.name] : item.value}
                   typed={pending.secrets[item.name]}
                   onValue={(v) => setPending((p) => {

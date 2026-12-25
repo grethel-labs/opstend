@@ -9,7 +9,7 @@ import type { AppConfig, ConfigExport } from "./types";
 export function WhereItLies({ config }: { config: AppConfig }) {
   const t = useT();
   const tn = useTn();
-  const secrets = config.blocks.find((b) => b.kind === "secrets")?.items.length ?? 0;
+  const secrets = config.secrets_held;
   const state: Record<AppConfig["openbao"]["state"], string> = {
     ready: t("ready"), sealed: t("sealed"), down: t("cannot be reached"), none: t("not set up"),
   };

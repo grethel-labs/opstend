@@ -5,7 +5,7 @@ export type Target = { kind: "env" | "file" | "action"; name: string; service?: 
 export type FoundIn = "vault-person" | "vault-household" | "openbao-person" | "openbao-household" | "typed" | "nowhere" | "gone";
 export type SourceState = "changed" | "gone" | "waits" | "unreadable";
 /** `bound_to`: "household" | "person:<name>" | "typed"; `note`: one sentence in the reader's language, null when `state` is null. */
-export type Binding = { service: string; field: string; bound_to: string; found_in: FoundIn; state: SourceState | null; note: string | null };
+export type Binding = { service: string; field: string; bound_to: string; found_in: FoundIn; state: SourceState | null; note: string | null; take?: boolean };
 
 export type ConfigItem = {
   name: string; label: string; help: string;
@@ -24,6 +24,7 @@ export type HistoryEntry = {
 export type AppConfig = {
   application: string; adapter_version: string;
   openbao: { path: string; state: "ready" | "sealed" | "down" | "none" };
+  secrets_held: number; // the stored secrets, counted like Settings, Secrets
   blocks: ConfigBlock[]; needs: Need[]; history: HistoryEntry[];
 };
 export type ConfigExport = { adapter: string; adapter_version: string; settings: Record<string, unknown>; left_out: string[] };

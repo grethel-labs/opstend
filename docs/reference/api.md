@@ -83,6 +83,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/subscriptions/services` | admin | Add a service of this fleet's own (one the shipped list lacks) |
 | `GET /api/subscriptions/vault` | admin | The password manager as a source: whether it is connected (`connected`), its `state` (setup: not connected or something is missing; pending: connected, not read yet; ok, sign_in_failed, wrong_role, unreachable, unsupported), the organisation, the collections OpsTend sees, when it was read last, and what `needs_you` (a collection missing, a name that fits no person, an entry several services could be) |
 | `PUT /api/subscriptions/vault` | admin | Connect the password manager (`connected: true` with the organisation, the personal API key of OpsTend's own account - `client_id`, `client_secret` - and its master password), or disconnect it (`connected: false`) |
+| `POST /api/subscriptions/vault/lost/{collection}/confirm` | admin (web app only) | An administrator in the web app says a collection OpsTend can no longer see is really gone: its entries count as removed, and `jobs` are those for applications that now find another entry |
+| `POST /api/subscriptions/follow/{workload_id}` | operator | Ask for the job that takes the changed values of an application's subscriptions over (also one refused or failed before) |
 | `POST /api/subscriptions/sync` | operator | Read the password manager now instead of at its next quarter hour |
 | `GET /api/users` | admin (web app only) | The accounts, without anything secret |
 | `POST /api/users` | admin (web app only) | Add an account: `viewer` sees, `operator` also changes and approves, `admin` also manages accounts, the cluster and settings |
@@ -2156,6 +2158,30 @@ Body (`opstend__subscriptions__vault__job__Connection`):
 | `client_id` | string |  |  |
 | `client_secret` | string |  |  |
 | `password` | string |  |  |
+
+### `POST /api/subscriptions/vault/lost/{collection}/confirm`
+
+An administrator in the web app says a collection OpsTend can no longer see is
+really gone: its entries count as removed, and `jobs` are those for applications
+that now find another entry.
+
+Role: **admin (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `collection` | path | string | yes |
+
+### `POST /api/subscriptions/follow/{workload_id}`
+
+Ask for the job that takes the changed values of an application's subscriptions
+over (also one refused or failed before). It waits for approval like every change;
+answers its id.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
 
 ### `POST /api/subscriptions/sync`
 

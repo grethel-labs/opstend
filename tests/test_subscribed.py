@@ -12,8 +12,9 @@ from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import JobState
 from opstend.runtime import Runtime
-from opstend.subscriptions import lookup
+from opstend.subscriptions import changes, lookup
 from opstend.workloads import configure, holdback, subscribed
 from opstend.workloads.models import Workload
 
@@ -497,3 +498,99 @@ def test_disconnecting_withdraws_the_jobs_that_read_the_password_manager(client,
     from_bao = follow(client)
     assert client.portal.call(vault_job.withdraw_followers, client.rt) == []
     assert _job(client, from_bao)["state"] == "awaiting_approval"
+
+
+def follow_jobs(client) -> list:
+    key = subscribed.followed_key("media-library")
+    return [j for j in client.rt.engine.list() if j.idempotency_key == key]
+
+
+def catch_up(client) -> list[str]:
+    return client.portal.call(changes.caught_up, client.rt, "system")
+
+
+def tmdb_item(client) -> dict:
+    blocks = client.get("/api/workloads/media-library/config").json()["blocks"]
+    item = next(i for b in blocks for i in b["items"] if i["name"] == "tmdb_key")
+    return item["subscription"]
+
+
+def fail(client, job_id: str) -> None:
+    job = client.rt.engine.get(job_id)
+    job.state = JobState.FAILED
+    client.portal.call(client.rt.engine._save, job)
+
+
+def in_environment(client, environment: str) -> None:
+    doc = {**client.rt.store.get("workload", "media-library"), "environment": environment}
+    put = {"op": "put", "kind": "workload", "id": "media-library", "data": doc}
+    client.portal.call(client.rt.write, put)
+
+
+def test_a_sandbox_taken_into_operation_follows_at_the_next_run(client, monkeypatch):
+    """#648: the change was noticed while it was a sandbox; no later read names it again."""
+    in_environment(client, "sandbox")
+    monkeypatch.setattr(lookup, "resolve", found())
+    assert catch_up(client) == []
+    in_environment(client, "production")
+    assert len(catch_up(client)) == 1
+    assert catch_up(client) == []  # that one waits
+
+
+def test_after_a_failed_job_the_tab_offers_to_take_the_value_over(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    job = follow(client)
+    assert "once it is approved" in tmdb_item(client)["note"] and not tmdb_item(client)["take"]
+    fail(client, job)
+    assert catch_up(client) == []  # it does not try the same again by itself
+    shown = tmdb_item(client)
+    assert shown["take"] and "did not succeed" in shown["note"]
+    r = client.post("/api/subscriptions/follow/media-library")
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] != job and NEW not in r.text
+    assert not tmdb_item(client)["take"]
+
+
+def test_a_refused_job_does_not_come_back_by_itself(client, monkeypatch):
+    monkeypatch.setattr(lookup, "resolve", found())
+    job = follow(client)
+    client.portal.call(client.rt.engine.reject, job, "anna")
+    assert catch_up(client) == [] and len(follow_jobs(client)) == 1
+    assert "was refused" in tmdb_item(client)["note"] and tmdb_item(client)["take"]
+    # Another change of the entry is another question.
+    monkeypatch.setattr(subscribed, "source_facts", lambda db, followed: ["changed again"])
+    assert len(catch_up(client)) == 1
+
+
+def test_what_a_job_notes_of_the_entry_says_nothing_of_its_value(client, monkeypatch):
+    """It lies in the job's parameters: a digest of the value could be guessed."""
+    noted = []
+    for value in ("demo-first-not-real", "demo-second-not-real"):
+        monkeypatch.setattr(lookup, "resolve", found(value))
+        job = follow(client)
+        noted.append(client.get(f"/api/jobs/{job}").json()["job"]["steps"][0]["params"]["seen"])
+    assert noted[0] == noted[1]  # the same entry, whatever it holds
+
+
+def test_the_tab_counts_the_secrets_like_settings_secrets(client):
+    """#649: a subscription's credential is a stored secret like the others."""
+    tab = client.get("/api/workloads/media-library/config").json()
+    rows = client.get("/api/secrets/applications").json()["applications"]
+    row = next(r for r in rows if r["id"] == "media-library")
+    assert tab["secrets_held"] == row["secrets"]
+    assert row["secrets"] > len(next(b for b in tab["blocks"] if b["kind"] == "secrets")["items"])
+
+
+def test_an_application_taken_into_operation_counts_the_secrets_it_holds(client):
+    """#649: after a sandbox is taken into operation its secrets are still filed under
+    the sandbox's name; the application holds them all the same."""
+    before = client.get("/api/workloads/media-library/config").json()["secrets_held"]
+    assert before > 0
+    for doc in client.rt.store.list("secret"):
+        if doc.get("owner") == "workload/media-library":
+            moved = {**doc, "owner": "workload/media-library-sbx"}
+            put = {"op": "put", "kind": "secret", "id": doc["id"], "data": moved}
+            client.portal.call(client.rt.write, put)
+    assert client.get("/api/workloads/media-library/config").json()["secrets_held"] == before
+    rows = client.get("/api/secrets/applications").json()["applications"]
+    assert next(r for r in rows if r["id"] == "media-library")["secrets"] == before

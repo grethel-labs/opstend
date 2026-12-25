@@ -91,6 +91,36 @@ async def synced(rt: Runtime, by: str) -> tuple[vault.SyncResult, list[str]]:
     ))  # fmt: skip
 
 
+async def caught_up(rt: Runtime, by: str) -> list[str]:
+    """A job for every application that still holds an old value although no read names
+    its entry again: it was a sandbox when the entry changed, or no job could be made
+    then. One for the same state of the entry that was refused or failed is not repeated
+    (`subscribed.tried`)."""
+    from opstend.subscriptions import lookup
+    from opstend.workloads import redefine, subscribed
+    from opstend.workloads.models import Environment, Workload
+
+    reasons = {}
+    for doc in rt.store.list("workload"):
+        bindings = doc.get("subscriptions") or {}
+        if doc.get("state") == "removed" or all(h == subscribed.TYPED for h in bindings.values()):
+            continue
+        try:
+            w = Workload.model_validate(doc)
+            if w.environment == Environment.SANDBOX or subscribed.waits_for_a_job(rt, w.id):
+                continue
+            adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
+            taken = await subscribed.follow(rt, w, adapter) if adapter else None
+        except lookup.SourceUnavailable:
+            continue  # nothing is known now
+        except Exception as exc:  # one application must not keep the others from following
+            log.warning("subscription not compared for %s: %s", doc.get("id"), type(exc).__name__)
+            continue
+        if taken is not None and not subscribed.tried(rt, w.id, taken.seen):
+            reasons[w.id] = tr("The application still has the old value of its subscription.")
+    return await _follow(rt, reasons, by)
+
+
 async def tick(rt: Runtime) -> None:
     """Every 15 minutes on the leader: what the job of the password manager keeps tidy,
     then a read of it, when connected, with the jobs for what changed (they wait in the
@@ -98,3 +128,5 @@ async def tick(rt: Runtime) -> None:
     await vault_job.tick(rt)
     if vault.vault_source(rt) is not None:
         await synced(rt, SYSTEM)
+    if not rt.demo:  # its made-up applications and stand-in values would get jobs
+        await caught_up(rt, SYSTEM)
