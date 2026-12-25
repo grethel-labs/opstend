@@ -3087,6 +3087,7 @@
  "Prepare the host for isolated containers": "Préparer l'hôte pour des conteneurs isolés",
  "Prepare the private Directory deployment on the controller first.": "Prépare d’abord le déploiement privé de l’annuaire sur le contrôleur.",
  "Prepare updates": "Préparer les mises à jour",
+ "Prepared by Zorec": "Préparé par Zorec",
  "Prepared for downloading local models; the app does not use it yet.": "Prévu pour télécharger des modèles locaux ; l'application ne l'utilise pas encore.",
  "Prepared {thing} – it waits for your approval": "{thing} préparé – en attente de votre approbation",
  "Prepared, each waiting until a person approves it in OpsTend:": "Préparé, chaque tâche attend qu'une personne l'approuve dans OpsTend :",
@@ -4313,6 +4314,7 @@
  "The job that sets up the vulnerability data service waits for your approval.": "La tâche qui configure le service de données de vulnérabilités attend votre approbation.",
  "The job that sets up the vulnerability data service was declined. Under Applications, System services, let OpsTend run it or connect your own.": "La tâche qui configure le service de données de vulnérabilités a été refusée. Sous Applications, Services système, laissez OpsTend l'exécuter ou connectez le vôtre.",
  "The job waits up to {wait} for the service to answer; it may download its model first.": "La tâche attend jusqu'à {wait} que le service réponde ; il télécharge peut-être d'abord son modèle.",
+ "The job “{job}” is stuck": "La tâche « {job} » est bloquée",
  "The key for one-time codes in the entry for {service} cannot be read. It is the key of letters and digits the service showed, or its otpauth address.": "La clé pour les codes à usage unique dans l'entrée pour {service} est illisible. Il s'agit de la clé en lettres et chiffres affichée par le service, ou de son adresse otpauth.",
  "The key for stored secrets was just replaced. Please try again.": "La clé des secrets enregistrés vient d'être remplacée. Veuillez réessayer.",
  "The key is being replaced already.": "La clé est déjà en cours de remplacement.",
@@ -4438,6 +4440,7 @@
  "The node did not report back. Check that it can reach the cluster port 47471 of the other nodes.": "Le nœud ne s'est pas manifesté. Vérifiez qu'il peut joindre le port de cluster 47471 des autres nœuds.",
  "The node name {name} is already in use.": "Le nom de nœud {name} est déjà utilisé.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Le nœud qui a créé le cluster est injoignable ; aucun code ne peut donc être créé maintenant.",
+ "The node that ran it stopped, and OpsTend cannot save how it goes on: {reason}. Until that works, no other job starts on {target}.": "Le nœud qui l'exécutait s'est arrêté et OpsTend ne peut pas enregistrer la suite : {reason}. Tant que cela échoue, aucune autre tâche ne démarre sur {target}.",
  "The node that ran this build stopped or lost leadership. Start it again to continue.": "Le nœud qui exécutait cette construction s'est arrêté ou a perdu la direction. Relancez-la pour continuer.",
  "The node that ran this job stopped before it finished. Check the target.": "Le nœud qui exécutait cette tâche s'est arrêté avant de terminer. Vérifiez la cible.",
  "The node that ran this job stopped. The new leader carries on.": "Le nœud qui exécutait cette tâche s'est arrêté. Le nouveau leader poursuit.",
@@ -6779,6 +6782,9 @@
  "{workload}: {action}": "{workload} : {action}",
  "{workload}: {effect}": "{workload} : {effect}",
  "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "« Tout le trafic » a été restreint à vos réseaux locaux ({networks}), pour que l'hôte garde sa propre connexion à internet.",
+ "“{job}” did not work. Nothing was changed.": "« {job} » n'a pas fonctionné. Rien n'a été modifié.",
+ "“{job}” did not work. Please look at it.": "« {job} » n'a pas fonctionné. Veuillez la vérifier.",
+ "“{job}” did not work. The previous state is back.": "« {job} » n'a pas fonctionné. L'état précédent est rétabli.",
  "“{rule}”": "« {rule} »",
  "“{value}” is not possible. Choose one of: {options}.": "« {value} » n'est pas possible. Choisissez parmi : {options}."
 }

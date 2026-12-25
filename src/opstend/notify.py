@@ -258,13 +258,13 @@ def ended_items(jobs: list[Any], lang: str, since: datetime, now: datetime) -> l
         what = i18n.localize(job.model_dump(mode="json"), lang)["title"]
         said = (job.i18n.get("message") or {}).get("t")
         if job.state == "rolled_back":
-            text = "“{job}” did not work. The previous state is back."
+            text = _in(lang, "“{job}” did not work. The previous state is back.", job=what)
         elif said == UNTOUCHED:
-            text = "“{job}” did not work. Nothing was changed."
+            text = _in(lang, "“{job}” did not work. Nothing was changed.", job=what)
         else:
-            text = "“{job}” did not work. Please look at it."
+            text = _in(lang, "“{job}” did not work. Please look at it.", job=what)
         out.append(Item(
-            f"{ENDED}{job.id}", _in(lang, text, job=what), "", f"/jobs/{job.id}",
+            f"{ENDED}{job.id}", text, "", f"/jobs/{job.id}",
             urgent=job.urgent, target=job.target, about=job.id, settle=False,
             people=frozenset({job.approved_by or "", job.requested_by}) - NOBODY,
         ))  # fmt: skip
