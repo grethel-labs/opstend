@@ -3,11 +3,12 @@
 
 import asyncio
 
+import pytest
 from fastapi.testclient import TestClient
 
 from opstend import actions
 from opstend.api.app import build_app
-from opstend.core.jobs import FunctionAction, Job, JobState, Step
+from opstend.core.jobs import FunctionAction, Job, JobState, NeedsAPerson, Step
 from test_rollout_waits import SLOW, UPDATE, lead
 
 __all__ = ["lead"]
@@ -105,3 +106,35 @@ def test_the_preview_names_them_and_says_what_happens(lead):
         {"node": "n", "interrupt": ["1"], "interrupt_titles": ["Copy a lot"]}
     )
     assert "Copy a lot" in said and "10 minutes" in said and "stopped with its node" in said
+
+
+INTERRUPT = {"node": "n", "version": "9.9.9", "interrupt": ["1"]}  # without `PERSON`
+
+
+async def test_the_engine_itself_keeps_an_interrupting_update_for_a_person(lead):
+    """Whoever makes such a job and however: neither the policy nor a token approves it."""
+    engine = lead.rt.engine
+    job = await engine.preview(
+        Job(title="u", category="upgrade", target="node/n",
+            steps=[Step(action=UPDATE, params=INTERRUPT)]),
+        auto_approve=True,
+    )  # fmt: skip
+    assert job.state == JobState.AWAITING_APPROVAL and job.approved_by is None
+    for actor in ("policy", "anna"):
+        with pytest.raises(NeedsAPerson):
+            await engine.approve(job.id, actor, job.fingerprint)
+    # Even a job that got approved some other way does not run for the policy.
+    job.state, job.approved_by = JobState.SCHEDULED, "policy"
+    lead.rt.store.put("job", job.id, job)
+    ran = await engine.run(job.id)
+    assert ran.state == JobState.FAILED and "person" in str(ran.steps[0].error)
+
+
+def test_nobody_puts_such_a_job_together_over_the_api(lead):
+    with TestClient(build_app(lead.rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        step = {"action": UPDATE, "params": INTERRUPT}
+        body = {"title": "t", "target": "node/n", "steps": [step]}
+        for url, sent in (("/api/jobs", body), ("/api/zorec/prepare", {"job": body})):
+            r = client.post(url, json=sent)
+            assert r.status_code == 422 and "own page" in r.text, r.text

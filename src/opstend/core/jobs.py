@@ -110,8 +110,20 @@ NOTE = "note"
 PERSON = "approved_by_a_person"
 
 
+# Steps that wait for a person whenever they carry this parameter, whether or not who
+# made the job set `PERSON`: the engine knows what they do.
+PERSON_WITH = {"opstend.self_update": "interrupt"}  # it ends other people's jobs (#839)
+
+
+def _waits_for_a_person(step: Step) -> bool:
+    if step.params.get(PERSON) is True:
+        return True
+    name = PERSON_WITH.get(step.action)
+    return name is not None and bool(step.params.get(name))
+
+
 def needs_a_person(job: Job) -> bool:
-    return any(step.params.get(PERSON) is True for step in job.steps)
+    return any(_waits_for_a_person(step) for step in job.steps)
 
 
 def _not_by_a_person() -> str:
@@ -772,7 +784,7 @@ class Engine:
             made: dict[str, Any] | None = None  # what this step's run made, not yet confirmed
             told: list[str] = []  # for the record: what happened on the way
             try:
-                if step.params.get(PERSON) is True and job.approved_by in (None, "policy"):
+                if _waits_for_a_person(step) and job.approved_by in (None, "policy"):
                     raise NeedsAPerson(_not_by_a_person())
                 with journal.collect() as told:
                     result = await action.run(step.params, ctx)
