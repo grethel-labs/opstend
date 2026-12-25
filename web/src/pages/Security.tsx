@@ -14,6 +14,14 @@ import "./care.css";
 const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 const TONES = { critical: "bad", high: "bad", medium: "warn", low: "info" } as const;
 
+type Names = Record<string, string>;
+
+/** What a place is called. A target the server does not name no longer exists. */
+function useNameOf(names: Names | undefined) {
+  const t = useT();
+  return (target: string) => names?.[target] ?? t("No longer exists");
+}
+
 function useSeverity() {
   const t = useT();
   return { critical: t("Critical"), high: t("High"), medium: t("Medium"), low: t("Low") };
@@ -27,10 +35,11 @@ export function Security() {
   const severity = useSeverity();
   const line = useSourceLine();
   const unavailable = useUnavailable();
-  const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource }>("/api/security");
+  const { data, reload, error } = useData<{ findings: Finding[]; network: Insight[]; resolved: Finding[]; source: ScanSource; names?: Names }>("/api/security");
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const flow = useJobFlow();
+  const nameOf = useNameOf(data?.names);
   if (error && !data) return <Note id="security/load-error" alert>{error}</Note>;
   if (!data) return <Loading />;
   const f = data.findings;
@@ -85,7 +94,7 @@ export function Security() {
       <div className="grid cols-4">
         {counts.map(([name, value, hint], i) => <BigFact key={name} id={`security/count/${["high", "exploited", "exposed", "hardening"][i]}`} name={name} value={String(value)} hint={hint} />)}
       </div>
-      <Places findings={f} />
+      <Places findings={f} nameOf={nameOf} />
       {release.length > 0 && (
         <Section id="security/coverage" name={t("Coverage of the running OpsTend release and security services")}>
           <div data-testid="release-coverage">
@@ -128,7 +137,7 @@ export function Security() {
                 </div>
               </div>
               {x.detail && <span className="muted">{x.detail}</span>}
-              <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+              <span><span title={x.target}>{nameOf(x.target)}</span> <span className="muted mono security-id">{x.target}</span>{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
               {x.recommendation && <span><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
               {x.action && canScan && <div><Button id={`security/findings/list/${encodeURIComponent(x.id)}/prepare`} name={t("Prepare the change")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))} /></div>}
             </div>
@@ -141,7 +150,7 @@ export function Security() {
             {(x) => (
               <div className="stack small wide-line">
                 <div className="row between"><b>{x.title}</b><State tone="ok">{t("fixed")}</State></div>
-                <span>{x.target}{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
+                <span><span title={x.target}>{nameOf(x.target)}</span> <span className="muted mono security-id">{x.target}</span>{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
                 <span className="muted">{t("Found {found}, fixed {fixed}", { found: when(x.first_seen, lang), fixed: when(x.resolved_at, lang) })}</span>
               </div>
             )}
@@ -168,7 +177,7 @@ export function Security() {
 }
 
 /** Each machine or application with findings, as a box that holds how many of which urgency. */
-function Places({ findings }: { findings: Finding[] }) {
+function Places({ findings, nameOf }: { findings: Finding[]; nameOf: (target: string) => string }) {
   const t = useT();
   const tn = useTn();
   const words = useSeverity();
@@ -180,10 +189,12 @@ function Places({ findings }: { findings: Finding[] }) {
     <Section id="security/places" name={t("Where they are")}>
       <div className="security-places">
         {[...by].map(([target, list]) => (
-          <HostBox key={target} label={`${target}: ${open(list.length)}`} host={{ key: target, name: target, note: open(list.length) }}
-            inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
-              key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: TONES[s], word: words[s] },
-            }))} />
+          <div key={target} title={target}>
+            <HostBox label={`${nameOf(target)}: ${open(list.length)}`} host={{ key: target, name: nameOf(target), note: open(list.length) }}
+              inside={SEVERITIES.filter((s) => list.some((x) => x.severity === s)).map((s) => ({
+                key: s, name: String(list.filter((x) => x.severity === s).length), state: { tone: TONES[s], word: words[s] },
+              }))} />
+          </div>
         ))}
       </div>
     </Section>

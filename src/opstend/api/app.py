@@ -131,6 +131,7 @@ from opstend.onboarding import host_changes
 from opstend.runtime import Runtime
 from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
+from opstend.security import names as security_names
 from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
@@ -1596,16 +1597,19 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         first. `resolved`: findings a later scan no longer found, kept for 30 days with
         `resolved_at`. `source`: where the vulnerability data of the last scan came from
         and how old it was; while there is none, since when (`unreachable_since`) and why
-        (`problem`).
+        (`problem`). `names`: what each target of a finding is called (application, host,
+        service); a target without a name no longer exists.
         """
         f = rt.fleet()
         order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
         findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
+        resolved = f.resolved_findings()
         return {
             "findings": dump(findings),
             "network": [insight(i) for i in f.insights if i.code == "segmentation-open"],
             "source": security_scan.shown(rt.store),
-            "resolved": dump(f.resolved_findings()),
+            "resolved": dump(resolved),
+            "names": security_names.names(f, [x.target for x in findings + resolved]),
         }
 
     @app.post("/api/security/findings/{finding_id}/fix", tags=["Security"])

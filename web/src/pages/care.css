@@ -1,5 +1,6 @@
 /* Island, security and updates (design-look.md section 16) */
 .security-finding { padding-left: 10px; }
+.security-id { overflow-wrap: anywhere; }
 .security-places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 14px; align-items: start; }
 .update-name { min-width: 10rem; }
 .care-head > div:first-child { flex: 1 1 28rem; }

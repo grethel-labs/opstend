@@ -5061,7 +5061,8 @@ Findings (vulnerabilities and hardening), most severe and most likely exploited
 first. `resolved`: findings a later scan no longer found, kept for 30 days with
 `resolved_at`. `source`: where the vulnerability data of the last scan came from
 and how old it was; while there is none, since when (`unreachable_since`) and why
-(`problem`).
+(`problem`). `names`: what each target of a finding is called (application, host,
+service); a target without a name no longer exists.
 
 Role: **viewer**.
 
