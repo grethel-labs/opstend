@@ -8,8 +8,9 @@ same node. That is safe: the receiver replaces files and deletes nothing before 
 seen the whole copy (see `transfer.receive`).
 
 How long that goes on depends on who waits. While an application is stopped for a copy,
-every minute is a minute it is away: `BRIEF`, enough for a restart. Where nothing waits,
-the caller says so with `patiently`: `PATIENT`.
+every minute is a minute it is away: the caller says so with `stopped`, and from the first
+try that fails there is one `BRIEF`, enough for a restart, for all copies of that stop.
+Where nothing waits, the caller says so with `patiently`: `PATIENT`.
 
 A node that is asked to restart waits for the copies it is part of (`UnderWay`).
 """
@@ -41,9 +42,14 @@ _INCOMPLETE = (
     "the copy is incomplete (no manifest)",
     "tarfile.ReadError",
     "unexpected end of data",
+    # The source refused the copy: it restarted and forgot the ticket. A node that
+    # received says so as text, the next try asks for a new ticket.
+    "/cluster/volume/export",
 )
 
 _patience: ContextVar[float] = ContextVar("copy_patience", default=BRIEF)
+# While an application is stopped: [when the first try failed, or None].
+_stop: ContextVar[list[float | None] | None] = ContextVar("copy_stop", default=None)
 
 
 class BrokenOff(ConnectionError):
@@ -73,6 +79,17 @@ def patiently() -> Iterator[None]:
         _patience.reset(token)
 
 
+@contextlib.contextmanager
+def stopped() -> Iterator[None]:
+    """Copies made inside keep an application stopped: all of them together try again for
+    `BRIEF` after the first failure and no longer. A try already running is not cut off."""
+    token = _stop.set([None])
+    try:
+        yield
+    finally:
+        _stop.reset(token)
+
+
 async def persist[T](once: Callable[[], Awaitable[T]], gave_up: Callable[[int], str]) -> T:
     """`once` until it works, as long as only the connection is at fault. Everything else
     it raises is passed on at once. `gave_up`: what people read after so many minutes."""
@@ -80,19 +97,34 @@ async def persist[T](once: Callable[[], Awaitable[T]], gave_up: Callable[[int], 
     since: float | None = None  # when it broke off first: what people read as the wait
     until: float | None = None
     breaks = short = 0
+    stop = _stop.get()
+
+    def limit() -> float | None:
+        """While stopped: the end of the one wait, which begins now if it has not."""
+        if stop is None:
+            return None
+        began = stop[0]
+        if began is None:
+            began = stop[0] = loop.time()
+        return began + BRIEF
+
     while True:
         started = loop.time()
         try:
             return await once()
         except Incomplete as exc:
             short += 1
-            if short > MAX_INCOMPLETE:
+            end = limit()
+            if short > MAX_INCOMPLETE or (end is not None and loop.time() >= end):
                 raise
             log.info("a copy between nodes came incomplete, again: %s", exc)
         except BrokenOff as exc:
             now = loop.time()
             since = since if since is not None else now
-            if until is None or now - started >= UNDER_WAY:
+            if (end := limit()) is not None:
+                until = end
+                breaks += now - started >= UNDER_WAY or breaks == 0
+            elif until is None or now - started >= UNDER_WAY:
                 until = now + _patience.get()
                 breaks += 1
             if now >= until or breaks > MAX_BREAKS:

@@ -128,15 +128,16 @@ async def move(
         # A service that is slow to stop usually keeps answering until it does.
         halted_at = time.monotonic()
         stats["stop_s"] = round(halted_at - stopped_at, 1)
-        for volume in volumes:
-            result = await pull(
-                target.node_id,
-                volume,
-                source.node_id,
-                {"idmap": source_maps[volume], "previous": passes[volume]},
-                {"idmap": target_maps[volume]},
-            )
-            stats["final_bytes"] += result["bytes"]
+        with copying.stopped():
+            for volume in volumes:
+                result = await pull(
+                    target.node_id,
+                    volume,
+                    source.node_id,
+                    {"idmap": source_maps[volume], "previous": passes[volume]},
+                    {"idmap": target_maps[volume]},
+                )
+                stats["final_bytes"] += result["bytes"]
         if current.address:
             await _address(source.runner, "remove", current.address)
         if moved.address:
