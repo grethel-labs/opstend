@@ -90,8 +90,11 @@ if TYPE_CHECKING:
 
 
 def sentences(texts: Iterable[str]) -> str:
-    """Whole sentences one after another ("A. B."), not "A., B."."""
-    return " ".join(t if t.rstrip().endswith((".", "!", "?")) else f"{t}." for t in texts)
+    """Whole sentences one after another ("A. B."), not "A., B.". Each keeps its template,
+    so a stored text is read in the reader's language."""
+    return joined(
+        (t if t.rstrip().endswith((".", "!", "?")) else tr("{text}.", text=t) for t in texts), " "
+    )
 
 
 # What may run in production: the curated catalog, and what a person approved.
@@ -815,7 +818,11 @@ def routes(
         return request.model_copy(update={"host": host}), images
 
     @app.post("/api/workloads/preview")
-    async def preview(req: manager.InstallRequest, s: Any = Depends(operator)) -> dict[str, Any]:
+    async def preview(
+        req: manager.InstallRequest,
+        s: Any = Depends(operator),
+        request: Request = None,  # type: ignore[assignment]  # none when called inside
+    ) -> dict[str, Any]:
         """What installing would do: chosen host, other candidates with reasons, isolation and
         every step. Nothing changes. A host given in `host` gets every check a host OpsTend
         picks gets (ports, also those a program on the host itself holds, memory, devices,
@@ -825,6 +832,8 @@ def routes(
         and `problems` says why and what to do, and installing is refused the same way.
         """
         found = chosen(req)
+        if by_a_tool(s, request):  # before a button is offered that could never be pressed
+            typed_by_a_person(found, req.settings, req.secrets)
         if req.subscriptions:  # refused here as installing would refuse it; nothing is read
             checked(found, req.subscriptions, s)
             req = req.model_copy(update={"settings": {
@@ -1143,7 +1152,7 @@ def routes(
         ]
         # Every sentence keeps its template: a job is read in the reader's language, also
         # one a model prepared.
-        reason = joined(
+        reason = sentences(
             [
                 *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                 *notes,
@@ -1159,8 +1168,7 @@ def routes(
                     w.name,
                     {k: v for k, v in w.subscriptions.items() if v != subscribed.TYPED},
                 ),
-            ],
-            " ",
+            ]
         )
         return (
             w,

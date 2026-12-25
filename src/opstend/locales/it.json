@@ -6773,6 +6773,7 @@
  "{target} has no IPv4 address the entry can reach.": "{target} non ha un indirizzo IPv4 che l'ingresso possa raggiungere.",
  "{target} has no address that OpsTend knows. Start it, or install its guest agent so that its address can be seen.": "{target} non ha un indirizzo noto a OpsTend. Avvialo, oppure installa il suo agente guest perché il suo indirizzo sia visibile.",
  "{target} is not running, so it has no address now.": "{target} non è in esecuzione, quindi ora non ha un indirizzo.",
+ "{text}.": "{text}.",
  "{text}. If the package manager or the check after it fails, OpsTend goes back to the snapshot": "{text}. Se il gestore dei pacchetti o il controllo successivo falliscono, OpsTend torna allo snapshot",
  "{text}. If the update fails and its agent answers, OpsTend boots the saved ZFS environment. If the machine cannot be reached, choose it in ZFSBootMenu": "{text}. Se l’aggiornamento fallisce e l’agente risponde, OpsTend avvia l’ambiente ZFS salvato. Se la macchina non risponde, selezionalo in ZFSBootMenu",
  "{text}. No way back on this host: {reason}. If the update fails, the machine stays as the update left it": "{text}. Nessuna via di ritorno su questo host: {reason}. Se l'aggiornamento fallisce, la macchina resta come l'ha lasciata l'aggiornamento",

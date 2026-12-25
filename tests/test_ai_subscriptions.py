@@ -237,3 +237,27 @@ def test_no_tool_that_binds_answers_with_a_value_of_the_entry(client, monkeypatc
     failed, text, got = mcp.call("prepare_subscription_binding", **bind("household"))
     assert not failed, text
     assert "params" not in got["result"]["steps"][0] and got["result"]["id"], w
+
+
+def test_the_reason_keeps_the_full_stop_after_an_allowlist(client):
+    assert client.put("/api/session/lang", json={"lang": "de"}).status_code == 200
+    r = client.post("/api/workloads", json={
+        "adapter": "uptime-kuma", "id": "watch", "name": "Watch", "environment": "production",
+        "network": {"egress": "allowlist", "egress_hosts": ["api.example.org"]},
+    })  # fmt: skip
+    assert r.status_code == 200, r.text
+    reason = client.get(f"/api/jobs/{r.json()['id']}").json()["job"]["reason"]
+    assert "Internet nur für: api.example.org." in reason, reason
+
+
+def test_zorec_offers_no_button_for_an_installation_with_a_secret_in_it(client):
+    person = Session("", "demo", "Demo", Role.OPERATOR, "", 0, lang="en")
+    tools = zorec_toolbox.Toolbox(client.app, person, client.rt.audit.record)
+    collected = zorec_toolbox.Collected()
+    local = {x.spec.name: x for x in zorec_toolbox.offers(tools, collected)}
+    with pytest.raises(bridge.ToolError, match="on its page"):
+        asyncio.run(local["prepare_application_install"].run(
+            {"adapter": "media-library", "id": "films", "name": "Films",
+             "settings": {"admin_email": "anna@example.org",
+                          "mail_password": "demo-mail-not-real"}}))  # fmt: skip
+    assert collected.offers == []
