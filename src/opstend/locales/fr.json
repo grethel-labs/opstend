@@ -2321,6 +2321,7 @@
  "No model read or tried anything; the fixed checks decided.": "Aucun modèle n'a lu ni essayé quoi que ce soit ; les contrôles fixes ont décidé.",
  "No model read the release notes; they were marked by fixed keyword rules.": "Aucun modèle n'a lu les notes de version ; elles ont été marquées par des règles de mots-clés fixes.",
  "No model yet. Add a model server in your network or link a provider.": "Pas encore de modèle. Ajoutez un serveur de modèles dans votre réseau ou reliez un fournisseur.",
+ "No network devices are known yet.": "Aucun appareil réseau n’est encore connu.",
  "No network source changes the VLANs of a port from OpsTend: it was never tried on real devices. Change the port in the device's own app (UniFi: the port profile); OpsTend sees the change.": "Aucune source réseau ne modifie les VLAN d'un port depuis OpsTend : cela n'a jamais été essayé sur de vrais appareils. Modifiez le port dans l'application de l'appareil (UniFi : le profil de port) ; OpsTend voit le changement.",
  "No network source of {name} can do this ({action}).": "Aucune source réseau de {name} ne peut faire cela ({action}).",
  "No network source yet. Add your controller, firewall, router or a switch over SNMP.": "Aucune source réseau pour l'instant. Ajoutez votre contrôleur, votre pare-feu, votre routeur ou un commutateur via SNMP.",

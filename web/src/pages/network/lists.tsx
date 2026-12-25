@@ -13,7 +13,8 @@ export function Devices({ data }: { data: NetworkData }) {
   const kind = { gateway: "Gateway", switch: "Switch", ap: t("Access point"), other: t("Device") };
   return (
     <Section id="network/devices" name={t("Devices and ports")} title="" flush>
-      <Table id="network/devices/list" name={t("Devices and ports")} items={data.devices} idOf={(d) => d.id} nameOf={(d) => d.name} columns={[
+      <Table id="network/devices/list" name={t("Devices and ports")} items={data.devices} idOf={(d) => d.id} nameOf={(d) => d.name}
+        empty={<><span>{t("No network devices are known yet.")}</span> <Link id="network/devices/list/add-source" name={t("Add a network source")} to="/network/sources" /></>} columns={[
         { key: "name", name: t("Device"), cell: (d) => <><Link id={`network/devices/list/${d.id}/open`} name={d.name} to={`/devices/${encodeURIComponent(d.id)}`} /><span className="sub">{d.model}</span></> },
         { key: "kind", name: t("Kind"), cell: (d) => kind[d.kind] },
         { key: "address", name: t("Address"), cell: (d) => <span className="mono">{d.address}</span> },
