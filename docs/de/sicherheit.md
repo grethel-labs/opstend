@@ -572,7 +572,10 @@ entstand, unter dem neuen Namen und mit den Netzen und der Neustart-Regel, die d
 jetzt hat; Volumes werden geteilt und mit der ID-Zuordnung des Originals eingehängt, sodass
 auf der Platte kein Besitzer wechselt.
 Der Agent prüft sie wie jeden neuen Container: Ohne den Schutz wird sie abgelehnt, egal wer
-das Original angelegt hat. `.Config.Env` des Containers wird nicht gelesen. Mit `--env`
+das Original angelegt hat. Das gilt für Volumes, die mit `--volume` und mit `--mount` angegeben wurden; der Besitzerwechsel
+(`U`) des Originals bleibt weg. Ein Volume mit eigener Benutzerzuordnung (`idmap`) oder eines,
+das Einhängungen weitergibt (`shared`, `slave`), verhindert die Kopie, und der Auftrag sagt das.
+`.Config.Env` des Containers wird nicht gelesen. Mit `--env`
 übergebene Werte sind Teil des Befehls: Sie gehen an die Kopie weiter und werden aus
 Fehlermeldungen entfernt.
 
@@ -588,6 +591,12 @@ Fehler kommt der alte Stand zurück. Für einen Host, den das Internet erreicht,
 OpsTend den Auftrag von selbst an; ihn abzulehnen behält die Passwörter. Ohne genehmigten
 Auftrag ändert sich nichts. Um Passwörter wieder zu erlauben, lösche die Datei und lade SSH
 neu.
+
+Aufträge, die einen Sicherheitsbefund beheben, haben eine eigene Regel, **Sicherheitsbefunde
+beheben** unter **Einstellungen → Automatisierung**, getrennt von Netzwerkänderungen. Ein
+Auftrag, den du aus einem Befund startest, wartet immer auf deine Freigabe. Mit **Nur melden**
+bietet OpsTend auch keinen von selbst an. Bis du diese Regel setzt, folgt sie der für
+Netzwerkänderungen.
 
 Ist ein Verzeichnis verbunden, meldet die Prüfung auch die FreeIPA-Regel `allow_all` (jedes
 Konto auf jedem Host). OpsTend ändert die Regeln des Verzeichnisses nicht.

@@ -34,9 +34,16 @@ copia e con il numero di file.
 **Se l'altro host manca per un momento**, per esempio perché OpsTend vi si riavvia per
 il proprio aggiornamento, la stessa copia viene rifatta dall'inizio. Finché
 l'applicazione è in funzione, OpsTend riprova per 10 minuti. Quando è ferma per l'ultima
-copia, per 2 minuti al massimo: poi l'applicazione riparte com'era, e l'operazione dice
-che la copia non è avvenuta. Lo stesso vale quando un'applicazione si sposta su un altro
-host.
+copia, c'è un solo limite per tutto il fermo e tutti i suoi volumi: appena un tentativo
+fallisce, OpsTend avvia nuovi tentativi per 2 minuti e non oltre, e un tentativo in corso non
+viene interrotto. Il fermo può durare quei 2 minuti più la copia stessa. Poi l'applicazione
+riparte com'era, e l'operazione dice che la copia non è avvenuta. Lo stesso vale quando
+un'applicazione si sposta su un altro host.
+
+Quando nessun altro host può conservare un backup, questo resta sull'host dell'applicazione.
+L'operazione che l'ha fatto lo dice nel risultato, e se il secondo host è solo assente o non
+ce n'è. La sezione **Backup** dell'applicazione dice la stessa cosa. Un backup del genere non
+sopravvive alla perdita di quella macchina.
 
 **Ogni backup aggiunge solo ciò che è cambiato.** Solo ciò che è cambiato passa in rete, e
 restic salva una sola volta i dati già presenti nel repository. Sette backup notturni di

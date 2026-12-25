@@ -558,7 +558,11 @@ creato l'originale, con il nuovo nome, con le reti e la regola di riavvio che l'
 ora; i volumi sono condivisi e montati con la mappatura degli ID dell'originale, così sul
 disco non cambia alcun proprietario.
 L'agente la controlla come ogni nuovo container: senza la protezione viene rifiutata,
-chiunque abbia creato l'originale. Il `.Config.Env` del container non viene letto. I valori
+chiunque abbia creato l'originale. Questo vale per i volumi indicati con `--volume` e con `--mount`; il cambio di proprietario
+(`U`) dell'originale non passa alla copia. Un volume con una propria mappatura degli utenti
+(`idmap`), o che propaga i montaggi (`shared`, `slave`), impedisce la copia, e l'operazione lo
+dice.
+Il `.Config.Env` del container non viene letto. I valori
 passati con `--env` fanno parte del comando: passano alla copia e vengono rimossi dai
 messaggi di errore.
 
@@ -573,6 +577,12 @@ giorni; `sshd -t` e le impostazioni effettive vengono controllati prima di ricar
 in caso di problemi torna lo stato precedente. Per un host raggiungibile da Internet OpsTend
 propone l'attività da sé; rifiutarla mantiene le password. Nulla cambia senza un'attività
 approvata. Per consentire di nuovo le password, elimina il file e ricarica SSH.
+
+Le attività che correggono un problema di sicurezza hanno una regola propria, **Correggere i
+problemi di sicurezza** in **Impostazioni → Automazione**, separata dalle modifiche di rete.
+Un'attività avviata da un problema attende sempre la tua approvazione. Con **Solo segnalare**,
+OpsTend non ne propone nemmeno di propria iniziativa. Finché non imposti questa regola, segue
+quella delle modifiche di rete.
 
 Con una directory collegata, la verifica segnala anche la regola `allow_all` di FreeIPA (ogni
 account su ogni host). OpsTend non modifica le regole della directory.
