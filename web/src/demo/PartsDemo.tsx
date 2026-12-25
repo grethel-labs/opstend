@@ -3,7 +3,7 @@
 // whoever works on the web app, so its texts are not translated.
 import { useState } from "react";
 import {
-  BigFact, Button, Choice, Dialog, Fact, Facts, Field, LeaveGuard, Link, List, Meter, SaveBand, Section, Setting, State, Switch, Table, Tabs, Text,
+  BigFact, Button, Choice, Dialog, Fact, Facts, Field, LeaveQuestion, Link, List, Meter, SaveBand, Section, Setting, State, Switch, Table, Tabs, Text,
   type ActionResult, type Tone,
 } from "../elements";
 import "./elements-demo.css";
@@ -111,8 +111,8 @@ export function PartsDemo() {
         <p>Clients lose their connection for a moment.</p>
         <Field id="restart/why" name="Reason" value={typed} onChange={setTyped} />
       </Dialog>
-      <SaveBand id="unsaved" changes={unsaved} save="Put forward as a job" onSave={preview} onDiscard={() => setForm(saved)} />
-      <LeaveGuard id="leave" count={unsaved} summary={`${unsaved} changes, not saved`} stays={(hash) => hash.startsWith("#/demo/parts")} />
+      <SaveBand id="unsaved" changes={unsaved} values={form} save="Put forward as a job" onSave={preview} onDiscard={() => setForm(saved)} />
+      <LeaveQuestion />
     </main>
   );
 }

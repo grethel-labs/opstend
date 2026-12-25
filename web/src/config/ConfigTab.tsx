@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Job } from "../api";
 import { useJobFlow } from "../components/jobFlow";
-import { LeaveGuard, Link, List, Section, Text, useHold, type ActionResult } from "../elements";
-import { useCan, useData, useT, useTn } from "../lib";
+import { Link, List, Section, Text, useHold, type ActionResult } from "../elements";
+import { useCan, useData, useT } from "../lib";
 import { ChangeBand } from "./ChangeBand";
 import { AllAtOnce, History, WhereItLies } from "./ConfigAside";
 import { ConfigRow } from "./ConfigRow";
@@ -17,7 +17,6 @@ import { TYPED, useHolderLabel } from "./Binding";
 /** The tab Settings and secrets of an application (docs/design-app-config.md). */
 export function ConfigTab({ workload, adapter, jobs, state }: { workload: string; adapter: string; jobs: Job[]; state: ConfigState }) {
   const t = useT();
-  const tn = useTn();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const back = `/apps/${encodeURIComponent(workload)}?tab=config`;
@@ -217,9 +216,8 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
           {canAct && <AllAtOnce workload={workload} adapter={adapter} config={config} onImport={(s) => setPending((p) => ({ ...p, settings: { ...p.settings, ...s } }))} />}
         </div>
       </div>
-      <ChangeBand count={pendingCount(pending)} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
+      <ChangeBand count={pendingCount(pending)} values={pending} unsent={lost} stays={stays} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
         onApply={apply} onDiscard={discard} onClose={() => { setClosed(jobId); setMade(null); }} />
-      <LeaveGuard id="config/leave" count={lost} stays={stays} summary={tn("{count} change is not applied yet.", "{count} changes are not applied yet.", lost)} />
       {flow.dialog}
     </div>
   );

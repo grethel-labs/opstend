@@ -44,7 +44,7 @@ export function Recovery({ base, workload, name, hostName, canAct, onAction }: {
     <>
       <Setting id={`${base}/recovery/policy`} name={t("If its host is gone")} type="choice" field="recovery-policy" value={policy ?? data.policy} onChange={setPolicy}
         options={[{ value: "ask", name: t("Ask me to start it elsewhere") }, { value: "automatic", name: t("Start it elsewhere by itself") }, { value: "off", name: t("Wait for the host") }]} />
-      <SaveBand id={`${base}/recovery/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => { setPolicy(null); setProblem(""); }}
+      <SaveBand id={`${base}/recovery/band`} changes={changed} values={policy} save={t("Save")} onSave={save} onDiscard={() => { setPolicy(null); setProblem(""); }}
         status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </>
   );

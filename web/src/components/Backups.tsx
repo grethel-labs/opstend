@@ -149,7 +149,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           )}
         </List>
       </Section>
-      <SaveBand id={`${base}/band`} changes={changed} save={t("Save")} onSave={save} onDiscard={() => { setDraft({}); setProblem(""); }}
+      <SaveBand id={`${base}/band`} changes={changed} values={draft} save={t("Save")} onSave={save} onDiscard={() => { setDraft({}); setProblem(""); }}
         status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </div>
   );

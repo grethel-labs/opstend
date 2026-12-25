@@ -1,8 +1,10 @@
 // "Changed, not saved": the same band for every form, at the lower edge of the screen.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { StillWaiting, watchJobs } from "../../api";
 import { useT, useTn } from "../../lib";
 import { enter } from "../../look/motion";
 import { Button } from "../controls/Button";
+import { addForm, formsChanged, pageOf, type Form } from "../leave";
 import type { ActionResult } from "../types";
 import { useElement } from "../useElement";
 import { Within, type Data } from "./named";
@@ -28,13 +30,59 @@ type Props = Data & {
   onClose?: () => void;
   /** What else a person should know before saving. */
   children?: ReactNode;
+  /** What is typed, in any shape that JSON can write. A save that made a job holds it: leaving
+   * then asks nothing, until it is changed again. Kept in memory only. */
+  values: unknown;
+  /** For a page that knows itself how many values are in no job; it replaces that rule. */
+  unsent?: number;
+  /** Where the typed values are still there; without it, the same page and tab. */
+  stays?: (hash: string) => boolean;
 };
 
-export function SaveBand(props: Props) {
-  return props.changes > 0 || props.status ? <Band {...props} /> : null;
+export function SaveBand({ values, unsent, stays, onSave, ...props }: Props) {
+  const tn = useTn();
+  // What was typed when a save made a job of it.
+  const [carried, setCarried] = useState<string | null>(null);
+  const typed = JSON.stringify(values ?? null);
+  const lost = unsent ?? (carried === typed ? 0 : props.changes);
+  useLeaving(lost, props.summary ?? tn("{count} change, not saved", "{count} changes, not saved", lost), stays);
+
+  const save = onSave && (async (): Promise<ActionResult> => {
+    // A job that fails or is turned down took nothing: its values are only here again.
+    const off = watchJobs((outcome) => {
+      setCarried(typed);
+      outcome.catch((e) => {
+        if (!(e instanceof StillWaiting)) setCarried((now) => (now === typed ? null : now));
+      });
+    });
+    try {
+      const result = await onSave();
+      if (result.ok) setCarried(typed);
+      return result;
+    } finally {
+      off();
+    }
+  });
+  return props.changes > 0 || props.status ? <Band {...props} onSave={save} /> : null;
 }
 
-function Band({ id, changes, save, onSave, onDiscard, busy, summary, status, details, onClose, children, ...data }: Props) {
+/** Sign the form in while leaving would lose something of it (../leave.ts). */
+function useLeaving(count: number, summary: string, stays: Props["stays"]) {
+  const form = useRef<Form>({ count, summary, stays: () => true });
+  const home = useRef("");
+  form.current.count = count;
+  form.current.summary = summary;
+  form.current.stays = stays ?? ((hash) => pageOf(hash) === home.current);
+  const holds = count > 0;
+  useLayoutEffect(() => {
+    if (!holds) return;
+    home.current = pageOf(location.hash);
+    return addForm(form.current);
+  }, [holds]);
+  useLayoutEffect(() => { if (holds) formsChanged(); }, [holds, count, summary]);
+}
+
+function Band({ id, changes, save, onSave, onDiscard, busy, summary, status, details, onClose, children, ...data }: Omit<Props, "values" | "unsent" | "stays">) {
   const t = useT();
   const tn = useTn();
   const band = useRef<HTMLDivElement>(null);

@@ -108,5 +108,7 @@ export function useDraft(entries: Map<string, Entry>, reload: () => unknown) {
       return next === undefined ? rest : { ...rest, [id]: next };
     }),
     count: changed.length + typed.length,
+    /** All that is typed here, for the band: what a job carries of it asks nothing on leaving. */
+    typed: [draft, secrets],
   };
 }

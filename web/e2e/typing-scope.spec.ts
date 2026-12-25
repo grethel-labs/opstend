@@ -43,24 +43,33 @@ test("nothing that is not typed yet is seen, also in bold words, lists and code,
 
   const last = said.getByText("Free some room first");
   const shot = async (what = said) => (await page.screenshot({ clip: (await what.boundingBox())!, caret: "hide" })).toString("base64");
-  /** How the place looks with nothing in it. */
+  /** How the place looks with nothing in it. Only asked for once every other picture is taken:
+   * right after an element is shown again WebKit paints it without its highlight for a moment,
+   * and a picture taken then shows letters that are hidden. */
   const empty = async (what = said) => {
     await what.evaluate((node: HTMLElement) => { node.style.visibility = "hidden"; });
     const picture = await shot(what);
     await what.evaluate((node: HTMLElement) => { node.style.visibility = ""; });
     return picture;
   };
-  expect(await shot(), "at the start").toBe(await empty());
+  const start = await shot();
   await page.clock.runFor(200);
   await expect(said).toHaveAttribute("data-typing");
-  expect(await shot(), "typing has begun").not.toBe(await empty());
-  expect(await shot(last), "the last paragraph waits").toBe(await empty(last));
+  const begun = await shot();
+  const waiting = await shot(last);
 
   await page.clock.runFor(650);
   await expect(said).not.toHaveAttribute("data-typing");
   const after = await shot();
   await page.evaluate(() => CSS.highlights.clear());
   expect(after, "nothing is left hidden").toBe(await shot());
-  expect(await shot(last)).not.toBe(await empty(last));
+  const whole = await shot(last);
+
+  const blank = await empty();
+  const blankLast = await empty(last);
+  expect(start, "at the start").toBe(blank);
+  expect(begun, "typing has begun").not.toBe(blank);
+  expect(waiting, "the last paragraph waits").toBe(blankLast);
+  expect(whole).not.toBe(blankLast);
   expect(await said.locator("[data-untyped]").count()).toBe(0);
 });

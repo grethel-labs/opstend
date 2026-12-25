@@ -2,7 +2,7 @@ import { ONLINE_DEMO } from "./mode";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { api, offline, setCsrf, type Session } from "./api";
 import { Icon } from "./components/Icon";
-import { Button, Choice, Link, Text } from "./elements";
+import { Button, Choice, LeaveQuestion, Link, Text } from "./elements";
 import { Frame } from "./frame/Frame";
 import { Search } from "./frame/Search";
 import { areas, currentArea, ownAreas } from "./look/nav";
@@ -190,6 +190,7 @@ function Shell() {
       {page}
     </Frame>
     <Tour />
+    <LeaveQuestion />
     <Zorec fleet={ov} asked={asked} />
     </OverviewContext.Provider>
     </IslandContext.Provider>
