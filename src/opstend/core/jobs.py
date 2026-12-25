@@ -31,7 +31,7 @@ from typing import Any, Protocol
 from pydantic import Field
 
 from opstend import i18n
-from opstend.core import journal
+from opstend.core import inflight, journal
 from opstend.core.audit import AuditLog
 from opstend.core.models import Localized, utcnow
 from opstend.core.store import Store
@@ -173,6 +173,9 @@ class Job(Localized):
     message: str = ""
     # "zorec": a person prepared it with a button Zorec offered. The server says so (`DRAFTED_BY`).
     drafted_by: str = ""
+    # The person who ended it while it ran (`Engine.end`); while it is still running,
+    # it is being ended.
+    ended_by: str = ""
 
     @property
     def by_policy(self) -> bool:
@@ -194,7 +197,11 @@ class TookBack(JobError):
 class Untouched(JobError):
     """A step failed before it changed anything, and its action knows so (a check before
     the first write said no). The job says that nothing was changed, unless something else
-    in it did. Whoever is not sure raises `JobError`."""
+    in it did. Whoever is not sure raises `JobError`. `output` is kept on the step."""
+
+    def __init__(self, message: str, output: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.output = output or {}
 
 
 class StepFailed(RuntimeError):
@@ -300,6 +307,10 @@ class Engine:
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
         self._locks: dict[str, asyncio.Lock] = {}
         self._running: dict[str, Job] = {}  # the jobs this node runs right now
+        # Of those: the task that runs each, and its commands on machines.
+        self._tasks: dict[str, asyncio.Task[Any]] = {}
+        self._commands: dict[str, inflight.Commands] = {}
+        self._ending: set[asyncio.Task[None]] = set()
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -569,7 +580,9 @@ class Engine:
             running = step.state == StepState.RUNNING
             step.state = StepState.FAILED if running else StepState.SKIPPED
         job.state = JobState.FAILED
-        if any(s.action in TRIALS for s in open_steps):
+        if job.ended_by:
+            job.message = tr("Ended by {name}.", name=job.ended_by)
+        elif any(s.action in TRIALS for s in open_steps):
             job.message = tr(
                 "The trial copy's secrets were lost when another node took over the job. "
                 "Check the target, then try the whole job again."
@@ -581,7 +594,7 @@ class Engine:
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
-        if self.survives_restart(job):
+        if self.survives_restart(job) and not job.ended_by:
             for step in open_steps:
                 step.state = StepState.PENDING
             job.state = JobState.SCHEDULED
@@ -613,10 +626,118 @@ class Engine:
             await self._save(job)
             self.audit.record("opstend", "job.start", job.target, job_id=job.id)
             self._running[job.id] = job
+            task = asyncio.current_task()
+            assert task is not None  # noqa: S101 - we are in one
+            self._tasks[job.id] = task
+            commands = self._commands[job.id] = inflight.Commands()
+            token = inflight.CURRENT.set(commands)
             try:
-                return await self._steps(job)
+                try:
+                    return await self._steps(job)
+                except asyncio.CancelledError:
+                    if not job.ended_by:
+                        raise  # not us: the service is stopping
+                    return await self._ended(job)
             finally:
+                inflight.CURRENT.reset(token)
                 self._running.pop(job.id, None)
+                self._tasks.pop(job.id, None)
+                self._commands.pop(job.id, None)
+
+    def end_preview(self, job_id: str) -> dict[str, Any]:
+        """What ending a running job leaves behind, before a person does it."""
+        job = self._running.get(job_id) or self.get(job_id)
+        if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+            raise Refused(tr("Only a running job can be ended."))
+        done = [s for s in job.steps if s.state == StepState.DONE]
+        back = [s for s in done if self._reversible(s)]
+        commands = self._commands.get(job_id)
+        facts = json.dumps([job.id, [s.state for s in job.steps], job.ended_by])
+        return {
+            "running": [s.title for s in job.steps if s.state == StepState.RUNNING],
+            "takes_back": [s.title for s in back],
+            "stays": [s.title for s in done if s not in back],
+            "not_started": [s.title for s in job.steps if s.state == StepState.PENDING],
+            "wait_seconds": int(commands.longest()) if commands else 0,
+            "ended_by": job.ended_by,
+            "fingerprint": hashlib.sha256(facts.encode()).hexdigest()[:16],
+        }
+
+    def _reversible(self, step: Step) -> bool:
+        return bool(getattr(self.registry.get(step.action), "reversible", True))
+
+    async def end(self, job_id: str, actor: str, fingerprint: str | None = None) -> Job:
+        """A person ends a running job. It stops waiting once no command of it is under
+        way (each has its own time limit), takes back what it can, and says who ended it.
+        Asked again while it takes back, it stops that too."""
+        if not self._is_leader():
+            raise Refused(tr("Only the leading controller can end a job."))
+        if fingerprint is not None and fingerprint != self.end_preview(job_id)["fingerprint"]:
+            raise Refused(tr("The job moved on since you looked. Look again."))
+        job = self._running.get(job_id)
+        if job is None:  # nothing here runs it: like a node that stopped, but said so
+            job = self.get(job_id)
+            if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+                raise Refused(tr("Only a running job can be ended."))
+            job.ended_by = actor
+            self._stopped(job)
+            await self._save(job)
+            self.audit.record(actor, "job.end", job.target, job_id=job.id)
+            return job
+        commands, task = self._commands[job_id], self._tasks[job_id]
+        if commands.stop:
+            return job  # being ended already
+        commands.stop = True
+        if not job.ended_by:
+            job.ended_by = actor
+            job.message = tr(
+                "Being ended by {name}. It ends once the commands under way are done.",
+                name=actor,
+            )
+        self.audit.record(actor, "job.end", job.target, job_id=job.id)
+
+        async def cancel() -> None:
+            while commands.stop and commands.until and not task.done():
+                await asyncio.sleep(0.2)
+            if commands.stop and not task.done():
+                task.cancel()
+
+        watcher = asyncio.create_task(cancel())
+        self._ending.add(watcher)
+        watcher.add_done_callback(self._ending.discard)
+        await self._save(job)
+        return job
+
+    async def _ended(self, job: Job) -> Job:
+        """The task of a job a person ends was stopped: take back and say what is left."""
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            task.uncancel()
+        if self._deposed(job):
+            return job
+        commands = self._commands[job.id]
+        commands.stop = False  # taking back runs commands of its own
+        for step in job.steps:
+            if step.state == StepState.RUNNING:
+                step.state = StepState.FAILED
+                step.error = str(tr("Ended by {name}.", name=job.ended_by))
+                step.i18n.update(i18n.capture({"error": tr("Ended by {name}.", name=job.ended_by)}))
+                step.finished_at = datetime.now(UTC)
+        completed = [(s, s.output or {}) for s in job.steps if s.state == StepState.DONE]
+        ctx = Context(job=job, store=self.store, log=lambda m: None)
+        try:
+            await self._rollback(job, completed, ctx)
+        except asyncio.CancelledError:
+            if task is not None and task.cancelling():
+                task.uncancel()
+            job.state = JobState.FAILED
+            job.message = tr(
+                "Ended by {name}, before everything was taken back. Check the target.",
+                name=job.ended_by,
+            )
+            await self._save(job)
+            self.audit.record("opstend", "job.failed", job.target, "failed", job.id)
+        return job
 
     async def progress(self, job_id: str, message: str) -> None:
         """While a long step runs: say on the job how far it is. Only the node that
@@ -643,6 +764,8 @@ class Engine:
                 return job
             action = self.registry.get(step.action)
             again = step.started_at is not None  # it ran before, on a node that stopped
+            if job.ended_by:
+                raise asyncio.CancelledError
             step.state = StepState.RUNNING
             step.started_at = datetime.now(UTC)
             await self._save(job)
@@ -693,9 +816,11 @@ class Engine:
             except Exception as exc:
                 if self._deposed(job):
                     return job
+                if job.ended_by:  # what the stopping broke is no failure of its own
+                    raise asyncio.CancelledError from exc
                 step.state = StepState.FAILED
                 step.error = str(exc)
-                if isinstance(exc, StepFailed):
+                if isinstance(exc, StepFailed | Untouched):
                     step.output = exc.output
                 if told:
                     step.output = {**step.output, "attempts": journal.stored(told)}
@@ -721,6 +846,7 @@ class Engine:
                 return job
             step.finished_at = datetime.now(UTC)
         job.state = JobState.SUCCEEDED
+        job.ended_by = ""  # it was done before the end took hold
         # Not a failure: the reason a step was skipped is what the job has to say.
         job.message = (skipped or noted or [tr("Done and confirmed by readback.")])[0]
         await self._save(job)
@@ -772,7 +898,16 @@ class Engine:
                 step.state = StepState.SKIPPED
         undone = bool(completed) or failed is not None or took_back
         job.state = JobState.ROLLED_BACK if undone and rolled and not kept else JobState.FAILED
-        if job.state == JobState.ROLLED_BACK and took_back:
+        if job.ended_by:
+            job.message = (
+                tr("Ended by {name}. What it had done was taken back.", name=job.ended_by)
+                if job.state == JobState.ROLLED_BACK
+                else tr(
+                    "Ended by {name}. What it changed may partly stay. Check the target.",
+                    name=job.ended_by,
+                )
+            )
+        elif job.state == JobState.ROLLED_BACK and took_back:
             job.message = tr("A step failed. Its change was taken back; nothing is left to do.")
         elif job.state == JobState.ROLLED_BACK:
             job.message = tr("A step failed. Completed steps were rolled back.")
