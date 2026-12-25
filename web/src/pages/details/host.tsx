@@ -30,7 +30,7 @@ function useFocusOnGuests(there: boolean) {
       if (linkedElement(location.hash) !== "host/guests") return;
       document.querySelector<HTMLElement>('[data-el="host/guests"]')?.focus({ preventScroll: true });
       // After whoever else reads the address: it marks the table.
-      clear = window.setTimeout(() => history.replaceState(null, "", location.hash.split("?")[0]));
+      clear = window.setTimeout(() => history.replaceState(history.state, "", location.hash.split("?")[0]));
     };
     focus();
     addEventListener("hashchange", focus);

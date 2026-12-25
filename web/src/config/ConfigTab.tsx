@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, type Job } from "../api";
 import { useJobFlow } from "../components/jobFlow";
-import { Link, List, Section, Text, useHold, type ActionResult } from "../elements";
-import { useCan, useData, useT } from "../lib";
+import { LeaveGuard, Link, List, Section, Text, useHold, type ActionResult } from "../elements";
+import { useCan, useData, useT, useTn } from "../lib";
 import { ChangeBand } from "./ChangeBand";
 import { AllAtOnce, History, WhereItLies } from "./ConfigAside";
 import { ConfigRow } from "./ConfigRow";
@@ -17,12 +17,14 @@ import { TYPED, useHolderLabel } from "./Binding";
 /** The tab Settings and secrets of an application (docs/design-app-config.md). */
 export function ConfigTab({ workload, adapter, jobs, state }: { workload: string; adapter: string; jobs: Job[]; state: ConfigState }) {
   const t = useT();
+  const tn = useTn();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
   const back = `/apps/${encodeURIComponent(workload)}?tab=config`;
   const flow = useJobFlow(() => back);
   const [pending, setPending] = useState<Pending>(NOTHING);
   const [made, setMade] = useState<string | null>(null); // the job made on this page
+  const [sent, setSent] = useState<{ values: Pending; job: string } | null>(null); // what that job carries
   const [closed, setClosed] = useState<string | null>(null);
   const waiting = activeJob(jobs);
   const jobId = made ?? waiting?.id ?? null;
@@ -101,6 +103,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
       try {
         const made = await api.post<Job>(`/api/workloads/${encodeURIComponent(workload)}/settings`, sent);
         setMade(made.id);
+        setSent({ values: pending, job: made.id });
         setClosed(null);
         return made;
       } catch (e) {
@@ -136,6 +139,16 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
   function discard() {
     setPending(NOTHING);
     state.reload();
+  }
+
+  // Leaving would lose what is typed and in no job. A job that was only previewed waits for
+  // nobody, so it counts as lost too; going to that job's own page keeps it in view.
+  const inJob = sent?.values === pending ? sent.job : null;
+  const lost = inJob && shownJob?.id === inJob && shownJob.state !== "previewed" ? 0 : pendingCount(pending);
+  function stays(hash: string) {
+    const [path, query] = hash.replace(/^#/, "").split("?");
+    if (inJob && path === `/jobs/${inJob}`) return true;
+    return decodeURIComponent(path) === `/apps/${workload}` && new URLSearchParams(query).get("tab") === "config";
   }
 
   const blocks = visibleBlocks(config);
@@ -204,6 +217,7 @@ export function ConfigTab({ workload, adapter, jobs, state }: { workload: string
       </div>
       <ChangeBand count={pendingCount(pending)} changes={changes} job={shownJob} canApply={canAct && !under} busy={flow.busy}
         onApply={apply} onDiscard={discard} onClose={() => { setClosed(jobId); setMade(null); }} />
+      <LeaveGuard id="config/leave" count={lost} stays={stays} summary={tn("{count} change is not applied yet.", "{count} changes are not applied yet.", lost)} />
       {flow.dialog}
     </div>
   );

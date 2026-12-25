@@ -300,6 +300,7 @@ web/src/elements/
   parts/          Section, Fact, List, Row, Text            (ElementSpec)
   controls/       Button, Field, Switch, Choice, Tabs, Link, Setting   (ControlSpec)
   zorec.ts        What Zorec gets: the index as page context, mark, invoke.
+  leave.ts        Holds the address while a page asks before it is left. No React.
   index.ts        What pages may import.
 ```
 
@@ -476,7 +477,9 @@ Only what follows from the register without building anything special:
   layer), instead of whatever each page did.
 - **One "changed, not saved"**: every form shows the *edited* mark on what was changed,
   counts the changes in the same bar, and offers the same "Discard" and the same
-  question before leaving.
+  question before leaving. The question is `parts/LeaveGuard.tsx`, given the same count as the bar;
+  it asks on a tab, a link, back and forward, and leaves reload and close to the browser's
+  own question. So far the settings of an application have it.
 - **The same marks for validation**: *missing* and *problem* look and read the same on
   every form and every service panel, with the sentence saying what to do.
 

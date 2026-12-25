@@ -3,6 +3,7 @@ import { api, onLive, type Session } from "./api";
 import { catalog } from "./demo/online";
 import { ONLINE_DEMO } from "./mode";
 import { Reloader } from "./reload";
+import { shownHash } from "./elements/leave";
 
 // --- language -------------------------------------------------------------------
 // One catalog per language lives on the server (src/opstend/locales/<lang>.json) and is
@@ -124,7 +125,7 @@ function subscribe(cb: () => void) {
 }
 
 export function useRoute() {
-  const hash = useSyncExternalStore(subscribe, () => window.location.hash, () => "");
+  const hash = useSyncExternalStore(subscribe, shownHash, () => "");
   return useMemo(() => readHash(), [hash]);
 }
 
