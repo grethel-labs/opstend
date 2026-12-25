@@ -1,6 +1,6 @@
 // "Leave this page?": asked once when a person goes while something is typed and not saved. Put
 // it next to the SaveBand of a form and give it the same number.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../lib";
 import { Button } from "../controls/Button";
 import { holdAddress } from "../leave";
@@ -38,6 +38,12 @@ export function LeaveGuard({ id, count, summary, stays }: Props) {
       setLeave(null);
     };
   }, [holds]);
+
+  // The focus is put on "Stay" by hand: WebKit does not do it when the sheet opens a second time.
+  // After the sheet's own effect, which has opened it by now.
+  useEffect(() => {
+    if (leave) document.querySelector<HTMLElement>(`[data-el="${id}/stay"]`)?.focus();
+  }, [leave, id]);
 
   const stay = () => setLeave(null);
   return (
