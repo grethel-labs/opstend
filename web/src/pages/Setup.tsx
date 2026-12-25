@@ -16,7 +16,7 @@ type Found = { snapshot: string; time: string; name: string; bytes: number };
 function codeFromLink(): string {
   const match = window.location.hash.match(/[?&]code=([A-Za-z0-9-]+)/);
   if (!match) return "";
-  window.history.replaceState(null, "", `${window.location.pathname}#/`);
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}#/`);
   return match[1];
 }
 

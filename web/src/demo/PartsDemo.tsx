@@ -3,7 +3,7 @@
 // whoever works on the web app, so its texts are not translated.
 import { useState } from "react";
 import {
-  BigFact, Button, Choice, Dialog, Fact, Facts, Field, Link, List, Meter, SaveBand, Section, Setting, State, Switch, Table, Tabs, Text,
+  BigFact, Button, Choice, Dialog, Fact, Facts, Field, LeaveGuard, Link, List, Meter, SaveBand, Section, Setting, State, Switch, Table, Tabs, Text,
   type ActionResult, type Tone,
 } from "../elements";
 import "./elements-demo.css";
@@ -29,6 +29,7 @@ export function PartsDemo() {
   const change = (part: Partial<typeof saved>) => setForm({ ...form, ...part });
   const edited = (key: keyof typeof saved) => form[key] !== saved[key];
   const preview = async (): Promise<ActionResult> => { setOpen(true); return { ok: true, waits: "confirmation" }; };
+  const unsaved = (Object.keys(saved) as (keyof typeof saved)[]).filter(edited).length;
   return (
     <main id="main" className="ed ed-parts">
       <h1>Elements and look: the base components</h1>
@@ -110,7 +111,8 @@ export function PartsDemo() {
         <p>Clients lose their connection for a moment.</p>
         <Field id="restart/why" name="Reason" value={typed} onChange={setTyped} />
       </Dialog>
-      <SaveBand id="unsaved" changes={(Object.keys(saved) as (keyof typeof saved)[]).filter(edited).length} save="Put forward as a job" onSave={preview} onDiscard={() => setForm(saved)} />
+      <SaveBand id="unsaved" changes={unsaved} save="Put forward as a job" onSave={preview} onDiscard={() => setForm(saved)} />
+      <LeaveGuard id="leave" count={unsaved} summary={`${unsaved} changes, not saved`} stays={(hash) => hash.startsWith("#/demo/parts")} />
     </main>
   );
 }

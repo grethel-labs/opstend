@@ -62,6 +62,18 @@ test("from 700 px the window stands at the right, below that it comes from the l
   await expect.poll(async () => { const b = (await zorec(page).boundingBox())!; return [b.x, b.width, Math.round(b.y + b.height), b.y > 40]; }).toEqual([0, 390, 844, true]);
 });
 
+test("open longer than it took to come in, the window still goes out as a window", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await settled(page, "/jobs");
+  await hold(page);
+  await page.evaluate(() => document.querySelector<HTMLElement>(".zorec-fab")!.click());
+  await expect(zorec(page)).toHaveAttribute("data-enter", "window");
+  await page.clock.runFor(700);
+  await expect(zorec(page)).not.toHaveAttribute("data-enter");
+  await page.keyboard.press("Escape");
+  await expect(zorec(page)).toHaveAttribute("data-leave", "window");
+});
+
 test.describe("an answer", () => {
   test("is typed: whole for a reader from the first moment, nothing moves, done within 0.8 seconds", async ({ page }) => {
     await answers(page);

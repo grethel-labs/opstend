@@ -98,6 +98,22 @@ test("the tab lists every value in four blocks with origin and where it goes, se
   expect(await page.content()).not.toContain("secret-id"); // no secret material anywhere
 });
 
+test("with many targets the drawing shortens, and the whole list is one press away", async ({ page }) => {
+  const names = ["MQTT_A", "MQTT_B", "MQTT_C", "MQTT_D", "MQTT_E", "MQTT_F"];
+  const many: AppConfig = { ...config, blocks: config.blocks.map((b) => (b.kind !== "settings" ? b
+    : { ...b, items: b.items.map((i, n) => (n === 0 ? { ...i, targets: names.map((name) => ({ kind: "env" as const, name, service: "bridge" })) } : i)) })) };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page, { config: many });
+  await page.goto(TAB);
+  const where = page.locator(".cfg-where");
+  await expect(where).toContainText("MQTT_A, MQTT_B, MQTT_C (more: 3)");
+  await page.getByRole("button", { name: "Show all targets" }).click();
+  const list = page.getByRole("dialog", { name: "Where the values go" });
+  for (const name of names) await expect(list).toContainText(name);
+  await list.getByRole("button", { name: "Close" }).click();
+  await expect(list).toBeHidden();
+});
+
 test("a viewer sees the page without anything to change or show", async ({ page }) => {
   await as(page, "viewer");
   await mock(page);
