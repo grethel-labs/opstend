@@ -9,7 +9,7 @@ const item = (name: string, over: Partial<ConfigItem> = {}): ConfigItem => ({
   editable: true, why_not: null, revealable: false, changed_at: null, targets: [], subscription: null, ...over,
 });
 const config: AppConfig = {
-  application: "music", adapter_version: "1.0.0", openbao: { path: "opstend/apps/music/", state: "ready" },
+  application: "music", adapter_version: "1.0.0", openbao: { path: "opstend/apps/music/", state: "ready" }, secrets_held: 2,
   blocks: [
     { kind: "services", items: [item("ai-model", { origin: "service", editable: false })] },
     { kind: "secrets", items: [item("token", { type: "secret", value: null }), item("db", { type: "secret", value: null, origin: "generated", editable: false })] },

@@ -1,7 +1,7 @@
 import { Fragment, useState } from "react";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
-import { Button, Link, Setting, State, type Tone } from "../elements";
+import { Button, Link, Setting, State, type ActionResult, type Tone } from "../elements";
 import { useT } from "../lib";
 import { BindingValue, TYPED } from "./Binding";
 import type { Service } from "../subscriptions/model";
@@ -54,6 +54,7 @@ type Props = {
   onValue: (v: unknown) => void; onTyped: (v: string | undefined) => void;
   /** Only for a subscription credential: its service on the page Subscriptions, the binding chosen (or the one there is). */
   service?: Service; bound?: string; onBind?: (holder: string) => void;
+  onTake?: () => Promise<ActionResult>;
 };
 
 /** One value: label and help, the value (a secret as dots with its age), where it comes from, where it goes. */
@@ -83,7 +84,7 @@ export function ConfigRow(p: Props) {
   const vaultWhy = !p.vaultOpen && t("Waits for OpenBao");
   const binding = item.subscription && (
     <BindingValue id={id} item={item} service={p.service} bound={typedNow ? TYPED : bound ?? ""} changed={(typedNow ? TYPED : bound) !== item.subscription.bound_to}
-      mayBind={p.canAct && item.editable && !p.locked} onBind={(h) => p.onBind?.(h)} />
+      mayBind={p.canAct && item.editable && !p.locked} onBind={(h) => p.onBind?.(h)} onTake={p.onTake} />
   );
   const buttons = (
     <>

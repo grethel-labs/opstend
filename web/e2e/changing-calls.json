@@ -11,6 +11,7 @@
       "POST /api/workloads/preview"
     ],
     "job": [
+      "POST /api/subscriptions/follow/{}",
       "DELETE /api/model-service",
       "DELETE /api/public-entry/{}",
       "DELETE /api/publications/{}",
@@ -164,6 +165,7 @@
       "POST /api/proxmox/cluster",
       "POST /api/subscriptions/services",
       "POST /api/subscriptions/sync",
+      "POST /api/subscriptions/vault/lost/{}/confirm",
       "POST /api/workloads/{}/reviews",
       "POST /api/workloads/{}/reviews/{}/plan",
       "POST /api/zorec/selection",

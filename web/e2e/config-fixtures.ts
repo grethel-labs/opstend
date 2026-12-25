@@ -14,6 +14,7 @@ export const config: AppConfig = {
   application: "mqtt-broker",
   adapter_version: "1.2.0",
   openbao: { path: "opstend/apps/mqtt-broker/", state: "ready" },
+  secrets_held: 2,
   blocks: [
     { kind: "services", items: [
       item("ai-model", "AI model", { origin: "service", editable: false, value: "AI gateway on cn-0001", help: "A key of its own for this application",

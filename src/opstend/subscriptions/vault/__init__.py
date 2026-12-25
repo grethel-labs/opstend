@@ -9,13 +9,14 @@ from typing import TYPE_CHECKING
 from opstend.subscriptions import services
 from opstend.subscriptions.services import Service
 from opstend.subscriptions.vault import matching, setup, snapshot
-from opstend.subscriptions.vault.errors import VaultUnavailable
+from opstend.subscriptions.vault.errors import CollectionLost, VaultUnavailable
 from opstend.subscriptions.vault.snapshot import SyncResult, VaultStatus
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 __all__ = [
+    "CollectionLost",
     "Holding",
     "Source",
     "SyncResult",
@@ -32,10 +33,13 @@ __all__ = [
 async def find(rt: Runtime, holder: str, service: Service) -> dict[str, str] | None:
     """The fields of the one entry for the service in the holder's collection ("household"
     or "person:<name>"), or None when the collection has none, several, or is not there
-    once. Raises `VaultUnavailable` when OpsTend cannot know, ValueError for a holder
-    that is neither."""
+    once. Raises `VaultUnavailable` when OpsTend cannot know (`CollectionLost` when the
+    entry was there and its collection is now gone), ValueError for a holder that is
+    neither."""
     collection = snapshot.collection_of(holder)
     found = await snapshot.current(rt)
+    if (collection, service.id) in found.lost:
+        raise CollectionLost(collection)
     those = found.entries.get((collection, service.id), [])
     if len(those) != 1:
         return None

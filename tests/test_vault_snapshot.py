@@ -338,3 +338,59 @@ async def test_two_collections_called_household_are_read_as_none(fleet):
     assert [n["kind"] for n in result.status.needs_you] == ["duplicate_collection"]
     with pytest.raises(vault.VaultUnavailable):
         await vault.find(rt, "household", NETFLIX)
+
+
+def anna_lost(how: str, *household):
+    """The household is still seen; anna's collection is taken away, or is there twice."""
+    data = contents(*household)
+    if how == "gone":
+        data["collections"] = [c for c in data["collections"] if c["id"] != ANNA]
+    else:
+        data["collections"].append({**data["collections"][1], "id": "x"})
+    return data
+
+
+@pytest.mark.parametrize("how", ["gone", "twice"])
+async def test_a_persons_collection_that_is_lost_removes_nothing(fleet, how):
+    """#647: what was read before and is now out of sight is not a removed entry."""
+    rt, run = fleet
+    run.data = contents(item(1), item(2, collection=ANNA))
+    await vault.sync(rt)
+    noted = rt.store.list(snapshot.KIND)
+    run.data = anna_lost(how, item(1))
+    lost = await vault.sync(rt)
+    assert lost.changed == set() and lost.status.state == "ok"
+    assert {"kind": "lost_collection", "collection": "anna", "service": None} in (
+        lost.status.needs_you)  # fmt: skip
+    assert rt.store.list(snapshot.KIND) == noted
+    with pytest.raises(vault.VaultUnavailable, match="lost_collection"):
+        await vault.find(rt, "person:anna", NETFLIX)
+    # The household, and what was never read for the person, answer as before.
+    assert await vault.find(rt, "household", NETFLIX)
+    assert await vault.find(rt, "person:anna", SPOTIFY) is None
+    run.data = contents(item(1), item(2, collection=ANNA))
+    back = await vault.sync(rt)
+    assert back.changed == set() and back.status.needs_you == []
+    assert await vault.find(rt, "person:anna", NETFLIX)
+
+
+async def test_a_lost_collection_counts_as_removed_once_a_person_says_so(fleet):
+    rt, run = fleet
+    run.data = contents(item(1), item(2, collection=ANNA))
+    await vault.sync(rt)
+    with pytest.raises(LookupError):
+        await snapshot.confirm_lost(rt, "anna")  # seen: nothing to confirm
+    run.data = anna_lost("gone", item(1))
+    await vault.sync(rt)
+    assert await snapshot.confirm_lost(rt, "anna") == {("person:anna", "netflix")}
+    assert await vault.find(rt, "person:anna", NETFLIX) is None
+    assert snapshot.status(rt).needs_you == []
+    assert (await vault.sync(rt)).changed == set()
+
+
+async def test_an_entry_removed_from_a_collection_that_is_seen_is_a_change(fleet):
+    rt, run = fleet
+    run.data = contents(item(1), item(2, collection=ANNA))
+    await vault.sync(rt)
+    run.data = contents(item(1))
+    assert (await vault.sync(rt)).changed == {("person:anna", "netflix")}

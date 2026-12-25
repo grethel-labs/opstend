@@ -1,4 +1,4 @@
-import { Choice, State } from "../elements";
+import { Button, Choice, State, type ActionResult } from "../elements";
 import { useT } from "../lib";
 import { personOf, type Service } from "../subscriptions/model";
 import type { ConfigItem } from "./types";
@@ -31,11 +31,13 @@ type Props = {
   mayBind: boolean; onBind: (holder: string) => void;
   /** The id of the setting this belongs to. */
   id: string;
+  /** Ask for the job that takes a changed value over, offered when none waits. */
+  onTake?: () => Promise<ActionResult>;
 };
 
 /** The value of a subscription credential: whose entry it takes, where it is found, what is off;
  * and, for an operator, which entry to use or "Type it instead". */
-export function BindingValue({ item, service, bound, changed, mayBind, onBind, id }: Props) {
+export function BindingValue({ item, service, bound, changed, mayBind, onBind, onTake, id }: Props) {
   const t = useT();
   const label = useHolderLabel();
   const sub = item.subscription;
@@ -61,6 +63,9 @@ export function BindingValue({ item, service, bound, changed, mayBind, onBind, i
         <span className={`cfg-note ${tone[sub.state] ?? "warn"}`} role="note">
           <State tone={tone[sub.state] === "scheduled" ? "info" : "warn"}>{pill[sub.state] ?? sub.state}</State> {sub.note}
         </span>
+      )}
+      {!changed && sub.take && mayBind && onTake && (
+        <div><Button id={`${id}/take`} name={t("Take the new value over")} effect="change" small call="POST /api/subscriptions/follow/{}" onPress={onTake} /></div>
       )}
       {changed && personOf(bound) && !options.find((o) => o.holder === bound)?.mine && (
         <span className="small" data-testid={`cfg-bind-note-${sub.service}`}>

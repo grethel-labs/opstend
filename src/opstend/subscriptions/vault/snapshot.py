@@ -12,7 +12,7 @@ import asyncio
 import time
 import weakref
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -40,12 +40,15 @@ class Snapshot:
     """One good read, of the set organisation alone. `complete`: the collection of the
     household is among what OpsTend's account sees. Without it the account most likely
     lost its access, so an entry that is not there says nothing: no lookup is answered
-    from such a read and no change is noted (`accept`); it only shows what is seen."""
+    from such a read and no change is noted (`accept`); it only shows what is seen.
+    `lost`: what was read before from a collection that is now gone or there twice; its
+    record stays and no lookup is answered for it (`confirm_lost`)."""
 
     collections: dict[str, str]  # name -> id, only names that are there once
     duplicates: tuple[str, ...]
     entries: dict[tuple[str, str], list[client.Item]] = field(repr=False)
     complete: bool = True
+    lost: frozenset[tuple[str, str]] = frozenset()  # (collection, service)
 
 
 @dataclass(frozen=True)
@@ -231,17 +234,49 @@ async def accept(rt: Runtime, wanted: str, contents: client.Contents) -> set[tup
         needs.append({"kind": "no_household", "collection": HOUSEHOLD, "service": None})
     # Two of that name are read as little as none.
     complete = HOUSEHOLD in collections
-    state.snapshot = Snapshot(collections, duplicates, entries, complete)
+    lost = frozenset(
+        (str(d["collection"]), str(d["service"]))
+        for d in rt.store.list(KIND)
+        if complete and d["collection"] not in collections
+    )
+    needs += [
+        {"kind": "lost_collection", "collection": n, "service": None}
+        for n in sorted({name for name, _ in lost})
+    ]
+    state.snapshot = Snapshot(collections, duplicates, entries, complete, lost)
     state.state = "ok" if complete else "setup"
     state.needs = needs
     state.last_sync = datetime.now(UTC).isoformat()
-    return await _note(rt, entries) if complete else set()
+    return await _note(rt, entries, collections) if complete else set()
+
+
+async def confirm_lost(rt: Runtime, collection: str) -> set[tuple[str, str]]:
+    """A person says the lost `collection` is really gone: its records are dropped, and
+    what they stood for counts as removed. Answers those (holder, service). LookupError
+    when the last read does not name it as lost."""
+    state = _state(rt)
+    async with state.lock:
+        found = state.snapshot
+        lost = {pair for pair in found.lost if pair[0] == collection} if found else set()
+        if found is None or not lost:
+            raise LookupError(collection)
+        for name, service in sorted(lost):
+            await rt.write({"op": "delete", "kind": KIND, "id": f"{name}/{service}"})
+        state.snapshot = replace(found, lost=found.lost - lost)
+        state.needs = [
+            n for n in state.needs
+            if (n["kind"], n["collection"]) != ("lost_collection", collection)
+        ]  # fmt: skip
+    return {(holder_of(name), service) for name, service in lost}
 
 
 async def _note(
-    rt: Runtime, entries: dict[tuple[str, str], list[client.Item]]
+    rt: Runtime,
+    entries: dict[tuple[str, str], list[client.Item]],
+    seen: dict[str, str],
 ) -> set[tuple[str, str]]:
-    """Keep which entry stands for what and say what differs from the last time."""
+    """Keep which entry stands for what and say what differs from the last time. Records
+    of a collection that is not in `seen` stay: nothing is known of it."""
     now: dict[str, dict[str, Any]] = {
         f"{collection}/{service}": {
             "id": f"{collection}/{service}",
@@ -251,7 +286,7 @@ async def _note(
         }
         for (collection, service), those in entries.items()
     }
-    before = {d["id"]: d for d in rt.store.list(KIND)}
+    before = {d["id"]: d for d in rt.store.list(KIND) if d["collection"] in seen}
     changed = set()
     for key in now.keys() | before.keys():
         if now.get(key) == before.get(key):
