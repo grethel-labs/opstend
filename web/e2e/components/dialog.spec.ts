@@ -120,3 +120,14 @@ test("in forced colours it has a border", async ({ page: tab, browserName }) => 
   await expect(dialog).toHaveCSS("border-top-width", "1px");
   await expect(at(tab, "restart").locator(".pen")).toHaveCount(0);
 });
+
+test("open longer than it took to come in, it still goes out as a sheet", async ({ page: tab }) => {
+  await tab.emulateMedia({ reducedMotion: "no-preference" });
+  await heldSheet(tab);
+  await tab.clock.runFor(1000); // long past the time after which `data-enter` is taken off
+  await expect(tab.locator("dialog[data-enter]")).toHaveCount(0);
+  await press(tab, "restart/cancel");
+  const going = tab.locator("dialog[data-leave]");
+  await expect(going).toHaveAttribute("data-leave", "sheet");
+  await expect(going).toHaveCSS("animation-name", "look-sheet-out");
+});

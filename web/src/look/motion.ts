@@ -23,12 +23,15 @@ const still = typeof matchMedia === "undefined" ? null : matchMedia("(prefers-re
 let less = still?.matches ?? true;
 still?.addEventListener("change", () => { less = still.matches; });
 const timers = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+/** What each part is, for going out: `data-enter` is taken off again soon after it came. */
+const kinds = new WeakMap<Element, Entering>();
 
 /** Whether the person asked the system for less movement. */
 export const reduced = () => less;
 
 /** Let `root` come in. Returns whether it moves. */
 export function enter(root: HTMLElement, what: Entering): boolean {
+  kinds.set(root, what); // also when it does not move now: it may move when it goes
   if (reduced() || document.hidden) return false;
   if ((what === "page" || what === "tab") && document.getElementsByTagName("*").length > TOO_MANY) return false;
   clearTimeout(timers.get(root));
@@ -41,7 +44,7 @@ export function enter(root: HTMLElement, what: Entering): boolean {
 export function leave(node: HTMLElement): Promise<void> {
   if (reduced() || document.hidden) return Promise.resolve();
   clearTimeout(timers.get(node));
-  node.dataset.leave = node.dataset.enter ?? "";
+  node.dataset.leave = kinds.get(node) ?? "";
   delete node.dataset.enter;
   return new Promise((done) => setTimeout(done, OUT));
 }
