@@ -41,7 +41,14 @@ from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
-from opstend.workloads import apply_settings, closeoff, locations, outside, requirements
+from opstend.workloads import (
+    apply_settings,
+    closeoff,
+    locations,
+    outside,
+    requirements,
+    subscribed,
+)
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
 from opstend.workloads.models import sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
@@ -3939,10 +3946,13 @@ class LiveBackend:
         if action == "workload.configure":
             own_secrets(self.store, p["workload"], p["secrets"])
             current = ops.running(p["workload"])
+            adapter = running_adapter(self.store, current.id)
+            settings, secret_ids = await subscribed.seal_waiting(
+                self.vault, ops.write, current, adapter, p
+            )
             target = configure.reconfigured(
-                current, running_adapter(self.store, current.id), p["settings"], p["secrets"],
-                p.get("subscriptions"),
-            )  # fmt: skip
+                current, adapter, settings, secret_ids, p.get("subscriptions")
+            )
             return dict(await ops.configure(current, target))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend

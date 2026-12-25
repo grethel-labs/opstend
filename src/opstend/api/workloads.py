@@ -1525,12 +1525,8 @@ def routes(
             known.update({**plain, **values})
             for setting in composed:
                 values[setting.name] = fill(setting.template or "", known)
-        # What lies in the clear moves with this change, unless the household's name
-        # takes its place.
-        households = {x.name for x in adapter.settings
-                      if x.subscription is not None
-                      and binding.get(x.subscription.service) == "household"}  # fmt: skip
-        for name in clear.keys() - plain.keys() - households:
+        # What lies in the clear moves with this change, unless it is taken out.
+        for name in clear.keys() - plain.keys() - set(removed):
             values.setdefault(name, clear[name])
         secret_ids = {name: manager.new_secret_id(w.id, name) for name in values}
         for name, value in values.items():

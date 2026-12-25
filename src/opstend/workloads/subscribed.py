@@ -19,25 +19,33 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Mapping
+import logging
+import secrets as secrets_module
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from opstend.ai_keys import person_of as directory_name
+from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.subscriptions import lookup, store
+from opstend.workloads import holdback, redefine
 from opstend.workloads.catalog import Adapter, Setting, SettingType, sealed, written_to_a_file
-from opstend.workloads.models import Environment
+from opstend.workloads.models import Environment, Workload, WorkloadState
 
 if TYPE_CHECKING:
     from opstend.core.store import Store
     from opstend.runtime import Runtime
-    from opstend.workloads.models import Workload
 
+log = logging.getLogger(__name__)
 TYPED = "typed"  # the binding of a value a person types instead
 # A node that knows `Workload.subscriptions`: an older one would drop it when it writes
 # the application.
 BINDING_FEATURE = "workload-subscriptions"
+# A node that knows that the household's user name is a secret too: only when every node
+# does, the names earlier versions stored in the clear move (`seal_names`).
+HIDDEN_NAMES_FEATURE = "workload-hidden-names"
+HIDDEN = "[secret]"
 
 
 def bound(adapter: Adapter) -> dict[str, list[Setting]]:
@@ -230,12 +238,178 @@ def _held_id(w: Workload, setting: Setting) -> str | None:
 
 
 def in_the_clear(w: Workload, adapter: Adapter) -> dict[str, str]:
-    """The user names of a person's entries an earlier version of OpsTend stored as plain
-    settings, by setting name: the next change of the application stores them as secrets."""
+    """The user names of subscriptions' entries an earlier version of OpsTend stored as
+    plain settings, by setting name (`seal_names` moves them among the secrets)."""
     return {
         s.name: str(w.settings[s.name])
         for s in sealed(adapter, w.subscriptions, w.secrets).settings
         if s.type == SettingType.SECRET and s.subscription is not None and s.name in w.settings
+    }
+
+
+async def _seal(
+    vault: Any,
+    write: Callable[[dict[str, Any]], Awaitable[Any]],
+    w: Workload,
+    name: str,
+    secret_id: str,
+    value: str,
+    source: dict[str, str] | None = None,
+) -> None:
+    """Store `value` as a secret of the application."""
+    doc = await asyncio.to_thread(
+        vault.seal, secret_id, value, label=f"{w.name}: {name}", owner=f"workload/{w.id}"
+    )
+    if source:
+        doc["source"] = source
+    await write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
+
+
+def _has_open_job(rt: Runtime, workload_id: str) -> bool:
+    """Whether a job of the application waits or runs: it was approved, or will be, against
+    the record as it is, and may write it."""
+    return any(
+        job.target == f"workload/{workload_id}"
+        or any(step.params.get("workload") == workload_id for step in job.steps)
+        for job in rt.engine.list(open_only=True)
+    )
+
+
+def _moved(w: Workload, adapter: Adapter, secret_ids: Mapping[str, str]) -> Workload:
+    """`w` with these settings held as the secrets named, and nothing else different."""
+    out = w.model_copy(deep=True)
+    for setting in adapter.settings:
+        secret_id = secret_ids.get(setting.name)
+        if secret_id is None:
+            continue
+        out.settings.pop(setting.name, None)
+        for held in setting.held_as():
+            out.secrets[held] = secret_id
+        for target in setting.targets():
+            for service in out.services:
+                if target.service in (None, service.name):
+                    service.env = [
+                        EnvVar(name=e.name, secret=True, required=True)
+                        if e.name == target.env
+                        else e
+                        for e in service.env
+                    ]
+    return Workload.model_validate(out.model_dump())
+
+
+async def seal_names(rt: Runtime) -> None:
+    """Move the account names applications hold in the clear among their secrets (#888).
+    The application is given the same value and nothing restarts: only the record changes,
+    in one write, once the secret is stored. Left for a later round: while a node does not
+    know this, while a job of the application waits or runs, and while the secret cannot be
+    stored (OpenBao away)."""
+    if holdback.old_nodes(rt, HIDDEN_NAMES_FEATURE):
+        return
+    for doc in rt.store.list("workload"):
+        if not doc.get("settings") or not doc.get("subscriptions"):
+            continue
+        w = Workload.model_validate(doc)
+        adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
+        if w.state == WorkloadState.REMOVED or adapter is None:
+            continue
+        clear = in_the_clear(w, adapter)
+        if not clear or _has_open_job(rt, w.id):
+            continue
+        by_name = {s.name: s for s in adapter.settings}
+        secret_ids = {name: f"{w.id}-{name}-account" for name in clear}
+        try:
+            for name, value in clear.items():
+                found = by_name[name].subscription
+                if found is None:  # `in_the_clear` chose only settings with one
+                    continue
+                service = found.service
+                where = next(
+                    (
+                        mark["found_in"]
+                        for other in adapter.settings
+                        if other.subscription is not None and other.subscription.service == service
+                        and (mark := _source_of(rt, w, other))
+                    ),
+                    None,
+                )  # fmt: skip
+                holder = w.subscriptions.get(service, TYPED)
+                source = None
+                if where and holder != TYPED:
+                    source = {"service": service, "field": found.field, "holder": holder,
+                              "found_in": str(where)}  # fmt: skip
+                await _seal(rt.vault, rt.write, w, name, secret_ids[name], value, source)
+        except Exception as exc:  # tried again with the next round
+            log.warning("the account names of %s stay in the clear for now: %s", w.id, exc)
+            continue
+        now = rt.store.get("workload", w.id)
+        if now != doc or _has_open_job(rt, w.id):
+            continue  # changed meanwhile: looked at again with the next round
+        moved = _moved(w, adapter, secret_ids)
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": moved.model_dump(mode="json")}
+        )
+
+
+async def seal_waiting(
+    vault: Any,
+    write: Callable[[dict[str, Any]], Awaitable[Any]],
+    w: Workload,
+    adapter: Adapter,
+    params: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The settings and secrets of a `workload.configure` step as they are carried out. A
+    job prepared by an earlier version of OpsTend may hold an account name as a plain
+    setting: it is stored as the secret it is. The job itself stays as it was approved."""
+    binding = {**w.subscriptions, **params.get("subscriptions", {})}
+    settings, secrets = dict(params["settings"]), dict(params["secrets"])
+    hidden = {
+        s.name
+        for s in sealed(adapter, binding, w.secrets).settings
+        if s.type == SettingType.SECRET and s.subscription is not None
+    }
+    for name in sorted(hidden & settings.keys()):
+        if settings[name] in (None, ""):
+            continue  # taken out
+        value = str(settings.pop(name))
+        if name not in secrets:
+            secrets[name] = f"{w.id}-{name}-{secrets_module.token_hex(4)}"
+            await _seal(vault, write, w, name, secrets[name], value)
+    return settings, secrets
+
+
+def shown_job(rt: Runtime, job: dict[str, Any]) -> dict[str, Any]:
+    """A job as it is shown: an account name that a `workload.configure` step of an earlier
+    version of OpsTend holds as a plain setting is hidden. The stored job stays as it is."""
+    for step in job.get("steps") or []:
+        params = step.get("params") or {}
+        settings = params.get("settings")
+        if step.get("action") != "workload.configure" or not settings:
+            continue
+        hidden = _names_among(rt, params)
+        params["settings"] = {
+            k: HIDDEN if k in hidden and v not in (None, "") else v for k, v in settings.items()
+        }
+    return job
+
+
+def _names_among(rt: Runtime, params: Mapping[str, Any]) -> set[str]:
+    """Which settings of a step may be account names of a subscription. Where nothing says
+    what a setting is any more, every one of a job that dealt with subscriptions."""
+    settings = params.get("settings") or {}
+    of_a_subscription = any(params.get(k) for k in ("sources", "subscriptions", "seen"))
+    doc = rt.store.get("workload", str(params.get("workload")))
+    if doc is None:
+        return set(settings) if of_a_subscription else set()
+    w = Workload.model_validate(doc)
+    binding = {**w.subscriptions, **(params.get("subscriptions") or {})}
+    bound_now = w.model_copy(update={"subscriptions": binding})
+    adapter = redefine.definition(bound_now, rt.adapters().get(w.adapter or ""))
+    if adapter is None:
+        return set(settings) if of_a_subscription or binding else set()
+    return {
+        s.name
+        for s in adapter.settings
+        if s.type == SettingType.SECRET and s.subscription is not None
     }
 
 

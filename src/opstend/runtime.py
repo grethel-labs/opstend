@@ -234,6 +234,7 @@ FEATURES = [
     secretstore.FEATURE,
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
+    subscribed.HIDDEN_NAMES_FEATURE,
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
@@ -3082,6 +3083,8 @@ class Runtime:
             return
         for op in locations.migration(self.store):  # the single storage becomes a location
             await self.write(op)
+        if not self.demo:
+            await subscribed.seal_names(self)  # account names in the clear move (#888)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:
