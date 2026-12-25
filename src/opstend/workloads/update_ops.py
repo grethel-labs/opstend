@@ -30,7 +30,7 @@ from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core.jobs import NOTE, StepFailed, Untouched
-from opstend.i18n import said, tr
+from opstend.i18n import joined, said, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
     apply_settings,
@@ -626,6 +626,7 @@ class UpdateOps(BackupOps):
                 "backup": proof.id if proof else None,
                 "tried": not no_trial,
                 "not_staged": outcome.not_staged,
+                **self.kept_here(proof),
             }
         final: Backup | None = None
         if has_data:
@@ -655,13 +656,15 @@ class UpdateOps(BackupOps):
             "backup": final.id if final else None,
             "tried": not no_trial,
             "not_staged": outcome.not_staged,
+            **self.kept_here(final),
         }
         if no_trial:
-            result[NOTE] = tr(
+            note = tr(
                 "{done} It was not tried on a copy first, as a person approved: {why}",
                 done=done,
                 why=no_trial,
             )
+            result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
         return result
 
     async def _copied(self, workload_id: str, leave_stopped: bool = False) -> Backup:

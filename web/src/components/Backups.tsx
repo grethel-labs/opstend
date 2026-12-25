@@ -19,7 +19,7 @@ type Backup = {
   restore_test: { at: string; ok: boolean; detail: string; not_staged?: string[] } | null; versions: Record<string, string | null>;
  outside?: CopyRecord | null;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; backups: Backup[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -108,7 +108,9 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
       <Section id={base} name={t("Backups")} data-testid="app-backups"
         sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
         action={canAct && <Button id={`${base}/now`} name={t("Back up now")} icon="copy" look="primary" small effect="change" onPress={() => onAction("backup")} />}>
-        {data.same_host && <div className="banner warn small">{t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
+        {data.same_host && <div className="banner warn small">{data.other_host_away
+          ? t("The other host cannot take a backup right now, so backups stay on the same machine. They do not survive its loss.")
+          : t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
         {canAct && (
           <div className="app-rule">
             <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ enabled })} />

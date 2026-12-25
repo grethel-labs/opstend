@@ -51,7 +51,7 @@ from opstend.workloads import (
 from opstend.workloads.address import lan_address
 from opstend.workloads.backends import backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
-from opstend.workloads.backup_ops import PURGE, storage_node
+from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
 from opstend.workloads.backups import Backup, data_volumes
 from opstend.workloads.catalog import (
     Adapter,
@@ -1261,6 +1261,7 @@ def routes(
             "volumes": sorted(name for name, _owner in data_volumes(w).values()),
             "keeps_next": names.get(node.host_id or "") if node else None,
             "same_host": bool(node and node.host_id == w.host_id),
+            "other_host_away": other_host_away(rt.store, w),
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
