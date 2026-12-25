@@ -62,6 +62,7 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   const [clientSecret, setClientSecret] = useState("");
   const [password, setPassword] = useState("");
   const [absent, setAbsent] = useState(false);
+  const [removed, setRemoved] = useState<string[]>([]); // jobs after a lost collection was confirmed
   // A release without the route (404) shows no card; another failure is said.
   const load = useCallback(() => api.get<VaultStatus>("/api/subscriptions/vault").then((s) => { setStatus(s); setError(null); },
     (e: unknown) => (e instanceof ApiError && e.status === 404 ? setAbsent(true) : setError(String((e as Error).message ?? e)))), []);
@@ -118,10 +119,16 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
           <div className="banner warn" data-testid="sub-vault-needs">
             <div className="stack">
               <b>{t("Needs you")}</b>
-              <ul className="sub-used">{status.needs_you.map((n, i) => <li key={i}><VaultNeedText need={n} /></li>)}</ul>
+              <ul className="sub-used">{status.needs_you.map((n, i) => (
+                <li key={i}>
+                  <VaultNeedText need={n} />
+                  {n.kind === "lost_collection" && n.collection && <LostCollection collection={n.collection} onDone={async (ids) => { setRemoved(ids); await load(); await reload(); }} />}
+                </li>
+              ))}</ul>
             </div>
           </div>
         )}
+        <JobsLine base="subscriptions/vault/lost" ids={removed} canSeeJobs uses={uses} />
         {status.connected ? (
           <div><Button id="subscriptions/vault/disconnect" name={t("Disconnect")} effect="change" call="PUT /api/subscriptions/vault" busy={flow.busy} onPress={() => connect(false)} /></div>
         ) : (
@@ -148,12 +155,42 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   );
 }
 
+/** The collection OpsTend can no longer see: only a person can say its entries are really gone. */
+function LostCollection({ collection, onDone }: { collection: string; onDone: (jobs: string[]) => Promise<unknown> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function confirm(): Promise<ActionResult> {
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await api.post<{ jobs: string[] }>(`/api/subscriptions/vault/lost/${encodeURIComponent(collection)}/confirm`, {});
+      await onDone(made.jobs);
+      return { ok: true };
+    } catch (e) {
+      const reason = (e as Error).message;
+      setError(reason);
+      return { ok: false, reason };
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <Button id={`subscriptions/vault/lost/${encodeURIComponent(collection)}`} name={t("It was removed on purpose")} effect="change" by="person" small
+        call="POST /api/subscriptions/vault/lost/{}/confirm" busy={busy} onPress={confirm} />
+      {error && <div className="small" role="alert">{error}</div>}
+    </div>
+  );
+}
+
 function VaultNeedText({ need }: { need: VaultNeed }) {
   const t = useT();
   const c = need.collection ?? "";
   const s = need.service ?? "";
   if (need.kind === "ambiguous") return <>{t("An entry in {collection} could be several services ({service}); give it the field \"opstend\" with the service's id.", { collection: c, service: s })}</>;
   if (need.kind === "duplicate_collection") return <>{t("Several collections are called {collection}; OpsTend reads none of them until one is renamed.", { collection: c })}</>;
+  if (need.kind === "lost_collection") return <>{t("OpsTend can no longer see the collection {collection}. Applications keep the values they have. Give OpsTend's account \"can view\" on it again, or say that it was removed on purpose.", { collection: c })}</>;
   if (need.kind === "no_household") return <>{t("OpsTend sees no collection \"Household\" in the organisation. Create it if it is missing, and give OpsTend's account \"can view\" on it and on each person's collection; Vaultwarden takes this access away when the account's role changes.")}</>;
   if (need.kind === "no_organisation") return <>{t("OpsTend's account is not a member of the organisation it was connected to.")}</>;
   if (need.kind === "not_confirmed") return <>{t("OpsTend's account is not confirmed in the organisation yet.")}</>;

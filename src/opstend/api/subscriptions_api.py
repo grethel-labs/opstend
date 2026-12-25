@@ -25,6 +25,7 @@ from opstend.api.auth import Role, Session
 from opstend.i18n import tr
 from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
+from opstend.subscriptions.vault import snapshot
 from opstend.subscriptions.vault.setup import SetupFailed
 
 if TYPE_CHECKING:
@@ -324,6 +325,23 @@ def routes(
         except SetupFailed as failed:
             raise HTTPException(422, vault_job.sentence(failed.code)) from None
         return {"job": made.id}
+
+    @app.post("/api/subscriptions/vault/lost/{collection}/confirm", tags=["Subscriptions"])
+    async def confirm_lost(collection: str, s: Session = Depends(interactive)) -> dict[str, Any]:
+        """An administrator in the web app says a collection OpsTend can no longer see is
+        really gone: its entries count as removed, and `jobs` are those for applications
+        that now find another entry."""
+        try:
+            gone = await snapshot.confirm_lost(rt, collection)
+        except LookupError:
+            raise HTTPException(
+                404, tr("OpsTend is not waiting for an answer about this collection.")
+            ) from None
+        rt.audit.record(s.user, "subscription.vault.lost", f"subscription_vault/{collection}")
+        reason = tr("The collection {collection} was confirmed as removed from the password "
+                    "manager.", collection=collection)  # fmt: skip
+        jobs = await changes.followed(rt, gone, s.user, lambda _service: reason)
+        return {"jobs": jobs}
 
     @app.post("/api/subscriptions/sync", tags=["Subscriptions"])
     async def vault_sync(s: Session = Depends(operator)) -> dict[str, Any]:

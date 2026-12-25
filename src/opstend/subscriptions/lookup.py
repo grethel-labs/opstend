@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlsplit
 from opstend import openbao
 from opstend.i18n import tr
 from opstend.subscriptions import services, store
+from opstend.subscriptions.vault.errors import CollectionLost as VaultCollectionLost
 from opstend.subscriptions.vault.errors import VaultUnavailable
 
 if TYPE_CHECKING:
@@ -53,6 +54,15 @@ class SourceUnavailable(Exception):
         super().__init__(message)
         self.source = source
         self.needs_you = needs_you
+
+
+class CollectionLost(SourceUnavailable):
+    """The entry was read before and its collection is now gone or there twice
+    (`vault.CollectionLost`). `collection`: its name."""
+
+    def __init__(self, message: str, collection: str) -> None:
+        super().__init__("vault", message, needs_you=True)
+        self.collection = collection
 
 
 class UnreadableKey(SourceUnavailable):
@@ -161,6 +171,11 @@ async def resolve(
         for asked, where in stages:
             try:
                 got = _complete(await vault.find(rt, asked, known), wanted, more)
+            except VaultCollectionLost as exc:
+                said = tr("OpsTend can no longer see the collection {collection} in the "
+                          "password manager; the page Subscriptions says what to do.",
+                          collection=exc.collection)  # fmt: skip
+                raise CollectionLost(said, exc.collection) from None
             except (VaultUnavailable, SourceUnavailable) as exc:
                 # Only the kind: the original's text may hold an entry of the vault.
                 mend = isinstance(exc, VaultUnavailable) and str(exc) in NEEDS_YOU

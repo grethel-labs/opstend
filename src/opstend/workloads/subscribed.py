@@ -316,6 +316,7 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
     gone", or what the lookup waits for). Never a value."""
     out: dict[str, dict[str, Any]] = {}
     for service, settings in bound(adapter).items():
+        note: str | None
         holder = w.subscriptions.get(service, TYPED)
         if holder == TYPED:
             out[service] = {"bound_to": TYPED, "found_in": TYPED, "state": None, "note": None}
@@ -329,8 +330,14 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
             out[service] = {"bound_to": holder, "found_in": held_in, "state": "unreadable",
                             "note": str(exc)}  # fmt: skip
             continue
+        except lookup.CollectionLost as exc:
+            note = tr("OpsTend can no longer see the collection {collection} in the password "
+                      "manager; the application keeps the value it has.",
+                      collection=exc.collection)  # fmt: skip
+            out[service] = {"bound_to": holder, "found_in": held_in, "state": "unreadable",
+                            "note": note}  # fmt: skip
+            continue
         except lookup.SourceUnavailable as exc:
-            note: str | None
             waits = "waits" if exc.source == "openbao" else "unreadable"
             if exc.source == "openbao":
                 note = tr("Waits for OpenBao; the application keeps the value it has.")

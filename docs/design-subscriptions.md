@@ -171,6 +171,10 @@ field: the page lists them under *Needs you* and uses none.
   the applications keep the values they have. The same holds while the account sees no
   collection *Household* (Vaultwarden takes a member's collections away when the role
   changes).
+- A person's collection that was read before and is now gone, or there twice, is not a
+  removed entry: what was read from it stays noted, the lookup waits for it (no fall
+  back to the household or OpenBao), no job is made, and the page says so under *Needs
+  you* until the collection is back or an administrator says it was removed on purpose.
 - The read made at connecting is the first one: what it finds is followed in the same
   job, and the next sync reports only what changed since.
 
@@ -304,6 +308,7 @@ Nodes get no access to `opstend/subscriptions/`; only OpsTend reads it.
 | `POST /api/subscriptions/services` | administrator | add a service of the fleet's own |
 | `GET /api/subscriptions/vault` | administrator | state of the connection, organisation, collections, last sync, *needs you* |
 | `PUT /api/subscriptions/vault` | administrator | connect or disconnect Vaultwarden (a job) |
+| `POST /api/subscriptions/vault/lost/{collection}/confirm` | administrator, web app only | a collection that is gone was removed on purpose |
 | `POST /api/subscriptions/sync` | operator | sync with the password manager now |
 
 `POST /api/workloads` and `POST /api/workloads/{id}/settings` take
