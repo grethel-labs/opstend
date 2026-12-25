@@ -24,13 +24,17 @@ import ssl
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, cast
 from urllib.parse import urlsplit
 
 import httpx
 from pydantic import Field, field_validator
 
 from opstend.core.models import Model
+
+if TYPE_CHECKING:
+    # An optional package: without it the types are unknown, and nothing is imported here.
+    from anthropic.types.beta import BetaMessageParam, BetaToolUnionParam
 
 
 class Kind(StrEnum):
@@ -582,6 +586,10 @@ class Ollama:
         )
 
 
+class _Offered(TypedDict, total=False):
+    tools: list[BetaToolUnionParam]
+
+
 class Anthropic:
     """Claude via the Anthropic SDK."""
 
@@ -647,7 +655,7 @@ class Anthropic:
         max_tokens: int | None,
     ) -> Reply:
         a = self._anthropic
-        offered: dict[str, Any] = {}
+        offered: _Offered = {}
         if tools:
             offered["tools"] = [
                 {"name": t.name, "description": t.description, "input_schema": t.schema}
@@ -661,7 +669,8 @@ class Anthropic:
                 model=self.model,
                 max_tokens=max_tokens or self.config.max_reply_tokens,
                 system=system,
-                messages=messages,  # type: ignore[arg-type,unused-ignore]
+                # Plain dicts in the SDK's shape, put together above from any provider's turns.
+                messages=cast("list[BetaMessageParam]", messages),
                 output_config={"effort": "medium"},
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
