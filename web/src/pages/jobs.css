@@ -26,6 +26,8 @@
 
 .job-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; width: 100%; align-items: start; }
 .job-step-what { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+/* A preview of several lines (IP sets, rules, options) keeps them and their indentation. */
+.job-step-what b, .job-step-effect { white-space: pre-wrap; }
 .job-number { display: grid; place-items: center; width: 26px; height: 26px; border: 1.6px solid var(--look-line2); border-radius: 50%; font: 400 0.9375rem/1 var(--look-hand); }
 .job-number.done { border-color: var(--look-ok); color: var(--look-ok); }
 .job-number.running { border-color: var(--look-info); color: var(--look-info); }

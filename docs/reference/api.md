@@ -267,7 +267,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/policy` | viewer | The automation policy: autonomy per category, budgets, maintenance window, kill switch, and when security updates install (`security_updates`: `timing` is `at_once`, `exploited_at_once` (default) or `in_window`; with `exploited_at_once`, `min_severity` (`high`, `critical`) and `min_epss` (0 to 1) also count as at once, both empty by default) |
 | `PUT /api/policy` | admin (web app only unless allowed for API tokens) | Replace the automation policy: prepares a job (`202`) |
 | `POST /api/zorec` | viewer | Ask Zorec |
-| `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, as the person |
+| `POST /api/zorec/prepare` | operator | The person pressed a button Zorec offered: prepare that tool's job, or the job of a free action, as the person |
 | `POST /api/deploy/analyze` | operator | Read a repository (or the given files) and draft how to run it as an isolated application |
 | `GET /api/cluster/ca` |  | The cluster's CA certificate |
 | `GET /api/cluster/web-proof` |  | The cluster's CA certificate and its signature over this node's web certificate |
@@ -5099,8 +5099,8 @@ Body (`Ask`):
 
 ### `POST /api/zorec/prepare`
 
-The person pressed a button Zorec offered: prepare that tool's job, as the
-person. It waits for approval like any job.
+The person pressed a button Zorec offered: prepare that tool's job, or the job
+of a free action, as the person. It waits for approval like any job.
 
 Role: **operator**.
 
@@ -5108,8 +5108,9 @@ Body (`PrepareOffer`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `tool` | string | **required** |  |
+| `tool` | string |  |  |
 | `arguments` | object |  |  |
+| `job` | JobIn |  |  |
 
 ### `GET /api/zorec/status`
 

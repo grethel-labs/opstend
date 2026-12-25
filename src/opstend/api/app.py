@@ -272,11 +272,6 @@ class UpdateMode(BaseModel):
     updates: host_mode.Mode
 
 
-class PrepareOffer(BaseModel):
-    tool: str = Field(max_length=60)
-    arguments: dict[str, Any] = Field(default_factory=dict)
-
-
 class Analyze(BaseModel):
     repo: str | None = None
     name: str | None = None
@@ -307,6 +302,13 @@ class JobIn(BaseModel):
     target: str = Field(max_length=200)
     reason: str = Field(default="", max_length=500)
     steps: list[StepIn] = Field(min_length=1, max_length=20)
+
+
+class PrepareOffer(BaseModel):
+    tool: str = Field(default="", max_length=60)
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    # A button for a free action has no typed tool: it offers the job itself.
+    job: JobIn | None = None
 
 
 class ControllerChoice(BaseModel):
@@ -2283,10 +2285,16 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.post("/api/zorec/prepare")
     async def zorec_prepare(body: PrepareOffer, s: Session = Depends(operator)) -> Any:
-        """The person pressed a button Zorec offered: prepare that tool's job, as the
-        person. It waits for approval like any job.
+        """The person pressed a button Zorec offered: prepare that tool's job, or the job
+        of a free action, as the person. It waits for approval like any job.
         """
         decided_by_a_person(s)
+        if body.job is not None:
+            drafted = DRAFTED_BY.set("zorec")
+            try:
+                return await create_job(body.job, s)
+            finally:
+                DRAFTED_BY.reset(drafted)
         tool = tools_catalog.BY_NAME.get(body.tool)
         if tool is None or not tool.changes:
             raise HTTPException(422, "unknown tool")

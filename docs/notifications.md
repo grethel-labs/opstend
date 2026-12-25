@@ -12,9 +12,18 @@ that waits for approval can be approved right from the message.
 - under the update rule *autonomous* ([autonomous updates](app-updates.md#autonomous-updates)):
   an update that waits for you, one taken over and one taken back (for three days), each
   naming what a new version may do more than the running one; when an update is
-  scheduled only if you turn on `scheduled_updates` for the channel.
+  scheduled only if you turn on `scheduled_updates` for the channel,
+- every **job that ends as failed or rolled back**, once, whoever asked for it: one
+  sentence with the job's name and a link to its page ("the previous state is back" or
+  "nothing was changed" where OpsTend knows that). It goes over the channel at once, and
+  in the browser only to the persons who asked for or approved the job. Rejected and
+  withdrawn jobs are not told. Where an incident about the same target is about to be
+  told, its message names the job instead.
 
-Each is sent once, after it has lasted **two minutes**, so that something that sorts
+A takeover of a job that cannot be saved for about a minute (another node took the lead
+and the job stays "running") shows under **needs you**, with the job and the reason.
+
+Each is sent once; all but the ended jobs after it has lasted **two minutes**, so that something that sorts
 itself out stays quiet. If it disappears and comes back, it is sent again. More than
 three new ones arrive as a single message. If the server cannot be reached, OpsTend
 tries again every half minute. Offers whose reason is gone are withdrawn.

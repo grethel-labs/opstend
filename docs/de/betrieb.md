@@ -22,6 +22,8 @@ Auf der Seite **Aufträge** hat ein Auftrag, der auf eine Freigabe oder auf das 
 
 API: `GET /api/jobs/waiting` (die Liste mit Fingerabdrücken), `POST /api/jobs/{id}/start` und `POST /api/jobs/start` mit `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funktioniert wie bisher.
 
+Ein Auftrag, den eine Person mit einem von Zorec angebotenen Knopf vorbereitet hat, sagt auf seiner Seite und in seinem Eintrag `job.preview` im Protokoll **Von Zorec vorbereitet** (`drafted_by`); angefordert hat ihn weiterhin die Person. Was gemeldet wird, wenn er scheitert: [Benachrichtigungen](../notifications.md).
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).

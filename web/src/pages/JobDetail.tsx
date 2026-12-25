@@ -92,7 +92,7 @@ export function JobDetail({ id }: { id: string }) {
         <div>
           <div className="eyebrow"><Link id="back" name={t("Jobs")} to="/jobs" /> · {j.target}</div>
           <h1>{j.title}</h1>
-          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}{j.moved_by ? ` · ${t("moved by")} ${j.moved_by}` : ""}</p>
+          <p className="muted">{t("Requested by")} {j.requested_by} · {when(j.created_at, lang)}{j.drafted_by === "zorec" && <> · <span data-testid="job-drafted">{t("Prepared by Zorec")}</span></>}{j.approved_by ? ` · ${t("approved by")} ${j.approved_by}` : ""}{j.moved_by ? ` · ${t("moved by")} ${j.moved_by}` : ""}</p>
         </div>
         <div className="row wrap">
           {canAct && installQuery && <Link id="install" name={t("Install with this assessment")} look="plain" to={`/apps/install/${encodeURIComponent(String(assessment?.params.adapter))}?${installQuery}`} />}
@@ -125,7 +125,7 @@ export function JobDetail({ id }: { id: string }) {
                 <span className={`job-number ${s.state}`}>{s.state === "done" ? "✓" : number}</span>
                 <div className="job-step-what">
                   <b>{whole[number - 1] ?? (s.title || s.effect)}</b>
-                  {s.title && s.effect && s.title !== s.effect && <div className="muted small">{s.effect}</div>}
+                  {s.title && s.effect && s.title !== s.effect && <div className="muted small job-step-effect">{s.effect}</div>}
                   <div className="small muted"><span className="mono">{s.action}</span> · <State tone={word(s.state).tone}>{s.state === "pending" && ended ? t("Not run") : word(s.state).word}</State></div>
                   {s.error && <div className="banner warn small">{s.error}</div>}
                   {typeof s.output?.summary === "string" && <p className="muted small">{s.output.summary}</p>}

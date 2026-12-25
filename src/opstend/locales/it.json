@@ -3093,6 +3093,7 @@
  "Prepare the host for isolated containers": "Prepara l'host per container isolati",
  "Prepare the private Directory deployment on the controller first.": "Prepara prima l’installazione privata della directory sul controller.",
  "Prepare updates": "Prepara gli aggiornamenti",
+ "Prepared by Zorec": "Preparato da Zorec",
  "Prepared for downloading local models; the app does not use it yet.": "Predisposto per scaricare modelli locali; l'app non lo usa ancora.",
  "Prepared {thing} – it waits for your approval": "{thing} preparato – attende la tua approvazione",
  "Prepared, each waiting until a person approves it in OpsTend:": "Preparato, ognuno in attesa che una persona lo approvi in OpsTend:",
@@ -4325,6 +4326,7 @@
  "The job that sets up the vulnerability data service waits for your approval.": "L'operazione che configura il servizio di dati sulle vulnerabilità attende la tua approvazione.",
  "The job that sets up the vulnerability data service was declined. Under Applications, System services, let OpsTend run it or connect your own.": "L'operazione che configura il servizio di dati sulle vulnerabilità è stata rifiutata. In Applicazioni, Servizi di sistema, lascia che OpsTend lo esegua o collega il tuo.",
  "The job waits up to {wait} for the service to answer; it may download its model first.": "Il lavoro attende fino a {wait} che il servizio risponda; potrebbe prima scaricare il suo modello.",
+ "The job “{job}” is stuck": "Il lavoro «{job}» è bloccato",
  "The key for one-time codes in the entry for {service} cannot be read. It is the key of letters and digits the service showed, or its otpauth address.": "La chiave per i codici monouso nella voce per {service} non è leggibile. È la chiave di lettere e cifre mostrata dal servizio, oppure il suo indirizzo otpauth.",
  "The key for stored secrets was just replaced. Please try again.": "La chiave dei segreti salvati è appena stata sostituita. Riprova.",
  "The key is being replaced already.": "La chiave è già in fase di sostituzione.",
@@ -4450,6 +4452,7 @@
  "The node did not report back. Check that it can reach the cluster port 47471 of the other nodes.": "Il nodo non si è fatto sentire. Verifica che possa raggiungere la porta di cluster 47471 degli altri nodi.",
  "The node name {name} is already in use.": "Il nome del nodo {name} è già in uso.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Il nodo che ha creato il cluster non è raggiungibile, quindi ora non si può creare alcun codice.",
+ "The node that ran it stopped, and OpsTend cannot save how it goes on: {reason}. Until that works, no other job starts on {target}.": "Il nodo che lo eseguiva si è fermato e OpsTend non riesce a salvare come va avanti: {reason}. Finché non funziona, nessun altro lavoro parte su {target}.",
  "The node that ran this build stopped or lost leadership. Start it again to continue.": "Il nodo che eseguiva questa build si è fermato o ha perso la guida. Avviala di nuovo per continuare.",
  "The node that ran this job stopped before it finished. Check the target.": "Il nodo che eseguiva questa operazione si è fermato prima di finire. Controlla la destinazione.",
  "The node that ran this job stopped. The new leader carries on.": "Il nodo che eseguiva questa operazione si è fermato. Il nuovo leader prosegue.",
@@ -6793,6 +6796,9 @@
  "{workload}: {action}": "{workload}: {action}",
  "{workload}: {effect}": "{workload}: {effect}",
  "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "“Tutto il traffico” è stato ristretto alle tue reti locali ({networks}), così l'host mantiene la propria connessione a internet.",
+ "“{job}” did not work. Nothing was changed.": "«{job}» non ha funzionato. Non è stato cambiato nulla.",
+ "“{job}” did not work. Please look at it.": "«{job}» non ha funzionato. Controllalo.",
+ "“{job}” did not work. The previous state is back.": "«{job}» non ha funzionato. È tornato lo stato precedente.",
  "“{rule}”": "«{rule}»",
  "“{value}” is not possible. Choose one of: {options}.": "«{value}» non è possibile. Scegli tra: {options}."
 }

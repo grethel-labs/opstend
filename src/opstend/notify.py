@@ -8,8 +8,10 @@ the Standard Webhooks specification (https://www.standardwebhooks.com): with a s
 every message is signed with HMAC-SHA256 over its id, time and body, so that the
 receiver can check where it came from and refuse old ones.
 
-What is sent: entries under *needs you*, and changes the automation prepared that wait
-for an approval. Each is sent once, after it has lasted a moment, so that something
+What is sent: entries under *needs you*, changes the automation prepared that wait
+for an approval, and jobs that ended as failed or rolled back (#773; at once, and only to
+the persons who asked for or approved them in a browser). Each is sent once; all but the
+ended jobs after it has lasted a moment, so that something
 that sorts itself out stays quiet. When it goes away and later comes back, it is sent
 again. Messages hold names of machines and applications, never secrets or logs.
 A change waiting for approval can carry a signed one-time link to approve it (see
@@ -28,7 +30,7 @@ import smtplib
 import ssl
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -46,11 +48,15 @@ log = logging.getLogger("opstend.notify")
 
 CONFIG = "notifications"  # store meta
 SENT = "notifications.sent"  # store meta: item id -> {"since": …, "sent": bool}
+# store meta: since when ended jobs are told, so that an update does not tell old ones.
+JOBS_SINCE = "notifications.jobs_since"
 # store meta: how the last message over the channel went: {"ok", "at", "error", "to"}
 DELIVERY = "notifications.delivery"
 TOKEN_SECRET = "notifications-token"  # noqa: S105 - the id of a secret
 # Short-lived states (a restart that works, a node that reboots) stay quiet.
 SETTLE = timedelta(minutes=2)
+# What a job says that failed before it changed anything (`core.jobs.Engine._rollback`).
+UNTOUCHED = "A step failed. Nothing was changed."
 # More new entries than this arrive as one message.
 EACH = 3
 
@@ -120,6 +126,13 @@ class Item:
     fingerprint: str = ""
     # Told in the browser only to this person (who asked for it); empty: to everyone.
     person: str = ""
+    # The same for several persons; None: no such limit, empty: nobody's browser.
+    people: frozenset[str] | None = None
+    # What an incident or an ended job is about: its target, and the job's id.
+    target: str = ""
+    about: str = ""
+    # False: does not wait for `SETTLE`, it does not sort itself out.
+    settle: bool = True
 
 
 def waiting(
@@ -136,8 +149,11 @@ def waiting(
     for incident in i18n.localize(incidents, lang):
         if incident["state"] == "needs_operator":
             out.append(
-                Item(incident["id"], incident["title"], incident["detail"], "/", urgent=True)
-            )
+                Item(
+                    incident["id"], incident["title"], incident["detail"], "/", urgent=True,
+                    target=incident.get("target") or "", about=incident.get("job_id") or "",
+                )
+            )  # fmt: skip
             covered.add(incident.get("job_id"))
     for job in jobs:
         # What a person created themselves, they know about.
@@ -226,6 +242,76 @@ def sandbox_items(jobs: list[Any], lang: str, now: datetime) -> list[Item]:
     return out
 
 
+# Who is no person: nothing is pushed to a browser of theirs.
+NOBODY = frozenset({"", "policy", "system", "opstend"})
+ENDED = "job-ended:"
+
+
+def ended_items(jobs: list[Any], lang: str, since: datetime, now: datetime) -> list[Item]:
+    """Jobs that ended as failed or rolled back since `since`, one sentence each."""
+    out = []
+    for job in jobs:
+        if job.state not in ("failed", "rolled_back"):
+            continue
+        if job.updated_at < since or now - job.updated_at > RECENT:
+            continue
+        what = i18n.localize(job.model_dump(mode="json"), lang)["title"]
+        said = (job.i18n.get("message") or {}).get("t")
+        if job.state == "rolled_back":
+            text = _in(lang, "“{job}” did not work. The previous state is back.", job=what)
+        elif said == UNTOUCHED:
+            text = _in(lang, "“{job}” did not work. Nothing was changed.", job=what)
+        else:
+            text = _in(lang, "“{job}” did not work. Please look at it.", job=what)
+        out.append(Item(
+            f"{ENDED}{job.id}", text, "", f"/jobs/{job.id}",
+            urgent=job.urgent, target=job.target, about=job.id, settle=False,
+            people=frozenset({job.approved_by or "", job.requested_by}) - NOBODY,
+        ))  # fmt: skip
+    return out
+
+
+def fold(
+    items: list[Item], ready: list[Item], state: dict[str, Any]
+) -> tuple[list[Item], dict[str, str]]:
+    """Not twice: where an incident about the same failure is still to be told, its message
+    names the failed job and the job's own is left out. Returns what to send, and which
+    ended job each incident covers (incident id by job item id)."""
+    covered: dict[str, str] = {}
+    held = set()
+    for job in ready:
+        if not job.id.startswith(ENDED):
+            continue
+        mate = next(
+            (
+                i
+                for i in items
+                if ((i.target and i.target == job.target) or i.about == job.about)
+                and not i.id.startswith(ENDED)
+                and not state[i.id]["sent"]
+            ),
+            None,
+        )
+        if mate is None:
+            continue
+        held.add(job.id)
+        if any(i.id == mate.id for i in ready):
+            covered[job.id] = mate.id
+    return [i for i in ready if i.id not in held], covered
+
+
+def naming(items: list[Item], covered: dict[str, str], everything: list[Item]) -> list[Item]:
+    """`items`, each incident with the sentence of the jobs it covers, taken from
+    `everything` (which is in the reader's language)."""
+    out = []
+    for item in items:
+        said = [j.title for j in everything if covered.get(j.id) == item.id]
+        if said:
+            item = replace(item, detail=" ".join([item.detail, *said]).strip())
+        out.append(item)
+    return out
+
+
 def together(waiting: list[Item], reviews: list[Item]) -> list[Item]:
     """What waits and what the reviews tell, each event once: a review that needs a person
     is also an incident in Operations, and the review's own item says more (its reason, the
@@ -245,7 +331,8 @@ def due(
     for item in items:
         # A copy: marking it as sent must show as a change against what was stored.
         known = dict(state.get(item.id) or {"since": now.isoformat(), "sent": False})
-        if not known["sent"] and now - datetime.fromisoformat(known["since"]) >= SETTLE:
+        lasted = not item.settle or now - datetime.fromisoformat(known["since"]) >= SETTLE
+        if not known["sent"] and lasted:
             out.append(item)
         remembered[item.id] = known
     return out, remembered

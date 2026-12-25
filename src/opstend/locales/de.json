@@ -3093,6 +3093,7 @@
  "Prepare the host for isolated containers": "Host für abgeschottete Container vorbereiten",
  "Prepare the private Directory deployment on the controller first.": "Bereite zuerst die private Directory-Installation auf dem Controller vor.",
  "Prepare updates": "Updates vorbereiten",
+ "Prepared by Zorec": "Von Zorec vorbereitet",
  "Prepared for downloading local models; the app does not use it yet.": "Vorbereitet für das Herunterladen lokaler Modelle; die App benutzt es noch nicht.",
  "Prepared {thing} – it waits for your approval": "{thing} vorbereitet – wartet auf deine Freigabe",
  "Prepared, each waiting until a person approves it in OpsTend:": "Vorbereitet, jeweils wartend, bis ein Mensch es in OpsTend freigibt:",
@@ -4325,6 +4326,7 @@
  "The job that sets up the vulnerability data service waits for your approval.": "Der Auftrag, der den Schwachstellendienst einrichtet, wartet auf deine Freigabe.",
  "The job that sets up the vulnerability data service was declined. Under Applications, System services, let OpsTend run it or connect your own.": "Der Auftrag, der den Schwachstellendienst einrichtet, wurde abgelehnt. Unter Anwendungen, Systemdienste kannst du ihn von OpsTend betreiben lassen oder deinen eigenen verbinden.",
  "The job waits up to {wait} for the service to answer; it may download its model first.": "Der Auftrag wartet bis zu {wait}, bis der Dienst antwortet; vielleicht lädt er zuerst sein Modell herunter.",
+ "The job “{job}” is stuck": "Der Auftrag „{job}“ hängt fest",
  "The key for one-time codes in the entry for {service} cannot be read. It is the key of letters and digits the service showed, or its otpauth address.": "Der Schlüssel für Einmalcodes im Eintrag für {service} ist nicht lesbar. Gemeint ist der Schlüssel aus Buchstaben und Ziffern, den der Dienst angezeigt hat, oder seine otpauth-Adresse.",
  "The key for stored secrets was just replaced. Please try again.": "Der Schlüssel für gespeicherte Geheimnisse wurde gerade ersetzt. Bitte versuche es noch einmal.",
  "The key is being replaced already.": "Der Schlüssel wird bereits ersetzt.",
@@ -4450,6 +4452,7 @@
  "The node did not report back. Check that it can reach the cluster port 47471 of the other nodes.": "Der Knoten hat sich nicht zurückgemeldet. Prüfe, ob er den Cluster-Port 47471 der anderen Knoten erreicht.",
  "The node name {name} is already in use.": "Der Knotenname {name} ist schon vergeben.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Der Knoten, der den Cluster angelegt hat, ist nicht erreichbar. Deshalb kann gerade kein Code erstellt werden.",
+ "The node that ran it stopped, and OpsTend cannot save how it goes on: {reason}. Until that works, no other job starts on {target}.": "Der Knoten, der ihn ausgeführt hat, ist stehen geblieben, und OpsTend kann nicht speichern, wie es weitergeht: {reason}. Bis das klappt, startet kein anderer Auftrag auf {target}.",
  "The node that ran this build stopped or lost leadership. Start it again to continue.": "Der Knoten, auf dem dieser Bau lief, wurde angehalten oder hat die Führung verloren. Starte ihn erneut, um weiterzumachen.",
  "The node that ran this job stopped before it finished. Check the target.": "Der Knoten, der diesen Auftrag ausgeführt hat, wurde vorher beendet. Prüfe das Ziel.",
  "The node that ran this job stopped. The new leader carries on.": "Der Knoten, der diesen Auftrag ausgeführt hat, wurde beendet. Der neue führende Knoten macht weiter.",
@@ -6793,6 +6796,9 @@
  "{workload}: {action}": "{workload}: {action}",
  "{workload}: {effect}": "{workload}: {effect}",
  "“All traffic” was narrowed to your local networks ({networks}), so the host keeps its own internet connection.": "„Gesamter Verkehr“ wurde auf deine lokalen Netze ({networks}) eingeschränkt, damit der Host seine eigene Internetverbindung behält.",
+ "“{job}” did not work. Nothing was changed.": "„{job}“ hat nicht geklappt. Es wurde nichts geändert.",
+ "“{job}” did not work. Please look at it.": "„{job}“ hat nicht geklappt. Sieh ihn dir bitte an.",
+ "“{job}” did not work. The previous state is back.": "„{job}“ hat nicht geklappt. Der alte Stand ist wieder da.",
  "“{rule}”": "„{rule}“",
  "“{value}” is not possible. Choose one of: {options}.": "„{value}“ ist nicht möglich. Wähle eins davon: {options}."
 }

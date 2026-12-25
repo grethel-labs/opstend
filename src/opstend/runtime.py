@@ -269,6 +269,8 @@ MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
 MAX_PERSONAL = 4
+# Rounds (5 s each) a takeover may fail to be written before somebody is told.
+STUCK_ROUNDS = 12
 REASON_MAX = 300  # characters of a reason in the log, when a join fails
 
 
@@ -593,6 +595,11 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
+        self._stuck: dict[str, tuple[int, Job, str]] = {}
+        # What `_notify` remembers and could not save: it still counts.
+        self._unsaved_sent: dict[str, Any] = {}
+        self._jobs_since = ""
         # The term this node leads in, and when it first saw that (see _membership).
         self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
@@ -2478,33 +2485,60 @@ class Runtime:
             return
         key = self.approval_key() if channel.approve_links else None
         jobs = self.engine.list(open_only=True)
-        items = notify.together(
-            notify.waiting(self.incidents, jobs, channel.language, self.linkable),
-            self._review_items(channel.language, channel.scheduled_updates),
-        )
-        items += notify.sandbox_items(self._ended(), channel.language, datetime.now(UTC))
-        state = json.loads(self.store.meta(notify.SENT) or "{}")
+        saved_since = self.store.meta(notify.JOBS_SINCE)
+        since = saved_since or self._jobs_since or datetime.now(UTC).isoformat()
+        self._jobs_since = since
+        items = self._attention(jobs, channel.language, channel, since)
+        stored = json.loads(self.store.meta(notify.SENT) or "{}")
+        state = {**stored, **self._unsaved_sent}  # what could not be saved yet counts too
         ready, remembered = notify.due(items, state, datetime.now(UTC))
+        self._unsaved_sent = remembered
+        ready, covered = notify.fold(items, ready, remembered)
         delivered = True
         if ready and use_channel:
             approve = self._approver(key, channel.approve_as)
             problem = ""
             try:
-                for message in notify.messages(ready, channel, approve):
+                for message in notify.messages(
+                    notify.naming(ready, covered, items), channel, approve
+                ):
                     await notify.deliver(channel, message, self.notification_token())
             except RuntimeError as exc:  # tried again next round
                 log.warning("notification not delivered: %s", exc)
                 delivered, problem = False, str(exc)
+        if ready and vapid:
+            await self._push(ready, covered, jobs, subscriptions, vapid, key, channel, since)
+        if ready and delivered:
+            for ident in [item.id for item in ready] + list(covered):
+                remembered[ident]["sent"] = True
+        if ready and use_channel:
             outcome = notify.delivery(delivered, channel, problem)
             await self.write({"op": "meta", "key": notify.DELIVERY, "value": outcome})
-        if ready and vapid:
-            await self._push(ready, jobs, subscriptions, vapid, key, channel)
-        if ready and delivered:
-            for item in ready:
-                remembered[item.id]["sent"] = True
-        if remembered != state:
+        if remembered != stored:
             value = json.dumps(remembered, sort_keys=True)
             await self.write({"op": "meta", "key": notify.SENT, "value": value})
+        if not saved_since:
+            await self.write({"op": "meta", "key": notify.JOBS_SINCE, "value": since})
+        self._unsaved_sent = {}
+
+    def _attention(
+        self, jobs: list[Job], lang: str, channel: notify.Channel, since: str
+    ) -> list[notify.Item]:
+        """Everything there is to tell just now, in one language."""
+        now = datetime.now(UTC)
+        items = notify.together(
+            notify.waiting(self.incidents, jobs, lang, self.linkable),
+            self._review_items(lang, channel.scheduled_updates),
+        )
+        items += notify.sandbox_items(self._ended(), lang, now)
+        return items + notify.ended_items(self._failed(), lang, datetime.fromisoformat(since), now)
+
+    def _failed(self) -> list[Job]:
+        return [
+            Job.model_validate(d)
+            for d in self.store.list("job")
+            if d.get("state") in ("failed", "rolled_back")
+        ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:
         if not key or not user:
@@ -2528,11 +2562,13 @@ class Runtime:
     async def _push(
         self,
         ready: list[notify.Item],
+        covered: dict[str, str],
         jobs: list[Any],
         subscriptions: list[webpush.Subscription],
         vapid: str,
         key: str | None,
         channel: notify.Channel,
+        since: str,
     ) -> None:
         for sub in subscriptions:
             user = self.store.get("user", sub.user)
@@ -2544,13 +2580,16 @@ class Runtime:
             own = channel.model_copy(update={"app_url": sub.origin, "language": lang})
             # The same items, in this person's language.
             wanted = {i.id for i in ready}
-            everything = notify.together(
-                notify.waiting(self.incidents, jobs, lang, self.linkable),
-                self._review_items(lang, channel.scheduled_updates),
-            )
-            everything += notify.sandbox_items(self._ended(), lang, datetime.now(UTC))
+            everything = self._attention(jobs, lang, channel, since)
             # What concerns one person is told only in that person's browser.
-            items = [i for i in everything if i.id in wanted and i.person in ("", sub.user)]
+            items = [
+                i
+                for i in everything
+                if i.id in wanted
+                and i.person in ("", sub.user)
+                and (i.people is None or sub.user in i.people)
+            ]
+            items = notify.naming(items, covered, everything)
             approve = (
                 self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None
             )
@@ -2587,20 +2626,52 @@ class Runtime:
         safe, and say so plainly where it is not. One that cannot be taken up ends, so that
         its target is free again, and keeps none of the others waiting.
         """
-        for job in self._interrupted():
+        waiting = self._interrupted()
+        self._stuck = {j.id: self._stuck[j.id] for j in waiting if j.id in self._stuck}
+        for job in waiting:
             try:
                 try:
                     adopted = await self.engine.adopt(job.id)
                 except NotStored as exc:  # no reason to end it; its target stays taken
                     log.warning("job %s is taken up in the next round: %s", job.id, exc.__cause__)
+                    self._not_written(job, exc.__cause__)
                     continue
                 except Exception:
                     log.exception("job %s could not be taken up; it ends", job.id)
                     adopted = await self.engine.give_up(job.id)
+                self._stuck.pop(job.id, None)
                 if adopted.state == JobState.FAILED:
                     await self._update_left_halfway(adopted)
-            except Exception:  # not even that could be written: the next round tries again
+            except Exception as exc:  # not even that could be written: the next round tries
                 log.exception("job %s could not be ended", job.id)
+                self._not_written(job, exc)
+
+    def _not_written(self, job: Job, why: BaseException | None) -> None:
+        rounds = self._stuck.get(job.id, (0, job, ""))[0]
+        reason = (str(why) or type(why).__name__)[:200]
+        self._stuck[job.id] = (rounds + 1, job, reason)
+
+    def _stuck_incidents(self) -> list[Incident]:
+        """An interrupted job whose takeover could not be written for several rounds: it
+        stays as it is and keeps its target, so somebody has to hear of it (#779)."""
+        return [
+            Incident(
+                f"job-stuck:{job.id}",
+                job.target,
+                tr("The job “{job}” is stuck", job=job.stored_text("title")),
+                tr(
+                    "The node that ran it stopped, and OpsTend cannot save how it goes on: "
+                    "{reason}. Until that works, no other job starts on {target}.",
+                    reason=reason,
+                    target=job.target,
+                ),
+                Severity.HIGH,
+                "needs_operator",
+                job.id,
+            )
+            for rounds, job, reason in self._stuck.values()
+            if rounds >= STUCK_ROUNDS
+        ]
 
     async def _update_left_halfway(self, job: Job) -> None:
         """An application whose update stopped with its node (a reboot in the middle) is
@@ -3096,6 +3167,7 @@ class Runtime:
             )
         found += self._uses_incidents()
         found += self._storage_incidents()
+        found += self._stuck_incidents()
         if (unchecked := ai_keys.incident(self)) is not None:
             found.append(unchecked)
         if not self.demo:
@@ -3112,29 +3184,34 @@ class Runtime:
     @property
     def incidents(self) -> list[dict[str, Any]]:
         """What self-management is dealing with; every node can show it."""
-        return list(json.loads(self.store.meta("incidents") or "[]"))
+        stored = list(json.loads(self.store.meta("incidents") or "[]"))
+        if self.raft.role != Role.LEADER:
+            return stored
+        # What the leader cannot save it still shows: `job-stuck` is about just that.
+        since = {i["id"]: i["since"] for i in stored}
+        stuck = [self._incident_item(i, since) for i in self._stuck_incidents()]
+        return [i for i in stored if not i["id"].startswith("job-stuck:")] + stuck
+
+    def _incident_item(self, incident: Incident, since: dict[str, str]) -> dict[str, Any]:
+        texts = i18n.capture({"title": incident.title, "detail": incident.detail})
+        return {
+            "id": incident.id,
+            "target": incident.target,
+            "title": str(incident.title),
+            "detail": str(incident.detail),
+            "severity": str(incident.severity),
+            "state": incident.state,
+            "job_id": incident.job_id,
+            "since": since.get(incident.id, incident.since.isoformat()),
+            "i18n": texts,
+        }
 
     async def _publish_incidents(self, found: list[Incident]) -> None:
         """Kept in the replicated store: only the leader works these out, but people open
         the app on any node.
         """
         since = {item["id"]: item["since"] for item in self.incidents}
-        items = []
-        for incident in found:
-            texts = i18n.capture({"title": incident.title, "detail": incident.detail})
-            items.append(
-                {
-                    "id": incident.id,
-                    "target": incident.target,
-                    "title": str(incident.title),
-                    "detail": str(incident.detail),
-                    "severity": str(incident.severity),
-                    "state": incident.state,
-                    "job_id": incident.job_id,
-                    "since": since.get(incident.id, incident.since.isoformat()),
-                    "i18n": texts,
-                }
-            )
+        items = [self._incident_item(incident, since) for incident in found]
         value = json.dumps(items, sort_keys=True)
         if value != (self.store.meta("incidents") or "[]"):
             await self.write({"op": "meta", "key": "incidents", "value": value})

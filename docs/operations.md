@@ -34,6 +34,10 @@ API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/
 `POST /api/jobs/start` with `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`.
 `POST /api/jobs/{id}/approve` works as before.
 
+A job a person prepared with a button Zorec offered says **Prepared by Zorec** on its page
+and in its `job.preview` entry of the log (`drafted_by`); the person stays the one who asked
+for it. What the job tells when it fails: [notifications](notifications.md).
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).

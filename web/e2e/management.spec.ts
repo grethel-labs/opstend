@@ -1005,7 +1005,7 @@ test.describe(() => {
     const job = {
       id: "trialfailed", title: "Mirror Ubuntu in the vulnerability data service too", category: "system", target: "workload/advisories",
       reason: "", requested_by: "system", state: "failed", fingerprint: "f", approved_by: "policy", term: 1, idempotency_key: "k",
-      created_at: "2026-12-12T09:14:58Z", updated_at: "2026-12-12T09:16:27Z", not_before: null, urgent: false, message: "", zorec_summary: null,
+      created_at: "2026-12-12T09:14:58Z", updated_at: "2026-12-12T09:16:27Z", not_before: null, urgent: false, message: "",
       steps: [{
         action: "workload.configure", params: { workload: "advisories" }, title: "", effect: "Change settings", state: "failed",
         error: "With these settings it did not work on a copy of the data, so nothing was changed: Not stable: server stopped or restarted. Log of server: PermissionError: [Errno 13] Permission denied",

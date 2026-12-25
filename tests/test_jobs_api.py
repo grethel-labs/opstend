@@ -108,3 +108,14 @@ def test_a_job_a_person_asks_for_themselves_does_not_claim_it(client: Any) -> No
     body = {"title": "t", "target": "x", "drafted_by": "zorec", "steps": [step]}
     job = client.post("/api/jobs", json=body).json()
     assert job["drafted_by"] == "", job
+
+
+def test_a_job_from_zorecs_older_button_says_it_too(client: Any) -> None:
+    """The button for a free action has no typed tool behind it; it says so the same way."""
+    step = {"action": "workload.power", "params": {"workload": "openbao", "action": "restart"}}
+    offer = {"job": {"title": "t", "target": "openbao", "steps": [step]}}
+    r = client.post("/api/zorec/prepare", json=offer)
+    assert r.status_code == 200, r.text
+    assert r.json()["drafted_by"] == "zorec", r.json()
+    nothing = client.post("/api/zorec/prepare", json={})
+    assert nothing.status_code == 422, nothing.text

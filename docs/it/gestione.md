@@ -22,6 +22,8 @@ Nella pagina **Lavori**, un lavoro che attende un'approvazione o la finestra di 
 
 API: `GET /api/jobs/waiting` (l'elenco con le impronte), `POST /api/jobs/{id}/start` e `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funziona come prima.
 
+Un lavoro che una persona ha preparato con un pulsante proposto da Zorec riporta **Preparato da Zorec** nella sua pagina e nella sua voce `job.preview` del registro (`drafted_by`); chi l'ha richiesto resta la persona. Cosa viene segnalato quando fallisce: [notifiche](../notifications.md).
+
 ## Certificati
 
 I nodi rinnovano da soli i propri certificati (vedi [sicurezza](sicurezza.md#certificati-del-cluster-e-rimozione-di-macchine)).
