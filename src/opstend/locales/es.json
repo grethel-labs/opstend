@@ -4053,6 +4053,7 @@
  "The [Interface] needs a valid private key and a private address.": "La [Interface] necesita una clave privada válida y una dirección privada.",
  "The account is not a member of this organisation.": "La cuenta no es miembro de esta organización.",
  "The account must be a plain member (role User): any other role sees more than what is shared with it.": "La cuenta debe ser un miembro simple (rol User): cualquier otro rol ve más de lo que se comparte con ella.",
+ "The account name of {application} is now kept as a secret. This offer is made again.": "El nombre de cuenta de {application} se guarda ahora como secreto. Esta propuesta se vuelve a hacer.",
  "The account of this link may no longer approve changes.": "La cuenta de este enlace ya no puede aprobar cambios.",
  "The action connection did not print the connection data: a JSON object with url and ca_pem.": "La acción connection no mostró los datos de conexión: un objeto JSON con url y ca_pem.",
  "The action connection did not print the connection data: a JSON object with url, and optionally ca_pem and models.": "La acción connection no mostró los datos de conexión: un objeto JSON con url y, opcionalmente, ca_pem y models.",

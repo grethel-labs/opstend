@@ -266,14 +266,28 @@ async def _seal(
     await write({"op": "put", "kind": "secret", "id": secret_id, "data": doc})
 
 
-def _has_open_job(rt: Runtime, workload_id: str) -> bool:
-    """Whether a job of the application waits or runs: it was approved, or will be, against
-    the record as it is, and may write it."""
-    return any(
-        job.target == f"workload/{workload_id}"
-        or any(step.params.get("workload") == workload_id for step in job.steps)
-        for job in rt.engine.list(open_only=True)
-    )
+def _in_the_way(rt: Runtime, workload_id: str) -> tuple[bool, list[str]]:
+    """Whether a job of the application keeps its record as it is: it was approved, or will
+    be, against it, and may write it. Not one that only is an offer of OpsTend's own which
+    it proposes now and so makes again once withdrawn: those are named instead."""
+    from opstend.core.jobs import JobState
+
+    offers = []
+    for job in rt.engine.list(open_only=True):
+        if job.target != f"workload/{workload_id}" and not any(
+            step.params.get("workload") == workload_id for step in job.steps
+        ):
+            continue
+        key = job.idempotency_key or ""
+        if (
+            job.state != JobState.AWAITING_APPROVAL
+            or job.requested_by != "system"
+            or key.startswith(FOLLOWED)  # made by a subscription's change, not offered again
+            or key not in rt.reconciler.offered
+        ):
+            return True, []
+        offers.append(job.id)
+    return False, offers
 
 
 def _moved(w: Workload, adapter: Adapter, secret_ids: Mapping[str, str]) -> Workload:
@@ -302,8 +316,9 @@ async def seal_names(rt: Runtime) -> None:
     """Move the account names applications hold in the clear among their secrets (#888).
     The application is given the same value and nothing restarts: only the record changes,
     in one write, once the secret is stored. Left for a later round: while a node does not
-    know this, while a job of the application waits or runs, and while the secret cannot be
-    stored (OpenBao away)."""
+    know this, while the secret cannot be stored (OpenBao away), and while a job of the
+    application runs, is approved or was prepared by a person. An offer of OpsTend's own
+    that waits for approval is withdrawn first; the reconciler makes it again."""
     if holdback.old_nodes(rt, HIDDEN_NAMES_FEATURE):
         return
     for doc in rt.store.list("workload"):
@@ -314,7 +329,7 @@ async def seal_names(rt: Runtime) -> None:
         if w.state == WorkloadState.REMOVED or adapter is None:
             continue
         clear = in_the_clear(w, adapter)
-        if not clear or _has_open_job(rt, w.id):
+        if not clear or _in_the_way(rt, w.id)[0]:
             continue
         by_name = {s.name: s for s in adapter.settings}
         secret_ids = {name: f"{w.id}-{name}-account" for name in clear}
@@ -346,8 +361,15 @@ async def seal_names(rt: Runtime) -> None:
             continue
         rt.names_held_back.pop(w.id, None)
         now = rt.store.get("workload", w.id)
-        if now != doc or _has_open_job(rt, w.id):
+        blocked, offers = _in_the_way(rt, w.id)
+        if now != doc or blocked:
             continue  # changed meanwhile: looked at again with the next round
+        for job_id in offers:  # the reconciler offers it again, against the new record
+            await rt.engine.withdraw(
+                job_id,
+                tr("The account name of {application} is now kept as a secret. This offer is "
+                   "made again.", application=w.name),
+            )  # fmt: skip
         moved = _moved(w, adapter, secret_ids)
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": moved.model_dump(mode="json")}

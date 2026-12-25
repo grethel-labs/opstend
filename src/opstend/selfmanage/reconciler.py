@@ -236,6 +236,9 @@ class Reconciler:
         self.governor = governor
         self.engine = engine
         self.failures = failures_before_action
+        # The keys of what was proposed last: a waiting job with one of them is made again
+        # once withdrawn.
+        self.offered: set[str] = set()
 
     def _why(self, target: str) -> str:
         """Failed checks, and what the last repair said when it failed: that is what a
@@ -876,6 +879,7 @@ class Reconciler:
         ids of every application there is; one not among them was forgotten (removed
         with its data, nothing left of it) and is gone as well."""
         now = now or datetime.now(UTC)
+        self.offered = {p.key for p in proposals if p.key and p.steps}
         await self._withdraw_for_gone(gone or {}, known)
         await self._withdraw_outdated(proposals, now, busy)
         incidents: list[Incident] = []

@@ -12,6 +12,9 @@ import json
 import pytest
 
 from opstend import actions, runtime
+from opstend.core.jobs import Step
+from opstend.core.policy import Category
+from opstend.selfmanage.reconciler import Proposal
 from opstend.subscriptions import changes, lookup, store, vault
 from opstend.subscriptions.vault import client as vault_client
 from opstend.subscriptions.vault import setup, snapshot
@@ -349,6 +352,71 @@ def test_the_move_waits_for_an_open_job_and_happens_once_it_is_over(player, stat
     move(player)
     assert "netflix_user" not in app(player).settings
     assert given(player, "NETFLIX_USER") == NAMES["household"]
+
+
+def offer(c, key: str = f"app-update:{APP}:abc") -> Proposal:
+    """What the reconciler proposes for the application, waiting for a person."""
+    step = Step(action="workload.power", params={"workload": APP, "action": "restart"})
+    return Proposal(
+        category=Category.UPGRADE, title="Update Tunes", target=f"workload/{APP}",
+        reason="newer", steps=[step], key=key, ask=True,
+    )  # fmt: skip
+
+
+def jobs_of(c, key: str) -> list:
+    return [j for j in c.rt.engine.list() if j.idempotency_key == key]
+
+
+def test_an_offer_of_opstend_is_withdrawn_for_the_move_and_made_again(player):
+    household_as_before_888(player)
+    proposed = offer(player)
+    player.portal.call(player.rt.reconciler.act, [proposed])
+    [waiting] = jobs_of(player, proposed.key)
+    assert waiting.state == "awaiting_approval" and waiting.requested_by == "system"
+    move(player)
+    assert "netflix_user" not in app(player).settings
+    assert player.rt.engine.get(waiting.id).state == "cancelled", "withdrawn, not refused"
+    player.portal.call(player.rt.reconciler.act, [proposed])
+    [again] = [j for j in jobs_of(player, proposed.key) if j.state == "awaiting_approval"]
+    assert again.id != waiting.id
+    assert approve(player, again.model_dump(mode="json")) == "succeeded"
+
+
+@pytest.mark.parametrize(
+    "change_",
+    [
+        {"requested_by": "labadmin"},
+        {"state": "scheduled", "approved_by": "policy"},
+        {"state": "running"},
+        {"idempotency_key": "something-nobody-proposes"},
+        {"idempotency_key": f"subscriptions:{APP}"},
+    ],
+)
+def test_any_other_job_stays_and_holds_the_move(player, change_):
+    household_as_before_888(player)
+    proposed = offer(player)
+    player.portal.call(player.rt.reconciler.act, [proposed])
+    [job] = jobs_of(player, proposed.key)
+    player.rt.store.put("job", job.id, {**job.model_dump(mode="json"), **change_})
+    if "subscriptions" in change_.get("idempotency_key", ""):
+        player.rt.reconciler.offered.add(change_["idempotency_key"])
+    move(player)
+    assert app(player).settings["netflix_user"] == NAMES["household"]
+    assert player.rt.engine.get(job.id).state != "cancelled"
+
+
+def test_the_offer_stays_while_the_secret_cannot_be_stored(player, monkeypatch):
+    household_as_before_888(player)
+    proposed = offer(player)
+    player.portal.call(player.rt.reconciler.act, [proposed])
+
+    def away(*_a, **_k):
+        raise RuntimeError("OpenBao is away")
+
+    monkeypatch.setattr(player.rt.vault, "seal", away)
+    move(player)
+    [job] = jobs_of(player, proposed.key)
+    assert job.state == "awaiting_approval"
 
 
 def test_a_name_that_is_in_a_file_stays_where_it_is(player):
