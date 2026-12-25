@@ -599,6 +599,7 @@ class Runtime:
         self._stuck: dict[str, tuple[int, Job, str]] = {}
         # What `_notify` remembers and could not save: it still counts.
         self._unsaved_sent: dict[str, Any] = {}
+        self._jobs_since = ""
         # The term this node leads in, and when it first saw that (see _membership).
         self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
@@ -2484,37 +2485,60 @@ class Runtime:
             return
         key = self.approval_key() if channel.approve_links else None
         jobs = self.engine.list(open_only=True)
-        items = notify.together(
-            notify.waiting(self.incidents, jobs, channel.language, self.linkable),
-            self._review_items(channel.language, channel.scheduled_updates),
-        )
-        items += notify.sandbox_items(self._ended(), channel.language, datetime.now(UTC))
+        saved_since = self.store.meta(notify.JOBS_SINCE)
+        since = saved_since or self._jobs_since or datetime.now(UTC).isoformat()
+        self._jobs_since = since
+        items = self._attention(jobs, channel.language, channel, since)
         stored = json.loads(self.store.meta(notify.SENT) or "{}")
         state = {**stored, **self._unsaved_sent}  # what could not be saved yet counts too
         ready, remembered = notify.due(items, state, datetime.now(UTC))
         self._unsaved_sent = remembered
+        ready, covered = notify.fold(items, ready, remembered)
         delivered = True
         if ready and use_channel:
             approve = self._approver(key, channel.approve_as)
             problem = ""
             try:
-                for message in notify.messages(ready, channel, approve):
+                for message in notify.messages(
+                    notify.naming(ready, covered, items), channel, approve
+                ):
                     await notify.deliver(channel, message, self.notification_token())
             except RuntimeError as exc:  # tried again next round
                 log.warning("notification not delivered: %s", exc)
                 delivered, problem = False, str(exc)
         if ready and vapid:
-            await self._push(ready, jobs, subscriptions, vapid, key, channel)
+            await self._push(ready, covered, jobs, subscriptions, vapid, key, channel, since)
         if ready and delivered:
-            for item in ready:
-                remembered[item.id]["sent"] = True
+            for ident in [item.id for item in ready] + list(covered):
+                remembered[ident]["sent"] = True
         if ready and use_channel:
             outcome = notify.delivery(delivered, channel, problem)
             await self.write({"op": "meta", "key": notify.DELIVERY, "value": outcome})
         if remembered != stored:
             value = json.dumps(remembered, sort_keys=True)
             await self.write({"op": "meta", "key": notify.SENT, "value": value})
+        if not saved_since:
+            await self.write({"op": "meta", "key": notify.JOBS_SINCE, "value": since})
         self._unsaved_sent = {}
+
+    def _attention(
+        self, jobs: list[Job], lang: str, channel: notify.Channel, since: str
+    ) -> list[notify.Item]:
+        """Everything there is to tell just now, in one language."""
+        now = datetime.now(UTC)
+        items = notify.together(
+            notify.waiting(self.incidents, jobs, lang, self.linkable),
+            self._review_items(lang, channel.scheduled_updates),
+        )
+        items += notify.sandbox_items(self._ended(), lang, now)
+        return items + notify.ended_items(self._failed(), lang, datetime.fromisoformat(since), now)
+
+    def _failed(self) -> list[Job]:
+        return [
+            Job.model_validate(d)
+            for d in self.store.list("job")
+            if d.get("state") in ("failed", "rolled_back")
+        ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:
         if not key or not user:
@@ -2538,11 +2562,13 @@ class Runtime:
     async def _push(
         self,
         ready: list[notify.Item],
+        covered: dict[str, str],
         jobs: list[Any],
         subscriptions: list[webpush.Subscription],
         vapid: str,
         key: str | None,
         channel: notify.Channel,
+        since: str,
     ) -> None:
         for sub in subscriptions:
             user = self.store.get("user", sub.user)
@@ -2554,13 +2580,16 @@ class Runtime:
             own = channel.model_copy(update={"app_url": sub.origin, "language": lang})
             # The same items, in this person's language.
             wanted = {i.id for i in ready}
-            everything = notify.together(
-                notify.waiting(self.incidents, jobs, lang, self.linkable),
-                self._review_items(lang, channel.scheduled_updates),
-            )
-            everything += notify.sandbox_items(self._ended(), lang, datetime.now(UTC))
+            everything = self._attention(jobs, lang, channel, since)
             # What concerns one person is told only in that person's browser.
-            items = [i for i in everything if i.id in wanted and i.person in ("", sub.user)]
+            items = [
+                i
+                for i in everything
+                if i.id in wanted
+                and i.person in ("", sub.user)
+                and (i.people is None or sub.user in i.people)
+            ]
+            items = notify.naming(items, covered, everything)
             approve = (
                 self._approver(key, sub.user) if (user or {}).get("role") != "viewer" else None
             )

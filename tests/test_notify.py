@@ -1,5 +1,6 @@
 """Telling a person's phone: what is sent, when, and where."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -7,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import i18n, notify
+from opstend import i18n, notify, webpush
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import Job
@@ -308,3 +309,95 @@ def test_a_review_that_needs_a_person_is_told_once():
     ids = [i.id for i in notify.together(ops, told)]
     assert ids == [needs_key("wiki:failed"), "other", "job:j1",
                    f"review:{waits['id']}:waits", "review:wiki:c:taken_back"]  # fmt: skip
+
+
+class Sent:
+    """A runtime with a channel and two browsers, and what left it."""
+
+    def __init__(self, monkeypatch, store=None):
+        self.rt = Runtime(Config(), demo=True, demo_delay=0.0)
+        if store is not None:
+            self.rt.store = self.rt.engine.store = store
+        self.channel: list[str] = []
+        self.browsers: list[tuple[str, str]] = []
+
+        async def write(command):
+            self.rt.store.apply(command)
+
+        async def deliver(channel, message, token=None, transport=None):
+            self.channel.append(f"{message['title']}|{message['message']}|{message['link']}")
+
+        async def send(sub, message, pem, transport=None):
+            self.browsers.append((sub.user, message["title"] + "|" + message["body"]))
+
+        self.rt.write = self.rt.engine._writer = write
+        monkeypatch.setattr(notify, "deliver", deliver)
+        monkeypatch.setattr(webpush, "send", send)
+        monkeypatch.setattr(self.rt, "vapid_key", lambda: "key")
+        channel = notify.Channel(enabled=True, topic="t", language="en", app_url="https://nas")
+        self.rt.store.set_meta(notify.CONFIG, channel.model_dump_json())
+        keys = {"p256dh": "p", "auth": "a"}
+        for user in ("anna", "ben", "cara"):
+            self.rt.store.put("user", user, {"id": user, "lang": "en"})
+            found = {"id": user, "user": user, "endpoint": "https://push.example/x", **keys}
+            self.rt.store.put(webpush.KIND, user, found | {"origin": "https://nas"})
+
+    async def job(self, title, state, *, by="anna", approved="ben", said="", target="host/a"):
+        job = Job(title=title, category="x", target=target, state=state, requested_by=by)
+        job.approved_by, job.message = approved, str(said)
+        job.i18n = i18n.capture({"message": said}) if said else {}
+        self.rt.store.put("job", job.id, job)
+        return job
+
+
+async def test_a_job_that_fails_is_told_once(monkeypatch):
+    s = Sent(monkeypatch)
+    await s.job("Old failure", "failed")
+    await asyncio.sleep(0.01)
+    await s.rt._notify()  # the first round: what had failed before is not told
+    assert not s.channel
+    gone = await s.job("Update Wiki", "rolled_back")
+    await s.job("Restart it", "failed", said=tr("A step failed. Nothing was changed."))
+    await s.job("Patch hosts", "failed", by="system", approved="policy")
+    await s.job("Refused", "rejected")
+    await s.job("Withdrawn", "cancelled")
+    await s.rt._notify()
+    text = " ".join(s.channel)
+    assert "“Update Wiki” did not work. The previous state is back." in text
+    assert f"https://nas/#/jobs/{gone.id}" in text
+    assert "“Restart it” did not work. Nothing was changed." in text
+    assert "“Patch hosts” did not work. Please look at it." in text
+    assert len(s.channel) == 3 and "Old failure" not in text and "Refused" not in text
+    assert {user for user, _ in s.browsers} == {"anna", "ben"}, "not cara, who had no part in it"
+    assert "Patch hosts" not in " ".join(m for _, m in s.browsers)
+    await s.rt._notify()
+    after = Sent(monkeypatch, s.rt.store)  # a restart, or another leader
+    await after.rt._notify()
+    assert len(s.channel) == 3 and not after.channel and not after.browsers
+
+
+async def test_an_incident_about_the_same_target_names_the_failed_job(monkeypatch):
+    s = Sent(monkeypatch)
+    monkeypatch.setattr(notify, "SETTLE", timedelta(seconds=0.05))
+    await s.rt._notify()
+    await s.job("Update Wiki", "failed", target="workload/wiki")
+    found = incident() | {"target": "workload/wiki"}
+    s.rt.store.set_meta("incidents", json.dumps([found]))
+    await s.rt._notify()
+    assert not s.channel, "the job waits for the incident that names it"
+    await asyncio.sleep(0.06)
+    await s.rt._notify()
+    await s.rt._notify()
+    [only] = s.channel
+    assert "Needs you." in only and "“Update Wiki” did not work." in only
+    assert any("Update Wiki" in message for user, message in s.browsers if user == "cara")
+
+
+async def test_an_incident_already_told_does_not_hold_the_job_back(monkeypatch):
+    s = Sent(monkeypatch)
+    monkeypatch.setattr(notify, "SETTLE", timedelta(0))
+    s.rt.store.set_meta("incidents", json.dumps([incident() | {"target": "workload/wiki"}]))
+    await s.rt._notify()
+    await s.job("Update Wiki", "failed", target="workload/wiki")
+    await s.rt._notify()
+    assert len(s.channel) == 2 and "Update Wiki" in s.channel[1]
