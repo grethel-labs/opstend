@@ -135,7 +135,7 @@ from opstend.security import fleet as security_scan
 from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
-from opstend.updates import host_mode, host_way_back, releases
+from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.workloads import holdback, operations
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
@@ -2123,10 +2123,17 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         running = [
             j
             for j in rt.engine.list(open_only=True)
-            if j.state in (JobState.RUNNING, JobState.VERIFYING) and str(j.title) in titles
+            if j.state in (JobState.RUNNING, JobState.VERIFYING)
+            and str(j.title)[: selfupdate.TITLE_CUT] in titles
         ]
         if not running:
-            raise HTTPException(409, tr("Nothing is in the way any more. Start the update again."))
+            raise HTTPException(
+                409,
+                tr(
+                    "No running job is in the way. A copy of data between machines cannot be "
+                    "ended: start the update again once it is done."
+                ),
+            )
         node = str(held.output["node"])
         params = {
             "node": node,

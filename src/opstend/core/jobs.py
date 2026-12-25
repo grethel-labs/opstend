@@ -122,6 +122,23 @@ def _waits_for_a_person(step: Step) -> bool:
     return name is not None and bool(step.params.get(name))
 
 
+def _stopping(task: asyncio.Task[Any], commands: inflight.Commands) -> bool:
+    """Whether the task was cancelled by somebody else than the one ending its job."""
+    return task.cancelling() > int(commands.cancelled)
+
+
+def _settled(commands: inflight.Commands | None) -> None:
+    """The end asked for has taken hold, or comes too late: no cancel of its own follows,
+    and one already made is off the task."""
+    if commands is None:
+        return
+    commands.stop = False
+    task = asyncio.current_task()
+    if commands.cancelled and task is not None and task.cancelling():
+        task.uncancel()
+    commands.cancelled = False
+
+
 def needs_a_person(job: Job) -> bool:
     return any(_waits_for_a_person(step) for step in job.steps)
 
@@ -635,8 +652,7 @@ class Engine:
                 raise JobError("only the leader runs jobs")
             job.term = self._term()
             job.state = JobState.RUNNING
-            await self._save(job)
-            self.audit.record("opstend", "job.start", job.target, job_id=job.id)
+            # Known to run here before anybody can see it running, so it can be ended.
             self._running[job.id] = job
             task = asyncio.current_task()
             assert task is not None  # noqa: S101 - we are in one
@@ -645,12 +661,15 @@ class Engine:
             token = inflight.CURRENT.set(commands)
             try:
                 try:
+                    await self._save(job)
+                    self.audit.record("opstend", "job.start", job.target, job_id=job.id)
                     return await self._steps(job)
                 except asyncio.CancelledError:
-                    if not job.ended_by:
+                    if not job.ended_by or _stopping(task, commands):
                         raise  # not us: the service is stopping
                     return await self._ended(job)
             finally:
+                _settled(commands)
                 inflight.CURRENT.reset(token)
                 self._running.pop(job.id, None)
                 self._tasks.pop(job.id, None)
@@ -712,6 +731,7 @@ class Engine:
             while commands.stop and commands.until and not task.done():
                 await asyncio.sleep(0.2)
             if commands.stop and not task.done():
+                commands.cancelled = True
                 task.cancel()
 
         watcher = asyncio.create_task(cancel())
@@ -722,13 +742,10 @@ class Engine:
 
     async def _ended(self, job: Job) -> Job:
         """The task of a job a person ends was stopped: take back and say what is left."""
-        task = asyncio.current_task()
-        if task is not None and task.cancelling():
-            task.uncancel()
+        commands = self._commands[job.id]
+        _settled(commands)  # taking back runs commands of its own
         if self._deposed(job):
             return job
-        commands = self._commands[job.id]
-        commands.stop = False  # taking back runs commands of its own
         for step in job.steps:
             if step.state == StepState.RUNNING:
                 step.state = StepState.FAILED
@@ -740,8 +757,10 @@ class Engine:
         try:
             await self._rollback(job, completed, ctx)
         except asyncio.CancelledError:
-            if task is not None and task.cancelling():
-                task.uncancel()
+            task = asyncio.current_task()
+            if task is not None and _stopping(task, commands):
+                raise
+            _settled(commands)
             job.state = JobState.FAILED
             job.message = tr(
                 "Ended by {name}, before everything was taken back. Check the target.",
@@ -772,6 +791,7 @@ class Engine:
                 completed.append((step, step.output or {}))
                 continue
             if self._term() != job.term or not self._is_leader():
+                _settled(self._commands.get(job.id))
                 await self._abandoned(job)
                 return job
             action = self.registry.get(step.action)
@@ -857,6 +877,7 @@ class Engine:
                 )
                 return job
             step.finished_at = datetime.now(UTC)
+        _settled(self._commands.get(job.id))
         job.state = JobState.SUCCEEDED
         job.ended_by = ""  # it was done before the end took hold
         # Not a failure: the reason a step was skipped is what the job has to say.
@@ -908,6 +929,7 @@ class Engine:
         for step in job.steps:
             if step.state == StepState.PENDING:
                 step.state = StepState.SKIPPED
+        _settled(self._commands.get(job.id))  # from here on there is nothing to stop
         undone = bool(completed) or failed is not None or took_back
         job.state = JobState.ROLLED_BACK if undone and rolled and not kept else JobState.FAILED
         if job.ended_by:

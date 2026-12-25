@@ -8,7 +8,16 @@ from fastapi.testclient import TestClient
 
 from opstend import actions
 from opstend.api.app import build_app
-from opstend.core.jobs import FunctionAction, Job, JobState, NeedsAPerson, Step
+from opstend.core.jobs import (
+    ActionRegistry,
+    Context,
+    FunctionAction,
+    Job,
+    JobState,
+    NeedsAPerson,
+    Step,
+)
+from opstend.core.store import Store
 from test_rollout_waits import SLOW, UPDATE, lead
 
 __all__ = ["lead"]
@@ -138,3 +147,55 @@ def test_nobody_puts_such_a_job_together_over_the_api(lead):
         for url, sent in (("/api/jobs", body), ("/api/zorec/prepare", {"job": body})):
             r = client.post(url, json=sent)
             assert r.status_code == 422 and "own page" in r.text, r.text
+
+
+async def test_no_other_action_ends_jobs_whatever_its_parameters_say():
+    """Only the update of OpsTend has that rule for who approves, so only it may end jobs."""
+    ended: list[str] = []
+    store = Store()
+    backend = actions.DemoBackend(store, delay=0)
+
+    async def call(action, params):
+        return {}
+
+    async def interrupt(job, ids):
+        ended.append(job.title)
+
+    backend.call, backend.interrupt = call, interrupt
+    registry = ActionRegistry()
+    actions.register(registry, store, backend)
+    for name in registry.names():
+        if name == UPDATE:
+            continue
+        job = Job(title=name, category="x", target="y", steps=[Step(action=name)])
+        ctx = Context(job=job, store=store, log=lambda m: None)
+        await registry.get(name).run({"interrupt": ["1"]}, ctx)
+    assert ended == []
+    ctx = Context(job=job, store=store, log=lambda m: None)
+    await registry.get(UPDATE).run({"interrupt": ["1"]}, ctx)
+    assert len(ended) == 1
+
+
+async def test_a_long_title_still_matches_what_the_update_said(lead):
+    title = "Copy " + "a lot " * 50
+    held = await lead.add(title, Step(action=SLOW))
+    await lead.rounds()
+    failed_update(lead.rt, title[:200], at="1")
+    failed_update(lead.rt, title[:200], at="2")
+    [incident] = lead.rt._held_up_incidents()
+    assert incident.job_id == held.id
+    with TestClient(build_app(lead.rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        made = client.post("/api/jobs/failed1/update-anyway")
+        assert made.status_code == 200, made.text
+        assert made.json()["steps"][0]["params"]["interrupt"] == [held.id]
+        client.portal.call(lead.release.set)
+
+
+def test_copies_in_the_way_are_not_said_to_be_gone(lead):
+    with TestClient(build_app(lead.rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        lead.rt.store.put("job", "failed1", failed_update(lead.rt, "copying the data of shop"))
+        refused = client.post("/api/jobs/failed1/update-anyway")
+        assert refused.status_code == 409
+        assert "copy of data" in refused.json()["detail"], refused.text

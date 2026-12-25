@@ -167,3 +167,76 @@ async def test_a_job_being_ended_does_not_carry_on_after_a_restart(monkeypatch):
     job.state, job.ended_by = JobState.RUNNING, "anna"
     fleet.engine.store.put("job", job.id, job)
     assert (await fleet.engine.adopt(job.id)).state == JobState.FAILED
+
+
+async def test_a_stopping_service_is_not_swallowed_by_a_job_being_ended():
+    fleet = Fleet()
+    job, task = await fleet.start("do", "command")
+    await fleet.command.started.wait()
+    await fleet.engine.end(job.id, "anna")
+    task.cancel()  # the service stops while the command is still under way
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+    assert fleet.engine.get(job.id).state == JobState.RUNNING, "the next leader says how it ended"
+    assert fleet.log == ["do"], "nothing is taken back while stopping"
+
+
+async def test_a_stopping_service_also_stops_the_way_back():
+    fleet = Fleet()
+    fleet.stuck_back = True
+    job, task = await fleet.start("do", "wait")
+    await fleet.waiting.wait()
+    await fleet.engine.end(job.id, "anna")
+    while "back do" not in fleet.log:
+        await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)
+
+
+async def test_a_job_that_finishes_while_being_ended_is_saved_as_done(monkeypatch):
+    fleet = Fleet()
+
+    async def one(p, ctx):
+        await fleet.command.run()
+        return {}
+
+    fleet.engine.registry.register(
+        FunctionAction("x.one", "x", describe=lambda p: "one", execute=one)
+    )
+    save = fleet.engine._save
+
+    async def slow(job):
+        if job.state == JobState.SUCCEEDED:
+            await asyncio.sleep(0.6)  # longer than the watcher looks
+        await save(job)
+
+    monkeypatch.setattr(fleet.engine, "_save", slow)
+    job, task = await fleet.start("one")
+    await fleet.command.started.wait()
+    await fleet.engine.end(job.id, "anna")
+    fleet.command.done.set()
+    assert (await asyncio.wait_for(task, 5)).state == JobState.SUCCEEDED
+    assert fleet.engine.get(job.id).state == JobState.SUCCEEDED
+
+
+async def test_a_job_that_is_just_starting_can_be_ended(monkeypatch):
+    fleet = Fleet()
+    save, gate, saving = fleet.engine._save, asyncio.Event(), asyncio.Event()
+
+    async def slow(job):
+        first = job.state == JobState.RUNNING and not saving.is_set()
+        await save(job)
+        if first:
+            saving.set()
+            await gate.wait()
+
+    monkeypatch.setattr(fleet.engine, "_save", slow)
+    job, task = await fleet.start("do")
+    await saving.wait()
+    await fleet.engine.end(job.id, "anna")
+    await asyncio.sleep(0.5)
+    gate.set()
+    await asyncio.wait_for(task, 5)
+    assert fleet.engine.get(job.id).state == JobState.FAILED
+    assert fleet.log == [], "no step started"

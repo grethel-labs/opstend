@@ -23,6 +23,8 @@ class Commands:
 
     # The job is being ended: no new command starts.
     stop: bool = False
+    # The job's task was cancelled to end it: any further cancel is the service stopping.
+    cancelled: bool = False
     # When each running one is over at the latest (event loop time).
     until: dict[object, float] = field(default_factory=dict)
 

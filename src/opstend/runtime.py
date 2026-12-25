@@ -817,7 +817,7 @@ class Runtime:
             )
             for job in self.engine.list(open_only=True)
             if job.state in (JobState.RUNNING, JobState.VERIFYING)
-            and (count := held.get(str(job.title), 0)) > 1
+            and (count := held.get(str(job.title)[: selfupdate.TITLE_CUT], 0)) > 1
         ]
 
     def _held_for_restart(self, job: Job) -> bool:

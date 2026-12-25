@@ -56,6 +56,8 @@ class Backend(Protocol):
     async def verify(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> bool: ...
 
     reversible: frozenset[str]  # the actions that `undo` can really take back
+    # Set by the runtime: ends the jobs an update of OpsTend was approved to interrupt.
+    interrupt: Callable[[Any, list[str]], Awaitable[None]] | None
 
     async def undo(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> None: ...
 
@@ -2485,7 +2487,10 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
                 if real in WITH_JOB or real in REBUILDS:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
-                if params.get("interrupt") and backend.interrupt is not None:
+                # Only the update of OpsTend ends other jobs: the engine keeps that one for a
+                # person (`jobs.PERSON_WITH`). A parameter of this name means nothing else.
+                ends = real == "opstend.self_update" and params.get("interrupt")
+                if ends and backend.interrupt is not None:
                     await backend.interrupt(ctx.job, params["interrupt"])
                 return await backend.call(real, params)
 
