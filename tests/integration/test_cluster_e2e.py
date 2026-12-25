@@ -234,6 +234,19 @@ def until(fn, timeout=90, step=1.0):
     raise AssertionError(f"condition not met: {last}")
 
 
+def leader_of(nodes: list[Node], asked: Node) -> Node:
+    """The node that leads right now, as `asked` (signed in) knows it. Which one that is
+    may change whenever a node stands still for some seconds, so no test takes it for
+    granted that the first node still leads.
+    """
+
+    def found():
+        leads = asked.cluster()["raft"]["leader"]
+        return next((n for n in nodes if f"node-{n.dir.name}" == leads), None)
+
+    return until(found, 30, 0.5)
+
+
 def test_three_nodes_join_and_survive_leader_loss(tmp_path):
     a = Node(tmp_path, "a")
     nodes = [a]
@@ -262,10 +275,11 @@ def test_three_nodes_join_and_survive_leader_loss(tmp_path):
         c.login()
         until(lambda: b.client.get("/api/policy").json()["kill_switch"] is True, 20)
         # The leader fails; the other two elect a new one and keep accepting writes.
-        a.stop()
-        nodes.remove(a)
+        lost = leader_of(nodes, a)
+        lost.stop()
+        nodes.remove(lost)
         leader = until(
-            lambda: next((n for n in (b, c) if n.cluster()["raft"]["role"] == "leader"), None), 30
+            lambda: next((n for n in nodes if n.cluster()["raft"]["role"] == "leader"), None), 30
         )
         leader.login()
         assert leader.client.get("/api/directory").json()["mode"] == "disabled"
@@ -550,37 +564,42 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
             )
         )
 
-        # c is removed. It keeps a certificate that is still valid, and is refused.
+        # One that does not lead is removed (the leader cannot be). It keeps a
+        # certificate that is still valid, and is refused.
+        leader = leader_of(nodes, a)
+        removed, kept = (c, b) if leader is not c else (b, c)
+        gone, stays = f"node-{removed.dir.name}", f"node-{kept.dir.name}"
+        leads_now = f"node-{leader.dir.name}"
         stolen = tmp_path / "stolen"
         stolen.mkdir()
         for name in ("ca.crt", "node.crt", "node.key"):
-            (stolen / name).write_bytes((c.dir / "data" / "cluster" / name).read_bytes())
-        leader_url = f"https://127.0.0.1:{a.cluster_port}"
-        heartbeat = {"id": "node-c", "version": "x"}
+            (stolen / name).write_bytes((removed.dir / "data" / "cluster" / name).read_bytes())
+        leader_url = f"https://127.0.0.1:{leader.cluster_port}"
+        heartbeat = {"id": gone, "version": "x"}
         assert as_node(stolen, leader_url, "/cluster/heartbeat", heartbeat).status_code == 200
-        other = {"id": "node-b", "version": "x"}
+        other = {"id": stays, "version": "x"}
         assert as_node(stolen, leader_url, "/cluster/heartbeat", other).status_code == 403
-        found = a.client.get("/api/cluster/nodes/node-c/removal").json()
+        found = a.client.get(f"/api/cluster/nodes/{gone}/removal").json()
         assert not found["blockers"], found
-        leading = a.client.get("/api/cluster/nodes/node-a/removal").json()
+        leading = a.client.get(f"/api/cluster/nodes/{leads_now}/removal").json()
         leads = i18n.translate(
             "{name} leads the cluster right now. Stop OpsTend on it; another node takes over "
             "within a minute. Then remove it.",
             "de",
         ).split("{name}")[1][:20]
         assert any(leads in x for x in leading["blockers"]), leading
-        job = a.client.post("/api/cluster/nodes/node-c/remove").json()
+        job = a.client.post(f"/api/cluster/nodes/{gone}/remove").json()
         assert (
             a.client.post(
                 f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
             ).status_code
             == 200
         )
-        # c loses its vote. With two members left the planner may go on to one voter:
+        # It loses its vote. With two members left the planner may go on to one voter:
         # two votes would stop everything when either machine is gone.
-        until(lambda: {"node-a"} <= set(a.cluster()["raft"]["voters"]) <= {"node-a", "node-b"}, 60)
-        until(lambda: [n["id"] for n in a.cluster()["nodes"]].count("node-c") == 0, 60)
-        for url in (leader_url, f"https://127.0.0.1:{b.cluster_port}"):
+        until(lambda: {leads_now} <= set(a.cluster()["raft"]["voters"]) <= {"node-a", stays}, 60)
+        until(lambda: [n["id"] for n in a.cluster()["nodes"]].count(gone) == 0, 60)
+        for url in (f"https://127.0.0.1:{n.cluster_port}" for n in (a, kept)):
             for path, body in (
                 ("/cluster/heartbeat", heartbeat),
                 ("/cluster/propose", {"op": "noop"}),
@@ -592,7 +611,7 @@ def test_certificates_renew_the_ca_spreads_and_a_removed_node_is_locked_out(tmp_
                 assert response.status_code == 403, (url, path, response.text)
                 assert "removed" in response.json()["detail"]
         # The removed machine learns it, and the rest carries on without it.
-        until(lambda: c.client.get("/api/session").json().get("removed") is True, 60)
+        until(lambda: removed.client.get("/api/session").json().get("removed") is True, 60)
         assert switch_off(a.client, policy)
     finally:
         for n in nodes:
@@ -885,8 +904,12 @@ def test_a_node_cut_off_looks_after_its_own_machine_and_reports_back(tmp_path):
         }
         identity = a.dir / "data" / "cluster"
         put = {"op": "put", "kind": "workload", "id": "shop", "data": shop}
-        leader_url = f"https://127.0.0.1:{a.cluster_port}"
-        assert as_node(identity, leader_url, "/cluster/propose", put).status_code == 200
+
+        def stored():
+            url = f"https://127.0.0.1:{leader_of(nodes, a).cluster_port}"
+            return as_node(identity, url, "/cluster/propose", put).status_code == 200
+
+        until(stored, 30)
 
         def healthy():
             services = {s["id"]: s for s in a.client.get("/api/services").json()}
@@ -981,7 +1004,6 @@ def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path)
         for name in ("b", "c"):
             token = a.client.post("/api/cluster/tokens").json()["token"]
             nodes.append(Node(tmp_path, name, token))
-        b, c = nodes[1:]
         until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
         kit = a.client.post("/api/disaster/kit", json={"your_password": "correct horse battery"})
         assert kit.status_code == 200, kit.text
@@ -1003,41 +1025,47 @@ def test_no_second_machine_is_restored_as_a_controller_that_still_runs(tmp_path)
             )
         )
 
-        def restore_as_b():
+        # Whoever leads is the one left over below; `other` is the one that is restored.
+        leader = leader_of(nodes, a)
+        leader.login()
+        other, third = [n for n in nodes if n is not leader]
+
+        def restore():
             return subprocess.run(
                 [sys.executable, "-m", "opstend", "recovery", "restore", str(tmp_path / "copy.opr"),
-                 "--as", "b", "--code-file", str(tmp_path / "code"),
+                 "--as", other.dir.name, "--code-file", str(tmp_path / "code"),
                  "--config", str(fresh / "opstend.yaml"), "--yes"],
                 capture_output=True, text=True, timeout=60,
             )  # fmt: skip
 
         def refused(words):
-            done = restore_as_b()
+            done = restore()
             assert done.returncode == 1 and words in done.stderr, done.stdout + done.stderr
             assert not (fresh / "data" / "cluster").exists(), "nothing was written"
 
-        refused("The cluster still works: a leads it with 3 of 3 controllers.")
-        # Two of three gone: a is left without a majority, and heard from b just now.
-        c.stop()
-        b.stop()
-        nodes.remove(b)
-        nodes.remove(c)
-        until(lambda: a.cluster()["raft"]["quorum"] is False, 60)
-        refused(" heard from b at 127.0.0.1 ")
-        # b is back, alone, and a is gone: b answers as itself.
-        b.start()
-        nodes.append(b)
-        a.stop()
-        nodes.remove(a)
-        b.wait()
-        refused("b still answers at 127.0.0.1 as this controller")
+        refused(f"The cluster still works: {leader.dir.name} leads it with 3 of 3 controllers.")
+        # Two of three gone: the leader is left without a majority, and heard from the
+        # other one just now.
+        third.stop()
+        other.stop()
+        nodes.remove(other)
+        nodes.remove(third)
+        until(lambda: leader.cluster()["raft"]["quorum"] is False, 60)
+        refused(f" heard from {other.dir.name} at 127.0.0.1 ")
+        # It is back, alone, and the leader is gone: it answers as itself.
+        other.start()
+        nodes.append(other)
+        leader.stop()
+        nodes.remove(leader)
+        other.wait()
+        refused(f"{other.dir.name} still answers at 127.0.0.1 as this controller")
         # Nobody is left: it goes on, and says that it could not check.
-        b.stop()
-        nodes.remove(b)
-        done = restore_as_b()
+        other.stop()
+        nodes.remove(other)
+        done = restore()
         assert done.returncode == 0, done.stdout + done.stderr
-        assert "Could not check whether another machine already is b" in done.stdout
-        assert "This machine is now the controller 'b'" in done.stdout
+        assert f"Could not check whether another machine already is {other.dir.name}" in done.stdout
+        assert f"This machine is now the controller '{other.dir.name}'" in done.stdout
     finally:
         for n in nodes:
             n.stop()
@@ -1056,21 +1084,30 @@ def test_a_lost_controller_is_replaced_in_the_working_cluster(tmp_path):
         for name in ("b", "c"):
             token = a.client.post("/api/cluster/tokens").json()["token"]
             nodes.append(Node(tmp_path, name, token))
-        b = nodes[1]
+        b, c = nodes[1:]
         until(lambda: len(a.cluster()["raft"]["voters"]) == 3)
-        b.stop()
-        nodes.remove(b)
-        found = a.client.get("/api/cluster/nodes/node-b/removal").json()
+        # One that does not lead is lost: the leader cannot be removed right away.
+        lost, kept = (b, c) if leader_of(nodes, a) is not b else (c, b)
+        gone = f"node-{lost.dir.name}"
+        lost.stop()
+        nodes.remove(lost)
+        found = a.client.get(f"/api/cluster/nodes/{gone}/removal").json()
         assert not found["blockers"], found
-        job = a.client.post("/api/cluster/nodes/node-b/remove").json()
+        job = a.client.post(f"/api/cluster/nodes/{gone}/remove").json()
         approved = a.client.post(
             f"/api/jobs/{job['id']}/approve", json={"fingerprint": job["fingerprint"]}
         )
         assert approved.status_code == 200, approved.text
-        until(lambda: "node-b" not in [n["id"] for n in a.cluster()["nodes"]], 60)
+        until(lambda: gone not in [n["id"] for n in a.cluster()["nodes"]], 60)
         token = a.client.post("/api/cluster/tokens").json()["token"]
         nodes.append(Node(tmp_path, "d", token))
-        until(lambda: sorted(a.cluster()["raft"]["voters"]) == ["node-a", "node-c", "node-d"], 150)
+        until(
+            lambda: (
+                sorted(a.cluster()["raft"]["voters"])
+                == sorted(["node-a", f"node-{kept.dir.name}", "node-d"])
+            ),
+            150,
+        )
     finally:
         for n in nodes:
             n.stop()
