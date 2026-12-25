@@ -159,6 +159,23 @@ test("a preview that was only closed still asks; going to its job does not", asy
   await expect(question(page)).toBeHidden();
 });
 
+// The server's real answer to Apply: the job already waits for approval and holds the values.
+test("a job that waits for approval holds the values; a change after it is asked about again", async ({ page }) => {
+  await typed(page);
+  await page.route("**/api/workloads/mqtt-broker/settings", (r) => r.fulfill({ json: configJob("awaiting_approval") }));
+  await page.route("**/api/jobs/job-config-1", (r) => r.fulfill({ json: { events: [], job: configJob("awaiting_approval") } }));
+  await page.getByTestId("cfg-band").getByRole("button", { name: "Apply" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("cfg-band")).toContainText("Waits for approval");
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(page).toHaveURL(/#\/apps\/mqtt-broker$/);
+  await expect(question(page)).toBeHidden();
+  await page.getByRole("link", { name: "Settings and secrets" }).click();
+  await field(page).selectOption("debug");
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await expect(question(page)).toBeVisible();
+});
+
 test("what Zorec drafted counts, and only a person may drop it", async ({ page }) => {
   await mock(page);
   await page.goto(TAB);
