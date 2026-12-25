@@ -286,7 +286,7 @@ def fold(
             (
                 i
                 for i in items
-                if (i.target and i.target == job.target or i.about == job.about)
+                if ((i.target and i.target == job.target) or i.about == job.about)
                 and not i.id.startswith(ENDED)
                 and not state[i.id]["sent"]
             ),
