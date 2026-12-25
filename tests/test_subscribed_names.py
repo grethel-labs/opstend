@@ -327,15 +327,24 @@ def test_the_move_changes_nothing_while_the_secret_cannot_be_stored(player, monk
     assert "netflix_user" not in app(player).settings
 
 
-@pytest.mark.parametrize("state", ["awaiting_approval", "running"])
-def test_the_move_leaves_an_application_with_an_open_job(player, state):
+@pytest.mark.parametrize(
+    ("state", "ended"),
+    [("awaiting_approval", "rejected"), ("awaiting_approval", "cancelled"),
+     ("running", "succeeded"), ("scheduled", "failed")],
+)  # fmt: skip
+def test_the_move_waits_for_an_open_job_and_happens_once_it_is_over(player, state, ended):
     """Writing the record would change what a waiting job was approved against."""
     household_as_before_888(player)
     r = player.post(f"/api/workloads/{APP}/settings", json={"settings": {"title": "Songs"}})
     job = player.rt.engine.get(r.json()["id"]).model_dump(mode="json")
     player.rt.store.put("job", job["id"], {**job, "state": state})
     move(player)
+    move(player)
     assert app(player).settings["netflix_user"] == NAMES["household"]
+    player.rt.store.put("job", job["id"], {**job, "state": ended})
+    move(player)
+    assert "netflix_user" not in app(player).settings
+    assert given(player, "NETFLIX_USER") == NAMES["household"]
 
 
 def test_a_name_that_is_in_a_file_stays_where_it_is(player):
