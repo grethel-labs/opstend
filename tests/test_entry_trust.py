@@ -428,8 +428,15 @@ def test_an_approval_stands_for_the_whole_document_and_no_route_changes_a_waitin
         if route.path.startswith("/api/jobs/{job_id}") and method not in ("GET", "HEAD")
     }
     assert changing == {
-        ("POST", f"/api/jobs/{{job_id}}/{what}") for what in ("start", "approve", "reject")
+        ("POST", f"/api/jobs/{{job_id}}/{what}")
+        for what in ("start", "approve", "reject", "end", "update-anyway")
     }, "none of them takes another document"
+    # ending is for a running job, updating anyway for a failed one: a waiting job stays as it is
+    waiting = client.get(f"/api/jobs/{other['id']}").json()
+    end = f"/api/jobs/{other['id']}/end"
+    assert client.post(end, json={"fingerprint": other["fingerprint"]}).status_code == 409
+    assert client.post(f"/api/jobs/{other['id']}/update-anyway").status_code == 409
+    assert client.get(f"/api/jobs/{other['id']}").json() == waiting
 
 
 def test_a_target_without_https_has_nothing_to_check(client):  # noqa: F811

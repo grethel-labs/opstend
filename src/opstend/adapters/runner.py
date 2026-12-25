@@ -13,6 +13,8 @@ import shlex
 import shutil
 from dataclasses import dataclass, field
 
+from opstend.core.inflight import counted
+
 ALLOWED = {
     # inventory
     "uname",
@@ -102,6 +104,7 @@ class Runner:
     def available(self, program: str) -> bool:
         return self.ssh is not None or shutil.which(program) is not None
 
+    @counted
     async def run(
         self,
         argv: list[str],

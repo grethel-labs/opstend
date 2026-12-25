@@ -37,3 +37,39 @@ test("a job a person asked for does not claim it", async ({ page }) => {
   await expect(page.locator(".job-step-what").first()).toBeVisible();
   await expect(page.getByTestId("job-drafted")).toHaveCount(0);
 });
+
+test("ending a running job: first what stays, then the person says so", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const running = { ...job, state: "running", steps: [{ ...job.steps[0], state: "running" }] };
+  const said: unknown[] = [];
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: running, events: [] } }));
+  await page.route("**/api/jobs/lines-1/end", (route) => {
+    if (route.request().method() === "POST") said.push(route.request().postDataJSON());
+    return route.fulfill({ json: route.request().method() === "POST" ? running : {
+      running: ["Copy the data"], takes_back: ["Stop the application"], stays: ["Delete the old copy"], not_started: [],
+      wait_seconds: 170, ended_by: "", fingerprint: "abc",
+    } });
+  });
+  await settled(page, "/jobs/lines-1");
+  await page.getByRole("button", { name: "End job …" }).click();
+  const preview = page.getByTestId("end-preview");
+  for (const text of ["Copy the data", "Stop the application", "Delete the old copy", "at the latest in 3 minutes"]) await expect(preview).toContainText(text);
+  expect((await sticksOut(page)).out).toEqual([]);
+  await page.getByRole("button", { name: "End it now" }).click();
+  await expect.poll(() => said).toEqual([{ fingerprint: "abc" }]);
+});
+
+test("an update that jobs held up offers to end them and update", async ({ page }) => {
+  const held = { ...job, state: "failed", steps: [{ ...job.steps[0], state: "failed", output: { in_the_way: ["Copy a lot"] } }] };
+  const asked: string[] = [];
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: held, events: [] } }));
+  await page.route("**/api/jobs/lines-1/update-anyway", (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({ json: { ...job, id: "lines-2" } });
+  });
+  await page.route("**/api/jobs/lines-2", (route) => route.fulfill({ json: { job: { ...job, id: "lines-2" }, events: [] } }));
+  await settled(page, "/jobs/lines-1");
+  await page.getByRole("button", { name: "Update anyway …" }).click();
+  await expect(page).toHaveURL(/jobs\/lines-2/);
+  expect(asked).toEqual(["POST"]);
+});

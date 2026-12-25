@@ -46,6 +46,7 @@ PUBLIC = {
 DECISIONS = {
     ("POST", "/api/jobs/{job_id}/approve"),
     ("POST", "/api/jobs/{job_id}/reject"),
+    ("POST", "/api/jobs/{job_id}/end"),
     ("POST", "/api/jobs/{job_id}/start"),
     ("POST", "/api/jobs/start"),
 }
