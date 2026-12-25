@@ -28,6 +28,8 @@ Ein Auftrag, den eine Person mit einem von Zorec angebotenen Knopf vorbereitet h
 
 Ein Auftrag, der hängt oder sehr lange dauert, lässt sich auf seiner Seite beenden (Operator; Administrator bei Aufträgen nur für Administratoren; nur eine angemeldete Person, kein Token und keine KI). Du siehst zuerst, was er hinterlässt: den laufenden Schritt, was zurückgenommen wird, was bleibt. Er endet, sobald kein Befehl von ihm mehr auf einem Rechner läuft – jeder Befehl hat sein eigenes Zeitlimit –, sodass währenddessen kein anderer Auftrag an seinem Ziel arbeitet. Arbeit, die ein anderes System selbst tut (eine Aufgabe auf Proxmox, eine Aktualisierung auf einem anderen Knoten), wird nicht angehalten. Der Auftrag endet als **von dir beendet**; ein zweiter Druck während des Zurücknehmens hält auch das an.
 
+Eine Aktualisierung von OpsTend wartet auf laufende Aufträge, die ihr Neustart abschneiden würde. Ein Auftrag, dessen Schritte nach einem Neustart weiterlaufen (die Updates eines Hosts, ein Neustart des Rechners), hält sie nicht auf; das Ausrollen oder Aktualisieren einer Anwendung schon.
+
 Haben laufende Aufträge eine Aktualisierung von OpsTend aufgehalten, bietet die gescheiterte Aktualisierung **Trotzdem aktualisieren** an: ein eigener Auftrag, der sie beim Namen nennt und den eine Person freigibt. Er beendet zuerst genau diese Aufträge; wer nach zehn Minuten nicht beendet ist, wird vom Neustart abgeschnitten. Ein Auftrag, der mehr als eine Aktualisierung aufgehalten hat, erscheint unter **braucht dich**.
 
 ## Zertifikate

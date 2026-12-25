@@ -28,6 +28,8 @@ Un lavoro che una persona ha preparato con un pulsante proposto da Zorec riporta
 
 Un lavoro bloccato o molto lungo si può terminare dalla sua pagina (operatore; amministratore per i lavori riservati agli amministratori; solo una persona connessa, né un token né un'IA). Prima vedi cosa lascia: il passo in corso, cosa viene annullato, cosa resta. Finisce quando nessun suo comando è più in corso su una macchina – ogni comando ha il proprio limite di tempo –, così nessun altro lavoro agisce nel frattempo sulla sua destinazione. Il lavoro che un altro sistema fa da sé (un'attività su Proxmox, un aggiornamento su un altro nodo) non viene fermato. Il lavoro finisce come **terminato da te**; premendo di nuovo durante l'annullamento si ferma anche quello.
 
+Un aggiornamento di OpsTend aspetta i lavori in corso che il suo riavvio interromperebbe. Un lavoro i cui passi proseguono dopo un riavvio (gli aggiornamenti di un host, un riavvio della macchina) non lo trattiene; la distribuzione o l'aggiornamento di un'applicazione sì.
+
 Se lavori in corso hanno trattenuto un aggiornamento di OpsTend, l'aggiornamento fallito offre **Aggiorna comunque**: un lavoro a sé, che li nomina e che una persona approva. Termina prima esattamente quei lavori; quello non terminato dopo dieci minuti viene interrotto dal riavvio. Un lavoro che ha trattenuto più di un aggiornamento compare sotto **richiede te**.
 
 ## Certificati
