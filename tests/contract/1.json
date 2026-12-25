@@ -2495,6 +2495,12 @@
     "your_password"
    ]
   },
+  "POST /api/subscriptions/follow/{workload_id}": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "POST /api/subscriptions/household/{service}/reveal": {
    "required": [
     "path:service",
@@ -2529,6 +2535,12 @@
   },
   "POST /api/subscriptions/sync": {
    "required": [],
+   "body": []
+  },
+  "POST /api/subscriptions/vault/lost/{collection}/confirm": {
+   "required": [
+    "path:collection"
+   ],
    "body": []
   },
   "POST /api/tokens": {

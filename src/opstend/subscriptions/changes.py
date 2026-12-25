@@ -128,4 +128,5 @@ async def tick(rt: Runtime) -> None:
     await vault_job.tick(rt)
     if vault.vault_source(rt) is not None:
         await synced(rt, SYSTEM)
-    await caught_up(rt, SYSTEM)
+    if not rt.demo:  # its made-up applications and stand-in values would get jobs
+        await caught_up(rt, SYSTEM)
