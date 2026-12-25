@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import appaccess, vulndata
+from opstend.ai_tools import bridge
 from opstend.api import containers_api, settings_index_api
 from opstend.api.names import by_id_or_name
 from opstend.builder import discovery
@@ -27,12 +28,12 @@ from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
-from opstend.i18n import tr, translate
+from opstend.i18n import joined, tr, translate
 from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
 from opstend.settings_connections import NEXT
 from opstend.settings_index import GROUPS
-from opstend.subscriptions import lookup
+from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
     config_view,
@@ -879,11 +880,17 @@ def routes(
         return result
 
     @app.post("/api/workloads")
-    async def install(req: manager.InstallRequest, s: Any = Depends(operator)) -> Any:
+    async def install(
+        req: manager.InstallRequest,
+        s: Any = Depends(operator),
+        request: Request = None,  # type: ignore[assignment]  # none when called inside
+    ) -> Any:
         """Install an application. Secrets are encrypted at once. Returns the previewed job, which
         must be approved. An optional assessment job pins the checked images on its host
         and refuses installation when the report has gaps or serious findings.
         """
+        if by_a_tool(s, request):
+            typed_by_a_person(chosen(req), req.settings, req.secrets)
         return await install_with(req, s)
 
     async def install_with(
@@ -945,7 +952,7 @@ def routes(
             raise
         first = staged[0].id if staged else ""
         return await job(title, f"workload/{first}", [*steps, *then], s.user,
-                         reason=" ".join(r for r in reasons if r))  # fmt: skip
+                         reason=joined((r for r in reasons if r), " "))  # fmt: skip
 
     def record_bindings(user: str, workload_id: str, chosen: dict[str, str]) -> None:
         """A person's entry bound to an application is in the audit log: whose, which
@@ -959,13 +966,41 @@ def routes(
         """Who binds subscriptions: an administrator, and the caller's Directory name."""
         from opstend.api.subscriptions_api import person_of
 
-        return subscribed.Binder(admin=s.role == "admin", person=person_of(rt, s))
+        # A model never has an administrator's rights, whatever role its access claims.
+        return subscribed.Binder(admin=s.role == "admin" and not s.ai, person=person_of(rt, s))
+
+    def by_a_tool(s: Any, request: Request | None) -> bool:
+        """A model asks itself, or the values are a model's (a button of Zorec)."""
+        return s.ai or (request is not None and bridge.SESSION in request.scope)
+
+    def typed_by_a_person(
+        adapter: Adapter, settings: dict[str, Any], secrets: dict[str, str]
+    ) -> None:
+        """No password or key comes from a model (docs/design-subscriptions.md)."""
+        secret = {x.name for x in adapter.settings if x.type == SettingType.SECRET}
+        if names := sorted({*secrets, *(secret & set(settings))}):
+            raise HTTPException(
+                403,
+                tr("{names}: a password or key is typed by a person on its page, never handed "
+                   "over by an AI.", names=", ".join(names)),
+            )  # fmt: skip
 
     def checked(
         adapter: Adapter, chosen: dict[str, str], s: Any, before: dict[str, str] | None = None
     ) -> dict[str, str]:
         """`subscribed.check` for a request: the same rule on every way that takes
         `subscriptions` (installation, its preview, a change on the tab)."""
+        if s.ai and any(
+            store.person_of(holder) is not None and (before or {}).get(service) != holder
+            for service, holder in chosen.items()
+        ):
+            # Whoever gives an application their own sign-in does so themselves: text a model
+            # read could otherwise make it do that, and a policy approve the job.
+            raise HTTPException(
+                403,
+                tr("An AI cannot let an application use a person's entry. Ask the person to "
+                   "press the button Zorec offers, or to choose it on the application's page."),
+            )  # fmt: skip
         try:
             return subscribed.check(rt, adapter, chosen, binder(s), before)
         except PermissionError as exc:
@@ -1106,9 +1141,11 @@ def routes(
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
         ]
-        reason = " ".join(
+        # Every sentence keeps its template: a job is read in the reader's language, also
+        # one a model prepared.
+        reason = joined(
             [
-                sentences(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
+                *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                 *notes,
                 *(
                     [tr("Install the exact images from assessment {id}.", id=req.assessment)]
@@ -1117,7 +1154,13 @@ def routes(
                 ),
                 *used,
                 *uses.warnings(w),
-            ]
+                *subscribed.bindings_said(
+                    rt,
+                    w.name,
+                    {k: v for k, v in w.subscriptions.items() if v != subscribed.TYPED},
+                ),
+            ],
+            " ",
         )
         return (
             w,
@@ -1409,7 +1452,10 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/settings")
     async def change_settings(
-        workload_id: str, body: NewSettings, s: Any = Depends(operator)
+        workload_id: str,
+        body: NewSettings,
+        s: Any = Depends(operator),
+        request: Request = None,  # type: ignore[assignment]  # none when called inside
     ) -> Any:
         """Change settings of an installed application. Only what a person set can change,
         and only settings of the adapter version the application runs: a setting that only
@@ -1421,6 +1467,11 @@ def routes(
             raise HTTPException(
                 409, tr("Only a running application can be changed like this. Start it first.")
             )
+        if by_a_tool(s, request):
+            typed_by_a_person(
+                sealed(adapter, {**w.subscriptions, **body.subscriptions}, w.secrets),
+                body.settings, body.secrets,
+            )  # fmt: skip
         chosen = checked(adapter, body.subscriptions, s, w.subscriptions)
         rebound = {k: v for k, v in chosen.items() if w.subscriptions.get(k, subscribed.TYPED) != v}
         binding = {**w.subscriptions, **chosen}
@@ -1496,8 +1547,14 @@ def routes(
             f"workload/{w.id}",
             [Step(action="workload.configure", params=params)],
             s.user,
-            reason=tr(
-                "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+            reason=joined(
+                [
+                    tr(
+                        "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                    ),
+                    *subscribed.bindings_said(rt, w.name, rebound),
+                ],
+                " ",
             ),
         )
 

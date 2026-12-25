@@ -3,5 +3,9 @@
   "application.setting": "app/settings/{name}",
   "application.backups": "apps/{app}/backups",
   "application.jobs": "apps/{app}/past",
-  "identity.import": "users/identity/import"
+  "identity.import": "users/identity/import",
+  "subscriptions.search": "subscriptions/search",
+  "subscriptions.service": "subscriptions/tiles/{name}",
+  "subscriptions.new_service": "subscriptions/add-open",
+  "subscriptions.password_manager": "subscriptions/vault"
 }

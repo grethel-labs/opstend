@@ -243,3 +243,15 @@ test("equal names in one answer get ids of their own, and each button sends its 
     { tool: "second", arguments: {} },
   ]);
 });
+
+test("he brings a service of My subscriptions forward, also one without an entry", async ({ page: tab }) => {
+  await stub(tab, [
+    step("navigate", "#/subscriptions/mine"),
+    step("invoke", "subscriptions/search", { action: "set", value: "tmdb" }),
+    step("highlight", "subscriptions/tiles/tmdb"),
+  ]);
+  await settled(tab, "/jobs");
+  await ask(tab);
+  await expect(tab.getByRole("searchbox", { name: "Search services" })).toHaveValue("tmdb");
+  await expect(element(tab, "subscriptions/tiles/tmdb")).toBeVisible();
+});

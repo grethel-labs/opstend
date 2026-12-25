@@ -136,6 +136,12 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
                 "/api/model-service/replace",
                 # A review on a copy; for an AI the job waits for a person.
                 "/api/workloads/{id}/reviews",
+                # Subscriptions (#577): each prepares a job or only reads the password
+                # manager again; no value goes in or out.
+                "/api/workloads",
+                "/api/subscriptions/follow/{id}",
+                "/api/subscriptions/vault",
+                "/api/subscriptions/sync",
             ), "a new route that changes something needs a look at what it can do"
 
 

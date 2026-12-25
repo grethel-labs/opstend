@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import ai_keys, openbao
+from opstend.ai_tools import bridge
 from opstend.api.auth import Role, Session
 from opstend.i18n import tr
 from opstend.subscriptions import changes, services, store, vault
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
 ORDER = ("vault-person", "vault-household", "openbao-person", "openbao-household")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
+MODEL_PAUSE = 60.0  # seconds between two reads a model asks for
 
 
 def _stamp(text: str) -> str:
@@ -81,16 +83,29 @@ def person_of(rt: Runtime, s: Session) -> str | None:
     return ai_keys.person_of(rt.store.get("user", s.user))
 
 
+def person_behind(rt: Runtime, s: Session) -> str | None:
+    """Whose question Zorec answers, only to say whether they have an entry of their own
+    and where it is used. It gives no right: what may be bound asks `person_of`."""
+    if s.ai and s.user.startswith("zorec:"):
+        return person_of(rt, replace(s, user=s.user.removeprefix("zorec:")))
+    return person_of(rt, s)
+
+
 def view(
     rt: Runtime,
     vault_state: vault.VaultStatus,
     me: str | None,
     admin: bool = False,
     only_mine: bool = False,
+    own: str | None = None,
 ) -> dict[str, Any]:
     """Every service with who has it and which applications use it, as `me` (the
     caller's holder, `person:<name>`, or None) may see it: the household's and one's own;
-    other people's only for an administrator. `only_mine`: one's own alone. Never a value."""
+    other people's only for an administrator. `only_mine`: one's own alone. `own`: the holder
+    `person_behind`, of whom only that there is an entry, and where it is used, is told.
+    Never a value."""
+    own = own or me
+    mine: set[str] = set()
 
     def visible(holder: str) -> bool:
         if holder == me:
@@ -104,6 +119,8 @@ def view(
 
     def add(holder: str, service: str, where: str, filled: Iterable[str], at: str) -> None:
         found = known.get(service)
+        if holder == own:
+            mine.add(service)
         if found is None or not visible(holder):
             return
         names = set(filled)
@@ -128,7 +145,7 @@ def view(
         if w.get("state") == "removed":
             continue
         for sid, holder in sorted((w.get("subscriptions") or {}).items()):
-            if holder == "typed" or not visible(holder):
+            if holder == "typed" or not (visible(holder) or holder == own):
                 continue
             used.setdefault(sid, []).append(
                 {"workload": w["id"], "name": w.get("name", w["id"]), "holder": holder}
@@ -143,6 +160,7 @@ def view(
                 "fields": list(s.fields),
                 "own": s.own,
                 "holders": held.get(s.id, []),
+                "own_entry": s.id in mine,
                 "used_by": used.get(s.id, []),
             }
             for s in sorted(services.known(rt.store).values(), key=lambda x: x.name.lower())
@@ -180,6 +198,8 @@ def routes(
             )
         return f"person:{who}"
 
+    braked = [float("-inf")]  # when a model last had the password manager read
+
     async def guarded(call: Any) -> Any:
         try:
             return await call
@@ -213,7 +233,8 @@ def routes(
         `person:<name>`, where they were found, which fields are filled, when changed,
         `mine` for your own; a holder can have a row from the password manager and one
         from OpenBao, in the order of the lookup) and which applications use it
-        (`used_by`); `vault` says whether the password manager is connected, its `state`
+        (`used_by`); `own_entry` says whether you have an entry of your own (also to
+        Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state`
         (as in `GET /api/subscriptions/vault`) and when it was read last. Other people's
         entries are shown to administrators only. Never a value. A service without
         domains is one people sign in to with an account of several services (Google,
@@ -221,7 +242,9 @@ def routes(
         `opstend` set to the service's id."""
         who = person_of(rt, s)
         me = f"person:{who}" if who else None
-        return view(rt, await vault.status(rt), me, admin=s.role == Role.ADMIN and not s.ai)
+        behind = person_behind(rt, s)
+        return view(rt, await vault.status(rt), me, admin=s.role == Role.ADMIN and not s.ai,
+                    own=f"person:{behind}" if behind else None)  # fmt: skip
 
     @app.get("/api/subscriptions/mine", tags=["Subscriptions"])
     async def mine(s: Session = Depends(person)) -> dict[str, Any]:
@@ -345,13 +368,18 @@ def routes(
         return {"jobs": jobs}
 
     @app.post("/api/subscriptions/follow/{workload_id}", tags=["Subscriptions"])
-    async def follow_now(workload_id: str, s: Session = Depends(operator)) -> dict[str, str]:
+    async def follow_now(
+        workload_id: str, request: Request, s: Session = Depends(operator)
+    ) -> dict[str, str]:
         """Ask for the job that takes the changed values of an application's subscriptions
         over (also one refused or failed before). It waits for approval like every change;
         answers its id."""
         if rt.store.get("workload", workload_id) is None:
             raise HTTPException(404, tr("There is no application {name}.", name=workload_id))
-        reason = tr("Asked for on the application's page.")
+        # A tool asks too (Zorec's button, another AI): that is not the application's page.
+        asked_by_a_tool = s.ai or bridge.SESSION in request.scope
+        reason = (tr("Asked for through an AI tool.") if asked_by_a_tool
+                  else tr("Asked for on the application's page."))  # fmt: skip
         made = await guarded(configure.follow_source(rt, workload_id, s.user, reason))
         if made is None:
             raise HTTPException(409, tr("There is nothing to take over now."))
@@ -363,6 +391,14 @@ def routes(
         `state`, when it was read (`last_sync`) and how many entries changed; who has
         which collection stays with `GET /api/subscriptions/vault` (administrators), and
         the `jobs` for the applications whose values now differ."""
+        if s.ai:
+            # Each read signs in at the password manager: a model in a loop must not get
+            # OpsTend's account locked. A person's button always reads.
+            if time.monotonic() - braked[0] < MODEL_PAUSE:
+                known = await vault.status(rt)
+                return {"connected": known.connected, "state": known.state,
+                        "last_sync": known.last_sync, "changed": 0, "jobs": []}  # fmt: skip
+            braked[0] = time.monotonic()
         found, jobs = await changes.synced(rt, s.user)
         return {"connected": found.status.connected, "state": found.status.state,
                 "last_sync": found.status.last_sync, "changed": len(found.changed),

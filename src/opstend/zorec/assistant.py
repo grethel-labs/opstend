@@ -1081,6 +1081,7 @@ class Zorec:
                 page=page,
                 may_change=mode == Mode.EDIT,
                 host_guidance=toolbox.is_admin,
+                admin=toolbox.is_admin,
                 application_guidance=toolbox.session.role == Role.OPERATOR and not agent,
             )
             rules.append(TOOL_UI_RULE.format(pages=PAGES))

@@ -72,7 +72,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
 | `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
 | `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
-| `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
+| `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `own_entry` says whether you have an entry of your own (also to Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
 | `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
 | `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
@@ -2003,7 +2003,8 @@ fields; per service who has credentials for it (`holders`: the household or
 `person:<name>`, where they were found, which fields are filled, when changed,
 `mine` for your own; a holder can have a row from the password manager and one
 from OpenBao, in the order of the lookup) and which applications use it
-(`used_by`); `vault` says whether the password manager is connected, its `state`
+(`used_by`); `own_entry` says whether you have an entry of your own (also to
+Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state`
 (as in `GET /api/subscriptions/vault`) and when it was read last. Other people's
 entries are shown to administrators only. Never a value. A service without
 domains is one people sign in to with an account of several services (Google,
