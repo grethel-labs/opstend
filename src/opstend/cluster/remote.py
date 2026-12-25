@@ -18,6 +18,7 @@ import httpx
 
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError, Result, Runner
+from opstend.core.inflight import counted
 
 
 class ClusterRunner(Runner):
@@ -31,6 +32,7 @@ class ClusterRunner(Runner):
     def available(self, program: str) -> bool:
         return True
 
+    @counted
     async def run(
         self,
         argv: list[str],
@@ -67,6 +69,7 @@ class ClusterRunner(Runner):
     # passes through the node that leads.
     reads_secrets = True
 
+    @counted
     async def run_with_secret(
         self,
         argv: list[str],

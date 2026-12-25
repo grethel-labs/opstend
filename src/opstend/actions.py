@@ -56,6 +56,8 @@ class Backend(Protocol):
     async def verify(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> bool: ...
 
     reversible: frozenset[str]  # the actions that `undo` can really take back
+    # Set by the runtime: ends the jobs an update of OpsTend was approved to interrupt.
+    interrupt: Callable[[Any, list[str]], Awaitable[None]] | None
 
     async def undo(self, action: str, params: dict[str, Any], result: dict[str, Any]) -> None: ...
 
@@ -521,7 +523,10 @@ def admin_only(steps: Any) -> bool:
     `ADMIN_ONLY`, or one of a panel whose adapter asks for an administrator."""
     from opstend.workloads.panel_run import admin_only as panel_admin_only
 
-    return any(step.action in ADMIN_ONLY or panel_admin_only(step) for step in steps)
+    return any(
+        step.action in ADMIN_ONLY or panel_admin_only(step) or step.params.get("ends_admin_jobs")
+        for step in steps
+    )
 
 
 async def follow_model_service(slot: Any, action: str, p: dict[str, Any]) -> None:
@@ -2377,6 +2382,10 @@ def _needs_source(
     return check
 
 
+# Seconds an update that ends the jobs in its way waits for them (`Runtime._end_for_update`).
+END_WAIT = 600
+
+
 def _grace_minutes() -> int:
     from opstend.updates import selfupdate
 
@@ -2390,6 +2399,19 @@ def _names_jobs_in_the_way(
 
     def say(params: dict[str, Any]) -> str:
         text = describe(params)
+        if titles := params.get("interrupt_titles"):
+            return str(trn(
+                "{text}. OpsTend first ends these running jobs and takes back what it can: "
+                "{jobs}. If one has not ended after {minutes} minute, the update restarts "
+                "anyway and that job ends as stopped with its node",
+                "{text}. OpsTend first ends these running jobs and takes back what it can: "
+                "{jobs}. If one has not ended after {minutes} minutes, the update restarts "
+                "anyway and that job ends as stopped with its node",
+                text=text,
+                jobs=", ".join(titles),
+                minutes=END_WAIT // 60,
+                by="minutes",
+            ))  # fmt: skip
         if backend.in_the_way is None:
             return text
         running, approved = backend.in_the_way(params["node"])
@@ -2465,6 +2487,11 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             async def execute(params: dict[str, Any], ctx: Context) -> dict[str, Any]:
                 if real in WITH_JOB or real in REBUILDS:  # it says on its job how far it is
                     params = {**params, "job": ctx.job.id}
+                # Only the update of OpsTend ends other jobs: the engine keeps that one for a
+                # person (`jobs.PERSON_WITH`). A parameter of this name means nothing else.
+                ends = real == "opstend.self_update" and params.get("interrupt")
+                if ends and backend.interrupt is not None:
+                    await backend.interrupt(ctx.job, params["interrupt"])
                 return await backend.call(real, params)
 
             async def check(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
@@ -2510,6 +2537,7 @@ class DemoBackend:
         self.router: Any = None  # the demo's routers are only its data
         # Set by the runtime, as for `LiveBackend`.
         self.in_the_way: Callable[[str], tuple[list[str], list[str]]] | None = None
+        self.interrupt: Callable[[Any, list[str]], Awaitable[None]] | None = None
 
     async def _wait(self, factor: float = 1.0) -> None:
         await asyncio.sleep(self.delay * factor)
@@ -2924,6 +2952,7 @@ class LiveBackend:
         # Set by the runtime: (node id) -> the jobs a restart of OpsTend there would cut
         # off, running and approved; and those its announced restart waits for now.
         self.in_the_way: Callable[[str], tuple[list[str], list[str]]] | None = None
+        self.interrupt: Callable[[Any, list[str]], Awaitable[None]] | None = None
         self.restart_waits: Callable[[str], list[str] | None] = lambda _node: None
 
     # How long a job waits for OpenBao before it gives up (OpsTend restarts OpenBao, or
@@ -3314,7 +3343,10 @@ class LiveBackend:
             told = node.get("update_result") or {}
             if told.get("version") == version and told.get("at", "") > before and not told["ok"]:
                 if told.get("jobs"):
-                    raise Untouched(_not_restarted(name, told["jobs"]))
+                    raise Untouched(
+                        _not_restarted(name, told["jobs"]),
+                        {"in_the_way": told["jobs"], "node": node_id, "version": version},
+                    )
                 raise RuntimeError(
                     tr(
                         "{name} could not be updated: {reason}",

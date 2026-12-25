@@ -26,6 +26,7 @@ from typing import Any
 
 from opstend import agent_rules, distro_profiles
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
+from opstend.core.inflight import counted
 
 log = logging.getLogger("opstend.agent")
 
@@ -458,6 +459,7 @@ class AgentRunner(Runner):
                     raise
             await asyncio.sleep(0.2)
 
+    @counted
     async def run(
         self,
         argv: list[str],

@@ -455,6 +455,9 @@ def hold(path: Path, jobs: list[dict[str, str]]) -> None:
     part.replace(path)
 
 
+TITLE_CUT = 200  # characters of a job's title that are read back
+
+
 def running_jobs(path: Path, fresh: float = HOLDS_FRESH) -> list[str]:
     """The titles of the jobs the service said run, if it said so just now. Read as root
     from a file the service writes: small, and nothing but titles is taken from it."""
@@ -462,7 +465,7 @@ def running_jobs(path: Path, fresh: float = HOLDS_FRESH) -> list[str]:
         with path.open("rb") as f:
             found = json.loads(f.read(256 * 1024))
         at = datetime.fromisoformat(found["at"])
-        jobs = [str(j["title"])[:200] for j in found["jobs"]]
+        jobs = [str(j["title"])[:TITLE_CUT] for j in found["jobs"]]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return []
     if at.tzinfo is None or abs(datetime.now(UTC) - at) > timedelta(seconds=fresh):

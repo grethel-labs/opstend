@@ -38,6 +38,25 @@ A job a person prepared with a button Zorec offered says **Prepared by Zorec** o
 and in its `job.preview` entry of the log (`drafted_by`); the person stays the one who asked
 for it. What the job tells when it fails: [notifications](notifications.md).
 
+## End a running job
+
+A job that hangs or takes very long can be ended from its page (operator; administrator
+for administrator-only jobs; a person signed in, not a token or an AI). You first see what
+it leaves behind: the step under way, what is taken back, what stays. It ends once no
+command of it is under way on a machine - each command has its own time limit - so no other
+job works on its target meanwhile. Work another system does by itself (a task on Proxmox,
+an update on another node) is not stopped. The job ends as **Ended by** you; pressing
+again while it takes back stops that too.
+
+An update of OpsTend waits for running jobs its restart would cut off. A job whose
+steps carry on after a restart (the updates of a host, a reboot) does not hold it up; an
+application's deployment or update does.
+
+If running jobs held up an update of OpsTend, the failed update offers **Update anyway**:
+a job of its own, which names them and which a person approves. It ends exactly those
+jobs first; one that has not ended after ten minutes is cut off by the restart. A job
+that has held up more than one update shows under **needs you**.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).
