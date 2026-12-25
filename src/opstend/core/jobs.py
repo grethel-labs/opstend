@@ -171,7 +171,6 @@ class Job(Localized):
     # Does not wait for the maintenance window (an acute risk).
     urgent: bool = False
     message: str = ""
-    zorec_summary: str | None = None
     # "zorec": a person prepared it with a button Zorec offered. The server says so (`DRAFTED_BY`).
     drafted_by: str = ""
 
