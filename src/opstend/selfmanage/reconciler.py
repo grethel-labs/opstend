@@ -453,7 +453,7 @@ class Reconciler:
             return None
         name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
         return Proposal(
-            Category.NETWORK,
+            Category.HARDENING,
             f.target,
             tr("Allow SSH keys only on {name}", name=name),
             tr(

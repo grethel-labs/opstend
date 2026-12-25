@@ -147,7 +147,7 @@ function ByItself() {
   if (!data) return <Loading />;
   const names: Record<string, string> = {
     restart: t("Restarts"), reschedule: t("Moving to another machine"), patch: t("Security updates"), upgrade: t("Upgrades"),
-    quarantine: t("Quarantine"), network: t("Network changes"), deploy: t("Installations"), backup: t("Backups"),
+    quarantine: t("Quarantine"), network: t("Network changes"), hardening: t("Security fixes"), deploy: t("Installations"), backup: t("Backups"),
     power: t("Switching on and off"), sandbox: t("Sandboxes"), system: t("System services"), maintenance: t("Maintenance"),
   };
   const sorted = (rule: string) => Object.entries(data.autonomy).filter(([, r]) => r === rule).map(([k]) => names[k] ?? k).join(", ");

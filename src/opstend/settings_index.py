@@ -186,6 +186,13 @@ def _areas() -> list[tuple[str, str, str]]:
         ("upgrade", tr("Feature updates and firmware"), ""),
         ("quarantine", tr("Take exposed services offline"), ""),
         ("network", tr("Network changes"), ""),
+        (
+            "hardening",
+            tr("Fix security findings"),
+            tr(
+                "Changes that fix a security finding, such as allowing SSH sign-in with keys only. A fix you start from a finding always waits for your approval. With “report only”, OpsTend also offers none on its own."
+            ),
+        ),
         ("deploy", tr("Create and change services"), ""),
         ("backup", tr("Backups"), ""),
         ("power", tr("Power actions"), ""),

@@ -31,6 +31,7 @@ class Category(StrEnum):
     UPGRADE = "upgrade"  # feature updates (OpsTend, Proxmox, firmware, apps)
     QUARANTINE = "quarantine"  # withdraw exposure of a critically vulnerable service
     NETWORK = "network"  # changes on switches, VLANs, firewall
+    HARDENING = "hardening"  # changes that fix a security finding
     DEPLOY = "deploy"  # create or change workloads
     BACKUP = "backup"  # run backups and restore tests
     POWER = "power"  # start/stop/reboot guests and hosts
@@ -47,6 +48,7 @@ DISRUPTIVE = {
     Category.UPGRADE,
     Category.POWER,
     Category.NETWORK,
+    Category.HARDENING,
     Category.MAINTENANCE,
 }
 
@@ -112,6 +114,7 @@ class Policy(Model):
             Category.UPGRADE: Autonomy.PROPOSE,
             Category.QUARANTINE: Autonomy.PROPOSE,
             Category.NETWORK: Autonomy.PROPOSE,
+            Category.HARDENING: Autonomy.PROPOSE,
             Category.DEPLOY: Autonomy.PROPOSE,
             Category.BACKUP: Autonomy.AUTO,
             Category.POWER: Autonomy.PROPOSE,
@@ -140,6 +143,13 @@ class Policy(Model):
             autonomy = {
                 **autonomy,
                 Category.MAINTENANCE.value: autonomy.get(Category.RESTART.value, Autonomy.PROPOSE),
+            }
+        # One stored before `hardening` existed: these changes ran under `network`, and
+        # its rule keeps holding for them until somebody sets theirs.
+        if Category.HARDENING.value not in autonomy and autonomy:
+            autonomy = {
+                **autonomy,
+                Category.HARDENING.value: autonomy.get(Category.NETWORK.value, Autonomy.PROPOSE),
             }
         return autonomy
 
