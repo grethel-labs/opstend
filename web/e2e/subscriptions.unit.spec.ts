@@ -28,6 +28,11 @@ test("search finds by name, id and domain; set services come first", () => {
   expect(counts(list, "spot", ["video", "music"]).by).toEqual({ video: 0, music: 1 });
 });
 
+test("a service the fleet added comes first among those without an entry", () => {
+  const list = [svc("netflix", "Netflix"), svc("tmdb", "TMDB"), svc("mine", "Mine", { own: true }), svc("set", "Set", { holders: [held] })];
+  expect(filterServices(list, { category: "all", q: "", setOnly: false }).map((s) => s.id)).toEqual(["set", "mine", "netflix", "tmdb"]);
+});
+
 test("an entry is complete only with every field filled", () => {
   const s = svc("os", "OpenSubtitles", { fields: ["username", "password", "api_key"] });
   expect(complete(s, held)).toBe(false);

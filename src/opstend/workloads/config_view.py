@@ -422,7 +422,7 @@ async def compose(
     stored = {sid: rt.store.get("secret", sid) for sid in w.secrets.values()}
     secrets = {sid: {"updated_at": doc.get("updated_at")} for sid, doc in stored.items() if doc}
     mine = [j.model_dump(mode="json") for j in jobs if j.target == f"workload/{w.id}"]
-    return view(
+    found_view = view(
         w,
         _localized(running),
         _localized(found),
@@ -437,6 +437,10 @@ async def compose(
         subscriptions=await subscribed.state(rt, w, running) if running else {},
         names=await subscribed.own_names(rt, w, running, person) if running and person else {},
     )
+    # The count of "Where it lies", as Settings, Secrets counts it: the stored secrets of
+    # the application, also those of its subscriptions and services.
+    found_view["secrets_held"] = held_by(rt.store).get(f"workload/{w.id}", 0)
+    return found_view
 
 
 def summary(w: Workload, found: dict[str, Any], held: Mapping[str, int]) -> dict[str, Any]:

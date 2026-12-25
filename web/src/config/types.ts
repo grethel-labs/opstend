@@ -24,6 +24,7 @@ export type HistoryEntry = {
 export type AppConfig = {
   application: string; adapter_version: string;
   openbao: { path: string; state: "ready" | "sealed" | "down" | "none" };
+  secrets_held: number; // the stored secrets, counted like Settings, Secrets
   blocks: ConfigBlock[]; needs: Need[]; history: HistoryEntry[];
 };
 export type ConfigExport = { adapter: string; adapter_version: string; settings: Record<string, unknown>; left_out: string[] };

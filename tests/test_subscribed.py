@@ -570,3 +570,12 @@ def test_what_a_job_notes_of_the_entry_says_nothing_of_its_value(client, monkeyp
         job = follow(client)
         noted.append(client.get(f"/api/jobs/{job}").json()["job"]["steps"][0]["params"]["seen"])
     assert noted[0] == noted[1]  # the same entry, whatever it holds
+
+
+def test_the_tab_counts_the_secrets_like_settings_secrets(client):
+    """#649: a subscription's credential is a stored secret like the others."""
+    tab = client.get("/api/workloads/media-library/config").json()
+    rows = client.get("/api/secrets/applications").json()["applications"]
+    row = next(r for r in rows if r["id"] == "media-library")
+    assert tab["secrets_held"] == row["secrets"]
+    assert row["secrets"] > len(next(b for b in tab["blocks"] if b["kind"] == "secrets")["items"])
