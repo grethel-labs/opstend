@@ -83,6 +83,32 @@ def own(store: Store, host: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def node_of(store: Store, host_id: str) -> tuple[str, str] | None:
+    """The (cluster, node name) of the Linux host `host_id` in its own Proxmox system,
+    when OpsTend runs on a Proxmox VE server: only when exactly one system of its own and
+    one of that system's nodes are this machine (#929)."""
+    host = store.get("host", host_id) or {}
+    address = host.get("address")
+    if host.get("platform") != "linux" or not (host.get("facts") or {}).get("proxmox"):
+        return None
+    clusters = [
+        str(doc.get("cluster"))
+        for doc in store.list("integration")
+        if doc.get("type") == "proxmox"
+        and own_token(str(doc.get("token_id") or ""))
+        and any(urlsplit(str(u)).hostname == address for u in doc.get("urls", []))
+    ]
+    if len(clusters) != 1:
+        return None
+    prefix = f"pve:{clusters[0]}:node:"
+    nodes = [
+        node.removeprefix(prefix)
+        for node, linux in machines.pairs(store.list("host")).items()
+        if linux == host_id and node.startswith(prefix)
+    ]
+    return (clusters[0], nodes[0]) if len(nodes) == 1 else None
+
+
 def lacking(store: Store, host: dict[str, Any]) -> list[str]:
     """The privileges OpsTend's role lacks on the Proxmox system of this machine."""
     doc = own(store, host)

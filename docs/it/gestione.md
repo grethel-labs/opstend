@@ -277,9 +277,15 @@ strumento che crea il disco cloud-init (`genisoimage` o `xorriso`). Se ne manca 
 l'offerta e l'anteprima indicano il pacchetto da installare prima.
 
 Per ora una macchina virtuale su libvirt è raggiungibile solo dal computer che la esegue,
-anche per un'applicazione installata direttamente al suo interno. Un'applicazione non può
-ancora spostarsi in una macchina virtuale se è raggiunta da una porta del suo host o è
-pubblicata, o se essa e altre applicazioni si raggiungono direttamente o come servizio.
+anche per un'applicazione installata direttamente al suo interno. Un'applicazione spostata in
+una macchina virtuale di Proxmox VE mantiene le sue porte su quel server: il server inoltra
+ciascuna alla macchina, e solo dopo aver visto che l'indirizzo appartiene alla scheda di rete
+della macchina. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
+altrimenti l'applicazione non sarà più raggiungibile quando l'indirizzo cambia. Per ora è
+rifiutato: lo spostamento in una macchina libvirt finché una porta è in uso, e in qualsiasi
+macchina virtuale per un'applicazione pubblicata, con una porta UDP, con accesso diretto a
+internet e una porta sul suo host, o che altre applicazioni raggiungono direttamente o come
+servizio (o che ne raggiunge altre direttamente).
 
 ## Alta disponibilità con Proxmox
 

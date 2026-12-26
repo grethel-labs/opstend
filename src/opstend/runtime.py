@@ -1784,6 +1784,10 @@ class Runtime:
         for prefix, adapter in self.integrations.compute.items():
             if host_id.startswith(prefix) and isinstance(adapter, Proxmox):
                 return adapter
+        # OpsTend on the Proxmox VE server itself: the host is one of the system's nodes.
+        if found := pve_on_node.node_of(self.store, host_id):
+            system = self.integrations.compute.get(f"pve:{found[0]}:")
+            return system if isinstance(system, Proxmox) else None
         return None
 
     def refresh_integrations(self) -> None:
