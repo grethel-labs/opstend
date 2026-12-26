@@ -12,8 +12,8 @@ import { ADMIN_PORTS, words, type Check, type EntryState, type Kind, type OfApp,
 
 /** The sign-in service and its groups. A form appears when it has answered (or failed):
  * what comes late would move the buttons under a person's finger, and a click is lost. */
-function useSignIns() {
-  const { data, error } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+function useSignIns(asked: boolean) {
+  const { data, error } = useData<SignInGroups>(asked ? "/api/publications/sign-in-groups" : null, []);
   return { data, ready: data !== null || error !== null };
 }
 
@@ -73,7 +73,8 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
   const [rules, setRules] = useState<Rule[]>([]);
   const [pathGroups, setPathGroups] = useState<string[]>([]);
   const { checks, error, check, forget } = useChecks();
-  const signIns = useSignIns();
+  // Asked when the form is opened: a page that only offers it needs no answer yet.
+  const signIns = useSignIns(open);
   if (!open) return <div className="item"><div><Button id={id} name={t("Add a public entry")} small effect="look" data-testid="add-entry" onPress={() => setOpen(true)} /></div></div>;
   const chosen = ports[port] ?? ports[0];
   const closed = chosen.closed_paths ?? [];
@@ -129,7 +130,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const t = useT();
   const id = "public/publish";
   const { data: targets } = useData<Targets>("/api/publications/targets");
-  const signIns = useSignIns();
+  const signIns = useSignIns(true);
   const signInService = signIns.data;
   const defaultSignIn = !!signInService?.provider;
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "workload");

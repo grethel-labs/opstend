@@ -247,3 +247,14 @@ test("the form to publish appears whole: what comes late does not move its butto
   answer();
   await expect(page.getByTestId("publish-form")).toContainText("no sign-in service runs");
 });
+
+test("a page that only offers to publish does not ask for the sign-in service yet", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/publications/sign-in-groups", (route) => { asked += 1; return route.fallback(); });
+  await page.goto("/#/apps/kuma");
+  await page.getByTestId("add-entry").waitFor();
+  await page.waitForLoadState("networkidle");
+  expect(asked).toBe(0);
+  await page.getByTestId("add-entry").click();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+});
