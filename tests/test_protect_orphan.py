@@ -236,7 +236,7 @@ async def test_the_data_is_as_before_after_going_back(world):
     before = world.state()
     original = volume_adopt.apply
 
-    def half(root, plan, disk):
+    def half(root, plan, disk, **how):
         original(root, dict(list(plan.items())[:3]), disk)
         raise vo.Refused("changed", path="x")
 
@@ -244,9 +244,11 @@ async def test_the_data_is_as_before_after_going_back(world):
     try:
         calls = []
 
-        def once(root, plan, disk):
+        def once(root, plan, disk, **how):
             calls.append(1)
-            return half(root, plan, disk) if len(calls) == 1 else original(root, plan, disk)
+            if len(calls) == 1:
+                return half(root, plan, disk)
+            return original(root, plan, disk, **how)
 
         volume_adopt.apply = once
         with pytest.raises(RuntimeError, match="back as it was"):
