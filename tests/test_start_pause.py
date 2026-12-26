@@ -87,3 +87,13 @@ def test_an_exit_of_the_web_server_keeps_its_status_and_a_restart_never_waits(tm
 
     assert start_pause.run(tmp_path, startup_failed) == 3
     assert ran[-1][-1] == "3"
+
+
+def test_a_restart_for_an_update_neither_waits_nor_counts_also_after_many_failures(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(start_pause.os, "execv", lambda path, argv: ran.append(argv))
+    fail(tmp_path, 40, version=start_pause.__version__)
+    before = (tmp_path / start_pause.FILE).read_text()
+    for _ in range(20):
+        assert start_pause.run(tmp_path, lambda: 75) == 75
+    assert not ran and (tmp_path / start_pause.FILE).read_text() == before
