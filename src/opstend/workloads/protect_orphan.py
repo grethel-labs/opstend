@@ -152,8 +152,8 @@ async def _can_share(machine: Linux, name: str, members: list[str]) -> None:
             tr(
                 "{name} shares its data with {others}, and Podman {version} on this host "
                 "cannot show one volume to containers with different user ranges. Remove "
-                "all copies but one (their volumes stay), then create that one anew. "
-                "Nothing was changed.",
+                "all copies but one (their volumes stay), then create that one anew; or update "
+                "this host to Podman 5. Nothing was changed.",
                 name=name, others=", ".join(m for m in members if m != name), version=version,
             )
         )  # fmt: skip
