@@ -97,9 +97,3 @@ Net-SNMP 5.9 su Debian 13, ma non su switch, firewall o access point hardware; U
 con risposte registrate ([sorgenti di rete](../network-sources.md#kinds-of-source)). I
 server arm64 e veri Mac e telefoni oltre ai test nel browser non sono stati provati. Vedi
 la [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
-
-Su Debian 12 due cose non funzionano ancora: con il suo Podman 4.3 non si installano le
-applicazioni con un elenco di destinazioni consentite per le connessioni in uscita, perché il
-loro proxy in uscita non parte ([#924](https://github.com/grethel-labs/opstend/issues/924)); con il suo restic 0.14 non si può aggiungere
-alcun percorso di archiviazione, quindi non c'è un backup fuori dalla flotta ([#925](https://github.com/grethel-labs/opstend/issues/925)).
-L'archivio dei segreti (OpenBao) si installa.

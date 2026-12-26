@@ -738,7 +738,6 @@ class AuditYears(Group):
         return out
 
     @staticmethod
-    @staticmethod
     def _who_starts(rt: Runtime) -> str:
         level = rt.policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE)
         if level == Autonomy.AUTO:
