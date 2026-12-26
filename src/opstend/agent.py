@@ -393,6 +393,7 @@ class Agent:
         os.replace(made, self.path)
         if os.geteuid() == 0:
             keep_running_through_updates()
+            await asyncio.to_thread(self.registry.sweep)
             await asyncio.to_thread(complete_distro_profiles)
         log.info("agent listening on %s", self.path)
         watchers = (
@@ -495,13 +496,16 @@ class AgentRunner(Runner):
         return "local"
 
     async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
-        reader, writer = await self._connect()
-        try:
-            writer.write(json.dumps({"op": "commands", "key": key, "stop": stop}).encode() + b"\n")
-            await writer.drain()
-            data = json.loads(await reader.readline() or b"{}")
-        finally:
-            writer.close()
+        # An agent that does not answer must not hold up who asks.
+        async with asyncio.timeout(40 if stop else 5):
+            reader, writer = await self._connect()
+            try:
+                request = {"op": "commands", "key": key, "stop": stop}
+                writer.write(json.dumps(request).encode() + b"\n")
+                await writer.drain()
+                data = json.loads(await reader.readline() or b"{}")
+            finally:
+                writer.close()
         found = data.get("commands")  # an agent of an earlier version has no such answer
         return [bool(x) for x in found] if isinstance(found, list) else None
 

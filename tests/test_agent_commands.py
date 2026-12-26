@@ -155,7 +155,10 @@ async def test_over_the_socket_the_service_asks_and_stops_by_the_jobs_key(
     tmp_path, shell, monkeypatch
 ):
     monkeypatch.setattr("opstend.agent.check", lambda argv: None)
-    monkeypatch.setattr("opstend.agent.pwd.getpwnam", lambda u: type("P", (), {"pw_uid": os.getuid(), "pw_gid": os.getgid()}))
+    monkeypatch.setattr(
+        "opstend.agent.pwd.getpwnam",
+        lambda u: type("P", (), {"pw_uid": os.getuid(), "pw_gid": os.getgid()}),
+    )
     agent = Agent(path=tmp_path / "agent.sock")
     server = await asyncio.start_unix_server(agent.handle, path=str(agent.path))
     client = AgentRunner(path=agent.path)
@@ -173,9 +176,11 @@ async def test_an_agent_of_an_earlier_version_cannot_say(tmp_path):
 
     async def old(reader, writer):
         request = json.loads(await reader.readline())
-        answer = {"error": "'argv'"} if "argv" not in request else {
-            "code": 0, "stdout": "", "stderr": ""
-        }
+        answer = (
+            {"error": "'argv'"}
+            if "argv" not in request
+            else {"code": 0, "stdout": "", "stderr": ""}
+        )
         writer.write(json.dumps(answer).encode() + b"\n")
         writer.close()
 
@@ -188,7 +193,9 @@ async def test_an_agent_of_an_earlier_version_cannot_say(tmp_path):
 
 
 async def test_a_new_agent_serves_a_service_of_an_earlier_version(tmp_path, monkeypatch):
-    monkeypatch.setattr("opstend.agent.pwd.getpwnam", lambda u: type("P", (), {"pw_uid": os.getuid()}))
+    monkeypatch.setattr(
+        "opstend.agent.pwd.getpwnam", lambda u: type("P", (), {"pw_uid": os.getuid()})
+    )
     agent = Agent(path=tmp_path / "agent.sock")
     server = await asyncio.start_unix_server(agent.handle, path=str(agent.path))
     async with server:
@@ -222,9 +229,7 @@ async def test_between_leader_and_node_of_different_versions_nothing_breaks(monk
     assert "key" not in sent[-1]  # outside a job nothing is added
 
 
-async def test_what_a_stopped_command_left_in_its_temporary_folder_goes_with_it(
-    tmp_path, shell
-):
+async def test_what_a_stopped_command_left_in_its_temporary_folder_goes_with_it(tmp_path, shell):
     registry = Registry(tmp_path / "commands.json", grace=2)
     command = asyncio.create_task(
         tracked(registry, True).run(["sh", "-c", "echo half > $TMPDIR/blob; sleep 60"])
@@ -235,3 +240,21 @@ async def test_what_a_stopped_command_left_in_its_temporary_folder_goes_with_it(
     await registry.stop("key")
     await command
     assert list((tmp_path / "scratch").glob("opstend-command-*")) == []
+
+
+async def test_a_started_agent_removes_the_folders_no_command_uses(tmp_path, shell):
+    scratch = tmp_path / "scratch"
+    path = tmp_path / "commands.json"
+    registry = Registry(path, grace=2)
+    command = asyncio.create_task(tracked(registry, True).run(["sleep", "60"], check=False))
+    await under_way(registry)
+    [used] = scratch.glob("opstend-command-*")
+    left = scratch / "opstend-command-left"
+    left.mkdir()
+    (left / "blob").write_text("half an image")
+    other = scratch / "not-ours"
+    other.mkdir()
+    Registry(path).sweep()  # an agent that starts again
+    assert used.exists() and other.exists() and not left.exists()
+    await Registry(path, grace=2).stop("key")
+    await command

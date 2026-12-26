@@ -1,7 +1,6 @@
 """Ending a job stops what may be stopped, and a restart keeps the target taken (#881)."""
 
 import asyncio
-import json
 
 import pytest
 
@@ -60,7 +59,12 @@ class Machine:
 
 
 def engine(
-    machine: Machine, *, stoppable: bool, store: Store | None = None, term: int = 1, more: bool = False
+    machine: Machine,
+    *,
+    stoppable: bool,
+    store: Store | None = None,
+    term: int = 1,
+    more: bool = False,
 ) -> Engine:
     async def work(p, ctx):
         with inflight.stoppable(stoppable):
@@ -99,7 +103,7 @@ async def test_ending_stops_a_command_that_may_be_cut_off():
     ended = await asyncio.wait_for(task, 5)
     assert ended.state in (JobState.FAILED, JobState.ROLLED_BACK) and ended.ended_by == "anna"
     assert (machine.key, True) in machine.asked
-    assert made.store.meta(COMMANDS + job.id) == ""  # the key goes with the job
+    assert made.store.get(COMMANDS, job.id) is None  # the key goes with the job
 
 
 async def test_every_other_command_is_waited_for():
@@ -158,9 +162,9 @@ async def test_a_machine_that_cannot_say_holds_the_target_until_the_time_limit()
     machine = Machine(able=False)
     made, job, task = await restarted(machine, stoppable=True)
     assert await made.hold(job.id)
-    record = json.loads(made.store.meta(COMMANDS + job.id))
+    record = made.store.get(COMMANDS, job.id)
     record["machines"] = {"node-b": 1}  # its latest end has passed
-    made.store.set_meta(COMMANDS + job.id, json.dumps(record))
+    made.store.put(COMMANDS, job.id, record)
     assert not await made.hold(job.id)
     task.cancel()
 
@@ -195,7 +199,7 @@ async def test_commands_are_not_written_one_by_one():
     store = Store()
 
     async def write(command):
-        writes.append(command["op"])
+        writes.append(f"{command['op']}:{command.get('kind')}")
         store.apply(command)
 
     async def work(p, ctx):
@@ -208,7 +212,9 @@ async def test_commands_are_not_written_one_by_one():
     made = Engine(store, AuditLog(), registry, writer=write)
     job = await submit(made)
     await made.run(job.id)
-    assert writes.count("meta") <= 4  # the key, the machine, perhaps a later end, gone
+    assert (
+        writes.count("put:job_commands") + writes.count("delete:job_commands") <= 4
+    )  # the key, the machine, perhaps a later end, gone
 
 
 async def test_only_the_leader_of_a_later_term_speaks_of_a_leftover():
@@ -225,7 +231,7 @@ async def test_only_the_leader_of_a_later_term_speaks_of_a_leftover():
 
 @pytest.mark.parametrize(
     ("code", "said"),
-    [(0, "finished without an error"), (1, "with an error"), (124, "may partly stay")],
+    [(0, "finished without an error"), (1, "with an error"), (124, "Check the target")],
 )
 async def test_an_ended_job_says_how_the_command_it_waited_for_came_out(code, said):
     machine = Machine()
@@ -236,3 +242,34 @@ async def test_an_ended_job_says_how_the_command_it_waited_for_came_out(code, sa
     machine.done.set()
     ended = await asyncio.wait_for(task, 5)
     assert ended.state == JobState.FAILED and said in ended.message
+    # The rest of the step is missing whatever the one command did.
+    assert "may partly stay" in ended.message and "Check the target" in ended.message
+
+
+async def test_a_node_that_is_down_holds_no_target():
+    """The leading server dies in the middle of a job: its command holds nothing once
+    OpsTend counts it as down."""
+    machine = Machine(able=False)
+    made, job, task = await restarted(machine, stoppable=False)
+    assert await made.hold(job.id)
+    made.is_gone = lambda node: node == "node-b"
+    assert not await made.hold(job.id)
+    task.cancel()
+
+
+async def test_machines_are_asked_together_so_one_that_is_off_delays_no_other():
+    machine = Machine()
+    made, job, task = await restarted(machine, stoppable=False)
+    record = made.store.get(COMMANDS, job.id)
+    record["machines"]["node-off"] = record["machines"]["node-b"]
+    made.store.put(COMMANDS, job.id, record)
+    together = asyncio.Barrier(2)
+
+    class Slow:
+        async def commands(self, key, stop=False):
+            await asyncio.wait_for(together.wait(), 2)  # only passes if both are asked
+            return []
+
+    made.runner_of = lambda node: Slow()
+    assert not await made.still_running(job)
+    task.cancel()

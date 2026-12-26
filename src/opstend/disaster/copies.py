@@ -137,8 +137,7 @@ async def make(rt: Runtime) -> dict[str, Any]:
     dump = rt.store.dump()
     dump["meta"].pop(LATEST, None)
     # The keys by which running jobs' commands can be stopped are no part of a copy.
-    for name in [n for n in dump["meta"] if n.startswith(COMMANDS)]:
-        del dump["meta"][name]
+    dump["docs"].pop(COMMANDS, None)
     certificate, ca_key = _authority(rt)
     found = archive.payload(
         dump,

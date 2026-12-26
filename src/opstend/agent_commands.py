@@ -34,6 +34,7 @@ FILE = Path("/run/opstend/commands.json")
 GRACE = 10.0  # seconds a command has to end after being asked, before it is killed
 # On disk, not in memory: an image being downloaded can be large. Only root's.
 SCRATCH = Path("/var/cache/opstend-commands")
+PREFIX = "opstend-command-"
 
 
 @dataclass
@@ -46,6 +47,7 @@ class Entry:
     until: float  # wall clock: over at the latest
     live: bool = True  # started by this agent process, not read from the file
     stopped: bool = False
+    folder: str = ""  # the temporary folder of a command that may be cut off
 
 
 def _digest(key: str) -> str:
@@ -97,12 +99,17 @@ class Registry:
             # An entry that is not exactly ours is dropped: it never leads to a signal.
             with contextlib.suppress(TypeError, KeyError):
                 kinds = {
-                    "key": str, "pid": int, "start": int, "boot": str, "stoppable": bool,
+                    "key": str,
+                    "pid": int,
+                    "start": int,
+                    "boot": str,
+                    "stoppable": bool,
                 }
                 if all(type(raw[name]) is kind for name, kind in kinds.items()) and raw["pid"] > 1:
                     self.entries[ident] = Entry(
                         **{name: raw[name] for name in kinds},
                         until=float(raw["until"]),
+                        folder=str(raw.get("folder", "")),
                         live=False,
                     )
 
@@ -135,7 +142,16 @@ class Registry:
             return False  # nothing left to tell that the group is still ours
         return _group_alive(entry.pid)
 
-    def add(self, key: str, pid: int, stoppable: bool, limit: float) -> str:
+    def sweep(self) -> None:
+        """At the agent's start: remove the folders of commands that no longer run. An
+        agent that was killed left them, and a half downloaded image can be large."""
+        kept = {e.folder for e in self.entries.values() if self.alive(e)}
+        for folder in SCRATCH.glob(f"{PREFIX}*"):
+            if str(folder) not in kept:
+                log.info("removing what a command left in %s", folder)
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def add(self, key: str, pid: int, stoppable: bool, limit: float, folder: str = "") -> str:
         ident = secrets.token_hex(8)
         stat = _stat(pid)
         self.entries[ident] = Entry(
@@ -145,6 +161,7 @@ class Registry:
             boot=self.boot,
             stoppable=stoppable,
             until=time.time() + limit + self.grace,
+            folder=folder,
         )
         self._save()
         return ident
@@ -211,7 +228,7 @@ class TrackedRunner(Runner):
             return {}
         try:
             SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
-            self._folder = tempfile.mkdtemp(prefix="opstend-command-", dir=SCRATCH)
+            self._folder = tempfile.mkdtemp(prefix=PREFIX, dir=SCRATCH)
         except OSError as exc:  # the command runs all the same, where it always did
             log.warning("no temporary folder for a command: %s", exc)
             return {}
@@ -219,7 +236,7 @@ class TrackedRunner(Runner):
 
     def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
         if self.registry is not None:
-            self._ident = self.registry.add(self.key, proc.pid, self.stoppable, limit)
+            self._ident = self.registry.add(self.key, proc.pid, self.stoppable, limit, self._folder)
             self._entry = self.registry.entries[self._ident]
 
     def _kill(self, proc: asyncio.subprocess.Process) -> None:

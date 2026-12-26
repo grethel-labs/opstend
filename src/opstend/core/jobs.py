@@ -90,8 +90,9 @@ AFTER_RESTART = frozenset({"network.device_upgrade", "unifi.device_upgrade"})
 log = logging.getLogger("opstend.jobs")
 
 # Where the key of a job's commands and the machines they may run on are kept, so that
-# they are still found after a restart. Empty once the job ended; never in a recovery copy.
-COMMANDS = "job.commands:"
+# they are still found after a restart. Deleted once the job ended; never in a recovery
+# copy, and no API serves this kind.
+COMMANDS = "job_commands"
 NOTE_STEP = 900  # seconds; the latest end of a command is written in these steps
 
 # Steps that try a change on a sealed copy of the application first. The copy and its
@@ -141,13 +142,14 @@ def _left(name: str, finished: builtins.list[tuple[datetime, bool | None]]) -> s
     if all(ok for _, ok in finished):
         return tr(
             "Ended by {name}. The command that was under way finished without an error at "
-            "{time} UTC. No later step was started.",
+            "{time} UTC. The rest of the job was not done. What it changed may partly stay. "
+            "Check the target.",
             name=name,
             time=at,
         )
     return tr(
         "Ended by {name}. The command that was under way finished with an error at {time} UTC. "
-        "No later step was started. Check the target.",
+        "The rest of the job was not done. What it changed may partly stay. Check the target.",
         name=name,
         time=at,
     )
@@ -386,9 +388,11 @@ class Engine:
         # Of those jobs: the key of their commands and where some may still be running,
         # each with the time it is over at the latest (kept in `meta` for after a restart).
         self._records: dict[str, dict[str, Any]] = {}
-        # Set by the runtime: this node's name, and the runner that reaches a node.
+        # Set by the runtime: this node's name, the runner that reaches a node, and whether
+        # a node counts as down (nothing is waited for on it then).
         self.node_id: Callable[[], str] = lambda: ""
         self.runner_of: Callable[[str], Any] = lambda node: None
+        self.is_gone: Callable[[str], bool] = lambda node: False
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -419,7 +423,7 @@ class Engine:
             )
         else:
             self.store.put("job", job.id, job)
-        if job.state in TERMINAL and self.store.meta(COMMANDS + job.id):
+        if job.state in TERMINAL and self._record(job.id):
             await self._keep(job.id, None)
         for listener in self._listeners:
             result = listener(job)
@@ -637,15 +641,16 @@ class Engine:
     # -- commands that may outlast the service ------------------------------
 
     def _record(self, job_id: str) -> dict[str, Any] | None:
-        found = self.store.meta(COMMANDS + job_id)
-        return json.loads(found) if found else None
+        return self.store.get(COMMANDS, job_id)
 
     async def _keep(self, job_id: str, record: dict[str, Any] | None) -> None:
-        value = json.dumps(record) if record else ""
         if self._writer is not None:
-            await self._writer({"op": "meta", "key": COMMANDS + job_id, "value": value})
+            op: dict[str, Any] = {"kind": COMMANDS, "id": job_id}
+            await self._writer(op | ({"op": "put", "data": record} if record else {"op": "delete"}))
+        elif record:
+            self.store.put(COMMANDS, job_id, record)
         else:
-            self.store.set_meta(COMMANDS + job_id, value)
+            self.store.delete(COMMANDS, job_id)
 
     async def _note(self, job_id: str, where: str, limit: float) -> None:
         """A command starts that may go on after a restart. Written only when a machine
@@ -672,20 +677,27 @@ class Engine:
             return False
         if stop is None:
             stop = bool(job.ended_by) or not self.survives_restart(job)
-        running = False
-        for node, until in record["machines"].items():
-            if until <= time.time():
-                continue
-            found: builtins.list[bool] | None = None
+
+        async def asked(node: str) -> bool:
             runner = self.runner_of(node)
-            if runner is not None:
-                try:
-                    found = await runner.commands(record["key"], stop)
-                except Exception as exc:  # out of reach: it cannot say
-                    log.info("could not ask %s for commands under way: %s", node, exc)
-            if found is None or found:
-                running = True
-        return running
+            if runner is None:
+                return True
+            try:
+                found = await runner.commands(record["key"], stop)
+            except Exception as exc:  # out of reach: it cannot say
+                log.info("could not ask %s for commands under way: %s", node, exc)
+                return True
+            return found is None or bool(found)
+
+        # A machine that counts as down is not waited for: OpsTend gives its roles and,
+        # later, its applications to others whatever it may still be doing.
+        nodes = [
+            node
+            for node, until in record["machines"].items()
+            if until > time.time() and not self.is_gone(node)
+        ]
+        # All at once: one that does not answer keeps none of the others waiting.
+        return any(await asyncio.gather(*(asked(node) for node in nodes)))
 
     async def hold(self, job_id: str) -> bool:
         """Before a job of an earlier leader is taken up: while a command of it may still
@@ -842,12 +854,11 @@ class Engine:
             return "none"
         if not all(stoppable for stoppable, _ in under_way):
             return "protected"
-        for _, runner in under_way:
-            try:
-                if await runner.commands(commands.key) is None:
-                    return "unable"
-            except Exception:
-                return "unable"
+        answers = await asyncio.gather(
+            *(runner.commands(commands.key) for _, runner in under_way), return_exceptions=True
+        )
+        if any(a is None or isinstance(a, BaseException) for a in answers):
+            return "unable"
         return "stops"
 
     def _reversible(self, step: Step) -> bool:

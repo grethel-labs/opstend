@@ -21,6 +21,8 @@ from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.core import inflight
 from opstend.core.inflight import counted
 
+ASK = 5.0  # seconds to reach a node, or to hear what runs there
+
 
 class ClusterRunner(Runner):
     def __init__(
@@ -45,7 +47,9 @@ class ClusterRunner(Runner):
         url = self._url()
         if not url:
             raise ConnectionError("the node is not reachable")
-        async with httpx.AsyncClient(verify=self._context(), timeout=40) as client:
+        # A node that is off is noticed quickly; only stopping takes a while to answer.
+        limit = httpx.Timeout(40 if stop else ASK, connect=ASK)
+        async with httpx.AsyncClient(verify=self._context(), timeout=limit) as client:
             resp = await client.post(f"{url}/cluster/commands", json={"key": key, "stop": stop})
         if resp.status_code != 200:  # a node of an earlier version has no such path
             return None
