@@ -44,6 +44,17 @@ class PveApi(Protocol):
     async def wait_task(self, node: str, upid: str) -> None: ...
 
 
+async def remove_on_server(fleet: Any, server: str, request: dict[str, Any]) -> None:
+    """Have the server destroy a machine. A server not yet updated refuses the network
+    card it does not know; it is then asked without, and decides as it did before."""
+    try:
+        await fleet.on_server(server, request, 300)
+    except JobError as exc:
+        if "invalid request: mac" not in str(exc):
+            raise
+        await fleet.on_server(server, {k: v for k, v in request.items() if k != "mac"}, 300)
+
+
 @dataclass(frozen=True)
 class Guest:
     """The guest of one application."""
@@ -212,7 +223,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
             return
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
-        await self.fleet.on_server(guest.server, request, 300)
+        await remove_on_server(self.fleet, guest.server, request)
 
     # --- power ---------------------------------------------------------------------
 

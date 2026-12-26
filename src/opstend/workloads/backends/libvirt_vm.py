@@ -21,6 +21,7 @@ from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.libvirt_vm import parse_domifaddr
 from opstend.workloads.backends import vm
+from opstend.workloads.backends.proxmox_vm import remove_on_server
 from opstend.workloads.models import Workload
 
 NAME = "libvirt-vm"
@@ -162,7 +163,7 @@ class LibvirtVmBackend(vm.GuestBackend):
             return
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "name": guest.name, "mac": guest.mac}
-        await self.fleet.on_server(guest.server, request, 300)
+        await remove_on_server(self.fleet, guest.server, request)
 
     # --- power ---------------------------------------------------------------------
 

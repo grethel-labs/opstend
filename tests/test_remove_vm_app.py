@@ -16,7 +16,7 @@ import pytest
 from opstend import actions, directory_vm, libvirt_vm
 from opstend.adapters.runner import Result
 from opstend.cluster import retire
-from opstend.core.jobs import Untouched
+from opstend.core.jobs import JobError, Untouched
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.proxmox import guest_vm
@@ -480,3 +480,41 @@ def test_the_libvirt_server_destroys_only_its_own_and_says_when_it_stays(
     else:
         libvirt_vm.handle(ask, run)
     assert ("undefine" in calls) == goes
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+async def test_a_server_of_the_release_before_is_asked_again_without_the_card(monkeypatch, runtime):
+    """While a fleet is updated node by node, a half-made machine is still taken away: the
+    clean-up asks nobody before, and an older server refuses a field it does not know."""
+    world = World(monkeypatch, runtime)
+    world.put(runtime=world.runtime, host_id="linux:a", guest=world.guest)  # not there yet
+    w = Workload.model_validate(world.doc())
+    asked: list[dict[str, Any]] = []
+
+    async def older(rt, server, request, timeout, command):
+        asked.append(request)
+        if "mac" in request:
+            raise JobError(f"{server} refused: invalid request: mac")
+        world.vm = None
+        return {"removed": True}
+
+    monkeypatch.setattr(directory_vm, "on_server", older)
+    await guests.unmake(world.rt, w, world.guest, purge=True)
+    assert world.vm is None and len(asked) == 2
+    assert asked[1] == {k: v for k, v in asked[0].items() if k != "mac"}
+
+
+async def test_any_other_refusal_of_the_server_is_not_asked_again(monkeypatch):
+    world = World(monkeypatch)
+    world.put(runtime=world.runtime, host_id="linux:a", guest=world.guest)  # not there yet
+    w = Workload.model_validate(world.doc())
+    asked: list[dict[str, Any]] = []
+
+    async def refuses(rt, server, request, timeout, command):
+        asked.append(request)
+        raise JobError("VM 9700 is still there after removing it")
+
+    monkeypatch.setattr(directory_vm, "on_server", refuses)
+    with pytest.raises(JobError, match="still there"):
+        await guests.unmake(world.rt, w, world.guest, purge=True)
+    assert len(asked) == 1
