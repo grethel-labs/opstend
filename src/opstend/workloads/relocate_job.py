@@ -25,6 +25,7 @@ from opstend.workloads import backends, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
+from opstend.workloads.plan import volume_owners
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -366,6 +367,36 @@ class Clean:
                 raise JobError(tr("There is no old copy to clean up."))
         return record
 
+    async def _data_is_there(self, w: Workload) -> None:
+        """The old copy, by hand or when its time is over, goes only once the new place
+        is seen to hold the data: else it may be the only one."""
+        volumes = volume_owners(w)
+        if not volumes:
+            return
+        try:
+            side, _host = side_of(self.rt, str(w.host_id))
+            await side.runner.run(["cat", "/etc/os-release"], timeout=20)
+            backend = backends.backend_for(w, None, {"rt": self.rt})
+            missing = [v for v in volumes if not await backend.volume_exists(side.runner, v)]
+        except Exception as exc:
+            raise JobError(
+                tr(
+                    "Nothing was deleted: it could not be checked whether {name} has its data "
+                    "in its new place: {why}",
+                    name=w.name,
+                    why=said(exc, 200),
+                )
+            ) from exc
+        if missing:
+            raise JobError(
+                tr(
+                    "Nothing was deleted: the new place of {name} does not hold its data "
+                    "({volumes}). The old copy may be the only one.",
+                    name=w.name,
+                    volumes=", ".join(sorted(missing)),
+                )
+            )
+
     async def _remove_left(self, record: relocate.Relocation) -> None:
         """The new place a way back could not take away: its machine, or its units."""
         rt = self.rt
@@ -407,6 +438,7 @@ class Clean:
                 }
             )
             return {"workload": record.workload}
+        await self._data_is_there(_workload(rt.store, {"workload": record.workload}))
         before = Workload.model_validate(record.before)
         side, _host = side_of(rt, record.from_host)
         await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)

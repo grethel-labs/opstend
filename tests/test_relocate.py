@@ -653,3 +653,34 @@ async def test_the_way_back_waits_for_a_machine_that_was_just_started(monkeypatc
     monkeypatch.setattr(relocate_job.asyncio, "sleep", at_once)
     await relocate_job._answers(Booting())
     assert len(asked) == 3
+
+
+@pytest.mark.parametrize(
+    "there, says",
+    [(True, ""), (False, "does not hold its data"), (None, "could not be checked")],
+)
+async def test_the_old_copy_goes_only_once_the_new_place_holds_the_data(monkeypatch, there, says):
+    """By hand and when its time is over alike: both are this job."""
+    from types import SimpleNamespace
+
+    from opstend.core.jobs import JobError
+    from opstend.workloads import relocate_job
+
+    log: list[str] = []
+    old, _new = sides(log)
+    w = workload()
+    w.state = "stopped"  # a person stopped it: that alone is no reason to keep the old copy
+
+    async def run(argv, **kw):
+        if there is None:
+            raise ConnectionError("the node is not reachable")
+        return Result(argv, 0 if there or argv[:3] != ["podman", "volume", "exists"] else 1, "", "")
+
+    old.runner.run = run
+    monkeypatch.setattr(relocate_job, "side_of", lambda *_: (old, None))
+    job = relocate_job.Clean(SimpleNamespace(store=None))
+    if says:
+        with pytest.raises(JobError, match=says):
+            await job._data_is_there(w)
+    else:
+        await job._data_is_there(w)
