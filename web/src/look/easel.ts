@@ -63,6 +63,17 @@ export function inking(): boolean {
   return false;
 }
 
+/** What stands in `box` has just come into the page: whether it is near the screen is asked
+ * anew, so that `inking` waits for the answer instead of the one given while it was away. */
+export function askAgain(box: Element) {
+  for (const job of jobs.values()) {
+    if (!box.contains(job.on)) continue;
+    job.near = null;
+    nearby!.unobserve(job.on);
+    nearby!.observe(job.on);
+  }
+}
+
 function start() {
   if (sizes) return;
   sizes = new ResizeObserver((entries) => {

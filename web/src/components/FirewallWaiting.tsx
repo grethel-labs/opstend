@@ -51,9 +51,9 @@ function FirewallOutcomes() {
   };
   return (
     <>
-      <Waits on={unanswered} />
       {/* There before the news arrives, so that a screen reader says it. */}
-      <p className="sr-only" role="status">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
+      <p className="sr-only" role="status" data-announces="">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
+      <Waits on={unanswered} />
       {data?.length ? <div className="stack">{data.map((o) => <div key={o.job} ref={(el) => { if (el) entries.current.set(o.job, el); else entries.current.delete(o.job); }}><FirewallOutcome outcome={o} onSeen={() => next(o.job)} /></div>)}</div> : null}
     </>
   );

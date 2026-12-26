@@ -11,6 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { Loading } from "../components/Loading";
 import { usePage } from "./Page";
 import { LATER } from "./view";
+import { askAgain } from "../look/easel";
 
 /** How long a page holds back what stands below, for all its parts together. */
 export const TURNS_MS = 10_000;
@@ -21,6 +22,20 @@ export function Waits({ on }: { on: boolean }) {
   return on ? <Loading /> : null;
 }
 
+/** Whether a person could see it: not in a closed group, and its box takes room. By hand:
+ * `checkVisibility` is missing in Safari before 17.4. */
+const seen = (node: Element) => !node.closest("details:not([open]) > :not(summary)") && node.parentElement!.getClientRects().length > 0;
+
+/** Hold back one part, and say whether it was. An empty place where news is read out later
+ * (`data-announces`) is never held: a screen reader only says what comes into a place it
+ * already knows. It takes no room, so what surrounds it is held part by part. */
+function hold(node: Element, drawn: WeakSet<Element>): boolean {
+  if (drawn.has(node) || node.matches("dialog, [data-announces]") || node.contains(document.activeElement)) return false;
+  if (node.querySelector("[data-announces]")) return [...node.children].map((child) => hold(child, drawn)).includes(true);
+  node.setAttribute(LATER, "");
+  return true;
+}
+
 /** Hide what has never been drawn and stands after the first thing that waits. */
 function arrange(root: HTMLElement, drawn: WeakSet<Element>, open: boolean, added: Element[] | null): boolean {
   const before = root.querySelectorAll(`[${LATER}]`);
@@ -28,7 +43,7 @@ function arrange(root: HTMLElement, drawn: WeakSet<Element>, open: boolean, adde
   let holding = false;
   // What waits in a dialog or in a closed group holds nothing back.
   const first = open ? undefined : [...root.querySelectorAll(`[${WAITS}]`)]
-    .find((node) => !node.closest("dialog") && node.parentElement!.checkVisibility());
+    .find((node) => !node.closest("dialog") && seen(node));
   // Nothing waits and nothing was held back: only what is new has to be remembered. A page
   // changes often (words that are typed, live values), and must not be read through each time.
   if (!first && !before.length && added) {
@@ -45,12 +60,10 @@ function arrange(root: HTMLElement, drawn: WeakSet<Element>, open: boolean, adde
     holding = true;
   }
   for (let node: Element | undefined = together && !drawn.has(together) ? together : first; node && node !== root; node = node.parentElement!) {
-    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) {
-      if (drawn.has(next) || next.matches("dialog") || next.contains(document.activeElement)) continue;
-      next.setAttribute(LATER, "");
-      holding = true;
-    }
+    for (let next = node.nextElementSibling; next; next = next.nextElementSibling) holding = hold(next, drawn) || holding;
   }
+  // What is drawn now for the first time: the pen is asked about it again.
+  for (const node of before) if (!node.hasAttribute(LATER)) askAgain(node);
   for (const node of root.querySelectorAll("*")) if (!node.closest(`[${LATER}]`)) drawn.add(node);
   return holding;
 }
@@ -80,10 +93,5 @@ export function useTurns(box: RefObject<HTMLElement | null>, page: string, addre
   }, [box, page, address]);
 
   // Neither a person nor Zorec is told the page is ready while a part of it is still to come.
-  // What has just been revealed finds out whether it is on screen with the next frame.
-  useEffect(() => {
-    if (!holding) return;
-    const done = view.hold();
-    return () => (document.hidden ? done() : void requestAnimationFrame(() => requestAnimationFrame(done)));
-  }, [view, holding]);
+  useEffect(() => (holding ? view.hold() : undefined), [view, holding]);
 }

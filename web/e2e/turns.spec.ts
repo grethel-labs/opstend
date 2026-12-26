@@ -1,7 +1,8 @@
 // Nothing moves away from under a finger while a page is still loading (#943): every page of
 // the app (e2e/pages.ts, so a new one is here by itself) is opened with all its answers held,
 // which are then let in one at a time, the last one asked for first. No button, field or tab
-// that was drawn may move. See src/elements/turns.tsx.
+// that was drawn may move. See src/elements/turns.tsx. Other orders, too slow for every
+// run: TURNS_ORDER=first (as asked), TURNS_ORDER=each (every answer once after all others).
 import { expect, test, type APIResponse, type Page, type Route } from "@playwright/test";
 import { PAGES } from "./pages";
 
@@ -29,7 +30,11 @@ async function held(page: Page) {
     given.set(route.request().url(), response);
     await route.fulfill({ response });
   };
-  return { waiting, answer };
+  const forget = () => {
+    waiting.length = 0;
+    given.clear();
+  };
+  return { waiting, answer, forget };
 }
 
 const drawn = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
@@ -51,35 +56,56 @@ function places(page: Page) {
   });
 }
 
+const ORDER = process.env.TURNS_ORDER ?? "last";
+
+/** Open a page and let its answers in one at a time, the one `next` names; what moved, and
+ * what was asked for. */
+async function load(page: Page, path: string, { waiting, answer }: Awaited<ReturnType<typeof held>>, next: (all: Route[]) => number) {
+  await page.goto(`/#${path}`);
+  await expect.poll(() => waiting.length).toBeGreaterThan(0);
+  const before = new Map<string, [number, number]>();
+  const moved = new Map<string, string>();
+  const asked = new Set<string>();
+  const look = async (after: string) => {
+    for (const [what, [x, y]] of Object.entries(await places(page))) {
+      const first = before.get(what);
+      if (!first) before.set(what, [x, y]);
+      else if (Math.hypot(x - first[0], y - first[1]) > 1 && !moved.has(what)) moved.set(what, `${what}: ${first} → ${x},${y} after ${after}`);
+    }
+  };
+  // Asked for one after the other: a moment without a new question ends the page.
+  const more = () => expect.poll(() => waiting.length, { timeout: 400, intervals: [50] }).toBeGreaterThan(0).then(() => true, () => false);
+  while (waiting.length || (await more())) {
+    const [route] = waiting.splice(next(waiting), 1);
+    await answer(route);
+    await page.evaluate(drawn);
+    await page.waitForTimeout(30);
+    const url = new URL(route.request().url()).pathname;
+    asked.add(url);
+    await look(url);
+  }
+  // Nothing is left waiting for a thing that never comes.
+  await expect(page.locator("[data-later]")).toHaveCount(0, { timeout: 2000 });
+  return { moved: [...moved.values()], asked };
+}
+
 for (const [width, height] of [[1440, 900], [412, 915]]) {
   test.describe(`at ${width} px, while the answers come in`, () => {
     test.use({ viewport: { width, height } });
     for (const path of PAGES) {
       test(`nothing moves on ${path}`, async ({ page }) => {
-        const { waiting, answer } = await held(page);
-        await page.goto(`/#${path}`);
-        await expect.poll(() => waiting.length).toBeGreaterThan(0);
-        const before = new Map<string, [number, number]>();
-        const moved = new Map<string, string>();
-        const look = async (after: string) => {
-          for (const [what, [x, y]] of Object.entries(await places(page))) {
-            const first = before.get(what);
-            if (!first) before.set(what, [x, y]);
-            else if (Math.hypot(x - first[0], y - first[1]) > 1 && !moved.has(what)) moved.set(what, `${what}: ${first} → ${x},${y} after ${after}`);
-          }
-        };
-        // Asked for one after the other: a moment without a new question ends the page.
-        const more = () => expect.poll(() => waiting.length, { timeout: 400, intervals: [50] }).toBeGreaterThan(0).then(() => true, () => false);
-        while (waiting.length || (await more())) {
-          const route = waiting.pop()!;
-          await answer(route);
-          await page.evaluate(drawn);
-          await page.waitForTimeout(30);
-          await look(new URL(route.request().url()).pathname);
+        const reads = await held(page);
+        const { moved, asked } = await load(page, path, reads, ORDER === "first" ? () => 0 : (all) => all.length - 1);
+        expect(moved).toEqual([]);
+        if (ORDER !== "each") return;
+        test.setTimeout(45_000 * asked.size);
+        for (const kept of asked) {
+          await page.goto("about:blank");
+          reads.forget();
+          // Every other answer first; `kept` only once nothing else is asked for.
+          const again = await load(page, path, reads, (all) => Math.max(0, all.findIndex((r) => new URL(r.request().url()).pathname !== kept)));
+          expect(again.moved, `with ${kept} last`).toEqual([]);
         }
-        expect([...moved.values()]).toEqual([]);
-        // Nothing is left waiting for a thing that never comes.
-        await expect(page.locator("[data-later]")).toHaveCount(0, { timeout: 2000 });
       });
     }
   });
@@ -117,4 +143,29 @@ test("what was drawn stays when something above it starts to wait", async ({ pag
   });
   await expect(page.locator("#added")).toBeHidden();
   await expect(count).toBeVisible();
+});
+
+test("a browser without checkVisibility (Safari before 17.4) gets the page, and holds back the same", async ({ page }) => {
+  await page.addInitScript(() => { delete (Element.prototype as { checkVisibility?: unknown }).checkVisibility; });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/hosts", async (route) => { await held; await route.continue(); });
+  await page.goto("/#/");
+  const count = page.locator('[data-el="ops/count/hosts"]');
+  await expect(page.locator('[data-el="ops/fleet"]').getByTestId("loading")).toBeVisible();
+  await expect(count).toBeHidden();
+  release();
+  await expect(count).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("the place where the end of a firewall change is read out is there before its news", async ({ page }) => {
+  await page.route("**/api/proxmox/firewall-*", () => undefined);
+  await page.goto("/#/infra/clusters");
+  await expect(page.locator("main").getByTestId("loading").first()).toBeVisible();
+  const said = page.locator("main [data-announces]");
+  await expect(said).toHaveCount(1);
+  expect(await said.evaluate((el) => !el.closest("[data-later]"))).toBe(true);
 });
