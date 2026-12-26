@@ -59,6 +59,7 @@ FEATURE = "web-authority"  # from this version on, a node can take such a certif
 KIND, CURRENT = "web_authority", "current"
 ACTION = "web.authority"
 KEY = "web-ca.key"
+TARGET = "cluster/web-authority"
 _LOCAL = ["localhost", "127.0.0.1", "::1"]
 _WAIT = 30  # seconds a node waits for the authority to reach its copy of the data
 EXPIRY_WARNING = timedelta(days=180)  # this long before the authority ends, say so
@@ -143,6 +144,10 @@ async def report(rt: Runtime) -> dict[str, Any] | None:
         "network": _network(rt.config.node.address),
         "replaceable": webtls.made_here(first),
         "authority": doc is not None and webtls.issued_by(pem, doc["ca"].encode()),
+        # A certificate of an authority that no longer holds: a job has to switch it.
+        "outdated": doc is not None
+        and served != own
+        and not webtls.issued_by(pem, doc["ca"].encode()),
         "fingerprint": webtls.fingerprint(pem),
     }
 
@@ -156,6 +161,7 @@ def reported(body: Any) -> dict[str, Any] | None:
         "network": str(body.get("network") or "")[:64],
         "replaceable": body.get("replaceable") is True,
         "authority": body.get("authority") is True,
+        "outdated": body.get("outdated") is True,
         "fingerprint": str(body.get("fingerprint") or "")[:95],
     }
 
@@ -228,8 +234,13 @@ def plan(
 
 def published(rt: Runtime, nodes: dict[str, list[str]], new: bool) -> dict[str, list[str]]:
     """The public names that reach the web app of one of these nodes and check it as
-    OpsTend's own certificate: node id -> publication ids. Their entry has to be told
-    of the new certificate, or it refuses the node. `new`: a new authority is made.
+    OpsTend's: node id -> publication ids. Their entry has to be told of the new
+    certificate, or it refuses the node. `new`: a new authority is made.
+
+    A name that checks exactly the certificate a node says it serves is one, whoever
+    confirmed it: only for the leading node does OpsTend know it as its own. A name
+    that checks an authority of OpsTend other than the one that holds afterwards, and
+    leads to the node, is one too, also when an earlier job did not reach the node.
     """
     # Not at module level: the entry is built on what this module is part of.
     from opstend.entry import service
@@ -237,13 +248,13 @@ def published(rt: Runtime, nodes: dict[str, list[str]], new: bool) -> dict[str, 
     if service.provider(rt.store, dict(rt.adapters())) != "managed":
         return {}
     doc = current(rt.store)
-    old = webtls.fingerprint(doc["ca"].encode()) if doc and new else ""
+    holds = webtls.fingerprint(doc["ca"].encode()) if doc and not new else ""
     found: dict[str, list[str]] = {}
     for pub in service.publications(rt.store):
         trust = pub.upstream_trust
         if pub.state != "live" or not pub.upstream_https or pub.protocol != "http":
             continue
-        if trust is None or not trust.own or not trust.checked:
+        if trust is None or not trust.checked:
             continue
         host = pub.target.rpartition(":")[0]
         for node_id in sorted(nodes):
@@ -251,10 +262,12 @@ def published(rt: Runtime, nodes: dict[str, list[str]], new: bool) -> dict[str, 
             web = node.get("web") or {}
             if trust.check == "certificate":
                 hit = trust.fingerprint == web.get("fingerprint")
-            else:  # the authority that is replaced now, on the node the name leads to
-                hit = trust.fingerprint == old and host in (
-                    node.get("address"),
-                    *(web.get("names") or []),
+            else:  # one of OpsTend's own authorities
+                hit = (
+                    trust.check == "authority"
+                    and trust.own
+                    and trust.fingerprint != holds
+                    and host in (node.get("address"), *(web.get("names") or []))
                 )
             if hit:
                 found.setdefault(node_id, []).append(pub.id)
@@ -755,10 +768,18 @@ def due(rt: Runtime, within_days: int | None = None) -> bool:
         before = (Path(rt.config.data_dir) / webtls.ADOPTED).exists()
         return (before or node_id in doc.get("join", [])) and webtls.made_here(own.read_bytes())
     try:
+        pem = cert.read_bytes()
+        leaf = x509.load_pem_x509_certificate(pem)
+    except (OSError, ValueError):
+        return True
+    # Another authority than its own changes what every client and published name
+    # checks: only a job does that.
+    if not webtls.issued_by(pem, doc["ca"].encode()):
+        return False
+    try:
         ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, cert.with_name("tls.key"))
     except (OSError, ssl.SSLError):
         return True  # the pair does not fit: the node serves its own file meanwhile
-    leaf = x509.load_pem_x509_certificate(cert.read_bytes())
     now = datetime.now(UTC)
     until = leaf.not_valid_after_utc
     # Never more than half its life ahead, or a fresh one would be due at once.
@@ -817,14 +838,35 @@ def unconfirmed(rt: Runtime) -> list[str]:
     return sorted(found)
 
 
+def behind(rt: Runtime) -> list[str]:
+    """Nodes that still serve a certificate of an earlier authority."""
+    return sorted(
+        n["id"]
+        for n in rt.store.list("node")
+        if n.get("state") != NodeState.LEFT and (n.get("web") or {}).get("outdated")
+    )
+
+
+def _just_switched(rt: Runtime) -> bool:
+    """Whether a job of the authority runs or ended a moment ago: what the nodes say
+    about themselves is then from before."""
+    recent = datetime.now(UTC) - timedelta(minutes=2)
+    return any(
+        j.target == TARGET and (j.state not in jobs.TERMINAL or j.updated_at > recent)
+        for j in rt.engine.list()
+    )
+
+
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
-    """A finding and its job when the authority ends soon or a node moved, in the form
-    of `selfmanage.system_services`."""
+    """A finding and its job when the authority ends soon, a node moved or one still
+    serves a certificate of an earlier authority, in the form of
+    `selfmanage.system_services`."""
     doc = current(rt.store)
     if doc is None or rt.demo:
         return []
     moved, ends = unconfirmed(rt), expiring(doc)
-    if not moved and not ends:
+    earlier = [] if _just_switched(rt) else behind(rt)
+    if not moved and not ends and not earlier:
         return []
     if ends:
         date = _ends(doc).date().isoformat()
@@ -835,7 +877,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
             "computers. Every device has to trust the new one once",
             date=date,
         )
-    else:
+    elif moved:
         where = ",".join(f"{n}={rt.store.get('node', n)['address']}" for n in moved)  # type: ignore[index]
         key = f"web-authority:address:{where}"
         title = tr("Confirm the new address of {nodes}", nodes=_listed(rt, moved))
@@ -844,8 +886,18 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
             "is not renewed until a person confirms it",
             nodes=_listed(rt, moved),
         )
+    else:
+        key = f"web-authority:behind:{webtls.fingerprint(doc['ca'].encode())}:{','.join(earlier)}"
+        title = tr(
+            "Switch {nodes} to the present certificate authority", nodes=_listed(rt, earlier)
+        )
+        why = tr(
+            "The web app of {nodes} still has a certificate of the earlier authority, which "
+            "OpsTend does not exchange by itself",
+            nodes=_listed(rt, earlier),
+        )
     item: dict[str, Any] = {
-        "target": "cluster/web-authority",
+        "target": TARGET,
         "key": key,
         "title": title,
         "reason": why,
@@ -929,7 +981,7 @@ def job(rt: Runtime, scope: str, extra: list[str], replace: bool, user: str) -> 
     return jobs.Job(
         title=title,
         category="system",
-        target="cluster/web-authority",
+        target=TARGET,
         requested_by=user,
         steps=[step(rt, scope, extra, replace)],
     )
@@ -961,6 +1013,7 @@ def overview(rt: Runtime, scope: str) -> dict[str, Any]:
         "uncovered": would["uncovered"],
         "expiring": doc is not None and expiring(doc),
         "confirm": [_name(rt, n) for n in unconfirmed(rt)],
+        "behind": [_name(rt, n) for n in behind(rt)],
         "left": [{"node": _name(rt, n["node"]), "why": n["why"]} for n in would["left"]],
     }
 

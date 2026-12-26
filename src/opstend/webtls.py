@@ -132,7 +132,13 @@ def presented(own: Path, data: Path = DATA) -> list[Path]:
     """Every certificate the web app of this machine may present: its own file, and the
     one of the authority. Which of them it is changes while it restarts or renews.
     """
-    return [file for file in (own, data / "web" / "tls.crt") if file.is_file()]
+    found = []
+    for file in (own, data / "web" / "tls.crt"):
+        # Not every user of this machine may read the data folder.
+        with contextlib.suppress(OSError):
+            file.read_bytes()
+            found.append(file)
+    return found
 
 
 def write(folder: Path, addresses: list[str]) -> None:

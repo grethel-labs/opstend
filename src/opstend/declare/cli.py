@@ -64,7 +64,8 @@ async def _certificate(args: argparse.Namespace) -> str | None:
             hashlib.sha256(ssl.PEM_cert_to_DER_cert(file.read_text())).hexdigest()
             for file in webtls.presented(LOCAL_CERT)
         ]
-        return await pinned_certificate(args.url, *found)
+        if found:
+            return await pinned_certificate(args.url, *found)
     return None  # the system's trust store
 
 

@@ -121,6 +121,8 @@ class _Web:
             ],
         )
         self.demo = False
+        self.jobs: list = []
+        self.engine = SimpleNamespace(list=lambda: self.jobs)
         self.web_before: list = []
         self.web_retry_at = 0.0
         self.adapters = dict
@@ -569,6 +571,7 @@ def _https(tmp_path, cert, key):
     (tmp_path / "s.crt").write_bytes(cert)
     (tmp_path / "s.key").write_bytes(key)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(tmp_path / "s.crt", tmp_path / "s.key")
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True)
@@ -609,3 +612,69 @@ def test_going_back_as_root_leaves_the_files_to_the_service(tmp_path, monkeypatc
     webtls.go_back(tmp_path)
     owner = tmp_path.stat().st_uid
     assert given == [(tmp_path / "web", owner), (tmp_path / webtls.OWN, owner)]
+
+
+async def test_a_name_to_a_node_that_does_not_lead_is_switched_too(tmp_path, monkeypatch):
+    """A person confirmed exactly its certificate, so OpsTend does not know it as its own."""
+    async with _web_node(tmp_path) as rt:
+        _published(rt, monkeypatch)
+        doc = rt.docs["publication", "one"]
+        rt.docs["publication", "one"] = {
+            **doc,
+            "upstream_trust": {**doc["upstream_trust"], "own": False},
+        }
+        step = webauthority.step(rt, "fleet", [], False)
+        assert step.params["published"] == {"n1": ["one", "two"]}
+
+
+async def test_a_name_still_checking_an_earlier_authority_is_switched_later(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        asked = _published(rt, monkeypatch)
+        await _turn_on(rt)
+        # The replacement does not reach the node: it and its names keep the earlier one.
+        rt.reloads = False
+        with pytest.raises(jobs.JobError):
+            await _turn_on(rt, replace=True)
+        rt.reloads = True
+        asked.clear()
+        step = webauthority.step(rt, "fleet", [], False)
+        assert step.params["new"] is False and step.params["published"] == {"n1": ["one", "two"]}
+        await _turn_on(rt)
+        assert asked == [("one", "authority"), ("two", "authority")]
+        assert webauthority.step(rt, "fleet", [], False).params["published"] == {}
+
+
+async def test_a_node_is_not_moved_to_another_authority_by_itself(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.reloads = False
+        with pytest.raises(jobs.JobError):
+            await _turn_on(rt, replace=True)
+        rt.reloads = True
+        _later(monkeypatch, 80)
+        assert not webauthority.due(rt, within_days=90)
+        monkeypatch.setattr(webauthority, "datetime", datetime)
+        said = webauthority.reported(await webauthority.report(rt))
+        assert said["outdated"] is True and said["authority"] is False
+        rt.docs["node", "n1"]["web"] = said
+        assert webauthority.overview(rt, "fleet")["behind"] == ["n1"]
+        (item,) = webauthority.wanted(rt)
+        assert item["ask"] and item["key"].startswith("web-authority:behind:")
+        # While a job of the authority runs or just ended, the nodes' word is older.
+        rt.jobs.append(
+            SimpleNamespace(target=webauthority.TARGET, state="running", updated_at=None)
+        )
+        assert webauthority.wanted(rt) == []
+
+
+def test_files_that_cannot_be_read_are_left_out(tmp_path, monkeypatch):
+    (tmp_path / "tls.crt").write_bytes(b"x")
+    real = Path.read_bytes
+
+    def read(self):
+        if "data" in self.parts:
+            raise PermissionError(13, "denied")
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    assert webtls.presented(tmp_path / "tls.crt", tmp_path / "data") == [tmp_path / "tls.crt"]

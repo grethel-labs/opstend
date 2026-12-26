@@ -67,10 +67,13 @@ exchange stays `X25519MLKEM768`.
 - A computer whose address changed gets no further certificate until a person confirms it; a
   finding and the page say so, with the job.
 - 180 days before the authority ends, a finding and the page ask to replace it.
-- Published names that lead to the web app, and check it as OpsTend's own certificate, are switched
-  to the authority in the same job, computer by computer; they do not answer for a moment. If one
-  cannot be switched, its computer serves its earlier certificate again. Names whose certificate a
-  person confirmed by themselves are left alone.
+- Published names that lead to the web app are switched to the authority in the same job,
+  computer by computer; they do not answer for a moment. These are the names that check exactly
+  the certificate a computer serves (whoever confirmed it), and the names that lead to it and
+  check an authority of OpsTend other than the one that holds afterwards. If one cannot be
+  switched, its computer serves its earlier certificate again. Other checks are left alone.
+- A computer is never moved to another authority by itself. One that a replacement did not reach
+  keeps its certificate; a finding and the page say it is not switched yet, with the job.
 - A certificate is renewed when less than the configured days, and never more than half its life,
   remain, and only if the new one lasts at least a week longer. A renewal that failed is tried
   again after an hour.

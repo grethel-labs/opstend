@@ -14,6 +14,7 @@ type Overview = {
   uncovered: string[];
   expiring: boolean;
   confirm: string[];
+  behind: string[];
   left: { node: string; why: "old" | "own" | "none" }[];
 };
 
@@ -65,6 +66,12 @@ export function WebAuthority() {
           <div>
             <p>{t("These computers have a new address that their certificate does not name, and it is not renewed until you confirm it: {nodes}", { nodes: data.confirm.join(", ") })}</p>
             <Button id="api/web-certificate/confirm" name={t("Confirm the new address")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(false)} />
+          </div>
+        </div>}
+        {authority && data.behind.length > 0 && <div className="banner warn" data-testid="web-authority-behind">
+          <div>
+            <p>{t("Not switched yet: these computers still have a certificate of the earlier authority: {nodes}", { nodes: data.behind.join(", ") })}</p>
+            <Button id="api/web-certificate/switch" name={t("Switch them now")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(false)} />
           </div>
         </div>}
         {authority && <>
