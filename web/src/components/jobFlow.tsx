@@ -1,4 +1,5 @@
 // A change as a job: make it, show what it does, approve it where the person is.
+import { useProof } from "./ApprovalProof";
 import { useEffect, useRef, useState } from "react";
 import { api, onWaitingChange, StillWaiting, type Job } from "../api";
 import { Button, Dialog as Sheet, Link, type ActionResult } from "../elements";
@@ -52,7 +53,8 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
     // answer comes), and whoever went elsewhere meanwhile is not taken away from there.
     const left = watchLeaving();
     try {
-      await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint });
+      await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint, ...proof.body });
+      proof.forget();
       const next = after(job);
       setJob(null);
       if (!left()) go(next);
@@ -67,6 +69,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
   }
 
   const whole = useWholeValues(job);
+  const proof = useProof("job-preview/proof", job);
   const close = () => { setJob(null); setError(null); };
   const dialog = (
     <Sheet
@@ -92,6 +95,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
               <li key={i}><span className="dot">{i + 1}</span><div style={{ whiteSpace: "pre-line" }}>{whole[i] ?? (s.title || s.effect)}</div></li>
             ))}
           </ol>
+          {proof.fields}
           {job.reason && <p className="small muted">{t("Reason")}: {job.reason}</p>}
         </>
       )}

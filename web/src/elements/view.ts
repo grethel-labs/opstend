@@ -2,10 +2,11 @@
 // others (docs/design-element-system.md, "The index"). It joins the register with the nodes
 // of the document; React only enters elements into it.
 import { inking } from "../look/easel";
+import { ASKING } from "./asking";
 import { keep, show, WORDS } from "./marks";
 import { personOnly } from "./person-only";
 import { Register } from "./register";
-import type { ActionResult, AnySpec, Branch, IndexEntry, MarkKind, MarkOwner, TreeEntry } from "./types";
+import type { ActionResult, ActionSpec, AnySpec, Branch, IndexEntry, MarkKind, MarkOwner, TreeEntry } from "./types";
 import { announce, t } from "./words";
 
 /** The id of the page itself, the first entry of the index. It takes no mark. */
@@ -19,6 +20,20 @@ export class PageLoading extends Error {
   }
 }
 
+/** A call of Zorec that only asks, waiting for a person to say yes. */
+export interface Question {
+  id: string;
+  action: string;
+  name: string;
+  sentence: string;
+  input: unknown;
+  /** The page it was asked on. */
+  path: string;
+  settle: (result: ActionResult) => void;
+}
+
+const path = (hash: string) => hash.replace(/^#/, "").split("?")[0];
+
 const frame = () => new Promise<unknown>((next) => (document.hidden ? setTimeout(next, 50) : requestAnimationFrame(next)));
 
 export class PageView {
@@ -28,6 +43,9 @@ export class PageView {
   private register = new Register<Element>((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
   private holds = 0;
   private address = location.hash;
+  /** The open question of Zorec, if there is one. */
+  question: Question | null = null;
+  private watching = new Set<() => void>();
 
   // --- what the hook uses ---------------------------------------------------------------
 
@@ -38,6 +56,8 @@ export class PageView {
     return () => {
       show(node, spec.id, [], this.say);
       leave();
+      // Gone for good, not only drawn anew: nobody is asked about what is not there.
+      if (this.question?.id === spec.id) void frame().then(() => this.question?.id === spec.id && !this.register.spec(spec.id) && this.drop());
       if (this.register.marksOn(spec.id).length) this.draw(spec.id); // a twin takes its place
     };
   }
@@ -59,12 +79,12 @@ export class PageView {
 
   /** The address changed: the marks of Zorec and of the guide belong to the page a person left. */
   moved() {
-    const path = (hash: string) => hash.replace(/^#/, "").split("?")[0];
     const left = path(this.address) !== path(location.hash);
     this.address = location.hash;
     if (!left) return;
     this.clear("zorec");
     this.clear("guide");
+    this.drop();
   }
 
   // --- the index -------------------------------------------------------------------------
@@ -139,6 +159,56 @@ export class PageView {
     if (node) show(node, id, this.register.marksOn(id), this.say);
   }
 
+  // --- the question before an asking call -----------------------------------------------------
+
+  watch = (tell: () => void) => {
+    this.watching.add(tell);
+    return () => { this.watching.delete(tell); };
+  };
+
+  private put(question: Question | null) {
+    this.question = question;
+    for (const tell of this.watching) tell();
+  }
+
+  private settle(result: ActionResult) {
+    const open = this.question;
+    this.put(null);
+    open?.settle(result);
+  }
+
+  private drop() {
+    if (this.question) this.settle({ ok: false, reason: this.say(t("The page changed. Nothing was sent.")) });
+  }
+
+  /** A person's answer to the open question. */
+  answer = async (yes: boolean): Promise<ActionResult> => {
+    const open = this.question;
+    if (!open) return { ok: false, reason: this.say(t("There is no such element on this page.")) };
+    this.put(null);
+    const spec = this.register.spec(open.id);
+    const found = spec && "actions" in spec ? spec.actions.find((a) => a.name === open.action) : undefined;
+    let result: ActionResult;
+    if (!yes) result = { ok: false, reason: this.say(t("You did not allow it. Nothing was sent.")) };
+    // The yes was given to one sentence: where it now asks for something else, nothing goes out.
+    else if (!found || path(location.hash) !== open.path || this.sentence(found) !== open.sentence) result = { ok: false, reason: this.say(t("The page changed. Nothing was sent.")) };
+    else if (spec && "disabled" in spec && spec.disabled) result = { ok: false, reason: spec.disabled };
+    else result = await this.run(found, open.input);
+    open.settle(result);
+    return yes ? result : { ok: true };
+  };
+
+  /** What is asked and where, as the question says it. */
+  private sentence(action: ActionSpec): string {
+    return action.asks ?? this.say((action.call !== undefined && ASKING[action.call]) || "");
+  }
+
+  private run(action: ActionSpec, input: unknown): Promise<ActionResult> {
+    return Promise.resolve()
+      .then(() => action.run(input))
+      .catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }));
+  }
+
   // --- actions ----------------------------------------------------------------------------
 
   /** Do what an element offers, as Zorec: never what is for a person only, and a change only
@@ -152,6 +222,14 @@ export class PageView {
     const forPerson = personOnly(found);
     if (forPerson) return refuse(forPerson);
     if ("disabled" in spec && spec.disabled) return { ok: false, reason: spec.disabled };
+    // While a person reads the question, Zorec changes nothing it could be about.
+    if (this.question && found.effect !== "look") return refuse(t("Another question is open. Answer it first."));
+    if (found.call !== undefined && ASKING[found.call] !== undefined) {
+      let settle: Question["settle"] = () => undefined;
+      const later = new Promise<ActionResult>((done) => { settle = done; });
+      this.put({ id, action, input, name: spec.name, sentence: this.sentence(found), path: path(location.hash), settle });
+      return { ok: true, waits: "confirmation", later };
+    }
     try {
       const result = await found.run(input);
       if (found.effect === "change" && result.ok && !result.job && !result.waits)

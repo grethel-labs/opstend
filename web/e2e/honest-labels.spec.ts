@@ -1,7 +1,9 @@
 // Honest labels (docs/design-element-system.md, section 4): what an element calls "look" or
 // "draft" changes nothing, so nothing but GET and the calls that only read (group `reads` of
 // changing-calls.json) may leave the browser when it is done; and what is for a person only is
-// refused to Zorec on every page.
+// refused to Zorec on every page. Nor does his press of a change send one of the calls that
+// only ask (group `ask`) before a person said yes: a control that sends one without saying so
+// (`call`) turns this red.
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { onlyReads } from "./changing-calls";
@@ -9,7 +11,7 @@ import { PAGES, settled } from "./pages";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
 
-const reads: string[] = JSON.parse(readFileSync(new URL("./changing-calls.json", import.meta.url), "utf8")).groups.reads;
+const { reads, ask }: Record<string, string[]> = JSON.parse(readFileSync(new URL("./changing-calls.json", import.meta.url), "utf8")).groups;
 
 test.use({ serviceWorkers: "block" });
 test.describe.configure({ timeout: 120_000 });
@@ -60,11 +62,14 @@ for (const path of [...PAGES, "/demo/parts"])
       if (!next) break;
       done.add(`${next.id} ${next.action}`);
       seen.add(next.id);
-      if (next.effect === "change" && !next.person) continue; // held in zorec-index.spec.ts and by the page groups
       const before = tab.url();
       const result = await invoke(tab, next);
       if (next.person) expect(result, `${next.id} is for a person`).toMatchObject({ ok: false, reason: expect.stringMatching(/^Only you can /) });
-      expect(sent, `${next.effect} "${next.action}" of ${next.id} changed something`).toEqual([]);
+      // What a change prepares is held in zorec-index.spec.ts and by the page groups.
+      const wrong = next.effect === "change" && !next.person ? sent.filter((call) => onlyReads(call, ask) && !call.startsWith("GET ")) : sent;
+      expect(wrong, `${next.effect} "${next.action}" of ${next.id} sent a call it must not`).toEqual([]);
+      sent.length = 0;
+      await tab.evaluate(() => page.answer(false));
       if (tab.url() !== before && !tab.url().startsWith(before.split("?")[0])) await home();
     }
   });

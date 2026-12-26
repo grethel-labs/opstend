@@ -95,7 +95,7 @@ test("every control has a name and one id, and Zorec changes nothing by pressing
   expect(await page.evaluate(() => window.page!.twice())).toEqual([]);
   expect(entries.filter((e) => !e.name)).toEqual([]);
   expect(entries.map((e) => e.id)).toContain("shop/jellyfin");
-  expect(await invoke(page, "shop-status/look")).toEqual({ ok: true, waits: "confirmation" });
+  expect(await invoke(page, "shop-status/look")).toEqual({ ok: true, waits: "confirmation", later: expect.anything() });
   expect(sent).toEqual([]);
 });
 
@@ -213,16 +213,20 @@ test("an instance's state has one colour everywhere and stands at one place on e
   await expect(page.locator('.flow [data-tone="bad"], .flow .pill.bad')).toHaveCount(1);
 });
 
-test("Look now asks first, and only a person confirms", async ({ page }) => {
+test("Look now runs at once for a person, and Zorec's look waits for one", async ({ page }) => {
   const sent: string[] = [];
   await page.route("**/api/catalog/published/look", (route) => { sent.push("look"); return route.fulfill({ json: { looking: true } }); });
   for (const [path, id] of [["/apps", "shop-status/look"], ["/apps/sources", "look/now"]]) {
     sent.length = 0;
     await settled(page, path);
-    expect(await invoke(page, id)).toEqual({ ok: true, waits: "confirmation" });
+    expect(await invoke(page, id)).toEqual({ ok: true, waits: "confirmation", later: expect.anything() });
     expect(sent).toEqual([]);
-    await page.getByRole("dialog").getByRole("button", { name: "Look now" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Yes, do it" }).click();
     await expect.poll(() => sent).toEqual(["look"]);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.getByRole("button", { name: "Look now" }).click();
+    await expect.poll(() => sent).toEqual(["look", "look"]);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 });
 

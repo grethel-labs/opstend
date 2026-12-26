@@ -81,8 +81,14 @@ its job. It also concerns `PUT` on `/api/catalog/sources`, `/api/catalog/{id}/bu
 `/api/cluster/nodes/{id}/controller`, `/api/directory/external`, `/api/storage/rules` and
 `/api/vulnerability-data/external` (here `DELETE`, too). The jobs for the
 controller, the Directory and the storage rules are approved only by an administrator signed
-in to the web app. `POST /api/settings/changes` changes any of them by name, except the
-Directory and the storage rules.
+in to the web app. `POST /api/settings/changes` changes any of them by name; for the
+Directory only to an external one.
+
+Zorec and programs with an API token prepare the storage rules, an external Directory and a
+new address of an own vulnerability data service too. The approval then asks for the proof
+that only a person has: their own password, the CA fingerprint they compared, or the key of
+the service (`password`, `compared`, `key` of `POST /api/jobs/{id}/approve`). Until every
+machine has this version, such a job is not prepared.
 
 ## Security
 

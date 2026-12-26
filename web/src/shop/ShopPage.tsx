@@ -108,7 +108,6 @@ export function ShopPage() {
   const programCount = tn("{count} program", "{count} programs", programs.length);
   const installedCount = t("Installed: {count}", { count: installed.length });
   const sentence = t("Applications come from {sources}; {installed} of {programs}. Updates: {rule}.", { sources: sourceCount, installed: installedCount, programs: programCount, rule });
-  const askToLook = () => confirm.ask({ title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look now"), run: lookNow });
 
   return (
     <>
@@ -136,7 +135,7 @@ export function ShopPage() {
           ]} />
         <div className="shop-status small" data-testid="shop-status">
           <span>{status}</span>
-          {canAct && <Button id="shop-status/look" name={looking || data.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data.looking ? t("Looking …") : false} busy={looking} onPress={askToLook} />}
+          {canAct && <Button id="shop-status/look" name={looking || data.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data.looking ? t("Looking …") : false} call="POST /api/catalog/published/look" busy={looking} onPress={lookNow} />}
           <Link id="shop-status/sources" name={t("Manage sources")} to={shopPath("/sources")} small look="quiet" />
           <Link id="shop-status/system" name={t("System services")} to={shopPath("/system")} small look="quiet" />
         </div>

@@ -1,4 +1,3 @@
-import { useConfirm } from "./Confirm";
 import { useState } from "react";
 import { api } from "../api";
 import { SourceSettings } from "../components/SourceSettings";
@@ -74,7 +73,6 @@ export function SourcesPage() {
   const { data, reload } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
   const { data: shop } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
   const [error, setError] = useState("");
-  const confirm = useConfirm("look-confirm");
   async function look(): Promise<ActionResult> {
     setError("");
     try { await api.post("/api/catalog/published/look"); reload(); return { ok: true }; } catch (e) {
@@ -90,8 +88,8 @@ export function SourcesPage() {
         : shop && shop.interval_hours === null ? t("Looked {time} · looks only when you ask", { time: when(data.checked_at, lang) })
         : shop?.next_check_at ? t("Looked {time} · next look at {at}", { time: when(data.checked_at, lang), at: new Date(shop.next_check_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })
         : t("Looked {time}", { time: when(data.checked_at, lang) })}
-        action={canAct ? <Button id="look/now" name={data?.looking ? t("Looking …") : t("Look now")} small effect="change" disabled={data?.looking ? t("Looking …") : false}
-          onPress={() => confirm.ask({ title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look now"), run: look })} /> : undefined}>
+        action={canAct ? <Button id="look/now" name={data?.looking ? t("Looking …") : t("Look now")} small effect="change" call="POST /api/catalog/published/look" disabled={data?.looking ? t("Looking …") : false}
+          onPress={look} /> : undefined}>
         {error && <p className="banner warn">{error}</p>}
         {data && data.gaps.length > 0 && (
           <details className="small" open>
@@ -102,7 +100,6 @@ export function SourcesPage() {
         {isAdmin && <LookSchedule />}
         <SourceSettings open />
       </Section>
-      {confirm.dialog}
     </>
   );
 }

@@ -1778,7 +1778,10 @@
     "path:job_id"
    ],
    "body": [
-    "fingerprint"
+    "compared",
+    "fingerprint",
+    "key",
+    "password"
    ]
   },
   "POST /api/jobs/{job_id}/end": {

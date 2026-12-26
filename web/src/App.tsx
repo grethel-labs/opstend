@@ -46,6 +46,7 @@ import { AiKeys } from "./pages/AiKeys";
 import { SubscriptionsPage } from "./subscriptions/SubscriptionsPage";
 import { ChangePassword, SignInSecurity } from "./pages/SignInSecurity";
 import { LANGUAGES } from "./languages";
+import { AskZorec } from "./elements/AskZorec";
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -74,6 +75,8 @@ export function App() {
   return (
     <LangContext.Provider value={{ lang, catalog }}>
       <SessionContext.Provider value={{ session, refresh }}>
+        {/* Inside the language of the reader, or its buttons stay English. */}
+        <AskZorec />
         {session.managed_by ? <Managed session={session} /> : session.user ? (session.role === "ai" ? <AiShell /> : <Shell />) : session.setup || session.joining ? <Setup session={session} onDone={refresh} /> : <Login onDone={refresh} removed={session.removed} oidc={session.oidc ?? null} island={session.island ?? null} />}
       </SessionContext.Provider>
     </LangContext.Provider>

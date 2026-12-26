@@ -250,12 +250,15 @@ class OwnService(Connection):
         if not c.new["address"]:
             # The key goes with the address it was given for.
             c.secrets = {SERVICE_KEY: ""} if self.held(rt, SERVICE_KEY) else {}
-        elif not c.secrets.get(SERVICE_KEY) and (
-            c.new["address"] != c.old["address"]
-            or SERVICE_KEY in c.secrets
-            or not self.held(rt, SERVICE_KEY)
-        ):
+        elif SERVICE_KEY in c.secrets and not c.secrets[SERVICE_KEY]:
             raise Refused(tr("Enter the key of the service."))
+
+    def asks(self, rt: Runtime, c: Change) -> str:
+        """A key belongs to one address, and only a person types it."""
+        if not c.new["address"] or c.secrets.get(SERVICE_KEY):
+            return ""
+        changed = c.new["address"] != c.old["address"] or not self.held(rt, SERVICE_KEY)
+        return "key" if changed else ""
 
     async def ready(self, rt: Runtime, new: Doc, secrets: dict[str, str]) -> Doc:
         if not new["address"]:
@@ -298,10 +301,11 @@ class OwnService(Connection):
 
 
 class ByPerson(Connection):
-    """Changed on its own page, by a person: that call asks for what a job cannot hold (a
-    password) or for something to compare. A person signed in approves it, too."""
+    """What needs something a job cannot hold (a password) or a comparison: its page asks
+    for that, and so does the approval of a job prepared any other way (`Group.asks`). A
+    person signed in approves it."""
 
-    gate = "person"
+    gate = "proof"
 
     def permit(self, rt: Runtime, s: Any, old: Doc, new: Doc, *, in_person: bool) -> bool:
         return True
@@ -315,6 +319,9 @@ class BackupTargets(ByPerson):
         return [Setting("storage/backup-targets", tr("Backup targets"), Kind.LIST, ("targets",),
                         tr("Every backup is copied to each of these, in this order. A target that is down does not hold up the others."),
                         {"items": "object", **_options(*known)})]  # fmt: skip
+
+    def asks(self, rt: Runtime, c: Change) -> str:
+        return "password"
 
     def read(self, rt: Runtime, subject: str) -> Doc:
         return {"targets": [{"id": t.location, "keep": t.keep.model_dump(mode="json")}
@@ -389,6 +396,24 @@ class ExternalDirectory(ByPerson):
     def _connection(doc: Doc) -> directory.ExternalConnection:
         fields = directory.ExternalConnection.model_fields
         return directory.ExternalConnection(**{k: doc[k] for k in fields})
+
+    def check(self, rt: Runtime, subject: str, doc: Doc) -> Doc:
+        if doc["mode"] == "own":
+            self._connection(doc)  # the model says what is wrong
+        elif not all(isinstance(doc[k], str) for k in directory.ExternalConnection.model_fields):
+            raise Refused(tr("Text is needed."))
+        return doc
+
+    def fits(self, rt: Runtime, c: Change) -> None:
+        # Switching the Directory off, or back to the one OpsTend runs, is not done here.
+        if c.new["mode"] != "own":
+            raise Refused(tr("Only the change to an external Directory can be prepared."))
+
+    def asks(self, rt: Runtime, c: Change) -> str:
+        return "fingerprint"
+
+    def shown(self, rt: Runtime, c: Change) -> str:
+        return str(c.new["ca_sha256"])
 
     async def ready(self, rt: Runtime, new: Doc, secrets: dict[str, str]) -> Doc:
         with _verified():
