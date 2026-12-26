@@ -6953,7 +6953,7 @@
  "{value} is not an address range. Write it like 192.168.1.0/24 or 10.8.0.5.": "{value} n'est pas une plage d'adresses. Écrivez-la comme 192.168.1.0/24 ou 10.8.0.5.",
  "{version} in use cannot be recognised as this repository's own adapter: {why}. An administrator approves this version, or take it again.": "{version} en service ne peut pas être reconnu comme l'adaptateur propre de ce dépôt : {why}. Un administrateur approuve cette version, ou reprenez-la.",
  "{version} waits for you": "{version} attend votre décision",
- "{version} was turned down or did not work: OpsTend proposes it no more, only a newer release. The button below still takes it.": "{version} a été refusée ou n’a pas fonctionné : OpsTend ne la propose plus, seulement une version plus récente. Le bouton ci-dessous la prend toujours.",
+ "{version} was turned down or did not work: OpsTend proposes it no more, only a newer release. A rollout you prepare yourself still takes the newest release.": "{version} a été refusée ou n’a pas fonctionné : OpsTend ne la propose plus, seulement une version plus récente. Un déploiement que vous préparez vous-même prend toujours la version la plus récente.",
  "{version}, new image": "{version}, nouvelle image",
  "{what} (if it stays so, update OpsTend on {host})": "{what} (si cela persiste, mettez à jour OpsTend sur {host})",
  "{what} not checked: {reason}": "{what} non vérifié : {reason}",

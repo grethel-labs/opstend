@@ -170,7 +170,7 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
             ? tn("Proposed: {version}. A release must have been out for {count} day first.", "Proposed: {version}. A release must have been out for {count} days first.", own.wait_days, { version: own.proposed, count: own.wait_days })
             : t("Proposed: {version}.", { version: own.proposed })}
         </Text>}
-        {own.skipped && <Text id="updates/opstend/skipped" name={t("Not proposed again")} value={own.skipped}>{t("{version} was turned down or did not work: OpsTend proposes it no more, only a newer release. The button below still takes it.", { version: own.skipped })}</Text>}
+        {own.skipped && <Text id="updates/opstend/skipped" name={t("Not proposed again")} value={own.skipped}>{t("{version} was turned down or did not work: OpsTend proposes it no more, only a newer release. A rollout you prepare yourself still takes the newest release.", { version: own.skipped })}</Text>}
         {own.checking && <OwnRules />}
       </div>
     </Section>
