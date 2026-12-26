@@ -51,6 +51,9 @@ own time limit, so no other job works on its target meanwhile. A machine reached
 or one that runs an earlier version of OpsTend, cannot stop a command; it is waited for too.
 Work another system does by itself (a task on Proxmox, an update on another node) is not
 stopped. The job ends as **Ended by** you; pressing again while it takes back stops that too.
+If a command that was waited for then finishes, the job says when, and whether it did so
+without an error. Where nobody can tell (the machine is gone, the time limit passed, the
+target was freed early), it asks you to check the target.
 
 After a restart of OpsTend, or when another controller takes over, a command may still run
 on a machine. The job stays running and its target stays taken until the machine says it is

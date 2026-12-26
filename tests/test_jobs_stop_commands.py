@@ -3,6 +3,8 @@
 import asyncio
 import json
 
+import pytest
+
 from opstend.adapters.runner import Result
 from opstend.core import inflight
 from opstend.core.audit import AuditLog
@@ -33,6 +35,7 @@ class Machine:
         self.done = asyncio.Event()
         self.ran = 0
         self.stopped = False
+        self.code = 0
 
     @inflight.counted
     async def run(self, argv=(), *, timeout: float = 300) -> Result:
@@ -43,7 +46,7 @@ class Machine:
         self.started.set()
         await self.done.wait()
         self.running = []
-        return Result([], -15 if self.stopped else 0, "", "", self.stopped)
+        return Result([], -15 if self.stopped else self.code, "", "", self.stopped)
 
     async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
         if not self.able:
@@ -57,11 +60,13 @@ class Machine:
 
 
 def engine(
-    machine: Machine, *, stoppable: bool, store: Store | None = None, term: int = 1
+    machine: Machine, *, stoppable: bool, store: Store | None = None, term: int = 1, more: bool = False
 ) -> Engine:
     async def work(p, ctx):
         with inflight.stoppable(stoppable):
             await machine.run()
+            if more:  # a later command of the step
+                await machine.run()
         return {}
 
     registry = ActionRegistry()
@@ -216,3 +221,18 @@ async def test_only_the_leader_of_a_later_term_speaks_of_a_leftover():
     assert await other.how_it_ends(job.id) == "none"
     machine.done.set()
     await task
+
+
+@pytest.mark.parametrize(
+    ("code", "said"),
+    [(0, "finished without an error"), (1, "with an error"), (124, "may partly stay")],
+)
+async def test_an_ended_job_says_how_the_command_it_waited_for_came_out(code, said):
+    machine = Machine()
+    made = engine(machine, stoppable=False, more=True)
+    job, task = await start(made, machine)
+    await made.end(job.id, "anna")
+    machine.code = code
+    machine.done.set()
+    ended = await asyncio.wait_for(task, 5)
+    assert ended.state == JobState.FAILED and said in ended.message

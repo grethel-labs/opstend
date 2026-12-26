@@ -1157,6 +1157,8 @@
  "End this job": "Terminar este trabajo",
  "Ended by {name}, before everything was taken back. Check the target.": "{name} lo terminó antes de que se deshiciera todo. Revisa el destino.",
  "Ended by {name}.": "Terminado por {name}.",
+ "Ended by {name}. The command that was under way finished with an error at {time} UTC. No later step was started. Check the target.": "Terminado por {name}. La orden que estaba en marcha acabó con un error a las {time} UTC. No se empezó ningún otro paso. Comprueba el destino.",
+ "Ended by {name}. The command that was under way finished without an error at {time} UTC. No later step was started.": "Terminado por {name}. La orden que estaba en marcha acabó sin errores a las {time} UTC. No se empezó ningún otro paso.",
  "Ended by {name}. What it changed may partly stay. Check the target.": "Terminado por {name}. Parte de lo que cambió puede quedarse. Revisa el destino.",
  "Ended by {name}. What it had done was taken back.": "Terminado por {name}. Lo que había hecho se ha deshecho.",
  "Ending it again frees the target now. The old command may still be running, and a new one may get in its way.": "Terminarlo otra vez libera el destino ahora. Puede que la orden antigua aún corra y una nueva choque con ella.",

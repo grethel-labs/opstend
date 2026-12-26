@@ -19,6 +19,7 @@ import inspect
 from collections.abc import Awaitable, Callable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any, cast
 
 
@@ -35,6 +36,9 @@ class Commands:
     # Of each running one: whether it may be stopped, and the runner that reaches it.
     under_way: dict[object, tuple[bool, Any]] = field(default_factory=dict)
     key: str = ""
+    # Of each command that was waited for after its job was ended: when it was over, and
+    # whether without an error (None: nobody knows, such as at its time limit).
+    finished: list[tuple[datetime, bool | None]] = field(default_factory=list)
     # Told before a command starts that may outlast the service: where, and how long.
     note: Callable[[str, float], Awaitable[None]] | None = None
 
@@ -107,8 +111,21 @@ def counted[Run: Callable[..., Awaitable[Any]]](run: Run) -> Run:
                 raise asyncio.CancelledError
         commands.until[ident] = asyncio.get_running_loop().time() + float(limit)
         commands.under_way[ident] = (is_stoppable(), self)
+        waited = not is_stoppable()
+
+        def over(without_error: bool | None) -> None:
+            if waited and commands.stop:  # ended while it ran: say how it came out
+                commands.finished.append((datetime.now(UTC), without_error))
+
         try:
             result = await run(self, *args, **kwargs)
+        except Exception as exc:
+            # A code of its own says it failed; a time limit or a lost machine says nothing.
+            over(False if getattr(exc, "code", -1) not in (-1, 124) else None)
+            raise
+        else:
+            code = getattr(result, "code", 0)
+            over(None if code in (-1, 124) else code == 0)
         finally:
             del commands.until[ident]
             del commands.under_way[ident]

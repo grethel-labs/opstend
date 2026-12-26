@@ -133,6 +133,26 @@ def _waits_for_a_person(step: Step) -> bool:
     return name is not None and bool(step.params.get(name))
 
 
+def _left(name: str, finished: builtins.list[tuple[datetime, bool | None]]) -> str:
+    """What an ended job says of a command that could not be cut off, once it is over."""
+    if not finished or any(ok is None for _, ok in finished):
+        return tr("Ended by {name}. What it changed may partly stay. Check the target.", name=name)
+    at = max(when for when, _ in finished).strftime("%H:%M:%S")
+    if all(ok for _, ok in finished):
+        return tr(
+            "Ended by {name}. The command that was under way finished without an error at "
+            "{time} UTC. No later step was started.",
+            name=name,
+            time=at,
+        )
+    return tr(
+        "Ended by {name}. The command that was under way finished with an error at {time} UTC. "
+        "No later step was started. Check the target.",
+        name=name,
+        time=at,
+    )
+
+
 def _stopping(task: asyncio.Task[Any], commands: inflight.Commands) -> bool:
     """Whether the task was cancelled by somebody else than the one ending its job."""
     return task.cancelling() > int(commands.cancelled)
@@ -1076,6 +1096,9 @@ class Engine:
         untouched: bool = False,
     ) -> None:
         rolled, kept = True, False
+        under_way = self._commands.get(job.id)
+        # How the commands that were waited for came out, before taking back runs its own.
+        finished = builtins.list(under_way.finished) if under_way else []
         if failed is not None:
             # The failed step's own change first, the newest; it stays FAILED.
             step, result = failed
@@ -1109,10 +1132,7 @@ class Engine:
             job.message = (
                 tr("Ended by {name}. What it had done was taken back.", name=job.ended_by)
                 if job.state == JobState.ROLLED_BACK
-                else tr(
-                    "Ended by {name}. What it changed may partly stay. Check the target.",
-                    name=job.ended_by,
-                )
+                else _left(job.ended_by, finished)
             )
         elif job.state == JobState.ROLLED_BACK and took_back:
             job.message = tr("A step failed. Its change was taken back; nothing is left to do.")
