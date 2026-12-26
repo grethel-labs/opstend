@@ -20,12 +20,14 @@ import re
 import shutil
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from opstend import agent_rules, distro_profiles
+from opstend.agent_commands import Registry, TrackedRunner
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
+from opstend.core import inflight
 from opstend.core.inflight import counted
 
 log = logging.getLogger("opstend.agent")
@@ -170,6 +172,7 @@ class Agent:
     # Interactive root consoles for administrators. Set `agent: {consoles: false}` in
     # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
     consoles: bool = True
+    registry: Registry = field(default_factory=Registry)
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
@@ -207,6 +210,19 @@ class Agent:
                 log.info("agent console %s closed", req.get("target"))
                 writer.close()
                 return
+            if req.get("op") == "commands":
+                wanted = req.get("key")
+                if not isinstance(wanted, str) or not wanted:
+                    raise ValueError("a key is needed")
+                if req.get("stop") is True:
+                    left = await self.registry.stop(wanted)
+                else:
+                    left = self.registry.running(wanted)
+                out = {"commands": [e.stoppable for e in left]}
+                writer.write(json.dumps(out).encode() + b"\n")
+                await writer.drain()
+                writer.close()
+                return
             if req.get("op") == "volume":
                 await self._volume(req, reader, writer)
                 writer.close()
@@ -232,6 +248,12 @@ class Agent:
                 )
                 agent_rules.check_renamed(name, seen.code, seen.stdout)
             stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
+            if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
+                runner = TrackedRunner(
+                    registry=self.registry,
+                    key=req["key"],
+                    stoppable=req.get("stoppable") is True,
+                )
             result = await runner.run(
                 argv,
                 check=False,
@@ -245,6 +267,8 @@ class Agent:
                 "stdout": result.stdout,
                 "stderr": result.stderr,
             }
+            if result.stopped:
+                out["stopped"] = True
         except FileNotFoundError as exc:
             # Like a shell: a program that is not installed exits with 127.
             out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
@@ -459,6 +483,21 @@ class AgentRunner(Runner):
                     raise
             await asyncio.sleep(0.2)
 
+    @property
+    def machine(self) -> str | None:
+        return "local"
+
+    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+        reader, writer = await self._connect()
+        try:
+            writer.write(json.dumps({"op": "commands", "key": key, "stop": stop}).encode() + b"\n")
+            await writer.drain()
+            data = json.loads(await reader.readline() or b"{}")
+        finally:
+            writer.close()
+        found = data.get("commands")  # an agent of an earlier version has no such answer
+        return [bool(x) for x in found] if isinstance(found, list) else None
+
     @counted
     async def run(
         self,
@@ -470,17 +509,15 @@ class AgentRunner(Runner):
         env: dict[str, str] | None = None,
     ) -> Result:
         reader, writer = await self._connect()
-        writer.write(
-            json.dumps(
-                {
-                    "argv": argv,
-                    "env": env or {},
-                    "timeout": timeout or self.timeout,
-                    "stdin": base64.b64encode(input_data).decode() if input_data else None,
-                }
-            ).encode()
-            + b"\n"
-        )
+        request = {
+            "argv": argv,
+            "env": env or {},
+            "timeout": timeout or self.timeout,
+            "stdin": base64.b64encode(input_data).decode() if input_data else None,
+        }
+        if key := inflight.key():
+            request |= {"key": key, "stoppable": inflight.is_stoppable()}
+        writer.write(json.dumps(request).encode() + b"\n")
         await writer.drain()
         line = await reader.readline()
         if not line:
@@ -489,8 +526,10 @@ class AgentRunner(Runner):
         writer.close()
         if "error" in data:
             raise PermissionError(data["error"])
-        result = Result(argv, int(data["code"]), data["stdout"], data["stderr"])
-        if check and result.code != 0:
+        result = Result(
+            argv, int(data["code"]), data["stdout"], data["stderr"], bool(data.get("stopped"))
+        )
+        if check and result.code != 0 and not result.stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
 

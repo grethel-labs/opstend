@@ -90,6 +90,7 @@ class Result:
     code: int
     stdout: str
     stderr: str
+    stopped: bool = False  # ended on request, not by itself
 
 
 @dataclass
@@ -103,6 +104,30 @@ class Runner:
 
     def available(self, program: str) -> bool:
         return self.ssh is not None or shutil.which(program) is not None
+
+    @property
+    def machine(self) -> str | None:
+        """Where a command may go on running after the service stopped: None means it
+        ends with it, "ssh" that nobody can ask about it."""
+        return "ssh" if self.ssh else None
+
+    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+        """The commands of this key under way, each saying whether it may be stopped;
+        with `stop`, those are stopped first. None: this machine cannot say."""
+        return None
+
+    # What the agent adds to watch a command (`agent_commands.TrackedRunner`).
+    def _own_group(self) -> bool:
+        return False
+
+    def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
+        pass
+
+    def _kill(self, proc: asyncio.subprocess.Process) -> None:
+        proc.kill()
+
+    async def _finished(self, proc: asyncio.subprocess.Process) -> bool:
+        return False
 
     @counted
     async def run(
@@ -135,19 +160,29 @@ class Runner:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env={"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"), **extra},
+            start_new_session=self._own_group(),
         )
+        limit = timeout or self.timeout
+        self._started(proc, limit)
+        stopped = False
         try:
-            out, err = await asyncio.wait_for(proc.communicate(input_data), timeout or self.timeout)
+            out, err = await asyncio.wait_for(proc.communicate(input_data), limit)
         except TimeoutError:
-            proc.kill()
+            self._kill(proc)
             await proc.wait()
             raise CommandError(argv, -1, "timed out") from None
+        finally:
+            stopped = await self._finished(proc)
         if len(out) > self.max_output:
             out = out[: self.max_output]
         result = Result(
-            argv, proc.returncode or 0, out.decode(errors="replace"), err.decode(errors="replace")
+            argv,
+            proc.returncode or 0,
+            out.decode(errors="replace"),
+            err.decode(errors="replace"),
+            stopped,
         )
-        if check and result.code != 0:
+        if check and result.code != 0 and not stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
 
