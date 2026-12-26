@@ -95,6 +95,15 @@ async def test_a_record_of_somebody_else_is_named_and_never_changed(public):
     assert await names.planned(NAME) is None
 
 
+async def test_the_preview_says_whether_the_name_leads_to_the_entry_yet(public):
+    _, _, names = public
+    first = await names.planned(NAME)
+    assert (first["new"], first["points"]) == (True, False)
+    await names.hold(NAME)
+    held = await names.planned(NAME)
+    assert (held["new"], held["points"]) == (False, True)
+
+
 async def test_a_right_record_by_hand_stays_the_persons(public):
     rt, ipa, names = public
     ipa.records["media"] = [ENTRY]
@@ -137,7 +146,10 @@ async def test_a_publication_wins_over_a_fleet_name_until_it_is_removed(public):
     assert ipa.records["television"] == ["10.10.1.60"]
     name = f"television.{ZONE}"
     said = await names.planned(name)
-    assert said == {"name": name, "address": ENTRY, "before": "cn-0001", "ports": [80]}
+    assert said == {
+        "name": name, "address": ENTRY, "before": "cn-0001", "ports": [80],
+        "new": False, "points": False,
+    }  # fmt: skip
     await names.hold(name)
     assert ipa.records["television"] == [ENTRY]
     doc = await live(rt, name)

@@ -836,9 +836,7 @@ def routes(
                 else entry.target_name(rt.store, pub),
                 hostname=name,
             )
-            reason = joined(warnings, " ") or tr(
-                "The name points to the entry, and its ports answer."
-            )
+            reason = joined(warnings, " ")
             if provider == "external" and (shut := paths.blocked(path_rules)):
                 refuse = tr(
                     "Your own reverse proxy must refuse these paths itself: {paths}.",
@@ -852,8 +850,21 @@ def routes(
                 )
                 reason = joined([reason, check_first], " ")
         params = {"publication": document["id"], "document": document}
+        dns = None
         if (names := rt.entry_ctx().names) and (dns := await names.planned(name)):
             params["dns"] = dns
+        if not layer4 and not warnings:
+            said = tr("The name points to the entry, and its ports answer.")
+            if dns and not dns["points"]:
+                said = (
+                    tr(
+                        "The name has no record yet; OpsTend enters it in the Directory. "
+                        "The entry's ports answer."
+                    )
+                    if dns["new"]
+                    else tr("OpsTend enters the name in the Directory. The entry's ports answer.")
+                )
+            reason = joined([said, reason], " ") if reason else said
         return await job(
             title,
             entry.job_target(pub),

@@ -479,7 +479,15 @@ class Published:
                     and host.get("address") not in accepted
                 ):
                     before = str(host.get("name"))
-        return {"name": f"{name}.{z}", "address": address, "before": before, "ports": ports}
+        return {
+            "name": f"{name}.{z}",
+            "address": address,
+            "before": before,
+            "ports": ports,
+            "new": kept.records is None,
+            # Whether it already leads to the entry, which the job's reason says.
+            "points": bool(kept.records) and set(kept.records or []) <= set(accepted),
+        }
 
     async def hold(self, hostname: str) -> None:
         """Make the name lead to the entry, asking the Directory again right before."""
