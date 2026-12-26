@@ -69,6 +69,7 @@ function Rules({ entries, reload }: { entries: Map<string, Entry>; reload: () =>
           {field("automation/window/start", maintenance)}
           {field("automation/window/duration", maintenance, { said: onlyThen })}
           {field("automation/window/time-zone", maintenance)}
+          {field("automation/own-update-wait", "")}
         </Section>
         <Section id="automation/security" name={security} data-testid="security-updates">
           {field("automation/security/timing", security, { look: "list", field: "security-timing", options: (entries.get("automation/security/timing")?.limits.options ?? []).map((o) => ({ value: String(o.value), name: o.label, help: sentences[String(o.value)] })) })}
@@ -126,6 +127,9 @@ function Presets({ draft, locked, reload }: { draft: Draft; locked: string | fal
   const chosen = levels.every(([, v]) => v === "auto") ? "full"
     : levels.every(([k, v]) => v === (k === "sandbox" ? "auto" : "propose")) ? "careful"
       : draft.holds(`${AREAS}patch`) === "auto" && draft.holds(`${AREAS}upgrade`) === "propose" ? "balanced" : null;
+  // A fleet on full automation since before OpsTend proposed its own update is still asked.
+  const fullButOwn = chosen === null && levels.every(([k, v]) => k === "opstend" || v === "auto");
+  const stillAsked = t("Full automation, except for updates of OpsTend itself: you approve those. Press “Full automation” again to let them run by themselves too.");
 
   // The preset answers with a job too: the preview asks, and it holds once the job has run.
   async function apply(preset: string) {
@@ -154,6 +158,7 @@ function Presets({ draft, locked, reload }: { draft: Draft; locked: string | fal
           );
         })}
       </div>
+      {fullButOwn && <Text id="automation/presets/own-asked" name={t("Ready-made rules")} value={stillAsked}><div className="banner small" role="note">{stillAsked}</div></Text>}
       {done && <State tone="ok">{t("Saved")}</State>}
       {problem && <Text id="automation/presets/why" name={t("Why nothing changed")} value={problem}><div className="banner warn small" role="alert">{problem}</div></Text>}
       {chosen === "careful" && <SystemApprovals always />}

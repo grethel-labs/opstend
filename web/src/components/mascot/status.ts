@@ -28,7 +28,7 @@ export function moodFor(state: FleetState, recovering: boolean): Mood {
   const open = problems(state);
   if (open.size > 1) return { mood: "critical", count: open.size };
   if (open.size === 1) return { mood: open.values().next().value === "offline" ? "offline" : "warning", count: 1 };
-  if (state.working.some((j) => j.category === "patch" || j.category === "upgrade")) return { mood: "maintenance", count: state.working.length };
+  if (state.working.some((j) => j.category === "patch" || j.category === "upgrade" || j.category === "opstend")) return { mood: "maintenance", count: state.working.length };
   if (state.working.length) return { mood: "working", count: state.working.length };
   if (state.decisions.length) return { mood: "approval", count: state.decisions.length };
   if (recovering) return { mood: "recovered", count: 0 };

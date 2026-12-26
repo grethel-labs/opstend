@@ -10,6 +10,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -137,6 +138,7 @@ from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
 from opstend.security import names as security_names
 from opstend.selfmanage import backups as backup_plans
+from opstend.selfmanage import own_update
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
@@ -1162,6 +1164,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             },
             "capacity": cap,
             "sites": list(sites.values()),
+            "own_update": own_update_said().get("lag"),
             "insights": [insight(i) for i in f.insights[:4]],
             # Applications to look at without hurry (not incidents): a restore test that
             # restored the data but could not start the application.
@@ -1728,17 +1731,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 actions[tid] = "host.patch"
             elif tid in nodes:
                 targets.append(
-                    rollout.Target(
-                        id=tid,
-                        name=f"OpsTend {nodes[tid].name}",
-                        kind=rollout.TargetKind.OPSTEND,
-                        site=nodes[tid].site,
-                        voter=tid in rt.raft.voters,
-                        current=ups[0].current,
-                        available=ups[0].available,
-                        reboot=False,
-                        criticality=0,
-                    )
+                    own_update.target(nodes[tid], rt.raft.voters, ups[0].current, ups[0].available)
                 )
                 actions[tid] = "self.update"
             else:
@@ -1755,15 +1748,13 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return targets, actions
 
     def constraints() -> rollout.Constraints:
-        voters = len(rt.raft.voters)
         weak = rt.raft.weak
-        # The voter with half a vote, as an OpsTend target and as its machine.
-        half: set[str] = set()
-        if weak:
-            host = (rt.store.get("node", weak) or {}).get("host_id")
-            half = {weak, host} if isinstance(host, str) and host else {weak}
-        return rollout.Constraints(
-            voters_total=voters if voters > 1 else 3, half=half, last=rt.raft.leader_id
+        host = (rt.store.get("node", weak) or {}).get("host_id") if weak else None
+        return own_update.constraints(
+            list(rt.raft.voters),
+            weak,
+            host if isinstance(host, str) else None,
+            rt.raft.leader_id,
         )
 
     @app.post("/api/updates/check")
@@ -1772,6 +1763,28 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         if rt.demo:
             raise HTTPException(409, tr("The demo does not ask for releases."))
         return await rt.check_releases()
+
+    def own_update_said() -> dict[str, Any]:
+        """How far the fleet lags behind OpsTend's releases, and which one it would
+        propose (`own_update`); empty where nothing was looked up."""
+        note = releases.known(rt.store.meta(releases.META))
+        nodes = rt.fleet().nodes()
+        found = own_update.status(note, nodes, datetime.now(UTC))
+        if found is None or rt.demo or not rt.config.updates.check:
+            return {}
+        skip = rt.store.meta(own_update.SKIP_META) or ""
+        wait = rt.policy.own_update_wait_days
+        waiting = [
+            own_update.version_of(j)
+            for j in rt.engine.list(open_only=True)
+            if (j.idempotency_key or "").startswith(own_update.KEY)
+        ]
+        proposed = (
+            waiting[0]
+            if waiting
+            else own_update.chosen(note.get("releases") or [], nodes, datetime.now(UTC), wait, skip)
+        )
+        return {"lag": found, "proposed": proposed, "skipped": skip}
 
     @app.get("/api/updates")
     async def updates(_: Session = Depends(viewer)) -> dict[str, Any]:
@@ -1794,6 +1807,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "next_window": rt.policy.window.next_open()[0].isoformat(),
             "opstend": {
                 **releases.known(rt.store.meta(releases.META)),
+                **own_update_said(),
+                "wait_days": rt.policy.own_update_wait_days,
                 "versions": {n.name: n.version for n in f.nodes()},
                 "checking": rt.config.updates.check and not rt.demo,
             },
@@ -1825,10 +1840,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     step = Step(action=action, params={"device": tid})
                 elif action == "self.update":
                     target = next(tg for tg in targets if tg.id == tid)
-                    step = Step(
-                        action="opstend.self_update",
-                        params={"node": tid, "version": target.available},
-                    )
+                    steps.append(own_update.step(tid, str(target.available), w.index, names[tid]))
+                    continue
                 else:
                     continue  # application updates run through their own deploy jobs
                 step.title = tr(
