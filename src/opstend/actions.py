@@ -1047,7 +1047,7 @@ def _with_old_copy(store: Store, p: dict[str, Any], text: str) -> str:
     from opstend.workloads import removal
 
     more = removal.question(store, str(p.get("workload"))) if p.get("purge") else ""
-    return joined([text, more], ". ") if more else text
+    return joined([tr("{text}.", text=text), more], " ") if more else text
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:

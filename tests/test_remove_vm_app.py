@@ -280,7 +280,8 @@ def test_the_question_names_the_old_copy(monkeypatch):
     held(world)
     say = actions.descriptions(world.store)["workload.remove"][1]
     text = str(say({"workload": "mqtt", "purge": True}))
-    assert "old copy" in text and "server" in text and "3 days" in text
+    since = world.store.get(relocate.KIND, "mqtt")["switched_at"][:10]
+    assert ". This also deletes the old copy" in text and f"server since {since}." in text
     assert "old copy" not in str(say({"workload": "mqtt", "purge": False}))
 
 

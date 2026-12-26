@@ -4,14 +4,13 @@ deletion; after that every step may be run again, wherever an earlier job stoppe
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
 from opstend.core.host_names import display_name
 from opstend.core.jobs import Untouched
 from opstend.core.models import Host
 from opstend.core.store import Store
-from opstend.i18n import said, tr, trn
+from opstend.i18n import said, tr
 from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
 from opstend.workloads.backends import VM_RUNTIMES, libvirt_vm, proxmox_vm, runtime_of
 from opstend.workloads.models import Workload
@@ -38,14 +37,10 @@ def question(store: Store, workload_id: str) -> str:
     record = old_copy(store, Workload.model_validate(doc)) if doc else None
     if record is None:
         return ""
-    at = record.switched_at or record.started_at
-    days = (datetime.now(UTC) - datetime.fromisoformat(at)).days if at else 0
-    return trn(
-        "This also deletes the old copy from before the move, kept on {host} for {days} day.",
-        "This also deletes the old copy from before the move, kept on {host} for {days} days.",
-        by="days",
+    return tr(
+        "This also deletes the old copy from before the move, kept on {host} since {date}.",
         host=where(store, record.from_host),
-        days=days,
+        date=(record.switched_at or record.started_at)[:10],
     )
 
 
