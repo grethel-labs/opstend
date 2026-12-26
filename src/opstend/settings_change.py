@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import ValidationError
 
+from opstend import i18n
 from opstend.api.auth import RANK
 from opstend.core.jobs import (
     PERSON,
@@ -509,7 +510,7 @@ class _Change:
         try:
             old = group.read(rt, subject)
         except Refused as exc:  # what it belongs to is gone
-            raise JobError(str(exc)) from exc
+            raise JobError(i18n.said(exc)) from exc
         values = {**p["set"], **{k: self._open(v)[1] for k, v in p["private"].items()}}
         typed = {k: self._open(v) for k, v in p["secrets"].items()}
         new, known = copy.deepcopy(old), {s.id: s for s in group.settings(rt, subject, old)}
@@ -550,7 +551,7 @@ class _Change:
             new = _checked(self.rt, c.group, c.subject, c.new)
             await c.group.save(self.rt, c.subject, c.old, new, how)
         except Refused as exc:
-            raise JobError(str(exc)) from exc
+            raise JobError(i18n.said(exc)) from exc
         self.rt.publish({"type": "settings", "group": c.group.key})
 
     async def _ready(self, params: dict[str, Any]) -> Change:
@@ -560,7 +561,7 @@ class _Change:
             c.new = _checked(self.rt, c.group, c.subject, c.new)
             await c.group.ready(self.rt, c.new, c.secrets)
         except (JobError, Refused) as exc:
-            raise Untouched(str(exc)) from exc
+            raise Untouched(i18n.said(exc)) from exc
         return c
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:

@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 from opstend import ai_keys
 from opstend.api import settings_index_api
-from opstend.core.host_names import node_names
+from opstend.core.host_names import name_of, node_names
 from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.core.models import Publication, PublicationState
 from opstend.entry import caddy, guard, paths, preflight, trust
@@ -27,7 +27,7 @@ from opstend.entry import endpoint as endpoint_mod
 from opstend.entry import image as own_image
 from opstend.entry import service as entry
 from opstend.entry.endpoint import GROUP, Endpoint, PathRule, SignIn, path_of
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.refusals import Said
 from opstend.workloads import manager
 from opstend.workloads.models import Environment, Workload
@@ -274,7 +274,7 @@ def routes(
         from opstend.api.app import dump
 
         created = await rt.engine.preview(
-            Job(title=str(title), category="network", target=target, steps=steps,
+            Job(title=title, category="network", target=target, steps=steps,
                 requested_by=user, reason=reason)
         )  # fmt: skip
         if not created.title:
@@ -416,8 +416,7 @@ def routes(
                         "Port {ports} on {host} is in use by another program. Stop that "
                         "program, or choose another host.",
                         ports=" / ".join(str(p) for p in busy),
-                        host=node_names(rt.store.list("node")).get(body.host)
-                        or host.get("name", body.host),
+                        host=name_of(rt.store, body.host),
                     ),
                 )
         taken = {d["id"] for d in rt.store.list("workload") if d.get("state") != "removed"}
@@ -587,7 +586,7 @@ def routes(
         return preflight.Check(
             "target",
             why is None,
-            why or str(tr("The entry reaches the target.")),
+            why or tr("The entry reaches the target."),
         )
 
     @app.post("/api/publications/preflight")
@@ -815,7 +814,9 @@ def routes(
                     port=body.port,
                 ),
             )
-        warnings = [f"{c.text} {c.todo}".strip() for c in found if not c.ok]
+        warnings = [
+            joined([c.text, c.todo] if c.todo else [c.text], " ") for c in found if not c.ok
+        ]
         if layer4:
             title = tr(
                 "Forward {protocol} port {port} under {hostname} to {target}",
@@ -824,8 +825,8 @@ def routes(
                 hostname=name,
                 target=entry.target_name(rt.store, pub),
             )
-            reason = " ".join(warnings) or str(
-                tr("No certificate and no sign-in: only who may open it limits it.")
+            reason = joined(warnings, " ") or tr(
+                "No certificate and no sign-in: only who may open it limits it."
             )
         else:
             title = tr(
@@ -835,23 +836,21 @@ def routes(
                 else entry.target_name(rt.store, pub),
                 hostname=name,
             )
-            reason = " ".join(warnings) or str(
-                tr("The name points to the entry, and its ports answer.")
+            reason = joined(warnings, " ") or tr(
+                "The name points to the entry, and its ports answer."
             )
             if provider == "external" and (shut := paths.blocked(path_rules)):
-                reason += " " + str(
-                    tr(
-                        "Your own reverse proxy must refuse these paths itself: {paths}.",
-                        paths=", ".join(shut),
-                    )
+                refuse = tr(
+                    "Your own reverse proxy must refuse these paths itself: {paths}.",
+                    paths=", ".join(shut),
                 )
+                reason = joined([reason, refuse], " ")
             if guard.needs_guard(pub):
-                reason += " " + str(
-                    tr(
-                        "Before the name opens, {provider} is asked to check sign-in for it.",
-                        provider=_provider_name(rt),
-                    )
+                check_first = tr(
+                    "Before the name opens, {provider} is asked to check sign-in for it.",
+                    provider=_provider_name(rt),
                 )
+                reason = joined([reason, check_first], " ")
         return await job(
             title,
             entry.job_target(pub),
@@ -1216,5 +1215,5 @@ def _address_problem(value: str) -> str | None:
     try:
         ipaddress.IPv4Address(value.strip())
     except ValueError:
-        return str(tr("{value} is not an IPv4 address, such as 203.0.113.7.", value=value[:60]))
+        return tr("{value} is not an IPv4 address, such as 203.0.113.7.", value=value[:60])
     return None

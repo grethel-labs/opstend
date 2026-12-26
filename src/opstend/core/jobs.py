@@ -953,7 +953,7 @@ class Engine:
         for step in job.steps:
             if step.state == StepState.RUNNING:
                 step.state = StepState.FAILED
-                step.error = str(tr("Ended by {name}.", name=job.ended_by))
+                step.error = tr("Ended by {name}.", name=job.ended_by)
                 step.i18n.update(i18n.capture({"error": tr("Ended by {name}.", name=job.ended_by)}))
                 step.finished_at = datetime.now(UTC)
         completed = [(s, s.output or {}) for s in job.steps if s.state == StepState.DONE]
@@ -1055,7 +1055,7 @@ class Engine:
                 if job.ended_by:  # what the stopping broke is no failure of its own
                     raise asyncio.CancelledError from exc
                 step.state = StepState.FAILED
-                step.error = str(exc)
+                step.error = i18n.said(exc)
                 if isinstance(exc, StepFailed | Untouched):
                     step.output = exc.output
                 if told:
@@ -1065,7 +1065,7 @@ class Engine:
                 step.i18n.update(i18n.capture({"error": said}))
                 step.finished_at = datetime.now(UTC)
                 self.audit.record(
-                    "opstend", step.action, job.target, "failed", job.id, {"error": str(exc)}
+                    "opstend", step.action, job.target, "failed", job.id, {"error": i18n.said(exc)}
                 )
                 # An action that says so has a change it made but could not confirm taken
                 # back too: half a firewall must not stay (it cut people off once). Others

@@ -47,7 +47,8 @@ import httpx
 from pydantic import BaseModel, Field, model_validator
 
 from opstend import i18n, secretstore
-from opstend.i18n import tr, trn
+from opstend.core.host_names import name_of
+from opstend.i18n import said, tr, trn
 from opstend.security import advisories
 from opstend.selfmanage import attempts
 
@@ -409,7 +410,7 @@ def checked_connection(data: dict[str, Any], served: int) -> dict[str, Any]:
         ssl.create_default_context(cadata=ca_pem)
     except (ssl.SSLError, ValueError) as exc:
         raise RuntimeError(
-            tr("The certificate authority of the service cannot be read: {error}", error=str(exc))
+            tr("The certificate authority of the service cannot be read: {error}", error=said(exc))
         ) from None
     names = [str(n) for n in data.get("names") or [] if isinstance(n, str)][:20]
     return {"url": str(data["url"]), "ca_pem": ca_pem, "names": names}
@@ -629,13 +630,13 @@ async def disk_problem(rt: Runtime, host: str, need: int) -> str:
 
     if rt.demo or need <= 0:
         return ""
-    name = str((rt.store.get("host", host) or {}).get("name") or host)
+    name = name_of(rt.store, host)
     machine = rt.machines.get(host)
     error = ""
     free = None
     listing = ""
     if machine is None:
-        error = str(tr("OpsTend's agent does not answer there"))
+        error = tr("OpsTend's agent does not answer there")
     else:
         try:
             done = await machine.runner.run(["df"], check=False, timeout=15)
@@ -693,12 +694,11 @@ def overview(rt: Runtime) -> dict[str, Any]:
     if settings.workload:
         doc = rt.store.get("workload", settings.workload)
         if doc is not None and doc.get("state") != "removed":
-            host = rt.store.get("host", doc.get("host_id") or "") or {}
             app = {
                 "id": doc["id"],
                 "name": doc.get("name", doc["id"]),
                 "state": doc.get("state"),
-                "host_name": host.get("name"),
+                "host_name": name_of(rt.store, str(doc.get("host_id") or "")) or None,
             }
     loading = json.loads(rt.store.meta(LOADING) or "null")
     missing = gap(rt)
@@ -772,13 +772,13 @@ async def test(
         try:
             address = str(checked_address(rt, address))
         except ValueError as exc:
-            return {"ok": False, "problem": str(exc), "address": address}
+            return {"ok": False, "problem": said(exc), "address": address}
         # The stored key goes only to the address it was stored for.
         key = key or (_key(rt) if address == settings.address else "")
         if not key:
             return {
                 "ok": False,
-                "problem": str(tr("Enter the key of the service.")),
+                "problem": tr("Enter the key of the service."),
                 "address": address,
             }
         tried = advisories.Client(
@@ -791,7 +791,7 @@ async def test(
     else:
         found = client(rt, settings)
         if found is None:
-            return {"ok": False, "problem": str(tr("No service is connected.")), "address": ""}
+            return {"ok": False, "problem": tr("No service is connected."), "address": ""}
         if rt.demo and settings.provider == "managed":
             # The demo runs no containers: what a service that works answers.
             updated = (datetime.now(UTC) - timedelta(hours=4)).isoformat()
@@ -811,11 +811,9 @@ async def test(
         return {
             "ok": False,
             "address": address,
-            "problem": str(
-                tr("The service at {address} cannot be used: {reason}.", address=address,
-                   reason=exc.reason)
-            ),
-            "advice": str(advice(exc)),
+            "problem": tr("The service at {address} cannot be used: {reason}.", address=address,
+                   reason=exc.reason),
+            "advice": advice(exc),
         }  # fmt: skip
     return {"ok": True, "problem": "", "address": address, **result, "age": age(result["updated"])}
 
@@ -887,7 +885,8 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
         last = fleet.state(rt.store)
         if last.get("unreachable_since"):
             return {"since": last["unreachable_since"],
-                    "reason": i18n.localize(last).get("problem") or ""}  # fmt: skip
+                    "reason": i18n.stored(last.get("problem") or "",
+                                          (last.get("i18n") or {}).get("problem"))}  # fmt: skip
         return None
     job = pending_job(rt)
     if job is not None and job["state"] == "awaiting_approval":
@@ -913,7 +912,7 @@ def gap(rt: Runtime) -> dict[str, Any] | None:
         then = made["host_problem"] or tr(
             "Setting up the vulnerability data service failed: {error}. OpsTend tries again "
             "by itself, at most three times in all, then asks for your approval.",
-            error=str(made["error"]).rstrip("."),
+            error=made["error"],
         )
     else:
         then = place_problem(rt) or tr("OpsTend sets up the vulnerability data service shortly.")
@@ -1216,7 +1215,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
                 return out
             mirrors = needed(rt, found)
             steps = setup_steps(rt, found, wid, host, mirrors)
-            where = str((rt.store.get("host", host) or {}).get("name") or host)
+            where = name_of(rt.store, host)
         tries = setup_attempts(rt, steps)
         if tries.wait(datetime.now(UTC)) > 0:
             return out  # the next try waits a little longer after each failure

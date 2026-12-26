@@ -25,7 +25,7 @@ from pydantic import Field
 
 from opstend.cluster.quorum import FULL, HALF
 from opstend.core.models import Model, utcnow
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 
 
 class TargetKind(StrEnum):
@@ -299,7 +299,7 @@ class Runner:
                     await updater.restore(target)
                     self.log.append(f"{target.name}: updated to {target.available}")
                 except Exception as exc:
-                    wave.errors[tid] = str(exc)
+                    wave.errors[tid] = said(exc)
                     self.log.append(f"{target.name}: failed ({exc}); rolling back")
                     try:
                         await updater.rollback(target)

@@ -49,3 +49,8 @@ def name_of(store: Store, host_id: str) -> str:
 def display_name(store: Store, host: Host) -> str:
     """The name of the node on `host` if one runs there, else the host's own name."""
     return node_names(store.list("node")).get(host.id) or host.name
+
+
+def shown(store: Store, host: Host) -> Host:
+    """One host as people know it (`named`), for code that works on it and tells of it."""
+    return named([host], store.list("node"))[0]

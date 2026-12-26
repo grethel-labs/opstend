@@ -86,11 +86,9 @@ def lacking_text(lacking: Any) -> str:
     short = sorted(NEEDED & {str(p) for p in lacking or ()})
     if not short:
         return ""
-    return str(
-        tr(
-            "OpsTend's Proxmox VE role lacks {privileges}. Update the role first.",
-            privileges=", ".join(short),
-        )
+    return tr(
+        "OpsTend's Proxmox VE role lacks {privileges}. Update the role first.",
+        privileges=", ".join(short),
     )
 
 

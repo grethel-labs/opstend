@@ -41,6 +41,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from opstend.i18n import said
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import OPTIONS, ChangeError, clean_options
 
@@ -326,7 +327,7 @@ def cli(
         print("the request is not one this command accepts", file=sys.stderr)
         return 2
     except (subprocess.CalledProcessError, OSError, ValueError) as exc:
-        reason = getattr(exc, "stderr", "") or str(exc)
+        reason = getattr(exc, "stderr", "") or said(exc)
         print(str(reason).strip()[-300:], file=sys.stderr)
         return 1
     print(json.dumps(answer))

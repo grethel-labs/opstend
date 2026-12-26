@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from opstend import i18n
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ class Control:
             raise ControlError(
                 0,
                 {},
-                tr("The engine's control API did not answer: {reason}", reason=str(exc)[:200]),
+                tr("The engine's control API did not answer: {reason}", reason=i18n.said(exc, 200)),
             ) from None
         try:
             data = answer.json()

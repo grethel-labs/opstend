@@ -70,14 +70,12 @@ class Entry:
         """What to do about a DNS record: with the address when OpsTend knows it."""
         if self.wanted():
             return text_with_address
-        return str(
-            tr(
-                "Create a DNS record of type A for {name} that points to the public "
-                "address of {node}, and enter that address in the settings of the "
-                "public entry.",
-                name=name,
-                node=self.name,
-            )
+        return tr(
+            "Create a DNS record of type A for {name} that points to the public "
+            "address of {node}, and enter that address in the settings of the "
+            "public entry.",
+            name=name,
+            node=self.name,
         )
 
 
@@ -212,12 +210,10 @@ async def run(
                 False,
                 tr("{name} does not lead anywhere yet.", name=hostname),
                 entry.record(
-                    str(
-                        tr(
-                            "Create a DNS record of type A for {name} that points to {address}.",
-                            name=hostname,
-                            address=entry.wanted(),
-                        )
+                    tr(
+                        "Create a DNS record of type A for {name} that points to {address}.",
+                        name=hostname,
+                        address=entry.wanted(),
                     ),
                     hostname,
                 ),

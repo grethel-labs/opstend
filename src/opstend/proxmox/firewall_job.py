@@ -34,6 +34,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from opstend import i18n
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core import machines
 from opstend.core.jobs import NOTE, PERSON, Context, Job, JobError, Step, TookBack
@@ -668,10 +669,10 @@ class FirewallWrite:
             found.signed = dict(params.get("signed") or {})
             return found
         except ChangeError as exc:
-            raise JobError(str(exc)) from exc
+            raise JobError(i18n.said(exc)) from exc
         except (ProxmoxError, OSError) as exc:
             raise JobError(
-                tr("The Proxmox firewall could not be read: {reason}", reason=str(exc)[:200])
+                tr("The Proxmox firewall could not be read: {reason}", reason=i18n.said(exc, 200))
             ) from exc
 
     async def _served(
@@ -872,7 +873,7 @@ class FirewallWrite:
                 tr(
                     "OpsTend could not note what it is about to write, so nothing was "
                     "changed: {reason}",
-                    reason=str(exc)[:200],
+                    reason=i18n.said(exc, 200),
                 )
             ) from exc
         return note
@@ -894,7 +895,7 @@ class FirewallWrite:
         """What the job says. `back`: whether Proxmox answered when the rest was put back;
         the host's timer only turns the firewall off. `clean`: proven that nothing of the
         change is left."""
-        said = tr("The firewall change was taken back: {reason}", reason=str(why)[:300])
+        said = tr("The firewall change was taken back: {reason}", reason=i18n.said(why, 300))
         if back:
             return TookBack(said) if clean else JobError(said)
         rest = tr(
@@ -952,7 +953,7 @@ class FirewallWrite:
         if wait is None:
             return
         try:
-            ended = {"state": firewall_confirm.ENDED, "why": str(why)[:300], "clean": clean}
+            ended = {"state": firewall_confirm.ENDED, "why": i18n.said(why, 300), "clean": clean}
             await self._keep({**wait, **ended})
         except Exception as exc:
             log.warning("could not note that the firewall was taken back: %s", exc)

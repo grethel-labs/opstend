@@ -35,7 +35,7 @@ from urllib.parse import quote
 import httpx
 
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.security import scanner
 
 # One request carries at most this many packages; a service that finds it too large
@@ -74,7 +74,7 @@ class Unavailable(RuntimeError):
     def __init__(
         self, reason: str, status: int | None = None, *, certificate: bool = False
     ) -> None:
-        super().__init__(str(reason))
+        super().__init__(reason)
         self.reason = reason
         self.status = status
         self.certificate = certificate  # its certificate was not accepted
@@ -269,7 +269,7 @@ class Client:
                     await asyncio.sleep(_wait(resp))
         except ssl.SSLError as exc:
             raise Unavailable(
-                tr("its certificate was not accepted ({error})", error=str(exc)), certificate=True
+                tr("its certificate was not accepted ({error})", error=said(exc)), certificate=True
             ) from None
         except httpx.TimeoutException:
             raise Unavailable(tr("it did not answer in time")) from None

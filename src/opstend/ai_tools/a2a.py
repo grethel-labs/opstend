@@ -34,6 +34,7 @@ from opstend.ai_tools import bridge
 from opstend.ai_tools.catalog import BY_NAME
 from opstend.ai_tools.http import same_origin
 from opstend.api.auth import Session
+from opstend.i18n import said
 
 log = logging.getLogger("opstend.a2a")
 
@@ -239,7 +240,7 @@ class Endpoint:
         try:
             session = self.authenticate(request)
         except PermissionError as exc:
-            return JSONResponse({"detail": str(exc)}, 401, headers={"WWW-Authenticate": "Bearer"})
+            return JSONResponse({"detail": said(exc)}, 401, headers={"WWW-Authenticate": "Bearer"})
         if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
             return _error(None, CONTENT_TYPE, "send JSON-RPC as application/json")
         raw = await request.body()

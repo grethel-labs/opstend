@@ -19,7 +19,7 @@ from urllib.parse import quote, urlparse
 from fastapi import Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 from opstend.console import DATA, EXIT, RESIZE, frame, open_agent_pty, read_frame
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -168,7 +168,7 @@ def routes(app: FastAPI, rt: Runtime, session_of: Callable[[WebSocket], Any]) ->
             # The target comes from the request: no line breaks into the log.
             log.warning("console %s failed: %s", target.replace("\r", " ").replace("\n", " "), exc)
             with contextlib.suppress(Exception):
-                await send(json.dumps({"type": "error", "message": str(exc)[:200]}))
+                await send(json.dumps({"type": "error", "message": said(exc, 200)}))
         finally:
             rt.audit.record(s.user, "console.close", target)
             with contextlib.suppress(Exception):
@@ -188,7 +188,7 @@ def cluster_routes(app: FastAPI, rt: Runtime) -> None:
             await relay_agent(target, cols, rows, send, receive)
         except (ValueError, PermissionError, OSError) as exc:
             with contextlib.suppress(Exception):
-                await send(json.dumps({"type": "error", "message": str(exc)[:200]}))
+                await send(json.dumps({"type": "error", "message": said(exc, 200)}))
         finally:
             with contextlib.suppress(Exception):
                 await ws.close()

@@ -21,7 +21,7 @@ from opstend.cluster.enrollment import EnrollmentError
 from opstend.core.models import Model
 from opstend.disaster import archive, rebuild
 from opstend.disaster import outside as from_outside
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads import locations, outside
 
 if TYPE_CHECKING:
@@ -182,7 +182,7 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
                 runner, body.target.given(), body.login, body.login_code
             )
         except locations.Conflict as exc:
-            raise HTTPException(409, {"need": exc.need, "detail": str(exc)}) from exc
+            raise HTTPException(409, {"need": exc.need, "detail": said(exc)}) from exc
         except (outside.Refused, RuntimeError) as exc:
             raise HTTPException(
                 422,

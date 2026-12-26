@@ -220,7 +220,7 @@ class Reviews:
                 await store.drop(self.rt, rid)
             self.rt.audit.record(
                 "opstend", "update.review.not_now", f"workload/{review.workload}",
-                detail={"review": rid, "error": str(exc)},
+                detail={"review": rid, "error": said(exc)},
             )  # fmt: skip
             return
         except Exception as exc:

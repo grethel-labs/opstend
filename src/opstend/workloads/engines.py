@@ -20,6 +20,7 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend import i18n
 from opstend.entry.hostside import Guard
 from opstend.i18n import I18nStr, tr
 from opstend.system_services import Slot
@@ -167,7 +168,7 @@ def _kept(exc: Exception) -> dict[str, Any]:
     text = exc.args[0] if exc.args else ""
     if isinstance(text, I18nStr):
         return text.meta()
-    return {"t": "{reason}", "p": {"reason": str(exc)[:400]}}
+    return {"t": "{reason}", "p": {"reason": i18n.said(exc, 400)}}
 
 
 def why(said: dict[str, Any]) -> str:

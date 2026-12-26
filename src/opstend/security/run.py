@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError
 from opstend.core.models import Finding
@@ -52,7 +53,7 @@ async def scan_host(host: Linux, *, service: advisories.Client | None) -> HostSc
         found.findings.append(
             scanner.coverage_gap(
                 host.host_id,
-                tr("Hardening checks failed: {error}", error=str(exc)),
+                tr("Hardening checks failed: {error}", error=i18n.said(exc)),
                 part="hardening",
                 advice=tr("Check that OpsTend's agent runs on this host and can be reached."),
             )

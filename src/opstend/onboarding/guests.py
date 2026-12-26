@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from opstend.core.models import GuestKind, GuestState, Trust, trust_of
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.onboarding import linux
 from opstend.onboarding.tasks import Progress
 
@@ -86,9 +86,9 @@ def candidates(
             continue
         reason = ""
         if g.get("state") != GuestState.RUNNING:
-            reason = str(tr("The guest is not running."))
+            reason = tr("The guest is not running.")
         elif not address_of(g):
-            reason = str(tr("The guest reports no address."))
+            reason = tr("The guest reports no address.")
         out.append(
             {
                 "guest": g["id"],
@@ -216,7 +216,7 @@ async def adopt(
                 await fleet.drop_setup_login(address, request.host_key, setup_private)
             except Exception as exc:
                 raise Refused(
-                    tr("The setup login could not be removed: {reason}", reason=str(exc)[:200])
+                    tr("The setup login could not be removed: {reason}", reason=said(exc, 200))
                 ) from exc
     return result
 

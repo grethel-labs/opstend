@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -279,7 +279,7 @@ async def inspect(repository: str, revision: str = "") -> dict[str, Any]:
             answer = await client.get(url, params={"blobs": "true"})
     except httpx.HTTPError as exc:
         raise ValueError(
-            tr("Hugging Face did not answer: {reason}", reason=str(exc)[:200])
+            tr("Hugging Face did not answer: {reason}", reason=said(exc, 200))
         ) from None
     if answer.status_code in (401, 403, 404):
         raise ValueError(

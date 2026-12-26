@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from opstend import i18n
 from opstend.ai_keys import person_of as directory_name
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
@@ -356,7 +357,7 @@ async def seal_names(rt: Runtime) -> None:
                 await _seal(rt.vault, rt.write, w, name, secret_ids[name], value, source)
         except Exception as exc:  # tried again with the next round
             if rt.names_held_back.get(w.id) != str(exc):
-                rt.names_held_back[w.id] = str(exc)
+                rt.names_held_back[w.id] = i18n.said(exc)
                 log.warning("the account names of %s stay in the clear for now: %s", w.id, exc)
             continue
         rt.names_held_back.pop(w.id, None)

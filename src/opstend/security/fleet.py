@@ -31,7 +31,7 @@ from opstend import i18n, vulndata
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.network.sources.proxmox_firewall import problem_text
 from opstend.onboarding.proxmox import own_token
 from opstend.proxmox import on_node as pve_on_node
@@ -214,7 +214,7 @@ async def collect(
                     host.host_id,
                     tr(
                         "This host could not be scanned: {error}",
-                        error=str(exc) or type(exc).__name__,
+                        error=said(exc) or type(exc).__name__,
                     ),
                     part="host",
                     advice=tr("Check that the host is up and that OpsTend's agent runs on it."),
@@ -324,7 +324,7 @@ async def directory_rules(rt: Runtime, done: Pass) -> None:
                 DIRECTORY,
                 tr(
                     "The Directory's sign-in rules could not be read: {error}",
-                    error=str(exc) or type(exc).__name__,
+                    error=said(exc) or type(exc).__name__,
                 ),
                 part="hardening",
                 advice=tr("Check the connection to the Directory on its page."),
@@ -424,7 +424,7 @@ async def observed(
                 scanner_trust.TARGET,
                 tr(
                     "What the scanner contains could not be checked: {error}",
-                    error=str(exc) or type(exc).__name__,
+                    error=said(exc) or type(exc).__name__,
                 ),
                 part="inventory",
             )
@@ -697,7 +697,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     if done.release:
         names = {str(n.get("host_id") or n["id"]): str(n.get("name") or n["id"])
                  for n in rt.store.list("node")}  # fmt: skip
-        names.update({h["id"]: str(h.get("name") or h["id"]) for h in rt.store.list("host")})
+        names = {h["id"]: str(h.get("name") or h["id"]) for h in rt.store.list("host")} | names
         gaps = {f.target for f in done.findings if f.id.startswith("gap-")}
         done.release["services"] = release.services(
             rt.store.list("workload"), dict(rt.adapters()), names, gaps

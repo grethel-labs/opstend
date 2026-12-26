@@ -244,7 +244,12 @@ def routes(
         if not rt.island.cut_off:
             await rt.write({"op": "put", "kind": "user", "id": uid, "data": user})
         s = sessions.create(
-            uid, name, Role(role), user.get("lang", "de"), int(user["epoch"]), source="oidc"
+            uid,
+            name,
+            Role(role),
+            i18n.pick(request.headers.get("accept-language"), user.get("lang")),
+            int(user["epoch"]),
+            source="oidc",
         )
         rt.audit.record(
             uid,

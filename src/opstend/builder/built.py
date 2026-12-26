@@ -31,7 +31,7 @@ from opstend.builder.image import KIND, BuiltImage, Outcome, Request
 from opstend.core.models import Host, NodeState, Platform
 from opstend.core.store import Store
 from opstend.forge import Repository
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads import pending
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Resources as WorkloadResources
@@ -232,7 +232,7 @@ class Images:
                     error=tr(
                         "{path} could not be read from the repository: {error}",
                         path=req.containerfile,
-                        error=str(exc)[:200],
+                        error=said(exc, 200),
                     )
                 )
         outcome = await self._build(runner, req, text, host_id)

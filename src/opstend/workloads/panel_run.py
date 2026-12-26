@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from opstend import i18n
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads.models import WorkloadState
@@ -186,7 +187,7 @@ async def run(
             raise Disagreed() from None
         except RuntimeError as exc:
             raise PanelError(
-                tr("The application could not be asked: {reason}", reason=str(exc)[:300])
+                tr("The application could not be asked: {reason}", reason=i18n.said(exc, 300))
             ) from None
     return read(code, out, preview)
 
@@ -313,7 +314,7 @@ class PanelAction:
                 out["note"] = tr(
                     "The service made values to be shown once, and OpsTend could not keep "
                     "them for you: {reason}",
-                    reason=str(exc)[:200],
+                    reason=i18n.said(exc, 200),
                 )
         if len(json.dumps(data)) > MAX_KEPT:
             data = None

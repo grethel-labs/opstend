@@ -31,7 +31,7 @@ from pydantic import Field
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice, Model
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import apply_settings, ingress, manager, plan
 from opstend.workloads.backends import Backend, Kind, runtime_of
@@ -172,7 +172,7 @@ def preview(
     if reason:
         problems.append(reason)
     if current.state not in ("running", "stopped"):
-        problems.append(str(tr("Only a running or a stopped application can be moved.")))
+        problems.append(tr("Only a running or a stopped application can be moved."))
     volumes = volume_owners(current)
     ports = [
         {"service": s.name, "port": p.container, "exposure": str(p.exposure)}
@@ -184,15 +184,13 @@ def preview(
     keeps: list[str] = []
     if ports:
         keeps.append(
-            str(
-                tr(
-                    "The ports on the host stay the same: the host passes them on to the new "
-                    "place, and the public entry reaches it as before."
-                )
+            tr(
+                "The ports on the host stay the same: the host passes them on to the new "
+                "place, and the public entry reaches it as before."
             )
         )
     if name_in_directory:
-        keeps.append(str(tr("It gets the name {name} in the Directory.", name=name_in_directory)))
+        keeps.append(tr("It gets the name {name} in the Directory.", name=name_in_directory))
     return {
         "workload": current.id,
         "from": from_runtime or "podman",
@@ -207,17 +205,15 @@ def preview(
         "stays_reachable": keeps,
         "old_copy": {
             "kept_days": hold_days,
-            "text": str(
-                trn(
-                    "The old copy stays stopped for {days} day, and one click brings the "
-                    "application back. Data written meanwhile in the new place comes back "
-                    "with it.",
-                    "The old copy stays stopped for {days} days, and one click brings the "
-                    "application back. Data written meanwhile in the new place comes back "
-                    "with it.",
-                    by="days",
-                    days=hold_days,
-                )
+            "text": trn(
+                "The old copy stays stopped for {days} day, and one click brings the "
+                "application back. Data written meanwhile in the new place comes back "
+                "with it.",
+                "The old copy stays stopped for {days} days, and one click brings the "
+                "application back. Data written meanwhile in the new place comes back "
+                "with it.",
+                by="days",
+                days=hold_days,
             ),
         },
         "problems": problems,
@@ -340,12 +336,12 @@ async def relocate(
     stats = {"bytes": 0, "final_bytes": 0}
     try:
         if target.prepare is not None:
-            await tell(str(tr("Preparing the new place")))
+            await tell(tr("Preparing the new place"))
             made = True  # set first: a prepare that fails half way is discarded too
             record.guest = await target.prepare()
             record.to_host = target.side.host_id  # a VM's place is known only now
         policy = "always" if was_running else "no"
-        await tell(str(tr("Making the new units")))
+        await tell(tr("Making the new units"))
         steps = there.create_plan(
             moved,
             moved.bind(target.side.address),
@@ -364,7 +360,7 @@ async def relocate(
         source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
         target_maps = {v: await there.id_map(target.side.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
-        await tell(str(tr("Copying the data while the application runs")))
+        await tell(tr("Copying the data while the application runs"))
         for volume in volumes:
             out = await pull(
                 target.side.node_id,
@@ -383,7 +379,7 @@ async def relocate(
     old_address_removed = False
     try:
         if was_running:
-            await tell(str(tr("Stopping the application for the last copy")))
+            await tell(tr("Stopping the application for the last copy"))
             await _stop_units(backend, source.runner, names)
         halted_at = time.monotonic()
         for volume in volumes:
@@ -401,7 +397,7 @@ async def relocate(
         if moved.address:
             await _address(target.side.runner, "add", moved.address)
         if was_running:
-            await tell(str(tr("Starting the application in its new place")))
+            await tell(tr("Starting the application in its new place"))
             await there.start_all(target.side.runner, names_of(there, moved), moved.network_name)
             await sleep(settle)
             down = await wait_running(
@@ -417,7 +413,7 @@ async def relocate(
                 raise RuntimeError(manager.checks_failed(failed))
             await apply_settings.apply_all(moved, target.side.runner, vault)
         if target.reach is not None:
-            await tell(str(tr("Keeping the old address and giving the name")))
+            await tell(tr("Keeping the old address and giving the name"))
             undo_reach = await target.reach()
         await manager.verify_ingress(
             moved, target.side.runner, moved.bind(target.side.address), backend_ready=was_running
@@ -437,7 +433,7 @@ async def relocate(
         raise RuntimeError(
             tr(
                 "The move failed and the application runs in its old place again: {error}",
-                error=str(exc)[:300],
+                error=said(exc, 300),
             )
         ) from exc
 
@@ -448,14 +444,12 @@ async def relocate(
     record.switched_at = switched.isoformat()
     record.hold_until = hold_until(hold_days, switched)
     record.state = State.HELD if hold_days > 0 else State.DONE
-    record.message = str(
-        trn(
-            "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
-            "Moved. It was stopped {stop} s; the old copy is kept for {days} days.",
-            by="days",
-            stop=round(halted_at - stopped_at, 1),
-            days=hold_days,
-        )
+    record.message = trn(
+        "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
+        "Moved. It was stopped {stop} s; the old copy is kept for {days} days.",
+        by="days",
+        stop=round(halted_at - stopped_at, 1),
+        days=hold_days,
     )
     if hold_days == 0:
         await clean_up_old(current, backend, source, purge=True)
@@ -564,7 +558,7 @@ async def go_back(
             await say(text)
 
     was_running = before.state != "stopped"
-    await tell(str(tr("Stopping the application in the new place")))
+    await tell(tr("Stopping the application in the new place"))
     await _stop_units(new_backend, new.side.runner, new_names)
     for volume, owner in volumes.items():
         source_maps = await new_backend.id_map(new.side.runner, owner)
@@ -591,7 +585,7 @@ async def go_back(
             old_side.runner, name, "always" if was_running else "no"
         )
     if was_running:
-        await tell(str(tr("Starting the application in its old place")))
+        await tell(tr("Starting the application in its old place"))
         await old_backend.start_all(old_side.runner, old_names, before.network_name)
         down = await wait_running(old_backend, old_side.runner, old_names, sleep=sleep)
         if down:

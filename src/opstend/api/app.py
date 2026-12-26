@@ -486,7 +486,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     tr(
                         "OpenBao, which keeps the secrets, cannot take this now ({reason}). "
                         "Nothing was changed; try again once it is back.",
-                        reason=str(exc),
+                        reason=i18n.said(exc),
                     )
                 )
             },
@@ -818,7 +818,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             user["id"],
             user["name"],
             Role(user["role"]),
-            user.get("lang", "de"),
+            # An account that has no language of its own: the browser's.
+            i18n.pick(request.headers.get("accept-language"), user.get("lang")),
             int(user.get("epoch", 0)),
         )
         set_cookie(response, s, request)
@@ -1472,7 +1473,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         try:
             job = directory_vm.job(rt, body, s.user)
         except ValueError as exc:
-            raise JobError(str(exc)) from exc
+            raise JobError(i18n.said(exc)) from exc
         return dump(await rt.engine.preview(job))
 
     @app.post("/api/directory/admin-password", tags=["System services"])
@@ -2496,11 +2497,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     def no_ai_here(_request: Request) -> str | None:
         if not rt.restricted:
             return None
-        return str(
-            tr(
-                "This machine only carries out what OpsTend decides. Open OpsTend at {addresses}.",
-                addresses=", ".join(rt.controller_urls()),
-            )
+        return tr(
+            "This machine only carries out what OpsTend decides. Open OpsTend at {addresses}.",
+            addresses=", ".join(rt.controller_urls()),
         )
 
     mcp = mcp_http.Endpoint(app, ai_access, no_ai_here, mcp_server.audit_with(rt.audit.record))

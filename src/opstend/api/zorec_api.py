@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from opstend import settings_change
+from opstend import i18n, settings_change
 from opstend.api import settings_index_api
 from opstend.api.console_api import parse_target, shell_on
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, Step
 from opstend.core.policy import PRESETS as POLICY_PRESETS
 from opstend.core.policy import preset as policy_preset
@@ -108,7 +109,7 @@ def describe_target(rt: Runtime, target: str) -> str:
         host = rt.store.get("host", rest) or {}
         apps = [w["name"] for w in rt.store.list("workload") if w.get("host_id") == rest]
         return (
-            f"a root shell on the host {host.get('name', rest)} ({host.get('os', 'Linux')}; "
+            f"a root shell on the host {name_of(rt.store, rest)} ({host.get('os', 'Linux')}; "
             f"tools: {', '.join(host.get('tags', [])) or 'unknown'}). Applications run there as "
             f"Podman containers ({', '.join(apps) or 'none'}); use podman, not docker."
         )
@@ -366,7 +367,7 @@ def routes(
             try:
                 await rt.run_selection(s.user)
             except Exception as exc:  # reported through the history and the log
-                rt.publish({"type": "zorec.selection", "error": str(exc)})
+                rt.publish({"type": "zorec.selection", "error": i18n.said(exc)})
             rt.publish({"type": "zorec.selection", "done": True})
 
         rt._tasks.append(asyncio.create_task(run()))

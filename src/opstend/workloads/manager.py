@@ -718,7 +718,7 @@ async def verify_ingress(
                     timeout=40,
                 )
             except PermissionError as exc:
-                reason = str(exc)[:250]
+                reason = i18n.said(exc, 250)
                 break
             if result.code == 0:
                 passed = True

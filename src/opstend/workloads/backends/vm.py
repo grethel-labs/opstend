@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from opstend.core.jobs import JobError
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads.backends import Kind
 from opstend.workloads.backends.podman import PodmanBackend
 
@@ -256,7 +256,7 @@ class GuestBackend(PodmanBackend):
                     tr(
                         "The VM for {name} could not be made: {reason}",
                         name=name,
-                        reason=str(exc)[:300],
+                        reason=said(exc, 300),
                     )
                 ) from exc
             raise

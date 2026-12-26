@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from opstend import appaccess, openbao, secretstore
 from opstend.core.jobs import Job, Step
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.refusals import Said
 
 if TYPE_CHECKING:
@@ -258,7 +258,7 @@ def routes(
             await asyncio.to_thread(check)
         except (openbao.Unavailable, KeyError, OSError) as exc:
             raise HTTPException(
-                422, tr("OpenBao did not work with these details: {reason}", reason=str(exc))
+                422, tr("OpenBao did not work with these details: {reason}", reason=said(exc))
             ) from exc
         creds = json.dumps({"role_id": body.role_id, "secret_id": body.secret_id})
         doc = rt.vault.inside(secretstore.CREDENTIALS, creds, label="OpenBao: OpsTend's AppRole",
@@ -323,7 +323,7 @@ def routes(
                 status = await asyncio.to_thread(bao.unseal, body.share.strip())
         except openbao.Unavailable as exc:
             raise HTTPException(422, tr("OpenBao did not take this key: {reason}",
-                                        reason=str(exc))) from exc  # fmt: skip
+                                        reason=said(exc))) from exc  # fmt: skip
         rt.audit.record(s.user, "secrets.unseal", "secrets/openbao",
                         detail={"sealed": status.sealed})  # fmt: skip
         return status.__dict__

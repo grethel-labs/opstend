@@ -17,6 +17,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from opstend import i18n
+from opstend.core.host_names import shown
 from opstend.core.models import Facts, Host, HostDevice
 from opstend.deploy.needs import DeviceRequest, Other
 from opstend.i18n import tr
@@ -302,7 +303,7 @@ def deploy_facts(params: dict[str, Any], store: Store) -> dict[str, Any]:
     found = store.get("host", params.get("host") or w.host_id or "")
     if not asks_something(w) or found is None:
         return {}
-    host = Host.model_validate(found)
+    host = shown(store, Host.model_validate(found))
     _chosen, missing = choose_devices(w.devices, host.devices, w.id)
     judged = [*check(w, host), *(result(d.service or "", "devices", o, t) for d, o, t in missing)]
     return {"host_facts": sorted(f"{c['part']} {c['kind']} {c['outcome']}" for c in judged)}

@@ -52,19 +52,15 @@ class Refused(ValueError):
 def problem(reference: str) -> str | None:
     """Why this is not a name OpsTend takes for an image of your own, or None."""
     if "@sha256:" not in reference:
-        return str(
-            tr(
-                "Name the image by its digest (name@sha256:…), so that what was checked "
-                "is what runs. A tag alone can point to another image tomorrow."
-            )
+        return tr(
+            "Name the image by its digest (name@sha256:…), so that what was checked "
+            "is what runs. A tag alone can point to another image tomorrow."
         )
     if not full_name(reference):
-        return str(
-            tr(
-                "This is not a full image name. Give the registry, the name and the "
-                "digest, for example registry.example.org/caddy@sha256:… with all 64 "
-                "digits."
-            )
+        return tr(
+            "This is not a full image name. Give the registry, the name and the "
+            "digest, for example registry.example.org/caddy@sha256:… with all 64 "
+            "digits."
         )
     return None
 
