@@ -365,11 +365,18 @@ async def seal_names(rt: Runtime) -> None:
         if now != doc or blocked:
             continue  # changed meanwhile: looked at again with the next round
         for job_id in offers:  # the reconciler offers it again, against the new record
+            # Looked at right before: one approved meanwhile is not withdrawn.
+            if job_id not in _in_the_way(rt, w.id)[1]:
+                break
             await rt.engine.withdraw(
                 job_id,
                 tr("The account name of {application} is now kept as a secret. This offer is "
                    "made again.", application=w.name),
             )  # fmt: skip
+        # Withdrawing waits: looked at once more, with nothing awaited before the write.
+        blocked, left = _in_the_way(rt, w.id)
+        if blocked or left or rt.store.get("workload", w.id) != doc:
+            continue
         moved = _moved(w, adapter, secret_ids)
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": moved.model_dump(mode="json")}

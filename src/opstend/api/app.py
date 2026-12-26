@@ -349,7 +349,7 @@ def dump(obj: Any) -> Any:
     return i18n.localize(_raw(obj))
 
 
-# What a job shows in this request (`subscribed.shown_job`): set by the app around each one.
+# What a job shows in this request (`subscribed.shower`): set by the app around each one.
 _SHOWN_JOB: ContextVar[Callable[[dict[str, Any]], dict[str, Any]]] = ContextVar(
     "shown_job", default=lambda job: job
 )

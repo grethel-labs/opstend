@@ -126,12 +126,13 @@ Every entry belongs to the **household** or to one **person**.
   of the household's (#888): an application holds it as a secret, and its page only says
   that it comes from the entry. One exception: a name an adapter writes into one of its
   `files` stays an ordinary setting, which only the household's entry may then fill.
-- Names that an earlier version stored in the clear move among the secrets by themselves,
-  once every node knows this. Nothing restarts: the application is given the same value.
-  An application with a job that runs, is approved or was prepared by a person is left
-  until that job is over. An offer of OpsTend's own that waits for approval is withdrawn
-  (not refused) and offered again against the new record. A job prepared earlier that holds
-  the name stores it as a secret when it runs, and shows it nowhere. Going back to an earlier version of OpsTend afterwards: applications keep
+- Names that an earlier version stored in the clear move among the secrets by
+  themselves, once every node knows this. Nothing restarts: the application is given the
+  same value. An application with a job that runs, is approved or was prepared by a
+  person is left until that job is over. An offer of OpsTend's own that waits for
+  approval is withdrawn (not refused) and offered again against the new record. A job
+  prepared earlier that holds the name stores it as a secret when it runs, and shows it
+  nowhere. Going back to an earlier version of OpsTend afterwards: applications keep
   running with their names, but that version cannot take over a newer adapter version of
   an application whose name is required until the name is entered again.
 

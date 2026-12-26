@@ -419,6 +419,58 @@ def test_the_offer_stays_while_the_secret_cannot_be_stored(player, monkeypatch):
     assert job.state == "awaiting_approval"
 
 
+def meanwhile(c, monkeypatch, happens) -> None:
+    """`happens` while the first offer is being withdrawn."""
+    real = c.rt.engine.withdraw
+    calls: list[str] = []
+
+    async def withdraw(job_id, reason):
+        done = await real(job_id, reason)
+        if not calls:
+            happens()
+        calls.append(job_id)
+        return done
+
+    monkeypatch.setattr(c.rt.engine, "withdraw", withdraw)
+
+
+def test_a_change_made_while_an_offer_is_withdrawn_is_not_overwritten(player, monkeypatch):
+    household_as_before_888(player)
+    player.portal.call(player.rt.reconciler.act, [offer(player)])
+
+    def changed():
+        doc = player.rt.store.get("workload", APP)
+        player.rt.store.put("workload", APP, {**doc, "name": "Renamed meanwhile"})
+
+    with monkeypatch.context() as m:
+        meanwhile(player, m, changed)
+        move(player)
+    assert app(player).name == "Renamed meanwhile"
+    assert app(player).settings["netflix_user"] == NAMES["household"]
+    move(player)
+    assert app(player).name == "Renamed meanwhile" and "netflix_user" not in app(player).settings
+
+
+def test_an_offer_approved_meanwhile_stays_approved_and_nothing_is_written(player, monkeypatch):
+    household_as_before_888(player)
+    both = [offer(player), offer(player, f"app-update:{APP}:def")]
+    player.portal.call(player.rt.reconciler.act, both)
+    offers = [j for p in both for j in jobs_of(player, p.key)]
+
+    def approved():
+        for job in offers:
+            found = player.rt.engine.get(job.id)
+            if found.state == "awaiting_approval":
+                doc = {**found.model_dump(mode="json"), "state": "scheduled", "approved_by": "ada"}
+                player.rt.store.put("job", found.id, doc)
+
+    before = app(player).model_dump()
+    meanwhile(player, monkeypatch, approved)
+    move(player)
+    assert sorted(player.rt.engine.get(j.id).state for j in offers) == ["cancelled", "scheduled"]
+    assert app(player).model_dump() == before
+
+
 def test_a_name_that_is_in_a_file_stays_where_it_is(player):
     spec = {
         **PLAYER,
