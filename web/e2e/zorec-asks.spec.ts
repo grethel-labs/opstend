@@ -60,3 +60,19 @@ test("a second question is refused while one is open", async ({ page: tab }) => 
   await press(tab, "security/scan");
   expect(await press(tab, "security/scan")).toMatchObject({ ok: false, reason: expect.stringContaining("open") });
 });
+
+test("Add reads the host's key only after a yes, and saying it is the right host stays a person's", async ({ page: tab }) => {
+  const sent = sends(tab, "/api/onboarding/fingerprint");
+  await settled(tab, "/infra/add");
+  await press(tab, "systems/add/way/lan");
+  await dialog(tab).locator('[data-el="asking/yes"]').click();
+  const add = tab.locator('[data-el^="systems/add/search/hosts/"][data-el$="/add"]').first();
+  await expect(add).toBeVisible({ timeout: 20_000 });
+  const id = await add.getAttribute("data-el");
+  expect(await press(tab, id!)).toMatchObject({ ok: true, waits: "confirmation" });
+  expect(sent).toEqual([]);
+  await dialog(tab).locator('[data-el="asking/yes"]').click();
+  await expect.poll(() => sent.length).toBe(1);
+  await expect(tab.locator('[data-el="systems/add/identity/yes"]')).toBeVisible();
+  expect(await press(tab, "systems/add/identity/yes")).toMatchObject({ ok: false, reason: expect.stringMatching(/^Only you can /) });
+});

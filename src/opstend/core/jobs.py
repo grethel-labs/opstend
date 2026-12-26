@@ -628,6 +628,10 @@ class Engine:
             approving = job.state == JobState.AWAITING_APPROVAL
             if not approving and job.state != JobState.SCHEDULED:
                 raise Refused(f"job is {job.state}, not waiting")
+            if not_before is not None and asks(job):
+                raise Refused(
+                    tr("This change starts right after the approval. A later time cannot be set.")
+                )
             await self._check_approval(job, actor, fingerprint, in_person=in_person)
             job.state = JobState.SCHEDULED
             job.not_before, job.message = not_before, ""

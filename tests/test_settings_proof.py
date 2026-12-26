@@ -287,3 +287,11 @@ def test_a_service_cannot_send_the_key_elsewhere(web: Any, monkeypatch: Any) -> 
     job = waits(web, robot_admin(web).put(OWN, json={"address": SERVICE["address"]}))
     assert give(web, job, key=KEY).status_code == 409
     assert hosts and set(hosts) == {"advisories.example"}
+
+
+def test_no_later_time_is_set_for_what_asks_for_a_proof(api: Any) -> None:
+    job = waits(api, robot_admin(api).put(RULES, json=turned(api)))
+    later = {"when": "at", "at": "2099-01-01T00:00", "fingerprint": job["fingerprint"]}
+    refused = api.post(f"/api/jobs/{job['id']}/start", json=later)
+    assert refused.status_code == 409 and "later time" in refused.json()["detail"], refused.text
+    assert api.get(f"/api/jobs/{job['id']}").json()["job"]["not_before"] is None

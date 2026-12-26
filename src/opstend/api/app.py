@@ -2056,7 +2056,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         except JobError as exc:
             raise HTTPException(404, str(exc)) from exc
         person = in_person(request, s)
-        if refusal := start_refusal(j, s, person):
+        # A later time for what asks for a proof: the engine says that none can be set.
+        if not (asks(j) and body.when != "now") and (refusal := start_refusal(j, s, person)):
             raise HTTPException(403, refusal)
         try:
             not_before = starting.resolve(body.when, body.at, rt.policy.window)
