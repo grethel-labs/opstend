@@ -1,0 +1,196 @@
+"""Removing an application with its data when it, or the old copy kept from a move, is in a
+machine of its own (#930). Everything that could stand in the way is checked before the first
+deletion; after that every step may be run again, wherever an earlier job stopped."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from opstend.core.host_names import display_name
+from opstend.core.jobs import Untouched
+from opstend.core.models import Host
+from opstend.core.store import Store
+from opstend.i18n import said, tr
+from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
+from opstend.workloads.backends import VM_RUNTIMES, libvirt_vm, proxmox_vm, runtime_of
+from opstend.workloads.models import Workload
+
+
+def old_copy(store: Store, w: Workload) -> relocate.Relocation | None:
+    """The record of the copy of `w` that a move left behind, while it is held."""
+    record = relocate_job.record_of(store, w.id)
+    if record is None or record.state != relocate.State.HELD:
+        return None
+    if w.host_id == record.from_host and runtime_of(w) == record.from_runtime:
+        return None  # the copy that runs: a way back cut off between its two notes
+    return record
+
+
+def where(store: Store, host_id: str) -> str:
+    doc = store.get("host", host_id)
+    return display_name(store, Host.model_validate(doc)) if doc else host_id
+
+
+def question(store: Store, workload_id: str) -> str:
+    """What "delete data" also takes: the old copy, with its place and age; "" without."""
+    doc = store.get("workload", workload_id)
+    record = old_copy(store, Workload.model_validate(doc)) if doc else None
+    if record is None:
+        return ""
+    return tr(
+        "This also deletes the old copy from before the move, kept on {host} since {date}.",
+        host=where(store, record.from_host),
+        date=(record.switched_at or record.started_at)[:10],
+    )
+
+
+async def check(rt: Any, w: Workload) -> dict[str, Any]:
+    """Refuse before anything is deleted. Says whether `w` runs in a machine that goes with
+    it (`machine`) and whether an old copy goes too (`old`)."""
+    machine = bool(w.guest) and not guests.also_on(rt, w, w.guest or {})
+    if machine:
+        await _machine(rt, w, w.guest or {})
+    record = old_copy(rt.store, w)
+    if record is not None:
+        await _old(rt, w, record)
+    return {"machine": machine, "old": record is not None}
+
+
+async def _machine(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
+    """The machine `guest` may go only when nothing else runs in it and it is shown, by its
+    record here and by what its server says of it, to be the one made for `w`."""
+    proxmox = guest.get("kind") == "proxmox-vm" or (w.runtime == "proxmox-vm")
+    foreign = tr(
+        "Nothing was deleted: the virtual machine {machine} cannot be shown to be the one "
+        "OpsTend made for {name}. Look at it on its server.",
+        machine=str(guest.get("vmid") or guest.get("domain") or ""),
+        name=w.name,
+    )
+    node = rt.store.get("node", str(guest.get("node") or ""))
+    if node is not None:
+        if node.get("host_id") != guest.get("host"):
+            raise Untouched(foreign)
+        blockers = rt.removal_plan(node["id"], leaving=w.id)["blockers"]
+        if blockers:
+            raise Untouched(
+                tr(
+                    "Nothing was deleted: the virtual machine of {name} cannot be removed yet. "
+                    "{why}",
+                    name=w.name,
+                    why=" ".join(blockers),
+                )
+            )
+    request = (
+        {"action": "look", "vmid": guest.get("vmid")}
+        if proxmox
+        else {"action": "look", "name": guest.get("name")}
+    )
+    command = proxmox_vm.COMMAND if proxmox else libvirt_vm.COMMAND
+    try:
+        fleet = proxmox_vm.RuntimeFleet(rt, command=command)
+        found = await fleet.on_server(str(guest.get("server") or ""), request, 120)
+    except Exception as exc:
+        raise Untouched(
+            tr(
+                "Nothing was deleted: the server of the virtual machine of {name} could not "
+                "be asked about it: {why}",
+                name=w.name,
+                why=said(exc, 200),
+            )
+        ) from exc
+    if not found.get("exists"):
+        return  # already gone, by an earlier job or by hand
+    mac = str(guest.get("mac") or "").lower()
+    same_mac = bool(mac) and found.get("mac") == mac
+    same_name = found.get("name") == guest.get("name")
+    if found.get("ours") and (same_mac or (not mac and same_name)):
+        _destroyable(w, guest, found)
+        return
+    if not same_name and not same_mac:
+        return  # another machine has its number now: that one is left alone
+    raise Untouched(foreign)
+
+
+def _destroyable(w: Workload, guest: dict[str, Any], found: dict[str, Any]) -> None:
+    """What would let the server refuse to destroy the VM, said while nothing is gone."""
+    machine = str(guest.get("vmid") or guest.get("domain") or "")
+    node, here = str(found.get("node") or ""), str(found.get("here") or "")
+    if node and here and node != here:
+        raise Untouched(
+            tr(
+                "Nothing was deleted: the virtual machine {machine} of {name} is now on the "
+                "Proxmox VE node {node}. Move it back to {here} in Proxmox VE, then remove "
+                "{name} again.",
+                machine=machine,
+                name=w.name,
+                node=node,
+                here=here,
+            )
+        )
+    if found.get("protected"):
+        raise Untouched(
+            tr(
+                "Nothing was deleted: protection is switched on for the virtual machine "
+                "{machine} of {name}. Switch it off in Proxmox VE, then remove {name} again.",
+                machine=machine,
+                name=w.name,
+            )
+        )
+
+
+def _volumes(w: Workload) -> set[str]:
+    return {f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes}
+
+
+async def _old(rt: Any, w: Workload, record: relocate.Relocation) -> None:
+    before = Workload.model_validate(record.before)
+    if before.runtime in VM_RUNTIMES and before.guest:
+        if not guests.also_on(rt, before, before.guest):
+            await _machine(rt, before, before.guest)
+        return
+    if rt.store.get("host", record.from_host) is None:
+        return  # its host left the fleet: there is nothing OpsTend could delete
+    wanted = _volumes(before)
+    others = sorted(
+        str(x.get("name") or x["id"])
+        for x in rt.store.list("workload")
+        if x["id"] != w.id
+        and x.get("host_id") == record.from_host
+        and x.get("state") != "draft"
+        and (x.get("state") != "removed" or x.get("has_data"))  # its data is kept
+        and wanted & _volumes(Workload.model_validate(x))
+    )
+    if others:
+        raise Untouched(
+            tr(
+                "Nothing was deleted: {names} uses the same data as the old copy of {name}.",
+                names=", ".join(others),
+                name=w.name,
+            )
+        )
+    try:
+        side, _host = guest_reach.side_of(rt, record.from_host)
+        await side.runner.run(["cat", "/etc/os-release"], timeout=20)
+    except Exception as exc:
+        raise Untouched(
+            tr(
+                "Nothing was deleted: the old copy of {name} on {host} cannot be reached: {why}",
+                name=w.name,
+                host=where(rt.store, record.from_host),
+                why=said(exc, 200),
+            )
+        ) from exc
+
+
+async def drop_old(rt: Any, w: Workload) -> None:
+    """Delete the held old copy of `w` with its data, then its record."""
+    record = old_copy(rt.store, w)
+    if record is None:
+        return
+    before = Workload.model_validate(record.before)
+    if before.runtime in VM_RUNTIMES and before.guest:
+        await guests.unmake(rt, before, before.guest, purge=True, leaving=True)
+    elif rt.store.get("host", record.from_host) is not None:
+        side, _host = guest_reach.side_of(rt, record.from_host)
+        await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
+    await rt.write({"op": "delete", "kind": relocate.KIND, "id": w.id})

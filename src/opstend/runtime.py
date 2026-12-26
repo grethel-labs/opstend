@@ -2473,14 +2473,14 @@ class Runtime:
             await self.check_app_updates(workload_id)
             return
 
-    def removal_plan(self, node_id: str) -> dict[str, list[str]]:
+    def removal_plan(self, node_id: str, leaving: str = "") -> dict[str, list[str]]:
         return retire.plan(
-            self.store, node_id, self.raft.voters, self.raft.leader_id, self.raft.weak
+            self.store, node_id, self.raft.voters, self.raft.leader_id, self.raft.weak, leaving
         )
 
-    async def remove_node(self, node_id: str) -> dict[str, Any]:
+    async def remove_node(self, node_id: str, leaving: str = "") -> dict[str, Any]:
         """Revoke first, so that nothing the node says counts from now on."""
-        found = self.removal_plan(node_id)
+        found = self.removal_plan(node_id, leaving)
         if found["blockers"]:
             raise RuntimeError(" ".join(found["blockers"]))
         await retire.revoke(self.store, self.write, node_id)
@@ -2504,7 +2504,7 @@ class Runtime:
                 await self.vpn().remove_peer(peer.name)
             # The node may know the preshared keys of the others: replace them.
             await self.vpn().renew_psks()
-        result = await retire.forget(self.store, self.write, node_id)
+        result = await retire.forget(self.store, self.write, node_id, leaving)
         if isinstance(self.raft.transport, HttpTransport):
             self.raft.transport.peers.pop(node_id, None)
             self.raft.learners = [p for p in self.raft.learners if p != node_id]

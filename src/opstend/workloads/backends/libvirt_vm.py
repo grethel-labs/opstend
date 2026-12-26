@@ -21,6 +21,7 @@ from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.libvirt_vm import parse_domifaddr
 from opstend.workloads.backends import vm
+from opstend.workloads.backends.proxmox_vm import remove_on_server
 from opstend.workloads.models import Workload
 
 NAME = "libvirt-vm"
@@ -157,10 +158,12 @@ class LibvirtVmBackend(vm.GuestBackend):
     async def deprovision(self, guest: Guest, *, purge: bool) -> None:
         """Without `purge` the guest is stopped and kept, with its data. With it, the node
         leaves the fleet and the guest and its disks are destroyed."""
-        await self.shutdown(guest)
-        if purge:
-            await self.fleet.remove_node(guest.node)
-            await self.fleet.on_server(guest.server, {"action": "remove", "name": guest.name}, 300)
+        if not purge:
+            await self.shutdown(guest)
+            return
+        await self.fleet.remove_node(guest.node)
+        request = {"action": "remove", "name": guest.name, "mac": guest.mac}
+        await remove_on_server(self.fleet, guest.server, request)
 
     # --- power ---------------------------------------------------------------------
 
