@@ -1,0 +1,90 @@
+// One certificate authority for the web app of every computer: turn it on, and trust it once.
+import { useState } from "react";
+import { api, type Job } from "../api";
+import { Button, Choice, Section, State, Switch, Text } from "../elements";
+import { useData, useT } from "../lib";
+import { Copy } from "./Copy";
+import { useJobFlow } from "./jobFlow";
+
+type Overview = {
+  authority: { pem: string; fingerprint: string; until: string; permitted: string[]; scope: string } | null;
+  using: string[];
+  nodes: string[];
+  permitted: string[];
+  uncovered: string[];
+  left: { node: string; why: "old" | "own" | "none" }[];
+};
+
+export function WebAuthority() {
+  const t = useT();
+  const [scope, setScope] = useState("fleet");
+  const [extra, setExtra] = useState<string[]>([]);
+  const { data } = useData<Overview>(`/api/web-certificate/authority?scope=${scope}`, [scope]);
+  const flow = useJobFlow();
+  // Where no computer serves a certificate of its own (the demo), there is nothing to do here.
+  if (!data || (!data.authority && !data.nodes.length && !data.left.some((n) => n.why !== "none"))) return null;
+  const { authority } = data;
+  const why = {
+    old: t("runs an older OpsTend; update it first"),
+    own: t("uses a certificate of its own"),
+    none: t("has not said yet what certificate it serves"),
+  };
+  const scopes = {
+    fleet: t("It may vouch for the networks and names your computers use now. A new computer in the same network needs no new confirmation."),
+    private: t("It may vouch for every private network. That is convenient when you grow, but whoever steals its key can pose as any device in any private network you are in."),
+    exact: t("It may vouch for your computers as they are now. Every new computer or address needs a new authority, which everybody has to trust again."),
+  };
+  const prepare = (replace: boolean) => flow.start(() => api.post<Job>("/api/web-certificate/authority", { scope, extra, replace }));
+  const save = () => {
+    if (!authority) return;
+    Object.assign(document.createElement("a"), { download: "opstend-authority.crt", href: `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(authority.pem)}` }).click();
+  };
+  const waiting = data.nodes.filter((n) => !data.using.includes(n));
+  return (
+    <Section id="api/web-certificate" name={t("Certificate of the web app")} sub={t("Browsers and programs can trust one certificate authority of OpsTend once, instead of the certificate of every computer again and again.")}>
+      <div className="stack small" data-testid="web-authority">
+        {authority && <>
+          <p><State tone="ok">{t("Authority in use")}</State> {t("Valid until {date}.", { date: authority.until })} {data.using.join(", ")}</p>
+          <div className="settings-more"><Button id="api/web-certificate/download" name={t("Download the authority's certificate")} effect="look" look="primary" onPress={save} /></div>
+          <p>{t("Fingerprint")}: <span className="mono" style={{ wordBreak: "break-all" }}>{authority.fingerprint}</span></p>
+          <p>{t("Before you trust it, compare the fingerprint with what this command shows on a computer that runs OpsTend:")}</p>
+          <Copy value="sudo opstend web-certificate" label={t("Command")} />
+          <p>{t("Then add the downloaded file once:")}</p>
+          <ul>
+            <li>Windows: {t("open the file, choose Install certificate, then the store Trusted Root Certification Authorities.")}</li>
+            <li>Firefox: {t("Settings, Privacy and security, View certificates, Authorities, Import; tick that it may identify websites.")}</li>
+            <li>Linux: {t("on Debian and Ubuntu, copy it to /usr/local/share/ca-certificates/ and run sudo update-ca-certificates. Chrome on Linux has its own list under its certificate settings.")}</li>
+            <li>macOS: {t("open the file in Keychain Access and set it to Always Trust.")}</li>
+            <li>iPhone, iPad: {t("open the file, install the profile in Settings, then turn on full trust under General, About, Certificate Trust Settings.")}</li>
+            <li>Android: {t("Settings, Security, install a certificate, CA certificate.")}</li>
+          </ul>
+          <p className="muted">{t("Not tried yet on macOS, iPhone, iPad and Android: whether they keep the authority to its limits.")}</p>
+          <p className="muted">{t("It may vouch for: {names}", { names: authority.permitted.join(", ") })}</p>
+        </>}
+        {(!authority || waiting.length > 0) && <>
+          {!authority && <Choice id="api/web-certificate/scope" name={t("What the authority may vouch for")} value={scope} onChange={setScope}
+            options={[{ value: "fleet", name: t("What my computers use") }, { value: "private", name: t("All private networks") }, { value: "exact", name: t("Only these computers") }]} />}
+          {!authority && <Text id="api/web-certificate/scope-what" name={t("What the authority may vouch for")} value={scopes[scope as keyof typeof scopes]}><p className="muted">{scopes[scope as keyof typeof scopes]}</p></Text>}
+          {!authority && <p className="muted">{t("It may vouch for: {names}", { names: data.permitted.join(", ") })}</p>}
+          {!authority && data.uncovered.map((name) => (
+            <div key={name}>
+              <Switch id={`api/web-certificate/name/${name}`} name={t("Also vouch for {name}", { name })} on={extra.includes(name)}
+                onChange={(on) => setExtra(on ? [...extra, name] : extra.filter((x) => x !== name))} />
+              <p className="muted">{t("A short name of letters only: the authority could then also vouch for every web address ending in .{name}, if such addresses exist. Without it, open OpsTend by another of its names or its address.", { name })}</p>
+            </div>
+          ))}
+          <p>{t("Turning it on changes the certificate of these computers: {nodes}. Browsers warn once more, and programs such as AI clients stop connecting until they are given the authority's certificate.", { nodes: waiting.join(", ") })}</p>
+          <div className="settings-more">
+            <Button id="api/web-certificate/turn-on" name={t("One certificate authority for all computers")} look={authority ? "plain" : "primary"} effect="change" by="person" call="POST /api/web-certificate/authority" disabled={!data.nodes.length && t("No computer can take such a certificate.")} onPress={() => prepare(false)} />
+          </div>
+        </>}
+        {data.left.map((n) => <p className="muted" key={n.node}>{n.node}: {why[n.why]}</p>)}
+        {authority && <>
+          <p className="muted">{t("If the authority's key was lost or may have been taken, make a new one. Everybody trusts the new one again and removes the old one by hand.")}</p>
+          <div className="settings-more"><Button id="api/web-certificate/replace" name={t("Replace the authority")} look="danger" small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(true)} /></div>
+        </>}
+        {flow.dialog}
+      </div>
+    </Section>
+  );
+}

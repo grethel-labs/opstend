@@ -61,6 +61,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/setup/outside` |  | On a fresh machine, with its setup code: fetch a copy of OpsTend's state from the storage outside the fleet, open it with the recovery code and restore it |
 | `POST /api/setup` |  | Create the first administrator on a fresh node |
 | `PUT /api/session/lang` | ai | Change the language of this session and of the account (`de` or `en`): the next sign-in, every node and the notifications to this person use it too |
+| `POST /api/web-certificate/authority` | admin (web app only) | Prepare the job that gives the web app of every computer a certificate of one authority |
+| `GET /api/web-certificate/authority` | viewer | OpsTend's authority for the web certificates of all computers, if there is one, and what turning it on would do |
 | `GET /api/tokens/settings` | admin | What API tokens may do beyond their role |
 | `PUT /api/tokens/settings` | admin (web app only) | Allow or forbid administrator API tokens to make connection codes for new nodes and to change the automation policy |
 | `GET /api/account/security` | signed-in person (web app only) | Whether signing in asks for a second factor, and how many recovery codes are left |
@@ -655,6 +657,32 @@ Role: **viewer**.
 
 ## API tokens
 
+### `POST /api/web-certificate/authority`
+
+Prepare the job that gives the web app of every computer a certificate of one
+authority. A person has to approve it.
+
+Role: **admin (web app only)**.
+
+Body (`WebAuthority`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `scope` | `fleet` \\| `private` \\| `exact` | `"fleet"` |  |
+| `extra` | list of string |  |  |
+| `replace` | boolean | `false` |  |
+
+### `GET /api/web-certificate/authority`
+
+OpsTend's authority for the web certificates of all computers, if there is
+one, and what turning it on would do.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `scope` | query | `fleet` \\| `private` \\| `exact` |  |
+
 ### `GET /api/tokens/settings`
 
 What API tokens may do beyond their role.
@@ -677,7 +705,8 @@ Body (`TokenSettings`):
 ### `GET /api/web-certificate`
 
 This node's web certificate (it is public), and whether a program using the
-address of this request will accept its names.
+address of this request will accept its names. `pem` and `fingerprint` are what
+to trust: the certificate itself, or that of OpsTend's web authority.
 
 Role: **viewer**.
 
