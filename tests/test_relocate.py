@@ -293,5 +293,7 @@ async def test_an_old_copy_that_cannot_be_kept_off_fails_the_move_and_comes_back
     with pytest.raises(RuntimeError, match="old place again"):
         await relocate.relocate(w, old, target_for(w, new), None, Pulls(log), settle=0)
     tried = position(log, "create --replace --restart=no")
-    again = next(i for i, x in enumerate(log) if i > tried and "create --replace --restart=always" in x)
+    again = next(
+        i for i, x in enumerate(log) if i > tried and "create --replace --restart=always" in x
+    )
     assert any("a: podman start" in line for line in log[again:])

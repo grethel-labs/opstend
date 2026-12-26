@@ -20,6 +20,7 @@ import os
 import re
 import stat
 from collections.abc import Callable
+from typing import Literal
 
 Rule = Callable[[list[str]], None]
 
@@ -775,7 +776,7 @@ def _shifted(value: str, own: int, *, to_fixed: bool) -> str:
     return _IDMAP.sub(lambda m: f"uids={side(m[1])};gids={side(m[2])}", value)
 
 
-def _copied_range(args: list[str]) -> tuple[int, int] | None | bool:
+def _copied_range(args: list[str]) -> tuple[int, int] | Literal[False] | None:
     """The range a copy of this command was given by `--uidmap` (start, size). None when
     it has none, False when it has one OpsTend did not write."""
     after = _options(args[1:])
@@ -1067,7 +1068,9 @@ def _nested_stays_sealed(seen: list[tuple[str, str | None]], module: bool) -> No
         return
     userns = [v for n, v in seen if n == "--userns"]
     own = _own_ids(seen) is not None
-    if not own and (not userns or not all(v and v.startswith(("auto", "container:")) for v in userns)):
+    if not own and (
+        not userns or not all(v and v.startswith(("auto", "container:")) for v in userns)
+    ):
         raise refuse("a container that starts containers keeps its own user namespace")
     if ("--cap-drop", "ALL") not in seen and ("--cap-drop", "all") not in seen:
         raise refuse("a container that starts containers drops all capabilities first")

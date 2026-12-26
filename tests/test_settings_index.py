@@ -400,7 +400,11 @@ def test_a_stored_value_of_the_wrong_kind_does_not_hold_up_another_change(client
     """Only values given now are judged: what an earlier version stored stays."""
     rt = client.rt
     doc = rt.store.get("workload", "media-library")
-    rt.store.put("workload", "media-library", {**doc, "settings": {**doc["settings"], "guests": "maybe"}})
-    r = client.post("/api/workloads/media-library/settings", json={"settings": {"max_streams": "7"}})
+    rt.store.put(
+        "workload", "media-library", {**doc, "settings": {**doc["settings"], "guests": "maybe"}}
+    )
+    r = client.post(
+        "/api/workloads/media-library/settings", json={"settings": {"max_streams": "7"}}
+    )
     assert r.status_code == 200, r.text
     assert approve(client, r.json())["state"] == "succeeded"

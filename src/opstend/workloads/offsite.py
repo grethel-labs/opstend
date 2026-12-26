@@ -1257,7 +1257,7 @@ class Ending:
         argv: list[str],
         *,
         capture_output: bool = False,
-        input: str | None = None,  # noqa: A002 - as `subprocess.run` takes it
+        input: str | None = None,
         timeout: float | None = None,
         check: bool = False,
         **kw: Any,
@@ -1269,7 +1269,7 @@ class Ending:
             kw |= {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
         if input is not None:
             kw["stdin"] = subprocess.PIPE
-        with subprocess.Popen(argv, **kw) as process:  # noqa: S603 - fixed programs
+        with subprocess.Popen(argv, **kw) as process:
             self.running.append(process)
             try:
                 if self.asked:  # asked while it started

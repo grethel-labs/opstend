@@ -256,7 +256,7 @@ class OldPodman(Podman):
             ids = {"UidMap": [held], "GidMap": [held]} if held else None
             return Result(argv, 0, json.dumps({"name": "other", "ids": ids}) + "\n", "")
         done = await super().run(argv, check, **kw)
-        return Result(argv, 0, "probe\n", "") if "true" == argv[-1] else done
+        return Result(argv, 0, "probe\n", "") if argv[-1] == "true" else done
 
 
 @pytest.fixture

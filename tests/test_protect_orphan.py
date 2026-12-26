@@ -160,7 +160,9 @@ class World:
             name = argv[argv.index("--name") + 1]
             labels = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "--label")
             restart = next(a.split("=")[1] for a in argv if a.startswith("--restart="))
-            ids = [argv[argv.index("--uidmap") + 1] if "--uidmap" in argv else f"0:{self.next}:65536"]
+            ids = [
+                argv[argv.index("--uidmap") + 1] if "--uidmap" in argv else f"0:{self.next}:65536"
+            ]
             self.next += 100_000
             self.containers[name] = {
                 "command": argv, "running": False, "restart": restart, "labels": labels,

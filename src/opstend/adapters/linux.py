@@ -1486,9 +1486,7 @@ class Linux:
         for _ in range(3):
             start, size = await self._free_range(command)
             try:
-                await self.runner.run(
-                    agent_rules.with_own_range(command, start, size), timeout=900
-                )
+                await self.runner.run(agent_rules.with_own_range(command, start, size), timeout=900)
             except PermissionError as exc:
                 raise RuntimeError(self._update_first()) from exc
             try:

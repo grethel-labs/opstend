@@ -168,9 +168,7 @@ async def _run(
     return result.code, result.stdout, result.stderr
 
 
-async def _scan_run(
-    runner: Any, argv: Callable[[str | None], list[str]]
-) -> tuple[int, str, str]:
+async def _scan_run(runner: Any, argv: Callable[[str | None], list[str]]) -> tuple[int, str, str]:
     """Run the scanner under a name of its own, by which the agent ends and removes it
     when its job is ended. An agent of an earlier version does not know the name."""
     name = f"opstend-scan-{uuid.uuid4().hex[:16]}"
@@ -332,9 +330,7 @@ async def _scan(
                 return out
         code, text, err = await _scan_run(
             runner,
-            lambda name: scan_command(
-                trivy, mode, image_id=out.image_id, volume=volume, name=name
-            ),
+            lambda name: scan_command(trivy, mode, image_id=out.image_id, volume=volume, name=name),
         )
     finally:
         if volume:

@@ -657,9 +657,7 @@ async def go_back(
     unset = ""
     for name in old_names:
         try:
-            await _set_policy(
-                old_backend, old_side.runner, name, "always" if was_running else "no"
-            )
+            await _set_policy(old_backend, old_side.runner, name, "always" if was_running else "no")
         except (CommandError, PermissionError, RuntimeError) as exc:
             # The way back goes on: the data is there again and the application must run.
             log.warning("restart policy of %s not set: %s", name, exc)

@@ -45,7 +45,7 @@ print(done.returncode != 0, time.monotonic() - started < 10)
     pid = int((tmp_path / "pid").read_text())
     for _ in range(50):
         try:
-            state = open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0]  # noqa: SIM115
+            state = open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0]
         except FileNotFoundError:
             return
         if state == "Z" or not stubborn:
@@ -117,7 +117,7 @@ async def test_stopping_a_scan_removes_exactly_its_container(tmp_path, monkeypat
 
     monkeypatch.setattr(Runner, "run", run)
     registry = agent_commands.Registry(tmp_path / "commands.json", grace=0.1)
-    process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    process = subprocess.Popen(["/bin/sleep", "30"], start_new_session=True)
     try:
         registry.add("job", process.pid, True, 60, container=SCAN)
         assert json.loads((tmp_path / "commands.json").read_text())
