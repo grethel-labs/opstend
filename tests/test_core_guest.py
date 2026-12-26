@@ -118,7 +118,8 @@ def test_a_move_that_is_not_in_a_state_to_go_back_is_refused(tmp_path: Path):
 def _ctx(tmp_path: Path, calls: list[list[str]], answer: str = "") -> cg.Ctx:
     def run(argv: list[str], **_: object) -> str:
         calls.append(argv)
-        return answer
+        gone = any(c[:2] == ["qm", "destroy"] for c in calls)  # a destroyed VM is not listed
+        return "[]" if gone and argv[:3] == ["pvesh", "get", "/cluster/resources"] else answer
 
     ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
     ctx.state.mkdir(exist_ok=True)
