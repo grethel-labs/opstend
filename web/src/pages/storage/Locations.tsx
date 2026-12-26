@@ -68,7 +68,7 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
               <Fact id={`${id}/room`} name={t("Room")} value={roomText(l)} state={low ? "warning" : undefined}><span className={low ? "warn-text" : undefined}>{roomText(l)}</span></Fact>
             </Facts>
             <div className="row">
-              <Button id={`${id}/check`} name={t("Test now")} small effect="change" call="POST /api/storage/locations/{}/check" busy={busy === l.id} onPress={() => test(l)}>{busy === l.id ? t("Trying the storage …") : t("Test now")}</Button>
+              <Button id={`${id}/check`} name={t("Test now")} small effect="change" call="POST /api/storage/locations/{}/check" asks={t("OpsTend tries to reach {name}.", { name: l.name })} busy={busy === l.id} onPress={() => test(l)}>{busy === l.id ? t("Trying the storage …") : t("Test now")}</Button>
               <Button id={`${id}/change`} name={t("Change")} small effect="look" onPress={() => onEdit(l)} />
               {l.kind === "internxt" && <Button id={`${id}/sign-in-again`} name={t("Sign in again")} small effect="look" pressed={signing === l.id} onPress={() => setSigning(signing === l.id ? null : l.id)} />}
               <Button id={`${id}/remove`} name={t("Remove")} small look="quiet" effect="look" pressed={removing === l.id} onPress={() => setRemoving(removing === l.id ? null : l.id)} />

@@ -3,6 +3,7 @@ import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
 import { act as actOn, Button, Choice, Link, pageContext, useElement, usePage, ZorecButton, type Did, type Wanted } from "../elements";
 import { TextBox } from "../elements/controls/native";
+import { startTour } from "./Tour";
 import { go, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
 import { Reloader } from "../reload";
@@ -384,6 +385,11 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     refocus.current = inside;
     setOpen(false);
   }, []);
+  /** To a page or the tour: they are seen better without his window, on a phone only so. */
+  const leaveFor = async (there: () => void) => {
+    await close();
+    there();
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -430,6 +436,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       } else {
         const did = await actOn(page, u, setPointing);
         note(index, lineOf(did));
+        if (did.did === "waits") void did.later?.then((ended) => ended && note(index, lineOf(ended)));
         if (did.did === "prepared") setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), did.job] } : m)));
       }
       await wait(250);
@@ -614,6 +621,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
             </div>
           )}
           {log.length > 0 && <Button id="zorec/new" name={t("New conversation")} effect="look" look="quiet" icon="refresh" iconOnly onPress={() => { setLog([]); setSketches([]); setSketch(null); }} />}
+          <Button id="zorec/sheet" name={t("Your fleet on one sheet")} effect="look" look="quiet" icon="map" iconOnly onPress={() => leaveFor(() => go("/sheet"))} />
+          <Button id="zorec/tour" name={t("Tour with Zorec")} effect="look" look="quiet" icon="play" iconOnly onPress={() => leaveFor(startTour)} />
           <Button id="zorec/close" name={t("Close")} effect="look" look="quiet" icon="close" iconOnly onPress={close} />
         </header>
         <div className="log" role="log" aria-live="polite" aria-label={t("Conversation")} tabIndex={0}>

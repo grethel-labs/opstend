@@ -3,7 +3,6 @@ import { api } from "../api";
 import { Pill } from "./Pill";
 import { Button, Link, List, Section, State, type ActionResult } from "../elements";
 import { Flow } from "../look/drawings";
-import { useConfirm } from "../shop/Confirm";
 import { ReviewAgain, type CancelledReview } from "./ReviewAgain";
 import type { UpdateOptions } from "../shop/types";
 import { UpdateRuleForm } from "../shop/UpdateRuleForm";
@@ -82,7 +81,6 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
   const { data, reload } = useData<Versions>(`/api/workloads/${workload}/updates`, ["job", "workload", "update_review", "tick", "incidents", "event"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const confirm = useConfirm(`versions/${workload}/confirm`);
   const kinds = useKinds();
   if (!data) return null;
   const base = `apps/${workload}/versions`;
@@ -105,10 +103,10 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
   const single = data.items.filter((i) => i.kind === "major" || i.failed);
   const update = (items: VersionItem[], untried = false) => onAction("update", { images: Object.fromEntries(items.map((i) => [i.service, i.candidate])), ...(untried ? { allow_without_trial: true } : {}) });
 
-  const lookNow = () => confirm.ask({
-    title: t("Look now?"), say: t("OpsTend asks the sources for new versions. Nothing is installed."), yes: t("Look for new versions"),
-    run: () => run(() => api.post(`/api/workloads/${workload}/check-updates`, {})),
-  });
+  const lookNow = async (): Promise<ActionResult> => {
+    await run(() => api.post(`/api/workloads/${workload}/check-updates`, {}));
+    return { ok: true };
+  };
   /** The way from what runs to what is offered. */
   const way = (i: VersionItem) => (
     <Flow label={`${i.service}: ${version(i)}`} stages={[
@@ -118,7 +116,7 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
   );
   return (
     <Section id={base} name={t("Versions")} data-testid="app-versions" sub={t("A new version first has to work on a copy of your data. If it fails afterwards, data and version go back.")}
-      action={canAct && <Button id={`${base}/look`} name={busy ? t("Looking …") : t("Look for new versions")} icon="refresh" small effect="change" disabled={busy && t("Looking …")} onPress={lookNow} />}>
+      action={canAct && <Button id={`${base}/look`} name={busy ? t("Looking …") : t("Look for new versions")} icon="refresh" small effect="change" call="POST /api/workloads/{}/check-updates" disabled={busy && t("Looking …")} onPress={lookNow} />}>
       {canAct && (
         <UpdateRuleForm id={`versions/${workload}/rule`} rule={data.policy} options={data.options ?? NO_OPTIONS} disabled={busy} note={data.review_note}
           onSave={async (updates, options) => { await api.put(`/api/workloads/${workload}/update-policy`, { updates, options }); reload(); }} />
@@ -148,7 +146,6 @@ export function AppVersions({ workload, canAct, onAction }: { workload: string; 
             {i.failed?.no_trial && <Button id={`${base}/${i.service}/untried`} name={t("Update without a trial")} small effect="change" onPress={() => update([i], true)} />}</div>}
         </div>
       ))}
-      {confirm.dialog}
     </Section>
   );
 }

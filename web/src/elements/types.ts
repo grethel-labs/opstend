@@ -55,6 +55,9 @@ export interface ActionSpec {
   /** The changing call behind the action, "POST /api/jobs/{}/approve": how an action that is
    * for a person only is recognised even when its author forgot `by`. */
   call?: string;
+  /** For an asking call (elements/asking.ts): what is asked and where, as a sentence in the
+   * reader's language. Without it the confirmation says what the call does in general. */
+  asks?: string;
 }
 
 /** The JSON Schema subset the panel standard uses for the input of an action. */
@@ -69,7 +72,8 @@ export interface Schema {
 }
 
 export type ActionResult =
-  | { ok: true; job?: string; waits?: "confirmation" }
+  /** `later`: how the open question ended, where Zorec asked it. */
+  | { ok: true; job?: string; waits?: "confirmation"; later?: Promise<ActionResult> }
   | { ok: false; reason: string };
 
 /** A list knows its rows from its data, not from what is drawn. */

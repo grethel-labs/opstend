@@ -194,7 +194,7 @@ function AddSource({ onDone, onCancel }: { onDone: () => void; onCancel: () => v
         {kind.type === "snmp" && vals.version === "2c" && <div className="banner warn small">{t("SNMP 2c sends the community in plain text and cannot be encrypted. Use version 3 where the device offers it.")}</div>}
         {kind.https && url.startsWith("http://") && <div className="banner warn small">{t("Without https, the password travels readable. Use this only inside a network you trust.")}</div>}
         {https && (fingerprint === null
-          ? <div><Button id={`${id}/certificate`} name={t("Check the certificate")} effect="change" by="person" call="POST /api/network/sources/certificate" disabled={!url && t("Enter the address first.")} onPress={check} /></div>
+          ? <div><Button id={`${id}/certificate`} name={t("Check the certificate")} effect="change" call="POST /api/network/sources/certificate" asks={t("OpsTend asks {address} for its certificate.", { address: url })} disabled={!url && t("Enter the address first.")} onPress={check} /></div>
           : <div className="stack">
               <span className="small">{t("Compare this fingerprint with the one the device shows:")}</span>
               <code className="mono small" data-testid="source-fingerprint">{fingerprint}</code>
