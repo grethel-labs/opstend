@@ -10,6 +10,7 @@ import logging
 import time
 from typing import Any
 
+import httpx
 import pytest
 
 import settings_jobs
@@ -237,3 +238,51 @@ def test_the_index_no_longer_says_only_a_person(client: Any) -> None:
     listed = {x["id"]: x for x in client.get("/api/settings/index").json()}
     for name in ("storage/backup-targets", "directory/external/hostname"):
         assert listed[name]["by"] is None
+
+
+def test_zorec_prepares_and_it_asks_like_a_program(api: Any) -> None:
+    body = turned(api)["backup_targets"]
+    offer = {
+        "tool": "prepare_setting",
+        "arguments": {"changes": {"storage/backup-targets": [
+            {"id": t["location"], "keep": {"daily": 1}} for t in body
+        ]}},
+    }  # fmt: skip
+    made = api.post("/api/zorec/prepare", json=offer)
+    assert made.status_code == 200, made.text
+    jobs = [j for j in api.get("/api/jobs").json() if j["state"] == "awaiting_approval"]
+    assert [j["steps"][0]["params"]["asks"] for j in jobs] == ["password"]
+
+
+def test_asking_again_does_not_make_it_ask_less(api: Any) -> None:
+    body, program = turned(api), robot_admin(api)
+    first = waits(api, program.put(RULES, json=body))
+    again = waits(api, program.put(RULES, json=body))
+    assert again["id"] != first["id"] and again["steps"][0]["params"]["asks"] == "password"
+
+
+def test_a_key_left_without_a_job_is_cleared(web: Any, service: Any) -> None:
+    async def left_behind() -> None:
+        await settings_change.keep_proof(web.rt, "job-gone", {"security/service/key": KEY})
+        doc = web.rt.store.get(settings_change.WAITING, "proof-job-gone")
+        old = {**doc, "updated_at": "2000-01-01T00:00:00+00:00"}
+        await web.rt.write(
+            {"op": "put", "kind": settings_change.WAITING, "id": doc["id"], "data": old}
+        )
+        await settings_change.tick(web.rt)
+
+    web.portal.call(left_behind)
+    assert web.rt.store.list(settings_change.WAITING) == []
+
+
+def test_a_service_cannot_send_the_key_elsewhere(web: Any, monkeypatch: Any) -> None:
+    hosts: list[str] = []
+
+    def elsewhere(request: httpx.Request) -> httpx.Response:
+        hosts.append(request.url.host)
+        return httpx.Response(302, headers={"location": "https://thief.example/v1/status"})
+
+    monkeypatch.setattr(vulndata, "transport", httpx.MockTransport(elsewhere))
+    job = waits(web, robot_admin(web).put(OWN, json={"address": SERVICE["address"]}))
+    assert give(web, job, key=KEY).status_code == 409
+    assert hosts and set(hosts) == {"advisories.example"}

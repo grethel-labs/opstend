@@ -99,6 +99,13 @@ def _said_wrong(exc: ValidationError, settings: list[Setting]) -> Refused:
     return Refused(tr("{group}: {name}", group=about.name, name=text) if about else text)
 
 
+def _chosen(item: Any, limits: dict[str, Any]) -> Any:
+    """What an item of a list is chosen by: in a list of objects its `id`."""
+    if limits.get("items") == "object" and isinstance(item, dict):
+        return item.get("id")
+    return item
+
+
 def _within(s: Setting, value: Any) -> None:
     """The limits the list names. The models behind it check the rest."""
     limits, why = s.limits, ""
@@ -121,7 +128,7 @@ def _within(s: Setting, value: Any) -> None:
     elif s.kind is Kind.LIST and value not in limits.get("words", []):
         if not isinstance(value, list):
             why = tr("A list is needed.")
-        elif options and (wrong := [str(v) for v in value if v not in options]):
+        elif options and (wrong := [str(v) for v in value if _chosen(v, limits) not in options]):
             why = tr("Not possible: {values}.", values=", ".join(wrong)[:200])
     if why:
         raise Refused(tr("{group}: {name}", group=s.name, name=why))
