@@ -618,6 +618,7 @@ class Finding(Localized):
     recommendation: str | None = None
     action: str = ""  # a job OpsTend can prepare to fix it (POST .../{id}/fix)
     params: dict[str, str] = Field(default_factory=dict)  # of that job; empty: the host
+    other_action: str = ""  # a second way out of it, with the same params
 
 
 class Update(Stored):

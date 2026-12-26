@@ -563,6 +563,18 @@ El `.Config.Env` del contenedor no se lee. Los valores dados
 con `--env` forman parte de la orden: pasan a la copia y se quitan de los mensajes de
 error.
 
+Una copia que una versión anterior creó con `container clone` se detecta y se puede volver a crear.
+Mientras exista su original, recibe su asignación de IDs. Si el original ya no existe, recibe un rango
+propio: todas las copias de los mismos volúmenes se vuelven a crear juntas, sus archivos (los escritos
+como usuarios del host y los del rango del original) pasan a los mismos usuarios del rango nuevo, y se
+quitan los bits set-user-ID de los archivos escritos como root. Todos los contenedores nuevos se crean
+antes de que cambie nada en el disco; hasta que arranque el primero, un fallo restaura contenedores y
+propietarios. La tarea indica las órdenes para hacer antes una copia de los volúmenes. Una copia que
+accede a carpetas o a la red del host, comparte sus datos con un contenedor que OpsTend no creó, o
+tiene archivos cuyo rango nada permite saber, solo se puede eliminar; sus volúmenes permanecen.
+Con Podman 4 solo se puede volver a crear una única copia: no puede mostrar un volumen a contenedores
+con rangos de usuarios distintos.
+
 ## SSH solo con claves
 
 El análisis de refuerzo señala un host que acepta contraseñas por SSH. El hallazgo ofrece un

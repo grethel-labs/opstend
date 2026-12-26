@@ -475,3 +475,42 @@ def test_a_host_that_cannot_be_reached_is_not_shown_as_healthy(client):
     assert workshop["ok"] == workshop["hosts"] - 1
     # The stored facts are not changed: the health comes back with the node.
     assert next(h for h in rt.fleet().hosts() if h.id == "linux:nuc-c").health == "ok"
+
+
+def test_a_promotion_keeps_the_machine_the_removed_application_still_has(client):
+    """Removed with its data kept, an application in a VM still has that VM: what is taken
+    into operation from a sandbox goes there, not into the sandbox's (#900)."""
+    from opstend.workloads.catalog import load_builtin
+    from opstend.workloads.models import sandbox_from
+
+    app = load_builtin()["uptime-kuma"].instantiate("kuma", "Kuma", {}, {})
+    old = {"kind": "libvirt-vm", "server": "node-a", "host": "linux:old", "name": "old"}
+    own = {**old, "host": "linux:test", "name": "test"}
+    removed = app.model_copy(
+        update={"runtime": "libvirt-vm", "guest": old, "host_id": "linux:old",
+                "state": "removed", "has_data": True}
+    )  # fmt: skip
+    sbx = sandbox_from(removed).model_copy(
+        update={"guest": own, "host_id": "linux:test", "state": "testing", "tests": []}
+    )
+    for w in (removed, sbx):
+        client.rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    promo = client.post(f"/api/workloads/{sbx.id}/actions", json={"action": "promote"})
+    assert promo.status_code == 200, promo.text
+    stored = client.rt.store.get("workload", "kuma")
+    assert stored["guest"] == old and stored["host_id"] == "linux:old" and stored["has_data"]
+    assert promo.json()["steps"][0]["params"]["host"] == "linux:old"
+
+
+def test_a_sandbox_is_never_written_over_another_applications_entry(client):
+    """The sandbox's id is cut from the application's and can be somebody else's (#900)."""
+    from opstend.workloads.catalog import load_builtin
+
+    adapter = load_builtin()["uptime-kuma"]
+    for name, state in (("kuma", "running"), ("kuma-sbx", "running")):
+        w = adapter.instantiate(name, name.title(), {}, {}).model_copy(update={"state": state})
+        client.rt.store.put("workload", name, w.model_dump(mode="json"))
+    before = client.rt.store.get("workload", "kuma-sbx")
+    asked = client.post("/api/workloads/kuma/actions", json={"action": "sandbox"})
+    assert asked.status_code == 409 and "Kuma-Sbx" in asked.json()["detail"]
+    assert client.rt.store.get("workload", "kuma-sbx") == before

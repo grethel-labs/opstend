@@ -145,6 +145,7 @@ export function Security() {
               <span><span title={x.target}>{nameOf(x.target)}</span>{x.installed ? ` · ${x.installed}` : ""}{x.fixed ? ` → ${x.fixed}` : ""}</span>
               {x.recommendation && <span><b>{t("Recommendation")}:</b> {x.recommendation}</span>}
               {x.action && canScan && <div><Button id={`security/findings/list/${encodeURIComponent(x.id)}/prepare`} name={t("Prepare the change")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix`))} /></div>}
+              {x.other_action && canScan && <div><Button id={`security/findings/list/${encodeURIComponent(x.id)}/remove`} name={t("Prepare removal instead")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/security/findings/${encodeURIComponent(x.id)}/fix?other=true`))} /></div>}
             </div>
           )}
         </Groups>

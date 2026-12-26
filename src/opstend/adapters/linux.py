@@ -18,7 +18,7 @@ import platform as pyplatform
 import re
 import time
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from opstend import agent_rules
@@ -631,6 +631,12 @@ class Unprotected:
     name: str
     original: str  # the container it was copied from, by the command; "" if it is none
     original_stands: bool  # that one still exists, with its protection
+    # Of a copy whose original is gone (`workloads.protect_orphan`): who moves with it and
+    # which volumes, or why it cannot be created anew; and that doing so was begun.
+    members: tuple[str, ...] = field(default=(), compare=False)
+    volumes: tuple[str, ...] = field(default=(), compare=False)
+    blocked: str = field(default="", compare=False)
+    unfinished: bool = field(default=False, compare=False)
 
 
 def _named(command: list[str]) -> str:
@@ -1499,8 +1505,28 @@ class Linux:
             if original == name:
                 original = ""
             source = found.get(original)
-            out.append(Unprotected(name, original, bool(source and _protected(source))))
+            stands = bool(source and _protected(source))
+            item = Unprotected(name, original, stands)
+            if original and not stands:
+                item = await self._orphan(item)
+            out.append(item)
         return out
+
+    async def _orphan(self, item: Unprotected) -> Unprotected:
+        from opstend.workloads import protect_orphan
+
+        begun = item.name.endswith(agent_rules.SET_ASIDE)
+        try:
+            found = await protect_orphan.check(self, item.name)
+        except (RuntimeError, PermissionError) as exc:
+            # `args[0]` keeps the sentence translatable (`str` would fix its language).
+            return replace(item, blocked=exc.args[0] if exc.args else str(exc), unfinished=begun)
+        return replace(
+            item,
+            members=tuple(found["members"]),
+            volumes=tuple(found["volumes"]),
+            unfinished=begun,
+        )
 
     async def _unprotected(self, name: str) -> Unprotected:
         for item in await self.unprotected_containers():
@@ -1590,6 +1616,22 @@ class Linux:
             ) from None  # fmt: skip
         await self.runner.run(["podman", "rm", aside])
         return taken
+
+    async def podman(self, *args: str, **how: Any) -> Any:
+        """One Podman command on this host, for `workloads.protect_orphan`."""
+        return await self.runner.run(["podman", *args], **how)
+
+    async def adopt_copy(
+        self, name: str, approved: list[str], volumes: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Create a copy anew whose original is gone, or finish doing so."""
+        from opstend.workloads import protect_orphan
+
+        first = name.removesuffix(agent_rules.SET_ASIDE)
+        names = {i.name for i in await self.unprotected_containers() if not i.original_stands}
+        if not names & {first, first + agent_rules.SET_ASIDE}:
+            await self._unprotected(first)  # says that there is nothing to do
+        return await protect_orphan.run(self, first, approved, volumes or [])
 
     async def remove_copy(self, name: str) -> None:
         """Remove a copy without protection; its volumes stay."""

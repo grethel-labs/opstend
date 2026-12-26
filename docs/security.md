@@ -599,3 +599,15 @@ set this rule, it follows the one for network changes. To allow passwords again,
 
 With a Directory connected, the scan also reports FreeIPA's rule `allow_all` (every account
 on every host). OpsTend does not change the Directory's rules.
+
+A copy an earlier version made with `container clone` is found and can be created anew. While
+its original stands, it gets the original's ID mapping. When the original is gone, it gets a
+range of its own: all copies on the same volumes are created anew together, their files (those
+written as the host's users and those of the original's range) move to the same users of the
+new range, and set-user-ID bits of files written as root are dropped. All new containers are
+created before anything on disk changes; until the first of them has started, a failure puts
+containers and owners back. The job names the commands that back the volumes up first. A copy
+that reaches folders or the network of the host, shares its data with a container OpsTend did
+not make, or has files whose range nothing tells, can only be removed; its volumes stay.
+With Podman 4, only a single copy can be created anew: it cannot show one volume to containers
+with different user ranges.

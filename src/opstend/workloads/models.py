@@ -303,6 +303,21 @@ class ProductionNetwork(Stored):
 
     network: NetworkPolicy
     connections: list[Connection]
+    # Also of the application and not of its test copy: back on promotion (#900). Left
+    # out while empty; a sandbox saved by an earlier version has none of them.
+    host_ports: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    listen_all: bool = Field(default=False, exclude_if=lambda v: not v)
+    emergency: list[Emergency] = Field(default_factory=list, exclude_if=lambda v: not v)
+    closed_off: dict[str, dict[str, dict[str, Any]]] | None = Field(
+        default=None, exclude_if=lambda v: not v
+    )
+
+
+# What `promote` gives back from `ProductionNetwork`, and what an application removed
+# with its data kept says itself (`api.workloads`).
+KEPT_FOR_PRODUCTION = (
+    "network", "connections", "host_ports", "listen_all", "emergency", "closed_off",
+)  # fmt: skip
 
 
 class Workload(Localized):
@@ -510,8 +525,21 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         expires_at=datetime.now(UTC) + timedelta(hours=hours),
         sandbox_hours=hours,
         sandbox_of=source.id,
+        has_data=False,  # its volumes are its own and empty, not the application's (#801)
+        # A VM runtime: it gets a machine of its own, never the application's (#900).
+        guest=None,
+        # What belongs to the running application, not to a copy made for a test.
+        host_ports={},
+        listen_all=False,
+        emergency=[],
+        abandoned_on=[],
+        recovery_failed={},
+        closed_off=None,
+        keep_stopped=False,
+        started_at=None,
+        message="",
         production_network=ProductionNetwork(
-            network=source.network, connections=source.connections
+            **{name: getattr(source, name) for name in KEPT_FOR_PRODUCTION}
         ).model_dump(),
         address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
@@ -539,6 +567,8 @@ def promote(sandbox: Workload) -> Workload:
         environment=Environment.PRODUCTION,
         state=WorkloadState.DRAFT,
         has_data=False,
+        guest=None,  # the sandbox's machine goes with the sandbox (#900)
+        host_ports={},  # the port it gave way to is the application's again
         expires_at=None,
         sandbox_of=None,
         production_network=None,

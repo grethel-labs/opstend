@@ -47,6 +47,7 @@
       "POST /api/secrets/move",
       "POST /api/secrets/openbao",
       "POST /api/security/findings/{}/fix",
+      "POST /api/security/findings/{}/fix?other=true",
       "POST /api/settings/changes",
       "POST /api/vpn/access",
       "POST /api/vpn/move",
