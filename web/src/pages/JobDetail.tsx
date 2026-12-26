@@ -146,6 +146,7 @@ export function JobDetail({ id }: { id: string }) {
     setError(null);
     try {
       await api.post(`/api/jobs/${j.id}/${kind}`, kind === "approve" ? { fingerprint: j.fingerprint, ...proof.body } : { reason: "" });
+      proof.forget();
       reload();
       return { ok: true, job: j.id };
     } catch (e) {

@@ -271,8 +271,10 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
     setBusy(true);
     setError(null);
     try {
-      if (approve) await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint, ...proof.body });
-      else await api.post(`/api/jobs/${id}/reject`, { reason: "Zorec chat" });
+      if (approve) {
+        await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint, ...proof.body });
+        proof.forget();
+      } else await api.post(`/api/jobs/${id}/reject`, { reason: "Zorec chat" });
       reload();
     } catch (e) {
       setError(String((e as Error).message));

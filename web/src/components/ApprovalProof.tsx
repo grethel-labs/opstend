@@ -1,6 +1,6 @@
 // The proof a waiting job asks for with its approval (`asks` of a step, see the server's
 // `api.proof`): the approver's own password, a compared CA fingerprint or the key of a
-// service. Only a person gives it; nothing of it stays once the job is approved.
+// service. Only a person gives it; once the job is approved, the page forgets it (`forget`).
 import { useState } from "react";
 import type { Job } from "../api";
 import { Field, Switch, Text } from "../elements";
@@ -34,5 +34,6 @@ export function useProof(id: string, job: Job | null) {
       {asked.has("key") && <Field id={`${id}/key`} name={t("Key of the service")} type="password" field="service-key" autoComplete="off" value={mine.key} onChange={(key) => change({ key })} />}
     </div>
   );
-  return { body, fields };
+  const forget = () => setTyped({ job: "", password: "", key: "", compared: false });
+  return { body, fields, forget };
 }

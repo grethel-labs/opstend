@@ -2835,6 +2835,7 @@
  "OpsTend asks the model repositories what is new.": "OpsTend fragt die Modell-Repositorys, was neu ist.",
  "OpsTend asks the model service at {address}.": "OpsTend fragt den Modelldienst unter {address}.",
  "OpsTend asks the model service.": "OpsTend fragt den Modelldienst.",
+ "OpsTend asks the service for vulnerability data at {address}.": "OpsTend fragt den Dienst für Schwachstellendaten unter {address}.",
  "OpsTend asks the service for vulnerability data.": "OpsTend fragt den Dienst für Schwachstellendaten.",
  "OpsTend asks the sources for new versions. Nothing is installed.": "OpsTend fragt die Quellen nach neuen Versionen. Es wird nichts installiert.",
  "OpsTend asks this address for its certificate.": "OpsTend fragt diese Adresse nach ihrem Zertifikat.",

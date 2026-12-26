@@ -190,12 +190,18 @@ export class PageView {
     const found = spec && "actions" in spec ? spec.actions.find((a) => a.name === open.action) : undefined;
     let result: ActionResult;
     if (!yes) result = { ok: false, reason: this.say(t("You did not allow it. Nothing was sent.")) };
-    else if (!found || path(location.hash) !== open.path) result = { ok: false, reason: this.say(t("The page changed. Nothing was sent.")) };
+    // The yes was given to one sentence: where it now asks for something else, nothing goes out.
+    else if (!found || path(location.hash) !== open.path || this.sentence(found) !== open.sentence) result = { ok: false, reason: this.say(t("The page changed. Nothing was sent.")) };
     else if (spec && "disabled" in spec && spec.disabled) result = { ok: false, reason: spec.disabled };
     else result = await this.run(found, open.input);
     open.settle(result);
     return yes ? result : { ok: true };
   };
+
+  /** What is asked and where, as the question says it. */
+  private sentence(action: ActionSpec): string {
+    return action.asks ?? this.say((action.call !== undefined && ASKING[action.call]) || "");
+  }
 
   private run(action: ActionSpec, input: unknown): Promise<ActionResult> {
     return Promise.resolve()
@@ -216,12 +222,12 @@ export class PageView {
     const forPerson = personOnly(found);
     if (forPerson) return refuse(forPerson);
     if ("disabled" in spec && spec.disabled) return { ok: false, reason: spec.disabled };
-    const general = found.call === undefined ? undefined : ASKING[found.call];
-    if (general !== undefined) {
-      if (this.question) return refuse(t("Another question is open. Answer it first."));
+    // While a person reads the question, Zorec changes nothing it could be about.
+    if (this.question && found.effect !== "look") return refuse(t("Another question is open. Answer it first."));
+    if (found.call !== undefined && ASKING[found.call] !== undefined) {
       let settle: Question["settle"] = () => undefined;
       const later = new Promise<ActionResult>((done) => { settle = done; });
-      this.put({ id, action, input, name: spec.name, sentence: found.asks ?? this.say(general), path: path(location.hash), settle });
+      this.put({ id, action, input, name: spec.name, sentence: this.sentence(found), path: path(location.hash), settle });
       return { ok: true, waits: "confirmation", later };
     }
     try {

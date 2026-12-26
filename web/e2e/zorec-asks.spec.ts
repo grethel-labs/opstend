@@ -91,3 +91,47 @@ test("a key somebody just typed goes out by their own press alone", async ({ pag
   await expect(dialog(tab)).toHaveCount(0);
   expect(sent).toEqual([]);
 });
+
+/** The form for one's own vulnerability data service; the demo runs the service itself. */
+async function ownService(tab: Page) {
+  await tab.route("**/api/vulnerability-data", async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), provider: "none" } });
+  });
+  await settled(tab, "/apps/system");
+}
+const fill = (tab: Page, id: string, value: string) => tab.evaluate(([i, v]) => page.invoke(i, "set", v), [id, value]);
+const bodies = (tab: Page, path: string) => {
+  const sent: unknown[] = [];
+  tab.on("request", (req) => { if (req.method() === "POST" && new URL(req.url()).pathname === path) sent.push(req.postDataJSON().address); });
+  return sent;
+};
+
+test("while a question is open Zorec changes nothing on the page, and the yes sends what was shown", async ({ page: tab }) => {
+  const sent = bodies(tab, "/api/vulnerability-data/test");
+  await ownService(tab);
+  expect(await fill(tab, "vulnerability/external/address", "https://a.example.org")).toEqual({ ok: true });
+  expect(await press(tab, "vulnerability/external/test")).toMatchObject({ ok: true, waits: "confirmation" });
+  await expect(dialog(tab)).toContainText("https://a.example.org");
+  expect(await fill(tab, "vulnerability/external/address", "https://b.example.org")).toMatchObject({ ok: false, reason: expect.stringContaining("Another question is open") });
+  expect(sent).toEqual([]);
+  await dialog(tab).locator('[data-el="asking/yes"]').click();
+  await expect.poll(() => sent).toEqual(["https://a.example.org"]);
+});
+
+test("a yes to a sentence that no longer holds sends nothing", async ({ page: tab }) => {
+  const sent = bodies(tab, "/api/vulnerability-data/test");
+  await ownService(tab);
+  await fill(tab, "vulnerability/external/address", "https://a.example.org");
+  await press(tab, "vulnerability/external/test");
+  await expect(dialog(tab)).toContainText("https://a.example.org");
+  // Whatever changes the page under the open question: here the field, as if typed.
+  await tab.locator('input[name="vulnerability-address"]').evaluate((input: HTMLInputElement) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "https://b.example.org");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(tab.locator('input[name="vulnerability-address"]')).toHaveValue("https://b.example.org");
+  await dialog(tab).locator('[data-el="asking/yes"]').click();
+  await expect(dialog(tab)).toHaveCount(0);
+  expect(sent).toEqual([]);
+});

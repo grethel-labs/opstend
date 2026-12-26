@@ -54,6 +54,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
     const left = watchLeaving();
     try {
       await api.post(`/api/jobs/${job.id}/approve`, { fingerprint: job.fingerprint, ...proof.body });
+      proof.forget();
       const next = after(job);
       setJob(null);
       if (!left()) go(next);
