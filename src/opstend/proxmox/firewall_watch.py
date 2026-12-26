@@ -26,6 +26,11 @@ WATCH = 120  # seconds the drops are watched after an enabling
 POLL = 10  # seconds between two looks
 
 
+# With `-a` also what closed a moment ago (TIME-WAIT): a short visit counts too, as far as
+# the host's side closed it first.
+CONNECTIONS = ["ss", "-Htna"]
+
+
 def _within(address: str, networks: list[str]) -> str | None:
     """The first of `networks` that holds `address`."""
     found = address_of(address)
@@ -99,7 +104,7 @@ def _connections(text: str) -> set[tuple[str, int, str, int]]:
 def _new_peers(
     before: str, after: str, needs: Needs, served: list[Service]
 ) -> list[tuple[str, str]]:
-    """The other end of each new connection to a kept port, and its address: `ss -Htn`
+    """The other end of each new connection to a kept port, and its address: `ss -Htna`
     before the enabling and now."""
     out = []
     for _local, local_port, peer, _port in _connections(after) - _connections(before):
@@ -117,11 +122,23 @@ def came_from(before: str, after: str, needs: Needs, served: list[Service]) -> s
     return {_within(peer, needs.sources()) or alone for peer, alone in peers}
 
 
+def _hosts(needs: Needs) -> set[Any]:
+    return {address_of(n.split("/")[0]) for n in [*needs.nodes, *needs.members]}
+
+
+def only_hosts(network: str, needs: Needs) -> bool:
+    """Whether a network holds nothing but nodes of OpsTend or of the cluster: nobody
+    there could be asked to sign in."""
+    net = ipaddress.ip_network(network, strict=False)
+    hosts = _hosts(needs)
+    return net.num_addresses <= len(hosts) and all(address in hosts for address in net)
+
+
 def reached_from(
     before: str, after: str, needs: Needs, served: list[Service], networks: list[str]
 ) -> set[str]:
     """Those of `networks` a new connection came from. One from a node of OpsTend or of
     the cluster says nothing about people."""
-    hosts = {address_of(n.split("/")[0]) for n in [*needs.nodes, *needs.members]}
+    hosts = _hosts(needs)
     peers = [p for p, _ in _new_peers(before, after, needs, served) if address_of(p) not in hosts]
     return {net for net in networks if any(_within(p, [net]) for p in peers)}

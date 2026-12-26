@@ -735,8 +735,9 @@ class FirewallWrite:
                 "came from every network people use."
             )
         return title, tr(
-            "It drops packets as the change wanted. While it was watched, no new connection "
-            "came from {networks}. Please open SSH and the web interface from there once.",
+            "It drops packets as the change wanted. While it was watched, OpsTend saw no new "
+            "connection from {networks}. Please open SSH and the web interface from there "
+            "once.",
             networks=", ".join(watch["unseen"]),
         )
 
@@ -1221,7 +1222,7 @@ class FirewallWrite:
 
     async def _connections(self, runner: Any) -> str:
         try:
-            answer = await runner.run(firewall_reach.CONNECTIONS, check=False, timeout=20)
+            answer = await runner.run(firewall_watch.CONNECTIONS, check=False, timeout=20)
         except (OSError, TimeoutError) as exc:
             log.info("could not list the connections: %s", exc)
             return ""
@@ -1275,7 +1276,11 @@ class FirewallWrite:
             "dropped": len(drops),
             "cut_off": [],
             "came_from": sorted(came),
-            "unseen": [net for net in people if net not in reached],
+            "unseen": [
+                net
+                for net in people
+                if net not in reached and not firewall_watch.only_hosts(net, needs)
+            ],
             "note": note,
         }
 
