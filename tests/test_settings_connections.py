@@ -299,8 +299,9 @@ def test_backup_targets_need_the_password_and_wait(api: Any, monkeypatch: Any) -
     assert locations.rules(api.rt.store).backup_targets[0].keep.daily == 3
     gone = {"backup_targets": [{"location": "nowhere"}], "your_password": STORAGE_PW}
     assert api.put(path, json=gone).status_code == 422
-    # Not by the common way, which asks for no password.
-    assert ask(api, {"storage/backup-targets": []}).status_code == 403
+    # By the common way, which takes no password, the approval asks for it.
+    other = ask(api, {"storage/backup-targets": []})
+    assert other.status_code == 200 and other.json()["steps"][0]["params"]["asks"] == "password"
 
 
 def external(trust: Any) -> dict[str, Any]:
@@ -336,17 +337,20 @@ def test_an_external_directory_is_checked_before_and_after_the_approval(
     done = approve(client, job)
     assert done["state"] == "failed" and "could not be verified" in str(done)
     assert client.rt.store.get(directory.KIND, directory.SETTINGS)["connection"] == body
-    assert ask(client, {"directory/external/hostname": "x.example"}).status_code == 403
+    # Asked and checked by the common way too: that FreeIPA does not answer.
+    moved = ask(client, {"directory/external/hostname": "x.example"})
+    assert moved.status_code == 422 and "could not be verified" in moved.json()["detail"]
 
 
-def test_programs_do_not_prepare_what_only_a_person_changes(client: Any, trust: Any) -> None:
+def test_programs_prepare_what_only_a_person_proves(client: Any, trust: Any) -> None:
     program = robot_admin(client)
-    assert program.put("/api/directory/external", json=external(trust)).status_code == 403
-    rules = {"backup_targets": [], "your_password": "x"}
-    assert program.put("/api/storage/rules", json=rules).status_code == 403
+    job = waits(client, program.put("/api/directory/external", json=external(trust)))
+    assert job["steps"][0]["params"]["asks"] == "fingerprint"
     listed = index(client)
     for key in ("storage/backup-targets", "directory/external/hostname"):
-        assert listed[key]["by"] == "person" and listed[key]["page"]
+        assert listed[key]["by"] is None and listed[key]["page"]
+    other = ask(client, {"directory/mode": "directory"})
+    assert other.status_code == 422, "leaving an external Directory is not prepared here"
 
 
 # -- controllers ------------------------------------------------------------------------

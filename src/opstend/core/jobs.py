@@ -25,7 +25,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -170,6 +170,15 @@ def _settled(commands: inflight.Commands | None) -> None:
     if commands.cancelled and task is not None and task.cancelling():
         task.uncancel()
     commands.cancelled = False
+
+
+# A step with this parameter names a proof only a person can give ("password"): its job is
+# approved only by a caller that checked that proof (`settings_change`, `api.proof`).
+ASKS = "asks"
+
+
+def asks(job: Job) -> set[str]:
+    return {str(step.params[ASKS]) for step in job.steps if step.params.get(ASKS)}
 
 
 def needs_a_person(job: Job) -> bool:
@@ -478,9 +487,18 @@ class Engine:
         return job
 
     async def approve(
-        self, job_id: str, actor: str, fingerprint: str | None = None, *, in_person: bool = False
+        self,
+        job_id: str,
+        actor: str,
+        fingerprint: str | None = None,
+        *,
+        in_person: bool = False,
+        proven: Collection[str] = (),
+        keep: Callable[[], Awaitable[None]] | None = None,
     ) -> Job:
-        """`in_person`: a person approves while signed in to OpsTend (see `PERSON`)."""
+        """`in_person`: a person approves while signed in to OpsTend (see `PERSON`).
+        `proven`: the proofs that were checked for this approval (see `ASKS`). `keep`
+        stores what of them the run needs, only once nothing else refuses."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
             job = self.get(job_id)
             # A person may also take over a job only the policy approved: the kill switch
@@ -490,7 +508,9 @@ class Engine:
                 raise JobError(f"job is {job.state}, not awaiting approval")
             if takeover and actor == "policy":
                 raise JobError("the policy has approved this job already")
-            await self._check_approval(job, actor, fingerprint, in_person=in_person)
+            await self._check_approval(job, actor, fingerprint, in_person=in_person, proven=proven)
+            if keep is not None:
+                await keep()
             job.state = JobState.SCHEDULED
             job.approved_by = actor
             await self._save(job)
@@ -498,8 +518,21 @@ class Engine:
             return job
 
     async def _check_approval(
-        self, job: Job, actor: str, fingerprint: str | None, *, in_person: bool
+        self,
+        job: Job,
+        actor: str,
+        fingerprint: str | None,
+        *,
+        in_person: bool,
+        proven: Collection[str] = (),
     ) -> None:
+        # Only `approve` is told of proofs, so every other way to approve refuses. Moving
+        # the time of a job that is approved asks for none.
+        if job.state == JobState.AWAITING_APPROVAL and asks(job) - set(proven):
+            self.audit.record(actor, "job.approve", job.target, "refused", job.id)
+            raise NeedsAPerson(
+                tr("This change needs your proof. Approve it on the page of the job.")
+            )
         if needs_a_person(job) and not in_person:
             self.audit.record(actor, "job.approve", job.target, "refused", job.id)
             raise NeedsAPerson(_not_by_a_person())

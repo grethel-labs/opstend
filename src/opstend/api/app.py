@@ -18,7 +18,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi import Path as ApiPath
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 from starlette.routing import Route
 
 from opstend import (
@@ -62,6 +62,7 @@ from opstend.api import (
     network_sources_api,
     onboarding_api,
     panel_api,
+    proof,
     proxmox_api,
     relocate_api,
     secrets_api,
@@ -116,6 +117,7 @@ from opstend.core.jobs import (
     NeedsAPerson,
     Refused,
     Step,
+    asks,
     needs_a_person,
 )
 from opstend.core.models import GuestKind, Health, Host, NodeState, Platform
@@ -232,6 +234,10 @@ class GuestJob(BaseModel):
 
 class Approve(BaseModel):
     fingerprint: str | None = None
+    # The proof a job asks for (`asks` of its steps), only from a signed-in administrator.
+    password: SecretStr | None = Field(None, max_length=256, description="Your own password")
+    compared: str | None = Field(None, max_length=128, description="The CA fingerprint")
+    key: SecretStr | None = Field(None, max_length=4096, description="The key of the service")
 
 
 class EndJob(BaseModel):
@@ -1491,16 +1497,18 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     @app.put("/api/directory/external", tags=["System services"])
     async def directory_external(
-        body: directory.ExternalConnection, request: Request, s: Session = Depends(interactive)
+        body: directory.ExternalConnection, request: Request, s: Session = Depends(admin)
     ) -> Any:
         """Switch the fleet to an existing FreeIPA endpoint after verifying the private
         address, certificate hostname and independently pinned CA. Does not migrate
         identities. Prepares a job (`202`), which verifies them again; only an administrator
-        signed in to the web app approves it.
+        signed in to the web app approves it, and for a job prepared with an API token
+        confirms the CA fingerprint they compared.
         """
+        proven = ("fingerprint",) if in_person(request, s) else ()
         return await settings_index_api.replace(
             rt, request, s, "directory", {"mode": "own", **body.model_dump()},
-            lambda: directory.overview(rt), read_at="/api/directory",
+            lambda: directory.overview(rt), read_at="/api/directory", proven=proven,
         )  # fmt: skip
 
     @app.post("/api/directory/account", tags=["System services"], status_code=202)
@@ -1941,6 +1949,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return tr("An AI can prepare changes. A person approves them.")
         if j.approved_by == "policy" and j.state == JobState.SCHEDULED:
             pass  # the policy approved it: a person only chooses when
+        elif asks(j) and j.state == JobState.AWAITING_APPROVAL:
+            return tr("This change needs your proof. Approve it on the page of the job.")
         elif needs_a_person(j) and not in_person:
             return tr("Only a person signed in to OpsTend can approve this change.")
         if s.role != Role.ADMIN and actions.admin_only(j.steps):
@@ -2066,7 +2076,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         """Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
         preview you saw: if the facts changed since, approval is refused. Some jobs only a
         person signed in to the web app can approve (an update without a trial on a copy):
-        with an API token they are refused.
+        with an API token they are refused. A step with `asks` needs a proof with the
+        approval: your own `password`, the CA fingerprint you `compared` with `shown`, or the
+        `key` of the service; only an administrator gives it.
         """
         decided_by_a_person(s)
         if s.role != Role.ADMIN:
@@ -2076,9 +2088,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 raise HTTPException(404, str(exc)) from exc
             if actions.admin_only(steps):
                 raise HTTPException(403, tr("Only administrators can approve this."))
+        person = in_person(request, s)
+        proven, keep = await proof.given(rt, sessions, s, job_id, body, in_person=person)
         try:
             j = await rt.engine.approve(
-                job_id, s.user, body.fingerprint, in_person=in_person(request, s)
+                job_id, s.user, body.fingerprint, in_person=person, proven=proven, keep=keep
             )
         except NeedsAPerson as exc:
             raise HTTPException(403, str(exc)) from exc
