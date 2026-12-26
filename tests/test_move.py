@@ -359,3 +359,26 @@ async def test_the_last_copy_of_a_move_is_under_the_one_limit_of_a_stopped_appli
     target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
     await move.move(w, w, source, target, [], {}, None, pull, settle=0)
     assert seen == [(False, False), (True, True)]
+
+
+@pytest.mark.parametrize("to", ["linux:b", "linux:a"])
+async def test_a_move_that_fails_before_making_anything_removes_nothing(monkeypatch, to):
+    """The other host may hold data under these names from an earlier move; on the same
+    host they are the application's own."""
+    from opstend.workloads.backends.podman import PODMAN
+
+    log: list[str] = []
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("no plan")
+
+    async def pull(*_args):
+        return {"manifest": {}, "bytes": 0}
+
+    monkeypatch.setattr(type(PODMAN), "create_plan", refuse)
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side(to, "node-b", "10.0.0.2", Host(log, "b"))
+    with pytest.raises(RuntimeError, match="no plan"):
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert not any(" rm " in line or "rm -f" in line for line in log), log
