@@ -1,23 +1,35 @@
-"""An application moved into a virtual machine keeps its ports on the host that runs the
-machine: that host passes each one on (`guest_forward`), and only to an address it has
-seen on the machine's own network card. What the machine says about itself is not enough:
-a taken-over one could point the host's port at anything (#921)."""
+"""An application in a virtual machine keeps its ports on the host that runs the machine:
+that host passes each one on, and only to an address it has seen on the machine's own
+network card. What the machine says about itself is not enough: a taken-over one could
+point the host's port at anything (#921).
+
+On a Proxmox VE server the forwarder is a container on a network of its own
+(`guest_forward`). A machine on libvirt is behind NAT and only the server's own processes
+reach it: there the forwarder runs in the server's network (`host_forward`), also for an
+application installed into such a machine directly (#926)."""
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import logging
 from typing import TYPE_CHECKING, Any
 
-from opstend.core.host_names import shown
+from opstend.core import inflight
+from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import JobError
 from opstend.core.models import Host
-from opstend.i18n import tr
+from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
+from opstend.i18n import tr, trn
 from opstend.workloads import guest_forward, guests, ingress, manager
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
+from opstend.workloads.plan import OPSTEND
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.guests")
 
 
 def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
@@ -34,6 +46,155 @@ def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
     return Side(host_id, node["id"], host.address, runner, dns), host
 
 
+def through_host(w: Workload) -> bool:
+    """Whether its guest is only reached through the server's own network (libvirt)."""
+    return w.runtime == "libvirt-vm"
+
+
+def passed_on(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
+    """The TCP ports the server passes on to the guest of `w`. For libvirt also those of an
+    application with internet access, which publishes them itself inside the machine; none
+    for one with an address of its own, which the server does not hold."""
+    if not through_host(w):
+        return ingress.ports(w)
+    if w.address:
+        return []
+    return [
+        (service, port)
+        for service in w.services
+        for port in service.ports
+        if port.exposure in (Exposure.LAN, Exposure.PUBLIC) and port.protocol == "tcp"
+    ]
+
+
+async def ask(side: Side, **request: Any) -> dict[str, Any]:
+    """`opstend guest-forward` on the server (`workloads.host_forward`)."""
+    done = await side.runner.run(
+        [OPSTEND, "guest-forward"], input_data=json.dumps(request).encode(), timeout=900
+    )
+    found: dict[str, Any] = json.loads(done.stdout or "{}")
+    return found
+
+
+def _tcp_ports(w: Workload) -> list[int]:
+    return [w.host_port(port.container) for _, port in passed_on(w)]
+
+
+async def kept_closed(rt: Runtime, w: Workload, server_host: str) -> dict[str, Any]:
+    """The server's firewall and the ports that rules of its own keep closed (libvirt);
+    {} where it cannot be asked, which the deployment itself then shows."""
+    if not through_host(w) or not (ports := _tcp_ports(w)):
+        return {}
+    try:
+        side, _host = side_of(rt, server_host)
+        return await ask(side, action="look", workload=w.id, ports=ports)
+    except Exception as exc:  # no agent here (demo), an earlier version, or silent
+        log.info("could not read the firewall of %s: %s", server_host, exc)
+        return {}
+
+
+def _public(rt: Runtime, w: Workload, server_host: str) -> bool:
+    """Whether what listens on the server is reached at a public address of it."""
+    doc = rt.store.get("host", server_host) or {}
+    bind = w.bind(str(doc.get("address") or ""))
+    every = bind == "0.0.0.0"  # noqa: S104 - compared, not bound
+    found = str(doc.get("address") or "") if every else bind
+    try:
+        return ipaddress.ip_address(found).is_global
+    except ValueError:
+        return False
+
+
+def closed_text(w: Workload, host: str, ports: list[int]) -> str:
+    return tr(
+        "Rules of their own on {host} drop what arrives at these TCP ports, and OpsTend "
+        "does not change them: {ports}. Add a rule that accepts them, or other computers "
+        "do not reach {name} there.",
+        host=host,
+        ports=", ".join(map(str, ports)),
+        name=w.name,
+    )
+
+
+async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
+    """What a person should know before `w` goes into a virtual machine on libvirt: what
+    changes on the server, and what other computers will not reach."""
+    if not through_host(w):
+        return []
+    host = name_of(rt.store, server_host)
+    said = [
+        tr(
+            "The virtual machine always keeps the same address in libvirt's network "
+            "default; the network starts with the host from now on."
+        )
+    ]
+    if ports := _tcp_ports(w):
+        listed = ", ".join(map(str, ports))
+        said.append(
+            trn(
+                "Port {ports} of {host} leads to this application, for everyone who "
+                "reaches {host}.",
+                "Ports of {host} that lead to this application, for everyone who reaches "
+                "{host}: {ports}.",
+                by="count",
+                count=len(ports),
+                ports=listed,
+                host=host,
+            )
+        )
+        if _public(rt, w, server_host):
+            said.append(
+                tr(
+                    "{host} has a public address, so this is also for everyone on the internet.",
+                    host=host,
+                )
+            )
+        found = await kept_closed(rt, w, server_host)
+        if found.get("blocked"):
+            said.append(closed_text(w, host, found["blocked"]))
+        elif found.get("firewall") in ("firewalld", "ufw"):
+            said.append(
+                trn(
+                    "The firewall {firewall} is opened for it and closed again when the "
+                    "application is removed.",
+                    "The firewall {firewall} is opened for them and closed again when the "
+                    "application is removed.",
+                    by="count",
+                    count=len(ports),
+                    firewall=found["firewall"],
+                )
+            )
+    udp = [
+        w.host_port(p.container, "udp")
+        for s in w.services
+        for p in s.ports
+        if p.protocol == "udp" and p.exposure in (Exposure.LAN, Exposure.PUBLIC)
+    ]
+    if udp:
+        said.append(
+            tr(
+                "These UDP ports are reached from {host} only, because the virtual machine "
+                "is behind libvirt's network: {ports}. For other computers, run {name} as "
+                "a container.",
+                host=host,
+                ports=", ".join(map(str, udp)),
+                name=w.name,
+            )
+        )
+    if w.address:
+        said.append(
+            tr(
+                "{name} keeps its own address {address} inside the virtual machine, where "
+                "other computers do not reach it. Without that address, {host} passes its "
+                "ports on.",
+                name=w.name,
+                address=w.address.split("/")[0],
+                host=host,
+            )
+        )
+    return said
+
+
 async def _run(side: Side, steps: list[Any]) -> None:
     for cmd in steps:
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
@@ -41,14 +202,20 @@ async def _run(side: Side, steps: list[Any]) -> None:
 
 
 async def _close(side: Side, w: Workload, port: int) -> None:
+    if through_host(w):
+        await ask(side, action="close", workload=w.id, port=port)
+        return
     for argv in guest_forward.close_plan(w, port):
         await side.runner.run(argv, check=False)
 
 
 async def _confirm(side: Side, w: Workload, address: str, port: int) -> None:
     """The host talks to the address and then says which card answered."""
-    for argv in guest_forward.knock_plan(w, address, port, side.dns):
-        await side.runner.run(argv, check=False, timeout=600)
+    if through_host(w):
+        await ask(side, action="knock", workload=w.id, target=address, target_port=port)
+    else:
+        for argv in guest_forward.knock_plan(w, address, port, side.dns):
+            await side.runner.run(argv, check=False, timeout=600)
     found = await side.runner.run(["ip", "-4", "-j", "neigh", "show", address], timeout=20)
     mac = str((w.guest or {}).get("mac") or "").lower()
     seen = {str(e.get("lladdr", "")).lower() for e in json.loads(found.stdout or "[]")}
@@ -63,36 +230,75 @@ async def _confirm(side: Side, w: Workload, address: str, port: int) -> None:
         )
 
 
-async def reach(rt: Runtime, w: Workload) -> dict[str, Any]:
+async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict[str, Any]:
     """Pass the ports on; safe to run again. Returns (and keeps in `w.guest`) what was
     opened where, {} for an application without ports."""
     guest = w.guest or {}
-    ports = [port.container for _, port in ingress.ports(w)]
+    ports = [port.container for _, port in passed_on(w)]
     if not ports:
+        await unreach(rt, w)
         return {}
     side, _host = side_of(rt, guests.server_host(rt, guest))
     address = str(guest.get("address") or "")
-    ways = guest_forward.ways_for(w, {"*": address}, inside_ports=True)
+    ways = _ways(w, address)
     await _confirm(side, w, address, ways[0].target_port)
     for gone in set((guest.get("forwarded") or {}).get("ports") or []) - set(ports):
         await _close(side, w, gone)
-    kept = {"host": side.host_id, "ports": ports}
+    kept: dict[str, Any] = {"host": side.host_id, "ports": ports}
+    if through_host(w):
+        kept["way"] = "host"
     w.guest = {**guest, "forwarded": kept}
-    bind = w.bind(side.address)
-    await _run(side, guest_forward.forward_plan(w, bind, ways, side.dns))
     # Probed where it was opened, as the application's ports on this host always were.
     here = w.model_copy(update={"runtime": "", "guest": None, "host_id": side.host_id})
-    await manager.verify_ingress(here, side.runner, bind)
+    if not through_host(w):
+        bind = w.bind(side.address)
+        await _run(side, guest_forward.forward_plan(w, bind, ways, side.dns))
+        await manager.verify_ingress(here, side.runner, bind, backend_ready=backend_ready)
+        return kept
+    bind = w.bind(side.address)
+    here.network = here.network.model_copy(update={"egress": "none"})  # probe every port
+    try:
+        for way in ways:
+            await ask(
+                side,
+                action="open",
+                workload=w.id,
+                port=way.port,
+                listen=bind,
+                listen_port=w.host_port(way.port),
+                target=way.address,
+                target_port=way.target_port,
+            )
+        await manager.verify_ingress(here, side.runner, bind, backend_ready=backend_ready)
+    except BaseException:
+        await inflight.to_the_end(unreach(rt, w))
+        raise
     return kept
 
 
+def _ways(w: Workload, address: str) -> list[guest_forward.Way]:
+    ipaddress.ip_address(address)
+    return [
+        guest_forward.Way(service.name, port.container, address, w.host_port(port.container))
+        for service, port in passed_on(w)
+    ]
+
+
 async def unreach(rt: Runtime, w: Workload) -> None:
-    """Close what `reach` opened; nothing for a machine that never had it."""
-    kept = (w.guest or {}).get("forwarded")
-    if not kept:
+    """Close what `reach` opened; nothing for a machine that never had it. On libvirt the
+    ports are closed also where the record of them was lost to a failure."""
+    guest = w.guest or {}
+    kept = guest.get("forwarded") or {}
+    ports = set(kept.get("ports") or [])
+    if through_host(w):
+        ports |= {port.container for _, port in passed_on(w)}
+    host = str(kept.get("host") or "") or (guests.server_host(rt, guest) if ports else "")
+    if not ports or not host:
         return
-    side, _host = side_of(rt, str(kept["host"]))
-    for gone in kept.get("ports") or []:
+    side, _host = side_of(rt, host)
+    for gone in sorted(ports):
         await _close(side, w, gone)
-    await side.runner.run(guest_forward.drop_network(w), check=False)
-    w.guest = {k: v for k, v in (w.guest or {}).items() if k != "forwarded"}
+    if not through_host(w):
+        await side.runner.run(guest_forward.drop_network(w), check=False)
+    if "forwarded" in guest:
+        w.guest = {k: v for k, v in guest.items() if k != "forwarded"}

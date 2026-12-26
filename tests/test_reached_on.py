@@ -1,0 +1,48 @@
+"""An application behind libvirt's NAT is reached at its server: every place that says
+where an application is asks `Workload.reached_on` (#926)."""
+
+from types import SimpleNamespace
+
+from opstend import directory_dns
+from opstend.core.models import Host, Platform
+from opstend.core.store import Store
+from opstend.entry import endpoint as endpoints
+from opstend.workloads.models import Workload
+
+
+def fleet(passed):
+    store = Store(":memory:")
+    for host_id, name, address in (
+        ("linux:server", "server", "192.168.1.10"),
+        ("linux:vm", "vm-mqtt", "192.168.122.50"),
+    ):
+        host = Host(id=host_id, name=name, platform=Platform.LINUX, address=address)
+        store.put("host", host_id, host.model_dump(mode="json"))
+    guest = {"forwarded": {"host": "linux:server", "ports": [1883], "way": "host"}}
+    w = Workload(
+        id="mqtt", name="mqtt", state="running", runtime="libvirt-vm", host_id="linux:vm",
+        guest=guest if passed else {},
+        services=[{"name": "broker", "image": "docker.io/library/eclipse-mosquitto:2",
+                   "ports": [{"container": 1883, "exposure": "lan"}]}],
+    )  # fmt: skip
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    return store
+
+
+def target(store):
+    wanted = endpoints.Endpoint(kind="workload", workload="mqtt", service="broker", port=1883)
+    found = endpoints.resolve(store, wanted)
+    assert isinstance(found, endpoints.Resolved)
+    return found.address, found.node_host
+
+
+def test_a_publication_leads_to_the_server_that_passes_the_port_on():
+    assert target(fleet(True)) == ("192.168.1.10", "linux:server")
+    assert target(fleet(False)) == ("192.168.122.50", "linux:vm")
+
+
+def test_the_name_in_the_directory_leads_to_the_server(monkeypatch):
+    for passed, address in ((True, "192.168.1.10"), (False, "192.168.122.50")):
+        rt = SimpleNamespace(store=fleet(passed))
+        names, _ambiguous = directory_dns.wanted_names(rt)
+        assert names["mqtt"] == address

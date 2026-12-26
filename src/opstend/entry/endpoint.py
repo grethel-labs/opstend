@@ -276,7 +276,7 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
 
         doc = store.get("workload", endpoint.workload or "")
         w = Workload.model_validate(doc) if doc else None
-        host = store.get("host", (w.host_id if w else None) or "")
+        host = store.get("host", (w.reached_on() if w else None) or "")
         offered = w is not None and any(
             s.name == endpoint.service and p.container == port and p.protocol == protocol
             for s in w.services
@@ -287,7 +287,7 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
         return Resolved(
             address=w.bind(str(host.get("address") or "")),
             port=w.host_port(port, protocol),  # beside the entry, not always its own port
-            node_host=w.host_id,
+            node_host=w.reached_on(),
             name=tr("{name}, port {port}", name=w.name, port=port),
         )
     if endpoint.kind == "guest":

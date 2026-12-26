@@ -24,6 +24,7 @@ ALLOWED_PODMAN = {
     "workloads/transfer.py",
     "workloads/volume_owner.py",  # which containers use a volume, and their user ranges
     "workloads/guest_forward.py",  # the forwarder Podman runs inside a guest
+    "workloads/host_forward.py",  # root-side: the server's forwarder to its libvirt machine
     "workloads/relocate.py",  # puts the old Podman forwarders back after a failed move
     "resolver.py",  # Podman's networks and their DNS on this host
     "runtime.py",  # which Podman version a host runs (health checks of forwarders)

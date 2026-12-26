@@ -40,6 +40,7 @@ from opstend.workloads import (
     configure,
     declined,
     first_start,
+    guest_reach,
     holdback,
     manager,
     pending,
@@ -891,6 +892,9 @@ def routes(
                 *result["isolation"],
                 *({"ok": False, "text": n} for n in proxmox_lxc.isolation_notes(w)),
             ]
+        if result.get("host"):
+            said_there = await guest_reach.notes(rt, w, result["host"])
+            result["isolation"] += [{"ok": False, "text": n} for n in said_there]
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
         result["isolation"] = [*result["isolation"], *({"ok": False, "text": n} for n in notes)]
@@ -1183,6 +1187,7 @@ def routes(
         reason = sentences(
             [
                 *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
+                *await guest_reach.notes(rt, w, str(w.host_id)),
                 *notes,
                 *(
                     [tr("Install the exact images from assessment {id}.", id=req.assessment)]

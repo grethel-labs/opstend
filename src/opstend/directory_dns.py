@@ -111,7 +111,7 @@ def wanted_names(rt: Runtime) -> tuple[dict[str, str], list[str]]:
             continue
         if not any(p.exposure != Exposure.INTERNAL for s in w.services for p in s.ports):
             continue
-        found = hosts.get(w.host_id)
+        found = hosts.get(w.reached_on() or "")
         if found is None:
             continue
         host = found

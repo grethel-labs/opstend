@@ -797,3 +797,44 @@ async def test_a_refusal_names_what_refused(command, names):
     rt = SimpleNamespace(runner_for=lambda server: Refuses())
     with pytest.raises(JobError, match=names):
         await directory_vm.on_server(rt, "node-a", {"action": "create"}, 5, command)
+
+
+class Network(Virsh):
+    """libvirt's `default` network, with DHCP and its reservations."""
+
+    def __init__(self, folder: Path, dhcp: bool = True) -> None:
+        super().__init__(folder)
+        self.dhcp, self.hosts, self.autostart = dhcp, {"52:54:00:11:22:33": "192.168.122.9"}, False
+
+    def __call__(self, argv: list[str]) -> str:
+        if argv[:2] == ["virsh", "domiflist"]:
+            return " vnet0 network default virtio 52:54:00:aa:bb:cc\n"
+        if argv[:2] == ["virsh", "net-autostart"]:
+            self.autostart = True
+        if argv[:2] == ["virsh", "net-dumpxml"]:
+            entries = "".join(f"<host mac='{m}' ip='{i}'/>" for m, i in self.hosts.items())
+            return f"<network><ip><dhcp>{entries}</dhcp></ip></network>" if self.dhcp else "<network/>"
+        if argv[:2] == ["virsh", "net-update"]:
+            mac = argv[5].split("mac='")[1].split("'")[0]
+            if argv[3] == "delete":
+                del self.hosts[mac]
+            else:
+                self.hosts[mac] = argv[5].split("ip='")[1].split("'")[0]
+        return super().__call__(argv)
+
+
+def test_libvirt_keeps_the_address_of_its_guest_and_gives_back_only_its_own(pool):
+    virsh = Network(pool)
+    libvirt_vm.handle(lreq(), virsh, lambda: MEMINFO)
+    assert virsh.autostart
+    libvirt_vm.handle(lreq(action="finish"), virsh)
+    assert virsh.hosts["52:54:00:aa:bb:cc"] == "192.168.122.55"
+    libvirt_vm.handle(lreq(action="remove"), virsh)
+    assert virsh.hosts == {"52:54:00:11:22:33": "192.168.122.9"}
+
+
+def test_libvirt_reserves_nothing_in_a_network_without_addresses_of_its_own(pool):
+    virsh = Network(pool, dhcp=False)
+    libvirt_vm.handle(lreq(), virsh, lambda: MEMINFO)
+    libvirt_vm.handle(lreq(action="finish"), virsh)
+    assert not any(c[:2] == ["virsh", "net-update"] for c in virsh.calls)

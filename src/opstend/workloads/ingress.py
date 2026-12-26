@@ -47,11 +47,17 @@ def config_name(workload: str, port: int) -> str:
 
 
 def config(
-    service: str, port: int, address: str = "", target_port: int = 0, proxy: str | None = None
+    service: str,
+    port: int,
+    address: str = "",
+    target_port: int = 0,
+    proxy: str | None = None,
+    bind: str = "",
 ) -> str:
     """The forwarder's configuration. It names the service and resolves it again when the
     service is made anew; for a service in a guest of its own, `address` is where the guest
-    is (an address, never a name) and `target_port` the port it listens on there."""
+    is (an address, never a name) and `target_port` the port it listens on there. A
+    forwarder in its host's own network listens on `bind` only ("address:port")."""
     if address:
         ipaddress.ip_address(address)  # nothing else gets into the file
         server = f"{endpoint(address, target_port or port)} check"
@@ -74,7 +80,7 @@ resolvers podman
   hold valid 5s
 
 frontend ingress
-  bind :{port}
+  bind {bind or f":{port}"}
   default_backend service
 
 backend service
@@ -167,8 +173,13 @@ def probe(wanted: Probe) -> str:
     running, _, code = rest.partition(" ")
     if running != "true":
         return tr("Forwarder {name} stopped (exit code {code})", name=name, code=code or "?")
-    published = _podman("port", name, f"{wanted.port}/tcp")
     outside = wanted.outside or wanted.port
+    network = _podman("container", "inspect", "--format", "{{.HostConfig.NetworkMode}}", name)
+    if network.stdout.strip() == "host":
+        # In its host's own network (a virtual machine behind libvirt's NAT): nothing is
+        # published, the forwarder itself listens on the address.
+        return _answers(name, wanted, outside)
+    published = _podman("port", name, f"{wanted.port}/tcp")
     addresses = []
     for line in published.stdout.splitlines():
         try:
@@ -182,6 +193,12 @@ def probe(wanted: Probe) -> str:
         return tr(
             "Forwarder {name} has no published TCP port at {endpoint}", name=name, endpoint=shown
         )
+    return _answers(name, wanted, outside)
+
+
+def _answers(name: str, wanted: Probe, outside: int) -> str:
+    """Whether the port answers and the forwarder reaches its service."""
+    shown = endpoint(str(wanted.address), outside)
     address = wanted.address
     if address.is_unspecified:
         address = ipaddress.ip_address("127.0.0.1" if address.version == 4 else "::1")

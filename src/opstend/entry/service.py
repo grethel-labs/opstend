@@ -389,7 +389,7 @@ def document(
     if workload is not None:
         # Where an application's port is reached from another host; on the entry's own
         # host the entry reaches it over a network of their own.
-        host = _hosts(store).get(workload.host_id or "")
+        host = _hosts(store).get(workload.reached_on() or "")
         target_text = target_of(workload, host, endpoint.port)
     else:
         found = resolve(store, endpoint)
@@ -876,7 +876,7 @@ def _guard_of(
     names = tuple(fa.copy_headers)
     closed = caddy.Guard(dial="", path=fa.path, prefix=fa.prefix, copy_headers=names)
     port = _port(w, fa.service, fa.port)
-    host = hosts.get(w.host_id or "")
+    host = hosts.get(w.reached_on() or "")
     entry_host = hosts.get(e.host_id or "")
     if port is None or host is None or entry_host is None or w.closed_off:
         return closed
@@ -979,7 +979,7 @@ def desired(
             continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
-        host = hosts.get((w.host_id if w else None) or "")
+        host = hosts.get((w.reached_on() if w else None) or "")
         if w is None or port is None or host is None or w.state in GONE:
             out.problems[p.id] = tr("The application or its port no longer exists.")
             continue
@@ -1525,7 +1525,7 @@ def external_routes(store: Store, adapters: dict[str, Any]) -> list[dict[str, An
             continue
         w = workloads.get(p.workload_id or "")
         port = _port(w, p.service, p.port) if w else None
-        host = hosts.get((w.host_id if w else None) or "")
+        host = hosts.get((w.reached_on() if w else None) or "")
         if p.state != PublicationState.LIVE or w is None or port is None or host is None:
             continue
         if w.state in GONE or w.closed_off or port.exposure == Exposure.INTERNAL:
@@ -1983,7 +1983,7 @@ def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
         w = Workload.model_validate(w_doc)
         if _port(w, endpoint.service, endpoint.port) is None:
             raise EntryError(tr("The application does not offer this port."))
-        host = _hosts(ctx.store).get(w.host_id or "")
+        host = _hosts(ctx.store).get(w.reached_on() or "")
         doc["target"] = target_of(w, host, endpoint.port)
     else:
         target = resolve(ctx.store, endpoint)

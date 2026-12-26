@@ -13,7 +13,7 @@ from opstend.adapters.runner import Result
 from opstend.core.jobs import JobError
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
-from opstend.workloads import guests
+from opstend.workloads import guests, manager
 from opstend.workloads.backends import proxmox_vm as pv
 from opstend.workloads.models import Workload
 from test_guest_vm import Api, Fleet
@@ -147,15 +147,23 @@ class Machine:
         return Result(argv, 0, "", "")
 
 
-def live(monkeypatch, *, state: str = "draft", guest: dict | None = None, fail: bool = False):
+def live(
+    monkeypatch,
+    *,
+    state: str = "draft",
+    guest: dict | None = None,
+    fail: bool = False,
+    runtime: str = "proxmox-vm",
+    ports: list | None = None,
+):
     log: list[str] = []
     store = Store(":memory:")
     for host_id, name in (("linux:pve", "pve1"), ("host-vm", "vm-adminer")):
         store.put("host", host_id, Host(id=host_id, name=name, platform=Platform.LINUX,
                                         address="10.0.0.9"))  # fmt: skip
-    w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm", host_id="linux:pve",
-                 state=state, guest=guest,
-                 services=[{"name": "web", "image": "docker.io/library/adminer:5"}])  # fmt: skip
+    service = {"name": "web", "image": "docker.io/library/adminer:5", "ports": ports or []}
+    w = Workload(id="adminer", name="Adminer", runtime=runtime, host_id="linux:pve",
+                 state=state, guest=guest, services=[service])  # fmt: skip
     if guest:
         w = w.model_copy(update={"host_id": "host-vm"})
     store.put("workload", w.id, w)
@@ -226,3 +234,21 @@ async def test_a_container_application_never_touches_the_guest_steps(monkeypatch
                                               host_id="linux:pve"))  # fmt: skip
     await backend._workload("workload.remove", {"workload": "adminer", "purge": True})
     assert not any(line.startswith("guests") for line in log)
+
+
+async def test_a_port_taken_on_the_libvirt_server_is_said_before_a_machine_is_made(monkeypatch):
+    backend, store, log = live(
+        monkeypatch, runtime="libvirt-vm", ports=[{"container": 8080, "exposure": "lan"}]
+    )
+
+    async def refused(w, host, runner, others):
+        assert host.id == "linux:pve"
+        return "port 8080 is used by something else"
+
+    monkeypatch.setattr(manager, "port_refusal", refused)
+    with pytest.raises(RuntimeError, match="8080"):
+        await backend._workload(
+            "workload.deploy", {"workload": "adminer", "host": "linux:pve", "fresh": True}
+        )
+    assert "guests make" not in log
+    assert store.get("workload", "adminer")["state"] == "failed"

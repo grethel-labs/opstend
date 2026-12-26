@@ -179,7 +179,7 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
     if op == "forward":  # the host passes its ports on to the machine as they are now
         from opstend.workloads import guest_reach
 
-        await guest_reach.reach(rt, w)
+        await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "make":
         return await make(rt, w, str(params["host"]))

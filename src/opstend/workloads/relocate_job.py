@@ -23,8 +23,8 @@ from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.store import Store
 from opstend.entry.endpoint import endpoint_of
-from opstend.i18n import said, tr, trn
-from opstend.workloads import backends, guest_reach, guests, ingress, relocate
+from opstend.i18n import joined, said, tr, trn
+from opstend.workloads import backends, guest_reach, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.guest_reach import side_of
 from opstend.workloads.models import Workload
@@ -108,19 +108,19 @@ def _tied_to_others(w: Workload, store: Store) -> bool:
 
 
 def _port_would_stop(w: Workload, runtime: str, store: Store) -> bool:
-    """Whether a port in use would stop answering: the host of a Proxmox VE VM passes on
-    what `ingress` can (TCP, for a sealed application). A libvirt VM is only reachable from
-    its own host (#926), and a publication has not been seen to work."""
+    """Whether a port in use would stop answering: the server of a virtual machine passes
+    on TCP ports (`guest_reach.passed_on`). A publication has not been seen to work."""
     if not _port_in_use(w, store):
         return False
-    passed_on = {(s.name, p.container) for s, p in ingress.ports(w)}
+    there = w.model_copy(update={"runtime": runtime})
+    passed_on = {(s.name, p.container) for s, p in guest_reach.passed_on(there)}
     used = {
         (s.name, p.container)
         for s in w.services
         for p in s.ports
         if str(p.exposure) in ("lan", "public")
     }
-    return runtime != "proxmox-vm" or _published(w, store) or not used <= passed_on
+    return _published(w, store) or not used <= passed_on
 
 
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:
@@ -145,13 +145,6 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
         return why
     # Where no port can be passed on to a virtual machine (#921, #926).
     if runtime in backends.VM_RUNTIMES and _port_would_stop(w, runtime, store):
-        if runtime == "libvirt-vm":
-            return tr(
-                "{name} cannot move into a virtual machine yet: it is reached at a port of its "
-                "host, and that port would stop answering after the move. A virtual machine on "
-                "libvirt can only be reached from the computer that runs it.",
-                name=w.name,
-            )
         return tr(
             "{name} cannot move into a virtual machine yet: it is reached at a port of its "
             "host, and that port would stop answering after the move.",
@@ -171,6 +164,11 @@ def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None
     and from then on the new place is that host."""
 
     async def prepare() -> dict[str, Any]:
+        # A port that would stop answering is said before anything is made.
+        closed = await guest_reach.kept_closed(rt, target.workload, server_host)
+        if closed.get("blocked"):
+            host = name_of(rt.store, server_host)
+            raise JobError(guest_reach.closed_text(target.workload, host, closed["blocked"]))
         made = await guests.make(rt, target.workload, server_host)
         target.workload.host_id = made["host"]
         target.workload.guest = made["guest"]
@@ -241,7 +239,11 @@ class Relocate:
             ),
             "days": shown["old_copy"]["kept_days"],
         }
-        if runtime in backends.VM_RUNTIMES and _port_in_use(w, self.rt.store):
+        more: list[str] = []
+        if runtime in backends.VM_RUNTIMES:
+            there = w.model_copy(update={"runtime": runtime})
+            more = await guest_reach.notes(self.rt, there, str(w.host_id))
+        if runtime == "proxmox-vm" and _port_in_use(w, self.rt.store):
             return trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back. Its ports on the host stay as "
@@ -254,8 +256,8 @@ class Relocate:
                 by="days",
                 **said,
             )
-        if runtime in backends.VM_RUNTIMES:  # it has no port others use
-            return trn(
+        if runtime in backends.VM_RUNTIMES and not _port_in_use(w, self.rt.store):
+            moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back.",
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
@@ -263,7 +265,8 @@ class Relocate:
                 by="days",
                 **said,
             )
-        return trn(
+            return joined([moved, *more], " ")
+        kept = trn(
             "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
             "{days} day and one click brings it back. Its ports on the host stay as "
             "they are.",
@@ -273,6 +276,7 @@ class Relocate:
             by="days",
             **said,
         )
+        return joined([kept, *more], " ")
 
     def _target(self, w: Workload, runtime: str, side: Side) -> relocate.Target:
         moved = Workload.model_validate({**w.model_dump(mode="json"), "runtime": runtime})
