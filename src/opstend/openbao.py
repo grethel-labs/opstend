@@ -134,7 +134,7 @@ class Client:
             self.guard is not None
             and auth
             and method not in ("GET", "LIST")
-            and path.startswith((f"{MOUNT}/", "auth/approle/role"))
+            and path.startswith((f"{MOUNT}/", "auth/approle/role", "sys/policies/acl/opstend-app-"))
         ):
             self.guard()
 
@@ -156,6 +156,8 @@ class Client:
             self.token = ""
             response = send()
         if response.status_code == 503 and "sealed" in response.text:
+            if self.guard is not None:  # sealed because it is restored: that is the reason
+                self.guard()
             raise Unavailable(tr("OpenBao is sealed"))
         if response.status_code == 404 and method in ("GET", "LIST"):
             raise KeyError(path)

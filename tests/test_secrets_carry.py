@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import test_openbao
 from appbao import AppBao
-from opstend import openbao, secrets_carry, secretstore
+from opstend import appaccess, openbao, secrets_carry, secretstore
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import NOTE
@@ -507,3 +507,29 @@ async def test_a_short_failure_while_writing_back_is_tried_again(
         with pytest.raises(RuntimeError, match="not written back"):
             await carried
         assert secrets_carry.WRITE_PATIENCE <= now[0] < secrets_carry.WRITE_PATIENCE + 10
+
+
+async def test_a_refused_store_says_why_and_leaves_nothing_behind(rt, app_bao):
+    """Also while the restored OpenBao is still sealed: the reason is the restore."""
+    record, safety = await fleet(rt)
+    later(app_bao)
+    rt.store.put("app_access", "wiki", {"id": "wiki", "name": "wiki", "prefixes": ["apps/wiki/"]})
+    plain = restoring(rt, app_bao, safety, [])
+    await secretstore.save(rt, secretstore.load(rt).model_copy(update={"active": True}))
+
+    def left():
+        return [rt.store.list(kind) for kind in ("app_access", "app_value", "secret")]
+
+    async def do(replacing):
+        result = await plain(replacing)  # sealed from here on
+        before, sent = left(), list(app_bao.data)
+        with pytest.raises(openbao.Unavailable, match="being restored"):
+            await appaccess.put_value(rt, "wiki", "fresh", "value", "late", 32, "ada")
+        with pytest.raises(openbao.Unavailable, match="being restored"):
+            secretstore.client(rt).put_policy("opstend-app-ci", "")
+        assert left() == before and list(app_bao.data) == sent
+        return result
+
+    await secrets_carry.restore(rt, "j1", record, "all", do)
+    await appaccess.put_value(rt, "wiki", "fresh", "value", "now", 32, "ada")  # at once
+    assert app_bao.data["apps/wiki/fresh"]["data"] == {"value": "now"}
