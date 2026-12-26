@@ -4,7 +4,6 @@ import { pauseWhileHidden } from "../look/motion";
 import { ONLINE_DEMO } from "../mode";
 import type { ElementSpec } from "./types";
 import { followLinks } from "./links";
-import { AskZorec } from "./AskZorec";
 import { PageView, ROOT } from "./view";
 
 declare global {
@@ -63,5 +62,5 @@ export function Page({ children }: { children: ReactNode }) {
   useEffect(() => followLinks(page), [page]);
   useLayoutEffect(() => (ONLINE_DEMO || navigator.webdriver ? expose(page) : undefined), [page]);
   const place = useMemo(() => ({ page, parent: ROOT }), [page]);
-  return <Place.Provider value={place}>{children}<AskZorec /></Place.Provider>;
+  return <Place.Provider value={place}>{children}</Place.Provider>;
 }
