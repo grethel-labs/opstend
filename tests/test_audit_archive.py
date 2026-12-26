@@ -149,6 +149,9 @@ class Storage:
             (Path(args[-1]) / Path(item["paths"][0]).name).write_bytes(data)
         return subprocess.CompletedProcess(args, 0, out, "")
 
+    def restore_folder(self, snapshot, folder, target):
+        self("restore", f"{snapshot}:{folder}", "--target", str(target))
+
     def open(self):
         pass
 
