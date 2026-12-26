@@ -6235,6 +6235,7 @@
  "the active model was not tested or is no longer listed": "das aktive Modell wurde nicht getestet oder ist nicht mehr gelistet",
  "the agent refused: {error}": "der Agent hat abgelehnt: {error}",
  "the application closed off from the internet could be reached again": "die vom Internet abgeriegelte Anwendung wäre wieder erreichbar",
+ "the application could reach this machine and your local network": "die Anwendung könnte diesen Rechner und dein lokales Netz erreichen",
  "the blocked and sign-in paths of the name would be open to anyone": "die gesperrten und anmeldepflichtigen Pfade des Namens wären für alle offen",
  "the built image is no longer on this machine": "das gebaute Image ist nicht mehr auf diesem Rechner",
  "the certificate of the target would no longer be checked": "das Zertifikat des Ziels würde nicht mehr geprüft",

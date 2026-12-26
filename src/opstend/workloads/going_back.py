@@ -50,6 +50,7 @@ SINCE: dict[str, str] = {
     WEB_FEATURE: "1.142.0",
     HIDDEN_NAMES_FEATURE: "1.159.2",
     # Not held back by a feature: stored by the version that brought it, ignored before.
+    "local-network": "0.7.1",
     "second-factor": "0.14.0",
     "closed-off": "0.30.0",
     "name-access": "0.41.0",
@@ -57,7 +58,16 @@ SINCE: dict[str, str] = {
 }
 
 
-CODES = ("paths", "certificate", "sign-in", "access", "closed-off", "second-factor", "unreadable")
+CODES = (
+    "paths",
+    "certificate",
+    "sign-in",
+    "access",
+    "closed-off",
+    "local-network",
+    "second-factor",
+    "unreadable",
+)
 
 
 def what(code: str) -> str:
@@ -68,6 +78,7 @@ def what(code: str) -> str:
         "sign-in": tr("the name would open without signing in"),
         "access": tr("the name would open from any network"),
         "closed-off": tr("the application closed off from the internet could be reached again"),
+        "local-network": tr("the application could reach this machine and your local network"),
         "second-factor": tr("sign-in would no longer ask for the second factor"),
         "unreadable": tr("that version cannot read it or run it as it is meant"),
     }[code]
@@ -130,6 +141,9 @@ def lost(store: Reader, target: str) -> list[tuple[str, str]]:
         name = str(doc.get("name") or doc.get("id"))
         if doc.get("closed_off") and _lacking(target, "closed-off"):
             found.append((name, "closed-off"))
+        # Allowed applications keep what they have; the others were never kept away before.
+        if not (doc.get("network") or {}).get("lan") and _lacking(target, "local-network"):
+            found.append((name, "local-network"))
         bound = doc.get("subscriptions") and _lacking(target, BINDING_FEATURE)
         if bound or _unreadable(doc.get("definition") or {}, target):
             found.append((name, "unreadable"))

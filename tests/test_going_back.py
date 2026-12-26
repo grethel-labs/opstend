@@ -60,6 +60,14 @@ def test_only_what_the_version_asked_for_does_not_know(tmp_path):
     assert _lost(tmp_path, "1.124.0") == set()
 
 
+def test_an_application_kept_from_the_local_network_is_named(tmp_path):
+    store = _store(tmp_path)
+    store.put("workload", "l", {"id": "l", "name": "Home", "network": {"lan": True}})
+    assert ("Notes", "local-network") in _lost(tmp_path, "0.7.0")
+    assert ("Home", "local-network") not in _lost(tmp_path, "0.7.0")
+    assert ("Notes", "local-network") not in _lost(tmp_path, "0.7.1")
+
+
 def test_reading_changes_nothing_and_cannot_write(tmp_path):
     _store(tmp_path)
     reader = going_back.Reader(tmp_path / "state.db")
