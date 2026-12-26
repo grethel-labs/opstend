@@ -739,18 +739,17 @@ def sealed(
     adapter: Adapter, subscriptions: Mapping[str, str], secrets: Mapping[str, str] | None = None
 ) -> Adapter:
     """The adapter as an application with these bindings uses it: the user name of a
-    PERSON's entry is a secret like the entry's other fields, that of the household's
-    entry is a plain setting (docs/design-subscriptions.md, "Whose it is"). `secrets`:
-    what the application holds; a name kept as a secret stays one when the value is typed
-    from now on, so that choosing "typed" shows nobody the person's name. Only the types
-    differ; what is stored as the application's definition is the adapter as written."""
+    subscription's entry, a person's or the household's, is a secret like the entry's other
+    fields (docs/design-subscriptions.md, "Whose it is"). `secrets`: what the application
+    holds; a name kept as a secret stays one when the value is typed from now on, so that
+    choosing "typed" shows nobody the name of an entry. Only the types differ; what is
+    stored as the application's definition is the adapter as written."""
     out = []
     for s in adapter.settings:
         if s.subscription is not None and s.type != SettingType.SECRET:
             holder = subscriptions.get(s.subscription.service, "typed")
             held = any(n in (secrets or {}) for n in s.held_as())
-            hide = holder.startswith("person:") or (held and holder != "household")
-            if hide and not written_to_a_file(adapter, s):
+            if (holder != "typed" or held) and not written_to_a_file(adapter, s):
                 s = s.model_copy(update={"type": SettingType.SECRET})
         out.append(s)
     return adapter.model_copy(update={"settings": out})

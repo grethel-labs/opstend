@@ -88,8 +88,8 @@ def test_an_installation_takes_the_entry_of_the_household_or_of_a_person(client,
     assert account(client) == MAIL
     assert value(client, "INXT_PASSWORD") == PASSWORD
     assert value(client, "INXT_OTPTOKEN") == KEY
-    # A person's user name is a secret like the rest; the household's is a plain setting.
-    assert ("INXT_USER" in app(client).secrets) == (holder == "demo")
+    # The user name is a secret like the rest, of the household's entry too (#888).
+    assert "INXT_USER" in app(client).secrets and "account" not in app(client).settings
 
 
 def test_an_entry_without_a_two_factor_key_is_enough(client):  # noqa: F811

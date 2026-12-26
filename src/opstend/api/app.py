@@ -9,6 +9,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -137,7 +138,7 @@ from opstend.selfmanage import backups as backup_plans
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
-from opstend.workloads import holdback, operations
+from opstend.workloads import holdback, operations, subscribed
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
@@ -348,7 +349,15 @@ def dump(obj: Any) -> Any:
     return i18n.localize(_raw(obj))
 
 
+# What a job shows in this request (`subscribed.shower`): set by the app around each one.
+_SHOWN_JOB: ContextVar[Callable[[dict[str, Any]], dict[str, Any]]] = ContextVar(
+    "shown_job", default=lambda job: job
+)
+
+
 def _raw(obj: Any) -> Any:
+    if isinstance(obj, Job):
+        return _SHOWN_JOB.get()(obj.model_dump(mode="json"))
     if isinstance(obj, BaseModel):
         return obj.model_dump(mode="json")
     if isinstance(obj, list):
@@ -520,6 +529,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def security(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        _SHOWN_JOB.set(subscribed.shower(rt))
         bearer = bearer_value(request)
         # A tool call from inside this process (see ai_tools.bridge).
         bridged: Session | None = request.scope.get(bridge.SESSION)

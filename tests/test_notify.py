@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from opstend import i18n, notify, webpush
 from opstend.api.app import build_app
 from opstend.config import Config
-from opstend.core.jobs import Job
+from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
 from opstend.runtime import Runtime
 from settings_jobs import settled
@@ -401,3 +401,69 @@ async def test_an_incident_already_told_does_not_hold_the_job_back(monkeypatch):
     await s.job("Update Wiki", "failed", target="workload/wiki")
     await s.rt._notify()
     assert len(s.channel) == 2 and "Update Wiki" in s.channel[1]
+
+
+def _enabled_firewall(unseen: list[str]) -> Step:
+    watch = {"seconds": 120, "dropped": 3, "came_from": [], "unseen": unseen}
+    return Step(
+        action="proxmox.firewall",
+        state="done",
+        params={"cluster": "home"},
+        output={"guard": "confirmed", "watch": watch, "where": {"kind": "cluster"}},
+    )
+
+
+async def test_a_firewall_turned_on_is_told_once_to_whoever_approved_it(monkeypatch):
+    s = Sent(monkeypatch)
+    await s.rt._notify()
+    on = await s.job("Firewall", "succeeded", target="proxmox/home")
+    on.steps = [_enabled_firewall(["10.80.0.0/16", "192.168.7.0/24"])]
+    s.rt.store.put("job", on.id, on)
+    await s.job("Update Wiki", "succeeded")  # other jobs stay silent when they work
+    other = await s.job("A rule", "succeeded", target="proxmox/home")
+    other.steps = [Step(action="proxmox.firewall", state="done", output={"where": {}})]
+    s.rt.store.put("job", other.id, other)
+    await s.rt._notify()
+    [told] = s.channel
+    assert "home" in told and f"https://nas/#/jobs/{on.id}" in told
+    assert "10.80.0.0/16, 192.168.7.0/24" in told and "SSH" in told
+    assert [user for user, _ in s.browsers] == ["ben"]
+    await s.rt._notify()
+    assert len(s.channel) == 1
+
+
+async def test_a_firewall_every_network_already_reached_asks_for_nothing(monkeypatch):
+    s = Sent(monkeypatch)
+    await s.rt._notify()
+    on = await s.job("Firewall", "succeeded")
+    on.steps = [_enabled_firewall([])]
+    s.rt.store.put("job", on.id, on)
+    await s.rt._notify()
+    [told] = s.channel
+    assert "SSH" not in told and "every network" in told
+
+
+async def test_old_and_silent_jobs_are_not_even_read(monkeypatch):
+    s = Sent(monkeypatch)
+    s.rt.store.set_meta(notify.JOBS_SINCE, (datetime.now(UTC) - timedelta(days=90)).isoformat())
+    silent = await s.job("Update Wiki", "succeeded")
+    silent.steps = [Step(action="workload.update", state="done")]
+    old = await s.job("Firewall", "succeeded")
+    old.steps = [_enabled_firewall([])]
+    old.updated_at = datetime.now(UTC) - notify.RECENT - timedelta(hours=1)
+    failed = await s.job("Old failure", "failed")
+    failed.updated_at = old.updated_at
+    for found in (silent, old, failed):
+        s.rt.store.put("job", found.id, found)
+    asked, real = [], s.rt._ended_since
+
+    def looking(since, *states, **kwargs):
+        found = real(since, *states, **kwargs)
+        asked.append((states, [j.title for j in found]))
+        return found
+
+    monkeypatch.setattr(s.rt, "_ended_since", looking)
+    await s.rt._notify()
+    assert {states for states, _ in asked} == {("failed", "rolled_back"), ("succeeded",)}
+    read = {title for _, titles in asked for title in titles}
+    assert not {"Update Wiki", "Firewall", "Old failure"} & read

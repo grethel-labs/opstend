@@ -271,6 +271,28 @@ def ended_items(jobs: list[Any], lang: str, since: datetime, now: datetime) -> l
     return out
 
 
+def succeeded_items(
+    jobs: list[Any], notice: Callable[[Any], Any], lang: str, since: datetime, now: datetime
+) -> list[Item]:
+    """What jobs that worked since `since` have to tell whoever approved them. `notice`
+    says it for a step; nearly every job stays silent."""
+    out = []
+    for job in jobs:
+        if job.updated_at < since or now - job.updated_at > RECENT:
+            continue
+        for index, step in enumerate(job.steps):
+            said = notice(step)
+            if said is None:
+                continue
+            title, detail = i18n.localize(list(said), lang)
+            out.append(Item(
+                f"job-done:{job.id}:{index}", title, detail, f"/jobs/{job.id}",
+                urgent=False, settle=False,
+                people=frozenset({job.approved_by or ""}) - NOBODY,
+            ))  # fmt: skip
+    return out
+
+
 def fold(
     items: list[Item], ready: list[Item], state: dict[str, Any]
 ) -> tuple[list[Item], dict[str, str]]:

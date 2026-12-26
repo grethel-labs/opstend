@@ -95,14 +95,25 @@ def where_to_add() -> str:
     )
 
 
-def describe_enabling(needs: Needs, kept: list[str]) -> list[str]:
-    """Whose networks keep management access when the firewall comes on, and how to add
-    one. `kept`: what the management set holds already."""
+def _reasons(needs: Needs, kept: list[str]) -> dict[str, str]:
+    """Why each network keeps management access: those of people and of the hosts."""
     why = {net: needs.why.get(net, "") for net in needs.people}
     why |= {net: tr("in the list already") for net in kept if net not in why}
     why = {net: w for net, w in why.items() if not ipaddress.ip_network(net).is_loopback}
     own = {bare(n) for n in [*needs.nodes, *needs.members]}
-    why = {net: w for net, w in why.items() if bare(net) not in own or net in needs.people}
+    return {net: w for net, w in why.items() if bare(net) not in own or net in needs.people}
+
+
+def people_networks(needs: Needs, kept: list[str]) -> list[str]:
+    """The networks the preview names as those people reach the hosts from."""
+    found = _reasons(needs, kept).items()
+    return [net for net, w in found if not firewall_reach.only_attached(w)]
+
+
+def describe_enabling(needs: Needs, kept: list[str]) -> list[str]:
+    """Whose networks keep management access when the firewall comes on, and how to add
+    one. `kept`: what the management set holds already."""
+    why = _reasons(needs, kept)
     people = [_line(net, w) for net, w in why.items() if not firewall_reach.only_attached(w)]
     hosts = [_line(net, w) for net, w in why.items() if firewall_reach.only_attached(w)]
     lines = (

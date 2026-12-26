@@ -305,6 +305,18 @@ class ActionRegistry:
     def names(self) -> list[str]:
         return sorted(self._actions)
 
+    def may_tell_success(self, action: str) -> bool:
+        """Whether an action can have something to tell once it worked (`success_notice`)."""
+        return callable(getattr(self._actions.get(action), "success_notice", None))
+
+    def success_notice(self, step: Step) -> tuple[str, str] | None:
+        """What to tell once a job with this step worked (title, text), or nothing: the
+        action says so with a function `success_notice`. Other jobs stay silent."""
+        says = getattr(self._actions.get(step.action), "success_notice", None)
+        if not callable(says) or step.state != StepState.DONE:
+            return None
+        return says(step.params, step.output)
+
     def carries_on(self, step: Step) -> bool:
         """Whether a step may be run again after the node running it stopped. The action
         says so, never the step: its name is among `RESUMABLE`, or it has a function

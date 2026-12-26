@@ -96,16 +96,32 @@ def _connections(text: str) -> set[tuple[str, int, str, int]]:
     return out
 
 
-def came_from(before: str, after: str, needs: Needs, served: list[Service]) -> set[str]:
-    """The networks (of `needs`, else the address) new connections to a kept port came
-    from: `ss -Htn` before the enabling and now."""
-    old = _connections(before)
-    out: set[str] = set()
-    for _local, local_port, peer, _port in _connections(after) - old:
+def _new_peers(
+    before: str, after: str, needs: Needs, served: list[Service]
+) -> list[tuple[str, str]]:
+    """The other end of each new connection to a kept port, and its address: `ss -Htn`
+    before the enabling and now."""
+    out = []
+    for _local, local_port, peer, _port in _connections(after) - _connections(before):
         found = address_of(peer)
         if found is None or found.is_loopback:
             continue
-        if not kept(peer, "tcp", local_port, needs, served):
-            continue
-        out.add(_within(peer, needs.sources()) or str(ipaddress.ip_network(found)))
+        if kept(peer, "tcp", local_port, needs, served):
+            out.append((peer, str(ipaddress.ip_network(found))))
     return out
+
+
+def came_from(before: str, after: str, needs: Needs, served: list[Service]) -> set[str]:
+    """The networks (of `needs`, else the address) new connections came from."""
+    peers = _new_peers(before, after, needs, served)
+    return {_within(peer, needs.sources()) or alone for peer, alone in peers}
+
+
+def reached_from(
+    before: str, after: str, needs: Needs, served: list[Service], networks: list[str]
+) -> set[str]:
+    """Those of `networks` a new connection came from. One from a node of OpsTend or of
+    the cluster says nothing about people."""
+    hosts = {address_of(n.split("/")[0]) for n in [*needs.nodes, *needs.members]}
+    peers = [p for p, _ in _new_peers(before, after, needs, served) if address_of(p) not in hosts]
+    return {net for net in networks if any(_within(p, [net]) for p in peers)}
