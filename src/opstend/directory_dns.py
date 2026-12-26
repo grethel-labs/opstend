@@ -19,6 +19,8 @@ import ipaddress
 import logging
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from opstend import directory, i18n
@@ -126,7 +128,7 @@ def _published(rt: Runtime, zone_name: str) -> set[str]:
 
 def _publication_names(rt: Runtime, zone_name: str, without: str = "") -> dict[str, str]:
     """The names of live publications in the zone, each with where it is to lead. `without`:
-    the host name of one that is about to go."""
+    the id of one that is about to go."""
     from opstend.entry import service as entry_service
 
     where = entry_service.record_address(rt.store, dict(rt.adapters()))
@@ -137,7 +139,7 @@ def _publication_names(rt: Runtime, zone_name: str, without: str = "") -> dict[s
     for pub in entry_service.publications(rt.store):
         name = name_in(zone_name, pub.hostname)
         if (
-            pub.hostname != without
+            pub.id != without
             and pub.state == entry_service.PublicationState.LIVE
             and name
             and name not in reserved
@@ -297,13 +299,15 @@ async def _held(call: freeipa.Call, zone_name: str, name: str) -> list[str] | No
 
 
 async def _set(call: freeipa.Call, zone_name: str, name: str, address: str | None) -> None:
-    """Make the name's A records exactly `address` (None: remove them)."""
+    """Make the name's A records exactly `address` (None: remove them). The new record
+    is added before the old one goes: a connection that breaks leaves the name leading
+    somewhere."""
     present = await _arecords(call, zone_name, name)
+    if address and address not in (present or []):
+        await call("dnsrecord_add", [zone_name, name], {"arecord": [address]})
     for old in present or []:
         if old != address:
             await call("dnsrecord_del", [zone_name, name], {"arecord": [old]})
-    if address and address not in (present or []):
-        await call("dnsrecord_add", [zone_name, name], {"arecord": [address]})
 
 
 class Names:
@@ -399,7 +403,8 @@ class Names:
         with directory.explained(120):
             async with asyncio.timeout(120), _ipa(self.rt).signed_in() as call:
                 for name, old in result.get("put", {}).items():
-                    await _set(call, zone_name, name, old)
+                    if old != UNSURE:  # half written before: the next round sets it
+                        await _set(call, zone_name, name, old)
                 for name, address in result.get("dropped", {}).items():
                     if before.get("zone") == zone_name:
                         await _set(call, zone_name, name, address)
@@ -413,6 +418,14 @@ async def _write(
         "zone": zone_name, "records": dict(sorted(records.items())), "taken": sorted(taken),
         "published": sorted(published & set(records)),
     }})  # fmt: skip
+
+
+# In the stored list: OpsTend's record, written in part. The next round sets it again.
+UNSURE = ""
+
+
+def _is_mine(mine: dict[str, str], name: str, present: list[str] | None) -> bool:
+    return name in mine and (mine[name] == UNSURE or present == [mine[name]])
 
 
 class Published:
@@ -458,7 +471,23 @@ class Published:
         except JobError as exc:
             return preflight.Kept(address, error=str(exc))
         mine = self._mine(z)
-        return preflight.Kept(address, present, own=name in mine and present == [mine[name]])
+        return preflight.Kept(address, present, own=_is_mine(mine, name, present))
+
+    def _applications(self, name: str) -> list[tuple[Workload, dict[str, Any], list[int]]]:
+        """The applications the fleet names `name`, each with its host and the ports it
+        offers in the local network."""
+        hosts = {d["id"]: d for d in self.rt.store.list("host")}
+        out = []
+        for doc in self.rt.store.list("workload"):
+            w = Workload.model_validate(doc)
+            host = hosts.get(w.host_id or "")
+            shared = [p.container for s in w.services for p in s.ports
+                      if p.exposure != Exposure.INTERNAL]  # fmt: skip
+            if label(w.name) != name or w.environment != "production" or w.state in NAMELESS:
+                continue
+            if host and shared:
+                out.append((w, host, shared))
+        return out
 
     async def planned(self, hostname: str) -> dict[str, Any] | None:
         """What a publication job will enter, and what the name stops leading to, for its
@@ -472,15 +501,7 @@ class Published:
         z, name, address, accepted = found
         hosts = {d["id"]: d for d in self.rt.store.list("host")}
         before, ports = None, []
-        for doc in self.rt.store.list("workload"):
-            w = Workload.model_validate(doc)
-            host = hosts.get(w.host_id or "")
-            shared = [p.container for s in w.services for p in s.ports
-                      if p.exposure != Exposure.INTERNAL]  # fmt: skip
-            if label(w.name) != name or w.environment != "production" or w.state in NAMELESS:
-                continue
-            if not host or not shared:
-                continue
+        for w, host, shared in self._applications(name):
             leads = _private(w.bind(str(host.get("address") or ""))) or str(host.get("address"))
             if leads not in accepted:
                 # On 80 and 443 the entry answers itself (80 is sent on to https).
@@ -502,64 +523,78 @@ class Published:
             "points": bool(kept.records) and set(kept.records or []) <= set(accepted),
         }
 
-    async def leaving(self, hostname: str) -> dict[str, str] | None:
-        """What becomes of the record when the entry stops serving the name, for the
-        preview of that job: `removed`, `back` (to `host`) or `left` as it is."""
+    async def leaving(self, hostname: str, publication: str) -> dict[str, str] | None:
+        """What becomes of the record when the entry stops serving this publication, for
+        the preview of that job: `removed`, `back` (to `host`), `shared` with another
+        publication or `left` as it is."""
+        from opstend.entry import service as entry_service
+
         z = zone(self.rt)
         if z is None or directory.account(self.rt) is None:
             return None
         name = name_in(z, hostname)
         if name is None:
             return None
+        said = {"name": f"{name}.{z}", "after": "left", "host": ""}
         kept = await self.look(hostname)
         if kept is not None and not kept.error and not kept.own:
-            if kept.records is None:
-                return None  # no record: nothing happens to one
-            return {"name": f"{name}.{z}", "after": "left", "host": ""}
+            # No record: nothing happens to one.
+            return None if kept.records is None else said
         if name not in self._mine(z):
             return None
-        target = wanted_names(self.rt, without=hostname)[0].get(name)
+        if any(
+            p.id != publication
+            and p.hostname == hostname
+            and p.state == entry_service.PublicationState.LIVE
+            for p in entry_service.publications(self.rt.store)
+        ):
+            return {**said, "after": "shared"}
+        target = wanted_names(self.rt, without=publication)[0].get(name)
         if target is None:
-            return {"name": f"{name}.{z}", "after": "removed", "host": ""}
-        hosts = {d["id"]: d for d in self.rt.store.list("host")}
+            return {**said, "after": "removed"}
         # An application may have an address of its own: it is named by the host it is on.
-        on = [
-            hosts.get(str(d.get("host_id") or ""))
-            for d in self.rt.store.list("workload")
-            if label(str(d.get("name") or "")) == name
-        ]
-        on += [h for h in hosts.values() if h.get("address") == target]
-        found = next((str(h.get("name")) for h in on if h), target)
-        return {"name": f"{name}.{z}", "after": "back", "host": found}
+        on = [host for _, host, _ in self._applications(name)]
+        on += [h for h in self.rt.store.list("host") if h.get("address") == target]
+        found = next((str(h.get("name")) for h in on), target)
+        return {**said, "after": "back", "host": found}
 
-    async def hold(self, hostname: str) -> None:
-        """Make the name lead to the entry, asking the Directory again right before."""
+    async def hold(self, hostname: str) -> Callable[[], Awaitable[None]] | None:
+        """Make the name lead to the entry, asking the Directory again right before.
+        Returns what takes this back, for a job that fails afterwards."""
         found = self._concerns(hostname)
         if found is None:
-            return
+            return None
         z, name, address, accepted = found
         if name in _reserved(self.rt):
             raise JobError(tr("{name} is the name of a node or of the Directory itself.",
                               name=hostname))  # fmt: skip
         mine = self._mine(z)
+        was = mine.get(name), name in _published(self.rt, z)
+        writing = False
+        present: list[str] | None = None
         try:
             with directory.explained(60):
                 async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
                     present = await _held(call, z, name)
-                    ours = name in mine and present == [mine[name]]
-                    if present is not None and not ours:
+                    if present is not None and not _is_mine(mine, name, present):
                         if present and set(present) <= set(accepted):
-                            return  # right as it is, and not OpsTend's to keep
+                            await self._keep(z, name, None, False)  # theirs now
+                            return None  # right as it is, and not OpsTend's to keep
                         raise JobError(tr(
                             "{name} has a record in the Directory that OpsTend did not make "
                             "({addresses}). OpsTend does not change it.",
                             name=hostname, addresses=", ".join(present) or tr("not an address"),
                         ))  # fmt: skip
+                    # Noted first: whatever cuts this off, the next round puts it right.
+                    await self._keep(z, name, UNSURE, was[1])
+                    writing = True
                     await _set(call, z, name, address)
                     if await _arecords(call, z, name) != [address]:
                         raise JobError(tr("The Directory did not keep the record for {name}.",
                                           name=hostname))  # fmt: skip
         except JobError:
+            if writing:
+                await self._restore(z, name, present, was)
             try:
                 v4, _ = await asyncio.wait_for(
                     preflight.resolve(hostname), preflight.RESOLVE_SECONDS
@@ -567,10 +602,43 @@ class Published:
             except TimeoutError:
                 v4 = []
             if v4 and set(v4) <= set(accepted):
-                return  # it leads to the entry already
+                return None  # it leads to the entry already
             raise
-        taken = [n for n in self._taken(z) if n != name]
-        await _write(self.rt, z, {**mine, name: address}, taken, _published(self.rt, z) | {name})
+        await self._keep(z, name, address, True)
+        return partial(self._restore, z, name, present, was)
+
+    async def _keep(self, zone_name: str, name: str, address: str | None, published: bool) -> None:
+        """What is stored about one name: OpsTend's record of it (None: not OpsTend's)."""
+        mine, entered = self._mine(zone_name), _published(self.rt, zone_name)
+        if address is None:
+            if name not in mine:
+                return
+            mine.pop(name)
+        else:
+            mine[name] = address
+        entered = entered | {name} if published else entered - {name}
+        taken = [n for n in self._taken(zone_name) if n != name]
+        await _write(self.rt, zone_name, mine, taken, entered)
+
+    async def _restore(
+        self,
+        zone_name: str,
+        name: str,
+        present: list[str] | None,
+        was: tuple[str | None, bool],
+    ) -> None:
+        """The record as it was before `hold`. If the Directory does not answer, the name
+        stays noted as half written and the next round sets what the fleet wants."""
+        before = present[0] if present else None
+        try:
+            with directory.explained(60):
+                async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
+                    await _set(call, zone_name, name, before)
+        except JobError as exc:
+            log.warning("the record of %s is put right later: %s", name, exc)
+            await self._keep(zone_name, name, UNSURE, was[1])
+            return
+        await self._keep(zone_name, name, before if was[0] is not None else None, was[1])
 
     async def let_go(self, hostname: str) -> None:
         """A name the entry no longer serves: back to what the fleet wants of it, else gone.
@@ -587,7 +655,7 @@ class Published:
             with directory.explained(60):
                 async with asyncio.timeout(60), _ipa(self.rt).signed_in() as call:
                     present = await _arecords(call, z, name)
-                    if present is not None and present != [mine[name]]:
+                    if present is not None and not _is_mine(mine, name, present):
                         target = None  # changed by a person: theirs now
                     else:
                         await _set(call, z, name, target)

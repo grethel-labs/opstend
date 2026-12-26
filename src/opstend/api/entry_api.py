@@ -944,7 +944,7 @@ def routes(
         """Parameters of a job that stops serving a name, with what becomes of its record."""
         params: dict[str, Any] = {"publication": pub.id}
         if pub.state == PublicationState.LIVE and (names := rt.entry_ctx().names):
-            if dns := await names.leaving(pub.hostname):
+            if dns := await names.leaving(pub.hostname, pub.id):
                 params["dns"] = dns
         return params
 

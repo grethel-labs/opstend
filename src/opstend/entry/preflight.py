@@ -13,7 +13,7 @@ import ipaddress
 import re
 import socket
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from opstend.i18n import tr
@@ -245,9 +245,11 @@ async def run(
     resolver: Resolver = resolve,
     prober: Prober = answers,
     kept: Kept | None = None,
+    optional: bool = False,
 ) -> list[Check]:
     """Every check for publishing `hostname`. `taken` maps the host names in use to
-    the application each belongs to.
+    the application each belongs to. `optional`: a forwarded port, which works whatever
+    the name leads to.
     """
     checks: list[Check] = []
     problem = hostname_problem(hostname)
@@ -292,7 +294,10 @@ async def run(
     if asked and kept is not None:
         # The Directory is asked, not the resolver: a resolver asked about a name that is
         # not there yet keeps saying so for a while after it is.
-        checks.extend(_kept(hostname, kept, accepted, acme))
+        said = _kept(hostname, kept, accepted, acme)
+        if optional:
+            said = [replace(c, blocking=False) for c in said]
+        checks.extend(said)
         if blocking(checks):
             return checks
         v4 = [kept.address]
@@ -327,6 +332,7 @@ async def run(
                     reason=kept.error,
                 ),
                 tr("Try again later, or set the record in the Directory by hand."),
+                blocking=not optional,
             )
         )
     elif not v4:

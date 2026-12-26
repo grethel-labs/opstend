@@ -122,6 +122,8 @@ node has none. OpsTend asks the Directory about such a name, not a resolver.
 
 - A record OpsTend did not make is never changed. If it points elsewhere, the publication
   is refused and names it; if it already points to the entry, it stays yours.
+- A forwarded TCP or UDP port works without the record: where OpsTend cannot set it, the job
+  goes on and says why.
 - A name an application or host of the fleet has goes to the publication while it is
   published. The preview says what stops working under that name, and it returns afterwards.
   The names of nodes and of the Directory itself cannot be published.

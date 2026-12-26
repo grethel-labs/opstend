@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 from opstend import directory_resolver, i18n, webtls
 from opstend.adapters.runner import Runner
 from opstend.core.host_names import named
+from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
@@ -260,13 +261,13 @@ async def checks(
     }
     if layer4:
         certificate = "internal"
-        found_checks = await _checks(ctx, hostname, certificate, taken)
+        found_checks = await _checks(ctx, hostname, certificate, taken, optional=True)
         return [c for c in found_checks if c.id != "ports"]
     return await _checks(ctx, hostname, certificate, taken)
 
 
 async def _checks(
-    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str]
+    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str], optional: bool = False
 ) -> list[preflight.Check]:
     adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
@@ -312,6 +313,7 @@ async def _checks(
             taken=taken,
             resolver=ctx.resolver,
             kept=await ctx.names.look(hostname) if ctx.names else None,
+            optional=optional,
         )
 
     async def resolver(_name: str) -> tuple[list[str], list[str]]:
@@ -2321,12 +2323,24 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         doc = dict(p.get("document") or ctx.store.get("publication", p["publication"]) or {})
         hostname = str(doc.get("hostname") or "")
         # The name first, so that it leads to the entry when the certificate is asked for.
-        await ctx.names.hold(hostname)
+        # A forwarded port works without it, as its check says.
+        back, unnamed = None, ""
         try:
-            return await _run(ctx, action, p, managed)
+            back = await ctx.names.hold(hostname)
+        except JobError as exc:
+            if str(doc.get("protocol") or "http") == "http":
+                raise
+            log.warning("%s is published without a record in the Directory: %s", hostname, exc)
+            unnamed = str(exc)
+        try:
+            result = await _run(ctx, action, p, managed)
         except Exception:
-            await ctx.names.let_go(hostname)
+            if back:
+                await back()
             raise
+        if unnamed:
+            result["note"] = " ".join(filter(None, [result.get("note"), unnamed]))
+        return result
     out = await _run(ctx, action, p, managed)
     if action in ("publication.withdraw", "publication.remove") and ctx.names:
         await ctx.names.let_go(str(out.get("hostname") or ""))

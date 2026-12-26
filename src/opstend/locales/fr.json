@@ -7096,6 +7096,7 @@
  "{said}. Taken out, because the entry does not hold it: {names}": "{said}. Retiré, parce que l'entrée ne le contient pas : {names}",
  "{said}. The record of {name} in the Directory stays; it belongs to the publication now": "{said}. L’enregistrement {name} du Directory reste ; il fait désormais partie de la publication",
  "{said}. The record {name} in the Directory stays: OpsTend did not make it": "{said}. L’enregistrement {name} du Directory reste : OpsTend ne l’a pas créé",
+ "{said}. The record {name} in the Directory stays: another publication uses this name too": "{said}. L’enregistrement {name} du Directory reste : une autre publication utilise aussi ce nom",
  "{said}. The record {name} in the Directory's DNS then leads to {host} again": "{said}. L’enregistrement {name} du DNS du Directory mène ensuite de nouveau vers {host}",
  "{said}. The record {name} is removed from the Directory's DNS": "{said}. L’enregistrement {name} est supprimé du DNS du Directory",
  "{said}. Until now {name} leads to {host}; then it leads to the entry": "{said}. Jusqu'ici, {name} mène à {host} ; ensuite, il mène à l'entrée",

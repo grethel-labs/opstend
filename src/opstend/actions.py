@@ -674,6 +674,13 @@ def _leaving_effect(said: str, p: dict[str, Any]) -> str:
             name=dns["name"],
             host=dns["host"],
         )
+    if dns["after"] == "shared":
+        return tr(
+            "{said}. The record {name} in the Directory stays: another publication uses this "
+            "name too",
+            said=said,
+            name=dns["name"],
+        )
     return tr(
         "{said}. The record {name} in the Directory stays: OpsTend did not make it",
         said=said,

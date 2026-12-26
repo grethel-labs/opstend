@@ -112,14 +112,18 @@ async def test_the_preview_says_what_becomes_of_the_record(public):
     await round_of(rt)
     await names.hold(NAME)
     await live(rt)
-    assert (await names.leaving(NAME))["after"] == "removed"
+    assert (await names.leaving(NAME, "pub-media-fleet-test"))["after"] == "removed"
     shared = f"television.{ZONE}"
     await names.hold(shared)
     await live(rt, shared)
-    assert await names.leaving(shared) == {"name": shared, "after": "back", "host": "cn-0001"}
+    assert await names.leaving(shared, f"pub-television-{ZONE.replace('.', '-')}") == {
+        "name": shared,
+        "after": "back",
+        "host": "cn-0001",
+    }
     ipa.records["media"] = ["10.9.9.9"]  # changed by a person
-    assert (await names.leaving(NAME))["after"] == "left"
-    assert await names.leaving("media.example.org") is None
+    assert (await names.leaving(NAME, "pub-media-fleet-test"))["after"] == "left"
+    assert await names.leaving("media.example.org", "x") is None
 
 
 async def test_a_right_record_by_hand_stays_the_persons(public):
@@ -257,7 +261,112 @@ async def test_a_publication_job_that_fails_takes_its_record_back(public, monkey
     assert "media" not in ipa.records
 
 
-async def check(kept, certificate="internal", resolved=()):
+def forwarded(rt, hostname=NAME) -> dict:
+    return entry_service.document(
+        rt.store, Endpoint(kind="workload", workload="tv", service="web", port=80),
+        hostname=hostname, access=["10.0.0.0/8"], certificate="internal", max_upload_mb=1,
+        user="admin", protocol="tcp", public_port=2222,
+    )  # fmt: skip
+
+
+async def test_a_connection_lost_between_the_two_writes_keeps_the_name(public):
+    """The new record is added before the old one goes. If neither the job nor its way back
+    reaches the Directory again, the next round sets what the fleet wants."""
+    rt, ipa, names = public
+    await round_of(rt)
+    name = f"television.{ZONE}"
+    ipa.fail, ipa.fail_on = lambda: TimeoutError(), "dnsrecord_del"
+    with pytest.raises(JobError):
+        await names.hold(name)
+    assert "10.10.1.60" in ipa.records["television"]
+    ipa.fail = None
+    await round_of(rt)
+    assert ipa.records["television"] == ["10.10.1.60"]
+    assert directory_dns.wanted(rt) == []
+
+
+async def test_a_name_that_could_not_be_entered_leads_where_it_did(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    calls = []
+
+    def once():
+        calls.append(1)
+        ipa.fail = None
+        return TimeoutError()
+
+    ipa.fail, ipa.fail_on = once, "dnsrecord_del"
+    with pytest.raises(JobError):
+        await names.hold(f"television.{ZONE}")
+    assert calls and ipa.records["television"] == ["10.10.1.60"]
+    assert directory_dns.wanted(rt) == []
+
+
+async def test_an_older_publication_whose_job_fails_leaves_the_name_as_before(public, monkeypatch):
+    rt, ipa, _ = public
+    await round_of(rt)
+    ctx = rt.entry_ctx()
+    ctx.live = False
+    doc = await live(rt, f"television.{ZONE}")
+
+    async def broken(*_a, **_k):
+        raise entry_service.EntryError("no certificate")
+
+    monkeypatch.setattr(entry_service, "sync", broken)
+    with pytest.raises(entry_service.EntryError):
+        await entry_service.run(
+            ctx, "publication.publish", {"publication": doc["id"], "document": doc}
+        )
+    assert ipa.records["television"] == ["10.10.1.60"]
+    assert directory_dns.wanted(rt) == []
+
+
+async def test_a_record_a_person_pointed_at_the_entry_is_theirs(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    ipa.records["television"] = [ENTRY]  # by hand
+    assert await names.hold(f"television.{ZONE}") is None
+    await round_of(rt)
+    assert ipa.records["television"] == [ENTRY]
+
+
+@pytest.mark.parametrize("away", [False, True])
+async def test_a_forwarded_port_does_not_depend_on_its_record(public, monkeypatch, away):
+    rt, ipa, _ = public
+    ctx = rt.entry_ctx()
+    ctx.live = False
+    doc = forwarded(rt)
+    if away:
+        ipa.fail = lambda: TimeoutError()
+    else:
+        ipa.records["media"] = ["10.9.9.9"]
+
+    async def synced(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(entry_service, "sync", synced)
+    monkeypatch.setattr(entry_service, "plan_problem", lambda *_a: None)
+    out = await entry_service.run(
+        ctx, "publication.publish", {"publication": doc["id"], "document": doc}
+    )
+    assert "Directory" in out["note"]
+    assert rt.store.get("publication", doc["id"])["state"] == "live"
+    kept = preflight.Kept(ENTRY, error="away") if away else preflight.Kept(ENTRY, ["10.9.9.9"])
+    found = await check(kept, optional=True)
+    assert not found["dns"].ok and not found["dns"].blocking
+
+
+async def test_a_name_two_publications_use_stays(public):
+    rt, _, names = public
+    await names.hold(NAME)
+    web = await live(rt)
+    other = forwarded(rt)
+    await put(rt, "publication", other["id"], other)
+    assert other["id"] != web["id"]
+    assert (await names.leaving(NAME, web["id"]))["after"] == "shared"
+
+
+async def check(kept, certificate="internal", resolved=(), optional=False):
     async def resolver(_name):
         return list(resolved), []
 
@@ -266,7 +375,7 @@ async def check(kept, certificate="internal", resolved=()):
 
     door = preflight.Entry(name="cn-0001", address=ENTRY)
     found = await preflight.run(NAME, certificate=certificate, entry=door, taken={}, kept=kept,
-                                resolver=resolver, prober=prober)  # fmt: skip
+                                resolver=resolver, prober=prober, optional=optional)  # fmt: skip
     return {c.id: c for c in found}
 
 
