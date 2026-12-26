@@ -152,6 +152,27 @@ OpsTend nunca vuelve a crear volúmenes de datos que faltan: una reparación o u
 despliegue se detiene y te pide restaurar, porque una aplicación con los datos vacíos
 parecería sana y se copiaría encima de las copias buenas.
 
+**Restaurar el OpenBao del propio OpsTend.** Los datos de acceso guardados después de la
+copia se perderían mientras OpsTend sigue apuntando a ellos. Junto a la lista de copias
+eliges qué pasa con ellos, y la pregunta que apruebas nombra las entradas:
+
+- **volver a escribir las entradas nuevas y cambiadas** (predeterminado): quedan como están
+  ahora.
+- **volver a escribir solo las entradas nuevas**: lo que está en la copia recibe el valor de
+  la copia. Elige esto cuando un valor se sobrescribió por error.
+- **como estaban en la copia**: no se vuelve a escribir nada.
+
+OpsTend lee estas entradas antes de restaurar, las guarda solo en memoria y escribe lo que
+difiere en cuanto OpenBao vuelve a estar abierto; hasta entonces no se toma de él ningún
+secreto. Las entradas borradas desde la copia vuelven. Solo se comparan las entradas que
+gestiona OpsTend. Los programas ajenos a OpsTend cuyo acceso se creó o renovó después de
+la copia ya no pueden entrar; la pregunta los nombra, dales uno nuevo. Si OpenBao se abre
+a mano, alguien tiene que hacerlo en media hora. Si no se pudo volver a escribir nada, la
+página de la aplicación nombra las entradas: restaura la copia hecha antes de esta
+restauración para recuperarlas. Mientras esto se ejecuta, OpsTend no guarda nada en
+OpenBao y lo dice a quien lo intente; lo que otro programa guarde allí entonces puede
+perderse.
+
 Estas son las copias de seguridad de tus aplicaciones. El estado del propio OpsTend tiene
 [sus propias copias](recuperacion-ante-desastres.md); con almacenamiento fuera de la flota
 configurado, su copia más reciente – cifrada para el código de recuperación – también va

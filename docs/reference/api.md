@@ -4238,6 +4238,7 @@ Body (`WorkloadAction`):
 | `purge` | boolean | `false` |  |
 | `hours` | integer | `4` |  |
 | `backup` | string |  |  |
+| `newer` | `all` \\| `new` \\| `none` | `"all"` |  |
 | `images` | map to string |  |  |
 | `adapter` | string |  |  |
 | `command` | string |  |  |

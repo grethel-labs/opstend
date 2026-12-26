@@ -250,6 +250,9 @@
  "Zorec used {count} tools": [
   "Zorec used {count} tool"
  ],
+ "and {count} more entries": [
+  "and {count} more entry"
+ ],
  "cluster {name} with {n} nodes": [
   "cluster {name} with {n} node",
   "n"

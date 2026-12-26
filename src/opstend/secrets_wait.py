@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from opstend import i18n
+from opstend import i18n, secrets_carry
 from opstend.actions import REBUILDS
 from opstend.core.jobs import Job, Step
 from opstend.core.store import Store
@@ -68,7 +68,8 @@ class Round:
         if other is None:
             return None
         # Since when it waits is kept with the job: the same for the next leader.
-        if says_waiting(job) and self.now - job.updated_at >= limit:
+        late = says_waiting(job) and self.now - job.updated_at >= limit
+        if late and not secrets_carry.pending(self.store):
             self.gave_up.add(job.id)
             return None
         if said is _needed_by:

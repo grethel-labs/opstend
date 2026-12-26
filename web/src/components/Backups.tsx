@@ -19,7 +19,7 @@ type Backup = {
   restore_test: { at: string; ok: boolean; detail: string; not_staged?: string[] } | null; versions: Record<string, string | null>;
  outside?: CopyRecord | null;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; backups: Backup[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -67,6 +67,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const [draft, setDraft] = useState<Partial<Policy>>({});
   // Why the last save changed nothing: the job was not approved, or did not work.
   const [problem, setProblem] = useState("");
+  // Restoring OpenBao: what becomes of access data younger than the backup.
+  const [newer, setNewer] = useState("all");
   const { here, setReady } = useLeadHere();
   const shown = !!data && data.volumes.length > 0;
   useEffect(() => setReady(shown), [shown]);
@@ -123,6 +125,10 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               options={[{ value: "1", name: t("every day") }, { value: "7", name: t("every week") }, { value: "30", name: t("every month") }, { value: "0", name: t("never") }, ...testEvery]} />
           </div>
         )}
+        {canAct && data.carries && data.backups.length > 0 && (
+          <Choice id={`${base}/newer`} name={t("Access data stored after the backup, when restoring")} field="backup-newer" value={newer} onChange={setNewer}
+            options={[{ value: "all", name: t("write back new and changed entries") }, { value: "new", name: t("write back new entries only") }, { value: "none", name: t("as they were at the backup") }]} />
+        )}
         <List id={`${base}/list`} name={t("Backups")} items={data.backups} idOf={(b) => b.id} nameOf={(b) => new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}
           empty={data.keeps_next ? t("No backup yet. The first one is kept on {host}.", { host: data.keeps_next }) : t("No backup yet.")}>
           {(b) => (
@@ -140,7 +146,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
-                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" small effect="change" onPress={() => onAction("restore", { backup: b.id })} />}
+                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" small effect="change" onPress={() => onAction("restore", { backup: b.id, ...(data.carries ? { newer } : {}) })} />}
                   {b.state === "complete" && <Button id={`${base}/list/${b.id}/verify`} name={t("Test restoring")} icon="check" small effect="change" onPress={() => onAction("verify_backup", { backup: b.id })} />}
                   <Button id={`${base}/list/${b.id}/delete`} name={t("Delete")} small look="quiet" effect="change" onPress={() => onAction("delete_backup", { backup: b.id })} />
                 </div>

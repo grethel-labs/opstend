@@ -157,6 +157,27 @@ Kopien](wiederherstellung.md); ist Speicher außerhalb der Flotte eingerichtet, 
 neueste Kopie – für den Wiederherstellungscode verschlüsselt – ebenfalls dorthin, markiert
 mit `opstend-state`.
 
+**OpsTends eigenes OpenBao zurücksetzen.** Zugangsdaten, die nach der Sicherung
+gespeichert wurden, gingen verloren, während OpsTend weiter auf sie zeigt. Neben der Liste
+der Sicherungen wählst du, was aus ihnen wird, und die Frage, die du freigibst, nennt die
+Einträge:
+
+- **neue und geänderte Einträge nachtragen** (Vorgabe): Sie bleiben, wie sie jetzt sind.
+- **nur neue Einträge nachtragen**: Was die Sicherung enthält, bekommt den Wert der
+  Sicherung. Das wählst du, wenn ein Wert versehentlich überschrieben wurde.
+- **wie zum Zeitpunkt der Sicherung**: Nichts wird nachgetragen.
+
+OpsTend liest diese Einträge vor dem Zurücksetzen, hält sie nur im Arbeitsspeicher und
+schreibt, was abweicht, sobald OpenBao wieder offen ist; bis dahin wird kein Geheimnis
+daraus genommen. Seit der Sicherung gelöschte Einträge kommen wieder. Verglichen werden
+nur die Einträge, die OpsTend verwaltet. Programme außerhalb von OpsTend, deren Zugang
+seit der Sicherung angelegt oder erneuert wurde, können sich nicht mehr anmelden; die
+Frage nennt sie, gib ihnen einen neuen. Wird OpenBao von Hand entsiegelt, muss das
+innerhalb von 30 Minuten geschehen. Konnte nichts nachgetragen werden, nennt die Seite der
+Anwendung die Einträge: Setz auf die vor diesem Zurücksetzen angelegte Sicherung zurück,
+um sie zu bekommen. Solange das läuft, speichert OpsTend nichts in OpenBao und sagt das
+jedem, der es versucht; was ein anderes Programm dann dort speichert, kann verloren gehen.
+
 ## Außerhalb der Flotte
 
 Backups auf deinen eigenen Rechnern helfen nicht, wenn alle verloren gehen, abbrennen oder
