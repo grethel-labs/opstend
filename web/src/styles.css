@@ -40,6 +40,8 @@ code, .mono { font-family: var(--mono); font-size: 0.88em; }
 .banner.info { background: var(--info-soft); color: var(--info); }
 
 /* --- layout helpers ---------------------------------------------------------- */
+/* Not drawn yet: something above it still waits for its data (elements/turns.tsx). */
+[data-later] { display: none !important; }
 .grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }

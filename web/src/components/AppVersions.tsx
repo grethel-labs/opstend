@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Pill } from "./Pill";
-import { Button, Link, List, Section, State, type ActionResult } from "../elements";
+import { Button, Link, List, Section, State, type ActionResult, Waits } from "../elements";
 import { Flow } from "../look/drawings";
 import { ReviewAgain, type CancelledReview } from "./ReviewAgain";
 import type { UpdateOptions } from "../shop/types";
@@ -78,11 +78,11 @@ function VersionLine({ item, drawn }: { item: VersionItem; drawn?: boolean }) {
 export function AppVersions({ workload, canAct, onAction }: { workload: string; canAct: boolean; onAction: Act }) {
   const t = useT();
   const lang = useLang();
-  const { data, reload } = useData<Versions>(`/api/workloads/${workload}/updates`, ["job", "workload", "update_review", "tick", "incidents", "event"]);
+  const { data, reload, waiting } = useData<Versions>(`/api/workloads/${workload}/updates`, ["job", "workload", "update_review", "tick", "incidents", "event"]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const kinds = useKinds();
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   const base = `apps/${workload}/versions`;
   const version = (i: VersionItem) => (i.kind === "rebuild" ? t("{version}, new image", { version: tag(i.current) }) : `${tag(i.current)} → ${tag(i.candidate)}`);
 
@@ -303,8 +303,8 @@ function AdapterUpdate({ base, offer, canAct, onUpdate }: { base: string; offer:
 /** Newer application versions across the fleet, for the Updates page. */
 export function AllAppVersions() {
   const t = useT();
-  const { data } = useData<Versions[]>("/api/app-updates");
-  if (!data || data.length === 0) return null;
+  const { data, waiting } = useData<Versions[]>("/api/app-updates");
+  if (!data || data.length === 0) return <Waits on={waiting} />;
   return (
     <Section id="app-updates" name={t("Applications")} flush>
       <List id="app-updates/list" name={t("Applications")} items={data} idOf={(a) => a.workload} nameOf={(a) => a.name}>

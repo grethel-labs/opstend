@@ -15,7 +15,7 @@ import { Loading } from "../components/Loading";
 import { useJobFlow } from "../components/jobFlow";
 import { ConfigTab } from "../config/ConfigTab";
 import { useConfig } from "../config/useConfig";
-import { Button, Dialog, Fact, Facts, Link, List, Section, State, Tabs, Text, type ActionResult, type Tone } from "../elements";
+import { Button, Dialog, Fact, Facts, Link, List, Section, State, Tabs, Text, type ActionResult, type Tone, Waits } from "../elements";
 import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
@@ -54,7 +54,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const [conns, setConns] = useState<Connection[]>([]);
   const { params } = useRoute();
   // The pages the application brings itself (panel): one tab each.
-  const { data: panel } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
+  const { data: panel, waiting: panelUnread } = useData<Panel>(`/api/workloads/${encodeURIComponent(id)}/panel`, []);
   // Settings and secrets: offered when the server has the endpoint (a 404 means a release without it).
   const config = useConfig(id);
   const { data: hosts } = useData<{ id: string; name: string }[]>("/api/hosts", []);
@@ -98,6 +98,8 @@ export function WorkloadDetail({ id }: { id: string }) {
         {w.host_down ? <State tone="bad">{t("Host is down")}</State> : <State tone={stateTone(w.state)}>{t(w.state)}</State>}
       </div>
       {w.message && <div className={["failed", "rolled_back"].includes(data.jobs[0]?.state ?? "") || w.state === "failed" ? "banner warn" : "banner"}>{w.message}</div>}
+      {/* Whether there are tabs, and which, is known once both have answered. */}
+      <Waits on={panelUnread || config.status === "loading"} />
       {(pages.length > 0 || hasConfig) && (
         <Tabs id={`${base}/views`} name={w.name} wrap current={onConfig ? "config" : page?.id ?? "main"} items={[
           { key: "main", path: `/apps/${w.id}`, name: t("Overview") },

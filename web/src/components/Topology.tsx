@@ -12,6 +12,13 @@ type Topo = { source: string; hooks: Record<string, Hook> };
 type View = { x: number; y: number; k: number };
 
 const MAX_ZOOM = 8;
+// The size of the text in the drawing, and the smallest it opens at, in pixels on screen.
+const TEXT = 16;
+const READABLE = 9;
+// The height of the panel on a wide screen: what the drawing needs, at least this, at most this
+// share of the window.
+const LOW = 320;
+const HIGH = 0.75;
 const STEP = 1.4;
 const PAN_STEP = 60;
 const DRAG_SLOP = 4;
@@ -20,7 +27,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /**
  * Interactive network map rendered by excaliplant.
- * The panel has a fixed aspect ratio; excaliplant reflows the graph toward it.
+ * excaliplant reflows the graph toward `ratio`. On a screen of 700 px and more the panel then
+ * takes the height of the drawing; a map too large to be read as a whole opens enlarged.
  */
 /** A sign on a button that is read out as its name. */
 const Sign = ({ sign, name }: { sign: string; name: string }) => <><span aria-hidden="true">{sign}</span><span className="sr-only">{name}</span></>;
@@ -41,11 +49,13 @@ export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, o
   // steps a second, and a big map must not render again for each of them.
   const view = useRef<View>({ x: 0, y: 0, k: 1 });
   const actual = useRef(1); // zoom at which one map unit is one screen pixel
+  // A large map needs more than eight times the fitted size to be read.
+  const most = () => Math.max(MAX_ZOOM, actual.current * 2);
 
   const apply = useCallback((v: View) => {
     const el = canvas.current;
     const min = Math.min(1, actual.current);
-    const k = clamp(v.k, min, MAX_ZOOM);
+    const k = clamp(v.k, min, most());
     const w = el?.clientWidth ?? 0, h = el?.clientHeight ?? 0;
     // Keep a quarter of the map on screen, so it can not be pushed out of reach.
     const x = clamp(v.x, w * 0.25 - w * k, w * 0.75);
@@ -56,7 +66,7 @@ export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, o
   }, []);
   const zoomAt = useCallback((px: number, py: number, factor: number) => {
     const v = view.current;
-    const k = clamp(v.k * factor, Math.min(1, actual.current), MAX_ZOOM);
+    const k = clamp(v.k * factor, Math.min(1, actual.current), most());
     apply({ k, x: px - (px - v.x) * (k / v.k), y: py - (py - v.y) * (k / v.k) });
   }, [apply]);
   const centre = useCallback((factor: number) => {
@@ -68,6 +78,23 @@ export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, o
     const el = canvas.current;
     const k = actual.current;
     if (el) apply({ k, x: (el.clientWidth - el.clientWidth * k) / 2, y: (el.clientHeight - el.clientHeight * k) / 2 });
+  }, [apply]);
+
+  /** Open enlarged, with the gateway or else the internet in the middle, and no empty
+   * border where there is more of the map. */
+  const openAt = useCallback((el: HTMLDivElement, svg: SVGSVGElement, k: number, centre?: Element) => {
+    const inner = el.firstElementChild!.getBoundingClientRect(); // fitted: not moved, not scaled
+    const all = svg.viewBox.baseVal;
+    const unit = Math.min(inner.width / all.width, inner.height / all.height);
+    const drawing = { x: (inner.width - all.width * unit) / 2, y: (inner.height - all.height * unit) / 2 };
+    const box = centre?.getBoundingClientRect();
+    const middle = box
+      ? { x: box.x + box.width / 2 - inner.x, y: box.y + box.height / 2 - inner.y }
+      : { x: inner.width / 2, y: inner.height / 2 };
+    const place = (at: number, start: number, length: number, room: number) =>
+      length * k <= room ? (room - length * k) / 2 - start * k
+        : clamp(room / 2 - at * k, room - (start + length) * k, -start * k);
+    apply({ k, x: place(middle.x, drawing.x, all.width * unit, inner.width), y: place(middle.y, drawing.y, all.height * unit, inner.height) });
   }, [apply]);
 
   useEffect(() => {
@@ -89,16 +116,30 @@ export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, o
         if (!svg) return;
         const box = svg.viewBox.baseVal;
         const el = canvas.current;
-        if (el && box.width) {
-          actual.current = Math.max(box.width / Math.max(1, el.clientWidth - 16), 0.01);
-          // On a phone the whole map is a thumbnail: start at a size that can be read.
-          if (el.clientWidth < 700) {
-            const k = clamp(actual.current, 1, 2.5);
-            apply({ k, x: (el.clientWidth - el.clientWidth * k) / 2, y: (el.clientHeight - el.clientHeight * k) / 2 });
-          } else fit();
-        }
+        // Without these the browser lays the drawing out in the panel at its own size.
         svg.removeAttribute("width");
         svg.removeAttribute("height");
+        let enlarge: ((centre: Element | undefined) => void) | undefined;
+        if (el && box.width) {
+          el.style.aspectRatio = String(ratio);
+          const wide = Math.max(1, el.clientWidth - 16);
+          // On a phone the whole map is a thumbnail: start at a size that can be read.
+          if (el.clientWidth < 700) {
+            actual.current = Math.max(box.width / wide, 0.01);
+            const k = clamp(actual.current, 1, 2.5);
+            apply({ k, x: (el.clientWidth - el.clientWidth * k) / 2, y: (el.clientHeight - el.clientHeight * k) / 2 });
+          } else {
+            const most = Math.max(LOW, Math.round(window.innerHeight * HIGH));
+            const whole = Math.min(wide / box.width, (most - 16) / box.height);
+            const scale = Math.max(whole, READABLE / TEXT);
+            const high = clamp(Math.ceil(box.height * scale) + 16, LOW, most);
+            el.style.aspectRatio = `${el.clientWidth} / ${high}`;
+            const fitted = Math.min(wide / box.width, (el.clientHeight - 16) / box.height);
+            actual.current = Math.max(1 / fitted, 0.01);
+            fit();
+            if (scale > whole) enlarge = (centre) => openAt(el, svg, scale / fitted, centre);
+          }
+        }
         // Its machines can be selected, so it is a group of things, not a picture.
         svg.setAttribute("role", "group");
         svg.setAttribute("aria-label", t("Network map"));
@@ -107,6 +148,8 @@ export function Topology({ id, layers, focus, clients = false, ratio = 16 / 9, o
           const parts = [...svg.querySelectorAll<SVGGElement>(`[data-excaliplant-hook-id="${key}"]`)];
           return parts.length ? [{ key, hook, parts }] : [];
         });
+        const of = (kind: string) => nodes.find((n) => n.hook.kind === kind)?.parts[0];
+        enlarge?.(of("gateway") ?? of("internet"));
         setDrawn(({ number }) => ({ number: number + 1, nodes }));
         for (const cls of [".host", ".guest", ".switch", ".gateway", ".ap", ".client", ".service", ".internet"]) {
           cleanup.push(onHook(svg, cls, ({ detail }) => {

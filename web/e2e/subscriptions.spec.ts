@@ -92,7 +92,7 @@ for (const [answer, fulfil] of [
   await page.goto("/#/subscriptions");
   await expect(page.getByTestId("sub-steps")).toBeVisible();
   await expect(page.getByTestId("loading")).toBeVisible();
-  await expect(tile(page, "crunchyroll")).toHaveCount(0);
+  await expect(tile(page, "crunchyroll")).toBeHidden();
   release();
   await expect(tile(page, "crunchyroll")).toBeVisible();
   const first = (await tile(page, "crunchyroll").boundingBox())!.y;

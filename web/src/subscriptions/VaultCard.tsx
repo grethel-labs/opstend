@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, type Job } from "../api";
 import { Icon } from "../components/Icon";
 import { useJobFlow } from "../components/jobFlow";
-import { Button, Field, Section, type ActionResult } from "../elements";
+import { Button, Field, Section, type ActionResult, Waits } from "../elements";
 import { useLang, useT, useTn, when } from "../lib";
 import { JobsLine } from "./JobsLine";
 import type { Use, VaultState } from "./model";
@@ -46,10 +46,8 @@ export function useStateText() {
 /** The password manager as a source: its state, what needs a person, the setup steps and the
  * sign-in that becomes a job. The client secret and the master password live only in this form
  * and are emptied as soon as they were sent, whatever the answer. */
-export function VaultCard({ reload, uses, onState, onAnswer }: {
+export function VaultCard({ reload, uses, onState }: {
   reload: () => Promise<unknown>; uses: Use[]; onState?: (state: ShownState | null) => void;
-  /** Told once the server has answered: from then on the card has its height. */
-  onAnswer?: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -68,8 +66,6 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
     (e: unknown) => (e instanceof ApiError && e.status === 404 ? setAbsent(true) : setError(String((e as Error).message ?? e)))), []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { onState?.(status ? shownState(status.connected, status.state) : null); }, [status, onState]);
-  const answered = status !== null || absent || error !== null;
-  useEffect(() => { if (answered) onAnswer?.(); }, [answered, onAnswer]);
 
   function connect(connected: boolean): Promise<ActionResult> {
     const sent = connected
@@ -89,7 +85,7 @@ export function VaultCard({ reload, uses, onState, onAnswer }: {
   if (absent) return null;
   const card = (inside: ReactNode) => <Section id="subscriptions/vault" name={t("Password manager")}>{inside}</Section>;
   if (error && !status) return card(<div className="banner warn" role="alert">{error}</div>);
-  if (!status) return null;
+  if (!status) return <Waits on />;
   // Without a connection there is nothing to read: the server answers its default state then.
   const state = shownState(status.connected, status.state);
   const missing = [!clientId && t("Client ID"), !clientSecret && t("Client secret"), !password && t("Master password")].filter(Boolean).join(", ");

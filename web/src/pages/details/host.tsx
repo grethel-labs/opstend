@@ -79,7 +79,7 @@ export function HostDetail({ id }: { id: string }) {
           <h1>{h.name}</h1>
           <p className="muted" data-testid="host-kind">{platformLabel(h)} · {h.os} · {h.address}{h.hostname && h.hostname !== h.name && <> · <span data-testid="machine-name">{t("Machine name: {name}", { name: h.hostname })}</span></>}</p>
         </div>
-        <div className="row detail-actions">
+        <div className="row detail-actions" data-together="">
           <State tone={state.tone}>{state.word}</State>
           <Link id="host/map" name={t("On the map")} to={`/network/topology?focus=${encodeURIComponent(h.id)}`} look="plain" icon="map" />
           <PublishPort preset={{ kind: "host", id: h.id }} />

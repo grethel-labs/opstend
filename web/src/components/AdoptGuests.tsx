@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Button, Choice, Field, List, Section, type ActionResult } from "../elements";
+import { Button, Choice, Field, List, Section, type ActionResult, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 
 type Candidate = { guest: string; name: string; kind: string; address: string; ways: string[]; reason: string; fits: boolean };
@@ -10,14 +10,14 @@ type HostKey = { key: string; fingerprint: string };
 export function AdoptGuests({ onStart }: { onStart: (taskId: string) => void }) {
   const t = useT();
   const isAdmin = useCan("admin");
-  const { data } = useData<{ guests: Candidate[] }>("/api/adoptable-guests");
+  const { data, waiting } = useData<{ guests: Candidate[] }>("/api/adoptable-guests");
   const [open, setOpen] = useState<Candidate | null>(null);
   const [hostKey, setHostKey] = useState<HostKey | null>(null);
   const [way, setWay] = useState("login");
   const [user, setUser] = useState("root");
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
-  if (!data || data.guests.length === 0) return null;
+  if (!data || data.guests.length === 0) return <Waits on={waiting} />;
 
   async function choose(c: Candidate) {
     setError(null);

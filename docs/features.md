@@ -128,7 +128,7 @@ with fixed checks and switches only to a better one; the previous model stays as
     <td><img src="screenshots/ai.png" alt="AI settings" /><br /><sub><b>AI settings:</b> models, permissions with what they add, and the automatic model search.</sub></td>
   </tr>
   <tr>
-    <td><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/topology-dark.png" /><img src="screenshots/topology.png" alt="Network topology" /></picture><br /><sub><b>Topology</b> drawn with <a href="https://github.com/grethel-labs/excaliplant">excaliplant</a>: clickable, fixed aspect ratio, layers for cabling, networks and access.</sub></td>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="screenshots/topology-dark.png" /><img src="screenshots/topology.png" alt="Network topology" /></picture><br /><sub><b>Topology</b> drawn with <a href="https://github.com/grethel-labs/excaliplant">excaliplant</a>: clickable, as high as the drawing, layers for cabling, networks and access.</sub></td>
     <td><img src="screenshots/cluster.png" alt="Cluster and roles" /><br /><sub><b>Cluster:</b> roles spread over nodes by capacity and labels, with Raft voters chosen for the failure you want to survive.</sub></td>
   </tr>
 </table>

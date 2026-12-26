@@ -820,7 +820,7 @@
  "Claude returned HTTP status {status}.": "Claude devolvió el estado HTTP {status}.",
  "Clear the previous client secret": "Borrar el secreto de cliente anterior",
  "Cleared away at {time} if not started": "Se elimina a las {time} si no se inicia",
- "Click an element. The map keeps a fixed aspect ratio and lays itself out to fit.": "Haz clic en un elemento. El mapa mantiene proporciones fijas y se ajusta al espacio.",
+ "Click an element. Drag the map to move it, and zoom to read it.": "Haz clic en un elemento. Arrastra el mapa para moverlo y amplíalo para leerlo.",
  "Client ID": "ID de cliente",
  "Client configuration for this host": "Configuración de cliente para este host",
  "Client id": "Client id",

@@ -69,7 +69,7 @@ export function GuestDetail({ id }: { id: string }) {
       </div>
 
       {canAct && (
-        <div className="row detail-actions">
+        <div className="row detail-actions" data-together="">
           {power.map((p) => (
             <Button key={p.action} id={`guest/power/${p.action}`} name={t(p.en)} icon={p.icon} look={p.action === "stop" ? "danger" : "plain"}
               effect="change" onPress={() => job("power", { action: p.action })} />

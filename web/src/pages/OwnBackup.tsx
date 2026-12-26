@@ -5,7 +5,7 @@ import { api } from "../api";
 import { AuditYears } from "../components/AuditYears";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/Loading";
-import { Button, Dialog, Link, Section, State, Table, Text, type ActionResult } from "../elements";
+import { Button, Dialog, Link, Section, State, Table, Text, type ActionResult, Waits } from "../elements";
 import { ONLINE_DEMO } from "../mode";
 import { size, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { Flow, type Thing } from "../look/drawings";
@@ -181,7 +181,7 @@ type KeyState = { id: string; secrets: number; rotated_at: string | null; rotati
 function DataKey() {
   const t = useT();
   const lang = useLang();
-  const { data, reload } = useData<KeyState>("/api/data-key", ["tick"]);
+  const { data, reload, waiting: unanswered } = useData<KeyState>("/api/data-key", ["tick"]);
   const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -191,7 +191,7 @@ function DataKey() {
     const timer = window.setInterval(reload, 2000);
     return () => window.clearInterval(timer);
   }, [data?.rotating, reload]);
-  if (!data) return null;
+  if (!data) return <Waits on={unanswered} />;
   async function replace(): Promise<ActionResult> {
     setError(null);
     try {

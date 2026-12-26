@@ -2,6 +2,7 @@
 export { Inside, Page, useHold, usePage } from "./Page";
 export { useElement, type ElementProps } from "./useElement";
 export { PageLoading, type PageView } from "./view";
+export { Waits, useTurns } from "./turns";
 export type * from "./types";
 export { act, pageContext, type Did, type Wanted } from "./zorec";
 // parts: they show something

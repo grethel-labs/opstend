@@ -8,7 +8,7 @@ import { moodFor, type FleetState } from "../components/mascot/status";
 import { Loading } from "../components/Loading";
 import { Pill } from "../components/Pill";
 import { useJobFlow } from "../components/jobFlow";
-import { BigFact, Button, Fact, Facts, Link, List, Meter, Section, State, Text, type Tone } from "../elements";
+import { BigFact, Button, Fact, Facts, Link, List, Meter, Section, State, Text, Waits, type Tone } from "../elements";
 import { behind, rowState, useStateWord } from "../jobs/way";
 import { clock, gb, go, OverviewContext, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
 import { Stations } from "../look/drawings";
@@ -46,7 +46,7 @@ export function Operations() {
   const t = useT();
   const { session } = useSession();
   const data = useContext(OverviewContext) as Overview | null;
-  const own = useData<OwnBackupState>(useCan("admin") ? "/api/disaster" : null, ["tick"]).data;
+  const { data: own, waiting: unanswered } = useData<OwnBackupState>(useCan("admin") ? "/api/disaster" : null, ["tick"]);
   const flow = useJobFlow();
   if (!data) return <Loading />;
   const c = data.counts;
@@ -69,6 +69,7 @@ export function Operations() {
       <Waiting decisions={data.decisions} flow={flow} />
 
       {/* Without a majority this node may show an older state; do not judge from it. */}
+      <Waits on={unanswered} />
       {own && data.cluster.quorum !== false && (!own.kit || own.stale) && (
         <div className="banner warn" role="status">
           <Icon name="alert" />
