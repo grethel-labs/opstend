@@ -25,8 +25,10 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import Result, Runner
+from opstend.agent_rules import SCAN_NAME
 
 log = logging.getLogger("opstend.agent")
 
@@ -48,6 +50,7 @@ class Entry:
     live: bool = True  # started by this agent process, not read from the file
     stopped: bool = False
     folder: str = ""  # the temporary folder of a command that may be cut off
+    container: str = ""  # the scanner it runs, to be removed when stopped
 
 
 def _digest(key: str) -> str:
@@ -110,6 +113,7 @@ class Registry:
                         **{name: raw[name] for name in kinds},
                         until=float(raw["until"]),
                         folder=str(raw.get("folder", "")),
+                        container=_scanner(str(raw.get("container", ""))),
                         live=False,
                     )
 
@@ -149,7 +153,15 @@ class Registry:
         kept = {e.folder for e in self.entries.values() if self.alive(e)}
         return [f for f in SCRATCH.glob(f"{PREFIX}*") if str(f) not in kept]
 
-    def add(self, key: str, pid: int, stoppable: bool, limit: float, folder: str = "") -> str:
+    def add(
+        self,
+        key: str,
+        pid: int,
+        stoppable: bool,
+        limit: float,
+        folder: str = "",
+        container: str = "",
+    ) -> str:
         ident = secrets.token_hex(8)
         stat = _stat(pid)
         self.entries[ident] = Entry(
@@ -160,6 +172,7 @@ class Registry:
             stoppable=stoppable,
             until=time.time() + limit + self.grace,
             folder=folder,
+            container=container,
         )
         self._save()
         return ident
@@ -191,6 +204,9 @@ class Registry:
         """Stop the stoppable commands of this key that run now, gently first. What still
         runs afterwards is returned; commands that start later are not touched."""
         asked = [e for e in self.running(key) if e.stoppable]
+        containers = [e.container for e in asked if e.container]
+        # A container is not ended by ending the command that started it.
+        await self._remove_containers(containers)
         for entry in asked:
             entry.stopped = True
             self.signal(entry, signal.SIGTERM)
@@ -201,7 +217,38 @@ class Registry:
             if sig is not None:
                 for entry in asked:
                     self.signal(entry, sig)
+        # Again: a command ended before its container existed may have made it since.
+        await self._remove_containers(containers)
         return self.running(key)
+
+    async def _remove_containers(self, names: list[str]) -> None:
+        """Exactly these, each a name the rules judged; one that is gone is no error."""
+        for name in names:
+            removal = ["podman", "rm", "--force", "--ignore", "--time=0", name]
+            try:
+                done = await Runner().run(removal, check=False, timeout=60)
+            except Exception as exc:  # the command is ended all the same
+                log.warning("could not remove %s: %s", name, exc)
+                continue
+            if done.code:
+                log.warning("could not remove %s: %s", name, done.stderr[-200:])
+
+
+def _scanner(name: str) -> str:
+    """`name` if it is a scanner's, else nothing: never a pattern, never another one."""
+    return name if SCAN_NAME.fullmatch(name) else ""
+
+
+def scan_container(argv: list[str]) -> str:
+    """The name of the scanner this command starts, "" for every other command."""
+    if argv[:2] != ["podman", "run"]:
+        return ""
+    for arg in argv[2:]:
+        if not arg.startswith("-"):
+            break
+        if arg.startswith("--name="):
+            return _scanner(arg.removeprefix("--name="))
+    return ""
 
 
 def remove_folders(folders: list[Path]) -> None:
@@ -219,8 +266,13 @@ class TrackedRunner(Runner):
     stoppable: bool = False
     _ident: str = ""
     _folder: str = ""
+    _container: str = ""
     # Kept here too: the registry drops an entry as soon as its command is gone.
     _entry: Entry | None = None
+
+    async def run(self, argv: list[str], **kw: Any) -> Result:
+        self._container = scan_container(argv)
+        return await super().run(argv, **kw)
 
     def _own_group(self) -> bool:
         return self.stoppable
@@ -240,7 +292,9 @@ class TrackedRunner(Runner):
 
     def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
         if self.registry is not None:
-            self._ident = self.registry.add(self.key, proc.pid, self.stoppable, limit, self._folder)
+            self._ident = self.registry.add(
+                self.key, proc.pid, self.stoppable, limit, self._folder, self._container
+            )
             self._entry = self.registry.entries[self._ident]
 
     def _kill(self, proc: asyncio.subprocess.Process) -> None:

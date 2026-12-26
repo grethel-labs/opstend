@@ -1,6 +1,7 @@
 """Two long commands end with their job (#895): the copy outside the fleet and the scan."""
 
 import asyncio
+import json
 import os
 import signal
 import subprocess
@@ -83,3 +84,101 @@ async def test_a_renewed_token_is_kept_when_the_copy_is_ended(monkeypatch):
         finally:
             inflight.CURRENT.reset(token)
     assert asked == [True, False]
+
+
+SCAN = "opstend-scan-0123456789abcdef"
+
+
+@pytest.mark.parametrize(
+    "argv, name",
+    [
+        (["podman", "run", "--rm", f"--name={SCAN}", "img"], SCAN),
+        (["podman", "run", "img", f"--name={SCAN}"], ""),  # an argument of the container
+        (["podman", "run", "--name=notes-app", "img"], ""),
+        (["podman", "run", f"--name={SCAN}x", "img"], ""),
+        (["podman", "rm", f"--name={SCAN}"], ""),
+    ],
+)
+def test_only_a_scanner_is_removed_by_its_name(argv, name):
+    from opstend import agent_commands
+
+    assert agent_commands.scan_container(argv) == name
+
+
+async def test_stopping_a_scan_removes_exactly_its_container(tmp_path, monkeypatch):
+    from opstend import agent_commands
+    from opstend.adapters.runner import Result, Runner
+
+    removed: list[list[str]] = []
+
+    async def run(self, argv, **kw):
+        removed.append(argv)
+        return Result(argv, 0, "", "")
+
+    monkeypatch.setattr(Runner, "run", run)
+    registry = agent_commands.Registry(tmp_path / "commands.json", grace=0.1)
+    process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+    try:
+        registry.add("job", process.pid, True, 60, container=SCAN)
+        assert json.loads((tmp_path / "commands.json").read_text())
+        await registry.stop("job")
+    finally:
+        process.kill()
+        process.wait()
+    assert removed and all(
+        c == ["podman", "rm", "--force", "--ignore", "--time=0", SCAN] for c in removed
+    )
+
+
+@pytest.mark.parametrize("old_agent", [False, True])
+async def test_the_scan_runs_under_a_name_and_without_one_for_an_older_agent(old_agent):
+    from opstend.adapters.runner import Result
+    from opstend.core import inflight
+    from opstend.security import isolated
+
+    seen: list[tuple[list[str], bool]] = []
+
+    class Host:
+        async def run(self, argv, **kw):
+            seen.append((argv, inflight.is_stoppable()))
+            if old_agent and any(a.startswith("--name=") for a in argv):
+                raise PermissionError("the scanner is not run with --name")
+            return Result(argv, 0, "{}", "")
+
+    mode = isolated.SBOM
+    done = await isolated._scan_run(
+        Host(), lambda name: isolated.scan_command("trivy", mode, image_id="a" * 64, name=name)
+    )
+    assert done[0] == 0 and len(seen) == (2 if old_agent else 1)
+    assert seen[0][1] and any(a.startswith("--name=opstend-scan-") for a in seen[0][0])
+
+
+async def test_the_scans_volume_goes_also_when_its_job_was_ended():
+    from opstend.adapters.runner import Result
+    from opstend.core import inflight
+    from opstend.security import isolated
+
+    ran: list[list[str]] = []
+
+    class Host:
+        @inflight.counted
+        async def run(self, argv, **kw):
+            ran.append(argv)
+            return Result(argv, 0, "", "")
+
+    token = inflight.CURRENT.set(inflight.Commands(stop=True))
+    try:
+        await isolated._clear(Host(), ["podman", "volume", "rm", "--force", "v"], 60)
+    finally:
+        inflight.CURRENT.reset(token)
+    assert ran == [["podman", "volume", "rm", "--force", "v"]]
+
+
+def test_the_agent_takes_the_named_scan():
+    from opstend import agent_rules
+    from opstend.security import images, isolated
+
+    argv = isolated.scan_command(images.TRIVY, isolated.SBOM, image_id="a" * 64, name=SCAN)
+    agent_rules.check(argv[0], argv[1:])
+    with pytest.raises(PermissionError):
+        agent_rules.check(argv[0], [a.replace(SCAN, "notes-app") for a in argv[1:]])

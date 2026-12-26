@@ -83,6 +83,17 @@ def stoppable(flag: bool = True, *, keep_result: bool = False) -> Iterator[None]
 
 
 @contextlib.contextmanager
+def apart() -> Iterator[None]:
+    """What runs inside is not part of the job any more: for clearing away after a job
+    was ended, when it starts no new command."""
+    token = CURRENT.set(None)
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)
+
+
+@contextlib.contextmanager
 def tagged(key: str, flag: bool) -> Iterator[None]:
     """A node runs a command for the leader: with the key and mark the leader gave."""
     token = _KEY.set(key)

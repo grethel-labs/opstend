@@ -34,7 +34,7 @@ from typing import Any
 
 from opstend.adapters.runner import Result
 from opstend.agent_rules import SCANNED_IMAGE
-from opstend.core import journal
+from opstend.core import inflight, journal
 from opstend.i18n import tr
 from opstend.workloads import pulling
 
@@ -116,6 +116,7 @@ def scan_command(
     image_id: str,
     volume: str | None = None,
     seconds: int = SCAN_SECONDS,
+    name: str | None = None,
 ) -> list[str]:
     """The one form in which the scanner runs; see `agent_rules._scanner_run`."""
     target = (
@@ -123,11 +124,12 @@ def scan_command(
         if (mode.archive or mode.files) and volume
         else [f"--mount=type=image,source={image_id},target={SCANNED_IMAGE}"]
     )
+    run = [*_RUN, f"--name={name}"] if name else _RUN
     if mode.files:
         tool = ["config", "--quiet", "--skip-version-check", "--skip-check-update"]
         tool += ["--format", mode.fmt, "--misconfig-scanners", mode.misconfig or "", "/scan"]
         return [
-            *_RUN, f"--timeout={seconds}", *target, trivy, *tool,
+            *run, f"--timeout={seconds}", *target, trivy, *tool,
         ]  # fmt: skip
     tool = ["image" if mode.archive else "rootfs", "--quiet", "--skip-version-check"]
     tool += ["--offline-scan", "--format", mode.fmt]
@@ -137,7 +139,7 @@ def scan_command(
         tool += ["--image-config-scanners", mode.config]
     tool += list(mode.extra)
     tool += ["--input", f"/scan/{image_id}.tar"] if mode.archive else [SCANNED_IMAGE]
-    return [*_RUN, f"--timeout={seconds}", *target, trivy, *tool]
+    return [*run, f"--timeout={seconds}", *target, trivy, *tool]
 
 
 def save_command(image_id: str, volume: str) -> list[str]:
@@ -164,6 +166,29 @@ async def _run(
         text = str(exc)
         return (124 if "timed out" in text else 1), "", text
     return result.code, result.stdout, result.stderr
+
+
+async def _scan_run(
+    runner: Any, argv: Callable[[str | None], list[str]]
+) -> tuple[int, str, str]:
+    """Run the scanner under a name of its own, by which the agent ends and removes it
+    when its job is ended. An agent of an earlier version does not know the name."""
+    name = f"opstend-scan-{uuid.uuid4().hex[:16]}"
+    with inflight.stoppable():
+        done = await _run(runner, argv(name), SCAN_SECONDS + 60)
+    if done[0] == 126:
+        done = await _run(runner, argv(None), SCAN_SECONDS + 60)
+    return done
+
+
+async def _clear(runner: Any, argv: list[str], seconds: int) -> None:
+    """Remove what a scan made, also when its job was ended and starts nothing more."""
+
+    async def remove() -> None:
+        with inflight.apart():
+            await _run(runner, argv, seconds)
+
+    await asyncio.shield(remove())
 
 
 async def _pull(runner: Any, ref: str, seconds: int, out: Outcome) -> tuple[int, str]:
@@ -271,7 +296,7 @@ async def scan_leaving_nothing(
         return await scan(runner, trivy, ref, mode, known)
     finally:
         if had.code != 0 and not keep():
-            await runner.run(["podman", "image", "rm", ref], check=False, timeout=120)
+            await _clear(runner, ["podman", "image", "rm", ref], 120)
 
 
 async def _scan(
@@ -305,14 +330,15 @@ async def _scan(
                 out.kind = "refused" if saved[0] == 126 else "failed"
                 out.reason = tr("the image could not be prepared: {error}", error=_last(saved[2]))
                 return out
-        code, text, err = await _run(
+        code, text, err = await _scan_run(
             runner,
-            scan_command(trivy, mode, image_id=out.image_id, volume=volume),
-            SCAN_SECONDS + 60,
+            lambda name: scan_command(
+                trivy, mode, image_id=out.image_id, volume=volume, name=name
+            ),
         )
     finally:
         if volume:
-            await _run(runner, ["podman", "volume", "rm", "--force", volume], 60)
+            await _clear(runner, ["podman", "volume", "rm", "--force", volume], 60)
     _classify(out, mode, code, text, err)
     if out.kind:
         log.warning("scan %s of %s: %s", mode.name, ref, out.reason)
@@ -364,11 +390,12 @@ async def scan_files(
             out.kind = "refused" if put[0] == 126 else "failed"
             out.reason = tr("the files could not be prepared: {error}", error=_last(put[2]))
             return out
-        code, text, err = await _run(
-            runner, scan_command(trivy, mode, image_id="", volume=volume), SCAN_SECONDS + 60
+        code, text, err = await _scan_run(
+            runner,
+            lambda name: scan_command(trivy, mode, image_id="", volume=volume, name=name),
         )
     finally:
-        await _run(runner, ["podman", "volume", "rm", "--force", volume], 60)
+        await _clear(runner, ["podman", "volume", "rm", "--force", volume], 60)
     _classify(out, mode, code, text, err)
     if out.kind:
         log.warning("scan %s of %s: %s", mode.name, name, out.reason)

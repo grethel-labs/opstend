@@ -1219,6 +1219,8 @@ SCANNER = re.compile(
     r"docker\.io/aquasec/trivy:[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}@sha256:[0-9a-f]{64}"
 )
 SCAN_VOLUME = re.compile(r"opstend-trivy-[0-9a-f]{12,32}")
+# A container lives on apart from `podman run`: ended with its job by this name.
+SCAN_NAME = re.compile(r"opstend-scan-[0-9a-f]{16}")
 SCAN_ARCHIVE = re.compile(r"/scan/[0-9a-f]{64}\.tar")
 SAVED_ARCHIVE = re.compile(
     r"/var/lib/containers/storage/volumes/(opstend-trivy-[0-9a-f]{12,32})/_data/([0-9a-f]{64})\.tar"
@@ -1227,6 +1229,7 @@ SCAN_RUN: dict[str, str | re.Pattern[str] | None] = {
     "--rm": None, "--pull": "never", "--read-only": None, "--network": "none",
     "--cap-drop": "ALL", "--cap-add": "DAC_OVERRIDE", "--log-driver": "none", "--security-opt": "no-new-privileges",
     "--memory": re.compile(r"[1-9][0-9]{2,4}m"), "--cpus": re.compile(r"[1-4]"),
+    "--name": SCAN_NAME,
     "--pids-limit": re.compile(r"[1-9][0-9]{2,3}"), "--timeout": re.compile(r"[1-9][0-9]{1,4}"),
     "--tmpfs": re.compile(r"/root/\.cache:rw,noexec,nosuid,size=[1-9][0-9]{1,3}m"),
     "--mount": re.compile(r"type=image,source=[0-9a-f]{64},target=" + re.escape(SCANNED_IMAGE)),
