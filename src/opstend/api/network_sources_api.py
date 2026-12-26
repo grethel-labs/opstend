@@ -10,13 +10,17 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field, SecretStr
 
+from opstend.core.jobs import Context, Job, JobError
 from opstend.i18n import tr
 from opstend.network import modules as network_modules
-from opstend.network.sources import Problem, problem_of
+from opstend.network import unifi_firewall
+from opstend.network.sources import Problem, SourceError, problem_of
 from opstend.network.sources import registry as source_types
+from opstend.network.unifi_firewall import PolicyChange, PolicyError
 from opstend.onboarding import scan
 
 if TYPE_CHECKING:
@@ -69,6 +73,7 @@ def routes(
     rt: Runtime,
     viewer: Callable[..., Any],
     admin: Callable[..., Any],
+    dump: Callable[[Any], Any],
 ) -> None:
     @app.get("/api/network/sources")
     async def list_sources(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
@@ -197,6 +202,59 @@ def routes(
         if probe is None:
             raise HTTPException(409, tr("This source cannot say what its firewall offers."))
         return dict(await probe())
+
+    async def policy_job(source_id: str, body: PolicyChange, s: Any) -> Job:
+        if rt.demo:
+            raise HTTPException(409, tr("The demo has no UniFi console."))
+        try:
+            return await unifi_firewall.build(rt, source_id, body, s.user)
+        except PolicyError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except (SourceError, httpx.HTTPError) as exc:
+            raise HTTPException(502, problem_text(problem_of(exc))) from exc
+
+    @app.get("/api/network/sources/{source_id}/firewall/policies")
+    async def own_policies(source_id: str, _: Any = Depends(admin)) -> list[dict[str, Any]]:
+        """The firewall policies OpsTend made on a UniFi console, with the ids to remove
+        them by."""
+        if rt.demo:
+            return []
+        try:
+            found = unifi_firewall.source_of(rt, source_id)
+            names = {str(z["id"]): str(z.get("name") or z["id"]) for z in await found.zones()}
+            return [
+                {"id": p["id"], "name": p.get("name"), "enabled": p.get("enabled"),
+                 "index": p.get("index"), "text": unifi_firewall.line(p, names)}
+                for p in await found.policies() if unifi_firewall.is_ours(p)
+            ]  # fmt: skip
+        except PolicyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (SourceError, httpx.HTTPError) as exc:
+            raise HTTPException(502, problem_text(problem_of(exc))) from exc
+
+    @app.post("/api/network/sources/{source_id}/firewall/jobs")
+    async def policy_job_of(source_id: str, body: PolicyChange, s: Any = Depends(admin)) -> Any:
+        """Prepare a job that adds firewall policies on a UniFi console, from addresses or
+        networks of the site to others, or removes policies OpsTend made (`remove`: their
+        ids). It does NOT run: a person approves the preview. Addresses in several zones
+        become one policy per pair of zones."""
+        job = await policy_job(source_id, body, s)
+        try:
+            return dump(await rt.engine.preview(job))
+        except JobError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/network/sources/{source_id}/firewall/check")
+    async def policy_check(source_id: str, body: PolicyChange, s: Any = Depends(admin)) -> Any:
+        """Whether such a job could be prepared, and its preview, without preparing it."""
+        job = await policy_job(source_id, body, s)
+        ctx = Context(job=job, store=rt.store, log=lambda m: None)
+        params = job.steps[0].params
+        try:
+            effect = await unifi_firewall.UnifiFirewall(rt).preview(params, ctx)
+        except JobError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return dump({"source": params["source"], "effect": effect})
 
     @app.delete("/api/network/sources/{source_id}")
     async def remove_source(source_id: str, s: Any = Depends(admin)) -> dict[str, bool]:

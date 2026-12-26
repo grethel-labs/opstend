@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import httpx
 
-from opstend import directory_resolver, hostpower, i18n, ssh_keys
+from opstend import directory_resolver, hostpower, i18n, model_release, ssh_keys
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -364,6 +364,7 @@ OWN_ENDPOINT = frozenset(
         "opstend.self_update",
         "panel.action",
         "directory.group_add",
+        "network.unifi_firewall",  # POST /api/network/sources/{id}/firewall/jobs
         "proxmox.firewall",
         "proxmox.firewall_cleanup",
         "entry.image",
@@ -430,6 +431,7 @@ ADMIN_ONLY = frozenset(
         "directory.vm",
         "directory.realm",
         "proxmox.adopt_on_node",
+        "network.unifi_firewall",
         "proxmox.firewall",
         "proxmox.firewall_cleanup",
         "emergency.approve",
@@ -1334,35 +1336,38 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.update": (
             Category.DEPLOY,
-            lambda p: candidates.with_checks(
-                store,
-                p,
-                _stays_stopped(
+            lambda p: model_release.noted(
+                (p.get("images") or {}).values(),
+                candidates.with_checks(
                     store,
                     p,
-                    (
-                        _adapter_update_text(p, w(p))
-                        if p.get("adapter")
-                        else tr(
-                            "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                            workload=w(p),
-                            versions=", ".join(
-                                f"{name} {_version(image)}"
-                                for name, image in sorted(p["images"].items())
-                            ),
-                        )
-                        if any(
-                            str(i).startswith("localhost/opstend-built/")
-                            for i in p["images"].values()
-                        )
-                        else tr(
-                            "Update {workload}: {versions}. First tried on a copy of its data",
-                            workload=w(p),
-                            versions=", ".join(
-                                f"{name} {_version(image)}"
-                                for name, image in sorted(p["images"].items())
-                            ),
-                        )
+                    _stays_stopped(
+                        store,
+                        p,
+                        (
+                            _adapter_update_text(p, w(p))
+                            if p.get("adapter")
+                            else tr(
+                                "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                                workload=w(p),
+                                versions=", ".join(
+                                    f"{name} {_version(image)}"
+                                    for name, image in sorted(p["images"].items())
+                                ),
+                            )
+                            if any(
+                                str(i).startswith("localhost/opstend-built/")
+                                for i in p["images"].values()
+                            )
+                            else tr(
+                                "Update {workload}: {versions}. First tried on a copy of its data",
+                                workload=w(p),
+                                versions=", ".join(
+                                    f"{name} {_version(image)}"
+                                    for name, image in sorted(p["images"].items())
+                                ),
+                            )
+                        ),
                     ),
                 ),
             ),

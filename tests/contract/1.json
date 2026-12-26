@@ -419,6 +419,12 @@
    ],
    "body": []
   },
+  "GET /api/network/sources/{source_id}/firewall/policies": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": []
+  },
   "GET /api/network/topology": {
    "required": [],
    "body": []
@@ -1215,6 +1221,22 @@
     "id"
    ]
   },
+  "MCP prepare_unifi_firewall_change": {
+   "required": [
+    "body:source"
+   ],
+   "body": [
+    "action",
+    "destination",
+    "enabled",
+    "name",
+    "ports",
+    "protocol",
+    "remove",
+    "source",
+    "source_addresses"
+   ]
+  },
   "MCP prepare_update_review": {
    "required": [
     "body:id"
@@ -1929,6 +1951,36 @@
    ],
    "body": [
     "url"
+   ]
+  },
+  "POST /api/network/sources/{source_id}/firewall/check": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": [
+    "action",
+    "destination",
+    "enabled",
+    "name",
+    "ports",
+    "protocol",
+    "remove",
+    "source_addresses"
+   ]
+  },
+  "POST /api/network/sources/{source_id}/firewall/jobs": {
+   "required": [
+    "path:source_id"
+   ],
+   "body": [
+    "action",
+    "destination",
+    "enabled",
+    "name",
+    "ports",
+    "protocol",
+    "remove",
+    "source_addresses"
    ]
   },
   "POST /api/notifications/test": {

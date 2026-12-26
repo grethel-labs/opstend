@@ -334,7 +334,9 @@ own schema (`id`, `repository`, `revision`, `file`, `size`, `sha256`, `template`
   or `added` (by a person or Zorec), with who and when.
 - `checks`: what the engine found when it downloaded the files.
 
-When OpsTend is updated, the entries of the new release are added as suggestions. Nothing
+When OpsTend is updated, or an engine runs a newer release whose table OpsTend fetched
+(see "A new engine release and its table"), the entries of that release are added as
+suggestions. Nothing
 is removed, so a model in use stays choosable after a later release drops it. An entry
 added by hand is never overwritten.
 
@@ -425,6 +427,24 @@ download, and step 2 loads the model again with the new options. The battery dec
 for any replacement; nothing is deleted. Without new options, the same model and profile
 are refused as before. An engine older than this contract reports no digest, and the
 button does not show.
+
+While an engine is newer than the release OpsTend's table is of, the button does not show:
+what differs then is the engine's news, and applying it would undo it.
+
+### A new engine release and its table
+
+Every release of the model service ships its table (`models-table.json`). For each engine
+version that runs or is offered, the leader fetches it from that release on github.com. It
+takes it only if the release workflow of the model service signed the list of the
+release's files (Sigstore), that list names exactly this version and the table's digest,
+and the table has the form OpsTend knows. It goes into the live table once an engine runs
+that version, never before; entries a person added stay as they are.
+
+While the table of an offered version is missing, the update is not prepared by itself:
+Operations says why, and OpsTend tries to fetch again after a while (10 minutes, then
+longer, at most 6 hours). A person can still install it on the application's page; the
+preview says what OpsTend does not know yet. With the update rule **ask**, the job is
+prepared as usual and says the same.
 
 ### Through Zorec
 

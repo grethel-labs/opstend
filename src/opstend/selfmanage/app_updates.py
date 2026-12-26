@@ -20,10 +20,11 @@ import hashlib
 from collections.abc import Callable
 from typing import Any
 
+from opstend import model_release
 from opstend.core.jobs import Step
 from opstend.core.models import Finding
 from opstend.core.policy import Category
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.selfmanage import autonomous
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads.models import Environment, UpdatePolicy, Workload, WorkloadState
@@ -77,6 +78,13 @@ def propose_adapter(
         return [autonomous.not_tried(f"workload/{w.id}", name(w.id), held)]
     ask = offered.asks or w.updates == UpdatePolicy.ASK
     category = Category.PATCH if offered.fixes_only and not ask else Category.UPGRADE
+    lacking = model_release.held(offered.images.values())
+    if lacking and not ask:
+        return [
+            autonomous.table_wait(
+                w.id, name(w.id), model_release.newest(offered.images.values()) or "", lacking
+            )
+        ]
     key = hashlib.sha256(f"{w.id} {offered.version} {_list(offered.images)}".encode()).hexdigest()[
         :12
     ]
@@ -87,8 +95,8 @@ def propose_adapter(
             tr("Update {name} to version {version} of its adapter", name=name(w.id),
                version=offered.version),
             # What changes is listed on the application's page under Versions.
-            tr("Adapter {before} → {after}", before=offered.current or "–",
-               after=offered.version),
+            joined([tr("Adapter {before} → {after}", before=offered.current or "–",
+                       after=offered.version), *([lacking] if lacking else [])], " · "),
             steps,
             key=f"adapter-update:{w.id}:{key}",
             budget=f"app-update:{w.id}",
@@ -179,7 +187,11 @@ def propose(
         due = [i for i in news.due() if i not in stale]
         known = notes_of.get(w.id)
         fixed = _fixed(known, due)
-        if due and w.id not in reviewed:
+        lacking = model_release.held(i.candidate for i in due)
+        if due and w.id not in reviewed and lacking and w.updates != UpdatePolicy.ASK:
+            version = model_release.newest(i.candidate for i in due) or ""
+            out.append(autonomous.table_wait(w.id, name(w.id), version, lacking))
+        elif due and w.id not in reviewed:
             images = {i.service: i.candidate for i in due}
             only_fixes = all(i.kind in FIXES for i in due)
             category = Category.PATCH if only_fixes else Category.UPGRADE
@@ -191,10 +203,13 @@ def propose(
                     category,
                     f"workload/{w.id}",
                     tr("Update {name}", name=name(w.id)),
-                    tr("Newer: {versions}. Fixes the security advisories {advisories}.",
-                       versions=_list(images), advisories=", ".join(fixed))
-                    if fixed
-                    else tr("Newer: {versions}", versions=_list(images)),
+                    joined([
+                        tr("Newer: {versions}. Fixes the security advisories {advisories}.",
+                           versions=_list(images), advisories=", ".join(fixed))
+                        if fixed
+                        else tr("Newer: {versions}", versions=_list(images)),
+                        *([lacking] if lacking else []),
+                    ], " · "),
                     [Step(action="workload.update", params={"workload": w.id, "images": images})],
                     key=f"app-update:{w.id}:{key}",
                     budget=f"app-update:{w.id}",

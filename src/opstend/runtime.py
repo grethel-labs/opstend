@@ -128,6 +128,7 @@ from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
+from opstend.network import unifi_firewall
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.proxmox import firewall_confirm
 from opstend.proxmox import firewall_job as pve_firewall_job
@@ -219,6 +220,7 @@ FEATURES = [
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,
+    datakey.RESEAL_FEATURE,
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,
@@ -517,6 +519,7 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(pve_firewall_job.FirewallWrite(self))
+        self.registry.register(unifi_firewall.UnifiFirewall(self))
         self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
         self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))

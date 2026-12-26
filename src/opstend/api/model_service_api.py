@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import i18n
+from opstend import i18n, model_release
 from opstend import model_service as ms
 from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Job, Step
@@ -574,8 +574,10 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                 }  # fmt: skip
                 row["discovery"] = model_candidates.discovery(listed, _approved(w))
                 running = mt.get(said[0], rt.store) if said[0] else None
-                row["options_changed"] = running is not None and engine_control.runs_other_entry(
-                    listed, model_replace.engine_entry(running)
+                row["options_changed"] = (
+                    running is not None
+                    and not model_release.ahead(rt.store, (x.image or "" for x in w.services))
+                    and engine_control.runs_other_entry(listed, model_replace.engine_entry(running))
                 )
             except engine_control.ControlError as exc:  # said, not hidden; details in the log
                 log.warning("engine %s: %s", w.id, exc)
@@ -772,8 +774,11 @@ def table_routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator:
                 409, tr("OpsTend does not know which model {engine} runs.", engine=engine["id"])
             )
         # The same model and profile again: only to apply the options the table has now.
-        refresh = old == body.to and engine_control.runs_other_entry(
-            listed, model_replace.engine_entry(entry)
+        images = (str(x.get("image") or "") for x in engine.get("services") or [])
+        refresh = (
+            old == body.to
+            and not model_release.ahead(rt.store, images)
+            and engine_control.runs_other_entry(listed, model_replace.engine_entry(entry))
         )
         if old == body.to and previous == body.profile and not refresh:
             raise HTTPException(409, tr("{engine} runs {model} with the profile {profile} already.",
