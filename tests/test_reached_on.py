@@ -3,7 +3,9 @@ where an application is asks `Workload.reached_on` (#926)."""
 
 from types import SimpleNamespace
 
-from opstend import directory_dns
+import pytest
+
+from opstend import actions, directory_dns
 from opstend.core.models import Host, Platform
 from opstend.core.store import Store
 from opstend.entry import endpoint as endpoints
@@ -46,3 +48,20 @@ def test_the_name_in_the_directory_leads_to_the_server(monkeypatch):
         rt = SimpleNamespace(store=fleet(passed))
         names, _ambiguous = directory_dns.wanted_names(rt)
         assert names["mqtt"] == address
+
+
+@pytest.mark.parametrize("action", ["publication.withdraw", "publication.remove"])
+@pytest.mark.parametrize("exposure", ["public", "lan"])
+def test_taking_a_name_away_says_when_the_port_opens_again(action, exposure):
+    store = fleet(True)
+    doc = store.get("workload", "mqtt")
+    doc["services"][0]["ports"][0].update(exposure=exposure, hostname="a.example.org")
+    store.put("workload", "mqtt", doc)
+    pub = {"workload_id": "mqtt", "port": 1883, "hostname": "a.example.org", "state": "live"}
+    store.put("publication", "pub", pub)
+    said = actions.descriptions(store)[action][1]({"publication": "pub"})
+    again = "Port 1883 of server is then open again for everyone who reaches server."
+    assert (again in said) is (exposure == "public")
+    # A second name for the same port keeps it closed.
+    store.put("publication", "other", {**pub, "hostname": "b.example.org"})
+    assert again not in actions.descriptions(store)[action][1]({"publication": "pub"})

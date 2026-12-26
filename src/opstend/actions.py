@@ -659,6 +659,45 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     return said
 
 
+def _reopens(store: Store, pub_id: str, said: str) -> str:
+    """`said`, and where the entry kept a port closed to everyone else: that it opens
+    again when the last name for it goes."""
+    from opstend.deploy.spec import Exposure
+    from opstend.workloads.models import Workload
+
+    doc = store.get("publication", pub_id) or {}
+    app = str(doc.get("workload_id") or "")
+    found = store.get("workload", app) if app else None
+    if not found:
+        return said
+    w = Workload.model_validate(found)
+    served = (app, doc.get("port"))
+    others = any(
+        (x.get("workload_id"), x.get("port")) == served and x.get("state", "live") == "live"
+        for x in store.list("publication")
+        if x.get("hostname") != doc.get("hostname")
+    )
+    ports = [
+        w.host_port(port.container)
+        for service in w.services
+        for port in service.ports
+        if port.container == doc.get("port") and port.exposure == Exposure.PUBLIC
+    ]
+    if others or not ports or w.reached_on() is None:
+        return said
+    return joined(
+        [
+            said,
+            tr(
+                "Port {port} of {host} is then open again for everyone who reaches {host}.",
+                port=ports[0],
+                host=_name(store, "host", w.reached_on()),
+            ),
+        ],
+        " ",
+    )
+
+
 def _target_check(doc: dict[str, Any]) -> str:
     from opstend.entry import trust
 
@@ -1292,17 +1331,26 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "publication.withdraw": (
             Category.QUARANTINE,
-            lambda p: tr(
-                "Withdraw public access ({hostname})",
-                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _reopens(
+                store,
+                p["publication"],
+                tr(
+                    "Withdraw public access ({hostname})",
+                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                ),
             ),
         ),
         "publication.publish": (Category.NETWORK, lambda p: _publish_effect(store, p)),
         "publication.remove": (
             Category.NETWORK,
-            lambda p: tr(
-                "Remove the public entry {hostname}: the name no longer leads to the application",
-                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _reopens(
+                store,
+                p["publication"],
+                tr(
+                    "Remove the public entry {hostname}: the name no longer leads to the "
+                    "application",
+                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                ),
             ),
         ),
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),

@@ -3257,6 +3257,7 @@
  "Port {port} of the entry's host is taken by the entry, OpsTend or its VPN. Choose another public port.": "El puerto {port} del host de la entrada lo usan la entrada, OpsTend o su VPN. Elige otro puerto público.",
  "Port {port} of {host} is meant for the public entry. Until a name is published for it, it is open for everyone who reaches {host}; after that only the entry and the VPN reach it.": "El puerto {port} de {host} está pensado para la entrada pública. Hasta que se publique un nombre para él, está abierto para todos los que llegan a {host}; después solo llegan a él la entrada y la VPN.",
  "Port {port} of {host} is meant for the public entry: only the entry and the VPN reach it.": "El puerto {port} de {host} está pensado para la entrada pública: solo llegan a él la entrada y la VPN.",
+ "Port {port} of {host} is then open again for everyone who reaches {host}.": "Después el puerto {port} de {host} vuelve a estar abierto para todos los que llegan a {host}.",
  "Port {port} of {service} becomes reachable from the internet": "El puerto {port} de {service} pasa a ser accesible desde internet",
  "Port {port} of {service} becomes reachable in your network": "El puerto {port} de {service} pasa a ser accesible en tu red",
  "Ports": "Puertos",
