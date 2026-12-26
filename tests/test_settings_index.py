@@ -377,3 +377,30 @@ def test_a_waiting_job_with_a_value_of_the_wrong_shape_fails_and_changes_nothing
     assert done["state"] == "failed", done
     assert "A number is needed." in str(done)
     assert rt.store.get("workload", app)["settings"] == before
+
+
+# -- the same at installation (#830) -------------------------------------------
+
+
+@pytest.mark.parametrize("path", ["/api/workloads", "/api/workloads/preview"])
+def test_an_installation_takes_only_values_of_their_kind(client: Any, path: str) -> None:
+    adapter = client.rt.store.get("workload", "media-library")["adapter"]
+    request = {"adapter": adapter, "id": "second", "name": "Second", "host": ""}
+    for name, value, sentence in (
+        ("max_streams", "many", "A number is needed."),
+        ("guests", "maybe", "Yes or no (true or false) is needed."),
+    ):
+        r = client.post(path, json={**request, "settings": {name: value}})
+        assert r.status_code == 422, (name, r.text)
+        assert sentence in r.json()["detail"]
+    assert client.rt.store.get("workload", "second") is None
+
+
+def test_a_stored_value_of_the_wrong_kind_does_not_hold_up_another_change(client: Any) -> None:
+    """Only values given now are judged: what an earlier version stored stays."""
+    rt = client.rt
+    doc = rt.store.get("workload", "media-library")
+    rt.store.put("workload", "media-library", {**doc, "settings": {**doc["settings"], "guests": "maybe"}})
+    r = client.post("/api/workloads/media-library/settings", json={"settings": {"max_streams": "7"}})
+    assert r.status_code == 200, r.text
+    assert approve(client, r.json())["state"] == "succeeded"
