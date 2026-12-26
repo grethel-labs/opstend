@@ -1,5 +1,8 @@
 """A compromised workload must not reach the host or the local network."""
 
+import re
+from fnmatch import fnmatch
+
 import pytest
 
 from opstend.workloads import isolation
@@ -28,7 +31,7 @@ def test_the_host_is_closed_to_every_workload_and_the_lan_unless_allowed():
     assert 'iifname { "podman1", "podman2" } drop' in to_host, "also for LAN-allowed workloads"
     assert to_host.index("th dport 53 accept") < to_host.index("} drop")
     assert "podman0" not in to_host, "other people's containers are not touched"
-    drops = [line for line in through.splitlines() if line.strip().endswith("drop")]
+    drops = [line for line in through.splitlines() if "daddr" in line]
     assert len(drops) == 2 and all('"podman1"' in d and '"podman2"' not in d for d in drops)
     for private in ("10.0.0.0/8", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"):
         assert private in drops[0]
@@ -300,4 +303,55 @@ def test_a_network_for_published_ports_takes_new_connections_only_through_a_port
     # Its own way out is closed like that of every other network.
     assert any('"podman3"' in line and "10.0.0.0/8" in line for line in lines)
     only = isolation.rules(isolation.parse_networks([PUBLISHED]))
-    assert "ct status" not in only, "with no other network there is nothing to keep out"
+    assert [x.strip() for x in only.splitlines() if "ct status" in x] == [
+        routed_line('{ "podman3" }')
+    ], "with no other network there is only the routed connection to keep out"
+
+
+def routed_line(every):
+    return (
+        'iifname != "podman*" iifname != "cni-podman*" iifname != "docker0" '
+        f"iifname != {every} oifname {every} ct state new ct status & dnat == 0 drop"
+    )
+
+
+def test_a_container_network_takes_no_connection_that_was_merely_routed_to_it():
+    """Regression (#956): from outside the containers, only a published port leads in."""
+    for networks in ([*NETWORKS, PUBLISHED], NETWORKS):
+        found = isolation.parse_networks(networks)
+        _, through = chains(isolation.rules(found))
+        lines = [line.strip() for line in through.splitlines()]
+        every = ", ".join(f'"{n.interface}"' for n in found)
+        expected = routed_line("{ " + every + " }")
+        assert expected in lines
+        # Before anything that accepts: a way opened for a container network is not one in.
+        assert lines.index(expected) < min(i for i, x in enumerate(lines) if x.endswith("accept"))
+    # Networks OpsTend did not create are not closed.
+    assert '"podman0"' not in isolation.rules(isolation.parse_networks(NETWORKS))
+
+
+def test_also_networks_that_may_reach_the_local_network_take_no_routed_connection():
+    lan = isolation.parse_networks([NETWORKS[1]])
+    _, through = chains(isolation.rules(lan))
+    assert routed_line('{ "podman2" }') in through
+
+
+def test_opstends_own_bridges_of_any_name_are_no_routed_connection():
+    """The older CNI backend names them `cni-podman1`, and a name can be chosen."""
+    named = [
+        {"name": n, "network_interface": i, "labels": {"opstend.workload": n}}
+        for n, i in (("old", "cni-podman1"), ("chosen", "appbr"))
+    ]
+    _, through = chains(isolation.rules(isolation.parse_networks(named)))
+    (line,) = [x.strip() for x in through.splitlines() if "ct status" in x]
+    exempt = re.findall(r'iifname != (\{[^}]*\}|"[^"]*")', line)
+
+    def dropped(source):
+        """Whether the line takes a routed packet that arrives on this interface."""
+        return not any(
+            fnmatch(source, name) for part in exempt for name in re.findall(r'"([^"]*)"', part)
+        )
+
+    for own in ("cni-podman1", "appbr", "cni-podman7", "podman0", "docker0"):
+        assert not dropped(own), own
+    assert dropped("eth0") and dropped("br-lan")

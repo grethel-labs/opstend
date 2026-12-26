@@ -9,8 +9,9 @@ OpsTend created for a workload:
   everything is dropped unless the workload was explicitly allowed to reach the
   local network. Even then, the host itself stays closed.
 
-Connections that start outside (people using the application) are unaffected, with
-one exception: a port that the public entry serves is open to the entry only (see
+Connections that start outside (people using the application) come in through the
+published ports only: a connection routed straight to a container's address is dropped.
+A port that the public entry serves is open to the entry only (see
 `opstend.entry.hostside`, which also names the single addresses an entry may reach).
 The table is rebuilt from Podman's network list: before any container starts, at
 boot before containers come back, whenever the agent starts (after a reboot, after an
@@ -49,6 +50,10 @@ PRIVATE_4 = (
     "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
 )
 PRIVATE_6 = "::1/128, fc00::/7, fe80::/10, ff00::/8"
+# Arriving from no container network: beside OpsTend's own bridges (whatever their names),
+# Podman's (`podman0`, a person's own `podman3`; `cni-podman0` with the older CNI backend)
+# and Docker's default one keep what they could do before.
+OTHERS = ("podman*", "cni-podman*", "docker0")
 LOCK = Path("/run/opstend-isolation.lock")  # root's: one rebuild at a time
 
 
@@ -115,7 +120,13 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
             *ways,
             f"iifname {every} drop",
         ]
-        through = []
+        # A machine that routes to a container network through this host would pass the
+        # published ports by, and with them whatever guards them: from outside the
+        # containers a new connection gets in only when it was forwarded to a port (`dnat`).
+        outside = " ".join(f'iifname != "{name}"' for name in OTHERS)
+        through = [
+            f"{outside} iifname != {every} oifname {every} ct state new ct status & dnat == 0 drop",
+        ]
         # Nothing starts a connection into such a network from another one, except to a
         # published port (the packet was forwarded on: `dnat`). This comes first.
         for n in networks:
