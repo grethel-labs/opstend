@@ -19,7 +19,9 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import signal
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -30,6 +32,8 @@ log = logging.getLogger("opstend.agent")
 
 FILE = Path("/run/opstend/commands.json")
 GRACE = 10.0  # seconds a command has to end after being asked, before it is killed
+# On disk, not in memory: an image being downloaded can be large. Only root's.
+SCRATCH = Path("/var/cache/opstend-commands")
 
 
 @dataclass
@@ -193,11 +197,25 @@ class TrackedRunner(Runner):
     key: str = ""
     stoppable: bool = False
     _ident: str = ""
+    _folder: str = ""
     # Kept here too: the registry drops an entry as soon as its command is gone.
     _entry: Entry | None = None
 
     def _own_group(self) -> bool:
         return self.stoppable
+
+    def _environment(self) -> dict[str, str]:
+        """A command that may be cut off gets a folder of its own for what it keeps for a
+        while: Podman leaves half a download there when it is stopped."""
+        if not self.stoppable:
+            return {}
+        try:
+            SCRATCH.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._folder = tempfile.mkdtemp(prefix="opstend-command-", dir=SCRATCH)
+        except OSError as exc:  # the command runs all the same, where it always did
+            log.warning("no temporary folder for a command: %s", exc)
+            return {}
+        return {"TMPDIR": self._folder}
 
     def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
         if self.registry is not None:
@@ -213,6 +231,13 @@ class TrackedRunner(Runner):
 
     async def _finished(self, proc: asyncio.subprocess.Process) -> bool:
         """Whether the command was stopped on request; then nothing of it runs any more."""
+        try:
+            return await self._waited()
+        finally:
+            if self._folder:
+                shutil.rmtree(self._folder, ignore_errors=True)
+
+    async def _waited(self) -> bool:
         if self.registry is None:
             return False
         entry = self._entry

@@ -120,6 +120,9 @@ class Runner:
     def _own_group(self) -> bool:
         return False
 
+    def _environment(self) -> dict[str, str]:
+        return {}
+
     def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
         pass
 
@@ -146,7 +149,7 @@ class Runner:
             raise PermissionError(f"{program} is not on the command allowlist")
         if any("\x00" in a for a in argv):
             raise ValueError("NUL byte in argument")
-        extra = {**self.env, **(env or {})}
+        extra = {**self.env, **(env or {}), **self._environment()}
         if self.ssh:
             # ssh hands the command to the remote login shell as one string, so every
             # argument is quoted to keep it a single literal word there.

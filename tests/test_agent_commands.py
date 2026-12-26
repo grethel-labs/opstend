@@ -22,6 +22,11 @@ def shell(monkeypatch):
     monkeypatch.setattr(runner_module, "ALLOWED", runner_module.ALLOWED | {"sh", "sleep"})
 
 
+@pytest.fixture(autouse=True)
+def scratch(tmp_path, monkeypatch):
+    monkeypatch.setattr(agent_commands, "SCRATCH", tmp_path / "scratch")
+
+
 def tracked(registry, stoppable, key="key"):
     return TrackedRunner(registry=registry, key=key, stoppable=stoppable)
 
@@ -215,3 +220,18 @@ async def test_between_leader_and_node_of_different_versions_nothing_breaks(monk
     assert await node.commands("job-key", stop=True) is None
     assert (await node.run(["uname"])).code == 0
     assert "key" not in sent[-1]  # outside a job nothing is added
+
+
+async def test_what_a_stopped_command_left_in_its_temporary_folder_goes_with_it(
+    tmp_path, shell
+):
+    registry = Registry(tmp_path / "commands.json", grace=2)
+    command = asyncio.create_task(
+        tracked(registry, True).run(["sh", "-c", "echo half > $TMPDIR/blob; sleep 60"])
+    )
+    await under_way(registry)
+    while not list((tmp_path / "scratch").glob("opstend-command-*/blob")):
+        await asyncio.sleep(0.02)
+    await registry.stop("key")
+    await command
+    assert list((tmp_path / "scratch").glob("opstend-command-*")) == []
