@@ -2,7 +2,7 @@
 starts as root an output only root may open, which squid, changed to its user, is not."""
 
 from opstend.agent_rules import check
-from opstend.builder.image import proxy_log
+from opstend.builder.image import Request, proxy_log, sandbox
 from opstend.workloads.backends import proxmox_lxc
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.plan import egress_proxy_plan
@@ -45,3 +45,10 @@ def test_the_refused_destinations_are_read_from_the_log_as_before():
         "HIER_NONE/- text/html\n"
     )
     assert proxy_log(log) == (["deb.debian.org"], ["example.org"])
+
+
+def test_the_proxy_of_an_image_build_is_the_same_one():
+    req = Request(build_id="0123456789ab", image="localhost/x",
+                  repository="https://example.org/a/b", commit="0" * 40, hosts=["example.org"])  # fmt: skip
+    run = next(c.argv for c in egress_proxy_plan(sandbox(req)) if c.argv[1] == "run")
+    assert "--user=proxy" in run and not [a for a in run if a.startswith("--cap-add")]

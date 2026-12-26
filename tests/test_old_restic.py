@@ -165,4 +165,7 @@ def test_the_sftp_connection_is_given_in_the_option_every_restic_knows(tmp_path)
     words = shlex.split(command)
     assert name == "sftp.command" and words[0] == "ssh" and words[-2:] == ["-s", "sftp"]
     assert words[-7:-2] == ["-p", "2222", "-l", "backup", "fd00::7"]
-    assert "StrictHostKeyChecking=yes" in words and f"IdentityAgent={tmp_path / offsite.AGENT}" in words
+    assert (
+        "StrictHostKeyChecking=yes" in words
+        and f"IdentityAgent={tmp_path / offsite.AGENT}" in words
+    )
