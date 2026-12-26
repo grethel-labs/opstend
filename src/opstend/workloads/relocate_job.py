@@ -101,6 +101,19 @@ def _port_in_use(w: Workload, store: Store) -> bool:
     return any(e.kind == "workload" and e.workload == w.id for e in ends)
 
 
+def _tied_to_others(w: Workload, store: Store) -> bool:
+    """Whether it has a direct path to another application, another one has one to it, or
+    another one uses it as a service: none of that follows into a machine."""
+    others = [
+        x for x in store.list("workload") if x["id"] != w.id and str(x.get("state")) != "removed"
+    ]
+    return bool(w.connections) or any(
+        any(c.get("to_workload") == w.id for c in x.get("connections") or [])
+        or any(u.get("provider") == w.id for u in x.get("wiring") or [])
+        for x in others
+    )
+
+
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:
     """Why this move cannot be made now, in words ("" when it can)."""
     if runtime not in backends.RUNTIMES:
@@ -123,9 +136,22 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
         return why
     # Nothing on the host passes a port on to a virtual machine yet (#921).
     if runtime in backends.VM_RUNTIMES and _port_in_use(w, store):
+        if runtime == "libvirt-vm":
+            return tr(
+                "{name} cannot move into a virtual machine yet: it is reached at a port of its "
+                "host, and that port would stop answering after the move. A virtual machine on "
+                "libvirt can only be reached from the computer that runs it.",
+                name=w.name,
+            )
         return tr(
             "{name} cannot move into a virtual machine yet: it is reached at a port of its "
             "host, and that port would stop answering after the move.",
+            name=w.name,
+        )
+    if runtime in backends.VM_RUNTIMES and _tied_to_others(w, store):
+        return tr(
+            "{name} cannot move into a virtual machine: it and other applications reach each "
+            "other directly, and that only works on the same host.",
             name=w.name,
         )
     return ""

@@ -273,8 +273,10 @@ Una máquina virtual en un host con libvirt también necesita `qemu-img` y una h
 que crea el disco de cloud-init (`genisoimage` o `xorriso`). Si falta alguna, la oferta y
 la vista previa indican el paquete que hay que instalar primero.
 
-Una aplicación a la que se accede por un puerto de su host, o que está publicada, todavía
-no puede trasladarse a una máquina virtual: nada en el host reenvía ese puerto a la máquina.
+Por ahora, a una máquina virtual de libvirt solo se llega desde el equipo que la ejecuta,
+también en el caso de una aplicación instalada directamente en ella. Una aplicación todavía no
+puede trasladarse a una máquina virtual si se accede a ella por un puerto de su host o está
+publicada, o si esta y otras aplicaciones se comunican directamente o como servicio.
 
 ## Alta disponibilidad con Proxmox
 

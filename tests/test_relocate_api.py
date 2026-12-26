@@ -143,3 +143,34 @@ def test_the_offer_and_the_request_say_so_before_anybody_approves(client):
     assert NOT_YET in found["reason"] and found["preview"] is None
     refused = client.post(f"/api/workloads/{doc['id']}/relocate", json={"runtime": "libvirt-vm"})
     assert refused.status_code == 409 and NOT_YET in refused.json()["detail"]
+
+
+def test_a_libvirt_machine_is_said_to_answer_only_its_own_host():
+    why = relocate_job.refusal(
+        _app(exposure="lan"), "libvirt-vm", {"libvirt-vm": ""}, None, Store(":memory:")
+    )
+    assert "only be reached from the computer that runs it" in why
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"connections": [{"to_workload": "mqtt", "to_service": "broker", "port": 1883}]},
+        {
+            "wiring": [
+                {
+                    "slot": "model", "url": "http://10.0.0.1:1883", "provider": "mqtt",
+                    "address": "10.0.0.1", "port": 1883, "key_name": "k", "secret_id": "s",
+                }
+            ]
+        },
+    ],
+    ids=["a direct path", "used as a service"],
+)  # fmt: skip
+def test_a_move_into_a_vm_is_refused_while_another_application_reaches_it(runtime, other):
+    w = _app()
+    store = Store(":memory:")
+    store.put("workload", "user", {**_app().model_dump(mode="json"), "id": "user", **other})
+    why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
+    assert "other applications" in why
