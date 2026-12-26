@@ -20,6 +20,7 @@ from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.models import Host
 from opstend.core.store import Store
+from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import said, tr, trn
 from opstend.workloads import backends, guests, relocate
 from opstend.workloads.backends import load, runtime_of
@@ -94,9 +95,10 @@ def _workload(store: Store, params: dict[str, Any]) -> Workload:
 
 def _port_in_use(w: Workload, store: Store) -> bool:
     """Whether people reach the application at a port of its host, or it is published."""
-    return any(str(p.exposure) in ("lan", "public") for s in w.services for p in s.ports) or any(
-        d.get("workload_id") == w.id for d in store.list("publication")
-    )
+    if any(str(p.exposure) in ("lan", "public") for s in w.services for p in s.ports):
+        return True
+    ends = (endpoint_of(d) for d in store.list("publication"))
+    return any(e.kind == "workload" and e.workload == w.id for e in ends)
 
 
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:

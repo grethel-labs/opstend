@@ -108,6 +108,21 @@ def test_a_move_into_a_vm_is_refused_while_others_use_a_port(runtime, port, publ
     assert (NOT_YET in why) is refused
 
 
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"service_id": "wl-mqtt", "port": 1883},
+        {"endpoint": {"kind": "workload", "workload": "mqtt", "service": "broker", "port": 1883}},
+    ],
+    ids=["from before endpoints", "with an endpoint"],
+)
+def test_a_publication_counts_however_it_was_stored(stored):
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", **stored})
+    why = relocate_job.refusal(_app(), "libvirt-vm", {"libvirt-vm": ""}, None, store)
+    assert NOT_YET in why
+
+
 def test_a_proxmox_container_takes_the_port_along():
     w = _app(exposure="lan")
     assert relocate_job.refusal(w, "proxmox-lxc", {}, None, Store(":memory:")) == ""

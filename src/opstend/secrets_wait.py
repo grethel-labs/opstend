@@ -52,9 +52,12 @@ class Round:
 
     def holds(self, job: Job) -> str | None:
         """Why `job` does not start now, or None."""
-        if not self.openbao or self._at_once(job):
+        if not self.openbao or self._repairs(job):
             return None
         if self._stops(job):
+            # A person who stops OpenBao now is not made to wait.
+            if not job.by_policy and job.not_before is None:
+                return None
             limit, other = STOPS_AT_MOST, next((j for j in self.running if self._needs(j)), None)
             said = _needed_by
         elif self._needs(job):
@@ -72,11 +75,8 @@ class Round:
             self.waiting = job
         return said(other.stored_text("title"))
 
-    def _at_once(self, job: Job) -> bool:
-        """What a person started to run now, and repairs, do not wait."""
-        if any(s.action.startswith("secrets.") or s.action in REPAIRS for s in job.steps):
-            return True
-        return not job.by_policy and job.not_before is None
+    def _repairs(self, job: Job) -> bool:
+        return any(s.action.startswith("secrets.") or s.action in REPAIRS for s in job.steps)
 
     def _stops(self, job: Job) -> bool:
         return any(

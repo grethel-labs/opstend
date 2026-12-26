@@ -54,12 +54,25 @@ def test_and_the_job_that_stops_openbao_waits_for_one_that_runs():
         job(("workload.backup", "advisories")),  # copies data only
         job(("secrets.settle", "")),  # repairs OpenBao
         job(("workload.restore", "advisories")),
-        job(*SETUP, approved_by="admin"),  # a person said: now
     ],
-    ids=["no secrets", "backup", "repair", "restore", "person"],
+    ids=["no secrets", "backup", "repair", "restore"],
 )
 def test_what_does_not_wait(other):
     assert holds([job(BACKUP)], other) is None
+
+
+def test_a_person_s_job_that_needs_a_secret_waits_like_any_other():
+    """Nothing else waits for the secret: reading it while OpenBao is stopped fails."""
+    by_hand = job(*SETUP, approved_by="admin")
+    said = holds([job(BACKUP)], by_hand)
+    assert said and "workload.backup" in said
+    by_hand.message = said
+    by_hand.remember_texts("message")
+    assert holds([job(BACKUP)], by_hand, after=secrets_wait.NEEDS_AT_MOST + LATER) is None
+
+
+def test_what_a_person_starts_now_stops_openbao_at_once():
+    assert holds([job(*SETUP)], job(BACKUP, approved_by="admin")) is None
 
 
 def test_a_person_s_job_for_later_waits_and_an_application_not_made_yet_counts():
