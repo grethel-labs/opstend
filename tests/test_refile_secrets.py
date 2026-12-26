@@ -216,3 +216,60 @@ def test_a_node_that_cannot_read_yet_says_why(rt, gone):  # noqa: F811
     why = manager._still_moving(rt.store, held)
     assert bool(why) == gone
     assert not manager._still_moving(rt.store, {"owner": "workload/reader"})
+
+
+def unread_backups(rt, monkeypatch):  # noqa: F811
+    read = rt.store.list
+    seen = []
+
+    def watched(kind):
+        seen.append(kind)
+        return read(kind)
+
+    monkeypatch.setattr(rt.store, "list", watched)
+    return lambda: BACKUPS not in seen
+
+
+@pytest.mark.parametrize("case", ["no sandbox secret", "a live sandbox's own"])
+async def test_backups_are_not_read_when_nothing_can_wait(rt, monkeypatch, case):  # noqa: F811
+    for node in rt.store.list("node"):
+        rt.store.put("node", node["id"], {**node, "features": [refile.FEATURE]})
+    if case == "a live sandbox's own":
+        sandbox(rt)
+    unread = unread_backups(rt, monkeypatch)
+    await refile.refile(rt)
+    assert unread()
+
+
+async def test_backups_are_read_once_for_a_secret_nothing_names(rt, monkeypatch):  # noqa: F811
+    for node in rt.store.list("node"):
+        rt.store.put("node", node["id"], {**node, "features": [refile.FEATURE]})
+    app = taken(rt)
+    rt.store.put("workload", app.id, app.model_copy(update={"secrets": {}}).model_dump(mode="json"))
+    await refile.refile(rt)
+    unread = unread_backups(rt, monkeypatch)
+    await refile.refile(rt)
+    assert unread()
+
+
+async def test_a_problem_that_went_away_is_said_again_when_it_returns(rt, bao, monkeypatch, caplog):  # noqa: F811
+    await openbao_in_use(rt)
+    taken(rt)
+    client = secretstore.client(rt)
+    write = client.write
+
+    def broken(path, value):
+        raise openbao.Unavailable("down")
+
+    monkeypatch.setattr(client, "write", broken)
+    await refile.refile(rt)
+    await refile.refile(rt)
+    assert caplog.text.count("taken over from a sandbox waits") == 1
+    monkeypatch.setattr(client, "write", write)
+    await refile.refile(rt)
+    assert not rt.refile_problems
+
+    taken(rt)  # the same again
+    monkeypatch.setattr(client, "write", broken)
+    await refile.refile(rt)
+    assert caplog.text.count("taken over from a sandbox waits") == 2

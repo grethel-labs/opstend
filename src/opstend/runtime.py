@@ -612,6 +612,7 @@ class Runtime:
         # and when the places of the moved ones were last looked at.
         self.refile_problems: dict[str, str] = {}
         self.refile_looked: datetime | None = None
+        self.refile_unnamed: set[str] = set()  # of a sandbox, named by nothing any more
         # The term this node leads in, and when it first saw that (see _membership).
         self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application

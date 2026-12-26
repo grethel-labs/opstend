@@ -73,24 +73,59 @@ def _held_elsewhere(rt: Runtime, doc: dict[str, Any], secret_id: str) -> bool:
     )
 
 
+def _candidates(rt: Runtime) -> dict[str, list[str]]:
+    """Secrets filed under a sandbox that may be an application's, by that sandbox's owner.
+    Not those a live sandbox holds alone: they are its own. Cheap, and asked in every
+    round of the leader: the backups are only read when there is one."""
+    filed: dict[str, list[str]] = {}
+    for found in rt.store.list("secret"):
+        owner = str(found.get("owner", ""))
+        if owner.startswith("workload/") and owner.endswith("-sbx"):
+            filed.setdefault(owner, []).append(str(found["id"]))
+    if not filed:
+        return {}
+    holders: dict[str, set[str]] = {}
+    for doc in rt.store.list("workload"):
+        if doc.get("state") != WorkloadState.REMOVED:
+            for secret_id in (doc.get("secrets") or {}).values():
+                holders.setdefault(str(secret_id), set()).add(f"workload/{doc['id']}")
+    out = {
+        owner: [s for s in ids if holders.get(s) != {owner} and s not in rt.refile_unnamed]
+        for owner, ids in filed.items()
+    }
+    return {owner: ids for owner, ids in out.items() if ids}
+
+
 def _waiting(rt: Runtime) -> list[tuple[dict[str, Any], str]]:
     """(application, secret) for every secret an application holds - or one of its
     backups names - that is filed under its sandbox."""
+    filed = _candidates(rt)
+    if not filed:
+        return []
+    apps = [
+        doc
+        for doc in rt.store.list("workload")
+        if doc.get("state") != WorkloadState.DRAFT
+        and f"workload/{_sandbox_id(str(doc['id']))}" in filed
+        and rt.store.get(PURGE, str(doc["id"])) is None
+    ]
+    if not apps:
+        return []
     backed: dict[str, set[str]] = {}
     for record in rt.store.list(BACKUPS):
         held = (record.get("workload") or {}).get("secrets") or {}
         backed.setdefault(str(record.get("workload_id")), set()).update(held.values())
     out = []
-    for doc in rt.store.list("workload"):
+    for doc in apps:
         wid = str(doc["id"])
-        if doc.get("state") == WorkloadState.DRAFT or rt.store.get(PURGE, wid) is not None:
-            continue
-        theirs = f"workload/{_sandbox_id(wid)}"
         named = set((doc.get("secrets") or {}).values()) | backed.get(wid, set())
-        for secret_id in sorted(named):
-            found = rt.store.get("secret", secret_id)
-            if found is not None and found.get("owner") == theirs:
+        for secret_id in filed[f"workload/{_sandbox_id(wid)}"]:
+            if secret_id in named:
                 out.append((doc, secret_id))
+            else:
+                # Replaced and no backup names it: a later backup cannot either, so the
+                # backups are not read for it again while this process runs.
+                rt.refile_unnamed.add(secret_id)
     return out
 
 
@@ -162,6 +197,8 @@ async def refile(rt: Runtime, now: datetime | None = None) -> None:
             await _move(rt, app, secret_id, now)
         except Exception as exc:  # tried again with the next round
             _say(rt, secret_id, type(exc).__name__)
+        else:
+            rt.refile_problems.pop(secret_id, None)  # a later failure is said again
     if rt.refile_looked is not None and now - rt.refile_looked < LOOK_AGAIN:
         return
     moved = [d for d in rt.store.list("secret") if d.get("was")]
@@ -173,3 +210,5 @@ async def refile(rt: Runtime, now: datetime | None = None) -> None:
             await _tidy(rt, doc, now)
         except Exception as exc:
             _say(rt, str(doc["id"]), type(exc).__name__)
+        else:
+            rt.refile_problems.pop(str(doc["id"]), None)

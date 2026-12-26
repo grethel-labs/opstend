@@ -49,7 +49,7 @@ responde y guarda secretos) o `complete`; primero las que necesitan a una person
 archivo; cada secreto y cada valor de una suscripción solo se nombra en `left_out`.
 Devuelto a `POST /api/workloads/{id}/settings`, solo cambia lo que difiere.
 
-**Tomados de un entorno de pruebas.** Cuando un entorno de pruebas entra en servicio,
+**Tomados de un sandbox.** Cuando un sandbox entra en servicio,
 OpsTend coloca sus secretos bajo la aplicación (`apps/<application>/`), para que su
 máquina pueda leerlos. Ocurre poco después de una toma correcta; los valores y los
 identificadores no cambian y nada se reinicia. Si la toma falla, se quedan donde están. El
