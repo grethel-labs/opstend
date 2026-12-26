@@ -487,6 +487,12 @@ def _update_result(found: Any) -> dict[str, Any] | None:
     if not isinstance(found, dict):
         return None
     jobs = found.get("jobs")
+    lost = found.get("lost")
+    pairs = [
+        [_one_line(p[0])[:200], str(p[1])[:40]]
+        for p in (lost if isinstance(lost, list) else [])[:50]
+        if isinstance(p, list) and len(p) == 2
+    ]
     return {
         "version": str(found.get("version", ""))[:32],
         "ok": found.get("ok") is True,
@@ -498,6 +504,8 @@ def _update_result(found: Any) -> dict[str, Any] | None:
             if isinstance(jobs, list) and jobs
             else {}
         ),
+        # What it no longer keeps after going back (see `workloads.going_back`).
+        **({"lost": pairs} if pairs else {}),
     }
 
 

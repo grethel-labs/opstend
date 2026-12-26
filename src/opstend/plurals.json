@@ -207,6 +207,9 @@
  "Until a person unseals it under Settings, Secrets, {count} applications cannot be installed, changed or moved; running ones keep running: {names}.": [
   "Until a person unseals it under Settings, Secrets, {count} application cannot be installed, changed or moved; if it runs, it keeps running: {names}."
  ],
+ "Update OpsTend to {version} on {count} nodes": [
+  "Update OpsTend to {version} on {count} node"
+ ],
  "Vulnerability data is {days} days old": [
   "Vulnerability data is {days} day old",
   "days"

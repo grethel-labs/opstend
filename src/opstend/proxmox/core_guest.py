@@ -856,6 +856,7 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
             push(ctx, st, script, f"{folder}/install.sh")
         args = ["--wheel", f"{folder}/{wheel.name}", "--name", req.name, "--address", ip]
         args += ["--site", req.site] + (["--stage"] if req.mode == "move" else [])
+        args += ["--lose-newer-settings"]  # a guest of our own: nothing of it is to lose
         gexec(ctx, st, ["sh", f"{folder}/install.sh", *args], timeout=1800)
         gexec(ctx, st, ["rm", "-rf", folder], check=False)
     except BaseException as exc:

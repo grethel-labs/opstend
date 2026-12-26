@@ -4,6 +4,7 @@
 #   curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 #   sudo sh install.sh --version 0.3.0 --join opstend1.<fingerprint>.<secret>
 #   sudo sh install.sh --apply setup.yaml     # set up (or join) as described in a file
+#   sudo sh install.sh --version 0.3.0 --lose-newer-settings   # go back, see below
 #
 # What it does, in order:
 #   1. detects architecture (amd64, arm64, armv7, ppc64le, s390x, riscv64, 386), distribution
@@ -15,6 +16,8 @@
 #   5. installs and starts the services: `opstend` (web app, API, automation; unprivileged)
 #      and `opstend-agent` (root, Unix socket only).
 # Re-running the script upgrades in place and keeps the previous release for rollback.
+# An earlier version does not keep settings that only a newer one knows. The installer
+# names them and goes back only with --lose-newer-settings.
 set -eu
 
 REPO="grethel-labs/opstend"
@@ -33,6 +36,7 @@ SERVICE="yes"
 APPLY=""
 STAGE="no"
 CORE=""
+LOSE="no"
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mopstend\033[0m %s\n' "$*" >&2; exit 1; }
@@ -50,8 +54,9 @@ while [ $# -gt 0 ]; do
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
     --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
+    --lose-newer-settings) LOSE="yes"; shift ;;
     --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
 done
@@ -183,6 +188,44 @@ else
   fi
   (cd "$TMP" && grep " $WHEEL\$" SHA256SUMS | sha256sum -c - >/dev/null) || die "checksum mismatch for $WHEEL"
   say "checksum verified"
+fi
+
+# Going back to an earlier version: what would that version not keep of what is stored here?
+# The running OpsTend says so, by name. It stays as it is when it cannot tell, too.
+running() {
+  if [ "$INIT" = "systemd" ]; then systemctl is-active -q opstend.service
+  else rc-service opstend status >/dev/null 2>&1; fi
+}
+NOW="$(basename "$(readlink "$PREFIX/current" 2>/dev/null || true)")"
+# Settings are stored where OpsTend keeps its data; without it, going back loses none.
+STORE="$(sed -n 's/^data_dir: *//p' "$CONF/opstend.yaml" 2>/dev/null | head -n1)"
+# As YAML reads it: without a comment behind it, quotes around it and blanks at its end.
+STORE="$(printf '%s' "$STORE" | sed -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")"
+STORE="${STORE:-$DATA}/state.db"
+# 0: not an earlier version. Compared by the shell, so that a broken release can still be
+# repaired; a pre-release sorts before its release.
+earlier() {
+  [ "$1" != "$2" ] || return 1
+  key() { case "$1" in *-*) printf '%s\n' "$1" ;; *) printf '%s-zzzz\n' "$1" ;; esac; }
+  first="$( { key "$1"; key "$2"; } | sort -V 2>/dev/null | head -n1)" || first=""
+  [ -n "$first" ] || return 2
+  [ "$first" = "$(key "$1")" ] && return 0
+  return 1
+}
+BACK=1
+if [ -n "$NOW" ] && [ -f "$STORE" ]; then earlier "$VERSION" "$NOW" && BACK=0 || BACK=$?; fi
+if [ "$BACK" != 1 ]; then
+  if [ "$BACK" = 0 ] && running \
+     && LOST="$("$PREFIX/current/bin/opstend" newer-settings --than "$VERSION" 2>/dev/null)"; then
+    if [ -n "$LOST" ]; then
+      say "going back from $NOW to $VERSION: the earlier version would no longer keep this:"
+      printf '%s\n' "$LOST" | sed 's/^/    /'
+      [ "$LOSE" = "yes" ] || die "nothing was changed. To go back anyway, add --lose-newer-settings"
+    fi
+  else
+    say "going from $NOW to $VERSION: it could not be checked what that version would no longer keep (OpsTend is not running here, or too old to say)"
+    [ "$LOSE" = "yes" ] || die "nothing was changed. To go on anyway, add --lose-newer-settings"
+  fi
 fi
 
 # uv and a standalone Python: identical behaviour on every distribution and architecture.

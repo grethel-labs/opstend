@@ -13,6 +13,11 @@ if TYPE_CHECKING:
     from opstend.selfmanage.security_timing import Timing
 
 
+# The job key of the proposal to update OpsTend itself (selfmanage.own_update). Here, so
+# that the notifications can tell it apart.
+OWN_UPDATE_KEY = "opstend-update:"
+
+
 @dataclass
 class Proposal:
     category: Category

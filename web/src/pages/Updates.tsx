@@ -4,16 +4,20 @@ import { api, type Host, type Job } from "../api";
 import { AllAppVersions } from "../components/AppVersions";
 import { Note } from "../components/Note";
 import { Loading } from "../components/Loading";
+import { useLagSentence, type Lag } from "../components/OwnLag";
 import { useJobFlow } from "../components/jobFlow";
 import { updateProblem } from "../components/UpdateProblem";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
-import { useCan, useData, useLang, useT, when } from "../lib";
+import { useCan, useData, useIsland, useLang, useT, useTn, when } from "../lib";
 import { Flow } from "../look/drawings";
+import { Band } from "./settings/Band";
+import { Described } from "./settings/Described";
+import { useDraft, useSettings, type Entry } from "./settings/draft";
 import "./care.css";
 
 type Update = { id: string; target: string; kind: string; current: string; available: string; security: boolean; reboot: boolean; notes: string };
 type Wave = { index: number; targets: string[]; reason: string };
-type Own = { latest?: string; checked_at?: string; error?: string; versions: Record<string, string>; checking: boolean };
+type Own = { latest?: string; checked_at?: string; error?: string; versions: Record<string, string>; checking: boolean; lag?: Lag; proposed?: string; skipped?: string; wait_days?: number };
 type Data = { opstend?: Own; updates: Update[]; waves: Wave[]; names: Record<string, string>; plan_error: string | null; next_window: string; window: { days: string[]; start: string; duration_minutes: number; timezone: string } };
 
 export function Updates() {
@@ -104,6 +108,31 @@ export function Updates() {
   );
 }
 
+const RULE = "automation/areas/opstend";
+const WAIT = "automation/own-update-wait";
+
+/** Who approves OpsTend's own update and how old a release must be: the same two settings
+ * as under Settings, Automation. */
+function OwnRules() {
+  const { entries, reload } = useSettings();
+  return entries?.has(RULE) ? <OwnRuleFields entries={entries} reload={reload} /> : null;
+}
+
+function OwnRuleFields({ entries, reload }: { entries: Map<string, Entry>; reload: () => unknown }) {
+  const t = useT();
+  const blocked = useIsland();
+  const admin = useCan("admin");
+  const locked: string | false = blocked ?? (!admin && t("Only an administrator can change this."));
+  const draft = useDraft(entries, reload);
+  return (
+    <>
+      <Described draft={draft} id={RULE} under={t("What OpsTend may do on its own")} look="chips" disabled={locked} />
+      <Described draft={draft} id={WAIT} disabled={locked} />
+      <Band id="updates/opstend/band" draft={draft} save={() => draft.save()} />
+    </>
+  );
+}
+
 /** The newest OpsTend release, and what each node runs. */
 function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reload: () => void }) {
   const t = useT();
@@ -125,6 +154,8 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
       return { ok: false, reason };
     }
   }
+  const lag = useLagSentence(own.lag);
+  const tn = useTn();
   const failed = error ?? (own.error ? t("The releases could not be read: {error}", { error: own.error }) : null);
   return (
     <Section id="updates/opstend" name="OpsTend" sub={own.checked_at ? t("Looked for a new release {when}.", { when: when(own.checked_at, lang) }) : t("Not looked for a new release yet.")}
@@ -133,6 +164,14 @@ function OwnReleases({ own, canAct, reload }: { own: Own; canAct: boolean; reloa
         {failed && <Note id="updates/opstend/error" alert>{failed}</Note>}
         {own.latest && <Text id="updates/opstend/latest" name={t("Newest release")} value={own.latest}>{t("Newest release: {version}", { version: own.latest })}</Text>}
         <div className="row small muted">{Object.entries(own.versions).map(([node, version]) => <span key={node}>{node}: <span className="mono">{version || "–"}</span></span>)}</div>
+        {lag && <Text id="updates/opstend/lag" name={t("Releases of OpsTend")} value={lag}>{lag}</Text>}
+        {own.proposed && <Text id="updates/opstend/proposed" name={t("Proposed release")} value={own.proposed}>
+          {own.wait_days
+            ? tn("Proposed: {version}. A release must have been out for {count} day first.", "Proposed: {version}. A release must have been out for {count} days first.", own.wait_days, { version: own.proposed, count: own.wait_days })
+            : t("Proposed: {version}.", { version: own.proposed })}
+        </Text>}
+        {own.skipped && <Text id="updates/opstend/skipped" name={t("Not proposed again")} value={own.skipped}>{t("{version} was turned down or did not work: OpsTend proposes it no more, only a newer release. A rollout you prepare yourself still takes the newest release.", { version: own.skipped })}</Text>}
+        {own.checking && <OwnRules />}
       </div>
     </Section>
   );
