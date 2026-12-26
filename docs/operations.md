@@ -309,7 +309,13 @@ hosts serve besides OpsTend and from where it stays reachable.
 
 **Who confirms that the firewall stays on** is chosen in the same step. In both cases OpsTend
 turns it on, checks for about two minutes that everything is still reached, and the host
-itself turns the firewall off again when nobody confirms in time:
+itself turns the firewall off again when nobody confirms in time.
+
+While it checks, OpsTend looks every ten seconds at the connections of the host. A short
+visit that your program closed again between two looks leaves no trace there, so the message
+names the networks it saw no new connection from, not the networks that cannot get in.
+
+Who confirms:
 
 - **You** (set when you ask for it in the web app, 10 minutes, 3 to 30 possible): OpsTend then
   waits for you. The page and the job show until when. Open SSH and the web interface of the
