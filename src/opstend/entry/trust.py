@@ -37,6 +37,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from opstend import webtls
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -240,6 +241,23 @@ def of_certificate(
         subject=_said(cert.subject),
         until=cert.not_valid_after_utc,
     )
+
+
+def ours(store: Store, found: TargetTrust, address: str) -> TargetTrust | None:
+    """The check for a certificate of OpsTend's web authority: that authority, so that a
+    renewal or another node of the cluster needs no new confirmation.
+    """
+    doc = store.get("web_authority", "current")
+    if doc is None or not found.pem:
+        return None
+    ca = doc["ca"]
+    if not webtls.issued_by(found.pem.encode(), ca.encode()):
+        return None
+    if not webtls.covers(found.pem.encode(), address):
+        return None
+    check = of_certificate("authority", one_certificate(ca), address)
+    check.own = True
+    return check
 
 
 def _choose(look: Look) -> Seen:

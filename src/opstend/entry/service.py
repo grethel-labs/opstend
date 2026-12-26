@@ -1791,7 +1791,9 @@ async def read_target(
             continue
         if seen.why != "unreachable":
             break
-    if seen.found is not None and seen.found.fingerprint and ctx.own_certificate is not None:
+    if seen.found is not None and (authority_of_ours := trust.ours(ctx.store, seen.found, address)):
+        seen.found = authority_of_ours
+    elif seen.found is not None and seen.found.fingerprint and ctx.own_certificate is not None:
         with contextlib.suppress(OSError, ValueError):
             own = webtls.fingerprint(ctx.own_certificate.read_bytes())
             seen.found.own = seen.found.fingerprint == own

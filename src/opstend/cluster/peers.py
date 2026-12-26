@@ -88,6 +88,8 @@ RESTRICTED_MAY = (
     "/cluster/volume/export",  # only with a ticket from the leader
     "/cluster/recovery/copy",  # encrypted for the person's recovery code only
     "/cluster/island",  # what it did for its own machine while cut off (see island)
+    "/cluster/web-certificate/sign",  # only the names written down for it
+    "/cluster/web-certificate/key",  # refused to anyone without a vote
 )
 
 

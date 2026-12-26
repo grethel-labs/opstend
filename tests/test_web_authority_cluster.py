@@ -15,6 +15,7 @@ from opstend import webtls
 from opstend.adapters.base import pinned_context
 from opstend.cluster import webauthority
 from opstend.core import jobs
+from opstend.entry import trust
 
 
 def _node(node_id, address, names, *, replaceable=True, features=True, network=""):
@@ -244,3 +245,23 @@ async def test_a_renewed_file_is_replaced_again_and_one_of_ones_own_is_not(tmp_p
         ca, ca_key = webtls.authority("other", ["127.0.0.0/8"])
         own.write_bytes(webtls.issue(ca, ca_key, ["127.0.0.1"])[0])
         assert not webauthority.due(rt)
+
+
+def test_the_entry_checks_a_target_with_our_certificate_against_the_authority():
+    ca, key = webtls.authority("home", ["127.0.0.0/8"])
+    leaf = webtls.issue(ca, key, ["127.0.0.1"])[0]
+    doc = {"ca": ca.decode()}
+    store = SimpleNamespace(get=lambda kind, _: doc if kind == "web_authority" else None)
+    seen = trust.of_certificate("certificate", trust.one_certificate(leaf.decode()), "127.0.0.1")
+    found = trust.ours(store, seen, "127.0.0.1")
+    assert found is not None and found.own and found.check == "authority"
+    assert found.pem == ca.decode()
+    assert trust.ours(store, seen, "127.0.0.2") is None  # the certificate does not name it
+    other = trust.one_certificate(webtls.make(["127.0.0.1"])[0].decode())
+    assert trust.ours(store, trust.of_certificate("certificate", other, "x"), "127.0.0.1") is None
+
+
+def test_the_leader_keeps_only_a_report_of_the_right_form():
+    kept = webauthority.reported({"names": ["a", 5, "x" * 300], "replaceable": "yes"})
+    assert kept is not None and kept["names"] == ["a"] and kept["replaceable"] is False
+    assert webauthority.reported(None) is None and webauthority.reported({"names": "a"}) is None
