@@ -2463,7 +2463,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     )
     zorec_api.routes(app, rt, viewer, admin, dump, tokens_allowed)
     onboarding_api.routes(app, rt, viewer, admin, dump)
-    network_sources_api.routes(app, rt, viewer, admin)
+    network_sources_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
     containers_api.routes(app, rt, viewer, operator, admin)
     relocate_api.routes(app, rt, viewer, operator, admin, dump)

@@ -364,6 +364,7 @@ OWN_ENDPOINT = frozenset(
         "opstend.self_update",
         "panel.action",
         "directory.group_add",
+        "network.unifi_firewall",  # POST /api/network/sources/{id}/firewall/jobs
         "proxmox.firewall",
         "proxmox.firewall_cleanup",
         "entry.image",
@@ -430,6 +431,7 @@ ADMIN_ONLY = frozenset(
         "directory.vm",
         "directory.realm",
         "proxmox.adopt_on_node",
+        "network.unifi_firewall",
         "proxmox.firewall",
         "proxmox.firewall_cleanup",
         "emergency.approve",

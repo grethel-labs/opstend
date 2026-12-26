@@ -269,6 +269,43 @@ class UnifiApi:
             "writes_policies": {"POST", "DELETE"} <= methods and bool({"PUT", "PATCH"} & methods),
         }
 
+    # -- firewall policies (`opstend.network.unifi_firewall`) ------------------------------
+
+    async def policies(self) -> list[dict[str, Any]]:
+        return await self._pages(f"{await self._site_path()}/firewall/policies")
+
+    async def zones(self) -> list[dict[str, Any]]:
+        return await self._pages(f"{await self._site_path()}/firewall/zones")
+
+    async def networks(self) -> list[dict[str, Any]]:
+        """The networks with their addresses and zone."""
+        path = f"{await self._site_path()}/networks"
+        gaps: set[str] = set()
+        rows = await self._details(
+            path, await self._pages(path), asyncio.Semaphore(8), gaps, Read.NETWORKS
+        )
+        if gaps:
+            raise SourceError(Problem.ANSWER)
+        return rows
+
+    async def create_policy(self, body: dict[str, Any]) -> dict[str, Any]:
+        path = f"{self._prefix}/{await self._site_path()}/firewall/policies"
+        response = await self._client.post(path, json=body)
+        if response.status_code == 400:  # it says what it does not take
+            try:
+                said = str(_object(response.json()).get("message") or "")
+            except ValueError:
+                said = ""
+            raise SourceError(Problem.ANSWER, said[:300] or "HTTP 400")
+        return _object(check(response))
+
+    async def delete_policy(self, policy_id: str) -> None:
+        path = f"{self._prefix}/{await self._site_path()}/firewall/policies/{UUID(policy_id)}"
+        response = await self._client.delete(path)
+        if response.status_code != 404 and not response.is_success:
+            check(response)
+            raise SourceError(Problem.ANSWER, f"HTTP {response.status_code}")
+
     async def _pages(self, path: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = []
         while True:
