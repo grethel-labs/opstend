@@ -18,8 +18,6 @@ sur une feuille** ; la page **Exploitation** y renvoie jusqu'à ce qu'elles soie
 | IA sur le CPU | 1,5 Go pour le modèle de test, 6,5 Go pour Qwen3.5 4B | 0,4 Go ou 2,7 Go pour le modèle | répond lentement ; suffit pour essayer Zorec |
 | IA sur un GPU | 29 Go pour Qwen3.6 35B-A3B, 45 Go pour Qwen4 35B-A3B | 23 Go ou 36 Go pour le modèle | un GPU avec un pilote Vulkan (AMD ou Intel sont choisis d'eux-mêmes) |
 
-Debian 12 a aujourd'hui deux limites : les [applications avec liste d'autorisation](compatibilite.md#ce-qui-na-pas-ete-teste) ne peuvent pas encore être installées, et aucun emplacement de stockage ne peut être ajouté, il n'y a donc pas de sauvegarde hors du parc.
-
 Ports entre vos machines :
 
 | Port | Pour quoi | Qui l'atteint |

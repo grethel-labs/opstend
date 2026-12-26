@@ -69,7 +69,8 @@ STATE_NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
 STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
-LOCK_WAIT = "30m"
+LOCK_MINUTES = 30
+LOCK_WAIT = f"{LOCK_MINUTES}m"
 RCLONE_KINDS = ("webdav", "rclone", "internxt")  # reached through the pinned rclone
 REMOTE_NAME = "opstend"  # the one section of the private rclone config
 RCLONE_CONF = "rclone.conf"
@@ -81,6 +82,7 @@ ABOUT_TIMEOUT = 100  # seconds; the controller waits 120 for the whole check
 # that a token rclone rotated meanwhile still reaches it in the answer.
 CHECK_DEADLINE = 100
 _clock = time.monotonic
+_sleep = time.sleep
 # rclone's words for a token that is lost or cannot be refreshed: every such message of
 # rclone 1.76.1 (Internxt, OAuth) asks to "run: rclone config reconnect".
 _SIGNIN_SIGNS = ("config reconnect", "failed to get token")
@@ -360,7 +362,8 @@ def repository(
         return (
             f"sftp://{user}@{address}:{port}/{slash}{path.lstrip('/')}",
             env,
-            ["-o", f"sftp.args={arguments}"],
+            # The whole command, not `sftp.args`: restic before 0.15 does not know that.
+            ["-o", f"sftp.command=ssh {arguments} -p {port} -l {user} {host} -s sftp"],
         )
     raise OffsiteError("a repository is S3, SFTP, WebDAV, rclone, Internxt or a REST server")
 
@@ -416,6 +419,13 @@ def ensure_restic() -> None:
     raise OffsiteError("restic is not installed, and no known package manager can add it")
 
 
+def _no_repository(found: Any) -> bool:
+    """Exit code 10 since restic 0.17; older ones say it in words only."""
+    said = str(found.stderr)
+    missing = "unable to open config file" in said and "no such file or directory" in said
+    return found.returncode == 10 or "does not exist" in said or missing
+
+
 class Restic:
     def __init__(
         self,
@@ -439,6 +449,7 @@ class Restic:
         self.run = run
         self.rclone = rclone  # through rclone: a lost token means signing in again
         self.deadline = deadline  # `_clock()` by which every call has ended, if any
+        self.old = False  # found out: a restic older than 0.16 (Debian 12 has 0.14)
         # restic may echo the repository: its login never leaves the node in a message.
         secret = urlsplit(env.get("RESTIC_REPOSITORY", "").removeprefix("rest:")).password
         self.hidden = tuple(v for v in {secret or "", unquote(secret or "")} if v)
@@ -456,12 +467,38 @@ class Restic:
         return OffsiteError(self._tail(text))
 
     def __call__(self, *args: str, check: bool = True) -> Any:
+        """One restic command. Where another one holds a lock, restic waits for it
+        (`--retry-lock`); an older restic does not know that, so the command is asked
+        again here, for as long, and never past the deadline. Every attempt takes and
+        checks the locks as restic always does; no lock is removed for it."""
+        until = _clock() + LOCK_MINUTES * 60
+        if self.deadline is not None:
+            until = min(until, self.deadline)
+        pause = 5.0
+        while True:
+            done = self._once(args)
+            if done.returncode != 0 and "unknown flag: --retry-lock" in done.stderr:
+                self.old = True
+                at = self.base.index("--retry-lock")
+                del self.base[at : at + 2]
+                continue
+            locked = done.returncode != 0 and "already locked" in done.stderr
+            if not (self.old and locked and _clock() + pause < until):
+                break
+            _sleep(pause)  # ending the job ends this process, asleep or not
+            pause = min(pause * 2, 60.0)
+        if check and done.returncode != 0:
+            # restic names the cause in its last lines; it never prints the password.
+            raise self._failed(done.stderr)
+        return done
+
+    def _once(self, args: tuple[str, ...]) -> Any:
         timeout: float = TIMEOUT
         if self.deadline is not None:
             timeout = min(timeout, self.deadline - _clock())
             if timeout <= 0:
                 raise subprocess.TimeoutExpired([*self.base[:1], *args[:1]], 0)
-        done = self.run(
+        return self.run(
             [*self.base, *args],
             env=self.env,
             capture_output=True,
@@ -469,10 +506,31 @@ class Restic:
             timeout=timeout,
             check=False,
         )
-        if check and done.returncode != 0:
-            # restic names the cause in its last lines; it never prints the password.
-            raise self._failed(done.stderr)
-        return done
+
+    def restore_folder(self, snapshot: str, folder: str, target: Path) -> None:
+        """What `folder` held, directly into `target`. restic before 0.16 cannot
+        restore from a folder of a snapshot: it restores the whole path below a folder
+        inside `target`, and the contents are moved up from there (nothing is copied).
+        """
+        if not self.old:  # found out by the calls that came before
+            self("restore", f"{snapshot}:{folder}", "--target", str(target))
+            return
+        aside = Path(tempfile.mkdtemp(prefix=".restore-", dir=target))
+        relative = folder.strip("/")
+        # `--include` takes a pattern: no character of the folder's name may act as one.
+        try:
+            literal = "/" + re.sub(r"([\\*?\[])", r"\\\1", relative)
+            self("restore", snapshot, "--target", str(aside), "--include", literal)
+            found = aside / relative
+            # Only what restic wrote below the private folder; never through a link.
+            if os.path.realpath(found) != os.path.join(os.path.realpath(aside), relative):
+                raise OffsiteError("the copy came back in an unexpected place")
+            if not found.is_dir():
+                raise OffsiteError("this folder is not in the copy")
+            for entry in os.listdir(found):
+                os.rename(found / entry, target / entry)
+        finally:
+            shutil.rmtree(aside, ignore_errors=True)
 
     def open(self) -> None:
         """A repository that is there and opens with this password. Never creates one."""
@@ -484,7 +542,7 @@ class Restic:
         # Exit codes since restic 0.17: 10 no repository, 12 wrong password.
         if found.returncode == 12 or "wrong password" in found.stderr:
             raise OffsiteError("the repository password is wrong", kind="password")
-        if found.returncode == 10 or "does not exist" in found.stderr:
+        if _no_repository(found):
             raise OffsiteError(
                 f"there is no repository here: {self._tail(found.stderr)}", kind="missing"
             )
@@ -498,7 +556,7 @@ class Restic:
         if self._token_lost(found.stderr):
             raise self._failed(found.stderr)
         # Exit code 10: there is no repository here yet.
-        if found.returncode == 10 or "does not exist" in found.stderr:
+        if _no_repository(found):
             self("init")
             return True
         if found.returncode == 12 or "wrong password" in found.stderr:
@@ -630,8 +688,7 @@ def fetch(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
         taken = str(item.get("path") or "")
         if not taken.startswith(transfer.BACKUP_ROOT + "/") or ".." in taken:
             taken = original  # copies of version 1.0 name the backup's own folder
-        source = f"{item['snapshot']}:{taken}"
-        restic("restore", source, "--target", str(directory))
+        restic.restore_folder(item["snapshot"], taken, directory)
         text = (directory / RECORD).read_bytes()
         if (
             expect.get("record_sha256")
@@ -759,7 +816,7 @@ def _read_back(restic: Restic, snapshot: str, parent: str, name: str, into: Path
     if not parent.startswith("/") or ".." in PurePosixPath(parent).parts:
         raise OffsiteError("the copy does not say where it was taken from")
     into.mkdir(mode=0o700)
-    restic("restore", f"{snapshot}:{parent}", "--target", str(into))
+    restic.restore_folder(snapshot, parent, into)
     found = into / name
     return found.read_bytes() if found.is_file() and not found.is_symlink() else b""
 
@@ -1064,12 +1121,31 @@ def _mark_verified(restic: Restic, snapshot: str, group: str) -> str:
         for line in done.stdout.splitlines():
             if line.startswith("{") and '"new_snapshot_id"' in line:
                 new = str(json.loads(line)["new_snapshot_id"])
+        if new == snapshot:
+            new = _renamed(restic, current, group)
     older = [
         str(i["id"]) for i in items if i.get("id") != snapshot and VERIFIED in (i.get("tags") or [])
     ]
     if older:
         restic("tag", "--remove", VERIFIED, *older)
     return _need(_FULL, new, "the copy")
+
+
+def _renamed(restic: Restic, current: dict[str, Any], group: str) -> str:
+    """The new name of a snapshot just marked, where `tag` does not say it (restic
+    before 0.16): the marked one that was made of the same first snapshot."""
+    first = current.get("original") or current.get("id")
+    listed = restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout
+    found = [
+        str(i["id"])
+        for i in json.loads(listed)
+        if i.get("original") == first
+        and VERIFIED in (i.get("tags") or [])
+        and _when(i) == _when(current)
+    ]
+    if len(found) != 1:
+        raise OffsiteError("restic did not confirm the copy")
+    return found[0]
 
 
 def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
