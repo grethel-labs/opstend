@@ -3,6 +3,9 @@
 It is self-signed. A browser warns once; a program, such as an AI client on `/mcp`,
 refuses unless it is told to trust this certificate **and** the certificate names the
 address the program used. So it names the host's names and addresses.
+
+A cluster can have an authority of its own for these certificates instead, trusted once
+(see `cluster.webauthority`). It may vouch only for what its name constraints permit.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import ipaddress
 import os
 import socket
 from pathlib import Path
+from typing import Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -20,6 +24,20 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 DAYS = 825
+AUTHORITY_DAYS = 1825
+LEAF_DAYS = 90  # browsers keep no list of withdrawn certificates of such an authority
+
+#: How much an authority may vouch for: what the fleet uses, every private network,
+#: or only the machines there are now.
+SCOPES = ("fleet", "private", "exact")
+#: Endings that are never public names (RFC 6762, RFC 8375, ICANN's reservation).
+PRIVATE_ENDINGS = ("home.arpa", "internal", "local")
+_LOOPBACK = ["localhost", "127.0.0.0/8", "::1/128"]
+_PRIVATE_NETWORKS = [
+    ipaddress.ip_network(n)
+    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+]
+_NARROWEST = {4: 16, 6: 64}  # a larger network than this is not taken from a node's word
 
 
 def own_addresses(configured: str = "") -> list[str]:
@@ -112,6 +130,222 @@ def covers(pem: bytes, address: str) -> bool:
     except ValueError:
         return wanted in (n.casefold() for n in names(pem))
     return str(ip) in names(pem)
+
+
+# --- an authority for all nodes ---------------------------------------------------
+
+
+def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        return ipaddress.ip_address(text.strip("[]"))
+    except ValueError:
+        return None
+
+
+def _private(net: ipaddress.IPv4Network | ipaddress.IPv6Network) -> bool:
+    return any(
+        net.version == n.version and net.subnet_of(n)  # type: ignore[arg-type]
+        for n in _PRIVATE_NETWORKS
+    )
+
+
+def _ending(name: str) -> str:
+    return next((e for e in PRIVATE_ENDINGS if name.endswith(f".{e}")), "")
+
+
+def safe_name(name: str) -> bool:
+    """Whether permitting this name cannot permit a public site. An entry permits all
+    names below it too, and a short name of letters only could be a top-level domain;
+    those never carry digits or hyphens (except encoded ones, `xn--`).
+    """
+    name = name.lower().rstrip(".")
+    if not name or not name.isascii() or not all(c.isalnum() or c in "-." for c in name):
+        return False
+    if "." in name:
+        return True
+    return not name.startswith("xn--") and any(c.isdigit() or c == "-" for c in name)
+
+
+def _network(address: str, reported: str) -> str:
+    """The network to permit for a node's address: the one the node says it is in, if
+    that is private and not too large; otherwise the address alone.
+    """
+    ip = ipaddress.ip_address(address)
+    try:
+        net = ipaddress.ip_interface(reported).network
+    except ValueError:
+        net = None
+    if (
+        net is not None
+        and net.version == ip.version
+        and ip in net
+        and net.prefixlen >= _NARROWEST[ip.version]
+        and _private(net)
+    ):
+        return str(net)
+    return str(ipaddress.ip_network(address))
+
+
+def permitted(nodes: dict[str, dict[str, Any]], scope: str = "fleet") -> list[str]:
+    """What an authority for these nodes may vouch for: names, and networks written
+    `address/length`. `nodes`: id -> {"names": [...], "network": "address/length"}.
+    """
+    if scope not in SCOPES:
+        raise ValueError(f"unknown scope {scope!r}")
+    found = list(_LOOPBACK)
+    if scope == "private":
+        found += [*PRIVATE_ENDINGS, *map(str, _PRIVATE_NETWORKS)]
+    for _, node in sorted(nodes.items()):
+        for name in node.get("names") or []:
+            ip = _address(str(name))
+            if ip is not None:
+                if ip.is_loopback or ip.is_link_local or ip.is_unspecified:
+                    continue
+                reported = str(node.get("network") or "") if scope != "exact" else ""
+                found.append(_network(str(ip), reported))
+                continue
+            name = str(name).lower().rstrip(".")
+            if safe_name(name) and name != "localhost":
+                found.append(name if scope == "exact" else _ending(name) or name)
+    return list(dict.fromkeys(found))
+
+
+def allowed(address: str, entries: list[str]) -> bool:
+    """Whether a certificate may carry this name or address."""
+    ip = _address(address)
+    if ip is not None:
+        return any("/" in e and ip in ipaddress.ip_network(e) for e in entries)
+    name = address.lower().rstrip(".")
+    return any("/" not in e and (name == e or name.endswith(f".{e}")) for e in entries)
+
+
+def _new_key() -> ec.EllipticCurvePrivateKey:
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+def _pems(cert: x509.Certificate, key: ec.EllipticCurvePrivateKey) -> tuple[bytes, bytes]:
+    return cert.public_bytes(serialization.Encoding.PEM), key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+
+
+def authority(cluster: str, entries: list[str], days: int = AUTHORITY_DAYS) -> tuple[bytes, bytes]:
+    """A new authority that signs server certificates for `entries` and nothing else."""
+    key = _new_key()
+    name = x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, f"OpsTend web {cluster}"[:64])]
+    )
+    now = datetime.datetime.now(datetime.UTC)
+    subtrees: list[x509.GeneralName] = [
+        x509.IPAddress(ipaddress.ip_network(e)) if "/" in e else x509.DNSName(e) for e in entries
+    ]
+    usage = x509.KeyUsage(
+        digital_signature=False,
+        content_commitment=False,
+        key_encipherment=False,
+        data_encipherment=False,
+        key_agreement=False,
+        key_cert_sign=True,
+        crl_sign=True,
+        encipher_only=False,
+        decipher_only=False,
+    )
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=days))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), True)
+        .add_extension(usage, True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
+        .add_extension(x509.NameConstraints(subtrees, None), True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), False)
+        .sign(key, hashes.SHA256())
+    )
+    return _pems(cert, key)
+
+
+def constraints(ca_pem: bytes) -> list[str]:
+    """What an authority may vouch for, read from its certificate."""
+    cert = x509.load_pem_x509_certificate(ca_pem)
+    found = cert.extensions.get_extension_for_class(x509.NameConstraints).value
+    return [str(entry.value) for entry in found.permitted_subtrees or []]
+
+
+def issue(
+    ca_pem: bytes,
+    ca_key_pem: bytes,
+    addresses: list[str],
+    days: int = LEAF_DAYS,
+    checked: bool = True,
+) -> tuple[bytes, bytes]:
+    """A server certificate of the authority for those of `addresses` it may vouch for,
+    and its new key. `checked=False` is for tests of the limits themselves.
+    """
+    ca = x509.load_pem_x509_certificate(ca_pem)
+    signer = serialization.load_pem_private_key(ca_key_pem, password=None)
+    if not isinstance(signer, ec.EllipticCurvePrivateKey):
+        raise ValueError("the authority's key must be an EC key")
+    wanted = [a for a in addresses if not checked or allowed(a, constraints(ca_pem))]
+    names = list(dict.fromkeys(e for e in map(_entry, wanted) if e is not None))
+    if not names:
+        raise ValueError("the authority may vouch for none of these addresses")
+    key = _new_key()
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        # Not a host name: without a DNS name, OpenSSL holds the constraints against it.
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "OpsTend web app")]))
+        .issuer_name(ca.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(min(now + datetime.timedelta(days=days), ca.not_valid_after_utc))
+        .add_extension(x509.SubjectAlternativeName(names), False)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(signer.public_key()), False
+        )
+        .sign(signer, hashes.SHA256())
+    )
+    return _pems(cert, key)
+
+
+def issued_by(pem: bytes, ca_pem: bytes) -> bool:
+    try:
+        x509.load_pem_x509_certificate(pem).verify_directly_issued_by(
+            x509.load_pem_x509_certificate(ca_pem)
+        )
+    except Exception:
+        return False
+    return True
+
+
+def made_here(pem: bytes) -> bool:
+    """Whether this is a certificate `make` wrote, so one that may be replaced. One of
+    a person's own, or of an authority, is not.
+    """
+    try:
+        cert = x509.load_pem_x509_certificate(pem)
+        kinds = {type(e.value) for e in cert.extensions}
+        lifetime = cert.not_valid_after_utc - cert.not_valid_before_utc
+        basic = cert.extensions.get_extension_for_class(x509.BasicConstraints)
+    except (ValueError, x509.ExtensionNotFound):
+        return False
+    return (
+        cert.issuer == cert.subject
+        and kinds == {x509.SubjectAlternativeName, x509.BasicConstraints, x509.ExtendedKeyUsage}
+        and basic.critical
+        and not basic.value.ca
+        and lifetime == datetime.timedelta(days=DAYS, minutes=5)
+        and isinstance(cert.public_key(), ec.EllipticCurvePublicKey)
+    )
 
 
 def main(argv: list[str]) -> int:
