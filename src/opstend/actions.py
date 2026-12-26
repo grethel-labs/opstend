@@ -15,6 +15,7 @@ import logging
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -3644,6 +3645,13 @@ class LiveBackend:
                 dns = directory_resolver.container_dns(self.store, host_id)
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
+                if p.get("fresh"):
+                    plan = [
+                        replace(c, new_for=wl.id)
+                        if c.argv[:3] == ["podman", "volume", "create"]
+                        else c
+                        for c in plan
+                    ]
                 await backend.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
@@ -3817,8 +3825,6 @@ class LiveBackend:
         `later` (see `opstend.workloads.first_start`), then run its checks. Safe to run
         again: a start that is done is seen at once.
         """
-        from dataclasses import replace
-
         from opstend.workloads import first_start, manager
 
         seen_by = first_start.watch(wl, self._adapters().get(wl.adapter or ""))

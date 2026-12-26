@@ -108,6 +108,9 @@ class Hosts(Runner):
                     if "match" in r and len(r["handle"][0]["routes"]) > 1
                 }
             return answer()
+        if argv[:3] == ["podman", "network", "create"] and self.refuse in ("made", "full"):
+            said = "network name x already used: network already exists"
+            return answer(125, err=said if self.refuse == "made" else "no space left on device")
         if argv[:3] == ["podman", "network", "connect"] and self.refuse == "connect":
             return answer(125, err="Error: no container with name")
         if argv[:3] == ["podman", "network", "connect"] and argv[-1] == "entry-server":
@@ -988,3 +991,15 @@ async def test_a_probe_that_could_not_run_says_nothing_about_the_target():
 
 def test_a_status_from_before_says_nothing_about_the_target():
     assert PublicationStatus.model_validate({"serving": True}).target_reached is None
+
+
+@pytest.mark.parametrize(("refuse", "said"), [("made", None), ("full", "no space left")])
+async def test_only_a_network_that_is_there_already_is_passed_over_in_silence(refuse, said):
+    world = World(entry(host_id=HOME), app("media", HOME))
+    world.hosts.refuse = refuse
+    if said is None:
+        await world.publish()
+    else:
+        with pytest.raises(Exception, match=said):
+            await world.publish()
+    assert not world.hosts.did("network", "create", "--ignore")

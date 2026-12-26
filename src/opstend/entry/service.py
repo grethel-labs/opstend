@@ -1182,11 +1182,20 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
     dns = [x for s in directory_resolver.container_dns(ctx.store, entry.host_id)
            for x in ("--dns", s)]  # fmt: skip
     for c in links:
-        await runner.run(
+        # Not `network create --ignore`: Podman 4.3 (Debian 12) does not know it.
+        made = await runner.run(
             ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", "--ignore", *dns, _link(entry, c)],
+             f"opstend.workload={entry.id}", *dns, _link(entry, c)],
             check=False, timeout=60,
         )  # fmt: skip
+        if made.code != 0 and "already exists" not in made.stderr:
+            raise EntryError(
+                tr(
+                    "The network between the entry and {target} could not be created: {reason}",
+                    target=f"{c.to_workload}/{c.to_service}",
+                    reason=(made.stderr or made.stdout).strip()[-300:],
+                )
+            )
     if links:
         # Before anything is connected: the new networks are closed to this host like
         # every application's network.
