@@ -254,7 +254,12 @@ async def test_a_started_agent_removes_the_folders_no_command_uses(tmp_path, she
     (left / "blob").write_text("half an image")
     other = scratch / "not-ours"
     other.mkdir()
-    Registry(path).sweep()  # an agent that starts again
+    # An agent that starts again looks before it listens, and removes afterwards.
+    stale = Registry(path).stale()
+    later = scratch / "opstend-command-new"
+    later.mkdir()
+    agent_commands.remove_folders(stale)
+    assert later.exists()
     assert used.exists() and other.exists() and not left.exists()
     await Registry(path, grace=2).stop("key")
     await command

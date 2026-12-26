@@ -386,7 +386,7 @@ class Engine:
         self._commands: dict[str, inflight.Commands] = {}
         self._ending: set[asyncio.Task[None]] = set()
         # Of those jobs: the key of their commands and where some may still be running,
-        # each with the time it is over at the latest (kept in `meta` for after a restart).
+        # each with the time it is over at the latest (stored as `COMMANDS`, for after a restart).
         self._records: dict[str, dict[str, Any]] = {}
         # Set by the runtime: this node's name, the runner that reaches a node, and whether
         # a node counts as down (nothing is waited for on it then).

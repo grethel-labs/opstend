@@ -142,14 +142,12 @@ class Registry:
             return False  # nothing left to tell that the group is still ours
         return _group_alive(entry.pid)
 
-    def sweep(self) -> None:
-        """At the agent's start: remove the folders of commands that no longer run. An
-        agent that was killed left them, and a half downloaded image can be large."""
+    def stale(self) -> list[Path]:
+        """The folders of commands that no longer run: an agent that was killed left
+        them, and a half downloaded image can be large. Asked before the agent listens,
+        so that a new command's folder is never among them."""
         kept = {e.folder for e in self.entries.values() if self.alive(e)}
-        for folder in SCRATCH.glob(f"{PREFIX}*"):
-            if str(folder) not in kept:
-                log.info("removing what a command left in %s", folder)
-                shutil.rmtree(folder, ignore_errors=True)
+        return [f for f in SCRATCH.glob(f"{PREFIX}*") if str(f) not in kept]
 
     def add(self, key: str, pid: int, stoppable: bool, limit: float, folder: str = "") -> str:
         ident = secrets.token_hex(8)
@@ -204,6 +202,12 @@ class Registry:
                 for entry in asked:
                     self.signal(entry, sig)
         return self.running(key)
+
+
+def remove_folders(folders: list[Path]) -> None:
+    for folder in folders:
+        log.info("removing what a command left in %s", folder)
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @dataclass

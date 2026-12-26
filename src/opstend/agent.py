@@ -26,7 +26,7 @@ from typing import Any
 
 from opstend import agent_rules, distro_profiles
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
-from opstend.agent_commands import Registry, TrackedRunner
+from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
 from opstend.core.inflight import counted
 
@@ -379,6 +379,8 @@ class Agent:
         # service's: nobody ever finds one it may not open yet.
         made = self.path.with_name(f".{self.path.name}.new")
         made.unlink(missing_ok=True)
+        # Before anybody can start a command, which would make a folder of its own.
+        stale = self.registry.stale() if os.geteuid() == 0 else []
         server = await asyncio.start_unix_server(
             self.handle, path=str(made), limit=MAX_REQUEST + 1024
         )
@@ -393,7 +395,7 @@ class Agent:
         os.replace(made, self.path)
         if os.geteuid() == 0:
             keep_running_through_updates()
-            await asyncio.to_thread(self.registry.sweep)
+            await asyncio.to_thread(remove_folders, stale)
             await asyncio.to_thread(complete_distro_profiles)
         log.info("agent listening on %s", self.path)
         watchers = (
