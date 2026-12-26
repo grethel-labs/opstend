@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import ssl
 from types import SimpleNamespace
 
@@ -265,3 +266,19 @@ def test_the_leader_keeps_only_a_report_of_the_right_form():
     kept = webauthority.reported({"names": ["a", 5, "x" * 300], "replaceable": "yes"})
     assert kept is not None and kept["names"] == ["a"] and kept["replaceable"] is False
     assert webauthority.reported(None) is None and webauthority.reported({"names": "a"}) is None
+
+
+def test_the_network_of_an_address_is_read_from_the_kernels_tables(tmp_path):
+    def little(address: str) -> str:
+        return socket.inet_aton(address)[::-1].hex().upper()
+
+    rows = [("0.0.0.0", "10.0.3.1", "0.0.0.0"), ("10.0.3.0", "0.0.0.0", "255.255.255.0")]
+    (tmp_path / "route").write_text(
+        "Iface Destination Gateway Flags RefCnt Use Metric Mask\n"
+        + "".join(f"eth0 {little(d)} {little(g)} 1 0 0 0 {little(m)}\n" for d, g, m in rows)
+    )
+    (tmp_path / "if_inet6").write_text("fd000000000000000000000000000007 02 40 00 80 eth0\n")
+    assert webauthority._network("10.0.3.7", tmp_path) == "10.0.3.7/24"
+    assert webauthority._network("192.168.1.2", tmp_path) == ""
+    assert webauthority._network("fd00::7", tmp_path) == "fd00::7/64"
+    assert webauthority._network("node-a1", tmp_path) == ""

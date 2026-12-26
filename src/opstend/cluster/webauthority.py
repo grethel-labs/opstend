@@ -19,10 +19,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import ipaddress
 import json
 import logging
+import socket
 import ssl
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -94,31 +95,27 @@ def store_key(rt: Runtime, pem: bytes) -> None:
 # --- what a node says about itself ---------------------------------------------
 
 
-_networks: dict[str, tuple[float, str]] = {}
-
-
-async def _network(address: str) -> str:
-    """The network of the interface that carries this node's address. Looked up once a
-    minute: every report asks.
+def _network(address: str, proc: Path = Path("/proc/net")) -> str:
+    """The network of the interface that carries this node's address, as
+    `address/length`. Read from the kernel's tables: the service may not run `ip`.
     """
-    found = _networks.get(address)
-    if found is None or time.monotonic() - found[0] > 60:
-        found = _networks[address] = (time.monotonic(), await _look_up_network(address))
-    return found[1]
-
-
-async def _look_up_network(address: str) -> str:
     try:
-        process = await asyncio.create_subprocess_exec(
-            "ip", "-j", "addr", "show",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        )  # fmt: skip
-        out, _ = await asyncio.wait_for(process.communicate(), 10)
-        for link in json.loads(out):
-            for found in link.get("addr_info", []):
-                if found.get("local") == address:
-                    return f"{address}/{int(found['prefixlen'])}"
-    except (OSError, ValueError, KeyError, TimeoutError):
+        ip = ipaddress.ip_address(address)
+        if ip.version == 4:
+            lengths = []
+            for line in (proc / "route").read_text().splitlines()[1:]:
+                fields = line.split()
+                # Networks on a link: no gateway, and not the default route.
+                if int(fields[2], 16) == 0 and (mask := int(fields[7], 16)):
+                    to, mask = (socket.ntohl(int(fields[1], 16)), socket.ntohl(mask))
+                    if int(ip) & mask == to:
+                        lengths.append(mask.bit_count())
+            return f"{address}/{max(lengths)}" if lengths else ""
+        for line in (proc / "if_inet6").read_text().splitlines():
+            fields = line.split()
+            if int(fields[0], 16) == int(ip):
+                return f"{address}/{int(fields[2], 16)}"
+    except (OSError, ValueError, IndexError):
         pass
     return ""
 
@@ -136,7 +133,7 @@ async def report(rt: Runtime) -> dict[str, Any] | None:
     doc = current(rt.store)
     return {
         "names": names,
-        "network": await _network(rt.config.node.address),
+        "network": _network(rt.config.node.address),
         "replaceable": webtls.made_here(first),
         "authority": doc is not None and webtls.issued_by(pem, doc["ca"].encode()),
         "fingerprint": webtls.fingerprint(pem),
