@@ -365,10 +365,29 @@ async def test_with_nothing_younger_the_question_says_so_and_who_unseals(rt, app
     assert "has to unseal OpenBao afterwards" in said and "half an hour" not in said
 
 
-@pytest.mark.parametrize("mode", ["all", "none"])
-async def test_after_any_restore_of_openbao_opstend_signs_in_anew(rt, app_bao, mode):
-    record, safety = await fleet(rt)
-    app_bao.sealed = False
-    before = secretstore.client(rt)
-    await secrets_carry.restore(rt, "j1", record, mode, restoring(rt, app_bao, safety, []))
-    assert secretstore.client(rt) is not before
+@pytest.mark.parametrize("how", ["approle", "node"])
+def test_a_token_openbao_does_not_know_any_more_is_replaced_at_once(how):
+    """Found live: after a restore every node holds a token of the OpenBao that was there
+    before, and was refused until it ran out."""
+    known: list[str] = []
+    logins: list[str] = []
+
+    def answer(request):
+        if request.url.path.endswith("/login"):
+            logins.append(request.url.path)
+            known.append(f"t{len(logins)}")
+            return httpx.Response(200, json={"auth": {"client_token": known[-1]}})
+        if request.headers.get("x-vault-token") not in known:
+            return httpx.Response(403, json={"errors": ["permission denied"]})
+        if request.url.path.endswith("/forbidden"):
+            return httpx.Response(403, json={"errors": ["permission denied"]})
+        return httpx.Response(200, json={"data": {"ok": True}})
+
+    who = {"role_id": "r", "secret_id": "s"} if how == "approle" else {"node_role": "n"}
+    bao = openbao.Client("https://bao.test", "", transport=httpx.MockTransport(answer), **who)
+    assert bao.request("GET", "kv/x")["data"]["ok"] and len(logins) == 1
+    known.clear()  # restored
+    assert bao.request("GET", "kv/x")["data"]["ok"] and len(logins) == 2
+    with pytest.raises(openbao.Unavailable):  # what the policy forbids stays forbidden
+        bao.request("GET", "kv/forbidden")
+    assert len(logins) == 3

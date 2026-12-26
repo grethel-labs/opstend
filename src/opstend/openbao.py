@@ -126,16 +126,23 @@ class Client:
         auth: bool = True,
         timeout: float = TIMEOUT,
     ) -> dict[str, Any]:
-        headers = {}
-        if auth:
-            headers["X-Vault-Token"] = self._token()
-        try:
-            with self._http(timeout) as http:
-                response = http.request(method, f"/v1/{path}", json=body, headers=headers)
-        except httpx.HTTPError as exc:
-            raise Unreachable(
-                tr("OpenBao cannot be reached ({error})", error=type(exc).__name__)
-            ) from exc
+        def send() -> httpx.Response:
+            headers = {"X-Vault-Token": self._token()} if auth else {}
+            try:
+                with self._http(timeout) as http:
+                    return http.request(method, f"/v1/{path}", json=body, headers=headers)
+            except httpx.HTTPError as exc:
+                raise Unreachable(
+                    tr("OpenBao cannot be reached ({error})", error=type(exc).__name__)
+                ) from exc
+
+        kept = self.token
+        response = send()
+        # A token kept from before may be of an OpenBao that was restored since: sign in
+        # anew once. A refused request did nothing, so it can be sent again.
+        if response.status_code == 403 and auth and kept and (self.role_id or self.node_role):
+            self.token = ""
+            response = send()
         if response.status_code == 503 and "sealed" in response.text:
             raise Unavailable(tr("OpenBao is sealed"))
         if response.status_code == 404 and method in ("GET", "LIST"):

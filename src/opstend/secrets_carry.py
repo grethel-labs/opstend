@@ -196,7 +196,7 @@ def question(params: dict[str, Any], restore: str, store: Store) -> str:
     if params.get("other_keys"):
         said.append(
             tr(
-                "This backup is older than the present setup of OpenBao: today's unseal keys do not open it."
+                "This backup is from an earlier setup of OpenBao: today's unseal keys do not open it, and OpsTend's own login does not work there. To come back, restore the backup taken before this restore."
             )
         )
     if entries is None:
@@ -333,25 +333,17 @@ async def restore(
     if record.workload_id != openbao_app(rt):
         return await do()
 
-    async def signed_out(**told: Any) -> dict[str, Any]:
-        """`do`, after which OpsTend signs in anew: its token is of the OpenBao that was
-        there before (found live: every read was refused until it ran out)."""
-        try:
-            return await do(**told)
-        finally:
-            secretstore._clients.clear()
-
     if mode == "none":
-        result = await signed_out()
+        result = await do()
         safety = str(result.get("safety_backup") or "")
         return _noted(result, [before_note(rt.store, safety)] if safety else [])
     bao = secretstore.client(rt)
     if bao is None:
-        return await signed_out()
+        return await do()
     held = await asyncio.to_thread(collect, bao, record.created_at)
     there = await asyncio.to_thread(_readable, bao)
     if not held:
-        return await signed_out()
+        return await do()
     names = sorted(held)
     kept = {"job": job_id, "workload": record.workload_id, "paths": names, "replacing": False}
 
@@ -368,7 +360,7 @@ async def restore(
     cleared = {"op": "meta", "key": CARRY, "value": "null"}
     safety = ""
     try:
-        result = await signed_out(replacing=replacing)
+        result = await do(replacing=replacing)
         safety = str(result.get("safety_backup") or "")
         if secretstore.load(rt).unseal == "manual":
             await rt.engine.progress(
