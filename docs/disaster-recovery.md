@@ -57,8 +57,60 @@ controllers are in the folder `audit-restored` of the data directory, readable o
 and the service. A chain that does not check out is restored as it is and reported; it
 does not stop the restore.
 
-OpsTend deletes no log. It says so on the start page when a log passes 500 MB, or when its
-disk has little room beside it.
+OpsTend removes no entry unless you choose a storage location for finished years (below). It
+says so on the start page when a log passes 500 MB, or when its disk has little room beside it.
+
+### Finished years, in a storage location
+
+**Settings → OpsTend backup → Audit log** chooses one of your [storage locations](backups.md),
+or nowhere (the default). The choice is a job a person approves. From then on, when a
+controller holds entries of a year that is over, OpsTend proposes the job **Move old audit
+log entries**; the automation setting for backups says whether it waits for you.
+
+Each controller does everything for its own log: it writes one file for the year, copies it
+to the location, reads it back from there, checks its chain, and only then removes those
+entries, in one step with an entry `audit.archived` in its own log. No node can make another
+remove anything. If anything fails, everything stays and the next run is safe. The entries of
+the running year are never moved. A controller that runs an older OpsTend, cannot be reached
+or does not get storage credentials keeps its log, and the job names it. Logs filed in
+`audit-restored` after a restore are not moved.
+
+The log page and a job's history say up to which year entries were moved out and where.
+Switching the choice off, or changing it, brings nothing back and deletes nothing. If you
+remove the location, the start page says that files are still there. Restoring a copy made
+before a year was moved out brings those entries back; the next run finds the same file in
+the storage, reads it and only removes the entries again. OpsTend versions older than the one
+that put the audit log into the copy cannot check the chain of a log that was shortened.
+
+### Reading a file without OpsTend
+
+The location is an ordinary [restic](https://restic.net) repository. With its address and its
+password (shown when you added the location):
+
+```sh
+restic -r <repository> snapshots --tag opstend-audit
+restic -r <repository> restore <snapshot> --target audit
+```
+
+A file is named `opstend-audit-<node>-<year>-<end>.jsonl.gz`: gzip, one JSON object a line.
+The first line says which node and year it is, what the first entry follows (`follows`) and
+the hash of the last one (`ends`). `follows` of one year is `ends` of the year before; the
+oldest entry still on the controller follows `ends` of the newest file. To check a file:
+
+```python
+import gzip, hashlib, json, sys
+
+lines = [json.loads(line) for line in gzip.open(sys.argv[1], "rt")]
+head, entries = lines[0], lines[1:]
+prev = head["follows"]
+for e in entries:
+    fields = ("at", "actor", "action", "target", "job_id", "outcome", "detail")
+    body = json.dumps({k: e[k] for k in fields}, sort_keys=True, separators=(",", ":"))
+    assert e["prev"] == prev and e["hash"] == hashlib.sha256(f"{prev}\n{body}".encode()).hexdigest()
+    prev = e["hash"]
+assert len(entries) == head["entries"] and prev == head["ends"]
+print("the chain holds:", len(entries), "entries")
+```
 
 ## One controller is left
 
