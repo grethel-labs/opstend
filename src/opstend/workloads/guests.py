@@ -13,6 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
@@ -99,7 +100,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
     try:
         await _machine_ready(rt, guest.host)
     except BaseException:
-        await unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True)
+        await inflight.to_the_end(unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True))
         raise
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 

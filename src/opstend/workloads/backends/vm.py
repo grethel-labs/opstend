@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import said, tr
 from opstend.workloads.backends import Kind
@@ -250,7 +251,7 @@ class GuestBackend(PodmanBackend):
             node = await self.fleet.join(name, ip, host_public, setup_private)
             await self.fleet.drop_setup_login(ip, host_public, setup_private)
         except BaseException as exc:
-            await self._undo(server, made, node.get("node_id"))
+            await inflight.to_the_end(self._undo(server, made, node.get("node_id")))
             if isinstance(exc, Exception) and not isinstance(exc, JobError):
                 raise JobError(
                     tr(

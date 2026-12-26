@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from opstend import agent, libvirt_vm
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.directory_vm import keypair
 from opstend.proxmox import directory_vm as shared
@@ -421,6 +422,30 @@ def test_no_address_in_time_fails_and_cleans_up():
     with pytest.raises(JobError, match="no address"):
         provision(b)
     assert fleet.calls[-1][2] == "remove"
+
+
+def test_a_job_ended_while_the_guest_starts_takes_the_guest_away():
+    """Waiting for the guest is where a person ends the job: nothing of it stays."""
+    commands = inflight.Commands()
+
+    class Ended(Fleet):
+        @inflight.counted
+        async def on_server(self, server, request, timeout):
+            if request["action"] == "address":
+                commands.stop = True
+                raise asyncio.CancelledError
+            return await super().on_server(server, request, timeout)
+
+    fleet = Ended()
+
+    async def making():
+        inflight.CURRENT.set(commands)
+        b = lv.LibvirtVmBackend(fleet, None, sleep=no_sleep)
+        await b.provision(workload(), server="n1")
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(making())
+    assert [c[2] for c in fleet.calls if c[0] == "server"] == ["create", "remove"]
 
 
 def test_power_backup_restore_and_purge():
