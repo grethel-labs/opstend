@@ -59,6 +59,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
+from opstend import start_pause
 from opstend.proxmox import directory_vm as shared
 from opstend.proxmox import guest_vm
 from opstend.workloads.backends import vm as vm_backend
@@ -622,7 +623,8 @@ def old_facts(ctx: Ctx) -> dict[str, Any]:
         "address": str(node_cfg.get("address") or ""),
         "site": str(node_cfg.get("site") or "default"),
         "data_bytes": tree_bytes(lay.data),
-        "running": active,
+        # systemd calls it active while it only waits to try its failed start again.
+        "running": active and not start_pause.pausing(lay.data),
         "vpn": (lay.etc / "vpn.json").is_file(),
     }
 

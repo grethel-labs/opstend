@@ -233,6 +233,28 @@ def test_an_update_brings_the_boot_unit_of_the_new_release(tmp_path, monkeypatch
     assert ran == [["systemctl", "daemon-reload"]]
 
 
+def test_on_openrc_the_service_scripts_of_the_release_are_brought_along(tmp_path, monkeypatch):
+    from opstend.updates import selfupdate
+
+    scripts = tmp_path / "init.d"
+    scripts.mkdir()
+    source = tmp_path / "release/lib/python3.12/site-packages/opstend/service/openrc"
+    source.mkdir(parents=True)
+    (source / "opstend").write_text('command_args="serve --config x"\nrespawn_max=0\n')
+    (scripts / "opstend").write_text('command_args="serve --demo --config x"\n')
+    monkeypatch.setattr(selfupdate, "SYSTEMD", tmp_path / "no-systemd")
+    selfupdate.install_scripts(tmp_path / "release", scripts)
+    assert (scripts / "opstend").read_text() == 'command_args="serve --demo --config x"\nrespawn_max=0\n'
+    assert not (scripts / "opstend-agent").exists(), "only what is installed"
+
+
+def test_the_openrc_services_are_never_given_up_on():
+    from importlib.resources import files
+
+    for name in ("opstend", "opstend-agent"):
+        assert "\nrespawn_max=0\n" in (files("opstend") / f"service/openrc/{name}").read_text()
+
+
 PUBLISHED = {
     "name": "opstend-wl-c-pub",
     "network_interface": "podman3",

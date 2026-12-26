@@ -559,5 +559,11 @@ def main() -> int:
         consoles = Config.load("/etc/opstend/opstend.yaml").agent.consoles
     except Exception:
         log.warning("could not read /etc/opstend/opstend.yaml; consoles stay on")
+    from opstend.updates import selfupdate
+
+    try:
+        selfupdate.install_scripts(Path("/opt/opstend/current"))
+    except OSError:
+        log.warning("could not bring the service scripts up to date", exc_info=True)
     asyncio.run(Agent(consoles=consoles).serve())
     return 0

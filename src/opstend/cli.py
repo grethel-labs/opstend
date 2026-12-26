@@ -22,6 +22,20 @@ RESTART_EXIT = 75
 
 
 def _serve(args: argparse.Namespace, demo: bool) -> int:
+    """The service. Under systemd or OpenRC, one that keeps failing to start is started
+    again less and less often (`start_pause`)."""
+    if demo or sys.stderr.isatty():
+        return _web(args, demo)
+    from opstend import start_pause
+    from opstend.config import Config
+
+    data = Path(Config().data_dir)
+    with contextlib.suppress(Exception):  # a broken configuration fails in the start itself
+        data = Path(Config.load(args.config).data_dir)
+    return start_pause.run(data, lambda: _web(args, demo, data))
+
+
+def _web(args: argparse.Namespace, demo: bool, data: Path | None = None) -> int:
     import uvicorn
 
     from opstend import tlsgroups
@@ -49,7 +63,16 @@ def _serve(args: argparse.Namespace, demo: bool) -> int:
     )
     # The post-quantum hybrid key exchange first; older clients still get in.
     tlsgroups.load_public(config_web)
-    server = uvicorn.Server(config_web)
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets: Any = None) -> None:
+            await super().startup(sockets=sockets)
+            if self.started and data is not None:
+                from opstend import start_pause
+
+                start_pause.started(data)
+
+    server = Server(config_web)
 
     # A start that fails for an expected reason has said it in one line: the traceback the
     # web server would add says nothing more. Every other failed start keeps its own.
