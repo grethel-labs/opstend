@@ -473,9 +473,7 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
         return tr("{where} holds this already; nothing changes.", where=where)
     lines = [f"{where}:", *plan.lines]
     if resolved.needs is not None and plan.enabling:
-        lines += firewall_access.describe_enabling(
-            resolved.needs, resolved.kept, _why(resolved)
-        )
+        lines += firewall_access.describe_enabling(resolved.needs, resolved.kept, _why(resolved))
         if place.kind == "node" and resolved.on:
             lines += firewall_access.describe_node(resolved.kept)
     elif resolved.needs is not None and (resolved.gained or resolved.lost):
