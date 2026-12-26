@@ -500,3 +500,17 @@ def test_a_promotion_keeps_the_machine_the_removed_application_still_has(client)
     stored = client.rt.store.get("workload", "kuma")
     assert stored["guest"] == old and stored["host_id"] == "linux:old" and stored["has_data"]
     assert promo.json()["steps"][0]["params"]["host"] == "linux:old"
+
+
+def test_a_sandbox_is_never_written_over_another_applications_entry(client):
+    """The sandbox's id is cut from the application's and can be somebody else's (#900)."""
+    from opstend.workloads.catalog import load_builtin
+
+    adapter = load_builtin()["uptime-kuma"]
+    for name, state in (("kuma", "running"), ("kuma-sbx", "running")):
+        w = adapter.instantiate(name, name.title(), {}, {}).model_copy(update={"state": state})
+        client.rt.store.put("workload", name, w.model_dump(mode="json"))
+    before = client.rt.store.get("workload", "kuma-sbx")
+    asked = client.post("/api/workloads/kuma/actions", json={"action": "sandbox"})
+    assert asked.status_code == 409 and "Kuma-Sbx" in asked.json()["detail"]
+    assert client.rt.store.get("workload", "kuma-sbx") == before

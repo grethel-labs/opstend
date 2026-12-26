@@ -44,3 +44,31 @@ async def test_a_sandbox_saved_with_the_applications_machine_never_touches_it(pu
     with pytest.raises(JobError, match="Kuma"):
         await guests.action(rt, "boot", {"workload": sbx.id})
     assert not touched
+
+
+DECIDED = {
+    "host_ports": {"80/tcp": 20000},
+    "listen_all": True,
+    "emergency": [{"alias": "a", "chain": ["m"], "gateway": "gw"}],
+    "closed_off": {"server": {"80/tcp": {"exposure": "public"}}},
+    "network": {"egress": "allowlist", "egress_hosts": ["example.org"]},
+    "connections": [{"from_service": "server", "to_workload": "other", "to_service": "server", "port": 80}],
+}
+
+
+@pytest.mark.parametrize("field", sorted(DECIDED))
+def test_what_was_decided_for_the_application_comes_back_with_the_promotion(field):
+    app = application(**{field: DECIDED[field]})
+    sbx = sandbox_from(app)
+    assert getattr(promote(sbx), field) == getattr(app, field)
+    stored = Workload.model_validate(sbx.model_dump(mode="json"))  # as the store has it
+    assert getattr(promote(stored), field) == getattr(app, field)
+
+
+def test_a_sandbox_saved_by_an_earlier_version_promotes_with_the_safe_values():
+    doc = sandbox_from(application()).model_dump(mode="json")
+    doc["production_network"] = {
+        k: doc["production_network"][k] for k in ("network", "connections")
+    }
+    prod = promote(Workload.model_validate(doc))
+    assert not prod.listen_all and not prod.emergency and not prod.host_ports

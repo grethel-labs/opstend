@@ -303,6 +303,21 @@ class ProductionNetwork(Stored):
 
     network: NetworkPolicy
     connections: list[Connection]
+    # Also of the application and not of its test copy: back on promotion (#900). Left
+    # out while empty; a sandbox saved by an earlier version has none of them.
+    host_ports: dict[str, int] = Field(default_factory=dict, exclude_if=lambda v: not v)
+    listen_all: bool = Field(default=False, exclude_if=lambda v: not v)
+    emergency: list[Emergency] = Field(default_factory=list, exclude_if=lambda v: not v)
+    closed_off: dict[str, dict[str, dict[str, Any]]] | None = Field(
+        default=None, exclude_if=lambda v: not v
+    )
+
+
+# What `promote` gives back from `ProductionNetwork`, and what an application removed
+# with its data kept says itself (`api.workloads`).
+KEPT_FOR_PRODUCTION = (
+    "network", "connections", "host_ports", "listen_all", "emergency", "closed_off",
+)  # fmt: skip
 
 
 class Workload(Localized):
@@ -524,7 +539,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         started_at=None,
         message="",
         production_network=ProductionNetwork(
-            network=source.network, connections=source.connections
+            **{name: getattr(source, name) for name in KEPT_FOR_PRODUCTION}
         ).model_dump(),
         address=None,
         network=NetworkPolicy(egress=Egress.NONE).model_dump(),
