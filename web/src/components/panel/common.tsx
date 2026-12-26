@@ -1,4 +1,5 @@
 // What the sections of a panel share: how a value reads, who may act, where data comes from.
+import { useEffect, useLayoutEffect } from "react";
 import { Text } from "../../elements";
 import { useCan, useData, useLang, useT } from "../../lib";
 import type { ActionInfo, Format } from "./types";
@@ -43,6 +44,27 @@ export function useSource<T>(workload: string, source: string | null) {
   const path = source ? `/api/workloads/${encodeURIComponent(workload)}/panel/data/${encodeURIComponent(source)}` : null;
   // Read again after a job: what a panel action changed shows without a reload.
   return useData<{ data: T }>(path, ["job"]);
+}
+
+/** A section of a panel that waits for data has its turn from the top down: its data is
+ * asked for at once, but it is drawn only when everything above it is there, so that nothing
+ * under a finger moves. */
+export type Turn = { mark: string; shown: boolean; settle: (mark: string) => void };
+
+/** How long what is below waits for a section, in milliseconds. */
+const PATIENCE = 10_000;
+
+/** Ends a section's turn: when its data (or why there is none) is there, or after a while
+ * without an answer, so that the buttons of a service that hangs can still be reached. */
+export function useSettled({ mark, settle }: Turn, settled: boolean) {
+  useLayoutEffect(() => {
+    if (settled) settle(mark);
+  }, [settled, mark, settle]);
+  useEffect(() => {
+    if (settled) return;
+    const timer = window.setTimeout(() => settle(mark), PATIENCE);
+    return () => window.clearTimeout(timer);
+  }, [settled, mark, settle]);
 }
 
 export function Problem({ id, text }: { id: string; text: string }) {
