@@ -14,6 +14,8 @@ type Props = Data & FormState & {
   onChange: (on: boolean) => void;
   /** `draft` on a form, `look` when it only changes what is shown. */
   effect?: Exclude<Effect, "change">;
+  /** Only a person ticks it: a confirmation of their own. */
+  by?: "person";
   disabled?: string | false;
   field?: string;
   /** What stands beside the box; the name unless given. */
@@ -23,7 +25,7 @@ type Props = Data & FormState & {
 /** What `set` was given as yes or no. */
 export const asYes = (input: unknown) => (input === true || input === "true" ? true : input === false || input === "false" ? false : null);
 
-export function Switch({ id, name, on, onChange, effect = "draft", disabled = false, field, children = name, edited, missing, problem, ...data }: Props) {
+export function Switch({ id, name, on, onChange, effect = "draft", by, disabled = false, field, children = name, edited, missing, problem, ...data }: Props) {
   const set = async (input?: unknown): Promise<ActionResult> => {
     const yes = asYes(input);
     if (yes === null) return { ok: false, reason: t("Give yes or no.") };
@@ -32,7 +34,7 @@ export function Switch({ id, name, on, onChange, effect = "draft", disabled = fa
   };
   const spec: ControlSpec = {
     id, name, kind: "switch", value: String(on), share: "value", state: disabled ? "off" : undefined, disabled: disabled || undefined,
-    actions: [{ name: "set", effect, input: { type: "boolean" }, run: set }],
+    actions: [{ name: "set", effect, by, input: { type: "boolean" }, run: set }],
   };
   const el = useElement(spec, { shape: "box" });
   useFormMarks(id, { edited, missing, problem });

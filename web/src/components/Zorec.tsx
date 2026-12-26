@@ -3,6 +3,7 @@ import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
 import { act as actOn, Button, Choice, Link, pageContext, useElement, usePage, ZorecButton, type Did, type Wanted } from "../elements";
 import { TextBox } from "../elements/controls/native";
+import { useProof } from "./ApprovalProof";
 import { startTour } from "./Tour";
 import { go, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
@@ -240,6 +241,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const proof = useProof(`zorec/job/${id}/proof`, job);
   const loader = useRef<Reloader | null>(null);
   useEffect(() => {
     let alive = true;
@@ -269,7 +271,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
     setBusy(true);
     setError(null);
     try {
-      if (approve) await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint });
+      if (approve) await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint, ...proof.body });
       else await api.post(`/api/jobs/${id}/reject`, { reason: "Zorec chat" });
       reload();
     } catch (e) {
@@ -295,6 +297,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
         ))}
       </ol>
       {error && <div className="small warn-text">{error}</div>}
+      {proof.fields}
       {job.state === "awaiting_approval" && (
         <div className="row">
           <Button id={`zorec/job/${id}/approve`} name={t("Approve and run")} action="approve" call="POST /api/jobs/{}/approve" effect="change" by="person" look="primary" small icon="play" busy={busy} onPress={() => decide(true)} />
