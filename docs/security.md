@@ -95,6 +95,10 @@ seconds with only:
 - which certificates are no longer welcome, and the name of the newest copy of OpsTend's
   state (it keeps that [copy](disaster-recovery.md), which it cannot read).
 
+When secrets are in OpenBao, the view also says where it is and which certificate to
+trust, nothing to sign in with. The machine signs in with its own cluster certificate, and
+OpenBao lets it read only the secrets of its own applications (and what a person granted).
+
 It holds no accounts, no API tokens, no secrets, no automation rules, no jobs and
 nothing about other machines' applications. When a controller asks it to start or change
 an application, the command carries just the secrets that application needs, and they
@@ -458,6 +462,19 @@ them to reach the local network.
 
 Join tokens are the exception: the one-time secret is replicated so any voter can
 verify the proof; it expires after 30 minutes and is deleted on use.
+
+### Deleted values
+
+A value OpsTend deletes (a key or token that waited for a job, a secret) is cleared in its
+database files as it is deleted. The replicated log still carries it until it is
+compacted: after 1000 changes, and within a day in any case. Then the write-ahead logs are
+emptied. Files written by an older version are rewritten once, when the disk has room for
+twice their size.
+
+What stays beyond that: copies of OpsTend's state made before the deletion (encrypted, seven
+kept on every node and one outside), backups or snapshots of the disk or virtual machine,
+and whatever the disk itself keeps of overwritten blocks (common with SSDs). If a deleted
+value may have leaked, change it.
 
 ## Replacing the data key
 

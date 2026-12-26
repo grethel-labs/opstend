@@ -658,3 +658,13 @@ def test_who_signed_in_is_told_to_a_controller_only(cluster):
     said = as_node("node-nas").post("/cluster/sign-ins")
     assert list(said.json()["addresses"]) == ["10.80.7.7"]
     assert as_node("node-vps").post("/cluster/sign-ins").status_code == 403
+
+
+def test_only_the_leading_node_is_given_a_nodes_audit_log(cluster):
+    rt, as_node, _ = cluster
+    me = rt.config.node.id
+    assert as_node("node-nas").post("/cluster/audit", json={}).status_code == 403
+    given = as_node(me).post("/cluster/audit", json={})
+    assert given.status_code == 200 and given.headers["content-type"] == "application/gzip"
+    said = as_node(me).post("/cluster/audit", json={"size_only": True}).json()
+    assert set(said) == {"bytes", "free"}

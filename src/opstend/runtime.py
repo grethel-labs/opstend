@@ -119,6 +119,7 @@ from opstend.core.policy import (
 )
 from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
+from opstend.disaster import auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
@@ -1251,6 +1252,8 @@ class Runtime:
                 self._tasks.append(asyncio.create_task(self._loop(self._watch_releases, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._adopt_jobs, 5.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
+        watch_logs = partial(auditlogs.watch, self)
+        self._tasks.append(asyncio.create_task(self._loop(watch_logs, auditlogs.WATCH_EVERY)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(partial(changes.tick, self), 900.0)))
         left = partial(settings_change.tick, self)

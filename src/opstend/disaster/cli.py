@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from opstend import service_folder
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.config import Config
-from opstend.disaster import archive, outside, rebuild
+from opstend.disaster import archive, auditlogs, outside, rebuild
 from opstend.workloads import offsite, rclone_remote
 
 
@@ -126,6 +126,8 @@ WRITTEN = [
     "cluster",
     "node.json",
     *(f"{n}{s}" for n in ("state.db", "raft.db", "setup-code") for s in ("", "-wal", "-shm")),
+    "audit.db",
+    "audit-restored",
 ]
 
 
@@ -421,6 +423,8 @@ def _run(args: argparse.Namespace) -> int:
         _give_back(data, owner)
         print(done["checked"])
         print(f"Restored. This machine is now the controller '{done['node']}'.")
+        for line in auditlogs.in_words(done["audit"]):
+            print(line)
     else:
         if not args.force:
             peers = json.loads(rebuild.state_of(data)[0].meta("peers") or "{}")
