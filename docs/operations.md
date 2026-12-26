@@ -303,9 +303,14 @@ cloud-init disk (`genisoimage` or `xorriso`). Where one is missing, the offer an
 name the package to install first.
 
 A virtual machine on libvirt can at present only be reached from the computer that runs it,
-also for an application installed into it directly. An application cannot move into a virtual
-machine yet if it is reached at a port of its host or is published, or if it and other
-applications reach each other directly or as a service.
+also for an application installed into it directly. An application moved into a Proxmox VE
+virtual machine keeps its ports on that server: the server passes each one on to the machine,
+and only after it has seen that the address belongs to the machine's network card. The machine
+gets its address by DHCP: reserve it in your router, otherwise the application can no longer be
+reached after the address changes. Refused for now: a move into a libvirt machine while a port
+is in use, and into any virtual machine for a published application, a UDP port, an application
+that reaches the internet directly and has a port on its host, or one that other applications
+reach directly or as a service (or that reaches them directly).
 
 ## Proxmox high availability
 

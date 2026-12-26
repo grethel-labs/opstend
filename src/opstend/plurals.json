@@ -82,6 +82,10 @@
   "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are.",
   "days"
  ],
+ "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} days and one click brings it back. Its ports on the host stay as they are. The virtual machine gets its address by DHCP: reserve it in your router, otherwise {name} can no longer be reached after the address changes.": [
+  "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are. The virtual machine gets its address by DHCP: reserve it in your router, otherwise {name} can no longer be reached after the address changes.",
+  "days"
+ ],
  "Moved. It was stopped {stop} s; the old copy is kept for {days} days.": [
   "Moved. It was stopped {stop} s; the old copy is kept for {days} day.",
   "days"

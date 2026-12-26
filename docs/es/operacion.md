@@ -274,9 +274,15 @@ que crea el disco de cloud-init (`genisoimage` o `xorriso`). Si falta alguna, la
 la vista previa indican el paquete que hay que instalar primero.
 
 Por ahora, a una máquina virtual de libvirt solo se llega desde el equipo que la ejecuta,
-también en el caso de una aplicación instalada directamente en ella. Una aplicación todavía no
-puede trasladarse a una máquina virtual si se accede a ella por un puerto de su host o está
-publicada, o si esta y otras aplicaciones se comunican directamente o como servicio.
+también en el caso de una aplicación instalada directamente en ella. Una aplicación que se
+traslada a una máquina virtual de Proxmox VE conserva sus puertos en ese servidor: el servidor
+reenvía cada uno a la máquina, y solo después de haber visto que la dirección pertenece a la
+tarjeta de red de la máquina. La máquina recibe su dirección por DHCP: resérvala en tu router;
+si no, la aplicación dejará de estar accesible cuando la dirección cambie. Se rechaza por
+ahora: el traslado a una máquina de libvirt mientras un puerto esté en uso, y a cualquier
+máquina virtual de una aplicación publicada, con un puerto UDP, con acceso directo a internet y
+un puerto en su host, o a la que otras aplicaciones llegan directamente o como servicio (o que
+llega directamente a otras).
 
 ## Alta disponibilidad con Proxmox
 
