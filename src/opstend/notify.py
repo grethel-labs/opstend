@@ -43,6 +43,7 @@ from pydantic import Field, field_validator
 from opstend import i18n
 from opstend.core.models import Stored
 from opstend.i18n import tr
+from opstend.selfmanage.proposal import OWN_UPDATE_KEY
 
 log = logging.getLogger("opstend.notify")
 
@@ -133,6 +134,9 @@ class Item:
     about: str = ""
     # False: does not wait for `SETTLE`, it does not sort itself out.
     settle: bool = True
+    # Told again at the earliest after this long, although it is now about something else
+    # (`about`): a proposal that replaces the one still unanswered.
+    renew: timedelta | None = None
 
 
 def waiting(
@@ -164,12 +168,15 @@ def waiting(
         ):
             data = i18n.localize(job.model_dump(mode="json"), lang)
             link = linkable(job) and bool(job.fingerprint)
+            # OpsTend's own update is replaced as releases come: one thing to tell about.
+            own = (job.idempotency_key or "").startswith(OWN_UPDATE_KEY)
             out.append(
                 Item(
                     # Urgent: a security update that would not wait for the window.
-                    f"job:{job.id}", data["title"], data["reason"], f"/jobs/{job.id}",
-                    job.urgent,
+                    "job:opstend-update" if own else f"job:{job.id}",
+                    data["title"], data["reason"], f"/jobs/{job.id}", job.urgent,
                     job=job.id if link else "", fingerprint=job.fingerprint if link else "",
+                    about=job.id if own else "", renew=timedelta(days=7) if own else None,
                 )
             )  # fmt: skip
     return out
@@ -353,9 +360,14 @@ def due(
     for item in items:
         # A copy: marking it as sent must show as a change against what was stored.
         known = dict(state.get(item.id) or {"since": now.isoformat(), "sent": False})
+        if item.renew and known["sent"] and known.get("about") != item.about:
+            if now - datetime.fromisoformat(known.get("at", known["since"])) >= item.renew:
+                known["sent"] = False
         lasted = not item.settle or now - datetime.fromisoformat(known["since"]) >= SETTLE
         if not known["sent"] and lasted:
             out.append(item)
+            if item.renew:
+                known |= {"about": item.about, "at": now.isoformat()}
         remembered[item.id] = known
     return out, remembered
 

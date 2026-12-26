@@ -89,6 +89,30 @@ def _web(args: argparse.Namespace, demo: bool, data: Path | None = None) -> int:
     return RESTART_EXIT if rt.restart_requested else 0
 
 
+CANNOT_TELL = 3  # no store here, or it cannot be read
+
+
+def _newer_settings(args: argparse.Namespace) -> int:
+    import sqlite3
+    from pathlib import Path
+
+    from opstend.config import Config
+    from opstend.workloads import going_back
+
+    try:
+        data = Path(Config.load(args.config).data_dir)
+        found = going_back.lost(going_back.Reader(data / "state.db"), args.than)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"cannot tell: {type(exc).__name__}", file=sys.stderr)
+        return CANNOT_TELL
+    if args.json:
+        print(json.dumps(found))
+    else:
+        for name, code in found:
+            print(f"{name}: {going_back.what(code)}")
+    return 0
+
+
 def _self_update(args: argparse.Namespace) -> int:
     from opstend import __version__
     from opstend.config import Config
@@ -195,6 +219,14 @@ def build_parser() -> argparse.ArgumentParser:
     )  # fmt: skip
 
     sub.add_parser("agent", help="run the privileged host agent (root, Unix socket only)")
+
+    older = sub.add_parser(
+        "newer-settings",
+        help="list what an earlier version would not keep of what is stored here (root)",
+    )
+    older.add_argument("--than", required=True, help="the earlier version")
+    older.add_argument("--json", action="store_true", help="names and codes as JSON")
+    older.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
     upd = sub.add_parser("self-update", help="install a newer signed release (root)")
     upd.add_argument("--check", action="store_true", help="only report whether an update exists")
@@ -467,6 +499,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_fingerprint(args)
     if args.command == "self-update":
         return _self_update(args)
+    if args.command == "newer-settings":
+        return _newer_settings(args)
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
     if args.command == "isolate":

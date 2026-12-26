@@ -46,6 +46,7 @@ from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.workloads import (
     apply_settings,
     closeoff,
+    going_back,
     locations,
     outside,
     requirements,
@@ -3412,6 +3413,7 @@ class LiveBackend:
                         name=name,
                         reason=str(told.get("message", ""))[:300],
                     )
+                    + going_back.said(told.get("lost"))
                 )
         raise RuntimeError(
             tr(

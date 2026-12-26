@@ -3195,6 +3195,7 @@
     "budget",
     "island_backups",
     "kill_switch",
+    "own_update_wait_days",
     "require_backup_before_disruptive",
     "security_updates",
     "window"

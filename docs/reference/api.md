@@ -5021,6 +5021,7 @@ Body (`Policy`):
 | `kill_switch` | boolean | `false` |  |
 | `require_backup_before_disruptive` | boolean | `true` |  |
 | `island_backups` | boolean | `false` |  |
+| `own_update_wait_days` | number | `1` | How long a release of OpsTend has been published before OpsTend proposes it (days; 0: at once). The button on Updates always takes the newest. |
 | `security_updates` | SecurityUpdates |  | When security updates install: at once, known exploited at once and the rest in the maintenance window (default), or all in the window. |
 
 ### `GET /api/jobs/{job_id}/panel-result`
