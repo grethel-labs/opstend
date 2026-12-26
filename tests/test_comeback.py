@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from opstend.core import inflight
 from opstend.core.store import Store
 from opstend.workloads import comeback
 from opstend.workloads.comeback import Action, Mark, Phase
@@ -29,7 +31,7 @@ def mark(**changes: Any) -> Mark:
         "key": "k" * 32,
         "host_id": "h1",
         "before": doc("running"),
-        "new_images": NEW,
+        "after": doc(image=NEW["web"]),
         "was_running": True,
     }
     return Mark.model_validate(given | changes)
@@ -43,13 +45,13 @@ def mark(**changes: Any) -> Mark:
         ({"phase": Phase.DOWN, "backup": "b1"}, Action.START_OLD),
         # The new version ran against the data: the way back of the job itself.
         ({"phase": Phase.STARTED, "backup": "b1"}, Action.RESTORE_BACKUP),
-        ({"phase": Phase.STARTED, "new_images": OLD}, Action.START_OLD),
+        ({"phase": Phase.STARTED, "after": doc()}, Action.START_OLD),
         ({"phase": Phase.STARTED, "has_data": False}, Action.START_OLD),
         # Other images, data, and no backup: a person decides.
         ({"phase": Phase.STARTED}, Action.ASK),
         # A backup was half written back: nothing starts by itself.
         ({"phase": Phase.WRITING, "backup": "b1"}, Action.ASK),
-        ({"phase": Phase.WRITING, "new_images": OLD}, Action.ASK),
+        ({"phase": Phase.WRITING, "after": doc()}, Action.ASK),
     ],
 )
 def test_what_is_done_follows_what_happened_to_the_data(
@@ -81,7 +83,7 @@ class Fleet:
         self.store.put("workload", "app", doc(state))
         self.done: list[tuple[Action, bool]] = []
         self.told: list[str] = []
-        self.quiet = True
+        self.quiet: bool | None = True
         self.fails = False
 
     async def write(self, op: dict[str, Any]) -> None:
@@ -90,7 +92,7 @@ class Fleet:
         else:
             self.store.delete(op["kind"], op["id"])
 
-    async def prove_quiet(self, m: Mark) -> bool:
+    async def prove_quiet(self, m: Mark) -> bool | None:
         return self.quiet
 
     async def act(self, action: Action, m: Mark) -> None:
@@ -198,3 +200,52 @@ async def test_the_phase_moves_on_and_the_mark_goes() -> None:
     assert fleet.left()[0]["phase"] == "started"
     await comeback.clear(fleet.write, "app")
     assert fleet.left() == []
+
+
+async def test_where_nothing_can_be_shown_a_person_decides() -> None:
+    fleet = Fleet()
+    fleet.quiet = None
+    await marked(fleet)
+    await fleet.settle()
+    assert fleet.done == []
+    assert fleet.told == ["unproven"]
+
+
+async def test_the_way_back_runs_under_a_key_of_its_own() -> None:
+    fleet = Fleet()
+    await marked(fleet)
+    keys: list[tuple[str, str]] = []
+
+    async def act(action: Action, m: Mark) -> None:
+        keys.append((inflight.key(), fleet.left()[0]["key"]))
+
+    await comeback.settle(fleet.store, fleet.write, set(), fleet.prove_quiet, act, fleet.tell)
+    [(used, noted)] = keys
+    assert used == noted and used != "k" * 32
+
+
+class Images:
+    def __init__(self, *present: str) -> None:
+        self.present = present
+
+    async def run(self, argv: list[str], **kw: Any) -> Any:
+        return SimpleNamespace(code=0 if argv[-1] in self.present else 1)
+
+
+def step(*argv: str) -> Any:
+    return SimpleNamespace(argv=list(argv))
+
+
+@pytest.mark.parametrize(("missing", "pulled"), [(False, ["a", "b"]), (True, ["b"])])
+async def test_downloads_come_first_and_only_what_is_missing_on_the_way_back(
+    missing: bool, pulled: list[str]
+) -> None:
+    plan = [step("podman", "pull", "--quiet", x) for x in ("a", "b")] + [step("podman", "run")]
+    ran: list[str] = []
+
+    async def run(commands: list[Any]) -> None:
+        ran.extend(c.argv[-1] for c in commands)
+
+    rest = await comeback.fetch(plan, Images("a"), run, missing=missing)
+    assert ran == pulled
+    assert [c.argv[1] for c in rest] == ["run"]

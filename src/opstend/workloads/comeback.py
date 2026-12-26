@@ -13,13 +13,17 @@ A kind of its own, so that a node of an earlier version leaves it alone.
 from __future__ import annotations
 
 import logging
+import secrets
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel
 
+from opstend.adapters.runner import Runner
+from opstend.core import inflight
 from opstend.core.store import Store
+from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.backups import images
 
 log = logging.getLogger("opstend.comeback")
@@ -49,7 +53,7 @@ class Mark(BaseModel):
     host_id: str
     phase: Phase = Phase.DOWN
     before: dict[str, Any]  # the application as it was
-    new_images: dict[str, str]
+    after: dict[str, Any]  # the application as the job was making it
     was_running: bool
     has_data: bool = True
     backup: str | None = None  # the copy taken before the new state ran
@@ -75,7 +79,7 @@ def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
         return Action.START_OLD
     if mark.backup:
         return Action.RESTORE_BACKUP  # as the job itself goes back
-    return Action.START_OLD if mark.new_images == images(mark.before) else Action.ASK
+    return Action.START_OLD if images(mark.after) == images(mark.before) else Action.ASK
 
 
 async def put(write: Write, mark: Mark) -> None:
@@ -87,6 +91,11 @@ async def advance(write: Write, store: Store, workload_id: str, phase: Phase) ->
         await put(write, Mark.model_validate(found | {"phase": phase}))
 
 
+async def left_to_a_person(write: Write, store: Store, workload_id: str) -> None:
+    if found := store.get(KIND, workload_id):
+        await put(write, Mark.model_validate(found | {"asks": True}))
+
+
 async def clear(write: Write, workload_id: str) -> None:
     await write({"op": "delete", "kind": KIND, "id": workload_id})
 
@@ -95,12 +104,14 @@ async def settle(
     store: Store,
     write: Write,
     busy: set[str],
-    prove_quiet: Callable[[Mark], Awaitable[bool]],
+    prove_quiet: Callable[[Mark], Awaitable[bool | None]],
     act: Callable[[Action, Mark], Awaitable[None]],
     tell: Callable[[Mark, str], Awaitable[None]],
 ) -> None:
-    """Settle every mark no job works on. `busy` names what running jobs touch; `tell`
-    is told why nothing was done: "waiting", "ask" or "failed"."""
+    """Settle every mark no job works on. `busy` names what running jobs touch.
+    `prove_quiet`: True when no command of the earlier run can act any more, False when
+    one still may (asked again later), None when that cannot be shown at all. `tell` is
+    told why nothing was done: "waiting", "unproven", "ask" or "failed"."""
     for found in store.list(KIND):
         mark = Mark.model_validate(found)
         if f"workload/{mark.id}" in busy or mark.asks:
@@ -108,7 +119,8 @@ async def settle(
         if decide(mark, store.get("workload", mark.id)) == Action.DROP:
             await clear(write, mark.id)
             continue
-        if not await prove_quiet(mark):
+        quiet = await prove_quiet(mark)
+        if quiet is False:
             await tell(mark, "waiting")
             continue
         # Asking the machines took a while: looked at again.
@@ -119,15 +131,36 @@ async def settle(
         if action == Action.DROP:
             await clear(write, mark.id)
             continue
-        if action != Action.ASK:
-            try:
-                await act(action, mark)
-            except Exception:
-                log.warning("could not bring %s back", mark.id, exc_info=True)
-                await put(write, mark.model_copy(update={"asks": True}))
-                await tell(mark, "failed")
-                continue
-            await clear(write, mark.id)
+        if quiet is None or action == Action.ASK:
+            await put(write, mark.model_copy(update={"asks": True}))
+            await tell(mark, "unproven" if quiet is None else "ask")
             continue
-        await put(write, mark.model_copy(update={"asks": True}))
-        await tell(mark, "ask")
+        # A key of its own, so that a further change of leader can seal this run too.
+        mark = mark.model_copy(update={"key": secrets.token_hex(16)})
+        await put(write, mark)
+        try:
+            with inflight.tagged(mark.key, False):
+                await act(action, mark)
+        except Exception:
+            log.warning("could not bring %s back", mark.id, exc_info=True)
+            await left_to_a_person(write, store, mark.id)
+            await tell(mark, "failed")
+            continue
+        await clear(write, mark.id)
+
+
+async def fetch(
+    plan: list[Any], runner: Runner, run: Callable[[list[Any]], Awaitable[Any]], *, missing: bool
+) -> list[Any]:
+    """Download what `plan` needs, before anything is taken down, and return the rest of
+    the plan. `run` carries commands of a plan out. `missing`: only what is not there yet
+    (the way back, or after it was downloaded for this change); otherwise a tag that
+    moved is followed, as the plan itself would."""
+    pulls = [c for c in plan if podman_backend.is_pull(c.argv)]
+    for command in pulls:
+        if missing:
+            image = ["podman", "image", "exists", command.argv[-1]]
+            if (await runner.run(image, check=False, timeout=60)).code == 0:
+                continue
+        await run([command])
+    return [c for c in plan if c not in pulls]
