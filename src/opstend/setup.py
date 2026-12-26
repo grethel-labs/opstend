@@ -25,6 +25,8 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from opstend.disaster import auditlogs
+
 if TYPE_CHECKING:
     from opstend.config import Config
 
@@ -121,7 +123,13 @@ def apply_pending_join(data_dir: Path) -> bool:
         (data_dir / "cluster").rename(previous)
     (staging / "cluster").rename(data_dir / "cluster")
     # The state of the one-node cluster; the new cluster sends its own, or a restore
-    # staged it. The audit log stays.
+    # staged it. The audit log stays, unless a restore brings the one of the copy.
+    if (staging / auditlogs.FILE).exists():
+        auditlogs.set_aside(data_dir)
+        (staging / auditlogs.FILE).rename(data_dir / auditlogs.FILE)
+    if (staging / auditlogs.OTHERS).exists():
+        shutil.rmtree(data_dir / auditlogs.OTHERS, ignore_errors=True)
+        (staging / auditlogs.OTHERS).rename(data_dir / auditlogs.OTHERS)
     for name in ("state.db", "raft.db"):
         staged = (staging / name).exists()
         for suffix in ("", "-wal", "-shm"):

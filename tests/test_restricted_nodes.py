@@ -3,6 +3,7 @@ against its own certificate, and everything not listed is refused.
 """
 
 import copy
+import json
 
 import pytest
 from fastapi.testclient import TestClient
@@ -394,6 +395,44 @@ def test_a_view_holds_only_what_the_node_needs():
     assert not views.lives_from_views(old, voters), "an older version still needs the log"
 
 
+def test_a_view_tells_a_node_where_openbao_is_and_nothing_else_about_it():
+    from opstend import secretstore
+    from opstend.cluster import views
+    from opstend.core.store import Store
+
+    leader, node = Store(), Store()
+    for store in (leader, node):
+        store.put("node", "node-far", {"id": "node-far", "labels": {}, "features": ["view"]})
+    settings = secretstore.Settings(
+        provider="managed", address="https://10.0.0.5:8200", ca_pem="CA", workload="openbao",
+        chosen_by="ada", active=True, shares=3, threshold=2,
+    )  # fmt: skip
+    leader.set_meta(secretstore.CONFIG, settings.model_dump_json())
+    node.restore(views.view_for(leader, "node-far"))
+    told = json.loads(node.meta(secretstore.CONFIG) or "")
+    assert told == {
+        "provider": "managed", "address": "https://10.0.0.5:8200", "ca_pem": "CA", "active": True,
+    }  # fmt: skip
+    # Another address and certificate, later none at all: the node follows.
+    for changed in ({"address": "https://10.0.0.6:8200", "ca_pem": "CB"}, {"provider": "builtin"}):
+        settings = settings.model_copy(update=changed)
+        leader.set_meta(secretstore.CONFIG, settings.model_dump_json())
+        node.restore(views.view_for(leader, "node-far"))
+        told = json.loads(node.meta(secretstore.CONFIG) or "")
+        assert {k: told[k] for k in changed} == changed
+
+
+def test_a_node_that_was_not_told_about_openbao_says_what_to_update():
+    from opstend import openbao, secretstore
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.identity = object()  # type: ignore[assignment]
+    rt.demo = False
+    rt.store.set_meta(secretstore.CONFIG, secretstore.Settings().model_dump_json())
+    with pytest.raises(openbao.Unavailable, match="leading node"):
+        secretstore.read_as_node(rt, "apps/x/y")
+
+
 async def test_views_follow_the_same_rules_about_histories():
     from opstend.cluster.consensus import RaftNode, ViewRequest
     from opstend.cluster.transport import LocalTransport
@@ -619,3 +658,13 @@ def test_who_signed_in_is_told_to_a_controller_only(cluster):
     said = as_node("node-nas").post("/cluster/sign-ins")
     assert list(said.json()["addresses"]) == ["10.80.7.7"]
     assert as_node("node-vps").post("/cluster/sign-ins").status_code == 403
+
+
+def test_only_the_leading_node_is_given_a_nodes_audit_log(cluster):
+    rt, as_node, _ = cluster
+    me = rt.config.node.id
+    assert as_node("node-nas").post("/cluster/audit", json={}).status_code == 403
+    given = as_node(me).post("/cluster/audit", json={})
+    assert given.status_code == 200 and given.headers["content-type"] == "application/gzip"
+    said = as_node(me).post("/cluster/audit", json={"size_only": True}).json()
+    assert set(said) == {"bytes", "free"}

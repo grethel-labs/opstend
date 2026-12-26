@@ -650,8 +650,13 @@ def test_a_node_at_another_site_keeps_no_copy_of_the_cluster(tmp_path):
         kinds, meta = until(held, 30)
         assert kinds <= {"node", "host", "workload", "adapter", "service"}, kinds
         # The automation policy goes along (see selfmanage.island); nothing in it is secret.
+        # And where the secrets are kept, so that it reads its own applications' secrets.
         allowed = {"peers", "revoked_nodes", "site.name", "disaster.latest", "policy"}
-        assert meta <= allowed, meta
+        assert meta <= allowed | {"secrets.provider"}, meta
+        with sqlite3.connect(f"file:{data / 'state.db'}?mode=ro", uri=True) as db:
+            where = db.execute("SELECT value FROM meta WHERE key='secrets.provider'").fetchone()
+        if where:  # nothing in it signs anybody in
+            assert set(json.loads(where[0])) <= {"provider", "address", "ca_pem", "active"}
         assert not (data / "cluster" / "data.key").exists()
         assert not (data / "cluster" / "ca.key").exists()
         with sqlite3.connect(f"file:{a.dir / 'data' / 'state.db'}?mode=ro", uri=True) as db:

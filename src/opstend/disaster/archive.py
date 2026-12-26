@@ -35,7 +35,14 @@ MAX_ARCHIVE = 256 * 1024 * 1024
 DAMAGED = "the copy is damaged"
 # Notes the running cluster keeps for itself, also about the copies: not decisions.
 RUNNING_NOTES = frozenset(
-    {"placement", "incidents", "notifications.sent", "zorec.selection", "disaster.latest"}
+    {
+        "audit.large",
+        "placement",
+        "incidents",
+        "notifications.sent",
+        "zorec.selection",
+        "disaster.latest",
+    }
 )
 # What is read from the fleet again and again; it does not make a new copy necessary.
 OBSERVED = frozenset(
@@ -174,6 +181,7 @@ def payload(
     ca_key: bytes,
     data_key: bytes,
     more_keys: list[bytes] | None = None,
+    audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return {
         "cluster": cluster,
@@ -188,6 +196,7 @@ def payload(
         "ca_key": ca_key.decode(),
         "data_key": base64.b64encode(data_key).decode(),
         "more_keys": [base64.b64encode(k).decode() for k in more_keys or []],
+        "audit": audit or {},
     }
 
 

@@ -55,6 +55,7 @@ from opstend.cluster.transport import decode, decode_append, encode
 from opstend.core import inflight
 from opstend.core.models import Node, Trust, Usage
 from opstend.core.store import StaleKey
+from opstend.disaster import auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.disaster import guard as restore_guard
 from opstend.disaster.copies import NAME
@@ -815,6 +816,18 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             media_type="application/octet-stream",
             headers={"x-opstend-name": names[-1]},
         )
+
+    @app.post("/cluster/audit")
+    async def audit_log(body: dict[str, Any], request: Request) -> Response:
+        """This node's audit log, or only how large it is, for the leader alone: it goes
+        into the copy of OpsTend's state (`disaster.auditlogs`).
+        """
+        if caller(request).node_id != rt.raft.leader_id:
+            raise HTTPException(403, "only the leading node takes the audit log")
+        if body.get("size_only"):
+            return JSONResponse(auditlogs.status(rt))
+        packed = await asyncio.to_thread(rt.audit.export, auditlogs.LIMIT)
+        return Response(packed, media_type="application/gzip")
 
     @app.post("/cluster/recovery/controller")
     async def recovery_controller(body: dict[str, Any]) -> dict[str, Any]:

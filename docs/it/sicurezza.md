@@ -98,6 +98,11 @@ pochi secondi una *vista* con solo:
 - quali certificati non sono più benvenuti, e il nome della copia più recente dello stato
   di OpsTend (conserva quella [copia](ripristino-dopo-disastro.md), che non può leggere).
 
+Quando i segreti sono in OpenBao, la vista dice anche dove si trova e di quale certificato
+fidarsi, ma nulla con cui accedere. La macchina si autentica con il proprio certificato del
+cluster e OpenBao le lascia leggere solo i segreti delle sue applicazioni (e ciò che una
+persona ha concesso).
+
 Non conserva account, token API, segreti, regole di automazione, operazioni né nulla
 sulle applicazioni delle altre macchine. Quando un controller le chiede di avviare o
 modificare un'applicazione, il comando porta solo i segreti di cui quell'applicazione ha
@@ -427,6 +432,20 @@ credenziali di systemd. Non vengono mai salvati nello stato replicato, nelle ope
 nei log o nel contesto di Zorec. I token di adesione sono l'eccezione: il segreto monouso
 viene replicato perché ogni votante possa verificare la prova; scade dopo 30 minuti e
 viene eliminato all'uso.
+
+### Valori eliminati
+
+Un valore che OpsTend elimina (una chiave o un token in attesa di un'operazione, un segreto)
+viene cancellato nei file del database al momento dell'eliminazione. Il registro replicato lo
+contiene ancora finché non viene compattato: dopo 1000 modifiche e in ogni caso entro un
+giorno. Poi i registri di scrittura anticipata vengono svuotati. I file scritti da una
+versione precedente vengono riscritti una volta, quando il disco ha spazio per il doppio
+della loro dimensione.
+
+Oltre a questo restano: le copie dello stato di OpsTend fatte prima dell'eliminazione
+(cifrate, sette su ogni nodo e una all'esterno), i backup o le istantanee del disco o della
+macchina virtuale e ciò che il disco stesso conserva dei blocchi sovrascritti (frequente con
+gli SSD). Se un valore eliminato può essere trapelato, cambialo.
 
 ## Sostituire la chiave dei dati
 

@@ -103,6 +103,11 @@ Leader schickt ihm alle paar Sekunden eine *Sicht* mit nur:
   Stands von OpsTend (er bewahrt diese [Kopie](wiederherstellung.md) auf, die er nicht
   lesen kann).
 
+Liegen die Geheimnisse in OpenBao, sagt die Sicht auch, wo es ist und welchem Zertifikat zu
+trauen ist, aber nichts, womit man sich anmelden könnte. Der Rechner meldet sich mit seinem
+eigenen Zertifikat des Clusters an, und OpenBao lässt ihn nur die Geheimnisse seiner eigenen
+Anwendungen lesen (und was eine Person erlaubt hat).
+
 Er hält keine Konten, keine API-Tokens, keine Geheimnisse, keine Regeln der
 Automatisierung, keine Aufträge und nichts über die Anwendungen anderer Rechner. Bittet
 ihn ein Controller, eine Anwendung zu starten oder zu ändern, trägt der Befehl genau die
@@ -436,6 +441,20 @@ oder in systemd-Credentials. Sie werden nie im replizierten Zustand, in Aufträg
 oder Zorecs Kontext gespeichert. Beitritts-Tokens sind die Ausnahme: Das einmalige
 Geheimnis wird repliziert, damit jeder Voter den Nachweis prüfen kann; es läuft nach
 30 Minuten ab und wird bei der Nutzung gelöscht.
+
+### Gelöschte Werte
+
+Ein Wert, den OpsTend löscht (ein Schlüssel oder Token, der auf einen Auftrag gewartet hat, ein
+Geheimnis), wird in seinen Datenbankdateien beim Löschen überschrieben. Das replizierte
+Protokoll trägt ihn noch, bis es verdichtet wird: nach 1000 Änderungen und in jedem Fall
+innerhalb eines Tages. Danach werden die Vorschreibprotokolle geleert. Dateien aus einer
+älteren Fassung werden einmal neu geschrieben, sobald die Festplatte Platz für die doppelte
+Größe hat.
+
+Darüber hinaus bleibt: Kopien des Stands von OpsTend, die vor dem Löschen entstanden
+(verschlüsselt, sieben auf jedem Knoten und eine außerhalb), Backups oder Schnappschüsse der
+Festplatte oder virtuellen Maschine und was die Festplatte selbst von überschriebenen Blöcken
+behält (bei SSDs üblich). Wenn ein gelöschter Wert abgeflossen sein kann, ändere ihn.
 
 ## Den Datenschlüssel ersetzen
 

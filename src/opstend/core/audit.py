@@ -6,16 +6,19 @@ entry breaks the chain, which `verify()` detects.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
+import io
 import json
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 GENESIS = "0" * 64
+BATCH = 2000  # rows read under the lock at a time: writing goes on in between
 
 
 def _digest(prev: str, record: dict[str, Any]) -> str:
@@ -108,26 +111,108 @@ class AuditLog:
         return out
 
     def verify(self) -> bool:
-        prev = GENESIS
         with self._lock:
-            rows = self._db.execute(
-                "SELECT at,actor,action,target,job_id,outcome,detail,prev,hash "
-                "FROM audit ORDER BY seq"
-            ).fetchall()
-        for at, actor, action, target, job_id, outcome, detail, stored_prev, digest in rows:
-            record = {
-                "at": at,
-                "actor": actor,
-                "action": action,
-                "target": target,
-                "job_id": job_id,
-                "outcome": outcome,
-                "detail": json.loads(detail),
-            }
-            if stored_prev != prev or _digest(prev, record) != digest:
-                return False
-            prev = digest
-        return True
+            anchor = self._db.execute(
+                "SELECT name FROM sqlite_master WHERE name='anchor'"
+            ).fetchone()
+            prev = self._db.execute("SELECT hash FROM anchor").fetchone()[0] if anchor else GENESIS
+        return chain_holds(self._rows(), prev)
+
+    def _rows(self, after: int = 0) -> Iterator[list[Any]]:
+        """Every entry after `after`, oldest first. The log only grows, so what is read
+        in batches is one state of it."""
+        while True:
+            with self._lock:
+                rows = self._db.execute(
+                    "SELECT seq,at,actor,action,target,job_id,outcome,detail,prev,hash "
+                    "FROM audit WHERE seq > ? ORDER BY seq LIMIT ?",
+                    (after, BATCH),
+                ).fetchall()
+            yield from (list(r) for r in rows)
+            if len(rows) < BATCH:
+                return
+            after = rows[-1][0]
+
+    def size(self) -> int:
+        with self._lock:
+            return int(self._db.execute("PRAGMA page_count").fetchone()[0]) * int(
+                self._db.execute("PRAGMA page_size").fetchone()[0]
+            )
+
+    def export(self, limit: int) -> bytes:
+        """The entries, compressed, one a line: all of them, or the newest `limit` bytes
+        (uncompressed) if there are more. The first line's `prev` says what it follows."""
+        kept, after = 0, 0
+        with self._lock:
+            sizes = self._db.execute(
+                "SELECT seq, length(at)+length(actor)+length(action)+length(target)"
+                "+length(detail)+200 FROM audit ORDER BY seq DESC"
+            )
+            for seq, size in sizes:
+                kept += size
+                if kept > limit:
+                    after = seq
+                    break
+        out = io.BytesIO()
+        with gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as packed:
+            for row in self._rows(after):
+                packed.write(json.dumps(row).encode() + b"\n")
+        return out.getvalue()
+
+    def load(self, rows: Iterable[list[Any]]) -> None:
+        """Fill an empty log with entries from `export`, numbers and hashes as they were."""
+        with self._lock:
+            self._db.execute("BEGIN")
+            first = True
+            for row in rows:
+                if first and row[8] != GENESIS:  # older entries are not in it
+                    self._db.execute("CREATE TABLE anchor (hash TEXT NOT NULL)")
+                    self._db.execute("INSERT INTO anchor VALUES(?)", (row[8],))
+                first = False
+                self._db.execute(
+                    "INSERT INTO audit(seq,at,actor,action,target,job_id,outcome,detail,prev,hash) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    row,
+                )
+            self._db.execute("COMMIT")
+
+    def head(self) -> tuple[int, str]:
+        """The number and hash of the newest entry."""
+        with self._lock:
+            row = self._db.execute(
+                "SELECT seq,hash FROM audit ORDER BY seq DESC LIMIT 1"
+            ).fetchone()
+        return (int(row[0]), str(row[1])) if row else (0, GENESIS)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+
+def read_export(packed: bytes) -> Iterator[list[Any]]:
+    with gzip.GzipFile(fileobj=io.BytesIO(packed)) as lines:
+        for line in lines:
+            yield json.loads(line)
+
+
+def chain_holds(rows: Iterable[list[Any]], prev: str | None = None) -> bool:
+    """Whether every entry follows the one before; `prev`: what the first one must follow
+    (None: whatever it says it follows)."""
+    for _seq, at, actor, action, target, job_id, outcome, detail, stored_prev, digest in rows:
+        record = {
+            "at": at,
+            "actor": actor,
+            "action": action,
+            "target": target,
+            "job_id": job_id,
+            "outcome": outcome,
+            "detail": json.loads(detail),
+        }
+        prev = stored_prev if prev is None else prev
+        if stored_prev != prev or _digest(prev, record) != digest:
+            return False
+        prev = digest
+    return True
 
 
 TOOL_CALL = "ai.tool"
