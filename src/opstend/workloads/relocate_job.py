@@ -15,6 +15,7 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any
 
+from opstend.adapters.runner import Runner
 from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.models import Host
@@ -36,6 +37,8 @@ CATEGORY = "deploy"
 STATES = ("running", "stopped")
 
 log = logging.getLogger("opstend.relocate")
+
+BOOT_WAIT_S = 300  # how long a machine just started may take to answer
 
 
 def hold_days(store: Store) -> int:
@@ -65,6 +68,20 @@ def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
     host = shown(rt.store, Host.model_validate(doc))
     dns = tuple(directory_resolver.container_dns(rt.store, host_id))
     return Side(host_id, node["id"], host.address, runner, dns), host
+
+
+async def _answers(runner: Runner) -> None:
+    """Wait until a machine that may just have been started carries out commands."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + BOOT_WAIT_S
+    while True:
+        try:
+            await runner.run(["cat", "/etc/os-release"], timeout=20)
+            return
+        except Exception:
+            if loop.time() > deadline:
+                raise
+        await asyncio.sleep(3)
 
 
 def _workload(store: Store, params: dict[str, Any]) -> Workload:
@@ -270,6 +287,7 @@ class Back:
         side, _host = side_of(rt, record.from_host)
         if w.guest:  # it may be off: what was written there is read from it
             await guests.action(rt, "boot", {"workload": w.id})
+            await _answers(side_of(rt, str(w.host_id))[0].runner)
         target = relocate.Target(
             backend=backends.backend_for(w, None, {"rt": rt}),
             side=side_of(rt, str(w.host_id))[0],  # a VM is its own host

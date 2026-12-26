@@ -633,3 +633,23 @@ async def test_the_old_copy_is_never_cleaned_up_where_the_application_runs():
     job = relocate_job.Clean(SimpleNamespace(store=store))
     with pytest.raises(JobError, match="no old copy"):
         job._record({"workload": w.id})
+
+
+async def test_the_way_back_waits_for_a_machine_that_was_just_started(monkeypatch):
+    """Seen live: the machine was off, was started, and nothing answered yet."""
+    from opstend.workloads import relocate_job
+
+    asked: list[int] = []
+
+    class Booting:
+        async def run(self, argv, **kw):
+            asked.append(1)
+            if len(asked) < 3:
+                raise ConnectionError("All connection attempts failed")
+
+    async def at_once(_seconds):
+        return None
+
+    monkeypatch.setattr(relocate_job.asyncio, "sleep", at_once)
+    await relocate_job._answers(Booting())
+    assert len(asked) == 3
