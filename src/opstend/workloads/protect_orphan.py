@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import agent_rules
 from opstend.adapters.runner import CommandError
+from opstend.core.jobs import TookBack, Untouched
 from opstend.i18n import tr
 from opstend.workloads import volume_owner
 from opstend.workloads.plan import OPSTEND
@@ -61,13 +62,18 @@ def _stripped_mount(value: str) -> str:
 
 
 def command_for(
-    made: dict[str, Any], name: str, ids: dict[str, list[str]] | None, running: bool
+    made: dict[str, Any],
+    name: str,
+    ids: dict[str, list[str]] | None,
+    running: bool,
+    later: bool = True,
 ) -> list[str] | None:
-    """`podman create` for the new container: not started by Podman on its own (the
-    restart policy it had is kept in a label until the job is through)."""
+    """`podman create` for the new container. With `later` it is not started by Podman on
+    its own: the restart policy it had is kept in a label until the job is through (a
+    Podman that cannot change one afterwards gets it at once)."""
     policy = str(made.get("restart") or "no")
     # `always` is set when the job is through; the others are the command's own.
-    held = "no" if policy in agent_rules.RESTART_POLICIES else policy
+    held = "no" if later and policy in agent_rules.RESTART_POLICIES else policy
     try:
         command = agent_rules.copy_of(_without_idmap(made["command"]), name, held, dict(ids or {}))
     except (ValueError, TypeError, KeyError):
@@ -106,6 +112,7 @@ async def _owner(machine: Linux, action: str, container: str) -> dict[str, Any]:
 async def _look(machine: Linux, container: str) -> dict[str, Any] | None:
     look = (
         '{"running":{{json .State.Running}},"labels":{{json .Config.Labels}},'
+        '"restart":{{json .HostConfig.RestartPolicy.Name}},'
         '"ids":{{json .HostConfig.IDMappings}}}'
     )
     seen = await machine.podman("container", "inspect", "--format", look, container, check=False)
@@ -118,6 +125,15 @@ def _why(exc: BaseException) -> str:
     """The reason as it was said, still translatable where it was a sentence of OpsTend."""
     said = exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else str(exc)
     return said if len(said) <= 600 else said[:600]
+
+
+async def _can_update(machine: Linux, container: str, policy: str) -> bool:
+    """Whether this Podman can change a restart policy (4.9 cannot). Asked by setting the
+    one the container already has."""
+    if policy not in agent_rules.RESTART_POLICIES:
+        return True
+    done = await machine.podman("update", f"--restart={policy}", container, check=False)
+    return not (done.code != 0 and "unknown flag" in done.stderr)
 
 
 def _unreadable(name: str) -> str:
@@ -155,7 +171,10 @@ async def check(machine: Linux, name: str) -> dict[str, Any]:
 
 
 async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]) -> dict[str, Any]:
-    found = await check(machine, name)
+    try:
+        found = await check(machine, name)
+    except RuntimeError as exc:
+        raise Untouched(exc.args[0]) from exc
     owner = name.removesuffix(ASIDE)
     members = [owner, *(m for m in found["members"] if m != owner)]
     old = {m: m + ASIDE for m in members}
@@ -163,7 +182,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
     if (approved and sorted(members) != sorted(approved)) or (
         volumes and sorted(found["volumes"]) != sorted(volumes)
     ):
-        raise RuntimeError(
+        raise Untouched(
             tr(
                 "Other containers use this data now than when the job was approved. "
                 "Nothing was changed. Look for findings again."
@@ -173,7 +192,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
     for m in begun:
         held = await _look(machine, old[m])
         if held and held["running"] and new[m] is not None:
-            raise RuntimeError(
+            raise Untouched(
                 tr("{name} runs. Stop it, then finish the job; nothing was changed.", name=old[m])
             )
     if all((new[m] or {}).get("running") for m in members):  # only clearing away was left
@@ -188,12 +207,15 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
     # Once a volume is recorded for the new range, only going on is left.
     committed = bool(found.get("committed"))
     try:
+        first = await machine._made_from(old[owner])
+        later = await _can_update(machine, old[owner], str((first or {}).get("restart") or "no"))
         for m in members:
             if new[m] is None:
-                await _create(machine, m, old[m], None if m == owner else owner)
+                await _create(machine, m, old[m], None if m == owner else owner, later)
         for m in members:
             await machine.podman("stop", old[m], timeout=300)
-            await machine.podman("update", "--restart=no", old[m])
+            if later:
+                await machine.podman("update", "--restart=no", old[m])
             if (new[m] or {}).get("running"):  # an earlier run started it
                 await machine.podman("stop", m, timeout=300)
         moved = await _owner(machine, "adopt", owner)
@@ -212,7 +234,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
             ) from exc  # fmt: skip
         if not isinstance(exc, Exception):
             raise
-        raise RuntimeError(
+        raise TookBack(
             tr(
                 "{name} was not created anew; the old copy is back as it was. {why}",
                 name=name.removesuffix(ASIDE), why=_why(exc),
@@ -233,13 +255,13 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
     return await _finish(machine, members, old, moved)
 
 
-async def _create(machine: Linux, member: str, old: str, owner: str | None) -> None:
+async def _create(machine: Linux, member: str, old: str, owner: str | None, later: bool) -> None:
     made = await machine._made_from(old)
     ids = None
     if owner is not None:
         first = await machine._made_from(owner)
         ids = first["ids"] if first else None
-    command = command_for(made, member, ids, bool(made["running"])) if made else None
+    command = command_for(made, member, ids, bool(made["running"]), later) if made else None
     if made is None or command is None or (owner is not None and not ids):
         raise RuntimeError(_unreadable(member))
     await machine._create(made, command, member)
@@ -266,7 +288,7 @@ async def _finish(
     for m in members:
         seen = await _look(machine, m)
         policy = ((seen or {}).get("labels") or {}).get(RESTART, "no")
-        if policy == "always":
+        if policy == "always" and (seen or {}).get("restart") != policy:
             await machine.podman("update", f"--restart={policy}", m)
     for m in members:
         await machine.podman("rm", "--ignore", old[m])

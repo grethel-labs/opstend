@@ -1645,7 +1645,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             title="",
             category=Category.HARDENING,
             target=found.target,
-            reason=found.title,
+            # With its template, so that each reader gets it in their language.
+            reason=i18n.stored(found.title, found.i18n.get("title")),
             requested_by=s.user,
             steps=[Step(action=wanted, params=found.params or {"host": found.target})],
         )

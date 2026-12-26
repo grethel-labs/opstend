@@ -14,6 +14,7 @@ from opstend.actions import LiveBackend
 from opstend.adapters import linux
 from opstend.adapters.runner import Result
 from opstend.agent import check as agent_check
+from opstend.core.jobs import TookBack
 from opstend.core.store import Store
 from opstend.security import scanner
 from opstend.workloads import volume_adopt
@@ -67,6 +68,7 @@ class World:
         }  # fmt: skip
         self.next = P + 200_000
         self.calls: list[list[str]] = []
+        self.old_podman = False  # 4.9: no `podman update --restart`
         self.fail: dict[str, str] = {}  # first words of a command -> its error
 
     def volume(self) -> Volume:
@@ -156,6 +158,8 @@ class World:
         elif verb in ("start", "stop"):
             self.containers[name]["running"] = verb == "start"
         elif verb == "update":
+            if self.old_podman:
+                return Result(argv, 125, "", "Error: unknown flag: --restart")
             self.containers[name]["restart"] = argv[2].split("=")[1]
         elif verb == "rm":
             self.containers.pop(name, None)
@@ -251,7 +255,7 @@ async def test_the_data_is_as_before_after_going_back(world):
             return original(root, plan, disk, **how)
 
         volume_adopt.apply = once
-        with pytest.raises(RuntimeError, match="back as it was"):
+        with pytest.raises(TookBack, match="back as it was"):
             await machine(world).adopt_copy("notes-a", [])
     finally:
         volume_adopt.apply = original
@@ -304,6 +308,14 @@ async def test_an_interrupted_move_is_offered_to_be_finished_and_finishes(world)
     world.containers["notes-a-opstend-aside"]["running"] = False
     await machine(world).adopt_copy("notes-a", ["notes-a", "notes-b"])
     assert sorted(world.containers) == ["notes-a", "notes-b"]
+    moved_as_expected(world)
+
+
+async def test_a_podman_that_cannot_change_a_restart_policy_still_does_it(world):
+    world.old_podman = True
+    await machine(world).adopt_copy("notes-a", [])
+    for c in world.containers.values():
+        assert c["running"] and c["restart"] == "always" and c["ids"]
     moved_as_expected(world)
 
 
