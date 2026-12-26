@@ -16,6 +16,8 @@ from opstend.core.audit import AuditLog, chain_holds, read_export
 from opstend.core.models import Node
 from opstend.core.store import Store
 from opstend.disaster import audit_archive
+from opstend.settings_change import Change
+from opstend.settings_index import AuditYears
 from opstend.workloads import locations, offsite, outside
 from opstend.workloads.locations import Location
 
@@ -287,3 +289,17 @@ def test_a_changed_file_does_not_check_out(monkeypatch):
     for bad in (gzip.compress(text), packed[:40]):
         with pytest.raises(ValueError):
             audit.check_year(bad)
+
+
+@pytest.mark.parametrize(("new", "said"), [("loc1", True), ("", False)])
+def test_whoever_approves_reads_where_the_years_go_and_that_the_log_gets_shorter(new, said):
+    store = Store()
+    store.put(
+        locations.KIND,
+        "loc1",
+        {"id": "loc1", "name": "Cellar", "kind": "rest", "target": {}, "use": "backup"},
+    )
+    rt = SimpleNamespace(store=store)
+    change = Change(AuditYears(), "", {"location": "x" if not new else ""}, {"location": new})
+    text = " ".join(AuditYears().remarks(rt, change))
+    assert ("Cellar" in text and "shorter" in text) is said

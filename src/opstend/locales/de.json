@@ -1387,6 +1387,7 @@
  "From the service's model table. It is downloaded at the first start and checked against its SHA-256.": "Aus der Modelltabelle des Dienstes. Es wird beim ersten Start heruntergeladen und gegen seine SHA-256 geprüft.",
  "From the storage outside the fleet": "Aus dem Speicher außerhalb der Flotte",
  "From the storage outside the fleet (not from a local copy)": "Aus dem Speicher außerhalb der Flotte (nicht aus einer lokalen Kopie)",
+ "From then on, finished years of each controller's audit log are written into files at {location}. Once a file is there and read back, those entries are removed from the controller: its own log gets shorter.": "Ab dann werden abgeschlossene Jahre des Änderungsprotokolls jedes Controllers in Dateien nach {location} geschrieben. Liegt eine Datei dort und ist zurückgelesen, werden diese Einträge auf dem Controller entfernt: Sein eigenes Protokoll wird kürzer.",
  "From → To": "Von → Nach",
  "Full automation": "Volle Automatisierung",
  "Full automation, except for updates of OpsTend itself: you approve those. Press “Full automation” again to let them run by themselves too.": "Volle Automatisierung, außer für Updates von OpsTend selbst: die gibst du frei. Drücke noch einmal „Volle Automatisierung“, damit auch sie von selbst laufen.",

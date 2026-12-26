@@ -706,14 +706,25 @@ class AuditYears(Group):
         return {"location": wanted}
 
     def remarks(self, rt: Runtime, c: Change) -> list[str]:
-        if not audit_archive.records(rt.store):
-            return []
-        return [
-            tr(
-                "Files already moved out stay where they are. Nothing is brought back and "
-                "nothing is deleted."
+        out: list[str] = []
+        loc = locations.get(rt.store, c.new["location"]) if c.new["location"] else None
+        if loc is not None:  # what is approved here takes entries away from then on
+            out.append(
+                tr(
+                    "From then on, finished years of each controller's audit log are written "
+                    "into files at {location}. Once a file is there and read back, those "
+                    "entries are removed from the controller: its own log gets shorter.",
+                    location=loc.name,
+                )
             )
-        ]
+        if audit_archive.records(rt.store):
+            out.append(
+                tr(
+                    "Files already moved out stay where they are. Nothing is brought back and "
+                    "nothing is deleted."
+                )
+            )
+        return out
 
     async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:
         await rt.write({"op": "meta", "key": audit_archive.SETTING, "value": new["location"]})
