@@ -23,7 +23,7 @@ from opstend.cluster.enrollment import ClusterCA
 from opstend.core.jobs import COMMANDS
 from opstend.core.models import utcnow
 from opstend.core.store import Store
-from opstend.disaster import archive
+from opstend.disaster import archive, auditlogs
 from opstend.i18n import tr
 from opstend.workloads import locations
 
@@ -139,6 +139,7 @@ async def make(rt: Runtime) -> dict[str, Any]:
     # The keys by which running jobs' commands can be stopped are no part of a copy.
     dump["docs"].pop(COMMANDS, None)
     certificate, ca_key = _authority(rt)
+    logs = await auditlogs.collect(rt)
     found = archive.payload(
         dump,
         cluster=rt.config.cluster.name,
@@ -150,6 +151,7 @@ async def make(rt: Runtime) -> dict[str, Any]:
         ca_certificate=certificate,
         ca_key=ca_key,
         data_key=rt.vault.key.key,
+        audit=logs,
         # Others still in use: announced, or a secret not yet sealed anew.
         more_keys=[k.key for kid, k in sorted(rt.vault.ring.items()) if kid != rt.vault.key.id],
     )
@@ -166,6 +168,7 @@ async def make(rt: Runtime) -> dict[str, Any]:
         "history": rt.raft.history,
         "key": rt.vault.key.id,
         "fingerprint": archive.fingerprint(rt.store.dump()),
+        "audit": auditlogs.summary(logs),
     }
     await rt.write({"op": "meta", "key": LATEST, "value": json.dumps(record)})
     return record
@@ -242,7 +245,12 @@ def overview(rt: Runtime) -> dict[str, Any]:
         )
     current = [n for n in nodes if n["current"]]
     age = datetime.now(UTC) - datetime.fromisoformat(last["created"]) if last else None
+    gaps = last.get("audit") or {}
+    named = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("node")}
     return {
+        # Whose audit log the newest copy lacks, or holds only the newest part of.
+        "audit_missing": [named.get(n, n) for n in gaps.get("missing", [])],
+        "audit_cut": [named.get(n, n) for n in gaps.get("cut", [])],
         # A copy is made at least daily; an older one means that saving does not work.
         "stale": bool(chosen) and (age is None or age > LONGEST + timedelta(hours=2)),
         "kit": {"created_at": chosen["created_at"]} if chosen else None,
@@ -293,7 +301,27 @@ def restored_notice(store: Store, now: datetime | None = None) -> list[dict[str,
     if (now or utcnow()) - at > timedelta(days=NOTICE_DAYS):
         return []
     made = datetime.fromisoformat(found["copy"]).strftime("%Y-%m-%d %H:%M UTC")
+    broken = (
+        [
+            {
+                "id": "restored-audit-log",
+                "target": "cluster",
+                "workload": None,
+                "severity": "medium",
+                "title": tr("A restored audit log does not check out"),
+                "detail": tr(
+                    "The chain of the audit log of {nodes} does not hold. It was restored as it "
+                    "is; do not rely on it as proof.",
+                    nodes=", ".join(found["audit_broken"]),
+                ),
+                "at": found["at"],
+            }
+        ]
+        if found.get("audit_broken")
+        else []
+    )
     return [
+        *broken,
         {
             "id": "restored-from-copy",
             "target": "cluster",
@@ -308,5 +336,5 @@ def restored_notice(store: Store, now: datetime | None = None) -> list[dict[str,
                 "should stay gone."
             ),
             "at": found["at"],
-        }
+        },
     ]

@@ -34,6 +34,7 @@ cette page et gardez-la avec le code.
 | Comptes, seconds facteurs, clés des jetons d'API | Les données de vos applications (voir [sauvegardes](sauvegardes.md)) |
 | Paramètres, politique, intégrations, notifications | Les mesures et l'inventaire plus anciens que la copie (ils sont relus) |
 | Les applications et leurs adaptateurs, le registre des sauvegardes | Ce qui a été décidé après la copie |
+| Le journal d'audit de chaque contrôleur, avec sa chaîne de contrôle | Les entrées faites après la copie |
 | Les données d'accès propres à OpsTend (dont l'accès à OpenBao et au stockage hors de la flotte), la clé qui les ouvre, l'autorité de certification du cluster | Les secrets des applications et des services : OpenBao les garde, sauvegardé comme une application |
 
 Qui ouvre une copie contrôle le parc. C'est pourquoi elle n'est jamais enregistrée que
@@ -45,6 +46,24 @@ Une copie contient chaque clé de données en usage au moment où elle a été f
 avoir [remplacé la clé de données](securite.md#remplacer-la-cle-de-donnees), une nouvelle
 copie est faite tout de suite. Les copies plus anciennes s'ouvrent toujours avec le même
 code de récupération et contiennent ce qui était enregistré à l'époque.
+
+### Le journal d'audit
+
+Chaque contrôleur écrit son propre journal. Le nœud principal les prend tous dans la copie. Un
+journal qu'il n'obtient pas (le contrôleur ne répond pas ou a une version plus ancienne) est
+nommé dans l'application web, sous la sauvegarde propre d'OpsTend, et la copie est faite sans
+lui. D'un journal de plus de 50 Mo (avant compression), la partie la plus récente est gardée,
+et l'application web le dit.
+
+Une restauration rend son journal au contrôleur restauré : l'entrée suivante,
+`cluster.restore`, poursuit la chaîne de la copie et dit où elle s'arrêtait. Le journal de
+l'installation neuve est renommé `audit-before-restore-<time>.db`, pas supprimé. Les journaux
+des autres contrôleurs sont dans le dossier `audit-restored` du répertoire de données,
+lisibles seulement par root et le service. Une chaîne qui ne tient pas est restaurée telle
+quelle et signalée ; elle n'arrête pas la restauration.
+
+OpsTend ne supprime aucun journal. Il le signale sur la page d'accueil quand un journal
+dépasse 500 Mo ou quand son disque a peu de place à côté.
 
 ## Il reste un contrôleur
 

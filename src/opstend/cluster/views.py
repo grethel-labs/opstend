@@ -23,6 +23,11 @@ from opstend.core.store import Store
 FEATURE = "view"  # a node whose version can live from a view
 # Facts about the cluster as a whole that every node may know.
 SHARED_META = ("peers", "revoked_nodes", "site.name", "disaster.latest")
+# Where the secrets are kept, so that a node can read those of its own applications with
+# its own certificate (`secretstore.read_as_node`): the address and the certificate to
+# trust, nothing that signs anybody in. OpenBao itself decides what a node may read.
+WHERE_KEPT = "secrets.provider"  # `secretstore.CONFIG`
+WHERE_KEPT_FIELDS = ("provider", "address", "ca_pem", "active")
 # What a node needs to know about the others: who they are and whether they may vote.
 OTHER_NODE = ("id", "name", "address", "site", "labels", "state", "voter", "version",
               "host_id", "features")  # fmt: skip
@@ -73,6 +78,9 @@ def view_for(store: Store, node_id: str) -> dict[str, Any]:
     meta["policy"] = store.meta("policy") or Policy().model_dump_json(exclude=set(APART))
     if (backups := store.meta(ISLAND_BACKUPS)) is not None:
         meta[ISLAND_BACKUPS] = backups
+    if raw := store.meta(WHERE_KEPT):
+        found = json.loads(raw)
+        meta[WHERE_KEPT] = json.dumps({k: found[k] for k in WHERE_KEPT_FIELDS if k in found})
     if (wait := store.meta(OWN_UPDATE_WAIT)) is not None:
         meta[OWN_UPDATE_WAIT] = wait
     return {"docs": {k: v for k, v in docs.items() if v}, "meta": meta}

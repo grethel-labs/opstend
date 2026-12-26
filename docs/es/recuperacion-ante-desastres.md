@@ -33,6 +33,7 @@ página y guárdala con el código.
 | Cuentas, segundos factores, claves de los tokens de API | Los datos de tus aplicaciones (ver [copias de seguridad](copias-de-seguridad.md)) |
 | Ajustes, política, integraciones, notificaciones | Mediciones e inventario más antiguos que la copia (se vuelven a leer) |
 | Aplicaciones y sus adaptadores, registro de copias de seguridad | Lo que se decidió después de hacer la copia |
+| El registro de auditoría de cada controlador, con su cadena de comprobación | Las entradas hechas después de la copia |
 | Los datos de acceso propios de OpsTend (entre ellos el acceso a OpenBao y al almacenamiento fuera de la flota), la clave que los abre, la autoridad de certificación del clúster | Los secretos de aplicaciones y servicios: los guarda OpenBao, con copia de seguridad como una aplicación |
 
 Quien abre una copia controla la flota. Por eso solo se guarda cifrada: un par de claves
@@ -44,6 +45,24 @@ Una copia contiene cada clave de datos que estaba en uso cuando se hizo. Despué
 [sustituir la clave de datos](seguridad.md#sustituir-la-clave-de-datos) se hace una copia
 nueva enseguida. Las copias más antiguas se siguen abriendo con el mismo código de
 recuperación y contienen lo que estaba guardado entonces.
+
+### El registro de auditoría
+
+Cada controlador escribe su propio registro. El nodo líder los incluye todos en la copia. Un
+registro que no consigue (el controlador no responde o tiene una versión anterior) se nombra
+en la aplicación web, en la copia de seguridad propia de OpsTend, y la copia se hace sin él.
+De un registro de más de 50 MB (antes de comprimir) se guarda la parte más reciente, y la
+aplicación web lo dice.
+
+Una restauración devuelve su registro al controlador restaurado: la siguiente entrada,
+`cluster.restore`, continúa la cadena de la copia y dice dónde acababa. El registro de la
+instalación nueva se renombra a `audit-before-restore-<time>.db`, no se borra. Los registros
+de los demás controladores están en la carpeta `audit-restored` del directorio de datos, que
+solo pueden leer root y el servicio. Una cadena que no cuadra se restaura tal como está y se
+comunica; no detiene la restauración.
+
+OpsTend no borra ningún registro. Avisa en la página de inicio cuando un registro supera los
+500 MB o cuando queda poco espacio a su lado en el disco.
 
 ## Queda un controlador
 
