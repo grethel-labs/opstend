@@ -851,15 +851,13 @@ def routes(
                     provider=_provider_name(rt),
                 )
                 reason = joined([reason, check_first], " ")
+        params = {"publication": document["id"], "document": document}
+        if (names := rt.entry_ctx().names) and (dns := await names.planned(name)):
+            params["dns"] = dns
         return await job(
             title,
             entry.job_target(pub),
-            [
-                Step(
-                    action="publication.publish",
-                    params={"publication": document["id"], "document": document},
-                )
-            ],
+            [Step(action="publication.publish", params=params)],
             s.user,
             reason=reason,
         )
@@ -960,10 +958,13 @@ def routes(
             raise HTTPException(422, " ".join(f"{c.text} {c.todo}".strip() for c in failed))
         if problem := entry.taken_problem(rt.store, pub):
             raise HTTPException(409, problem)
+        params: dict[str, Any] = {"publication": pub.id}
+        if (names := rt.entry_ctx().names) and (dns := await names.planned(pub.hostname)):
+            params["dns"] = dns
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.publish", params={"publication": pub.id})],
+            [Step(action="publication.publish", params=params)],
             s.user,
         )
 

@@ -44,6 +44,18 @@ class Check:
 
 
 @dataclass
+class Kept:
+    """What the Directory says about a name in its own zone (`directory_dns.Published.look`),
+    where OpsTend can enter the name itself."""
+
+    address: str  # what OpsTend would enter
+    records: list[str] | None = None  # what the name leads to now; None: nothing
+    own: bool = False  # the record is one OpsTend made
+    error: str = ""  # why the Directory could not be asked
+    reserved: bool = False  # the name of a node or of the Directory itself
+
+
+@dataclass
 class Entry:
     """What a preflight needs to know about the entry."""
 
@@ -153,6 +165,74 @@ def _is_private(address: str) -> bool:
         return False
 
 
+def _kept(hostname: str, kept: Kept, accepted: list[str], acme: bool) -> list[Check]:
+    if kept.reserved:
+        return [
+            Check(
+                "dns",
+                False,
+                tr("{name} is the name of a node or of the Directory itself.", name=hostname),
+                tr("Choose another name."),
+            )
+        ]
+    out: list[Check] = []
+    if kept.records is None or kept.own:
+        out.append(
+            Check(
+                "dns",
+                True,
+                tr(
+                    "OpsTend enters {name} in the Directory's DNS: {address}.",
+                    name=hostname,
+                    address=kept.address,
+                ),
+            )
+        )
+    elif kept.records and all(a in accepted for a in kept.records):
+        return [
+            Check(
+                "dns",
+                True,
+                tr(
+                    "{name} points to the entry ({addresses}).",
+                    name=hostname,
+                    addresses=", ".join(kept.records),
+                ),
+            )
+        ]
+    else:
+        return [
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} has a record in the Directory that OpsTend did not make "
+                    "({addresses}). OpsTend does not change it.",
+                    name=hostname,
+                    addresses=", ".join(kept.records) or tr("not an address"),
+                ),
+                tr(
+                    "Point it to {address} or remove it, or choose another name.",
+                    address=kept.address,
+                ),
+            )
+        ]
+    if acme:
+        out.append(
+            Check(
+                "dns-public",
+                False,
+                tr(
+                    "A public certificate needs {name} in public DNS as well: OpsTend only "
+                    "enters it in the Directory.",
+                    name=hostname,
+                ),
+                blocking=False,
+            )
+        )
+    return out
+
+
 async def run(
     hostname: str,
     *,
@@ -161,6 +241,7 @@ async def run(
     taken: dict[str, str],
     resolver: Resolver = resolve,
     prober: Prober = answers,
+    kept: Kept | None = None,
 ) -> list[Check]:
     """Every check for publishing `hostname`. `taken` maps the host names in use to
     the application each belongs to.
@@ -200,10 +281,36 @@ async def run(
         )
     if problem is not None:
         return checks
-    v4, v6 = await resolver(hostname)
     acme = certificate != "internal"
     accepted = entry.accepted()
-    if not v4:
+    asked = kept is not None and not kept.error
+    v4: list[str] = []
+    v6: list[str] = []
+    if asked and kept is not None:
+        # The Directory is asked, not the resolver: a resolver asked about a name that is
+        # not there yet keeps saying so for a while after it is.
+        checks.extend(_kept(hostname, kept, accepted, acme))
+        if blocking(checks):
+            return checks
+        v4 = [kept.address]
+    else:
+        v4, v6 = await resolver(hostname)
+    if asked:
+        pass
+    elif kept is not None and not (v4 and all(a in accepted for a in v4)):
+        checks.append(
+            Check(
+                "dns",
+                False,
+                tr(
+                    "OpsTend cannot ask the Directory about {name}: {reason}",
+                    name=hostname,
+                    reason=kept.error,
+                ),
+                tr("Try again later, or set the record in the Directory by hand."),
+            )
+        )
+    elif not v4:
         checks.append(
             Check(
                 "dns",

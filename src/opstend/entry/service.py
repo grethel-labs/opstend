@@ -97,6 +97,8 @@ class Ctx:
     # (action, arguments) -> what the guard provider's action answered (see entry.guard).
     ask: Callable[[str, list[str]], Awaitable[Any]] | None = None
     own_certificate: Path | None = None  # the web app's certificate on this node
+    # Names in the Directory's zone, which OpsTend enters itself (`directory_dns.Published`).
+    names: Any = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -178,6 +180,23 @@ def public_addresses(entry: Workload) -> list[str]:
         except ValueError:
             continue
     return out
+
+
+def record_address(store: Store, adapters: dict[str, Any]) -> tuple[str, list[str]] | None:
+    """Where a name of the entry OpsTend runs is to lead, and every address that counts
+    as leading there: the entry node's own address in the local network, else its public
+    one. None when there is no such entry, or only an address inside the VPN is known."""
+    found = entries(store, adapters)
+    if not found:
+        return None
+    host = _hosts(store).get(found[0].host_id or "")
+    tunnel, _ = _tunnel_sources(store, found[0].host_id or "", "")
+    own = "" if host is None or (tunnel and host.address == tunnel) else host.address
+    public = public_addresses(found[0])
+    address = own if own and _private(own) else (public[0] if public else own)
+    if not address:
+        return None
+    return address, [a for a in [address, own, *public] if a]
 
 
 def _hosts(store: Store) -> dict[str, Host]:
@@ -287,7 +306,12 @@ async def _checks(
         )
     if ctx.live:
         return await preflight.run(
-            hostname, certificate=certificate, entry=entry, taken=taken, resolver=ctx.resolver
+            hostname,
+            certificate=certificate,
+            entry=entry,
+            taken=taken,
+            resolver=ctx.resolver,
+            kept=await ctx.names.look(hostname) if ctx.names else None,
         )
 
     async def resolver(_name: str) -> tuple[list[str], list[str]]:
@@ -479,7 +503,10 @@ async def steps_for(
             user=user,
             path_rules=paths.completed([], closed),
         )
-        steps.append({"publication": doc["id"], "document": doc})
+        step = {"publication": doc["id"], "document": doc}
+        if ctx.names and (dns := await ctx.names.planned(name)):
+            step["dns"] = dns
+        steps.append(step)
         notes.append(tr("{name} is published: open to everyone who knows the name.", name=name))
     return steps, notes
 
@@ -2290,6 +2317,23 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
 async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
     """Carry out one step of a job. Each change is: store it, then sync."""
     managed = bool(entries(ctx.store, ctx.adapters()))
+    if action == "publication.publish" and ctx.names:
+        doc = dict(p.get("document") or ctx.store.get("publication", p["publication"]) or {})
+        hostname = str(doc.get("hostname") or "")
+        # The name first, so that it leads to the entry when the certificate is asked for.
+        await ctx.names.hold(hostname)
+        try:
+            return await _run(ctx, action, p, managed)
+        except Exception:
+            await ctx.names.let_go(hostname)
+            raise
+    out = await _run(ctx, action, p, managed)
+    if action in ("publication.withdraw", "publication.remove") and ctx.names:
+        await ctx.names.let_go(str(out.get("hostname") or ""))
+    return out
+
+
+async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[str, Any]:
     if action == "entry.apply":
         return await sync(ctx)
     if action == "entry.guards":
@@ -2496,6 +2540,12 @@ async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any])
     if entries(ctx.store, ctx.adapters()):
         await sync(ctx, strict=False)
     await _guards_after(ctx, now, was)
+    if ctx.names:
+        if was and was.get("state") == PublicationState.LIVE:
+            with contextlib.suppress(Exception):
+                await ctx.names.hold(str(was["hostname"]))
+        elif hostname := str((now or was or {}).get("hostname") or ""):
+            await ctx.names.let_go(hostname)
 
 
 async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:

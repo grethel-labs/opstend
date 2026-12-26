@@ -660,6 +660,26 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     """What publishing opens, and what of it stays closed."""
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
     said = _published_as(store, doc)
+    if dns := p.get("dns"):
+        said = tr(
+            "{said}. Enters {name} in the Directory's DNS: {address}",
+            said=said,
+            name=dns["name"],
+            address=dns["address"],
+        )
+        if dns.get("before"):
+            said = tr(
+                "{said}. Until now {name} leads to {host}; then it leads to the entry",
+                said=said,
+                name=dns["name"],
+                host=dns["before"],
+            )
+        if dns.get("before") and dns.get("ports"):
+            said = tr(
+                "{said}, and addresses with a port under this name ({ports}) no longer work",
+                said=said,
+                ports=", ".join(f":{port}" for port in dns["ports"]),
+            )
     if doc.get("paths"):
         said = tr("{said}. Paths: {paths}", said=said, paths=_path_rules(doc))
     if doc.get("upstream_https"):

@@ -1,0 +1,233 @@
+"""Names of the public entry in the Directory's zone (#575): the publication enters them,
+the round of `directory_dns` keeps them, and only OpsTend's own records are ever changed."""
+
+import pytest
+
+from opstend import directory_dns
+from opstend.core.jobs import JobError, JobState, Step
+from opstend.entry import preflight
+from opstend.entry import service as entry_service
+from opstend.entry.endpoint import Endpoint
+from test_directory_dns import ZONE, fleet, run_job, trust, workload  # noqa: F401 - fixtures
+from test_entry_service import entry
+
+HOST = "linux:cn-0001"
+NAME = f"media.{ZONE}"
+ENTRY = "10.10.1.3"
+
+
+async def put(rt, kind, id, data):
+    await rt.write({"op": "put", "kind": kind, "id": id, "data": data})
+
+
+@pytest.fixture
+async def public(fleet, monkeypatch):  # noqa: F811
+    """The fleet with a public entry on its host and an application to publish."""
+    rt, ipa = fleet
+    door = entry(host_id=HOST, public_addresses="")
+    await put(rt, "workload", door["id"], door)
+    app = workload("tv", "Television", [{"container": 80, "exposure": "lan"}],
+                   address="10.10.1.60/24")  # fmt: skip
+    await put(rt, "workload", "tv", app)
+
+    async def unresolved(_name):
+        return [], []
+
+    monkeypatch.setattr(preflight, "resolve", unresolved)
+    return rt, ipa, directory_dns.Published(rt)
+
+
+def publication(rt, hostname=NAME) -> dict:
+    return entry_service.document(
+        rt.store, Endpoint(kind="workload", workload="tv", service="web", port=80), hostname=hostname,
+        access=[], certificate="internal", max_upload_mb=1, user="admin",
+    )  # fmt: skip
+
+
+async def live(rt, hostname=NAME) -> dict:
+    doc = publication(rt, hostname)
+    await put(rt, "publication", doc["id"], doc)
+    return doc
+
+
+async def gone(rt, doc):
+    await rt.write({"op": "delete", "kind": "publication", "id": doc["id"]})
+
+
+async def round_of(rt):
+    """The names job of the fleet, if it has something to do; returns its preview."""
+    proposals = directory_dns.wanted(rt)
+    if not proposals:
+        return ""
+    done, previewed = await run_job(rt, proposals[0]["steps"])
+    assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    return previewed.steps[0].effect
+
+
+async def test_a_publication_enters_its_name_and_takes_it_back(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    assert (await names.look(NAME)).records is None
+    await names.hold(NAME)
+    assert ipa.records["media"] == [ENTRY]
+    doc = await live(rt)
+    assert directory_dns.wanted(rt) == []  # the round keeps it
+    await gone(rt, doc)
+    await names.let_go(NAME)
+    assert "media" not in ipa.records
+    assert directory_dns.wanted(rt) == []
+
+
+async def test_names_outside_the_zone_are_left_to_a_person(public):
+    _, _, names = public
+    for name in (ZONE, "media.example.org", "xfleet.test"):
+        assert await names.look(name) is None
+
+
+async def test_a_record_of_somebody_else_is_named_and_never_changed(public):
+    _, ipa, names = public
+    assert (await names.look(NAME)).records is None
+    ipa.records["media"] = ["10.9.9.9"]  # entered by a person between check and job
+    with pytest.raises(JobError, match=r"10\.9\.9\.9"):
+        await names.hold(NAME)
+    await names.let_go(NAME)
+    assert ipa.records["media"] == ["10.9.9.9"]
+    assert await names.planned(NAME) is None
+
+
+async def test_a_right_record_by_hand_stays_the_persons(public):
+    rt, ipa, names = public
+    ipa.records["media"] = [ENTRY]
+    await names.hold(NAME)
+    doc = await live(rt)
+    await gone(rt, doc)
+    await names.let_go(NAME)
+    await round_of(rt)
+    assert ipa.records["media"] == [ENTRY]
+
+
+async def test_a_job_cut_off_before_the_name_is_live_leaves_no_record(public):
+    rt, ipa, names = public
+    await names.hold(NAME)  # and OpsTend stops before the publication is stored
+    await round_of(rt)
+    assert "media" not in ipa.records
+
+
+async def test_the_round_never_runs_beside_a_publication(public):
+    rt, _, _ = public
+    doc = publication(rt)
+    step = Step(action="publication.publish", params={"publication": doc["id"], "document": doc})
+    job = type("J", (), {"target": "publication/x", "steps": [step]})()
+    assert directory_dns.TARGET in rt._touches(job)
+
+
+async def test_the_name_follows_the_entry(public):
+    rt, ipa, names = public
+    await names.hold(NAME)
+    await live(rt)
+    host = rt.store.get("host", HOST)
+    await put(rt, "host", HOST, {**host, "address": "10.10.1.9"})
+    await round_of(rt)
+    assert ipa.records["media"] == ["10.10.1.9"]
+
+
+async def test_a_publication_wins_over_a_fleet_name_until_it_is_removed(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    assert ipa.records["television"] == ["10.10.1.60"]
+    name = f"television.{ZONE}"
+    said = await names.planned(name)
+    assert said == {"name": name, "address": ENTRY, "before": "cn-0001", "ports": [80]}
+    await names.hold(name)
+    assert ipa.records["television"] == [ENTRY]
+    doc = await live(rt, name)
+    await round_of(rt)
+    assert ipa.records["television"] == [ENTRY]
+    await gone(rt, doc)
+    await names.let_go(name)
+    assert ipa.records["television"] == ["10.10.1.60"]
+
+
+async def test_an_older_publication_only_gets_a_name_that_has_none(public):
+    rt, ipa, _ = public
+    await round_of(rt)
+    for name in (NAME, f"hand.{ZONE}", f"six.{ZONE}", f"a.wild.{ZONE}", f"television.{ZONE}"):
+        await live(rt, name)
+    ipa.records["hand"] = ["10.9.9.9"]
+    ipa.records["six"] = []  # a record of another kind: an AAAA or a CNAME
+    ipa.records["*.wild"] = ["10.9.9.8"]
+    said = await round_of(rt)
+    assert "media" in said  # the job names what it sets
+    assert ipa.records["media"] == [ENTRY]
+    assert ipa.records["hand"] == ["10.9.9.9"] and ipa.records["six"] == []
+    assert "a.wild" not in ipa.records
+    assert ipa.records["television"] == ["10.10.1.60"]  # no approved job moved it
+    assert directory_dns.wanted(rt) == []
+
+
+async def test_a_directory_that_is_away(public):
+    rt, ipa, names = public
+    await names.hold(NAME)
+    doc = await live(rt)
+    await gone(rt, doc)
+    ipa.fail, ipa.fail_on = lambda: TimeoutError(), None
+    await names.let_go(NAME)  # withdrawing still works
+    kept = await names.look(f"other.{ZONE}")
+    assert kept.error and "account-password" not in kept.error
+    with pytest.raises(JobError) as refused:
+        await names.hold(f"other.{ZONE}")
+    assert "account-password" not in str(refused.value)
+    ipa.fail = None
+    await round_of(rt)
+    assert "media" not in ipa.records
+
+
+async def test_a_publication_job_that_fails_takes_its_record_back(public, monkeypatch):
+    rt, ipa, _ = public
+    ctx = rt.entry_ctx()
+    ctx.live = False
+    doc = publication(rt)
+    params = {"publication": doc["id"], "document": doc}
+
+    async def broken(*_a, **_k):
+        assert ipa.records["media"] == [ENTRY]  # entered before the entry is loaded
+        raise entry_service.EntryError("no certificate")
+
+    monkeypatch.setattr(entry_service, "sync", broken)
+    with pytest.raises(entry_service.EntryError):
+        await entry_service.run(ctx, "publication.publish", params)
+    assert "media" not in ipa.records
+
+
+async def check(kept, certificate="internal", resolved=()):
+    async def resolver(_name):
+        return list(resolved), []
+
+    async def prober(_address, _port):
+        return True
+
+    door = preflight.Entry(name="cn-0001", address=ENTRY)
+    found = await preflight.run(NAME, certificate=certificate, entry=door, taken={}, kept=kept,
+                                resolver=resolver, prober=prober)  # fmt: skip
+    return {c.id: c for c in found}
+
+
+async def test_the_check_says_what_happens_to_the_name():
+    new = await check(preflight.Kept(ENTRY), certificate="acme")
+    assert new["dns"].ok and "enters" in new["dns"].text
+    assert not new["dns-public"].blocking and not new["dns-public"].ok
+    theirs = await check(preflight.Kept(ENTRY, ["10.9.9.9"]))
+    assert not theirs["dns"].ok and theirs["dns"].blocking and "10.9.9.9" in theirs["dns"].text
+    assert (await check(preflight.Kept(ENTRY, [ENTRY])))["dns"].ok
+    assert not (await check(preflight.Kept(ENTRY, [])))["dns"].ok
+    assert not (await check(preflight.Kept(ENTRY, reserved=True)))["dns"].ok
+    away = preflight.Kept(ENTRY, error="It did not answer.")
+    assert not (await check(away))["dns"].ok
+    assert (await check(away, resolved=[ENTRY]))["dns"].ok  # right already: as before
+
+
+async def test_an_entry_known_only_by_its_public_address(public):
+    rt, _, _ = public
+    host = rt.store.get("host", HOST)
+    await put(rt, "host", HOST, {**host, "address": "203.0.113.20"})
+    assert entry_service.record_address(rt.store, dict(rt.adapters()))[0] == "203.0.113.20"
