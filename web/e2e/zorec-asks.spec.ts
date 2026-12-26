@@ -7,6 +7,9 @@ import { settled } from "./pages";
 declare const page: NonNullable<Window["page"]>; // in the browser
 
 test.use({ serviceWorkers: "block" });
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
 
 const sends = (tab: Page, path: string) => {
   const sent: string[] = [];
