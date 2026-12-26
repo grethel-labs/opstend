@@ -1224,6 +1224,30 @@ SCANNER = re.compile(
 SCAN_VOLUME = re.compile(r"opstend-trivy-[0-9a-f]{12,32}")
 # A container lives on apart from `podman run`: ended with its job by this name.
 SCAN_NAME = re.compile(r"opstend-scan-[0-9a-f]{16}")
+
+
+def scanner_name(name: str) -> str:
+    """`name` if it is a scanner's, else nothing: never a pattern, never another one."""
+    return name if SCAN_NAME.fullmatch(name) else ""
+
+
+def scan_container(argv: list[str]) -> str:
+    """The name of the scanner this command starts, "" for every other command."""
+    if argv[:2] != ["podman", "run"]:
+        return ""
+    for arg in argv[2:]:
+        if not arg.startswith("-"):
+            break
+        if arg.startswith("--name="):
+            return scanner_name(arg.removeprefix("--name="))
+    return ""
+
+
+def scanner_removal(name: str) -> list[str]:
+    """Removes exactly this container; one that is gone already is no error."""
+    return ["podman", "rm", "--force", "--ignore", "--time=0", name]
+
+
 SCAN_ARCHIVE = re.compile(r"/scan/[0-9a-f]{64}\.tar")
 SAVED_ARCHIVE = re.compile(
     r"/var/lib/containers/storage/volumes/(opstend-trivy-[0-9a-f]{12,32})/_data/([0-9a-f]{64})\.tar"

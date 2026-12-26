@@ -100,9 +100,9 @@ SCAN = "opstend-scan-0123456789abcdef"
     ],
 )
 def test_only_a_scanner_is_removed_by_its_name(argv, name):
-    from opstend import agent_commands
+    from opstend import agent_rules
 
-    assert agent_commands.scan_container(argv) == name
+    assert agent_rules.scan_container(argv) == name
 
 
 async def test_stopping_a_scan_removes_exactly_its_container(tmp_path, monkeypatch):

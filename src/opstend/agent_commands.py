@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.adapters.runner import Result, Runner
-from opstend.agent_rules import SCAN_NAME
+from opstend.agent_rules import scan_container, scanner_name, scanner_removal
 
 log = logging.getLogger("opstend.agent")
 
@@ -113,7 +113,7 @@ class Registry:
                         **{name: raw[name] for name in kinds},
                         until=float(raw["until"]),
                         folder=str(raw.get("folder", "")),
-                        container=_scanner(str(raw.get("container", ""))),
+                        container=scanner_name(str(raw.get("container", ""))),
                         live=False,
                     )
 
@@ -224,31 +224,13 @@ class Registry:
     async def _remove_containers(self, names: list[str]) -> None:
         """Exactly these, each a name the rules judged; one that is gone is no error."""
         for name in names:
-            removal = ["podman", "rm", "--force", "--ignore", "--time=0", name]
             try:
-                done = await Runner().run(removal, check=False, timeout=60)
+                done = await Runner().run(scanner_removal(name), check=False, timeout=60)
             except Exception as exc:  # the command is ended all the same
                 log.warning("could not remove %s: %s", name, exc)
                 continue
             if done.code:
                 log.warning("could not remove %s: %s", name, done.stderr[-200:])
-
-
-def _scanner(name: str) -> str:
-    """`name` if it is a scanner's, else nothing: never a pattern, never another one."""
-    return name if SCAN_NAME.fullmatch(name) else ""
-
-
-def scan_container(argv: list[str]) -> str:
-    """The name of the scanner this command starts, "" for every other command."""
-    if argv[:2] != ["podman", "run"]:
-        return ""
-    for arg in argv[2:]:
-        if not arg.startswith("-"):
-            break
-        if arg.startswith("--name="):
-            return _scanner(arg.removeprefix("--name="))
-    return ""
 
 
 def remove_folders(folders: list[Path]) -> None:
