@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import Field
 
+from opstend.core import inflight
 from opstend.core.models import Model, Node, Trust, trust_of
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -86,6 +87,7 @@ class Failed(RuntimeError):
     def __init__(self, message: str, remote: str = "") -> None:
         super().__init__(message)
         self.remote = remote
+        self.stopped = False  # the command was ended with its job
 
 
 class Refused(Failed):
@@ -110,22 +112,33 @@ def _refusal(stdout: str) -> dict[str, Any] | None:
     return found if isinstance(found, dict) and "refused" in found else None
 
 
-async def call(runner: Any, body: bytes, timeout: float = TIMEOUT) -> dict[str, Any]:
+async def call(
+    runner: Any, body: bytes, timeout: float = TIMEOUT, stop: bool = False
+) -> dict[str, Any]:
     """Run one operation through the agent of the machine `runner` reaches. The answer
     may hold `remote` (see `Failed`). An error quotes stdout only when it is not a line
     of JSON: answers and refusals can hold a remote, which must never be shown or logged."""
-    result = await runner.run([OPSTEND, "offsite"], input_data=body, check=False, timeout=timeout)
+    # `stop`: ended with its job (`opstend offsite` then ends what it runs and answers).
+    with inflight.stoppable(stop, keep_result=stop):
+        result = await runner.run(
+            [OPSTEND, "offsite"], input_data=body, check=False, timeout=timeout
+        )
     if result.code != 0:
         refusal = _refusal(result.stdout or "")
         kind = str((refusal or {}).get("refused") or "")
         remote = str((refusal or {}).get("remote") or "")
         if kind:
-            raise Refused(result.stderr.strip()[-500:], kind, remote)
-        said = result.stderr or ("" if _json(result.stdout or "") is not None else result.stdout)
-        raise Failed(
-            tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
-            remote,
-        )
+            refused: Failed = Refused(result.stderr.strip()[-500:], kind, remote)
+        else:
+            said = result.stderr or (
+                "" if _json(result.stdout or "") is not None else result.stdout
+            )
+            refused = Failed(
+                tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
+                remote,
+            )
+        refused.stopped = getattr(result, "stopped", False)
+        raise refused
     return dict(json.loads(result.stdout.strip().splitlines()[-1]))
 
 

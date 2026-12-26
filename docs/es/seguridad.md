@@ -572,8 +572,13 @@ antes de que cambie nada en el disco; hasta que arranque el primero, un fallo re
 propietarios. La tarea indica las órdenes para hacer antes una copia de los volúmenes. Una copia que
 accede a carpetas o a la red del host, comparte sus datos con un contenedor que OpsTend no creó, o
 tiene archivos cuyo rango nada permite saber, solo se puede eliminar; sus volúmenes permanecen.
-Con Podman 4 solo se puede volver a crear una única copia: no puede mostrar un volumen a contenedores
-con rangos de usuarios distintos.
+Podman 4 no sabe indicar el rango del original en relación con el propio de la copia. Con
+Podman 4.3 a 4.9, OpsTend escribe los dos: pregunta a Podman qué rango daría, crea la copia con ese
+rango y comprueba antes de su primer arranque que ningún otro contenedor lo tiene. La copia está tan
+separada como cualquier otra. Lo mismo vale al copiar. Antes de Podman 4.3 solo se puede volver a
+crear una única copia. Podman 4 tampoco puede cambiar después si un contenedor arranca con la
+máquina: allí los contenedores parados se crean de nuevo con los mismos volúmenes; si al mudar una
+aplicación no se puede impedir que su antiguo lugar arranque, la mudanza se deshace.
 
 ## SSH solo con claves
 

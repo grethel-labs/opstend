@@ -1165,14 +1165,25 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
         "container.protect": (
             Category.NETWORK,
-            lambda p: tr(
-                "Create the copy {name} on {host} anew with protection (own user namespace, "
-                "dropped capabilities, no new privileges). Its original keeps running. The "
-                "old copy is stopped and set aside; it is removed only when the new one "
-                "stands as it stood, otherwise it comes back as it was. Files the old copy "
-                "wrote as root are given to the original's users and lose set-user-ID.",
-                name=p["name"],
-                host=h(p),
+            lambda p: joined(
+                [
+                    tr(
+                        "Create the copy {name} on {host} anew with protection (own user "
+                        "namespace, dropped capabilities, no new privileges). Its original "
+                        "keeps running. The old copy is stopped and set aside; it is removed "
+                        "only when the new one stands as it stood, otherwise it comes back "
+                        "as it was. Files the old copy wrote as root are given to the "
+                        "original's users and lose set-user-ID.",
+                        name=p["name"],
+                        host=h(p),
+                    ),
+                    tr(
+                        "This applies to the volumes OpsTend made for the application. "
+                        "Other volumes stay as they are: files the old copy wrote there as "
+                        "root may no longer be readable afterwards. The result names them."
+                    ),
+                ],
+                " ",
             ),
         ),
         "container.adopt": (
@@ -3289,7 +3300,15 @@ class LiveBackend:
                 count=int(taken.get("moved", 0)),
                 left=shown,
             )
-        return {NOTE: note, "moved": taken.get("moved", 0), "left": left}
+        skipped = [str(x) for x in taken.get("skipped") or []]
+        if skipped:
+            untouched = tr(
+                "Left as they are, because OpsTend did not make them for this application: "
+                "{volumes}. Files the old copy wrote there as root may no longer be readable.",
+                volumes=", ".join(skipped[:10]) + (", …" if len(skipped) > 10 else ""),
+            )
+            note = joined([note, untouched], " ")
+        return {NOTE: note, "moved": taken.get("moved", 0), "left": left, "skipped": skipped}
 
     def host_updates(self) -> Any:
         from opstend.updates.host_update_ops import HostUpdates
@@ -4184,11 +4203,14 @@ class LiveBackend:
             stats = await moving.move(
                 wl, moved, source, target, devices, peers, self.vault, self.pull
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             failed = Workload.model_validate({**doc, "state": before})
-            failed.message = (
-                exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
-            )
+            if isinstance(exc, asyncio.CancelledError):
+                failed.message = tr("Ended before the move was finished.")
+            else:
+                failed.message = (
+                    exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+                )
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
             raise

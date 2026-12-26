@@ -56,6 +56,8 @@ class Podman:
         self.calls: list[list[str]] = []
 
     async def run(self, argv, check=True, **kw):
+        if argv == ["podman", "--version"]:
+            return Result(argv, 0, "podman version 5.7.0\n", "")
         if argv[1:3] == ["container", "inspect"]:
             return Result(argv, self.code, self.text, "")
         agent_check(argv)
@@ -68,12 +70,15 @@ class Podman:
 agent_check = check
 
 
-async def _clone(podman: Podman, *, calls: int = 1) -> list[str]:
-    guest = Guest(
+def _guest() -> Guest:
+    return Guest(
         id="c", host_id="linux:h", kind=GuestKind.CONTAINER, native_id="kuma-app", name="kuma-app"
     )
+
+
+async def _clone(podman: Podman, *, calls: int = 1) -> list[str]:
     adapter = linux.Linux("linux:h", "10.0.0.5", podman)  # type: ignore[arg-type]
-    assert await adapter.clone(guest, "kuma-copy") == "kuma-copy"
+    assert await adapter.clone(_guest(), "kuma-copy") == "kuma-copy"
     assert len(podman.calls) == calls
     return podman.calls[0]
 
@@ -221,3 +226,158 @@ async def test_a_volume_a_copy_cannot_keep_is_named(volume, said):
     with pytest.raises(RuntimeError, match=said):
         await _clone(podman)
     assert podman.calls == []
+
+
+# -- Podman before 5 (#901) ------------------------------------------------
+
+OWNER = {"UidMap": ["0:2147483647:65536"], "GidMap": ["0:2147483647:65536"]}
+PROBED = 2147614719
+
+
+class OldPodman(Podman):
+    """Podman before 5: it says its version, shows the range of a probe and lists the
+    other containers, `others` being what they hold at each look."""
+
+    def __init__(self, made, *, version: str = "4.9.3", others=(), **kw) -> None:
+        super().__init__(made, **kw)
+        self.version = version
+        self.others = list(others)
+
+    async def run(self, argv, check=True, **kw):
+        if argv == ["podman", "--version"]:
+            return Result(argv, 0, f"podman version {self.version}\n", "")
+        if argv[1:2] == ["ps"]:
+            return Result(argv, 0, "aaaa\n", "")
+        if argv[1:3] == ["container", "inspect"] and argv[-1] == "probe":
+            ids = {"UidMap": [f"0:{PROBED}:65536"], "GidMap": [f"0:{PROBED}:65536"]}
+            return Result(argv, 0, json.dumps(ids), "")
+        if argv[1:3] == ["container", "inspect"] and argv[-1] == "aaaa":
+            held = self.others.pop(0) if self.others else None
+            ids = {"UidMap": [held], "GidMap": [held]} if held else None
+            return Result(argv, 0, json.dumps({"name": "other", "ids": ids}) + "\n", "")
+        done = await super().run(argv, check, **kw)
+        return Result(argv, 0, "probe\n", "") if argv[-1] == "true" else done
+
+
+@pytest.fixture
+def subids(monkeypatch):
+    class Ids:
+        def ranges(self, path):
+            return [(2147483647, 2147483648)]
+
+    monkeypatch.setattr(agent_rules, "SUBIDS", Ids())
+
+
+def _creates(podman: Podman) -> list[list[str]]:
+    return [c for c in podman.calls if "create" in c and c[-1] != "true"]
+
+
+@pytest.mark.parametrize("version", ["4.3.1", "4.9.3"])
+async def test_before_podman_5_the_shared_volume_is_written_out_for_a_range_of_its_own(
+    version, subids
+):
+    podman = OldPodman(_made(), version=version, ids=OWNER)
+    await linux.Linux("linux:h", "10.0.0.5", podman).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    (copy,) = _creates(podman)
+    mine = f"0:{PROBED}:65536"
+    assert copy[copy.index("--uidmap") + 1] == mine == copy[copy.index("--gidmap") + 1]
+    assert not any(a.startswith("--userns") for a in copy)
+    assert copy[copy.index("--volume") + 1] == (
+        f"opstend-kuma-data:/app/data:Z,idmap=uids=2147483647-{PROBED}-65536;"
+        f"gids=2147483647-{PROBED}-65536"
+    )
+    assert ["podman", "rm", "probe"] in podman.calls
+
+
+async def test_from_podman_5_the_mapping_stays_relative(subids):
+    podman = OldPodman(_made(), version="5.7.0", ids=OWNER)
+    await linux.Linux("linux:h", "10.0.0.5", podman).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    (copy,) = _creates(podman)
+    assert "--userns=auto" in copy and "--uidmap" not in copy
+    assert len(podman.calls) == 1  # no probe
+
+
+async def test_a_range_another_container_took_meanwhile_is_chosen_again(subids):
+    overlapping = f"0:{PROBED + 65535}:10"  # only the last ID of the range
+    podman = OldPodman(_made(), ids=OWNER, others=[overlapping])
+    await linux.Linux("linux:h", "10.0.0.5", podman).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    assert len(_creates(podman)) == 2
+    assert ["podman", "rm", "kuma-copy"] in podman.calls
+
+
+async def test_after_three_taken_ranges_the_copy_is_given_up(subids):
+    taken = f"0:{PROBED}:65536"
+    podman = OldPodman(_made(), ids=OWNER, others=[taken] * 3)
+    with pytest.raises(RuntimeError, match="each user range"):
+        await linux.Linux("linux:h", "10.0.0.5", podman).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    assert podman.calls.count(["podman", "rm", "kuma-copy"]) == 3
+
+
+async def test_a_copy_of_a_written_out_copy_keeps_the_originals_ids_on_either_podman(subids):
+    """Also after the host got Podman 5: the data stays in the original's range."""
+    first = OldPodman(_made(), ids=OWNER)
+    await linux.Linux("linux:h", "10.0.0.5", first).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    (made,) = _creates(first)
+    mine = {"UidMap": [f"0:{PROBED}:65536"], "GidMap": [f"0:{PROBED}:65536"]}
+    new = OldPodman(made, version="5.7.0", ids=mine)
+    await linux.Linux("linux:h", "10.0.0.5", new).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    (copy,) = _creates(new)
+    assert "--userns=auto:size=65536" in copy and "--uidmap" not in copy
+    assert copy[copy.index("--volume") + 1].endswith(
+        "idmap=uids=@2147483647-0-65536;gids=@2147483647-0-65536"
+    )
+
+
+def test_a_range_given_by_hand_is_not_taken_over_by_a_copy():
+    made = [*HANDMADE[:2], "--uidmap", "0:100000:65536", "--gidmap", "0:100000:65536",
+            "--cap-drop=ALL", "--security-opt=no-new-privileges", *HANDMADE[2:]]  # fmt: skip
+    assert agent_rules.copy_of(made, "x") is None
+
+
+def _fixed(*, uid: str, idmap: str, extra: tuple[str, ...] = ()) -> list[str]:
+    return ["podman", "create", "--name", "c", "--uidmap", uid, "--gidmap", uid,
+            "--cap-drop=ALL", "--security-opt=no-new-privileges", *extra,
+            "--volume", f"data:/d:idmap=uids={idmap};gids={idmap}",
+            "docker.io/library/alpine:3"]  # fmt: skip
+
+
+def test_the_agent_takes_a_range_of_the_hosts_own_with_its_mapping(subids):
+    check(_fixed(uid=f"0:{PROBED}:65536", idmap=f"2147483647-{PROBED}-65536"))
+
+
+@pytest.mark.parametrize(
+    "uid, idmap, extra",
+    [
+        ("0:0:65536", "2147483647-0-65536", ()),  # the host's users
+        ("0:100000:65536", "2147483647-100000-65536", ()),  # outside what containers get
+        ("1:2147614719:65536", "2147483647-2147614719-65536", ()),
+        (f"0:{PROBED}:65536", "2147483647-2147549183-65536", ()),  # another range
+        (f"0:{PROBED}:1024", f"2147483647-{PROBED}-65536", ()),
+        (f"0:{PROBED}:65536", f"0-{PROBED}-65536", ()),
+        (f"0:{PROBED}:65536", f"2147483647-{PROBED}-65536", ("--userns=auto",)),
+    ],
+)
+def test_the_agent_refuses_any_other_range(subids, uid, idmap, extra):
+    with pytest.raises(PermissionError):
+        check(_fixed(uid=uid, idmap=idmap, extra=extra))
+
+
+def test_the_agent_refuses_a_written_out_mapping_without_its_range(subids):
+    mapping = f"2147483647-{PROBED}-65536"
+    with pytest.raises(PermissionError):
+        check(["podman", "create", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+               "--userns=auto", "--volume", f"data:/d:idmap=uids={mapping};gids={mapping}",
+               "docker.io/library/alpine:3"])  # fmt: skip
+
+
+async def test_the_probe_is_removed_also_when_it_cannot_be_looked_at(subids):
+    class Blind(OldPodman):
+        async def run(self, argv, check=True, **kw):
+            if argv[1:3] == ["container", "inspect"] and argv[-1] == "probe":
+                raise CommandError(argv, 125, "no")
+            return await super().run(argv, check, **kw)
+
+    podman = Blind(_made(), ids=OWNER)
+    with pytest.raises(RuntimeError, match="was not copied"):
+        await linux.Linux("linux:h", "10.0.0.5", podman).clone(_guest(), "kuma-copy")  # type: ignore[arg-type]
+    assert ["podman", "rm", "probe"] in podman.calls and not _creates(podman)

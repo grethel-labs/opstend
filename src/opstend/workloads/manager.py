@@ -639,10 +639,10 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
 
     backend = backend_for(w)
     names = backend.units(w)
-    for name in reversed(names):
-        await backend.stop(runner, [name], grace=30, timeout=90, check=True)
     given: dict[str, Any] = {}
     try:
+        for name in reversed(names):
+            await backend.stop(runner, [name], grace=30, timeout=90, check=True)
         for container, volumes in owned_volumes(w).items():
             request = volume_owner_request("give_back", container, volumes)
             res = await runner.run(
@@ -653,7 +653,7 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
             given.update(json.loads(res.stdout or "{}").get("volumes") or {})
     except BaseException:
         # Started again as it was; the refusal is what the job says.
-        await backend.start_all(runner, names, w.network_name, check=False)
+        await inflight.to_the_end(backend.start_all(runner, names, w.network_name, check=False))
         raise
     # Given back: a start that fails fails the job.
     await backend.start_all(runner, names, w.network_name, check=True)

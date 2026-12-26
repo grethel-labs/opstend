@@ -576,8 +576,13 @@ partito, un errore ripristina contenitori e proprietari. Il lavoro indica i coma
 i volumi. Una copia che accede a cartelle o alla rete dell'host, condivide i suoi dati con un
 contenitore non creato da OpsTend, o ha file di cui nulla dice l'intervallo, può solo essere rimossa;
 i suoi volumi restano.
-Con Podman 4 si può ricreare solo una singola copia: non può mostrare un volume a contenitori con
-intervalli di utenti diversi.
+Podman 4 non sa indicare l'intervallo dell'originale rispetto a quello della copia. Con Podman
+4.3 fino a 4.9, OpsTend scrive entrambi: chiede a Podman quale intervallo assegnerebbe, crea la copia
+con quell'intervallo e controlla prima del primo avvio che nessun altro contenitore lo abbia. La copia
+è separata come ogni altra. Lo stesso vale quando si copia. Prima di Podman 4.3 si può ricreare solo
+una singola copia. Podman 4 non può nemmeno cambiare in seguito se un contenitore parte con la
+macchina: lì i contenitori fermi vengono ricreati con gli stessi volumi; se spostando
+un'applicazione non si può impedire che il vecchio posto parta, lo spostamento viene annullato.
 
 ## SSH solo con chiavi
 

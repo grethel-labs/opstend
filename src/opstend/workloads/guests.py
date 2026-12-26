@@ -13,6 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
@@ -53,7 +54,8 @@ def size_of(w: Workload) -> vm.Size:
 async def _machine_ready(rt: Runtime, host_id: str) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + JOIN_WAIT_S
-    while host_id not in rt.machines:
+    # Its machine is recorded a little after its agent answers, and moving needs both.
+    while host_id not in rt.machines or rt.store.get("host", host_id) is None:
         if loop.time() > deadline:
             raise JobError(tr("The new VM joined, but OpsTend cannot reach its agent yet."))
         await asyncio.sleep(2)
@@ -99,7 +101,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
     try:
         await _machine_ready(rt, guest.host)
     except BaseException:
-        await unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True)
+        await inflight.to_the_end(unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True))
         raise
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 

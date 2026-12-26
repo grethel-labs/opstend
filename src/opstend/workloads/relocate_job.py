@@ -11,10 +11,13 @@ keeps the record of the move (`relocation`).
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import TYPE_CHECKING, Any
 
+from opstend.adapters.runner import Runner
 from opstend.core.host_names import name_of, shown
-from opstend.core.jobs import Context, JobError
+from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.models import Host
 from opstend.core.store import Store
 from opstend.i18n import said, tr, trn
@@ -22,6 +25,7 @@ from opstend.workloads import backends, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
+from opstend.workloads.plan import volume_owners
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -32,6 +36,10 @@ CLEAN = "workload.relocate_clean"
 SETTINGS = "relocation_settings"  # store: {"hold_days": n}, id "default"
 CATEGORY = "deploy"
 STATES = ("running", "stopped")
+
+log = logging.getLogger("opstend.relocate")
+
+BOOT_WAIT_S = 300  # how long a machine just started may take to answer
 
 
 def hold_days(store: Store) -> int:
@@ -63,6 +71,20 @@ def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
     return Side(host_id, node["id"], host.address, runner, dns), host
 
 
+async def _answers(runner: Runner) -> None:
+    """Wait until a machine that may just have been started carries out commands."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + BOOT_WAIT_S
+    while True:
+        try:
+            await runner.run(["cat", "/etc/os-release"], timeout=20)
+            return
+        except Exception:
+            if loop.time() > deadline:
+                raise
+        await asyncio.sleep(3)
+
+
 def _workload(store: Store, params: dict[str, Any]) -> Workload:
     doc = store.get("workload", str(params.get("workload", "")))
     if doc is None:
@@ -80,6 +102,8 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any) -> 
         return tr("Only a running or a stopped application can be moved.")
     if not w.host_id:
         return tr("Choose a host first.")
+    if record is not None and record.state == relocate.State.LEFT:
+        return tr("First remove what is left of the last move.")
     if record is not None and record.state == relocate.State.HELD:
         return tr(
             "An old copy is still kept from the last move. Go back to it or clean it up first."
@@ -192,6 +216,16 @@ class Relocate:
                 hold_days=self._days(params),
                 say=say,
             )
+        except asyncio.CancelledError:
+            # The job was ended (or the service stops): it is not moving any more.
+            ended = Workload.model_validate(doc)
+            ended.message = tr("Ended before the move was finished.")
+            ended.remember_texts("message")
+            try:
+                await asyncio.shield(self._save(ended.model_dump(mode="json")))
+            except Exception as exc:  # the job was ended: that is what goes on
+                log.warning("the ended move of %s was not noted: %s", w.id, exc)
+            raise
         except Exception as exc:
             failed = Workload.model_validate({**doc, "state": doc["state"]})
             failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)
@@ -252,6 +286,9 @@ class Back:
         record = self._record(params)
         w = _workload(rt.store, params)
         side, _host = side_of(rt, record.from_host)
+        if w.guest:  # it may be off: what was written there is read from it
+            await guests.action(rt, "boot", {"workload": w.id})
+            await _answers(side_of(rt, str(w.host_id))[0].runner)
         target = relocate.Target(
             backend=backends.backend_for(w, None, {"rt": rt}),
             side=side_of(rt, str(w.host_id))[0],  # a VM is its own host
@@ -269,19 +306,36 @@ class Back:
         async def say(text: str) -> None:
             ctx.log(text)
 
-        before = await relocate.go_back(record, w, side, target, rt.vault, rt.pull_volume, say=say)
-        await rt.write(
+        async def note(before: Workload) -> None:
+            await rt.write(
+                {
+                    "op": "put",
+                    "kind": "workload",
+                    "id": before.id,
+                    "data": before.model_dump(mode="json"),
+                }
+            )
+            await self._keep(record)
+
+        before = await relocate.go_back(
+            record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note
+        )
+        if record.state == relocate.State.LEFT:
+            before.message = record.message
+            before.remember_texts("message")
+            await note(before)
+            return {"workload": w.id, "runtime": runtime_of(before), NOTE: record.message}
+        return {"workload": w.id, "runtime": runtime_of(before)}
+
+    async def _keep(self, record: relocate.Relocation) -> None:
+        await self.rt.write(
             {
                 "op": "put",
-                "kind": "workload",
-                "id": before.id,
-                "data": before.model_dump(mode="json"),
+                "kind": relocate.KIND,
+                "id": record.workload,
+                "data": record.model_dump(mode="json"),
             }
         )
-        await rt.write(
-            {"op": "put", "kind": relocate.KIND, "id": w.id, "data": record.model_dump(mode="json")}
-        )
-        return {"workload": w.id, "runtime": runtime_of(before)}
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return runtime_of(_workload(self.rt.store, params)) == str(result.get("runtime"))
@@ -304,13 +358,74 @@ class Clean:
 
     def _record(self, params: dict[str, Any]) -> relocate.Relocation:
         record = record_of(self.rt.store, str(params.get("workload", "")))
-        if record is None or record.state != relocate.State.HELD:
+        if record is None or record.state not in (relocate.State.HELD, relocate.State.LEFT):
             raise JobError(tr("There is no old copy to clean up."))
+        if record.state == relocate.State.HELD:
+            # Never the copy that runs: a way back cut off between its two notes.
+            w = _workload(self.rt.store, params)
+            if w.host_id == record.from_host and runtime_of(w) == record.from_runtime:
+                raise JobError(tr("There is no old copy to clean up."))
         return record
+
+    async def _data_is_there(self, w: Workload) -> None:
+        """The old copy, by hand or when its time is over, goes only once the new place
+        is seen to hold the data: else it may be the only one."""
+        volumes = volume_owners(w)
+        if not volumes:
+            return
+        try:
+            side, _host = side_of(self.rt, str(w.host_id))
+            await side.runner.run(["cat", "/etc/os-release"], timeout=20)
+            backend = backends.backend_for(w, None, {"rt": self.rt})
+            missing = [v for v in volumes if not await backend.volume_exists(side.runner, v)]
+        except Exception as exc:
+            text = tr(
+                "Nothing was deleted: it could not be checked whether {name} has its data "
+                "in its new place: {why}",
+                name=w.name,
+                why=said(exc, 200),
+            )
+            if w.guest:
+                hint = tr(
+                    "If the virtual machine or system container of {name} is switched off, "
+                    "start it first and then clean up.",
+                    name=w.name,
+                )
+                text = f"{text} {hint}"
+            raise JobError(text) from exc
+        if missing:
+            raise JobError(
+                tr(
+                    "Nothing was deleted: the new place of {name} does not hold its data "
+                    "({volumes}). The old copy may be the only one.",
+                    name=w.name,
+                    volumes=", ".join(sorted(missing)),
+                )
+            )
+
+    async def _remove_left(self, record: relocate.Relocation) -> None:
+        """The new place a way back could not take away: its machine, or its units."""
+        rt = self.rt
+        w = _workload(rt.store, {"workload": record.workload})
+        gone = Workload.model_validate(
+            {**record.before, "runtime": record.to_runtime, "host_id": record.to_host}
+        )
+        if record.guest:
+            await guests.unmake(rt, gone, record.guest, purge=True)
+        else:
+            side, _host = side_of(rt, record.to_host)
+            await backends.backend_for(gone).remove(gone, side.runner, purge=True)
+        old_side = side_of(rt, record.from_host)[0]
+        if record.to_host == record.from_host:
+            await relocate.old_ways_in(backends.backend_for(w), w, old_side, rt.vault)
+        else:
+            await relocate.keep_reach(w, old_side)
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
+        if record.state == relocate.State.LEFT:
+            return tr("Remove what is left of the last move of {name}.", name=w.name)
         return tr(
             "Delete the old copy of {name} ({old}) with its data. After this there is no way back.",
             name=w.name,
@@ -320,6 +435,20 @@ class Clean:
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         record = self._record(params)
+        if record.state == relocate.State.LEFT:
+            await self._remove_left(record)
+            record.state = relocate.State.BACK
+            record.message = ""
+            await rt.write(
+                {
+                    "op": "put",
+                    "kind": relocate.KIND,
+                    "id": record.workload,
+                    "data": record.model_dump(mode="json"),
+                }
+            )
+            return {"workload": record.workload}
+        await self._data_is_there(_workload(rt.store, {"workload": record.workload}))
         before = Workload.model_validate(record.before)
         side, _host = side_of(rt, record.from_host)
         await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
@@ -338,7 +467,7 @@ class Clean:
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         record = record_of(self.rt.store, str(params.get("workload", "")))
-        return record is not None and record.state == relocate.State.DONE
+        return record is not None and record.state in (relocate.State.DONE, relocate.State.BACK)
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         return None

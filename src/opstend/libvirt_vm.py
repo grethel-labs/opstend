@@ -135,7 +135,8 @@ def user_data(req: Request) -> str:
 
 def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> str:
     """The domain: q35, KVM, virtio disks (the data disk has a fixed serial), the network
-    by name, a serial console and the guest agent channel."""
+    by name, a graphics card (without one Debian's boot loader restarts for ever), a serial
+    console and the guest agent channel."""
     q = escape
     return f"""<domain type='kvm'>
   <name>{q(req.domain)}</name>
@@ -162,6 +163,7 @@ def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> st
     <interface type='network'>
       <mac address='{mac}'/><source network='{q(req.network)}'/><model type='virtio'/>
     </interface>
+    <video><model type='virtio'/></video>
     <serial type='pty'/><console type='pty'/>
     <channel type='unix'>
       <target type='virtio' name='org.qemu.guest_agent.0'/>
@@ -216,6 +218,10 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str,
     )
     folder = _folder(req)
     folder.mkdir(parents=True, mode=0o700)
+    # QEMU runs as a user of its own and has to get through to the disks (#910). It may
+    # pass, not list: whatever the umask of the service, and also in a pool made before.
+    for passed in (POOL, folder):
+        passed.chmod(0o711)
     root, data = folder / "root.qcow2", folder / "data.qcow2"
     mac = new_mac()
     try:

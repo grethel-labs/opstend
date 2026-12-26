@@ -16,11 +16,14 @@ import asyncio
 import contextlib
 import functools
 import inspect
-from collections.abc import Awaitable, Callable, Iterator
+import logging
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
+
+log = logging.getLogger("opstend.inflight")
 
 
 @dataclass
@@ -54,6 +57,7 @@ CURRENT: ContextVar[Commands | None] = ContextVar("job_commands", default=None)
 
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
+_KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
 
 
 def key() -> str:
@@ -67,14 +71,64 @@ def is_stoppable() -> bool:
 
 
 @contextlib.contextmanager
-def stoppable(flag: bool = True) -> Iterator[None]:
+def stoppable(flag: bool = True, *, keep_result: bool = False) -> Iterator[None]:
     """The commands run inside may be cut off halfway. Only for what leaves nothing
-    half done and starts nothing that lives on by itself."""
-    token = _STOPPABLE.set(flag)
+    half done and starts nothing that lives on by itself.
+
+    `keep_result`: a stopped command still answers what it did (a renewed token it must
+    not lose); the caller then ends the job itself (`asyncio.CancelledError`)."""
+    token, kept = _STOPPABLE.set(flag), _KEEP.set(keep_result)
     try:
         yield
     finally:
         _STOPPABLE.reset(token)
+        _KEEP.reset(kept)
+
+
+@contextlib.contextmanager
+def apart() -> Iterator[None]:
+    """What runs inside is not part of the job any more: for clearing away after a job
+    was ended, when it starts no new command."""
+    token = CURRENT.set(None)
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)
+
+
+def ended() -> bool:
+    """Whether the job this runs in is being ended by a person."""
+    commands = CURRENT.get()
+    return commands is not None and commands.stop
+
+
+async def to_the_end[T](way: Coroutine[Any, Any, T]) -> T:
+    """Put back what a change stopped or took away. It runs apart from the job, so that
+    the job being ended does not cut it off: not the end that led here and not one asked
+    meanwhile. That one takes hold once the way back is done."""
+    with apart():
+        task = asyncio.ensure_future(way)  # which keeps this context: no job
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait([task])  # does not cancel what it waits for
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        if (failed := task.exception()) is not None:
+            log.warning("putting back failed: %s", failed)
+        raise asyncio.CancelledError
+    return task.result()
+
+
+async def past_return(way: Coroutine[Any, Any, object]) -> None:
+    """The rest of a change that cannot be taken back any more: it is done, and an end of
+    the job asked from here on comes too late."""
+    try:
+        await to_the_end(way)
+    except asyncio.CancelledError:
+        if not ended():
+            raise  # the service stops
 
 
 @contextlib.contextmanager
@@ -129,7 +183,7 @@ def counted[Run: Callable[..., Awaitable[Any]]](run: Run) -> Run:
         finally:
             del commands.until[ident]
             del commands.under_way[ident]
-        if getattr(result, "stopped", False):
+        if getattr(result, "stopped", False) and not _KEEP.get():
             raise asyncio.CancelledError
         return result
 

@@ -818,6 +818,9 @@ def routes(
         ):
             raise HTTPException(409, reason)
         try:
+            # Given now, so of their setting's kind (the same sentences as a change);
+            # `null` is the same as not saying anything.
+            configure.check_shapes(found, {k: v for k, v in req.settings.items() if v is not None})
             built = manager.build(req, sealed(found, req.subscriptions), secret_ids)
             built.definition = found.definition()
         except ValueError as exc:

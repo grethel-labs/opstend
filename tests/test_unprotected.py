@@ -12,7 +12,7 @@ import stat
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend.actions import LiveBackend
+from opstend.actions import LiveBackend, descriptions
 from opstend.adapters import linux
 from opstend.adapters.runner import CommandError, Result
 from opstend.agent import check as agent_check
@@ -165,7 +165,7 @@ def test_only_the_applications_own_shared_volumes_are_touched(monkeypatch, tmp_p
     folder, asked = facts(monkeypatch, tmp_path)
     disk = Disk()
     said = vo.handle({**ASK, "volumes": ["/etc"], "base": 0}, disk=disk)
-    assert said == {"moved": 2, "left": [], "more": 0}
+    assert said == {"moved": 2, "left": [], "more": 0, "skipped": ["data"]}
     assert asked == ["opstend-notes-data"]
     assert disk.owners[ino(folder / "f")] == (P + 100, P + 100)
 
@@ -361,6 +361,20 @@ def test_every_finding_comes_with_the_job_that_can_be_done():
     )
     assert hand.action == "" and hand.params == {}
     assert len({again.id, gone.id, hand.id}) == 3
+
+
+async def test_volumes_nobody_touched_are_named_before_and_after(monkeypatch):
+    effect = descriptions(Store())["container.protect"][1]({"host": HOST, "name": "app-copy"})
+    assert "Other volumes stay as they are" in str(effect)
+    machine_ = machine(Podman())
+
+    async def done_without_them(name):
+        return {"moved": 0, "left": [], "skipped": ["notesdata"]}
+
+    monkeypatch.setattr(machine_, "protect_copy", done_without_them)
+    backend = LiveBackend(Store(), {}, {}, {HOST: machine_})
+    done = await backend._call("container.protect", {"host": HOST, "name": "app-copy"})
+    assert "did not make them for this application: notesdata." in str(done[NOTE])
 
 
 async def test_the_job_says_what_it_did_and_what_it_left():
