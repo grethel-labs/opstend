@@ -91,8 +91,9 @@ def summary(found: dict[str, Any]) -> dict[str, list[str]]:
 
 def status(rt: Runtime) -> dict[str, int]:
     """How large this node's log is, and what its disk still takes."""
-    data = Path(rt.config.data_dir)
-    return {"bytes": rt.audit.size(), "free": shutil.disk_usage(data).free}
+    data = Path(rt.config.data_dir).absolute()
+    disk = next(p for p in (data, *data.parents) if p.exists())
+    return {"bytes": rt.audit.size(), "free": shutil.disk_usage(disk).free}
 
 
 def worrying(found: dict[str, int]) -> bool:
