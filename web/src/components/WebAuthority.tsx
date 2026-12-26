@@ -49,6 +49,7 @@ export function WebAuthority() {
           <p>{t("Fingerprint")}: <span className="mono" style={{ wordBreak: "break-all" }}>{authority.fingerprint}</span></p>
           <p>{t("Before you trust it, compare the fingerprint with what this command shows on a computer that runs OpsTend:")}</p>
           <Copy value="sudo opstend web-certificate" label={t("Command")} />
+          <p className="muted">{t("Its line \"authority\" is the one to compare.")}</p>
           <p>{t("Then add the downloaded file once:")}</p>
           <ul>
             <li>Windows: {t("open the file, choose Install certificate, then the store Trusted Root Certification Authorities.")}</li>

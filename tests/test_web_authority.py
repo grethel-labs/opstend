@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import ssl
 import threading
 
 import pytest
 
-from opstend import webtls
+from opstend import cli, webtls
 
 FLEET = {
     "a": {
@@ -113,3 +114,22 @@ def test_only_certificates_opstend_made_itself_count_as_replaceable():
     assert not webtls.made_here(webtls.issue(ca, ca_key, ["node-a1"])[0])
     assert not webtls.made_here(ca)
     assert not webtls.made_here(b"not a certificate")
+
+
+def test_the_service_starts_with_its_own_certificate_when_the_taken_one_is_broken(tmp_path):
+    own, own_key = tmp_path / "tls.crt", tmp_path / "tls.key"
+    cert, key = webtls.make(["127.0.0.1"])
+    own.write_bytes(cert)
+    own_key.write_bytes(key)
+    data = tmp_path / "data"
+    (data / "web").mkdir(parents=True)
+    taken, taken_key = webtls.make(["127.0.0.1"])
+    (data / "web" / "tls.crt").write_bytes(taken)
+    (data / "web" / "tls.key").write_bytes(taken_key)
+    (data / webtls.ADOPTED).write_text(json.dumps({"replaces": webtls.fingerprint(cert)}))
+    assert cli._web_files(data, own, own_key) == (
+        data / "web" / "tls.crt",
+        data / "web" / "tls.key",
+    )
+    (data / "web" / "tls.key").write_bytes(b"broken")
+    assert cli._web_files(data, own, own_key) == (own, own_key)

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import webtls
 from opstend.api.app import build_app
 from opstend.cluster.consensus import Entry, RaftStorage
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError
@@ -335,3 +336,19 @@ def test_without_a_terminal_restore_asks_for_yes_instead_of_failing(monkeypatch)
     with pytest.raises(SystemExit, match="add --yes"):
         cli._confirm(argparse.Namespace(yes=False), "Restore it?")
     assert cli._confirm(argparse.Namespace(yes=True), "Restore it?")
+
+
+def test_the_web_authoritys_key_is_in_the_copy_and_comes_back_as_the_clusters_does(tmp_path):
+    ca = ClusterCA.create("home")
+    assert "web_ca_key" not in a_payload(ca)  # nobody turned it on
+    _, key = webtls.authority("home", ["127.0.0.0/8"])
+    public = archive.new_kit()[1]
+    found = a_payload(ca, web_ca_key=key)
+    assert b"PRIVATE KEY" not in archive.seal(found, public)
+    rebuild.restore(
+        tmp_path, found, address="10.0.0.50", cluster_port=47471, take_over="a", network=NOBODY
+    )
+    restored = Identity(tmp_path).path("web-ca.key")
+    assert restored.read_bytes() == key
+    assert restored.stat().st_mode & 0o777 == 0o600
+    assert restored.stat().st_mode == Identity(tmp_path).path("ca.key").stat().st_mode

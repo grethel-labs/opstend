@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from opstend.cluster import webauthority
 from opstend.cluster.consensus import Role
 from opstend.cluster.enrollment import ClusterCA
 from opstend.core.jobs import COMMANDS
@@ -150,6 +151,7 @@ async def make(rt: Runtime) -> dict[str, Any]:
         voters=list(rt.raft.voters),
         ca_certificate=certificate,
         ca_key=ca_key,
+        web_ca_key=webauthority.own_key(rt),
         data_key=rt.vault.key.key,
         audit=logs,
         # Others still in use: announced, or a secret not yet sealed anew.

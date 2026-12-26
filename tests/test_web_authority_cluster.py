@@ -35,6 +35,9 @@ class _Store:
     def list(self, kind):
         return self.nodes if kind == "node" else []
 
+    def get(self, kind, key):
+        return next((n for n in self.list(kind) if n["id"] == key), None)
+
 
 class _Runtime:
     def __init__(self, nodes):
@@ -215,3 +218,29 @@ async def test_programs_on_the_node_trust_the_certificate_it_presents_now(tmp_pa
             "127.0.0.1", port, ssl=pinned_context(presented.read_text()), server_hostname="x"
         )
         writer.close()
+
+
+async def test_the_authority_people_trust_is_kept_while_it_covers_every_node(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        ca = rt.docs["web_authority", "current"]["ca"]
+        rt.docs["node", "n2"] = _node("n2", "127.0.0.9", ["127.0.0.9"])
+        rt.docs["node", "n2"]["web"]["names"].append("n2.example.org")
+        assert webauthority.step(rt, "fleet", [], False).params["new"] is False
+        rt.docs["node", "n2"]["address"] = "10.9.9.9"  # outside what it may vouch for
+        assert webauthority.step(rt, "fleet", [], False).params["new"] is True
+        assert webauthority.step(rt, "fleet", [], True).params["new"] is True
+        assert rt.docs["web_authority", "current"]["ca"] == ca
+
+
+async def test_a_renewed_file_is_replaced_again_and_one_of_ones_own_is_not(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        own = rt.web_certificate_file
+        cert, key = webtls.make(["127.0.0.1", "localhost"])
+        own.write_bytes(cert)  # `opstend web-certificate --renew`, or a moved controller
+        own.with_name("tls.key").write_bytes(key)
+        assert webtls.served(rt.config.data_dir, own) is None and webauthority.due(rt)
+        ca, ca_key = webtls.authority("other", ["127.0.0.0/8"])
+        own.write_bytes(webtls.issue(ca, ca_key, ["127.0.0.1"])[0])
+        assert not webauthority.due(rt)

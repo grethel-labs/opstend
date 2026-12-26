@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import secrets
+import ssl
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -47,10 +48,13 @@ def _web(args: argparse.Namespace, demo: bool, data: Path | None = None) -> int:
     scale = getattr(args, "scale", 0) if demo else 0
     rt = Runtime(config, demo=demo, demo_delay=args.demo_delay if demo else 0.6, scale=scale)
     host, _, port = (args.listen or config.listen.web).rpartition(":")
-    ssl = {}
+    tls: dict[str, Any] = {}
     if args.tls_cert and args.tls_key:
-        ssl = {"ssl_certfile": args.tls_cert, "ssl_keyfile": args.tls_key}
-        rt.web_certificate = Path(args.tls_cert)
+        rt.web_certificate_file, rt.web_key = Path(args.tls_cert), Path(args.tls_key)
+        rt.web_certificate, key = _web_files(
+            Path(config.data_dir), rt.web_certificate_file, rt.web_key
+        )
+        tls = {"ssl_certfile": str(rt.web_certificate), "ssl_keyfile": str(key)}
     config_web = uvicorn.Config(
         build_app(rt),
         host=host or "127.0.0.1",
@@ -59,10 +63,11 @@ def _web(args: argparse.Namespace, demo: bool, data: Path | None = None) -> int:
         proxy_headers=False,
         server_header=False,
         timeout_graceful_shutdown=5,
-        **ssl,
+        **tls,
     )
     # The post-quantum hybrid key exchange first; older clients still get in.
     tlsgroups.load_public(config_web)
+    rt.web_context = config_web.ssl
 
     class Server(uvicorn.Server):
         async def startup(self, sockets: Any = None) -> None:
@@ -698,6 +703,24 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
+def _web_files(data: Path, own: Path, own_key: Path) -> tuple[Path, Path]:
+    """The certificate and key the web app serves: those of OpsTend's web authority
+    where this node took one, else the files it was started with. A broken copy never
+    keeps the web app from starting.
+    """
+    from opstend import webtls
+
+    cert = webtls.served(data, own)
+    if cert is not None:
+        key = cert.with_name("tls.key")
+        try:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(cert, key)
+            return cert, key
+        except (OSError, ssl.SSLError) as exc:
+            logging.getLogger("opstend").warning("using the own web certificate: %s", exc)
+    return own, own_key
+
+
 def _web_certificate(args: argparse.Namespace) -> int:
     from opstend import webtls
     from opstend.config import Config
@@ -708,14 +731,27 @@ def _web_certificate(args: argparse.Namespace) -> int:
             configured = Config.load(args.config).node.address
             webtls.write(folder, [*webtls.own_addresses(configured), *args.address])
         pem = (folder / "tls.crt").read_bytes()
+        data = webtls.DATA
+        with contextlib.suppress(Exception):
+            data = Path(Config.load(args.config).data_dir)
+        issued = webtls.served(data, folder / "tls.crt")
+        if issued is not None:
+            pem = issued.read_bytes()
+        authority = webtls.fingerprint(issued.with_name("ca.crt").read_bytes()) if issued else None
+        before = (data / webtls.ADOPTED).exists()
     except PermissionError:
         print("Run this with sudo.", file=sys.stderr)
         return 1
     print("names:       " + ", ".join(webtls.names(pem)))
     print("fingerprint: " + webtls.fingerprint(pem))
+    if authority:
+        print("authority:   " + authority)
     if args.renew:
         print("Restart OpsTend to use it: sudo systemctl restart opstend")
-        print("Browsers and programs that trusted the old one must trust this one.")
+        if before:
+            print("This computer then takes a certificate of OpsTend's authority again.")
+        else:
+            print("Browsers and programs that trusted the old one must trust this one.")
     return 0
 
 

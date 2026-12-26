@@ -79,6 +79,14 @@ def _key_for(rt: Runtime, ca_pem: bytes) -> bytes | None:
     return pem if key.public_key().public_bytes(*same) == wanted.public_bytes(*same) else None
 
 
+def own_key(rt: Runtime) -> bytes | None:
+    """The authority's key, where there is one and this node holds it."""
+    doc = current(rt.store)
+    if doc is None or rt.identity is None:
+        return None
+    return _key_for(rt, doc["ca"].encode())
+
+
 def store_key(rt: Runtime, pem: bytes) -> None:
     certificates._write(key_path(rt), pem)
 
@@ -164,9 +172,15 @@ def _names_of(node: dict[str, Any], others: list[dict[str, Any]]) -> list[str]:
     return list(dict.fromkeys(n for n in found if n and (n == own or n.lower() not in taken)))
 
 
-def plan(rt: Runtime, scope: str = "fleet", extra: list[str] | None = None) -> dict[str, Any]:
+def plan(
+    rt: Runtime, scope: str = "fleet", extra: list[str] | None = None, replace: bool = False
+) -> dict[str, Any]:
     """Which names each node would get, what the authority may vouch for, which names
-    it cannot cover and which nodes are left out.
+    it cannot cover and which nodes are left out. `new`: a new authority would be made,
+    which everybody has to trust.
+
+    The present authority is kept, and so is what people trust, as long as it may vouch
+    for the address of every node and for what was asked for.
     """
     all_nodes = [n for n in rt.store.list("node") if n.get("state") != NodeState.LEFT]
     nodes: dict[str, list[str]] = {}
@@ -188,9 +202,16 @@ def plan(rt: Runtime, scope: str = "fleet", extra: list[str] | None = None) -> d
     asked = [e.lower() for e in extra or []]
     names = {n for found in nodes.values() for n in found}
     entries += [n for n in asked if n in {x.lower() for x in names} and n not in entries]
+    doc = None if replace else current(rt.store)
+    new = True
+    if doc is not None:
+        needed = [str(rt.store.get("node", key)["address"]) for key in nodes]  # type: ignore[index]
+        if all(webtls.allowed(n, doc["permitted"]) for n in [*needed, *asked]):
+            entries, scope, new = doc["permitted"], doc["scope"], False
     uncovered = sorted(n for n in names if not webtls.allowed(n, entries) and n not in _LOCAL)
     return {
         "scope": scope,
+        "new": new,
         "permitted": entries,
         "nodes": {
             key: [n for n in dict.fromkeys([*found, *_LOCAL]) if webtls.allowed(n, entries)]
@@ -202,13 +223,14 @@ def plan(rt: Runtime, scope: str = "fleet", extra: list[str] | None = None) -> d
 
 
 def step(rt: Runtime, scope: str, extra: list[str], replace: bool) -> jobs.Step:
-    found = plan(rt, scope, extra)
+    found = plan(rt, scope, extra, replace)
     return jobs.Step(
         action=ACTION,
         params={
-            "scope": scope,
+            "scope": found["scope"],
             "extra": sorted(extra),
             "replace": replace,
+            "new": found["new"],
             "permitted": found["permitted"],
             "nodes": found["nodes"],
             jobs.PERSON: True,  # it changes what every browser and program sees
@@ -254,7 +276,15 @@ def describe(rt: Runtime, params: dict[str, Any]) -> str:
         _scope(params["scope"]),
         tr("It may vouch for: {names}", names=", ".join(params["permitted"])),
     ]
-    skipped = sorted(n["node"] for n in plan(rt, params["scope"], params["extra"])["left"])
+    if params["new"] and current(rt.store) is not None:
+        parts.append(
+            tr(
+                "This needs a new authority. Everybody who trusted the present one has to "
+                "trust the new one and removes the old one by hand."
+            )
+        )
+    found = plan(rt, params["scope"], params["extra"], params["replace"])
+    skipped = sorted(n["node"] for n in found["left"])
     if skipped:
         parts.append(
             tr(
@@ -330,15 +360,10 @@ class Enable:
 async def _ensure(rt: Runtime, params: dict[str, Any]) -> bytes:
     """The authority for these limits: the present one, or a new one."""
     doc = current(rt.store)
-    keep = (
-        doc is not None
-        and not params["replace"]
-        and doc["permitted"] == params["permitted"]
-        and _key_for(rt, doc["ca"].encode()) is not None
-    )
-    if keep:
-        assert doc is not None  # noqa: S101
+    if doc is not None and not params["new"]:
         ca = doc["ca"].encode()
+        if _key_for(rt, ca) is None:
+            raise jobs.JobError(tr("This computer does not hold the key of the authority."))
     else:
         ca, key = webtls.authority(rt.config.cluster.name, params["permitted"])
         store_key(rt, key)
@@ -475,7 +500,12 @@ async def adopt(rt: Runtime) -> None:
         raise RuntimeError(tr("The new certificate would not do for this computer's address."))
     folder = Path(rt.config.data_dir) / "web"
     folder.mkdir(mode=0o700, exist_ok=True)
-    files = [folder / "tls.crt", folder / "tls.key", Path(rt.config.data_dir) / webtls.ADOPTED]
+    files = [
+        folder / "tls.crt",
+        folder / "tls.key",
+        folder / "ca.crt",  # for `opstend web-certificate`, to show its fingerprint
+        Path(rt.config.data_dir) / webtls.ADOPTED,
+    ]
     before = [f.read_bytes() if f.exists() else None for f in files]
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -483,7 +513,7 @@ async def adopt(rt: Runtime) -> None:
         serialization.NoEncryption(),
     )
     record = json.dumps({"replaces": webtls.fingerprint(first)}).encode()
-    for file, data in zip(files, (cert, key_pem, record), strict=True):
+    for file, data in zip(files, (cert, key_pem, ca, record), strict=True):
         _write(file, data)
     try:
         rt.reload_web()
@@ -553,9 +583,13 @@ def due(rt: Runtime, within_days: int | None = None) -> bool:
         return False
     node_id = rt.config.node.id
     cert = webtls.served(Path(rt.config.data_dir), own)
+    if rt.config.node.address not in doc["nodes"].get(node_id, []):
+        return False  # a person approves a new address first
     if cert is None:
-        # A node that joined after the authority was made takes one at once.
-        return node_id in doc.get("join", []) and webtls.made_here(own.read_bytes())
+        # A node takes one by itself when it joined after the authority was made, or had
+        # one before and its file was renewed since (by a move, or `--renew`).
+        before = (Path(rt.config.data_dir) / webtls.ADOPTED).exists()
+        return (before or node_id in doc.get("join", [])) and webtls.made_here(own.read_bytes())
     pem = cert.read_bytes()
     until = x509.load_pem_x509_certificate(pem).not_valid_after_utc
     days = certificates.window(node_id, within_days)

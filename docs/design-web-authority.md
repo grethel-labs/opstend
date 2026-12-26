@@ -58,8 +58,11 @@ exchange stays `X25519MLKEM768`.
 
 - Without doing anything, nothing changes.
 - A certificate of your own (`--tls-cert`) is never replaced.
-- The file a computer was started with is not touched. Renewing or exchanging it
-  (`opstend web-certificate --renew`) makes it the one served again.
+- The file a computer was started with is not touched. A certificate of your own put there
+  is served again. After `opstend web-certificate --renew`, or after the controller moved, the
+  computer takes a certificate of the authority again by itself.
 - A computer that joins afterwards takes a certificate by itself.
+- Turning it on again keeps the authority people trust, as long as it may vouch for every
+  computer's address. Otherwise the job says that everybody has to trust a new one.
 - A lost or stolen key: *Replace the authority*. Everybody trusts the new one again and removes
   the old one by hand.

@@ -182,6 +182,8 @@ def payload(
     data_key: bytes,
     more_keys: list[bytes] | None = None,
     audit: dict[str, Any] | None = None,
+    # OpsTend's authority for web certificates, where a person turned it on.
+    web_ca_key: bytes | None = None,
 ) -> dict[str, Any]:
     return {
         "cluster": cluster,
@@ -194,6 +196,7 @@ def payload(
         "state": dump,
         "ca_certificate": ca_certificate.decode(),
         "ca_key": ca_key.decode(),
+        **({"web_ca_key": web_ca_key.decode()} if web_ca_key else {}),
         "data_key": base64.b64encode(data_key).decode(),
         "more_keys": [base64.b64encode(k).decode() for k in more_keys or []],
         "audit": audit or {},
