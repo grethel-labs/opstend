@@ -50,9 +50,10 @@ PRIVATE_4 = (
     "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
 )
 PRIVATE_6 = "::1/128, fc00::/7, fe80::/10, ff00::/8"
-# Arriving from no container network: Podman's (`podman0`, `podman1`, ...; a person's own
-# too) and Docker's default one keep what they could do before.
-OUTSIDE = 'iifname != "podman*" iifname != "docker0"'
+# Arriving from no container network: beside OpsTend's own bridges (whatever their names),
+# Podman's (`podman0`, a person's own `podman3`; `cni-podman0` with the older CNI backend)
+# and Docker's default one keep what they could do before.
+OTHERS = ("podman*", "cni-podman*", "docker0")
 LOCK = Path("/run/opstend-isolation.lock")  # root's: one rebuild at a time
 
 
@@ -122,8 +123,9 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
         # A machine that routes to a container network through this host would pass the
         # published ports by, and with them whatever guards them: from outside the
         # containers a new connection gets in only when it was forwarded to a port (`dnat`).
+        outside = " ".join(f'iifname != "{name}"' for name in OTHERS)
         through = [
-            f"{OUTSIDE} oifname {every} ct state new ct status & dnat == 0 drop",
+            f"{outside} iifname != {every} oifname {every} ct state new ct status & dnat == 0 drop",
         ]
         # Nothing starts a connection into such a network from another one, except to a
         # published port (the packet was forwarded on: `dnat`). This comes first.
