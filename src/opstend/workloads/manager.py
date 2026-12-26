@@ -460,7 +460,7 @@ async def execute(
         if res.code != 0 and cmd.argv[:3] == ["podman", "volume", "create"]:
             # Not `volume create --ignore`: Podman 4.3 (Debian 12) does not know it.
             if "already exists" in res.stderr:
-                if cmd.new_for and await _volume_of(cmd.argv[-1], runner) != cmd.new_for:
+                if cmd.own_of and await _volume_of(cmd.argv[-1], runner) != cmd.own_of:
                     await _undo(done, runner)
                     raise RuntimeError(
                         tr(
@@ -690,6 +690,8 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        if cmd.own_of and await _volume_of(cmd.argv[-1], runner) != cmd.own_of:
+            continue  # a volume of this name that never was this application's stays
         await runner.run(cmd.argv, check=False, input_data=data)
     if not publishes_on_host(w):  # the forwarders on the host that passed its ports on
         for cmd in guest_forward.removal_plan(w):

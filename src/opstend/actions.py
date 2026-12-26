@@ -3577,6 +3577,11 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            # Never had data here: a new installation, or a failed one that is tried
+            # again. A volume of its name that is not its own is not taken over.
+            never_ran = bool(p.get("fresh")) or (
+                not doc.get("has_data") and doc.get("state") == "failed"
+            )
             if sandbox_start(doc):
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
@@ -3645,9 +3650,9 @@ class LiveBackend:
                 dns = directory_resolver.container_dns(self.store, host_id)
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
-                if p.get("fresh"):
+                if never_ran:
                     plan = [
-                        replace(c, new_for=wl.id)
+                        replace(c, own_of=wl.id)
                         if c.argv[:3] == ["podman", "volume", "create"]
                         else c
                         for c in plan

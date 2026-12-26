@@ -42,12 +42,12 @@ class Podman43:
         return Result(argv, 0, "", "")
 
 
-def step(new_for=None):
+def step(own_of=None):
     made = Command(
         ["podman", "volume", "create", "--label", "opstend.workload=gitea", VOLUME],
         "Create data volume data",
     )
-    return replace(made, new_for=new_for)
+    return replace(made, own_of=own_of)
 
 
 async def test_the_volume_is_created():
@@ -65,14 +65,14 @@ async def test_an_application_opstend_already_runs_keeps_whatever_volume_is_ther
 
 async def test_a_new_installation_takes_the_volume_an_earlier_try_of_its_own_left():
     host = Podman43({VOLUME: "gitea"})
-    await manager.execute([step(new_for="gitea")], host, None)
+    await manager.execute([step(own_of="gitea")], host, None)
 
 
 @pytest.mark.parametrize("label", ["", "other"])
 async def test_a_new_installation_does_not_take_somebody_elses_volume(label):
     host = Podman43({VOLUME: label})
     with pytest.raises(RuntimeError, match="already has a volume named"):
-        await manager.execute([step(new_for="gitea")], host, None)
+        await manager.execute([step(own_of="gitea")], host, None)
     assert host.labels == {VOLUME: label}
     assert not [c for c in host.calls if "rm" in c]
     for argv in host.calls:
@@ -120,3 +120,50 @@ async def test_only_the_job_of_a_new_installation_refuses_it(fresh, monkeypatch)
     except Exception as exc:  # the host answers nothing else, so a later step may fail
         said = str(exc)
     assert ("already has a volume named" in said) is fresh
+
+
+@pytest.mark.parametrize(("has_data", "gone"), [(False, False), (True, True)])
+async def test_removing_with_data_leaves_a_volume_that_never_was_the_applications(has_data, gone):
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    w.has_data = has_data
+    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
+    host = Podman43({name: ""})
+    await manager.remove(w, host, purge=True)
+    assert (["podman", "volume", "rm", "-f", name] in host.calls) is gone
+
+
+async def test_removing_a_failed_installation_deletes_its_own_volumes():
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
+    host = Podman43({name: "gitea"})
+    await manager.remove(w, host, purge=True)
+    assert ["podman", "volume", "rm", "-f", name] in host.calls
+
+
+@pytest.mark.parametrize("state", ["failed", "running"])
+async def test_trying_a_failed_installation_again_still_refuses_it(state, monkeypatch):
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    w.host_id = "linux:a"
+    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
+    store = Store()
+    store.put(
+        "host",
+        "linux:a",
+        Machine(
+            id="linux:a", name="a", kind="linux", platform="linux", address="10.0.0.9"
+        ).model_dump(mode="json"),
+    )
+    store.put("workload", w.id, {**w.model_dump(mode="json"), "state": state})
+    host = Podman43({name: ""})
+    backend = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=host)})
+
+    async def write(entry):
+        store.put(entry["kind"], entry["id"], entry["data"])
+
+    backend.write = write
+    try:
+        await backend.call("workload.deploy", {"workload": w.id, "host": "linux:a"})
+        said = ""
+    except Exception as exc:  # the host answers nothing else, so a later step may fail
+        said = str(exc)
+    assert ("already has a volume named" in said) is (state == "failed")
