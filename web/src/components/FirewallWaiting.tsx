@@ -4,7 +4,7 @@
 // saw it (#751); the server keeps that, so it is there also for a page opened only afterwards.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Link, List, Section, Text, type ActionResult } from "../elements";
+import { Button, Link, List, Section, Text, type ActionResult, Waits } from "../elements";
 import { useCan, useData, useLang, useT, useTn } from "../lib";
 import { waitsId } from "./firewallWaits";
 
@@ -17,9 +17,10 @@ const host = (address: string) => (address.includes(":") ? `[${address}]` : addr
 /** What waits and what ended, on top of the page. It asks for itself: the time runs on also while a Proxmox
  * system does not answer and the rest of the page has nothing to show. */
 export function FirewallWaits() {
-  const { data, reload } = useData<Waiting[]>("/api/proxmox/firewall-waiting", ["tick", "job"]);
+  const { data, reload, waiting: unanswered } = useData<Waiting[]>("/api/proxmox/firewall-waiting", ["tick", "job"]);
   return (
     <>
+      <Waits on={unanswered} />
       {data?.map((w) => <FirewallWaiting key={w.job} waiting={w} onSaid={reload} />)}
       <FirewallOutcomes />
     </>
@@ -35,7 +36,7 @@ function useHeadline() {
 }
 
 function FirewallOutcomes() {
-  const { data, reload } = useData<Outcome[]>("/api/proxmox/firewall-outcomes", ["tick", "job"]);
+  const { data, reload, waiting: unanswered } = useData<Outcome[]>("/api/proxmox/firewall-outcomes", ["tick", "job"]);
   const headline = useHeadline();
   const entries = useRef(new Map<string, HTMLElement>());
   // The button goes with what was seen: the keyboard goes on to the next one, else to the page.
@@ -51,7 +52,8 @@ function FirewallOutcomes() {
   return (
     <>
       {/* There before the news arrives, so that a screen reader says it. */}
-      <p className="sr-only" role="status">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
+      <p className="sr-only" role="status" data-announces="">{data?.map((o) => `${o.cluster}: ${headline(o.how)}`).join(". ")}</p>
+      <Waits on={unanswered} />
       {data?.length ? <div className="stack">{data.map((o) => <div key={o.job} ref={(el) => { if (el) entries.current.set(o.job, el); else entries.current.delete(o.job); }}><FirewallOutcome outcome={o} onSeen={() => next(o.job)} /></div>)}</div> : null}
     </>
   );

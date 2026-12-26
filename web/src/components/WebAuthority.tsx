@@ -1,7 +1,7 @@
 // One certificate authority for the web app of every computer: turn it on, and trust it once.
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, Choice, Section, State, Switch, Text } from "../elements";
+import { Button, Choice, Section, State, Switch, Text, Waits } from "../elements";
 import { useData, useT } from "../lib";
 import { Copy } from "./Copy";
 import { useJobFlow } from "./jobFlow";
@@ -22,10 +22,10 @@ export function WebAuthority() {
   const t = useT();
   const [scope, setScope] = useState("fleet");
   const [extra, setExtra] = useState<string[]>([]);
-  const { data } = useData<Overview>(`/api/web-certificate/authority?scope=${scope}`, [scope]);
+  const { data, waiting: unanswered } = useData<Overview>(`/api/web-certificate/authority?scope=${scope}`, [scope]);
   const flow = useJobFlow();
   // Where no computer serves a certificate of its own (the demo), there is nothing to do here.
-  if (!data || (!data.authority && !data.nodes.length && !data.left.some((n) => n.why !== "none"))) return null;
+  if (!data || (!data.authority && !data.nodes.length && !data.left.some((n) => n.why !== "none"))) return <Waits on={unanswered} />;
   const { authority } = data;
   const why = {
     old: t("runs an older OpsTend; update it first"),

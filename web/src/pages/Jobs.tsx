@@ -3,7 +3,7 @@ import { type AuditEntry, type IslandStatus, type Job } from "../api";
 import { MovedOut } from "../components/AuditYears";
 import { Loading } from "../components/Loading";
 import { StartJobs } from "../components/StartJobs";
-import { Button, Choice, Link, List, Section, State, Tabs, Text } from "../elements";
+import { Button, Choice, Link, List, Section, State, Tabs, Text, Waits } from "../elements";
 import { useCan, useData, useIsland, useLang, useRoute, useT, useTn, when } from "../lib";
 import { Stations, Timeline, type Event } from "../look/drawings";
 import { behind, rowState, useStateWord, waits } from "../jobs/way";
@@ -25,13 +25,15 @@ export function Jobs() {
   const t = useT();
   const { params } = useRoute();
   const tab = params.get("tab") === "log" ? "log" : "jobs";
-  const { data: jobs, reload } = useData<Job[]>("/api/jobs");
+  const { data: jobs, reload, waiting: unread } = useData<Job[]>("/api/jobs");
   return (
     <>
       <div className="page-head">
         <div><h1>{t("Jobs and log")}</h1>
           <p className="muted">{t("Every change is a job: preview, approval, execution and a check of the result. The log is tamper-evident.")}</p></div>
       </div>
+      {/* The number on the first tab moves the second one. */}
+      <Waits on={unread} />
       <Tabs id="view" name={t("Jobs and log")} current={tab} items={[{ key: "jobs", path: "/jobs", name: t("Jobs"), count: jobs?.length }, { key: "log", path: "/jobs?tab=log", name: t("Log") }]} />
       {tab === "log" ? <Log /> : <JobList jobs={jobs} reload={reload} />}
     </>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api, type Job } from "../../api";
 import { Loading } from "../../components/Loading";
 import { useJobFlow } from "../../components/jobFlow";
-import { Button, Choice, Dialog, Field, Link, List, Section, Switch, type ActionResult } from "../../elements";
+import { Button, Choice, Dialog, Field, Link, List, Section, Switch, type ActionResult, Waits } from "../../elements";
 import { useCan, useData, useT } from "../../lib";
 import { AccessChoice, asksSignIn, PathsChoice, Preflight, sent, SignInDefault, TargetCheckChoice, withClosed, type Rule, type TargetCheck } from "./choices";
 import { PublicEntryLine } from "./line";
@@ -38,8 +38,8 @@ function useChecks() {
 /** On an application's page: its public entries, and adding one. */
 export function AppPublicEntries({ workload, canAct, start }: { workload: string; canAct: boolean; start: Start }) {
   const t = useT();
-  const { data } = useData<OfApp>(`/api/workloads/${workload}/publications`);
-  if (!data || data.is_entry) return null;
+  const { data, waiting } = useData<OfApp>(`/api/workloads/${workload}/publications`);
+  if (!data || data.is_entry) return <Waits on={waiting} />;
   if (!data.ports.length && !data.publications.length) return null;
   return (
     <Section id="public/app" name={t("Public entries")} sub={t("Host names under which this application is reachable through the public entry.")} flush>
@@ -114,8 +114,8 @@ export function PublishPort({ preset }: { preset: PublishPreset }) {
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const [open, setOpen] = useState(false);
-  const { data: state } = useData<EntryState>("/api/public-entry");
-  if (!canAct || !state || state.provider === "none") return null;
+  const { data: state, waiting } = useData<EntryState>("/api/public-entry");
+  if (!canAct || !state || state.provider === "none") return <Waits on={waiting} />;
   return (
     <>
       <Button id="public/publish-port" name={t("Publish a port")} effect="look" data-testid="publish-port" onPress={() => setOpen(true)} />
