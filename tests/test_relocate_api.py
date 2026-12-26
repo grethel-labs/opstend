@@ -187,3 +187,16 @@ def test_a_move_into_a_vm_is_refused_while_another_application_reaches_it(runtim
     store.put("workload", "user", {**_app().model_dump(mode="json"), "id": "user", **other})
     why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
     assert "other applications" in why
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+def test_a_published_application_moves_neither_into_a_vm_nor_out_of_one(runtime):
+    """The entry's rule keeps the port of its server; no move carries it along (#945)."""
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
+    into = relocate_job.refusal(_app(exposure="public"), runtime, {runtime: ""}, None, store)
+    assert NOT_YET in into
+    inside = _app(exposure="public").model_copy(
+        update={"runtime": runtime, "guest": {"server": "node-a"}}
+    )
+    assert relocate_job.refusal(inside, "podman", {"podman": ""}, None, store)
