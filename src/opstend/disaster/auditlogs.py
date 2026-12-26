@@ -8,6 +8,7 @@ restored its own log back and files those of the others beside it.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -66,7 +67,8 @@ async def collect(rt: Runtime) -> dict[str, Any]:
         }
 
     try:
-        take(rt.config.node.id, rt.audit.export(LIMIT))
+        # Off the loop: a large log takes seconds, and the leader must go on leading.
+        take(rt.config.node.id, await asyncio.to_thread(rt.audit.export, LIMIT))
     except (sqlite3.Error, OSError, ValueError):
         log.warning("the audit log of this node did not go into the copy", exc_info=True)
         missing[rt.config.node.id] = "unreadable"
