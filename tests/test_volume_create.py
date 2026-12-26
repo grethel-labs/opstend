@@ -12,7 +12,7 @@ from opstend.agent_rules import check
 from opstend.workloads.catalog import load_builtin
 from opstend.core.models import Host as Machine
 from opstend.core.store import Store
-from opstend.workloads import manager
+from opstend.workloads import manager, requirements
 from opstend.workloads.plan import Command
 
 VOLUME = "opstend-gitea-data"
@@ -86,10 +86,16 @@ async def test_any_other_failure_is_said():
 
 
 @pytest.mark.parametrize("fresh", [True, False])
-async def test_only_the_job_of_a_new_installation_refuses_it(fresh):
+async def test_only_the_job_of_a_new_installation_refuses_it(fresh, monkeypatch):
     """The application's data volume is on the host and carries no label."""
     w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
     w.host_id = "linux:a"
+
+    async def nothing(*_):  # the host of this test says nothing about ports or memory
+        return None
+
+    monkeypatch.setattr(manager, "port_refusal", nothing)
+    monkeypatch.setattr(requirements, "verify", nothing)
     name = f"opstend-gitea-{w.services[0].volumes[0].name}"
     store = Store()
     store.put(
@@ -102,6 +108,11 @@ async def test_only_the_job_of_a_new_installation_refuses_it(fresh):
     store.put("workload", w.id, w.model_dump(mode="json"))
     host = Podman43({name: ""})
     backend = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=host)})
+
+    async def write(entry):
+        store.put(entry["kind"], entry["id"], entry["data"])
+
+    backend.write = write
     params = {"workload": w.id, "host": "linux:a", "fresh": fresh}
     try:
         await backend.call("workload.deploy", params)
