@@ -584,6 +584,17 @@ Le `.Config.Env` du conteneur n'est pas lu. Les valeurs
 données avec `--env` font partie de la commande : elles passent à la copie et sont retirées
 des messages d'erreur.
 
+Une copie qu'une version antérieure a créée avec `container clone` est détectée et peut être recréée.
+Tant que son original existe, elle reçoit sa correspondance d'identifiants. Si l'original n'existe
+plus, elle reçoit une plage à elle : toutes les copies des mêmes volumes sont recréées ensemble, leurs
+fichiers (ceux écrits en tant qu'utilisateurs de l'hôte et ceux de la plage de l'original) passent aux
+mêmes utilisateurs de la nouvelle plage, et les bits set-user-ID des fichiers écrits en tant que root
+sont supprimés. Tous les nouveaux conteneurs sont créés avant que rien ne change sur le disque ; tant
+que le premier n'a pas démarré, un échec remet en place conteneurs et propriétaires. La tâche indique
+les commandes pour sauvegarder d'abord les volumes. Une copie qui accède à des dossiers ou au réseau
+de l'hôte, partage ses données avec un conteneur qu'OpsTend n'a pas créé, ou contient des fichiers
+dont rien n'indique la plage, peut seulement être supprimée ; ses volumes restent.
+
 ## SSH avec des clés seulement
 
 L'analyse de durcissement signale un hôte qui accepte les mots de passe en SSH. Le constat

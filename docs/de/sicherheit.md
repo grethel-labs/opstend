@@ -579,6 +579,17 @@ das Einhängungen weitergibt (`shared`, `slave`), verhindert die Kopie, und der 
 übergebene Werte sind Teil des Befehls: Sie gehen an die Kopie weiter und werden aus
 Fehlermeldungen entfernt.
 
+Eine Kopie, die eine frühere Version mit `container clone` angelegt hat, wird gefunden und kann neu
+angelegt werden. Solange ihr Original steht, bekommt sie dessen ID-Zuordnung. Gibt es das Original
+nicht mehr, bekommt sie einen eigenen Bereich: Alle Kopien an denselben Volumes werden zusammen neu
+angelegt, ihre Dateien (die als Benutzer des Hosts geschriebenen und die des Bereichs des Originals)
+gehen an dieselben Benutzer des neuen Bereichs, und set-user-ID-Bits von als root geschriebenen
+Dateien fallen weg. Alle neuen Container entstehen, bevor sich auf der Platte etwas ändert; solange
+keiner von ihnen gestartet ist, stellt ein Fehler Container und Besitzer wieder her. Der Auftrag
+nennt die Befehle, mit denen du die Volumes vorher sicherst. Eine Kopie, die Ordner oder das Netz des
+Hosts erreicht, ihre Daten mit einem Container teilt, den OpsTend nicht angelegt hat, oder Dateien
+hat, deren Bereich nichts verrät, kann nur entfernt werden; ihre Volumes bleiben.
+
 ## SSH nur mit Schlüsseln
 
 Die Härtungsprüfung meldet einen Host, der Passwörter über SSH annimmt. Der Befund bietet

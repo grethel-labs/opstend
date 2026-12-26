@@ -99,9 +99,7 @@ async def _look(machine: Linux, container: str) -> dict[str, Any] | None:
         '{"running":{{json .State.Running}},"labels":{{json .Config.Labels}},'
         '"ids":{{json .HostConfig.IDMappings}}}'
     )
-    seen = await machine.runner.run(
-        ["podman", "container", "inspect", "--format", look, container], check=False
-    )
+    seen = await machine.podman("container", "inspect", "--format", look, container, check=False)
     if seen.code != 0:
         return None
     return dict(json.loads(seen.stdout))
@@ -141,9 +139,7 @@ async def check(machine: Linux, name: str) -> dict[str, Any]:
     return found
 
 
-async def run(
-    machine: Linux, name: str, approved: list[str], volumes: list[str]
-) -> dict[str, Any]:
+async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]) -> dict[str, Any]:
     found = await check(machine, name)
     owner = name.removesuffix(ASIDE)
     members = [owner, *(m for m in found["members"] if m != owner)]
@@ -170,7 +166,7 @@ async def run(
     try:
         for m in members:
             if m not in begun:
-                await machine.runner.run(["podman", "rename", m, old[m]])
+                await machine.podman("rename", m, old[m])
     except PermissionError as exc:
         raise RuntimeError(machine._update_first()) from exc
     moved: dict[str, Any] = {}
@@ -181,10 +177,10 @@ async def run(
             if new[m] is None:
                 await _create(machine, m, old[m], None if m == owner else owner)
         for m in members:
-            await machine.runner.run(["podman", "stop", old[m]], timeout=300)
-            await machine.runner.run(["podman", "update", "--restart=no", old[m]])
+            await machine.podman("stop", old[m], timeout=300)
+            await machine.podman("update", "--restart=no", old[m])
             if (new[m] or {}).get("running"):  # an earlier run started it
-                await machine.runner.run(["podman", "stop", m], timeout=300)
+                await machine.podman("stop", m, timeout=300)
         moved = await _owner(machine, "adopt", owner)
     except BaseException as exc:
         if committed:
@@ -239,7 +235,7 @@ async def _start(machine: Linux, members: list[str]) -> None:
     for m in members:
         seen = await _look(machine, m)
         if seen and (seen["labels"] or {}).get(RUNNING) == "1":
-            await machine.runner.run(["podman", "start", m], timeout=300)
+            await machine.podman("start", m, timeout=300)
             started.append(m)
     if started:
         await asyncio.sleep(machine.settle_seconds)
@@ -256,9 +252,9 @@ async def _finish(
         seen = await _look(machine, m)
         policy = ((seen or {}).get("labels") or {}).get(RESTART, "no")
         if policy == "always":
-            await machine.runner.run(["podman", "update", f"--restart={policy}", m])
+            await machine.podman("update", f"--restart={policy}", m)
     for m in members:
-        await machine.runner.run(["podman", "rm", "--ignore", old[m]])
+        await machine.podman("rm", "--ignore", old[m])
     return moved
 
 
@@ -274,9 +270,9 @@ async def _back(machine: Linux, members: list[str], old: dict[str, str], owner: 
         made = await machine._made_from(old[m])
         policy = labels.get(RESTART) or str((made or {}).get("restart") or "no")
         if seen is not None:
-            await machine.runner.run(["podman", "rm", "-f", m], check=False)
-        await machine.runner.run(["podman", "rename", old[m], m], check=False)
+            await machine.podman("rm", "-f", m, check=False)
+        await machine.podman("rename", old[m], m, check=False)
         if policy in agent_rules.RESTART_POLICIES:
-            await machine.runner.run(["podman", "update", f"--restart={policy}", m], check=False)
+            await machine.podman("update", f"--restart={policy}", m, check=False)
         if labels.get(RUNNING, "1") == "1":
-            await machine.runner.run(["podman", "start", m], check=False, timeout=300)
+            await machine.podman("start", m, check=False, timeout=300)

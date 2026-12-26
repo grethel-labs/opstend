@@ -566,6 +566,17 @@ Il `.Config.Env` del container non viene letto. I valori
 passati con `--env` fanno parte del comando: passano alla copia e vengono rimossi dai
 messaggi di errore.
 
+Una copia che una versione precedente ha creato con `container clone` viene trovata e può essere
+ricreata. Finché il suo originale esiste, riceve la sua assegnazione di ID. Se l'originale non c'è
+più, riceve un intervallo proprio: tutte le copie sugli stessi volumi vengono ricreate insieme, i loro
+file (quelli scritti come utenti dell'host e quelli dell'intervallo dell'originale) passano agli
+stessi utenti del nuovo intervallo, e i bit set-user-ID dei file scritti come root vengono rimossi.
+Tutti i nuovi contenitori vengono creati prima che sul disco cambi qualcosa; finché il primo non è
+partito, un errore ripristina contenitori e proprietari. Il lavoro indica i comandi per salvare prima
+i volumi. Una copia che accede a cartelle o alla rete dell'host, condivide i suoi dati con un
+contenitore non creato da OpsTend, o ha file di cui nulla dice l'intervallo, può solo essere rimossa;
+i suoi volumi restano.
+
 ## SSH solo con chiavi
 
 La verifica di rafforzamento segnala un host che accetta password tramite SSH. Il rilievo

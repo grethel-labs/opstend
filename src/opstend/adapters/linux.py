@@ -1616,6 +1616,10 @@ class Linux:
         await self.runner.run(["podman", "rm", aside])
         return taken
 
+    async def podman(self, *args: str, **how: Any) -> Any:
+        """One Podman command on this host, for `workloads.protect_orphan`."""
+        return await self.runner.run(["podman", *args], **how)
+
     async def adopt_copy(
         self, name: str, approved: list[str], volumes: list[str] | None = None
     ) -> dict[str, Any]:
