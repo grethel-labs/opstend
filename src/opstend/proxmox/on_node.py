@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from opstend.core import machines
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -170,7 +171,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
     out = []
     systems: set[str] = set()
     for host in sorted(candidates(rt.store), key=lambda h: str(h["id"])):
-        name = str(host.get("name") or host["id"])
+        name = name_of(rt.store, str(host["id"]))
         if covered(rt.store, host):
             doc = own(rt.store, host)
             cluster = str((doc or {}).get("cluster") or "")
@@ -223,7 +224,7 @@ def job(rt: Runtime, host_id: str, user: str) -> Job:
     host = rt.store.get("host", host_id)
     if host is None or host not in candidates(rt.store):
         raise JobError(tr("This host is not a Proxmox VE server that OpsTend can add."))
-    name = str(host.get("name") or host_id)
+    name = name_of(rt.store, host_id)
     doc = own(rt.store, host) if covered(rt.store, host) else None
     if doc is not None:
         cluster = str(doc.get("cluster") or "")
@@ -297,7 +298,7 @@ class AdoptOnNode:
                 "(missing now: {privileges}): its agent runs the same root command as when "
                 "it was added, which also makes OpsTend a new API token; OpsTend stores it "
                 "encrypted, checks the role with it, and only then removes the earlier token",
-                host=str(host.get("name") or params["host"]),
+                host=name_of(self.rt.store, str(params["host"])),
                 address=params["address"],
                 privileges=", ".join(lacking(self.rt.store, host)) or "-",
             )
@@ -306,7 +307,7 @@ class AdoptOnNode:
             "creates the role OpsTend, the user opstend@pve and its API token, and OpsTend "
             "keeps only the token, encrypted",
             version=params["version"],
-            host=str(host.get("name") or params["host"]),
+            host=name_of(self.rt.store, str(params["host"])),
             address=params["address"],
         )
 

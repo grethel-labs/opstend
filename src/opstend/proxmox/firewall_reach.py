@@ -64,6 +64,7 @@ class Reach:
     network: str
     why: str
     seen: str | None = None  # when somebody last signed in to OpsTend from there
+    signed: bool = False  # somebody signed in from there, to OpsTend or a host
 
 
 def ports(own: Iterable[int]) -> list[tuple[int, int]]:
@@ -266,16 +267,19 @@ async def reaching(
     networks = known_networks(rt.store.list("network"))
     why: dict[str, list[str]] = {}
     seen: dict[str, str] = {}
+    signed: set[str] = set()
 
     def add(network: str, reason: str) -> None:
         have = why.setdefault(network, [])
         if reason not in have:
             have.append(reason)
 
-    def person(address: str, how: str, at: str = "") -> None:
+    def person(address: str, how: str, at: str = "", sign_in: bool = True) -> None:
         found = widen(address, networks)
         if found is not None:
             add(found[0], f"{found[1]}: {how}" if found[1] else how)
+            if sign_in:
+                signed.add(found[0])
             if at:
                 seen[found[0]] = max(at, seen.get(found[0], ""))
 
@@ -283,12 +287,12 @@ async def reaching(
         person(address, tr("signed in to OpsTend"), at)
     for peers, logins, nets in await asyncio.gather(*(_host(r, management) for r in runners)):
         for address in peers:
-            person(address, tr("connected to a management port"))
+            person(address, tr("connected to a management port"), sign_in=False)
         for address in logins:
             person(address, tr("signed in over SSH"))
         for net in nets:
             add(net, tr("a network of the host"))
     return sorted(
-        (Reach(n, ", ".join(w), seen.get(n)) for n, w in why.items()),
+        (Reach(n, ", ".join(w), seen.get(n), n in signed) for n, w in why.items()),
         key=lambda r: (ipaddress.ip_network(r.network).version, ipaddress.ip_network(r.network)),
     )

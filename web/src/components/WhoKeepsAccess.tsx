@@ -3,10 +3,10 @@
 // afterwards the same list stays on the page. Nothing is changed from here: it ends in a job.
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Choice, Field, List, Section, State, Text, type ActionResult } from "../elements";
+import { Button, Choice, Field, Link, List, Section, State, Text, type ActionResult } from "../elements";
 import { useLang, useT, when } from "../lib";
 
-export type Network = { network: string; why: string; kind: "person" | "host" | "opstend"; listed: boolean; named: boolean; yours: boolean; public: boolean };
+export type Network = { network: string; why: string; kind: "person" | "host" | "opstend"; listed: boolean; job: string; named: boolean; yours: boolean; public: boolean };
 type Offer = { network: string; name: string; why: string; seen: string | null; source: string; isolated: boolean };
 type Service = { port: string; what: string; networks: string[] };
 export type Access = { on: boolean; networks: Network[]; offers: Offer[]; left_out: string[]; services: Service[]; unread: string[]; unheard: string[]; confirm: Who; confirm_held: string };
@@ -102,6 +102,7 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
                 <b className="mono">{n.network}</b>
                 <span className="muted small">{said(n)}</span>
                 {n.public && <State tone="warn">{t("on the internet")}</State>}
+                {n.job && <Link id={`${id}/networks/${key(n.network)}/job`} name={t("Open the job")} to={`/jobs/${n.job}`} small look="plain" />}
                 {draft.management.includes(n.network) && <Button id={`${id}/networks/${key(n.network)}/undo`} name={t("Do not add {network}", { network: n.network })} effect="draft" small disabled={asking && t("Loading …")} onPress={() => undo(n.network)}>{t("Do not add")}</Button>}
                 {!first && n.listed && n.kind !== "opstend" && !draft.management.includes(n.network) && (
                   <Button id={`${id}/networks/${key(n.network)}/take-out`} name={t("Take out {network}", { network: n.network })} effect="draft" small disabled={asking && t("Loading …")} onPress={() => takeOut(n.network)}>{t("Take out")}</Button>

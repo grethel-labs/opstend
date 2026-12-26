@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from opstend import approval_links, first_steps, notify
 from opstend.api.auth import RANK, Role
 from opstend.builder import published
+from opstend.core.host_names import name_of
 from opstend.core.models import utcnow
 from opstend.core.policy import Autonomy, Policy
 from opstend.core.windows import DAYS
@@ -697,7 +698,8 @@ class OwnProxy(Group):
 
 
 class Machine(Group):
-    """What a person sets for one Linux machine: its updates, and whether it routes."""
+    """What a person sets for one Linux machine: its updates, its passwords over SSH, and
+    whether it routes."""
 
     key, page, reads = "hosts", "/infra/{subject}", Role.VIEWER
 
@@ -707,7 +709,7 @@ class Machine(Group):
 
     def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
         host = rt.store.get("host", subject) or {}
-        name = str(host.get("name") or subject)
+        name = name_of(rt.store, subject)
         modes = [
             ("auto", tr("Automatic")),
             ("security", tr("Security updates by themselves")),
@@ -721,6 +723,12 @@ class Machine(Group):
                          Kind.CHOICE, ("updates",), limits=_options(*modes))]  # fmt: skip
         if subject in rt.machines:
             found.append(
+                Setting(f"hosts/{subject}/keep_passwords",
+                        _in(name, tr("Keep sign-in with passwords over SSH")),
+                        Kind.YES_NO, ("keep_passwords",),
+                        tr("OpsTend then does not offer to allow only SSH keys on this machine. Switching this changes nothing on the machine."))
+            )  # fmt: skip
+            found.append(
                 Setting(f"hosts/{subject}/router",
                         _in(name, tr("This machine routes between networks")),
                         Kind.YES_NO, ("router",),
@@ -729,11 +737,13 @@ class Machine(Group):
         return found
 
     def read(self, rt: Runtime, subject: str) -> Doc:
+        kept = (rt.store.get(host_mode.KIND, subject) or {}).get("keep_passwords")
         return {"updates": host_mode.chosen(rt.store, subject).value,
+                "keep_passwords": bool(kept),
                 "router": rt.store.get(network_modules.KIND, subject) is not None}  # fmt: skip
 
     def default(self, rt: Runtime, subject: str) -> Doc:
-        return {"updates": host_mode.Mode.AUTO.value, "router": False}
+        return {"updates": host_mode.Mode.AUTO.value, "keep_passwords": False, "router": False}
 
     def check(self, rt: Runtime, subject: str, doc: Doc) -> Doc:
         mode = host_mode.Mode(doc["updates"])
@@ -742,13 +752,21 @@ class Machine(Group):
             raise Refused(
                 tr("This distribution does not mark security updates. Choose all or none.")
             )
-        return {"updates": mode.value, "router": bool(doc["router"])}
+        return {"updates": mode.value, "keep_passwords": bool(doc["keep_passwords"]),
+                "router": bool(doc["router"])}  # fmt: skip
 
     async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:
-        if new["updates"] != old["updates"]:
-            doc = {"id": subject, "updates": new["updates"]}
+        changed = [k for k in ("updates", "keep_passwords") if new[k] != old[k]]
+        if changed:
+            # What else is noted for the host stays (which "no" was taken over, say).
+            doc = {**(rt.store.get(host_mode.KIND, subject) or {}), "id": subject,
+                   **{k: new[k] for k in changed}}  # fmt: skip
             await rt.write({"op": "put", "kind": host_mode.KIND, "id": subject, "data": doc})
+        if "updates" in changed:
             rt.audit.record(how.by, "host.update_mode", subject, detail={"updates": new["updates"]})
+        if "keep_passwords" in changed:
+            detail = {"keep_passwords": new["keep_passwords"]}
+            rt.audit.record(how.by, "host.keep_passwords", subject, detail=detail)
         if new["router"] != old["router"]:
             if new["router"]:
                 doc = {"id": subject, "kind": SOURCE, "host_id": subject,
