@@ -4309,6 +4309,7 @@
  "The copy could not go outside the fleet ({to}): {reason}": "La copia no pudo salir de la flota ({to}): {reason}",
  "The copy did not start.": "La copia no arrancó.",
  "The copy failed: {error}": "La copia falló: {error}",
+ "The copy in {location} does not match the original. The storage could be damaged; check it before you rely on other backups there.": "La copia en {location} no coincide con el original. El almacenamiento podría estar dañado; compruébalo antes de confiar en otras copias que haya allí.",
  "The copy of {name} outside the fleet did not pass its check": "La copia de {name} fuera de la flota no superó su comprobación",
  "The copy outside the fleet did not pass: {reason}": "La copia fuera de la flota no superó la comprobación: {reason}",
  "The copy used is from": "La copia usada es del",

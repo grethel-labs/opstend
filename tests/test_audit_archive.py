@@ -13,7 +13,7 @@ import pytest
 from opstend.config import Config
 from opstend.core import audit
 from opstend.core.audit import AuditLog, chain_holds, read_export
-from opstend.core.jobs import JobError
+from opstend.core.jobs import StepFailed
 from opstend.core.models import Node
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
@@ -120,6 +120,7 @@ class Storage:
         self.kept: list[dict] = []
         self.broken = self.spoils = False
         self.unreadable = ""
+        self.read_fails = ""  # what every restore says instead of reading
         self.calls: list[tuple] = []
 
     def __call__(self, *args, check=True):
@@ -140,6 +141,8 @@ class Storage:
             out = json.dumps({"message_type": "summary", "snapshot_id": ident})
         elif args[0] == "restore":
             item = next(k for k in self.kept if k["id"] == args[1].split(":")[0])
+            if self.read_fails:
+                raise offsite.OffsiteError(self.read_fails)
             if item["id"] == self.unreadable:
                 raise offsite.OffsiteError("ciphertext verification failed")
             data = b"spoilt" if self.spoils else item["data"]
@@ -180,7 +183,9 @@ def a_controller(tmp_path, monkeypatch, *years, storage):
         private.mkdir()
         try:
             return offsite.push_audit(storage, {"name": more["name"], "create": False}, private)
-        except offsite.OffsiteError as exc:
+        except offsite.OffsiteError as exc:  # as `outside` passes it on
+            if exc.kind:
+                raise outside.Refused(str(exc), exc.kind) from exc
             raise outside.Failed(str(exc)) from exc
 
     async def write(command):
@@ -353,11 +358,12 @@ async def test_no_controller_moved_anything_and_the_job_failed(tmp_path, monkeyp
     rt, ctx, _ = two_controllers(
         tmp_path, monkeypatch, storage=storage, other=audit_archive.Stopped("It is asleep.")
     )
-    with pytest.raises(JobError) as failed:
+    with pytest.raises(StepFailed) as failed:
         await audit_archive.Archive(rt).run({"location": "l1"}, ctx)
     said = str(failed.value)
     assert "alpha" in said and "beta" in said and "NAS" in said and "Nothing was removed" in said
     assert "the storage is gone" not in said
+    assert "the storage is gone" in failed.value.output["details"]["alpha"]
     assert targets(rt.audit) == ["user/0", "user/1"]
 
 
@@ -403,3 +409,25 @@ async def test_a_job_started_by_hand_says_which_year_is_over(tmp_path, monkeypat
     rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=Storage())
     said = await audit_archive.Archive(rt).preview({"location": "l1"}, None)
     assert "entries of 2024, which is over" in said
+
+
+@pytest.mark.parametrize(
+    ("trouble", "value", "damaged"),
+    [
+        ("spoils", True, True),
+        ("read_fails", "decrypting blob <data/1f> failed: ciphertext verification failed", True),
+        ("read_fails", "connection lost", False),
+        ("broken", True, False),
+    ],
+)
+async def test_a_copy_that_comes_back_wrong_is_told_apart_from_a_storage_that_is_away(
+    tmp_path, monkeypatch, trouble, value, damaged
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    setattr(storage, trouble, value)
+    with pytest.raises(audit_archive.Stopped) as stopped:
+        await audit_archive.archive_own(rt, "j1")
+    assert ("does not match the original" in str(stopped.value)) is damaged
+    assert ("could not be reached or used" in str(stopped.value)) is not damaged
+    assert targets(rt.audit) == ["user/0", "user/1"]

@@ -115,7 +115,8 @@ class OffsiteError(RuntimeError):
     larger than the caller takes), "gone" (no such copy of the state), "absent" (this machine has not fetched that copy
     of the state yet), "code" (Internxt
     asks for a two-factor code to sign in), "signin" (the remote's token is lost or can
-    no longer be refreshed: sign in again). `remote` is the rclone section when rclone
+    no longer be refreshed: sign in again), "damaged" (what was read back is not what was
+    stored). `remote` is the rclone section when rclone
     changed it before the operation failed, so that a rotated token is not lost."""
 
     def __init__(self, message: str, kind: str = "") -> None:
@@ -129,6 +130,10 @@ def _last_lines(text: str) -> str:
 
 
 _USERINFO = re.compile(r"://[^/\s@]*@")
+# What restic says when it got data, and the data is not what was stored.
+_NOT_WHAT_WAS_STORED = re.compile(
+    r"ciphertext verification failed|hash mismatch|invalid data returned|may be damaged"
+)
 
 
 _LOOSE_MASK = 6  # a login this long is masked wherever it appears; a shorter one would
@@ -724,8 +729,16 @@ def push_audit(restic: Restic, request: dict[str, Any], folder: Path) -> dict[st
     if not summary.get("snapshot_id"):
         raise OffsiteError("restic did not confirm the copy")
     snapshot = _full_id(restic, summary["snapshot_id"])
-    if _read_back(restic, snapshot, str(path.parent), name, folder / "back") != written:
-        raise OffsiteError("the file read back from the storage is not the one written")
+    try:
+        back = _read_back(restic, snapshot, str(path.parent), name, folder / "back")
+    except OffsiteError as exc:
+        if _NOT_WHAT_WAS_STORED.search(str(exc)):
+            raise OffsiteError(str(exc), kind="damaged") from exc
+        raise
+    if back != written:
+        raise OffsiteError(
+            "the file read back from the storage is not the one written", kind="damaged"
+        )
     return {"snapshot": snapshot, "sha256": sha256, "existing": False}
 
 

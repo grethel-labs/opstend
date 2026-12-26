@@ -25,7 +25,15 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from opstend.core import audit
-from opstend.core.jobs import NOTE, PARTLY, Context, JobError, JobState, Step
+from opstend.core.jobs import (
+    NOTE,
+    PARTLY,
+    Context,
+    JobError,
+    JobState,
+    Step,
+    StepFailed,
+)
 from opstend.core.models import Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -125,6 +133,15 @@ async def _move(rt: Runtime, job_id: str, loc: locations.Location, year: int) ->
             rt.runner_for(me), loc, "audit", name=name, create=False
         )
     except (outside.Failed, locations.Busy, ConnectionError, OSError) as exc:
+        if isinstance(exc, outside.Refused) and exc.kind == "damaged":
+            raise Stopped(
+                tr(
+                    "The copy in {location} does not match the original. The storage could be "
+                    "damaged; check it before you rely on other backups there.",
+                    location=loc.name,
+                ),
+                str(exc)[:500],
+            ) from exc
         raise Stopped(
             tr(
                 "The storage location {location} could not be reached or used from here.",
@@ -270,12 +287,13 @@ class Archive:
             [tr("{name}: {reason}", name=n, reason=why) for n, why in missing.items()], " "
         )
         if missing and not files:
-            raise JobError(
+            raise StepFailed(
                 tr(
                     "{missing} Nothing was removed. OpsTend proposes the job again, a day from "
                     "now at the earliest.",
                     missing=kept,
-                )
+                ),
+                {"missing": missing, "details": details},
             )
         await _note(rt, {})
         names = [f["name"] for f in files]

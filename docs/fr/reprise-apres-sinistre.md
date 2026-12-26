@@ -62,17 +62,17 @@ des autres contrôleurs sont dans le dossier `audit-restored` du répertoire de 
 lisibles seulement par root et le service. Une chaîne qui ne tient pas est restaurée telle
 quelle et signalée ; elle n'arrête pas la restauration.
 
-OpsTend ne retire aucune entrée, sauf si tu choisis un emplacement de stockage pour les années
+OpsTend ne retire aucune entrée, sauf si vous choisissez un emplacement de stockage pour les années
 terminées (ci-dessous). Il le signale sur la page d'accueil quand un journal dépasse 500 Mo ou
 quand son disque a peu de place à côté.
 
 ### Les années terminées, dans un emplacement de stockage
 
-Sous **Paramètres → Sauvegarde OpsTend → Journal d'audit**, tu choisis l'un de tes
+Sous **Paramètres → Sauvegarde OpsTend → Journal d'audit**, vous choisissez l'un de vos
 [emplacements de stockage](sauvegardes.md) ou aucun (par défaut). Ce choix est une tâche qu'une
 personne approuve. Ensuite, quand un contrôleur a des entrées d'une année terminée, OpsTend
 propose la tâche **Sortir les anciennes entrées du journal** ; le réglage d'automatisation des
-sauvegardes dit si elle t'attend.
+sauvegardes dit si elle vous attend.
 
 Chaque contrôleur fait tout pour son propre journal : il écrit un fichier pour l'année, le
 copie vers l'emplacement, le relit de là, vérifie sa chaîne, et seulement alors retire ces
@@ -84,8 +84,8 @@ stockage garde son journal : la tâche dit lequel et pourquoi, et l'entrée de l
 après une restauration ne sont pas sortis.
 
 La page du journal et l'historique d'une tâche disent jusqu'à quelle année des entrées ont été
-sorties, et où. Désactiver ou changer le choix ne ramène rien et ne supprime rien. Si tu
-retires l'emplacement, la page d'accueil dit que des fichiers y sont encore. Restaurer une
+sorties, et où. Désactiver ou changer le choix ne ramène rien et ne supprime rien. Si vous
+retirez l'emplacement, la page d'accueil dit que des fichiers y sont encore. Restaurer une
 copie faite avant la sortie d'une année ramène ces entrées ; l'exécution suivante trouve le
 même fichier dans le stockage, le lit et retire seulement les entrées à nouveau. Les versions
 d'OpsTend antérieures à celle qui a mis le journal dans la copie ne peuvent pas vérifier la
@@ -94,7 +94,7 @@ chaîne d'un journal raccourci.
 ### Lire un fichier sans OpsTend
 
 L'emplacement est un dépôt [restic](https://restic.net) ordinaire. Avec son adresse et son mot
-de passe (affiché quand tu as ajouté l'emplacement) :
+de passe (affiché quand vous avez ajouté l'emplacement) :
 
 ```sh
 restic -r <repository> snapshots --tag opstend-audit
