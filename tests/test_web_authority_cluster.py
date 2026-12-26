@@ -316,3 +316,14 @@ async def test_nodes_ask_each_other_over_the_cluster_port(tmp_path):
         # Only the leading node tells another to take a certificate.
         asked = client.post("/cluster/web-certificate/adopt", json={"authority": "x"})
         assert asked.status_code == 403
+
+
+async def test_a_person_can_take_a_node_back_to_its_own_certificate(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        webtls.go_back(rt.config.data_dir)
+        assert webtls.served(rt.config.data_dir, rt.web_certificate_file) is None
+        rt.docs["web_authority", "current"]["join"] = ["n1"]
+        assert not webauthority.due(rt)
+        await _turn_on(rt)  # turning it on again takes it back in
+        assert webtls.served(rt.config.data_dir, rt.web_certificate_file) is not None

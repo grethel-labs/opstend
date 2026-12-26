@@ -92,6 +92,16 @@ def make(addresses: list[str]) -> tuple[bytes, bytes]:
 
 # Below the data folder: what a node serves once it took a certificate of the authority.
 ADOPTED = "web/adopted.json"
+# A person took this node back to its own certificate: it takes none by itself any more.
+OWN = "web/own"
+
+
+def go_back(data: Path) -> None:
+    """Serve this node's own file again (after a restart), until the job runs again."""
+    folder = data / "web"
+    folder.mkdir(mode=0o755, exist_ok=True)
+    (data / OWN).touch(mode=0o644)
+    (data / ADOPTED).unlink(missing_ok=True)
 
 
 def served(data: Path, own: Path) -> Path | None:

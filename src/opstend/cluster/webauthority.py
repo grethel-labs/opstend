@@ -527,6 +527,7 @@ async def adopt(rt: Runtime) -> None:
                 _write(file, earlier)
         rt.reload_web()
         raise
+    (Path(rt.config.data_dir) / webtls.OWN).unlink(missing_ok=True)
     rt.audit.record("cluster", "node.web_certificate", f"node/{rt.config.node.id}")
     log.info("this node serves a certificate of OpsTend's web authority")
 
@@ -583,6 +584,8 @@ def due(rt: Runtime, within_days: int | None = None) -> bool:
         return False
     node_id = rt.config.node.id
     cert = webtls.served(Path(rt.config.data_dir), own)
+    if (Path(rt.config.data_dir) / webtls.OWN).exists():
+        return False  # a person took it back to its own certificate
     if rt.config.node.address not in doc["nodes"].get(node_id, []):
         return False  # a person approves a new address first
     if cert is None:

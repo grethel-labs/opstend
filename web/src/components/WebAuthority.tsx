@@ -80,6 +80,11 @@ export function WebAuthority() {
           </div>
         </>}
         {data.left.map((n) => <p className="muted" key={n.node}>{n.node}: {why[n.why]}</p>)}
+        {authority && data.uncovered.length > 0 && <p className="muted">{t("The authority does not cover these names, so open OpsTend there by another name or address: {names}", { names: data.uncovered.join(", ") })}</p>}
+        {authority && <>
+          <p className="muted">{t("To go back to the certificate a computer had before, run this on it:")}</p>
+          <Copy value="sudo opstend web-certificate --own && sudo systemctl restart opstend" label={t("Command")} />
+        </>}
         {authority && <>
           <p className="muted">{t("If the authority's key was lost or may have been taken, make a new one. Everybody trusts the new one again and removes the old one by hand.")}</p>
           <div className="settings-more"><Button id="api/web-certificate/replace" name={t("Replace the authority")} look="danger" small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(true)} /></div>

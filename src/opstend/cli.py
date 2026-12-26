@@ -417,6 +417,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="show the web app's certificate, or make a new one for this machine's addresses",
     )
     cert.add_argument("--renew", action="store_true", help="replace it (root)")
+    cert.add_argument(
+        "--own", action="store_true", help="stop using OpsTend's web authority here (root)"
+    )
     cert.add_argument("--address", action="append", default=[], help="a further name or address")
     cert.add_argument("--folder", default="/etc/opstend")
     cert.add_argument("--config", default="/etc/opstend/opstend.yaml")
@@ -734,6 +737,8 @@ def _web_certificate(args: argparse.Namespace) -> int:
         data = webtls.DATA
         with contextlib.suppress(Exception):
             data = Path(Config.load(args.config).data_dir)
+        if args.own:
+            webtls.go_back(data)
         issued = webtls.served(data, folder / "tls.crt")
         if issued is not None:
             pem = issued.read_bytes()
@@ -746,6 +751,9 @@ def _web_certificate(args: argparse.Namespace) -> int:
     print("fingerprint: " + webtls.fingerprint(pem))
     if authority:
         print("authority:   " + authority)
+    if args.own:
+        print("Restart OpsTend to serve this certificate: sudo systemctl restart opstend")
+        print("It takes one of the authority again when you turn it on in the web app.")
     if args.renew:
         print("Restart OpsTend to use it: sudo systemctl restart opstend")
         if before:

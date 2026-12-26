@@ -57,6 +57,8 @@ exchange stays `X25519MLKEM768`.
 ## What stays as it is
 
 - Without doing anything, nothing changes.
+- Back on one computer: `opstend web-certificate --own`, then restart. It serves its own file
+  again until somebody turns the authority on again.
 - A certificate of your own (`--tls-cert`) is never replaced.
 - The file a computer was started with is not touched. A certificate of your own put there
   is served again. After `opstend web-certificate --renew`, or after the controller moved, the
