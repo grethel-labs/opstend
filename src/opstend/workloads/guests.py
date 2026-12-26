@@ -200,6 +200,11 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
                 lv = libvirt_vm.LibvirtVmBackend(None, rt.runner_for)
                 await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
             await _machine_ready(rt, str(w.guest["host"]))
+            # Its record is there from before: what follows needs its agent to answer.
+            from opstend.workloads import relocate_job
+
+            if runner := rt.host_runner(str(w.guest["host"])):
+                await relocate_job._answers(runner)
         return {}
     if op == "shared":  # the sandbox entries that name this application's machine
         sandboxes = {

@@ -13,7 +13,7 @@ from opstend.adapters.runner import Result
 from opstend.core.jobs import JobError
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
-from opstend.workloads import guests, manager
+from opstend.workloads import guests, manager, relocate_job
 from opstend.workloads.backends import proxmox_vm as pv
 from opstend.workloads.models import Workload
 from test_guest_vm import Api, Fleet
@@ -54,6 +54,7 @@ def world(api: Api, fleet: Fleet, monkeypatch, joined: bool = True):
         machines={"host-vm": object()} if joined else {},
         proxmox_adapter_for=lambda host_id: api,
         runner_for=lambda node: None,
+        host_runner=lambda host_id: None,
     )
     monkeypatch.setattr(pv, "RuntimeFleet", lambda rt, **kw: fleet)
     monkeypatch.setattr(pv.ProxmoxVmBackend, "_sleep", staticmethod(lambda s: asyncio.sleep(0)),
@@ -252,3 +253,27 @@ async def test_a_port_taken_on_the_libvirt_server_is_said_before_a_machine_is_ma
         )
     assert "guests make" not in log
     assert store.get("workload", "adminer")["state"] == "failed"
+
+
+async def test_a_machine_that_is_started_again_is_waited_for_until_it_answers(monkeypatch):
+    """Its record is there from before: the deployment that follows must not reach for
+    an agent that is still starting."""
+    api, fleet = PermApi(), Fleet()
+    rt, w = world(api, fleet, monkeypatch)
+    made = await guests.make(rt, w, "linux:pve")
+    rt.store.put("workload", w.id, w.model_copy(update={"guest": made["guest"]}))
+    asked: list[list[str]] = []
+
+    class Booting:
+        async def run(self, argv, **kw):
+            asked.append(argv)
+            if len(asked) < 3:
+                raise ConnectionError("All connection attempts failed")
+
+    async def at_once(_seconds):
+        return None
+
+    rt.host_runner = lambda host_id: Booting()
+    monkeypatch.setattr(relocate_job.asyncio, "sleep", at_once)
+    await guests.action(rt, "boot", {"workload": w.id})
+    assert len(asked) == 3
