@@ -328,7 +328,9 @@ def survey(
     return out
 
 
-def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> tuple[int, int]:
+def apply(
+    root: int, plan: dict[str, list[Any]], disk: Disk, settled: bool = False
+) -> tuple[int, int]:
     """Give every listed inode its new owner; doing it twice changes nothing more. An
     inode whose owner is neither the one listed before nor the new one is not the file
     that was listed (its number was used again): it stays, and is counted.
@@ -342,6 +344,8 @@ def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> tuple[int, int]:
         if disk.owner(entry.info) not in ((before_uid, before_gid), (uid, gid)):
             skipped += 1
             continue
+        if settled and disk.owner(entry.info) == (uid, gid) and not extra and mode < 0:
+            continue  # going back: what was never changed is not touched
         with _opened(entry) as fd:
             handle = root if entry.parent is None else fd
             if handle is not None:
@@ -397,6 +401,12 @@ def _write(path: Path, data: dict[str, Any]) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, path)
+    # The new name has to survive a power cut too: what follows relies on it.
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def _read(path: Path) -> dict[str, Any] | None:
@@ -1132,6 +1142,11 @@ def explain(stderr: str, service: str) -> str:
         return tr(
             "Something is mounted inside the data of {service}. Nothing was changed. (Place: {path})",
             service=service, path=path or "–",
+        )  # fmt: skip
+    if reason == "disk":
+        return tr(
+            "The host did not let OpsTend change the owner of a file of {service}: {why}",
+            service=service, why=str(said.get("why", ""))[:200] or "–",
         )  # fmt: skip
     if reason == "outside":
         return tr(

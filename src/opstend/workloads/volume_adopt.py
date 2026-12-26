@@ -377,7 +377,10 @@ def adopt(owner: str, records: Records, disk: Disk) -> dict[str, Any]:
                 journal = records.adopting(v) or {}
             elif Maps.parse(journal["to"]) != new:
                 raise Refused("moving")
-            done, _skipped = apply(root, journal["plan"], disk)
+            try:
+                done, _skipped = apply(root, journal["plan"], disk)
+            except OSError as exc:
+                raise Refused("disk", why=str(exc.strerror)) from exc
             moved += done
             left += [{**x, "path": f"{v.name}/{x['path']}"} for x in journal["left"]]
     return {"moved": moved, "left": left[:200], "more": max(0, len(left) - 200)}
@@ -406,7 +409,10 @@ def back(container: str, records: Records, disk: Disk) -> dict[str, Any]:
         with records.locked(v.name), _root(v.folder) as root:
             journal = records.adopting(v)
             if journal is not None:
-                apply(root, reverse(journal["plan"]), disk)
+                try:
+                    apply(root, reverse(journal["plan"]), disk, settled=True)
+                except OSError as exc:
+                    raise Refused("disk", why=str(exc.strerror)) from exc
                 records.end_adopt(v)
             _reopen(v, root, records, disk)
     return {"volumes": names}

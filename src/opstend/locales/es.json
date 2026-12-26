@@ -4328,6 +4328,7 @@
  "The host connects to your network (port forward on the router)": "El host se conecta a tu red (redirección de puertos en el router)",
  "The host connects to {endpoint}.": "El host se conecta a {endpoint}.",
  "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "El equipo no pudo instalar Podman o su dependencia de DNS para contenedores. Comprueba el gestor de paquetes y los repositorios configurados en el equipo y vuelve a intentar la configuración.",
+ "The host did not let OpsTend change the owner of a file of {service}: {why}": "El host no permitió a OpsTend cambiar el propietario de un archivo de {service}: {why}",
  "The host does not answer.": "El host no responde.",
  "The host gave no readable answer.": "El host no dio una respuesta legible.",
  "The host had already taken the change back: {state}.": "El host ya había revertido el cambio: {state}.",
