@@ -332,5 +332,6 @@ async def _back(machine: Linux, members: list[str], old: dict[str, str], owner: 
         await machine.podman("rename", old[m], m, check=False)
         if policy in agent_rules.RESTART_POLICIES:
             await machine.podman("update", f"--restart={policy}", m, check=False)
-        if labels.get(RUNNING, "1") == "1":
+        # Without a new container the old one was never stopped: it stays as it is.
+        if labels.get(RUNNING) == "1":
             await machine.podman("start", m, check=False, timeout=300)

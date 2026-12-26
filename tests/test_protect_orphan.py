@@ -202,7 +202,8 @@ def moved_as_expected(world):
         "user": (new + 1000, new + 1000), "sub/deep": (new + 1000, new + 1000),
         "old": (new + 33, new + 33),
     }  # fmt: skip
-    assert stat.S_IMODE(os.stat(world.folder).st_mode) != 0 or True
+    # The volume's folder was closed during the move and has its mode again.
+    assert world.disk.modes[ino(world.folder)] == stat.S_IMODE(os.stat(world.folder).st_mode)
     assert world.records.owner(world.volume()).uid[0][1] == new
     assert world.records.closed(world.volume()) is None
     assert world.records.adopting(world.volume()) is None
@@ -313,6 +314,31 @@ async def test_an_interrupted_move_is_offered_to_be_finished_and_finishes(world)
     await machine(world).adopt_copy("notes-a", ["notes-a", "notes-b"])
     assert sorted(world.containers) == ["notes-a", "notes-b"]
     moved_as_expected(world)
+
+
+async def test_a_stopped_copy_stays_stopped_when_no_new_one_can_be_created(world):
+    del world.containers["notes-b"]
+    world.containers["notes-a"]["running"] = False
+    world.fail["podman create"] = "Error: no space left on device"
+    with pytest.raises(RuntimeError, match="back as it was"):
+        await machine(world).adopt_copy("notes-a", [])
+    assert sorted(world.containers) == ["notes-a"]
+    assert not world.containers["notes-a"]["running"]
+    assert not [c for c in world.calls if c[1:2] == ["start"]]
+
+
+def test_a_volume_is_told_apart_from_one_whose_name_starts_like_it():
+    maps = vo.Maps([(0, OLD, 65536)], [(0, OLD, 65536)])
+    seen = f"/data:idmap=uids=@{OLD}-0-65536;gids=@{OLD}-0-65536"
+    wanted = f"idmap=uids=@{OLD}-0-65536;gids=@{OLD}-0-65536"
+    for name, expected in ((VOLUME, True), (f"{VOLUME}2", False)):
+        for command_ in (
+            ["-v", f"{name}:{seen}"],
+            [f"--volume={name}:{seen}"],
+            ["--mount", f"type=volume,source={name},target=/data,{wanted}"],
+            [f"--mount=type=volume,src={name},target=/data,{wanted}"],
+        ):
+            assert volume_adopt._sees(command_, VOLUME, maps) is expected, command_
 
 
 async def test_podman_4_creates_a_single_copy_anew(world):

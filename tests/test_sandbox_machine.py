@@ -2,11 +2,12 @@
 
 import pytest
 
-from opstend.core.jobs import JobError
+from opstend.core.jobs import JobError, Untouched
 from opstend.core.store import Store
 from opstend.workloads import guests
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Workload, promote, sandbox_from
+from test_ports import Machine, backend_with
 
 MACHINE = {"kind": "libvirt-vm", "server": "node-a", "host": "linux:vm1", "name": "vm1"}
 
@@ -74,3 +75,45 @@ def test_a_sandbox_saved_by_an_earlier_version_promotes_with_the_safe_values():
     }
     prod = promote(Workload.model_validate(doc))
     assert not prod.listen_all and not prod.emergency and not prod.host_ports
+
+
+@pytest.mark.parametrize(("state", "named"), [("testing", ["Kuma (Sandbox)"]), ("removed", [])])
+async def test_an_application_names_the_sandbox_entries_on_its_machine(state, named):
+    app = application()
+    sbx = sandbox_from(app).model_copy(update={"guest": MACHINE, "state": state})
+    rt = Fleet(app, sbx)
+    assert await guests.action(rt, "shared", {"workload": app.id}) == {"shared": named}
+    # A removed sandbox of its own does not keep the machine.
+    assert guests.also_on(rt, app, MACHINE) == named
+
+
+@pytest.mark.parametrize("purge", [True, False])
+async def test_an_application_is_not_half_removed_while_a_sandbox_names_its_machine(purge):
+    app = application(host_id="linux:solo")
+    sbx = sandbox_from(app).model_copy(update={"guest": MACHINE})
+    host = Machine()
+    backend, store = backend_with(host, app, others=(sbx,))
+
+    async def guest_action(op, params):
+        assert op == "shared", "nothing else may be asked of the machine"
+        return {"shared": [sbx.name]}
+
+    backend.guests = guest_action
+    with pytest.raises(Untouched, match="first"):
+        await backend.call("workload.remove", {"workload": app.id, "purge": purge})
+    assert not host.calls
+    kept = store.get("workload", app.id)
+    assert kept["has_data"] and kept["state"] != "removed"
+
+
+async def test_a_sandbox_whose_machine_is_away_is_said_before_anything_changes():
+    app = application(host_id="linux:solo", guest=None)
+    sbx = sandbox_from(app).model_copy(update={"host_id": "linux:gone", "state": "testing"})
+    host = Machine()
+    backend, _ = backend_with(host, sbx, others=(app,))
+    with pytest.raises(Untouched, match="not connected"):
+        await backend.call(
+            "workload.deploy",
+            {"workload": app.id, "host": "linux:solo", "from_sandbox": sbx.id},
+        )
+    assert not host.calls

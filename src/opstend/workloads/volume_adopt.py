@@ -344,7 +344,16 @@ def _sees(command: list[str], volume: str, ranges: Maps) -> bool:
 
     maps = ranges.as_json()
     wanted = _idmap({"UidMap": maps["uid"], "GidMap": maps["gid"]})
-    return any(volume in a and wanted in a for a in command)
+    return any(_volume_of(a) == volume and wanted in a for a in command)
+
+
+def _volume_of(arg: str) -> str:
+    """The volume a mount argument of `podman create` names (`-v name:…`, `--mount
+    …source=name`)."""
+    if arg.startswith(("--volume=", "--mount=", "-v=")):
+        arg = arg.split("=", 1)[1]
+    fields = dict(f.partition("=")[::2] for f in arg.split(","))
+    return fields.get("source") or fields.get("src") or arg.split(":", 1)[0]
 
 
 def adopt(owner: str, records: Records, disk: Disk) -> dict[str, Any]:

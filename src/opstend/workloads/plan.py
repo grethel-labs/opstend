@@ -238,7 +238,8 @@ def host_ports_on(
     held = entry_ports(host.id, peers)
     if w.environment == Environment.SANDBOX:
         here = w.bind(host.address)
-        held |= set(TAKEN_PORTS)
+        if here in (host.address, EVERY_ADDRESS):  # as in `port_clashes`
+            held |= set(TAKEN_PORTS)
         for o in peers:
             if (
                 o.host_id == host.id

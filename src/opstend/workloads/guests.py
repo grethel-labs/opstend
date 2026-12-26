@@ -111,12 +111,16 @@ def server_host(rt: Runtime, guest: dict[str, Any]) -> str:
 
 
 def also_on(rt: Runtime, w: Workload, guest: dict[str, Any]) -> list[str]:
-    """The names of other applications whose record names the same machine."""
+    """The names of other applications whose record names the same machine. A removed
+    sandbox of `w` itself does not count: nothing of it runs there."""
     host = guest.get("host")
     return sorted(
         str(x.get("name") or x["id"])
         for x in rt.store.list("workload")
-        if x["id"] != w.id and host and (x.get("guest") or {}).get("host") == host
+        if x["id"] != w.id
+        and host
+        and (x.get("guest") or {}).get("host") == host
+        and not (x.get("sandbox_of") == w.id and x.get("state") == "removed")
     )
 
 
@@ -172,6 +176,14 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
                 await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
             await _machine_ready(rt, str(w.guest["host"]))
         return {}
+    if op == "shared":  # the sandbox entries that name this application's machine
+        sandboxes = {
+            str(x.get("name") or x["id"])
+            for x in rt.store.list("workload")
+            if x.get("environment") == "sandbox"
+        }
+        found = also_on(rt, w, w.guest) if w.guest else []
+        return {"shared": [name for name in found if name in sandboxes]}
     if op == "unmake":
         if w.guest:
             return {"shared": await unmake(rt, w, w.guest, purge=bool(params.get("purge")))}

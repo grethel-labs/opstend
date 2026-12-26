@@ -51,6 +51,16 @@ def test_alone_on_its_host_the_sandbox_keeps_the_port():
     assert host_ports_on(copy_of(original), HOST, [original]) == {}
 
 
+def test_a_sandbox_with_an_address_of_its_own_keeps_a_port_only_the_host_has_taken():
+    original = app()
+    original.host_id = "linux:other"
+    sbx = copy_of(original)
+    sbx.services[0].ports[0].container = 8443
+    assert host_ports_on(sbx, HOST, []) == {"8443/tcp": MOVED_PORTS[0]}
+    sbx.address = "192.0.2.77"
+    assert host_ports_on(sbx, HOST, []) == {}
+
+
 def test_the_application_and_every_other_one_are_placed_as_before():
     original = app()
     other = app()

@@ -51,7 +51,7 @@ from opstend.workloads import (
     subscribed,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
-from opstend.workloads.models import sandbox_start
+from opstend.workloads.models import Environment, sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 from opstend.workloads.plan import OPSTEND
 from opstend.zorec.settings import SHARE_TYPED, share_typed_effect, shares_typed
@@ -3673,6 +3673,18 @@ class LiveBackend:
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
+            # Before anything goes: an application whose machine a sandbox entry names too
+            # would lose its data and keep the machine.
+            if wl.guest and wl.environment != Environment.SANDBOX and self.guests is not None:
+                others = (await self.guests("shared", {"workload": wl.id}))["shared"]
+                if others:
+                    raise Untouched(
+                        tr(
+                            "Remove {names} first: it uses the virtual machine of this "
+                            "application too. Nothing was changed.",
+                            names=", ".join(others),
+                        )
+                    )
             await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
             shared_with: list[str] = []
             if wl.guest and self.guests is not None:
@@ -3730,9 +3742,18 @@ class LiveBackend:
         start = {k: v for k, v in params.items() if k != "from_sandbox"}
         if sandbox.state != WorkloadState.TESTING:
             return await self._workload("workload.deploy", start)
-        theirs = (
-            self.linux[str(sandbox.host_id)].runner if sandbox.runtime in VM_RUNTIMES else runner
-        )
+        theirs = runner
+        if sandbox.runtime in VM_RUNTIMES:
+            machine = self.linux.get(str(sandbox.host_id))
+            if machine is None:
+                raise Untouched(
+                    tr(
+                        "The virtual machine of the sandbox is not connected right now, so the "
+                        "sandbox cannot be stopped. Nothing was changed. Try again when it is "
+                        "back."
+                    )
+                )
+            theirs = machine.runner
         await self._power(sandbox, theirs, "stop")
         try:
             return await self._workload("workload.deploy", start)
