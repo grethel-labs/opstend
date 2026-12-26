@@ -251,3 +251,27 @@ def test_the_chosen_language_stays_with_the_account(app_and_runtime):
     assert rt.store.get("user", "boss")["lang"] == "en"
     again = signed_in(app, "boss", ADMIN_PW, address="10.1.0.2")
     assert again.get("/api/session").json()["lang"] == "en"
+
+
+@pytest.mark.parametrize(
+    ("kept", "browser", "spoken"),
+    [
+        ({}, "de-DE,de;q=0.9", "de"),
+        ({}, None, "en"),
+        ({}, "nl-NL", "en"),
+        ({"lang": "de"}, "en-GB", "de"),
+    ],
+)
+def test_an_account_without_a_language_is_signed_in_in_the_browsers(
+    app_and_runtime, kept, browser, spoken
+):
+    app, rt = app_and_runtime
+    account = {"id": "old", "name": "Old", "role": "viewer", "password": hash_password(PW), **kept}
+    rt.store.put("user", "old", account)
+    client = TestClient(app, client=("10.1.0.7", 4000))
+    client.headers.pop("accept-language", None)
+    headers = {"accept-language": browser} if browser else {}
+    r = client.post("/api/session", json={"username": "old", "password": PW}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json()["lang"] == spoken
+    assert rt.store.get("user", "old") == account, "nothing is written into the account"

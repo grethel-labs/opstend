@@ -22,7 +22,7 @@ from urllib.parse import quote
 from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core.jobs import PERSON, TERMINAL, Context, JobError, JobState
 from opstend.core.store import Store
-from opstend.i18n import as_said, tr
+from opstend.i18n import as_said, said, tr
 from opstend.proxmox import firewall, firewall_named
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_write import Op, apply, effective, rule_text
@@ -416,7 +416,7 @@ class FirewallCleanup:
             left, on = await look(_client(self.rt, note["cluster"]), note)
         except (ProxmoxError, OSError) as exc:
             raise JobError(
-                tr("The Proxmox firewall could not be read: {reason}", reason=str(exc)[:200])
+                tr("The Proxmox firewall could not be read: {reason}", reason=said(exc, 200))
             ) from exc
         if on:
             raise JobError(
@@ -451,7 +451,7 @@ class FirewallCleanup:
                 tr(
                     "The firewall could not be cleaned up, so nothing further was removed: "
                     "{reason}",
-                    reason=str(exc)[:200],
+                    reason=said(exc, 200),
                 )
             ) from exc
         return {"taken": left.goes, "kept": left.stays}

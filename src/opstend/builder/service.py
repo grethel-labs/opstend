@@ -31,7 +31,7 @@ from opstend.builder.sources import fit
 from opstend.core.audit import AuditLog
 from opstend.core.models import Host, Localized, Platform, utcnow
 from opstend.core.store import Store
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.models import Workload
@@ -396,7 +396,7 @@ class Builder:
                     await self._end(
                         build,
                         BuildState.FAILED,
-                        tr("The language model is not available right now ({exc}).", exc=str(exc)),
+                        tr("The language model is not available right now ({exc}).", exc=said(exc)),
                     )
                     return
             draft = check(
@@ -562,7 +562,7 @@ class Builder:
             made = await self.images.build_adapter(adapter, host.id)
         except images.BuildFailed as exc:
             attempt.verdict, attempt.finished_at = "failed", utcnow()
-            attempt.error = str(exc)[:500]
+            attempt.error = said(exc, 500)
             attempt.logs = {"build": exc.log[-3000:]} if exc.log else {}
             refused = [h for h in exc.refused if h not in build.build_hosts]
             if refused:

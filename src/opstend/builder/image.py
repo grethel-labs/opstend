@@ -45,7 +45,7 @@ from opstend.builder import forges
 from opstend.core import journal
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.security import advisories, imagechecks, images, isolated
 from opstend.workloads import manager, pulling
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -584,7 +584,7 @@ async def _cross_bases(
         except RegistryError as exc:
             raise BuildError(tr(
                 "The base image {image} could not be downloaded: {error}",
-                image=ref, error=str(exc)[:200],
+                image=ref, error=said(exc, 200),
             )) from exc  # fmt: skip
         server, repo, _ = image_parts(ref)
         argv = [
@@ -735,7 +735,7 @@ async def _build(
         check_request(req)
         bases = _base_references(containerfile, req.target) if containerfile is not None else {}
     except BuildError as exc:
-        outcome.error = str(exc)
+        outcome.error = said(exc)
         return outcome
     w = sandbox(req)
     try:
@@ -851,11 +851,11 @@ async def _build(
         outcome.ok, outcome.image = True, record
         return outcome
     except BuildError as exc:
-        outcome.error = str(exc)
+        outcome.error = said(exc)
         return outcome
     except Exception as exc:
         log.warning("build %s failed", req.build_id, exc_info=True)
-        outcome.error = tr("The build failed: {error}", error=str(exc)[:300])
+        outcome.error = tr("The build failed: {error}", error=said(exc, 300))
         return outcome
     finally:
         await _clean(runner, req, w)

@@ -13,11 +13,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from opstend.core.host_names import name_of
+from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import Context, JobError
 from opstend.core.models import Host
 from opstend.core.store import Store
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.workloads import backends, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.models import Workload
@@ -58,7 +58,7 @@ def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
     doc = rt.store.get("host", host_id)
     if node is None or runner is None or doc is None:
         raise JobError(tr("This needs hosts that run OpsTend themselves (add them as hosts)."))
-    host = Host.model_validate(doc)
+    host = shown(rt.store, Host.model_validate(doc))
     dns = tuple(directory_resolver.container_dns(rt.store, host_id))
     return Side(host_id, node["id"], host.address, runner, dns), host
 
@@ -73,19 +73,19 @@ def _workload(store: Store, params: dict[str, Any]) -> Workload:
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any) -> str:
     """Why this move cannot be made now, in words ("" when it can)."""
     if runtime not in backends.RUNTIMES:
-        return str(tr("Unknown runtime {name}.", name=runtime))
+        return tr("Unknown runtime {name}.", name=runtime)
     if runtime_of(w) == runtime:
-        return str(tr("It runs this way already."))
+        return tr("It runs this way already.")
     if str(w.state) not in STATES:
-        return str(tr("Only a running or a stopped application can be moved."))
+        return tr("Only a running or a stopped application can be moved.")
     if not w.host_id:
-        return str(tr("Choose a host first."))
+        return tr("Choose a host first.")
     if record is not None and record.state == relocate.State.HELD:
-        return str(
-            tr("An old copy is still kept from the last move. Go back to it or clean it up first.")
+        return tr(
+            "An old copy is still kept from the last move. Go back to it or clean it up first."
         )
     if w.guest:
-        return str(tr("Moving an application out of its own VM is not offered yet."))
+        return tr("Moving an application out of its own VM is not offered yet.")
     return offered.get(runtime, "")
 
 
@@ -139,25 +139,23 @@ class Relocate:
             stateless=relocate.is_stateless(w),
             hold_days=self._days(params),
         )
-        return str(
-            trn(
-                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
-                "{days} day and one click brings it back. Its ports on the host stay as "
-                "they are.",
-                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
-                "{days} days and one click brings it back. Its ports on the host stay as "
-                "they are.",
-                by="days",
-                name=w.name,
-                old=shown["from"],
-                new=runtime,
-                down=(
-                    tr("It has no data to copy.")
-                    if shown["stateless"]
-                    else tr("Its data is copied while it runs; it stops only for the last changes.")
-                ),
-                days=shown["old_copy"]["kept_days"],
-            )
+        return trn(
+            "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+            "{days} day and one click brings it back. Its ports on the host stay as "
+            "they are.",
+            "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+            "{days} days and one click brings it back. Its ports on the host stay as "
+            "they are.",
+            by="days",
+            name=w.name,
+            old=shown["from"],
+            new=runtime,
+            down=(
+                tr("It has no data to copy.")
+                if shown["stateless"]
+                else tr("Its data is copied while it runs; it stops only for the last changes.")
+            ),
+            days=shown["old_copy"]["kept_days"],
         )
 
     def _target(self, w: Workload, runtime: str, side: Side) -> relocate.Target:
@@ -196,7 +194,7 @@ class Relocate:
             )
         except Exception as exc:
             failed = Workload.model_validate({**doc, "state": doc["state"]})
-            failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+            failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)
             failed.remember_texts("message")
             await self._save(failed.model_dump(mode="json"))
             raise
@@ -242,13 +240,11 @@ class Back:
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
-        return str(
-            tr(
-                "Take {name} back to its old place ({old}). What was written meanwhile is "
-                "copied back; the new place is taken away.",
-                name=w.name,
-                old=record.from_runtime,
-            )
+        return tr(
+            "Take {name} back to its old place ({old}). What was written meanwhile is "
+            "copied back; the new place is taken away.",
+            name=w.name,
+            old=record.from_runtime,
         )
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
@@ -315,13 +311,10 @@ class Clean:
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
-        return str(
-            tr(
-                "Delete the old copy of {name} ({old}) with its data. After this there is no "
-                "way back.",
-                name=w.name,
-                old=record.from_runtime,
-            )
+        return tr(
+            "Delete the old copy of {name} ({old}) with its data. After this there is no way back.",
+            name=w.name,
+            old=record.from_runtime,
         )
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:

@@ -14,7 +14,7 @@ from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.core.models import Model
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads import locations
 from opstend.workloads.backups import KIND, data_volumes
 from opstend.workloads.models import Environment, Workload
@@ -198,7 +198,7 @@ def routes(
         except locations.Invalid as exc:
             raise HTTPException(422, str(exc)) from exc
         except locations.Conflict as exc:
-            detail: Any = {"need": exc.need, "detail": str(exc)} if exc.need else str(exc)
+            detail: Any = {"need": exc.need, "detail": said(exc)} if exc.need else str(exc)
             raise HTTPException(409, detail) from exc
         except (RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -305,7 +305,7 @@ def routes(
                 )
                 await ops.signed_in(loc.id, body.login, remote)
         except locations.Conflict as exc:
-            detail: Any = {"need": exc.need, "detail": str(exc)} if exc.need else str(exc)
+            detail: Any = {"need": exc.need, "detail": said(exc)} if exc.need else str(exc)
             raise HTTPException(409, detail) from exc
         except (RuntimeError, OSError) as exc:
             raise HTTPException(409, str(exc)) from exc

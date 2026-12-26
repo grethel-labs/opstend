@@ -176,7 +176,8 @@ def test_a_fix_real_systems_cannot_do_says_why_instead_of_offering_a_button(monk
         demo = client.get("/api/network").json()["insights"]
         fixes = [i["fix"] for i in demo if i["fix"]]
         assert fixes and not any("unavailable" in f for f in fixes)
-        user = {"id": "ada", "name": "Ada", "role": "admin", "password": hash_password("pw" * 8)}
+        user = {"id": "ada", "name": "Ada", "role": "admin", "password": hash_password("pw" * 8),
+                "lang": "de"}  # fmt: skip
         rt.store.put("user", "ada", user)
         assert client.post(
             "/api/session", json={"username": "ada", "password": "pw" * 8}

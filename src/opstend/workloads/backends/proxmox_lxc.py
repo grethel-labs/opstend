@@ -87,79 +87,65 @@ def needs_starter(w: Workload) -> bool:
 def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) -> list[str]:
     """Why a Proxmox container cannot run `w` on `host`, every reason, plain words."""
     if not is_proxmox(host):
-        return [str(tr("It is not a Proxmox VE server."))]
+        return [tr("It is not a Proxmox VE server.")]
     probe = host_doc(store, host).get("probe") or {}
     if not probe:
-        return [str(tr("OpsTend has not looked at the containers of this server yet."))]
+        return [tr("OpsTend has not looked at the containers of this server yet.")]
     out: list[str] = []
     if probe.get("settings") is None:
         out.append(
-            str(
-                tr(
-                    "Choose a network, an address range and a storage for containers on this server."
-                )
-            )
+            tr("Choose a network, an address range and a storage for containers on this server.")
         )
     if not has_api(store, host):
         out.append(
-            str(
-                tr(
-                    "OpsTend needs the Proxmox API of this server to set the firewall of the "
-                    "containers. Add this Proxmox system first."
-                )
+            tr(
+                "OpsTend needs the Proxmox API of this server to set the firewall of the "
+                "containers. Add this Proxmox system first."
             )
         )
     if not probe.get("skopeo"):
-        out.append(str(tr("The program skopeo is not installed on this server.")))
+        out.append(tr("The program skopeo is not installed on this server."))
     if not firewall_enforces(probe):
         out.append(
-            str(
-                tr(
-                    "The Proxmox firewall of the data centre is off, so the way out of a "
-                    "container cannot be limited to the outbound proxy. Switch it on first "
-                    "(Security, Proxmox firewall)."
-                )
+            tr(
+                "The Proxmox firewall of the data centre is off, so the way out of a "
+                "container cannot be limited to the outbound proxy. Switch it on first "
+                "(Security, Proxmox firewall)."
             )
         )
     if needs_starter(w) and not probe.get("starter"):
         out.append(
-            str(
-                tr(
-                    "A secret of this application goes into the program as an environment "
-                    "variable; that needs a small starter, and this server cannot build it "
-                    "(install gcc and libc6-dev)."
-                )
+            tr(
+                "A secret of this application goes into the program as an environment "
+                "variable; that needs a small starter, and this server cannot build it "
+                "(install gcc and libc6-dev)."
             )
         )
     for s in w.services:
         if s.nested_containers:
-            out.append(str(tr("{service} starts containers of its own.", service=s.name)))
+            out.append(tr("{service} starts containers of its own.", service=s.name))
         if s.image_id:
-            out.append(str(tr("{service} is an image built on a host.", service=s.name)))
+            out.append(tr("{service} is an image built on a host.", service=s.name))
         if len(w.container(s.name)) > 63:
-            out.append(
-                str(tr("The name {name} is too long for a container.", name=w.container(s.name)))
-            )
+            out.append(tr("The name {name} is too long for a container.", name=w.container(s.name)))
     if w.connections:
-        out.append(str(tr("Paths to other applications are not possible with containers yet.")))
+        out.append(tr("Paths to other applications are not possible with containers yet."))
     if w.address:
-        out.append(str(tr("A fixed address of its own is not possible with containers yet.")))
+        out.append(tr("A fixed address of its own is not possible with containers yet."))
     if any(
         d.kind == "gpu" and (d.selector == "nvidia" or d.vendor == ["nvidia"]) for d in w.devices
     ):
-        out.append(str(tr("An NVIDIA card is not possible with containers yet.")))
+        out.append(tr("An NVIDIA card is not possible with containers yet."))
     return out
 
 
 def isolation_notes(w: Workload) -> list[str]:
     """What is weaker than with Podman, for the preview."""
     return [
-        str(
-            tr(
-                "A container cannot be stopped from gaining rights through programs with special "
-                "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
-                "beyond the adapter's, so such a program gains nothing."
-            )
+        tr(
+            "A container cannot be stopped from gaining rights through programs with special "
+            "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
+            "beyond the adapter's, so such a program gains nothing."
         )
     ]
 
@@ -512,7 +498,7 @@ class ProxmoxLxcBackend:
                 for r in found
             ):
                 return pve
-        raise LxcError(str(tr("OpsTend has no access to the Proxmox API of this server.")))
+        raise LxcError(tr("OpsTend has no access to the Proxmox API of this server."))
 
     async def make_firewalls(self, answer: str) -> None:
         """The rules of every container the host agent just made, through the Proxmox API.
@@ -531,9 +517,7 @@ class ProxmoxLxcBackend:
                 await firewall_job.apply_now(pve, guest_change(pve.cluster, vmid, facts))
             except Exception as exc:
                 raise LxcError(
-                    str(
-                        tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
-                    )
+                    tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
                 ) from exc
 
     async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
@@ -549,7 +533,7 @@ class ProxmoxLxcBackend:
         self, w: Workload, found: ServiceSpec, command: list[str], name: str, **kw: Any
     ) -> list[str]:
         raise Unsupported(
-            str(tr("A one-off command in a Proxmox container runs inside it (run_one_off)."))
+            tr("A one-off command in a Proxmox container runs inside it (run_one_off).")
         )
 
     # --- state -----------------------------------------------------------------------------------
@@ -767,11 +751,9 @@ class ProxmoxLxcBackend:
 
     def console_argv(self, name: str, command: str | None) -> list[str]:
         raise Unsupported(
-            str(
-                tr(
-                    "A console in a Proxmox container is not offered: commands run in it only "
-                    "as one-off commands, checks and dumps."
-                )
+            tr(
+                "A console in a Proxmox container is not offered: commands run in it only "
+                "as one-off commands, checks and dumps."
             )
         )
 

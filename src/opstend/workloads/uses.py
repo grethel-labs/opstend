@@ -52,9 +52,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.entry.hostside import Guard, HostRules, Reach
-from opstend.i18n import tr
+from opstend.i18n import in_one_line, tr
 from opstend.system_services import Slot, titles
 from opstend.workloads.models import (
     LEAST,
@@ -185,7 +186,7 @@ class Unavailable(Exception):
     """
 
     def __init__(self, text: Any, kind: str = "missing") -> None:
-        super().__init__(str(text))
+        super().__init__(text)
         self.text = text
         self.kind = kind
 
@@ -271,7 +272,7 @@ def _vulnerability_data(rt: Runtime) -> Provided:
     try:
         url, ca_pem = vulndata.managed_connection(rt, settings.workload)
     except RuntimeError as exc:
-        raise Unavailable(str(exc), "stopped") from exc
+        raise Unavailable(i18n.said(exc), "stopped") from exc
     if not url:
         raise Unavailable(
             tr("The {service} service is not running at the moment.", service=_title(slot)),
@@ -482,7 +483,7 @@ async def issue(rt: Runtime, found: Provided, key_name: str, scope: str | None =
             tr(
                 "The {service} service did not make a key: {reason}",
                 service=_title(found.slot),
-                reason=_said(str(exc)),
+                reason=in_one_line(exc, 200),
             ),
             "unable",
         ) from None
@@ -776,7 +777,7 @@ async def _directory_account(rt: Runtime, name: str, scope: str) -> tuple[str, s
         raise Unavailable(
             tr(
                 "The Directory did not make an account for the application: {reason}",
-                reason=_said(str(exc)) or "–",
+                reason=in_one_line(exc, 200) or "–",
             ),
             "unable",
         ) from None
@@ -1207,7 +1208,7 @@ async def action(rt: Runtime, what: str, p: dict[str, Any]) -> dict[str, Any]:
         out = await wire(rt, w, bool(p.get("rotate")))
         if out.blocked:
             await undo(rt, out)
-            raise RuntimeError(str(out.blocked))
+            raise RuntimeError(out.blocked)
         try:
             coming = apply(w, out.wired).model_copy(
                 update={

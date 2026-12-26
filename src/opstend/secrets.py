@@ -49,7 +49,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from opstend.core.store import DATA_KEY_META
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 
 INFO = b"opstend data key v1"
 HELD_OUTSIDE = "openbao"
@@ -489,7 +489,7 @@ class Vault:
                 raise MissingKey(
                     tr(
                         "This secret is in OpenBao, which cannot give it now: {reason}",
-                        reason=str(exc),
+                        reason=said(exc),
                     )
                 ) from exc
         return self.open(secret_id, doc["sealed"])

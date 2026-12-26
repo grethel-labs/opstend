@@ -250,6 +250,14 @@ def said(exc: BaseException, limit: int = 1500) -> str:
     return str(exc)[:limit]
 
 
+def in_one_line(exc: BaseException, limit: int) -> str:
+    """`said` for a part of a sentence: a program's message on one line."""
+    text = said(exc)
+    if isinstance(text, I18nStr):
+        return text
+    return " ".join(text.split())[:limit]
+
+
 def _revive(value: Any) -> Any:
     """Times stored by earlier versions as plain text, for formats such as {start:%H:%M}."""
     if isinstance(value, str) and _ISO_TIME.match(value):

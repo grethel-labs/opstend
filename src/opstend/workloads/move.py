@@ -22,7 +22,7 @@ from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.core.models import HostDevice
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.secrets import Vault
 from opstend.workloads import apply_settings, copying, manager
 from opstend.workloads.backends import backend_for
@@ -167,7 +167,7 @@ async def move(
         raise RuntimeError(
             tr(
                 "The move failed and the service runs on the old host again: {error}",
-                error=str(exc)[:300],
+                error=said(exc, 300),
             )
         ) from exc
 

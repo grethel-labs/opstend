@@ -43,7 +43,7 @@ from typing import Any
 
 from opstend.cluster import lent_votes
 from opstend.core.jobs import PERSON, Step
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.updates import zfs_boot
 
 KIND = "host_way_back"  # store: host id -> the way back of its last update
@@ -179,7 +179,7 @@ def find(store: Any, host_id: str, now: datetime | None = None) -> Way:
                 "root file system has no supported snapper or ZFSBootMenu rollback setup"
             )
         )
-    return Way(reason="; ".join(reasons))
+    return Way(reason=joined(reasons, "; "))
 
 
 def steps(

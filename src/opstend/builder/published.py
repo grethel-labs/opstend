@@ -60,6 +60,7 @@ import httpx
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from opstend import i18n
 from opstend.builder import draft
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.forge import Repository
@@ -856,7 +857,7 @@ class Finder:
             digest = await self.registry.digest(f"{image}:{tag}")
             labels = await self.registry.labels(f"{image}@{digest}")
         except RegistryError as exc:
-            return gap(tr("The registry did not answer: {reason}", reason=str(exc)[:200]))
+            return gap(tr("The registry did not answer: {reason}", reason=i18n.said(exc, 200)))
         path = github_path(labels.get(SOURCE_LABEL))
         revision = (labels.get(REVISION) or "").lower()
         if path is None or not SHA.fullmatch(revision):
@@ -1002,7 +1003,7 @@ class Finder:
             out.detail = tr(
                 "{image} could not be found in its registry: {reason}",
                 image=image,
-                reason=str(exc)[:200],
+                reason=i18n.said(exc, 200),
             )
             return out
         out.pinned = f"{name}{':' + tag if tag else ''}@{digest}"

@@ -18,7 +18,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from opstend.entry.endpoint import PathRule
-from opstend.i18n import tr, translate
+from opstend.i18n import joined, tr, translate
 
 if TYPE_CHECKING:
     from opstend.core.models import Publication
@@ -110,7 +110,7 @@ def twice(rules: list[PathRule]) -> str | None:
     seen: set[str] = set()
     for r in rules:
         if r.path.lower() in seen:
-            return str(tr("The path {path} is named twice.", path=r.path))
+            return tr("The path {path} is named twice.", path=r.path)
         seen.add(r.path.lower())
     return None
 
@@ -125,12 +125,10 @@ def old_nodes(store: Store) -> list[str]:
 
 
 def wait_text(names: list[str]) -> str:
-    return str(
-        tr(
-            "Update OpsTend on these nodes first: {names}. An older version would open the "
-            "paths this name closes.",
-            names=", ".join(names),
-        )
+    return tr(
+        "Update OpsTend on these nodes first: {names}. An older version would open the "
+        "paths this name closes.",
+        names=", ".join(names),
     )
 
 
@@ -139,19 +137,17 @@ def described(rules: list[PathRule], groups: list[str]) -> str:
     out = []
     for r in rules:
         if r.mode == "blocked":
-            out.append(str(tr("{path} blocked", path=r.path)))
+            out.append(tr("{path} blocked", path=r.path))
         elif r.mode == "open":
-            out.append(str(tr("{path} open", path=r.path)))
+            out.append(tr("{path} open", path=r.path))
         elif groups:
             out.append(
-                str(
-                    tr(
-                        "{path} only after sign-in, for {groups}",
-                        path=r.path,
-                        groups=", ".join(groups),
-                    )
+                tr(
+                    "{path} only after sign-in, for {groups}",
+                    path=r.path,
+                    groups=", ".join(groups),
                 )
             )
         else:
-            out.append(str(tr("{path} only after sign-in", path=r.path)))
-    return ", ".join(out) or str(tr("no rule for a path"))
+            out.append(tr("{path} only after sign-in", path=r.path))
+    return joined(out) or tr("no rule for a path")

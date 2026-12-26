@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from opstend import directory_resolver, webtls
+from opstend import directory_resolver, i18n, webtls
 from opstend.adapters.runner import Runner
 from opstend.core.host_names import named
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
@@ -42,7 +42,7 @@ from opstend.entry import caddy, forward, guard, paths, preflight, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
-from opstend.i18n import tr, trn
+from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
@@ -433,12 +433,10 @@ async def steps_for(
         return [], []
     if provider(ctx.store, ctx.adapters()) == "none":
         return [], [
-            str(
-                tr(
-                    "There is no public entry: {names} is not published, and the port is "
-                    "reachable in the local network only.",
-                    names=", ".join(str(o["hostname"]) for o in wanted),
-                )
+            tr(
+                "There is no public entry: {names} is not published, and the port is "
+                "reachable in the local network only.",
+                names=", ".join(str(o["hostname"]) for o in wanted),
             )
         ]
     steps: list[dict[str, Any]] = []
@@ -448,28 +446,24 @@ async def steps_for(
         failed = preflight.blocking(await checks(ctx, name))
         if failed:
             notes.append(
-                str(
-                    tr(
-                        "{name} is not published yet: {why} {todo} Then add the public "
-                        "entry on the application's page.",
-                        name=name,
-                        why=failed[0].text,
-                        todo=failed[0].todo,
-                    )
+                tr(
+                    "{name} is not published yet: {why} {todo} Then add the public "
+                    "entry on the application's page.",
+                    name=name,
+                    why=failed[0].text,
+                    todo=failed[0].todo,
                 )
             )
             continue
         closed = paths.closed_by_adapter(ctx.adapters(), workload.adapter, o["service"], o["port"])
         if closed and ctx.live and (old := paths.old_nodes(ctx.store)):
             notes.append(
-                str(
-                    tr(
-                        "{name} is not published yet: {why} {todo} Then add the public "
-                        "entry on the application's page.",
-                        name=name,
-                        why=paths.wait_text(old),
-                        todo="",
-                    )
+                tr(
+                    "{name} is not published yet: {why} {todo} Then add the public "
+                    "entry on the application's page.",
+                    name=name,
+                    why=paths.wait_text(old),
+                    todo="",
                 )
             )
             continue
@@ -486,9 +480,7 @@ async def steps_for(
             path_rules=paths.completed([], closed),
         )
         steps.append({"publication": doc["id"], "document": doc})
-        notes.append(
-            str(tr("{name} is published: open to everyone who knows the name.", name=name))
-        )
+        notes.append(tr("{name} is published: open to everyone who knows the name.", name=name))
     return steps, notes
 
 
@@ -700,13 +692,11 @@ def _beyond_vpn(store: Store, tunnel: str, address: str) -> str | None:
         return None
     if _restricted(store, tunnel) and _hub_routes(store, address):
         return None
-    return str(
-        tr(
-            "The entry is at another site, and OpsTend's VPN does not lead to "
-            "{address}. Add its network to the networks of the VPN, or run the "
-            "entry where it reaches {address}.",
-            address=address,
-        )
+    return tr(
+        "The entry is at another site, and OpsTend's VPN does not lead to "
+        "{address}. Add its network to the networks of the VPN, or run the "
+        "entry where it reaches {address}.",
+        address=address,
     )
 
 
@@ -810,20 +800,16 @@ def _forward(
         if entry_host is None or p.public_port is None:
             continue
         if forward.FEATURE not in (nodes.get(entry_host.id) or {}).get("features", []):
-            out.problems[p.id] = str(
-                tr(
-                    "OpsTend on {node} cannot forward TCP or UDP yet. It can once it runs "
-                    "the current version.",
-                    node=entry_host.name,
-                )
+            out.problems[p.id] = tr(
+                "OpsTend on {node} cannot forward TCP or UDP yet. It can once it runs "
+                "the current version.",
+                node=entry_host.name,
             )
             return
         if p.endpoint.kind == "workload" and target.node_host == entry_host.id:
-            out.problems[p.id] = str(
-                tr(
-                    "The entry cannot forward TCP or UDP to an application on its own host. "
-                    "Run the application on another host."
-                )
+            out.problems[p.id] = tr(
+                "The entry cannot forward TCP or UDP to an application on its own host. "
+                "Run the application on another host."
             )
             return
         passage = None
@@ -835,11 +821,9 @@ def _forward(
             if _restricted(store, tunnel):
                 passage = (tunnel, target.address, target.port)
         if passage and p.protocol == "udp" and not _all_read_udp(store):
-            out.problems[p.id] = str(
-                tr(
-                    "Not every node of OpsTend can pass UDP through the VPN yet. It works "
-                    "once every node runs the current version."
-                )
+            out.problems[p.id] = tr(
+                "Not every node of OpsTend can pass UDP through the VPN yet. It works "
+                "once every node runs the current version."
             )
             return
         plans.append((entry_host, passage, {entry_host.address, *arriving}))
@@ -997,10 +981,10 @@ def desired(
         port = _port(w, p.service, p.port) if w else None
         host = hosts.get((w.host_id if w else None) or "")
         if w is None or port is None or host is None or w.state in GONE:
-            out.problems[p.id] = str(tr("The application or its port no longer exists."))
+            out.problems[p.id] = tr("The application or its port no longer exists.")
             continue
         if w.closed_off or port.exposure == Exposure.INTERNAL:
-            out.problems[p.id] = str(tr("The application is closed off."))
+            out.problems[p.id] = tr("The application is closed off.")
             continue
         bind = w.bind(host.address)
         outside = w.host_port(int(p.port or 0))  # where it is published on its host
@@ -1353,10 +1337,10 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                         tr(
                             "The firewall of {host} could not be set: {reason}",
                             host=host_id,
-                            reason=str(exc)[:300],
+                            reason=i18n.said(exc, 300),
                         )
                     ) from exc
-                failed[host_id] = str(exc)[:300]
+                failed[host_id] = i18n.said(exc, 300)
                 # What this host has is what it was given before: the entry counts as
                 # out of date until the host could be told.
                 digests["hosts"].pop(host_id, None)
@@ -1371,10 +1355,10 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                         tr(
                             "The forwarding on {host} could not be set: {reason}",
                             host=host_id,
-                            reason=str(exc)[:300],
+                            reason=i18n.said(exc, 300),
                         )
                     ) from exc
-                failed[host_id] = str(exc)[:300]
+                failed[host_id] = i18n.said(exc, 300)
                 if host_id in held(ctx.store):
                     forwarded[host_id] = held(ctx.store)[host_id]
                 digests.setdefault("forwards", {}).pop(host_id, None)
@@ -1394,10 +1378,10 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                     raise EntryError(
                         tr(
                             "The way through the VPN could not be set: {reason}",
-                            reason=str(exc)[:300],
+                            reason=i18n.said(exc, 300),
                         )
                     ) from exc
-                failed["vpn"] = str(exc)[:300]
+                failed["vpn"] = i18n.said(exc, 300)
                 digests["passages"] = was.get("passages", "")
     for entry in found.values():
         before = [c for c in entry.connections if c.reason == LINK_REASON]
@@ -1495,7 +1479,7 @@ async def check_image(ctx: Ctx, entry: Workload, image: str) -> str:
     try:
         runner = ctx.runner(entry.host_id)
     except ConnectionError as exc:
-        raise own_image.Refused(str(exc)) from exc
+        raise own_image.Refused(i18n.said(exc)) from exc
     return await own_image.check(runner, entry, image, config, adapter)
 
 
@@ -1573,11 +1557,9 @@ UNREACHED = (502, 504)
 
 
 def _unreached(code: int) -> str:
-    return str(
-        tr(
-            "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.",
-            code=code,
-        )
+    return tr(
+        "The entry does not reach the application behind it (HTTP {code}): the way from the entry's host to the application is closed, or the application does not answer on its port.",
+        code=code,
     )
 
 
@@ -2025,10 +2007,10 @@ def taken_problem(store: Store, pub: Publication) -> str | None:
     others = [x for x in publications(store) if x.id != pub.id and x.state == PublicationState.LIVE]
     if pub.protocol == "http":
         if pub.hostname in {x.hostname for x in others if x.protocol == "http"}:
-            return str(tr("{name} is used by another entry.", name=pub.hostname))
+            return tr("{name} is used by another entry.", name=pub.hostname)
         return None
     if pub.public_port is None:
-        return str(tr("A TCP or UDP publication needs a public port."))
+        return tr("A TCP or UDP publication needs a public port.")
     return forward.problem(
         (pub.protocol, pub.public_port),
         [(x.protocol, x.public_port) for x in others if x.public_port is not None],
@@ -2059,52 +2041,40 @@ def sign_in_problem(store: Store, adapters: dict[str, Any], pub: Publication) ->
     if pub.sign_in.mode == "required" and asked:
         # One name has one set of groups at the sign-in service: those of the paths would
         # give way to those of the name.
-        return str(
-            tr(
-                "{name} asks for sign-in as a whole, so its paths cannot ask for it on their "
-                "own: block {paths} or leave them to the sign-in of the name.",
-                name=pub.hostname,
-                paths=", ".join(asked),
-            )
+        return tr(
+            "{name} asks for sign-in as a whole, so its paths cannot ask for it on their "
+            "own: block {paths} or leave them to the sign-in of the name.",
+            name=pub.hostname,
+            paths=", ".join(asked),
         )
     if asked and provider(store, adapters) == "external":
-        return str(
-            tr(
-                "Only the entry OpsTend runs can ask for sign-in in front of a path. Block "
-                "the path instead."
-            )
+        return tr(
+            "Only the entry OpsTend runs can ask for sign-in in front of a path. Block "
+            "the path instead."
         )
     if pub.protocol != "http":
-        return str(
-            tr(
-                "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it "
-                "to address ranges instead."
-            )
+        return tr(
+            "Nobody can be asked to sign in in front of a TCP or UDP port. Limit it "
+            "to address ranges instead."
         )
     found = guard.provider(store, adapters, running=False)
     if found is None:
-        return str(
-            tr(
-                "Sign-in needs the service Users and sign-in: an application that checks "
-                "sign-in for the public entry, such as authentik (identity). Install it "
-                "under System services, then ask for sign-in here."
-            )
+        return tr(
+            "Sign-in needs the service Users and sign-in: an application that checks "
+            "sign-in for the public entry, such as authentik (identity). Install it "
+            "under System services, then ask for sign-in here."
         )
     if pub.endpoint.kind == "workload" and pub.endpoint.workload == found.workload.id:
-        return str(
-            tr(
-                "{name} is where people sign in; it is published without sign-in in front, "
-                "or nobody could reach it.",
-                name=found.workload.name,
-            )
+        return tr(
+            "{name} is where people sign in; it is published without sign-in in front, "
+            "or nobody could reach it.",
+            name=found.workload.name,
         )
     if not guard.can_guard(found.adapter):
-        return str(
-            tr(
-                "{name} needs an update before it can protect published names: its adapter "
-                "lacks the actions guard-add, guard-remove and guard-list.",
-                name=found.workload.name,
-            )
+        return tr(
+            "{name} needs an update before it can protect published names: its adapter "
+            "lacks the actions guard-add, guard-remove and guard-list.",
+            name=found.workload.name,
         )
     return None
 
@@ -2120,7 +2090,7 @@ async def _ask(ctx: Ctx, action: str, args: list[str]) -> Any:
         raise EntryError(
             tr(
                 "The sign-in service did not take the change: {reason}",
-                reason=" ".join(str(exc).split())[:300],
+                reason=in_one_line(exc, 300),
             )
         ) from exc
 
@@ -2607,7 +2577,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # read back is what is known (no certificate, no requests counted).
                 status.serving = is_forwarded(ctx.store, pub)
                 if not status.serving:
-                    status.error = str(tr("The entry's host does not forward this port."))
+                    status.error = tr("The entry's host does not forward this port.")
                 problem = desired(ctx.store, adapters).problems.get(pub.id)
                 if problem:
                     status.error = problem
@@ -2624,7 +2594,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
             if not seen.serving:
                 # What the certificate authority said tells more than a failed connection.
                 why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
-                status.error = why or str(tr("The entry does not answer for this name."))
+                status.error = why or tr("The entry does not answer for this name.")
             elif not seen.reached:
                 status.error = _unreached(seen.code)
             status.target_reached, status.target_unreached = reached.get(pub.id, (None, ""))
@@ -2636,7 +2606,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 status.target_ok, status.target_found = looked.ok, looked.found
                 status.target_why = looked.why
                 if looked.ok is False:
-                    status.error = str(_changed())
+                    status.error = _changed()
             status.requests = counted if ctx.live else pub.status.requests
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:

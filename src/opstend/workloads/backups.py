@@ -614,7 +614,7 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
                 {
                     "volume": name,
                     "bytes": found["bytes"] if found else None,
-                    "reason": tr("The copy failed: {error}", error=str(exc)[:300]),
+                    "reason": tr("The copy failed: {error}", error=i18n.said(exc, 300)),
                 }
             )
             log.info("cache %s is not copied: %s", source, exc)

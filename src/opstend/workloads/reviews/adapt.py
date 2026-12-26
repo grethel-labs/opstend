@@ -24,7 +24,7 @@ from typing import Any
 from opstend.builder.draft import SYSTEM, Draft, check
 from opstend.builder.service import REPLY_TOKENS, AdapterBuild, adapter_yaml, material_prompt
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.models import Workload
 from opstend.workloads.registry import adapted, image_parts
@@ -113,7 +113,7 @@ async def draft(
         )
     except ProviderError as exc:
         return Draft(
-            problems=[tr("The language model is not available right now ({exc}).", exc=str(exc))]
+            problems=[tr("The language model is not available right now ({exc}).", exc=said(exc))]
         )
     allowed = _repos([*(s.image or "" for s in current.services), *review.images.values()])
     # The material checked for images is empty: an image named only in notes or logs

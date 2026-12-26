@@ -27,7 +27,7 @@ from opstend.adapters import freeipa
 from opstend.config import DirectoryConfig, DirectoryMode
 from opstend.core.jobs import JobError
 from opstend.core.models import Severity
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.selfmanage.reconciler import Incident
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ def _failure(exc: Exception, seconds: int) -> str:
             "The Directory's certificate or OpsTend's account could not be checked. Check "
             "the Directory's connection, then try again."
         )
-    return tr("The Directory refused a change: {reason}", reason=str(exc)[:200])
+    return tr("The Directory refused a change: {reason}", reason=said(exc, 200))
 
 
 @contextmanager

@@ -91,4 +91,4 @@ async def report(
 
 def invalid(deny: list[str]) -> str:
     bad = [c for c in deny if c not in CATEGORIES]
-    return str(tr("Unknown license categories: {names}", names=", ".join(bad))) if bad else ""
+    return tr("Unknown license categories: {names}", names=", ".join(bad)) if bad else ""

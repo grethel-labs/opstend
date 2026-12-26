@@ -44,7 +44,7 @@ from typing import Any
 import httpx
 
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.security import advisories, scanner
 
 log = logging.getLogger("opstend.security")
@@ -555,7 +555,7 @@ async def check_inventory(
                 TARGET,
                 tr(
                     "The advisories of the scanner's own repository could not be read: {why}",
-                    why=str(exc) or exc.code,
+                    why=said(exc) or exc.code,
                 ),
                 part="repository-advisories",
             )

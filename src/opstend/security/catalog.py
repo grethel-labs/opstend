@@ -212,7 +212,7 @@ class CatalogAssessment:
             if complete
             else tr("The image assessment has gaps. Review the coverage before installing.")
         )
-        lines = [str(tr("Component licenses do not establish the application's own license."))]
+        lines = [tr("Component licenses do not establish the application's own license.")]
         for name, result in data.items():
             lines.append(f"{name} · {result['image']}")
             lines.append(str(state_label(result["state"])))

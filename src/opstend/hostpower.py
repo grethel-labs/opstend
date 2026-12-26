@@ -15,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.cluster import quorum
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 
 KIND = "host_reboot"  # store: host id -> {"job", "before", "at"}
 PATIENCE = 900.0  # seconds a machine may take to come back
@@ -83,7 +83,7 @@ def describe(store: Any, host_id: str, name: str) -> str:
     try:
         check_quorum(store, host_id, voters)
     except RebootRefused as exc:
-        return tr("{text}. Not possible now: {reason}", text=text, reason=str(exc))
+        return tr("{text}. Not possible now: {reason}", text=text, reason=said(exc))
     return text
 
 

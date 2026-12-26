@@ -27,7 +27,8 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import openbao, openbao_rights, secretstore
-from opstend.i18n import tr, trn
+from opstend.core.host_names import name_of
+from opstend.i18n import said, tr, trn
 from opstend.openbao import MOUNT, Unavailable
 from opstend.workloads import ingress
 from opstend.workloads.backends import VM_RUNTIMES, publishes_on_host
@@ -679,7 +680,7 @@ def rights(rt: Runtime) -> dict[str, Any]:
     try:
         state["state"] = "missing" if missing(bao) else "ok"
     except (openbao.Unavailable, KeyError) as exc:
-        return {**state, "state": "unknown", "problem": str(exc)}
+        return {**state, "state": "unknown", "problem": said(exc)}
     if state["state"] == "missing" and settings.provider == "managed":
         if not has_socket(rt, settings.workload):
             state["state"] = "update"
@@ -771,7 +772,7 @@ async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) 
     if runner is None:
         raise Conflict(
             tr("OpsTend cannot reach the agent of the host that runs OpenBao ({host}).",
-               host=(rt.store.get("host", host_id) or {}).get("name") or host_id or "?")
+               host=name_of(rt.store, host_id) or "?")
         )  # fmt: skip
     bao = _client(rt)
     if settings.unseal == "auto" and not shares:

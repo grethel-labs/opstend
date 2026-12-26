@@ -290,7 +290,7 @@ def _not_joined(path: Path, code: str, exc: Exception) -> str:
     elif isinstance(exc, httpx.TransportError):  # reached, then the connection failed
         reason = f"{ClusterCA.token_address(code)} cannot be reached ({type(exc).__name__})"
     else:
-        reason = str(exc)
+        reason = i18n.said(exc)
     # It may come from the other node: one line, and not a long one.
     reason = " ".join(reason.split())[:REASON_MAX]
     return (
@@ -874,7 +874,7 @@ class Runtime:
         try:
             return forges.resolve(self.store, repository)[1]
         except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeError(i18n.said(exc)) from exc
 
     def _images(self) -> built.Images:
         """Images built from source, and carrying them to the hosts that need them."""

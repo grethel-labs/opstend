@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.logtext import one_line
 from opstend.workloads import panel_run, redefine
 from opstend.workloads.backends import Unsupported, backend_for
@@ -113,7 +113,7 @@ async def _one(
     try:
         result = await _run(backend, w, found, action.command, stdin, runner)
     except Unsupported as exc:
-        raise ApplyFailed(str(exc)) from None
+        raise ApplyFailed(said(exc)) from None
     try:
         panel_run.read(result.code, result.stdout)
     except panel_run.PanelError as exc:

@@ -76,7 +76,7 @@ def _job(p: dict[str, Any]) -> str | None:
 async def _say(rt: Runtime, p: dict[str, Any], text: Any) -> None:
     job = _job(p)
     if job:
-        await rt.engine.progress(job, str(text))
+        await rt.engine.progress(job, text)
 
 
 def engine_entry(entry: dict[str, Any]) -> dict[str, Any]:
@@ -247,7 +247,7 @@ async def switch(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                     "{new} did not load, so {old} runs as before: {reason}",
                     new=p["to"],
                     old=p["from"],
-                    reason=str(exc),
+                    reason=i18n.said(exc),
                 )
             ) from None
         try:
@@ -257,9 +257,9 @@ async def switch(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 tr(
                     "{new} did not load ({reason}), and {old} did not load again either: {again}",
                     new=p["to"],
-                    reason=str(exc),
+                    reason=i18n.said(exc),
                     old=p["from"],
-                    again=str(again),
+                    again=i18n.said(again),
                 )
             ) from None
         raise RuntimeError(
@@ -267,7 +267,7 @@ async def switch(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 "{new} did not load, so {old} runs again: {reason}",
                 new=p["to"],
                 old=p["from"],
-                reason=str(exc),
+                reason=i18n.said(exc),
             )
         ) from None
     await _remember_active(rt, p["workload"], p["to"], p["profile"])
@@ -567,7 +567,9 @@ async def prove(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
             tr(
                 "{model} did not pass the standard battery: {checks}",
                 model=p["to"],
-                checks="; ".join(f"{i18n.translate(c.name)} ({c.value})" for c in failed),
+                checks=i18n.joined(
+                    [tr("{name} ({value})", name=tr(c.name), value=c.value) for c in failed], "; "
+                ),
             ),
             {"checks": record["checks"]},
         )
@@ -617,7 +619,7 @@ async def keep(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 "{new} runs; the files of {old} could not be deleted: {reason}",
                 new=to,
                 old=old,
-                reason=str(exc),
+                reason=i18n.said(exc),
             ),
         }
     return {"model": to, "deleted": old}

@@ -70,7 +70,8 @@ class AdapterUpdate(Model):
     version: str
     # Every service whose image changes, to exactly this image.
     images: dict[str, str] = Field(default_factory=dict)
-    changes: list[str] = Field(default_factory=list)  # in plain words
+    # In plain words. `Any`: a translated sentence keeps its template.
+    changes: list[Any] = Field(default_factory=list)
     # More than before: way out, ports, devices, capabilities or containers of its
     # own. Always a person.
     asks: bool = False

@@ -313,27 +313,27 @@ def reason(why: str, detail: str = "") -> str:
             "yet. Update OpsTend there first."
         ),
     }
-    said = str(texts.get(why) or tr("The target's certificate cannot be checked."))
-    return f"{said} ({detail})" if detail and why in ("authority", "refused") else said
+    said = texts.get(why) or tr("The target's certificate cannot be checked.")
+    if detail and why in ("authority", "refused"):
+        return tr("{said} ({detail})", said=said, detail=detail)
+    return said
 
 
 def described(trust: TargetTrust | None) -> str:
     """How the target is checked, for a preview."""
     if trust is None:
-        return str(tr("not checked, nobody has decided yet"))
+        return tr("not checked, nobody has decided yet")
     if trust.check == "none":
-        return str(tr("not checked"))
+        return tr("not checked")
     if trust.check == "public":
-        return str(tr("checked with the public authorities, for the name {name}", name=trust.name))
+        return tr("checked with the public authorities, for the name {name}", name=trust.name)
     if trust.check == "authority":
-        return str(
-            tr(
-                "issued by the authority {subject} for {name}; fingerprint of the authority "
-                "(SHA-256) {fingerprint}",
-                subject=trust.subject or "?",
-                name=trust.name,
-                fingerprint=trust.fingerprint,
-            )
+        return tr(
+            "issued by the authority {subject} for {name}; fingerprint of the authority "
+            "(SHA-256) {fingerprint}",
+            subject=trust.subject or "?",
+            name=trust.name,
+            fingerprint=trust.fingerprint,
         )
     said = tr(
         "exactly the certificate with the fingerprint (SHA-256) {fingerprint}, valid until {date}",
@@ -341,14 +341,14 @@ def described(trust: TargetTrust | None) -> str:
         date=trust.until.date().isoformat() if trust.until else "?",
     )
     if trust.own:
-        return str(tr("{said}; OpsTend's own, known from its file on this node", said=said))
-    return str(said)
+        return tr("{said}; OpsTend's own, known from its file on this node", said=said)
+    return said
 
 
 def short(trust: TargetTrust | None) -> str:
     """One short word for a title: the start of the fingerprint."""
     if trust is None or not trust.checked:
-        return str(tr("not checked"))
+        return tr("not checked")
     return trust.fingerprint[:23] or trust.name
 
 
@@ -362,12 +362,10 @@ def old_nodes(store: Store) -> list[str]:
 
 
 def wait_text(names: list[str]) -> str:
-    return str(
-        tr(
-            "Update OpsTend on these nodes first: {names}. An older version would not check "
-            "the target's certificate.",
-            names=", ".join(names),
-        )
+    return tr(
+        "Update OpsTend on these nodes first: {names}. An older version would not check "
+        "the target's certificate.",
+        names=", ".join(names),
     )
 
 

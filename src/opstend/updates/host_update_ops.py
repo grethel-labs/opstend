@@ -261,7 +261,7 @@ class HostUpdates:
                 )
                 found |= {"number": wb.parse_number(out.stdout)}
         except Exception as exc:
-            reason = str(exc)[:300] or type(exc).__name__
+            reason = i18n.said(exc, 300) or type(exc).__name__
             refused = {"way": p["way"], "reason": reason, "at": datetime.now(UTC).isoformat()}
             await self._save({**before, "refused": refused})
             raise RuntimeError(
@@ -525,7 +525,7 @@ class HostUpdates:
                     "Could not return automatically to {environment}. Choose it in ZFSBootMenu: "
                     "{reason}",
                     environment=environment,
-                    reason=str(exc)[:300],
+                    reason=i18n.said(exc, 300),
                 )
             ) from exc
 
@@ -541,7 +541,7 @@ class HostUpdates:
                     "snapper could not go back to snapshot {number}: {reason}. If the "
                     "machine does not start, choose that snapshot in its boot menu.",
                     number=current["number"],
-                    reason=str(exc)[:300],
+                    reason=i18n.said(exc, 300),
                 )
             ) from exc
         started = await self.b._reboot({"host": host_id, "job": f"{job}:back"})

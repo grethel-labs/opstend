@@ -24,7 +24,7 @@ from opstend.adapters import freeipa
 from opstend.api.auth import Role
 from opstend.builder import published
 from opstend.cluster import controllers, placement
-from opstend.i18n import tr
+from opstend.i18n import joined, said, tr
 from opstend.refusals import plain
 from opstend.secrets import MissingKey
 from opstend.settings_index import GROUPS, Doc, Group, Kind, Refused, Saving, Setting, _in, _options
@@ -244,7 +244,7 @@ class OwnService(Connection):
         try:
             return {"address": vulndata.checked_address(rt, given.address), "ca_pem": given.ca_pem}
         except ValueError as exc:
-            raise Refused(str(exc)) from exc
+            raise Refused(said(exc)) from exc
 
     def fits(self, rt: Runtime, c: Change) -> None:
         if not c.new["address"]:
@@ -262,7 +262,8 @@ class OwnService(Connection):
             return {}
         tried = await vulndata.test(rt, new["address"], secrets.get(SERVICE_KEY, ""), new["ca_pem"])
         if not tried["ok"]:
-            raise Refused(f"{tried['problem']} {tried.get('advice', '')}".strip())
+            why = [tried["problem"], *([tried["advice"]] if tried.get("advice") else [])]
+            raise Refused(joined(why, " "))
         return tried
 
     def held(self, rt: Runtime, setting: str) -> bool:

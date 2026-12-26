@@ -41,7 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from opstend.cluster.consensus import Role
 from opstend.core.jobs import PERSON, Context, Job, JobError, Kept, Step
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.proxmox import core_guest as hostside
 
 if TYPE_CHECKING:
@@ -266,7 +266,7 @@ async def _root(
         runner = rt.runner_for(node or rt.config.node.id)
     except ConnectionError as exc:
         raise JobError(
-            tr("The Proxmox server cannot be reached: {reason}", reason=str(exc))
+            tr("The Proxmox server cannot be reached: {reason}", reason=said(exc))
         ) from exc
     res = await runner.run(
         [OPSTEND, COMMAND], input_data=json.dumps(request).encode(), check=False, timeout=timeout

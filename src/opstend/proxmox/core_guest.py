@@ -59,7 +59,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
-from opstend import start_pause
+from opstend import i18n, start_pause
 from opstend.proxmox import directory_vm as shared
 from opstend.proxmox import guest_vm
 from opstend.workloads.backends import vm as vm_backend
@@ -644,11 +644,11 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
             try:
                 store = shared.disk_storage(ctx.run, req.storage, req.disk_gb + data_gb)
             except RuntimeError as exc:
-                raise Refused(str(exc)) from exc
+                raise Refused(i18n.said(exc)) from exc
         else:
             store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
     except Refused as exc:
-        problem = str(exc)
+        problem = i18n.said(exc)
     return {
         "pve": ctx.pve.is_dir(),
         "node": node(ctx),
@@ -794,7 +794,7 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         try:
             store = shared.disk_storage(ctx.run, req.storage, req.disk_gb + data_gb)
         except RuntimeError as exc:
-            raise Refused(str(exc)) from exc
+            raise Refused(i18n.said(exc)) from exc
         template = ""
     else:
         store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)

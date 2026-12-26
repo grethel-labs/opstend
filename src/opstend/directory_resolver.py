@@ -29,7 +29,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from opstend import directory, directory_dns, directory_reach
+from opstend import directory, directory_dns, directory_reach, i18n
 from opstend.core.jobs import NOTE, TERMINAL, Context, Job, JobError, JobState, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -212,7 +212,7 @@ async def _apply(rt: Runtime, node_id: str, setting: dict[str, Any]) -> dict[str
         runner = rt.runner_for(node_id)
     except ConnectionError as exc:
         raise JobError(
-            tr("{node} cannot be reached: {reason}", node=node_id, reason=str(exc))
+            tr("{node} cannot be reached: {reason}", node=node_id, reason=i18n.said(exc))
         ) from exc
     res = await runner.run(
         [OPSTEND, "resolver-apply"],

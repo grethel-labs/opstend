@@ -42,15 +42,13 @@ class NewSource(BaseModel):
 
 def problem_text(problem: Problem) -> str:
     """What went wrong, in the reader's language."""
-    return str(
-        {
-            Problem.UNREACHABLE: tr("The device does not answer at this address."),
-            Problem.SIGN_IN: tr("The device refused the sign-in. Check user and password or key."),
-            Problem.PERMISSION: tr("Signed in, but the account may not read what OpsTend needs."),
-            Problem.CERTIFICATE: tr("The device's certificate is not the one you confirmed."),
-            Problem.ANSWER: tr("The device answered with something OpsTend does not understand."),
-        }[problem]
-    )
+    return {
+        Problem.UNREACHABLE: tr("The device does not answer at this address."),
+        Problem.SIGN_IN: tr("The device refused the sign-in. Check user and password or key."),
+        Problem.PERMISSION: tr("Signed in, but the account may not read what OpsTend needs."),
+        Problem.CERTIFICATE: tr("The device's certificate is not the one you confirmed."),
+        Problem.ANSWER: tr("The device answered with something OpsTend does not understand."),
+    }[problem]
 
 
 def split_url(url: str) -> tuple[str, str, int]:

@@ -15,7 +15,7 @@ from opstend.builder.service import AdapterBuild, BuildState, Note, WebPage, slu
 from opstend.builder.sources import MAX_NOTES, SourceError
 from opstend.core.jobs import Job, Step
 from opstend.core.models import NodeState, Platform
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.security.images import built_ref as images_ref
 from opstend.workloads.catalog import AdapterStatus, localized
 
@@ -83,7 +83,7 @@ def routes(
             try:
                 got = await fetch_page(url)
             except webdocs.PageError as exc:
-                return WebPage(url=url, found_in=found_in, error=str(exc))
+                return WebPage(url=url, found_in=found_in, error=said(exc))
             return WebPage(
                 url=got.url,
                 found_in=found_in,
@@ -191,7 +191,7 @@ def routes(
                 webdocs.checked_url(url.strip())
             except webdocs.PageError as exc:
                 raise HTTPException(
-                    422, tr("{url}: {problem}", url=url.strip()[:100], problem=str(exc))
+                    422, tr("{url}: {problem}", url=url.strip()[:100], problem=said(exc))
                 ) from exc
         pages = await read_pages(body.pages, files if body.readme_links else {})
         if pages and not rt.demo:

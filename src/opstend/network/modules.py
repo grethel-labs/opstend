@@ -24,7 +24,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from opstend.core.host_names import node_names
+from opstend.core.host_names import name_of, node_names
 from opstend.i18n import tr
 from opstend.network.router import SOURCE, LinuxRouter
 from opstend.network.sources import NetworkSource, SourceSnapshot, problem_of
@@ -55,7 +55,7 @@ def router_for(rt: Runtime, host_id: str) -> LinuxRouter:
     if machine is None:
         raise RuntimeError(f"no managed Linux machine {host_id}")
     # Named as OpsTend names the host: the machine may report another name (#787).
-    name = node_names(rt.store.list("node")).get(host_id) or str(host.get("name", host_id))
+    name = name_of(rt.store, host_id)
     return LinuxRouter(
         host_id,
         name,
@@ -211,6 +211,7 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
     status: dict[str, dict[str, Any]] = json.loads(rt.store.meta(STATUS) or "{}")
     stored = {d["id"]: d for d in rt.store.list(STORED)}
     hosts = {h["id"]: h.get("name", h["id"]) for h in rt.store.list("host")}
+    hosts.update(node_names(rt.store.list("node")))
     # Proxmox systems: those of this node, those added in the app, and those another
     # node reads (from its configuration file), known by their machines.
     clusters = {p.cluster for p in rt.integrations.proxmox}

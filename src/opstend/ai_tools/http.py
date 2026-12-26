@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from opstend.ai_tools import server
 from opstend.api.auth import Session
+from opstend.i18n import said
 
 CALLER = "opstend.mcp_session"
 
@@ -70,7 +71,7 @@ class Endpoint:
         try:
             session = self.authenticate(request)
         except PermissionError as exc:
-            await JSONResponse({"detail": str(exc)}, 401, headers={"WWW-Authenticate": "Bearer"})(
+            await JSONResponse({"detail": said(exc)}, 401, headers={"WWW-Authenticate": "Bearer"})(
                 scope, receive, send
             )
             return

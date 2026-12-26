@@ -46,7 +46,7 @@ from pydantic import BaseModel
 
 from opstend import i18n, model_table
 from opstend import model_sizing as sizing
-from opstend.core.host_names import name_of
+from opstend.core.host_names import name_of, shown
 from opstend.i18n import tr, trn
 from opstend.workloads import first_start
 from opstend.workloads.catalog import (
@@ -335,13 +335,11 @@ def not_installable(rt: Runtime) -> str:
     """Why OpsTend can run no model service here, or ""."""
     found = sources(rt)
     if not found:
-        return str(tr("This version of OpsTend has no adapter for the model service."))
+        return tr("This version of OpsTend has no adapter for the model service.")
     if not any(f.ok for f in found):
-        return str(
-            tr(
-                "No adapter that provides an AI model meets what OpsTend needs to run it. "
-                "Run the service yourself and add it as a model server in your network."
-            )
+        return tr(
+            "No adapter that provides an AI model meets what OpsTend needs to run it. "
+            "Run the service yourself and add it as a model server in your network."
         )
     return ""
 
@@ -440,7 +438,9 @@ def room(rt: Runtime, host_doc: dict[str, Any], but: str = "") -> tuple[float, i
     from opstend.workloads.plan import candidates, reservations
 
     probe = Workload(id="model-probe", name="", resources=Resources(cpus=0, memory_mb=0))
-    found = candidates(probe, [Host.model_validate(host_doc)], [], reservations(_others(rt, but)))
+    found = candidates(
+        probe, [shown(rt.store, Host.model_validate(host_doc))], [], reservations(_others(rt, but))
+    )
     return (found[0].free_cpu, found[0].free_memory_mb) if found else (0.0, 0)
 
 
@@ -583,7 +583,7 @@ def candidate(
     w = found.instantiate(wid, found.name, values, placeholders)
     w.resources = resources(found, known, free_cpu, fit.beside()[0])
     others = _others(rt, wid)
-    host = Host.model_validate(host_doc)
+    host = shown(rt.store, Host.model_validate(host_doc))
     ranked = candidates(w, [host], [], reservations(others), found.architectures, others)
     return w, ([] if ranked and ranked[0].fits else (ranked[0].reasons if ranked else []))
 
@@ -806,7 +806,7 @@ def _placed(
     w = found.instantiate(wid, found.name, values, placeholders)
     w.resources = resources
     others = _others(rt, wid)
-    host = Host.model_validate(host_doc)
+    host = shown(rt.store, Host.model_validate(host_doc))
     ranked = candidates(w, [host], [], reservations(others), found.architectures, others)
     return w, ([] if ranked and ranked[0].fits else (ranked[0].reasons if ranked else []))
 
@@ -878,11 +878,11 @@ def engine_choices(rt: Runtime, host_doc: dict[str, Any]) -> list[dict[str, Any]
             notes = []
             if model.get("purpose") == "test":
                 notes.append(
-                    str(tr("For trying the installation: small and quick, not meant for work."))
+                    tr("For trying the installation: small and quick, not meant for work.")
                 )
             if where == "gpu" and hw.gpu == "unknown":
-                notes.append(str(tr("Only if this machine has a GPU with an OpenGL/Vulkan driver (AMD or "
-                                    "Intel through Mesa); OpsTend cannot tell.")))  # fmt: skip
+                notes.append(tr("Only if this machine has a GPU with an OpenGL/Vulkan driver (AMD or "
+                                    "Intel through Mesa); OpsTend cannot tell."))  # fmt: skip
             out.append(
                 {
                     "adapter": adapter_id,
@@ -1061,7 +1061,6 @@ def application(rt: Runtime) -> dict[str, Any] | None:
     doc = doc or next(iter(sorted(docs, key=lambda d: d["id"])), None)
     if doc is None:
         return None
-    host = rt.store.get("host", doc.get("host_id") or "") or {}
     return {
         "id": doc["id"],
         "name": shown_name(doc.get("name", doc["id"]), doc.get("adapter")),
@@ -1070,7 +1069,7 @@ def application(rt: Runtime) -> dict[str, Any] | None:
         "model": (doc.get("settings") or {}).get(MODEL_SETTING)
         or (managed.model if managed and managed.workload == doc["id"] else None),
         "host": doc.get("host_id"),
-        "host_name": host.get("name"),
+        "host_name": name_of(rt.store, str(doc.get("host_id") or "")),
     }
 
 
@@ -1162,7 +1161,7 @@ def engines_overview(rt: Runtime, gateway: dict[str, Any] | None) -> list[dict[s
                 "adapter": w.adapter,
                 "state": str(w.state),
                 "host": w.host_id,
-                "host_name": host.get("name", w.host_id),
+                "host_name": name_of(rt.store, w.host_id or ""),
                 "gpu": where == "gpu",
                 "gpu_name": gpu.get("name") or "",
                 "gpu_memory": {"used_mb": used, "total_mb": total} if total else None,
@@ -1184,14 +1183,13 @@ def engines_overview(rt: Runtime, gateway: dict[str, Any] | None) -> list[dict[s
 def gateway_overview(rt: Runtime, doc: dict[str, Any] | None) -> dict[str, Any] | None:
     if doc is None:
         return None
-    host = rt.store.get("host", doc.get("host_id") or "") or {}
     names = {d["id"]: (d.get("name", d["id"]), d.get("adapter")) for d in rt.store.list("workload")}
     return {
         "id": doc["id"],
         "name": shown_name(doc.get("name", doc["id"]), doc.get("adapter")),
         "state": doc.get("state"),
         "host": doc.get("host_id"),
-        "host_name": host.get("name", doc.get("host_id")),
+        "host_name": name_of(rt.store, str(doc.get("host_id") or "")),
         "checks": _checks(doc),
         "engines": [
             shown_name(*names.get(str(x.get("provider")), (str(x.get("provider")), None)))
@@ -1212,36 +1210,28 @@ def answer_text(ai: AISettings, managed: Managed | None, store: Any) -> str:
 
     active = ai.usable(ai.active)
     if active is None:
-        return str(
-            tr("Zorec answers with rules; no language model is in use. {reason}",
-               reason=status(ai)["reason"])
-        )  # fmt: skip
+        return tr("Zorec answers with rules; no language model is in use. {reason}",
+               reason=status(ai)["reason"])  # fmt: skip
     where = active.url or active.command or ""
     if managed and active.id == managed.provider:
         doc = store.get("workload", managed.workload) or {}
-        return str(
-            tr(
-                "Zorec uses {model} from the model service OpsTend runs: {app} on {host}, "
-                "at {address}. Nothing leaves your network.",
-                model=active.model or managed.model,
-                app=doc.get("name", managed.workload),
-                host=name_of(store, str(doc.get("host_id") or "?")),
-                address=where,
-            )
+        return tr(
+            "Zorec uses {model} from the model service OpsTend runs: {app} on {host}, "
+            "at {address}. Nothing leaves your network.",
+            model=active.model or managed.model,
+            app=doc.get("name", managed.workload),
+            host=name_of(store, str(doc.get("host_id") or "?")),
+            address=where,
         )
     if active.local:
-        return str(
-            tr("Zorec uses {model} from {label} at {address}, in your network.",
-               model=active.model or "–", label=active.label, address=where)
-        )  # fmt: skip
-    return str(
-        tr(
-            "Zorec uses {model} from {label} ({address}), outside your network: names, "
-            "states and findings of your systems go there, never secrets.",
-            model=active.model or "–",
-            label=active.label,
-            address=where or active.kind,
-        )
+        return tr("Zorec uses {model} from {label} at {address}, in your network.",
+               model=active.model or "–", label=active.label, address=where)  # fmt: skip
+    return tr(
+        "Zorec uses {model} from {label} ({address}), outside your network: names, "
+        "states and findings of your systems go there, never secrets.",
+        model=active.model or "–",
+        label=active.label,
+        address=where or active.kind,
     )
 
 
@@ -1256,7 +1246,7 @@ async def _progress(rt: Runtime, job_id: str | None, text: Any, share: float | N
     if (before.get("text"), before.get("progress")) != (doc["text"], share):
         await rt.write({"op": "meta", "key": PROGRESS, "value": json.dumps(doc)})
     if job_id:
-        await rt.engine.progress(job_id, str(text))
+        await rt.engine.progress(job_id, text)
 
 
 async def _done_starting(rt: Runtime) -> None:
@@ -1445,7 +1435,7 @@ async def check(cfg: ProviderConfig, key: str, strict: bool = True) -> dict[str,
     except ProviderError as exc:
         raise RuntimeError(
             tr("The model service at {address} does not answer as it should: {reason}.",
-               address=cfg.url, reason=str(exc))
+               address=cfg.url, reason=i18n.said(exc))
         ) from None  # fmt: skip
     finally:
         await service.client.aclose()
@@ -1508,12 +1498,11 @@ async def connect(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     before.providers = [x for x in before.providers if x.id != pid]
     if before.active == pid:
         before.active = None
-    host = rt.store.get("host", doc.get("host_id") or "") or {}
     said = (offered.get(wanted) or {}).get("context_tokens")
     tokens = context_for(rt, doc, wanted, int(str(said)) if str(said or "").isdigit() else None)
     cfg = ProviderConfig(
         id=pid,
-        label=f"{doc.get('name') or fit.adapter.name} · {host.get('name', doc.get('host_id') or '')}".strip(
+        label=f"{doc.get('name') or fit.adapter.name} · {name_of(rt.store, str(doc.get('host_id') or ''))}".strip(
             " ·"
         ),
         kind=Kind.OPENAI,
