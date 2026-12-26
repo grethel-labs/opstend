@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BigFact, Choice, Link, List, Section, State } from "../elements";
+import { BigFact, Choice, Link, List, Section, State, Waits } from "../elements";
 import { useT, useTn } from "../lib";
 import "./overview.css";
 import { initials, ordered, useAppsSecrets, type AppSecrets } from "./apps";
@@ -10,7 +10,7 @@ export function AppsOverview() {
   const tn = useTn();
   const state = useAppsSecrets();
   const [only, setOnly] = useState(false);
-  if (state.status === "absent" || state.status === "loading") return null;
+  if (state.status === "absent" || state.status === "loading") return <Waits on={state.status === "loading"} />;
   const title = t("Applications");
   const sub = t("What each application holds in OpenBao and whether something is missing. Names only, never values.");
   if (!state.data) {

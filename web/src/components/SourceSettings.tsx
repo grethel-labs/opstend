@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Button, Field, SaveBand, Switch, type ActionResult } from "../elements";
+import { Button, Field, SaveBand, Switch, type ActionResult, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 
 type Kind = "github" | "registry" | "docker-hub";
@@ -10,14 +10,14 @@ type SourceList = { sources: Source[]; hosts: string[]; topic: string; label: st
 export function SourceSettings({ open = false }: { open?: boolean }) {
   const t = useT();
   const isAdmin = useCan("admin");
-  const { data, reload } = useData<SourceList>("/api/catalog/sources", []);
+  const { data, reload, waiting } = useData<SourceList>("/api/catalog/sources", []);
   const [sources, setSources] = useState<Source[] | null>(null);
   const [tokens, setTokens] = useState<Record<string, string>>({});
   const [clear, setClear] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [problem, setProblem] = useState("");
   useEffect(() => { if (data) setSources(data.sources); }, [data]);
-  if (!data || !sources) return null;
+  if (!data || !sources) return <Waits on={waiting || (!!data && !sources)} />;
 
   const change = (id: string, update: Partial<Source>) => {
     setMessage("");

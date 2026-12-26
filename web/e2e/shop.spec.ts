@@ -216,6 +216,7 @@ for (const [name, size] of [["desktop", { width: 1440, height: 900 }], ["phone",
     const band = tile.getByTestId("update-band");
     const detail = band.locator(".band-detail");
     await expect(detail).toHaveAttribute("title", LONG);
+    await expect(detail).toBeVisible(); // drawn once what stands above has come
     const [t, b, d, line] = await Promise.all([
       tile.boundingBox(), band.boundingBox(), detail.boundingBox(),
       detail.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight)),

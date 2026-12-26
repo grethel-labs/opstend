@@ -174,7 +174,9 @@ export function useData<T>(path: string | null, live: string[] = ["job", "tick",
 
   const reload = useCallback(() => reloader.current?.now(), []);
   const refresh = useCallback(() => reloader.current?.change(), []);
-  return { data, error, reload, refresh };
+  // Nothing has come yet, neither data nor a reason why not: what follows waits (`Waits`).
+  const waiting = !!path && data === null && error === null;
+  return { data, error, reload, refresh, waiting };
 }
 
 // --- formatting -----------------------------------------------------------------

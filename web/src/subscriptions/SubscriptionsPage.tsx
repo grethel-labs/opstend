@@ -29,9 +29,6 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
   // What an administrator's card read; the list itself says only connected and the last good read.
   const [vaultState, setVaultState] = useState<ShownState | null>(null);
   const stateText = useStateText();
-  // The services wait for the card above them: arriving later it would push them away under the pointer.
-  const [vaultAnswered, setVaultAnswered] = useState(false);
-  const answer = useCallback(() => setVaultAnswered(true), []);
   const load = useCallback(() => api.get<Subscriptions>(path).then((d) => { setData(d); setError(null); }, (e: Error) => setError(e.message)), [path]);
   useEffect(() => {
     void load();
@@ -74,7 +71,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
           {!mine && !isAdmin && canSeeJobs && vault.connected && <ReadNow base="subscriptions/order" uses={uses} onRead={load} />}
         </div>
       </Section>
-      {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} onAnswer={answer} />}
+      {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} />}
       <div className="sub-filter">
         <Field id="subscriptions/search" name={t("Search services")} labelHidden type="search" placeholder={t("Search services")} value={filter.q}
           onChange={(q) => setFilter((now) => ({ ...now, q }))} />
@@ -86,7 +83,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
             ...data.categories.filter((c) => n.by[c] > 0 || filter.category === c).map((c) => ({ value: c, name: `${category(c)} · ${n.by[c]}` })),
           ]} />
       </div>
-      {!mine && isAdmin && !vaultAnswered ? <Loading /> : visible.length === 0 ? <div className="empty">{t("No service matches. Missing one? Add a service.")}</div> : (
+      {visible.length === 0 ? <div className="empty">{t("No service matches. Missing one? Add a service.")}</div> : (
         <div className="sub-tiles">
           {visible.map((s) => <Tile key={s.id} s={s} who={who} onOpen={() => setOpen(s.id)} />)}
         </div>

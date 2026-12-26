@@ -8,5 +8,5 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function Loading() {
   const t = useT();
-  return <div className="empty" data-testid="loading">{t("Loading …")}</div>;
+  return <div className="empty" data-testid="loading" data-waits-load="">{t("Loading …")}</div>;
 }

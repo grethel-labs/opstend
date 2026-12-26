@@ -3,7 +3,7 @@ import { api, type Device, type Insight, type Job } from "../../api";
 import { Empty, Loading } from "../../components/Loading";
 import { Pill } from "../../components/Pill";
 import { useJobFlow } from "../../components/jobFlow";
-import { Button, Fact, Facts, Link, Meter, Section, Table, type ActionResult } from "../../elements";
+import { Button, Fact, Facts, Link, Meter, Section, Table, type ActionResult, Waits } from "../../elements";
 import { speed, useCan, useData, useT } from "../../lib";
 import { canDo } from "../Network";
 import { useSources } from "../NetworkSources";
@@ -15,7 +15,7 @@ export function DeviceDetail({ id }: { id: string }) {
   const canAct = useCan("operator");
   const flow = useJobFlow();
   const { data } = useData<{ devices: Device[]; insights: Insight[] }>("/api/network");
-  const { data: sources } = useSources();
+  const { data: sources, waiting: unread } = useSources();
   if (!data) return <Loading />;
   const d = data.devices.find((x) => x.id === id);
   if (!d) return <Empty>{t("Device not found.")}</Empty>;
@@ -26,6 +26,7 @@ export function DeviceDetail({ id }: { id: string }) {
     flow.start(() => api.post<Job>("/api/jobs", { title, target: d.id, steps: [{ action, params: { device: d.id, ...params } }] }));
   return (
     <>
+      <Waits on={unread} />
       <div className="page-head">
         <div>
           <div className="eyebrow"><Link id="device/list" name={t("Network devices")} to="/network/devices" /> · {d.site}</div>

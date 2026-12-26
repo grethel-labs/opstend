@@ -3,7 +3,7 @@ import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/Loading";
 import { WebAuthority } from "../components/WebAuthority";
-import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult, useHold } from "../elements";
+import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult, useHold, Waits } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 import { useSettings } from "./settings/draft";
 
@@ -236,7 +236,8 @@ function TokenReach() {
   const { entries, error: listError } = useSettings();
   const { data, reload, error: loadError } = useData<{ connection_codes_and_automation: boolean }>("/api/tokens/settings", []);
   // Drawn only once both answers are there: until then the page is not ready.
-  useHold(!(data || loadError) || !(entries || listError));
+  const unread = !(data || loadError) || !(entries || listError);
+  useHold(unread);
   const [error, setError] = useState<string | null>(null);
   const entry = entries?.get("api/token-rights");
   const why = loadError || listError;
@@ -245,7 +246,7 @@ function TokenReach() {
       <Text id="api/rights/not-loaded" name={t("Problem")} value={why}><div className="banner warn small" role="alert">{why}</div></Text>
     </Section>
   );
-  if (!data || !entry) return null;
+  if (!data || !entry) return <Waits on={unread} />;
   const allowed = data.connection_codes_and_automation;
   async function change(): Promise<ActionResult> {
     setError(null);
