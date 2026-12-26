@@ -188,6 +188,14 @@ Tant qu'OpsTend gère le service, arrêtez-le d'abord, puis connectez le vôtre.
 de données de vulnérabilités jusqu'à ce que vous en connectiez un de nouveau ou laissiez
 OpsTend le gérer.
 
+**Ce que vous choisissez pendant qu'OpsTend met en place son propre service reste.** Le
+premier chargement prend un moment ; si vous connectez ou déconnectez votre service
+entre-temps, la mise en place ne bascule pas l'analyse vers le service installé. Sa tâche
+le dit. L'application reste installée et inutilisée ; retirez-la sous Applications si vous
+n'en voulez pas. Une clé ne va qu'à l'adresse pour laquelle elle a été donnée, aussi quand
+un changement est annulé : si un autre nœud dirige alors et n'a plus votre ancienne clé,
+la tâche dit qu'il faut la saisir de nouveau.
+
 ## Ce qu'OpsTend envoie
 
 Le service garde sa propre copie de la base OSV, du catalogue KEV et des scores EPSS et

@@ -728,6 +728,15 @@ class Engine:
                 await self._abandoned(job)
             return job
 
+    async def explain(self, job_id: str, message: str) -> None:
+        """Say what really happened to a job that was adopted and ended, where what is
+        known about its target tells more than the job did."""
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state == JobState.FAILED and not job.ended_by:
+                job.message = message
+                await self._save(job)
+
     async def give_up(self, job_id: str) -> Job:
         """End a job that could not be taken up (`adopt` failed): it frees its target."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):

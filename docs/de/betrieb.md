@@ -32,6 +32,17 @@ Eine Aktualisierung von OpsTend wartet auf laufende Aufträge, die ihr Neustart 
 
 Haben laufende Aufträge eine Aktualisierung von OpsTend aufgehalten, bietet die gescheiterte Aktualisierung **Trotzdem aktualisieren** an: ein eigener Auftrag, der sie beim Namen nennt und den eine Person freigibt. Er beendet zuerst genau diese Aufträge; wer nach zehn Minuten nicht beendet ist, wird vom Neustart abgeschnitten. Ein Auftrag, der mehr als eine Aktualisierung aufgehalten hat, erscheint unter **braucht dich**.
 
+## Wenn ein Neustart ein Update abgeschnitten hat
+
+Startet ein Knoten mitten im Update einer Anwendung neu, steht die Anwendung auf
+`failed`. OpsTend startet sie von selbst wieder, nach deiner Regel für Neustarts: ohne
+Zutun oder als Auftrag, der auf deine Freigabe wartet. Der Start gibt zuerst die Daten an
+ihre Container und legt fehlende Container neu an; fehlt ein Volume, startet er nichts.
+Nach drei erfolglosen Versuchen fragt OpsTend dich. Eine Anwendung, die du angehalten
+hast, die aus einem anderen Grund gescheitert ist oder die inzwischen ein anderer Auftrag
+geändert hat, bleibt, wie sie ist. Abgeschnittene Wiederherstellungen und Umzüge gehören
+nicht dazu.
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).
@@ -758,6 +769,16 @@ pflegen*; standardmäßig läuft er dort von selbst). Jeder Port ist dabei kurz 
 
 **Versionen bis 0.21 konnten sich nicht aus der App aktualisieren.** Aktualisiere jeden
 Knoten einmal, indem du den Installer erneut ausführst (siehe [Installieren](#installieren)).
+
+### Ein Dienst, der nicht starten kann
+
+systemd und OpenRC starten den Dienst fünf Sekunden nach einem gescheiterten Start neu und
+geben nie auf. Nach zehn Fehlstarts in Folge (etwa 90 Sekunden, so lange wartet ein Update
+auf eine Antwort) wartet der Dienst, bevor er endet: 10, 20, 40, 80, 160, dann 300
+Sekunden. Das Protokoll sagt, warum und wann der nächste Versuch kommt; systemd nennt den
+Dienst währenddessen aktiv. Startest du ihn neu oder tut es ein Update, startet er sofort,
+und eine neue Version zählt von vorn. Fehler beim Import und ein durch ein Signal beendeter
+Prozess werden weiter alle fünf Sekunden neu versucht.
 
 ## Fehlersuche
 

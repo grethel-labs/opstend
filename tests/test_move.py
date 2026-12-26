@@ -433,3 +433,26 @@ async def test_ending_a_move_that_is_done_comes_too_late():
     job = asyncio.create_task(moving())
     assert (await job)["volumes"] == 1
     assert any(line.startswith("a: podman rm") for line in log)
+
+
+@pytest.mark.parametrize("to", ["linux:b", "linux:a"])
+async def test_a_move_that_fails_before_making_anything_removes_nothing(monkeypatch, to):
+    """The other host may hold data under these names from an earlier move; on the same
+    host they are the application's own."""
+    from opstend.workloads.backends.podman import PODMAN
+
+    log: list[str] = []
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("no plan")
+
+    async def pull(*_args):
+        return {"manifest": {}, "bytes": 0}
+
+    monkeypatch.setattr(type(PODMAN), "create_plan", refuse)
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side(to, "node-b", "10.0.0.2", Host(log, "b"))
+    with pytest.raises(RuntimeError, match="no plan"):
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert not any(" rm " in line or "rm -f" in line for line in log), log
