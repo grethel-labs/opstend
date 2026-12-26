@@ -11,12 +11,15 @@ from types import SimpleNamespace
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from opstend import webtls
 from opstend.adapters.base import pinned_context
 from opstend.cluster import webauthority
 from opstend.core import jobs
 from opstend.entry import trust
+from opstend.secrets import offer, open_sealed
 
 
 def _node(node_id, address, names, *, replaceable=True, features=True, network=""):
@@ -282,3 +285,34 @@ def test_the_network_of_an_address_is_read_from_the_kernels_tables(tmp_path):
     assert webauthority._network("192.168.1.2", tmp_path) == ""
     assert webauthority._network("fd00::7", tmp_path) == "fd00::7/64"
     assert webauthority._network("node-a1", tmp_path) == ""
+
+
+async def test_nodes_ask_each_other_over_the_cluster_port(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.raft.voters.append("n2")
+        rt.docs["web_authority", "current"]["nodes"]["n2"] = ["127.0.0.2"]
+        node = ec.generate_private_key(ec.SECP256R1())
+        public = serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        peer = SimpleNamespace(node_id="n2", public_key_pem=node.public_key().public_bytes(*public))
+        app = FastAPI()
+        webauthority.routes(app, rt, lambda request: peer)
+        client = TestClient(app)
+        asked = client.post(
+            "/cluster/web-certificate/sign",
+            json={"public": peer.public_key_pem.decode()},
+        )
+        assert asked.status_code == 200, asked.text
+        assert webtls.names(asked.json()["cert"].encode()) == ["127.0.0.2"]
+        sealing, kem = offer()
+        asked = client.post("/cluster/web-certificate/key", json={"sealing": sealing})
+        assert asked.status_code == 200, asked.text
+        assert (
+            open_sealed(node, asked.json()["sealed"], kem)
+            == rt.identity.path("web-ca.key").read_bytes()
+        )
+        rt.raft.voters.remove("n2")
+        assert client.post("/cluster/web-certificate/key", json={}).status_code == 403
+        # Only the leading node tells another to take a certificate.
+        asked = client.post("/cluster/web-certificate/adopt", json={"authority": "x"})
+        assert asked.status_code == 403

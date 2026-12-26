@@ -33,6 +33,9 @@ from cryptography import x509
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+# At module level: FastAPI reads the routes' annotations from the module.
+from fastapi import HTTPException, Request
+
 from opstend import i18n, webtls
 from opstend.cluster import certificates
 from opstend.cluster.consensus import Role
@@ -605,7 +608,6 @@ async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
 
 def routes(app: FastAPI, rt: Runtime, caller: Any) -> None:
     """The cluster port's part: nodes among themselves."""
-    from fastapi import HTTPException, Request
 
     @app.post("/cluster/web-certificate/sign")
     async def sign(body: dict[str, Any], request: Request) -> dict[str, str]:
