@@ -504,8 +504,9 @@ async def port_failure(step: str, taken: tuple[str, int], runner: Runner) -> str
         else holder.program
     )
     return tr(
-        "{step}: port {port} on {address} is already used by {program}. Choose another host, "
-        "or let {program} use another port or one address only, then try again.",
+        "{step}: port {port} on {address} is not free. Already listening there: {program}. "
+        "Choose another host, or give what listens there another port or one address only, "
+        "then try again.",
         step=step,
         port=port,
         address=address,

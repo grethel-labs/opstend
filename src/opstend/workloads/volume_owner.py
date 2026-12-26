@@ -328,7 +328,9 @@ def survey(
     return out
 
 
-def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> tuple[int, int]:
+def apply(
+    root: int, plan: dict[str, list[Any]], disk: Disk, settled: bool = False
+) -> tuple[int, int]:
     """Give every listed inode its new owner; doing it twice changes nothing more. An
     inode whose owner is neither the one listed before nor the new one is not the file
     that was listed (its number was used again): it stays, and is counted.
@@ -338,10 +340,12 @@ def apply(root: int, plan: dict[str, list[Any]], disk: Disk) -> tuple[int, int]:
         target = plan.get(str(entry.info.st_ino))
         if target is None:
             continue
-        uid, gid, mode, extra, before_uid, before_gid = target
+        uid, gid, mode, extra, before_uid, before_gid = target[:6]
         if disk.owner(entry.info) not in ((before_uid, before_gid), (uid, gid)):
             skipped += 1
             continue
+        if settled and disk.owner(entry.info) == (uid, gid) and not extra and mode < 0:
+            continue  # going back: what was never changed is not touched
         with _opened(entry) as fd:
             handle = root if entry.parent is None else fd
             if handle is not None:
@@ -397,6 +401,12 @@ def _write(path: Path, data: dict[str, Any]) -> None:
         handle.flush()
         os.fsync(handle.fileno())
     os.replace(temporary, path)
+    # The new name has to survive a power cut too: what follows relies on it.
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def _read(path: Path) -> dict[str, Any] | None:
@@ -453,6 +463,18 @@ class Records:
         with contextlib.suppress(FileNotFoundError):
             self._path(v.name, "moving").unlink()
 
+    def adopting(self, v: Volume) -> dict[str, Any] | None:
+        """The list of a move into a new container's own range (`volume_adopt`)."""
+        data = _read(self._path(v.name, "adopting"))
+        return data if data and data.get("created") == v.created else None
+
+    def start_adopt(self, v: Volume, journal: dict[str, Any]) -> None:
+        _write(self._path(v.name, "adopting"), {**journal, "created": v.created})
+
+    def end_adopt(self, v: Volume) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            self._path(v.name, "adopting").unlink()
+
     def closed(self, v: Volume) -> dict[str, Any] | None:
         """How the volume's own folder was before it was closed, if it is closed."""
         data = _read(self._path(v.name, "closed"))
@@ -469,7 +491,7 @@ class Records:
         """Drop what is known of a volume that is gone; whether anything was known."""
         known = False
         with self.locked(volume):
-            for kind in ("json", "moving", "closed"):
+            for kind in ("json", "moving", "closed", "adopting"):
                 with contextlib.suppress(FileNotFoundError):
                     self._path(volume, kind).unlink()
                     known = True
@@ -535,7 +557,7 @@ def open_again(v: Volume, records: Records, disk: Disk) -> dict[str, Any]:
     """Undo `close` when nothing was moved (a plan that failed before). While a move is
     half done the volume stays closed: the next `follow` finishes it."""
     with records.locked(v.name), _root(v.folder) as root:
-        if records.moving(v) is not None:
+        if records.moving(v) is not None or records.adopting(v) is not None:
             raise Refused("moving")
         _reopen(v, root, records, disk)
         return {"closed": False}
@@ -555,6 +577,8 @@ def follow(
     range again). A refusal leaves a closed volume closed."""
     check_pool(new)
     with records.locked(v.name), _root(v.folder) as root:
+        if records.adopting(v) is not None:
+            raise Refused("adopting")  # only the job that started it finishes it
         moved = skipped = 0
         started = records.moving(v)
         if started is not None:
@@ -590,7 +614,7 @@ def follow(
 
 def waits_for(v: Volume, records: Records) -> str | None:
     """The container a closed or half-moved volume waits for; None when it is open."""
-    started = records.moving(v)
+    started = records.moving(v) or records.adopting(v)
     if started is not None:
         return str(started.get("by", ""))
     folder = records.closed(v)
@@ -603,7 +627,8 @@ def remember(v: Volume, maps: Maps, records: Records, disk: Disk) -> dict[str, A
     next `follow` then says so instead of moving them by a guess."""
     check_pool(maps)
     with records.locked(v.name):
-        if records.owner(v) is not None or records.moving(v) is not None:
+        started = records.moving(v) or records.adopting(v)
+        if records.owner(v) is not None or started is not None:
             return {"recorded": False}
         with _root(v.folder) as root:
             if foreign(root, maps, disk, records.closed(v)) is not None:
@@ -685,7 +710,7 @@ def give_back(
     volume whose owner is recorded, or whose files fit no single range, is refused."""
     _not_in_use(in_use)
     with records.locked(v.name), _root(v.folder) as root:
-        if records.moving(v) is not None or records.closed(v) is not None:
+        if records.moving(v) or records.closed(v) or records.adopting(v):
             raise Refused("moving")  # a start finishes that first (`settle`)
         if records.owner(v) is not None and records.owner(v) != new:
             raise Refused("recorded")
@@ -987,6 +1012,10 @@ def handle(
 
     records, disk = records or Records(), disk or Disk()
     action, container = request.get("action"), str(request.get("container", ""))
+    from opstend.workloads import volume_adopt
+
+    if action in volume_adopt.ACTIONS:
+        return volume_adopt.handle(request, records, disk)
     volumes = request.get("volumes")
     if action == "reclaim":
         copy = str(request.get("copy", ""))
@@ -1088,6 +1117,36 @@ def explain(stderr: str, service: str) -> str:
         return tr(
             "The data of {service} belongs to a user range its container does not have, so it could not write it. OpsTend changed nothing. Where it can tell whose the files were, it offers a job to give them back; otherwise restoring the newest backup gives the data its right owner. (First such file: {path})",
             service=service, path=path or "–",
+        )  # fmt: skip
+    if reason == "adopting":
+        return tr(
+            "The data of {service} is being moved to a new container. Finish that job first.",
+            service=service,
+        )
+    if reason == "stranger":
+        return tr(
+            "{name} uses the same data and was not made by OpsTend. Remove it first; nothing was changed.",
+            name=str(said.get("name", ""))[:120],
+        )  # fmt: skip
+    if reason == "other_volume":
+        return tr(
+            "{name} does not use the same volumes as {service}, so they cannot be moved together. Nothing was changed.",
+            name=str(said.get("name", ""))[:120], service=service,
+        )  # fmt: skip
+    if reason == "host_access":
+        return tr(
+            "{name} reaches folders, the network or everything of the host, which a protected container may not. Nothing was changed.",
+            name=str(said.get("name", ""))[:120],
+        )  # fmt: skip
+    if reason == "mounted":
+        return tr(
+            "Something is mounted inside the data of {service}. Nothing was changed. (Place: {path})",
+            service=service, path=path or "–",
+        )  # fmt: skip
+    if reason == "disk":
+        return tr(
+            "The host did not let OpsTend change the owner of a file of {service}: {why}",
+            service=service, why=str(said.get("why", ""))[:200] or "–",
         )  # fmt: skip
     if reason == "outside":
         return tr(

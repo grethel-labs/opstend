@@ -263,6 +263,11 @@ port is 80 or 443 can still run there: on that host OpsTend publishes it on a fr
 from 20000 on instead, keeps that port with the application, and the entry and the
 application's page use it. Inside, the application keeps its own port.
 
+A **sandbox** runs beside the application it is a copy of. Where its port is taken on
+that host, or is its application's (also while that one is removed and may come back),
+the sandbox is published on a free port from 20000 on, and its page shows the address.
+Taken into operation, the application has its own port again.
+
 ## Publishing anything in the fleet
 
 **Settings → Public access → Public entries → Publish** opens one form for every kind of

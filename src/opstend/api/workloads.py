@@ -49,6 +49,7 @@ from opstend.workloads import (
     upstream,
     uses,
 )
+from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
 from opstend.workloads.backends import backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
@@ -67,6 +68,7 @@ from opstend.workloads.catalog import (
 )
 from opstend.workloads.models import (
     ENTRY_LINK,
+    KEPT_FOR_PRODUCTION,
     BackupPolicy,
     Connection,
     Egress,
@@ -248,6 +250,21 @@ def routes(
         runners = {i: r for i in wanted if (r := rt.host_runner(i)) is not None}
         found = await asyncio.gather(*(read_listeners(r) for r in runners.values()))
         return {i: seen for i, seen in zip(runners, found, strict=True) if seen is not None}
+
+    def sandbox_id_free(sbx: Workload) -> None:
+        """A sandbox's id is cut from its application's: never write it over an entry
+        that is not a sandbox of exactly that application."""
+        there = rt.store.get("workload", sbx.id)
+        if there and there.get("sandbox_of") != sbx.sandbox_of:
+            raise HTTPException(
+                409,
+                tr(
+                    "A sandbox of {name} would get the name {id}, which {other} already has.",
+                    name=sbx.name.replace(" (Sandbox)", ""),
+                    id=sbx.id,
+                    other=str(there.get("name") or sbx.id),
+                ),
+            )
 
     def get(workload_id: str) -> Workload:
         """An application by its id, or by a name that only it has (models use names)."""
@@ -808,6 +825,8 @@ def routes(
         existing = rt.store.get("workload", built.id)
         if existing and existing.get("state") != WorkloadState.REMOVED:
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
+        if built.sandbox_of:
+            sandbox_id_free(built)
         # An access for an application outside OpsTend reads apps/<its name>/ (appaccess).
         for taken in {req.id, built.id}:
             if rt.store.get(appaccess.KIND, taken) is not None:
@@ -1913,10 +1932,16 @@ def routes(
             during_removal(prod.id, original)
             if original:
                 previous = Workload.model_validate(original)
-                prod.network = previous.network
-                prod.connections = previous.connections
+                for name in KEPT_FOR_PRODUCTION:
+                    setattr(prod, name, getattr(previous, name))
                 prod.has_data = previous.has_data
             prod.host_id = w.host_id
+            if w.guest:
+                prod.host_id = vm_guests.server_host(rt, w.guest)  # it gets a machine there
+            if original and previous.guest:
+                # Removed with its data kept: its own machine still holds that data.
+                prod.guest, prod.runtime = previous.guest, previous.runtime
+                prod.host_id = previous.host_id
             await rt.write(
                 {
                     "op": "put",
@@ -1934,7 +1959,7 @@ def routes(
                         action="workload.deploy",
                         params={
                             "workload": prod.id,
-                            "host": w.host_id,
+                            "host": prod.host_id,
                             "from_sandbox": w.id,
                         },
                     ),
@@ -1952,14 +1977,22 @@ def routes(
             )
         if body.action == "sandbox":
             sbx = sandbox_from(w, body.hours)
+            sandbox_id_free(sbx)
             sbx.host_id = w.host_id
+            if w.guest:
+                # The application's host is its own machine: the sandbox's is made on the
+                # server, unless an earlier sandbox of its own still has one.
+                sbx.host_id = vm_guests.server_host(rt, w.guest)
+                old = rt.store.get("workload", sbx.id) or {}
+                if old.get("guest") and old["guest"].get("host") != w.guest.get("host"):
+                    sbx.guest, sbx.host_id = old["guest"], old.get("host_id")
             await rt.write(
                 {"op": "put", "kind": "workload", "id": sbx.id, "data": sbx.model_dump(mode="json")}
             )
             return await job(
                 tr("Test a copy of {name} in a sandbox", name=w.name),
                 f"workload/{sbx.id}",
-                [Step(action="workload.deploy", params={"workload": sbx.id, "host": w.host_id})],
+                [Step(action="workload.deploy", params={"workload": sbx.id, "host": sbx.host_id})],
                 s.user,
             )
         raise HTTPException(422, tr("Unknown action"))

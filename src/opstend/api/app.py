@@ -1631,20 +1631,25 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         }
 
     @app.post("/api/security/findings/{finding_id}/fix", tags=["Security"])
-    async def fix_finding(finding_id: str, s: Session = Depends(operator)) -> Any:
-        """Prepare the job that fixes a finding which has one (`action`). Nothing changes
-        until the job is approved; the answer is its preview.
+    async def fix_finding(
+        finding_id: str, other: bool = False, s: Session = Depends(operator)
+    ) -> Any:
+        """Prepare the job that fixes a finding which has one (`action`, with `other` its
+        second way out, `other_action`). Nothing changes until the job is approved; the
+        answer is its preview.
         """
         found = next((x for x in rt.fleet().findings() if x.id == finding_id and x.action), None)
-        if found is None:
+        wanted = (found.other_action if other else found.action) if found else ""
+        if found is None or not wanted:
             raise HTTPException(404, tr("This finding has no change OpsTend can make."))
         job = Job(
             title="",
             category=Category.HARDENING,
             target=found.target,
-            reason=found.title,
+            # With its template, so that each reader gets it in their language.
+            reason=i18n.stored(found.title, found.i18n.get("title")),
             requested_by=s.user,
-            steps=[Step(action=found.action, params=found.params or {"host": found.target})],
+            steps=[Step(action=wanted, params=found.params or {"host": found.target})],
         )
         job = await rt.engine.preview(job)
         step = job.steps[0]

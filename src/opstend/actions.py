@@ -51,7 +51,7 @@ from opstend.workloads import (
     subscribed,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
-from opstend.workloads.models import sandbox_start
+from opstend.workloads.models import Environment, sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 from opstend.workloads.plan import OPSTEND
 from opstend.zorec.settings import SHARE_TYPED, share_typed_effect, shares_typed
@@ -476,6 +476,7 @@ INTERNAL = frozenset(
 # a new action is refused there until it is placed on purpose.
 FREEFORM = frozenset(
     {
+        "container.adopt",
         "container.protect",
         "container.remove_unprotected",
         "directory.dns",
@@ -1015,6 +1016,8 @@ def short_title(action: str, params: dict[str, Any]) -> str:
     """The title of a job whose preview (`descriptions`) is a paragraph; "" otherwise."""
     if action == "container.protect":
         return tr("Create the copy {name} anew with protection", name=params["name"])
+    if action == "container.adopt":
+        return tr("Create {name} anew with protection, with its data", name=params["name"])
     if action == "container.remove_unprotected":
         return tr("Remove the copy {name} without protection", name=params["name"])
     return ""
@@ -1153,6 +1156,25 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 "stands as it stood, otherwise it comes back as it was. Files the old copy "
                 "wrote as root are given to the original's users and lose set-user-ID.",
                 name=p["name"],
+                host=h(p),
+            ),
+        ),
+        "container.adopt": (
+            Category.NETWORK,
+            lambda p: tr(
+                "Create {members} on {host} anew with protection; their original is gone. "
+                "They are stopped, the files in {volumes} get new owners and set-user-ID "
+                "bits of files written as root are dropped. Until a new container has "
+                "started, a failure puts everything back; after that there is no easy way "
+                "back. There is no backup of this data; to make one first, run on {host}: "
+                "{commands}",
+                members=", ".join(str(p.get("members") or p["name"]).split()),
+                volumes=", ".join(str(p.get("volumes", "")).split()) or "–",
+                commands="; ".join(
+                    f"podman volume export {v} --output {v}.tar"
+                    for v in str(p.get("volumes", "")).split()
+                )
+                or "–",
                 host=h(p),
             ),
         ),
@@ -2161,6 +2183,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     ],
     "host.reboot": _host_address,
     "host.ssh_keys_only": _host_address,
+    "container.adopt": _host_address,
     "container.protect": _host_address,
     "container.remove_unprotected": _host_address,
     "router.block": _host_address,
@@ -3158,7 +3181,7 @@ class LiveBackend:
             await adapter.power(guest, GuestAction.REBOOT)
             return {}
         if action.startswith("container."):
-            return await self._unprotected_copy(action, p["host"], p["name"])
+            return await self._unprotected_copy(action, p)
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == "host.reboot":
@@ -3205,13 +3228,19 @@ class LiveBackend:
             raise JobError(ssh_keys.refusal(why))
         return {}
 
-    async def _unprotected_copy(self, action: str, host_id: str, name: str) -> dict[str, Any]:
+    async def _unprotected_copy(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        host_id, name = p["host"], p["name"]
         machine = self.linux.get(host_id)
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
         if action == "container.remove_unprotected":
             await machine.remove_copy(name)
             return {}
+        if action == "container.adopt":
+            moved = await machine.adopt_copy(
+                name, str(p.get("members", "")).split(), str(p.get("volumes", "")).split()
+            )
+            return {NOTE: tr("{name} has its protection and its data.", name=name), **moved}
         taken = await machine.protect_copy(name)
         left = taken.get("left") or []
         if left:
@@ -3645,11 +3674,39 @@ class LiveBackend:
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
+            # Before anything goes: an application whose machine a sandbox entry names too
+            # would lose its data and keep the machine.
+            if wl.guest and wl.environment != Environment.SANDBOX and self.guests is not None:
+                others = (await self.guests("shared", {"workload": wl.id})).get("shared")
+                if others:
+                    raise Untouched(
+                        tr(
+                            "Remove {names} first: it uses the virtual machine of this "
+                            "application too. Nothing was changed.",
+                            names=", ".join(others),
+                        )
+                    )
             await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
+            shared_with: list[str] = []
             if wl.guest and self.guests is not None:
-                await self.guests("unmake", {"workload": wl.id, "purge": bool(p.get("purge"))})
-                if p.get("purge"):
+                done = await self.guests(
+                    "unmake", {"workload": wl.id, "purge": bool(p.get("purge"))}
+                )
+                shared_with = done.get("shared") or []
+                # A sandbox only borrowed a shared machine; an application keeps its own
+                # on record while it still stands.
+                if p.get("purge") and (not shared_with or wl.sandbox_of):
                     doc["guest"] = None
+            shared = (
+                {
+                    NOTE: tr(
+                        "Its virtual machine was left as it is, because {names} uses it too.",
+                        names=", ".join(shared_with),
+                    )
+                }
+                if shared_with
+                else {}
+            )
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,
@@ -3659,7 +3716,9 @@ class LiveBackend:
                 doc["has_data"] = False
                 # Its data includes its backups on your machines, wherever they are.
                 await self._save_workload(doc)
-                return dict(await self.backup_ops().purge(wl))
+                return {**await self.backup_ops().purge(wl), **shared}
+            await self._save_workload(doc)
+            return shared
         await self._save_workload(doc)
         return {}
 
@@ -3674,23 +3733,36 @@ class LiveBackend:
         if not doc:
             raise RuntimeError(tr("The application no longer exists."))
         sandbox = Workload.model_validate(doc)
+        # In a VM, the sandbox and the application each have a machine of their own.
         if (
             sandbox.environment != Environment.SANDBOX
             or (sandbox.sandbox_of or sandbox.id.removesuffix("-sbx")) != workload.id
-            or sandbox.host_id != workload.host_id
+            or (sandbox.runtime not in VM_RUNTIMES and sandbox.host_id != workload.host_id)
         ):
             raise RuntimeError(tr("Only sandboxes can be taken into operation."))
         start = {k: v for k, v in params.items() if k != "from_sandbox"}
         if sandbox.state != WorkloadState.TESTING:
             return await self._workload("workload.deploy", start)
-        await self._power(sandbox, runner, "stop")
+        theirs = runner
+        if sandbox.runtime in VM_RUNTIMES:
+            machine = self.linux.get(str(sandbox.host_id))
+            if machine is None:
+                raise Untouched(
+                    tr(
+                        "The virtual machine of the sandbox is not connected right now, so the "
+                        "sandbox cannot be stopped. Nothing was changed. Try again when it is "
+                        "back."
+                    )
+                )
+            theirs = machine.runner
+        await self._power(sandbox, theirs, "stop")
         try:
             return await self._workload("workload.deploy", start)
         except Exception:
             # A failed check can leave the production containers running. Keep any
             # volumes and remove its containers before putting the sandbox back.
             await backend_for(workload).remove(workload, runner, False)
-            await self._power(sandbox, runner, "start")
+            await self._power(sandbox, theirs, "start")
             raise
 
     async def _first_start(
