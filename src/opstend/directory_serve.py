@@ -347,7 +347,10 @@ def backup(run: Run) -> dict[str, Any]:
         source = data / "var/lib/ipa/backup" / name
         if source.is_symlink() or not source.resolve().is_relative_to(data.resolve()):
             raise RuntimeError("the backup is not where ipa-backup said")
-        run(["podman", "volume", "create", "--ignore", BACKUP_VOLUME], check=True)
+        # Not `volume create --ignore`: Podman 4.3 (Debian 12) does not know it.
+        made_volume = run(["podman", "volume", "create", BACKUP_VOLUME])
+        if made_volume.returncode != 0 and "already exists" not in made_volume.stderr:
+            raise RuntimeError(f"the volume {BACKUP_VOLUME}: {made_volume.stderr.strip()[-300:]}")
         target = _mountpoint(run, BACKUP_VOLUME)
         _empty(target)
         into = target / "ipa-data"

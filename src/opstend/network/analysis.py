@@ -13,7 +13,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
-from opstend.core.models import Device, Finding, FindingKind, Network, Severity
+from opstend.core.models import REMOTE_ACCESS, Device, Finding, FindingKind, Network, Severity
 from opstend.i18n import tr, trn
 from opstend.network.graph import NetworkGraph, firewall_decision
 
@@ -347,6 +347,8 @@ def wrong_subnet(g: NetworkGraph) -> list[Insight]:
             continue
         by_ip = g.network_for_ip(v.data["ip"])
         by_vlan = g.network_for_vlan(v.data.get("vlan"))
+        if by_ip and by_ip.purpose == REMOTE_ACCESS:
+            continue  # dialled in: no VLAN to sit in
         if by_ip and by_vlan and by_ip.id != by_vlan.id:
             out.append(
                 Insight(
@@ -392,7 +394,11 @@ def segmentation(g: NetworkGraph) -> list[Insight]:
     """Less trusted networks that may reach server networks."""
     out = []
     risky = [n for n in g.networks if n.purpose == "guest" or "iot" in n.name.lower()]
-    servers = [n for n in g.networks if "server" in n.name.lower() or n.purpose == "server"]
+    servers = [
+        n
+        for n in g.networks
+        if n.purpose == "server" or ("server" in n.name.lower() and n.purpose != REMOTE_ACCESS)
+    ]
     for src in risky:
         for dst in servers:
             allowed, why = firewall_decision(g, src, dst)

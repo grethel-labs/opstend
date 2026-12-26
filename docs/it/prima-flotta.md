@@ -18,6 +18,8 @@ gli stessi passi sotto **Primi passi** nel foglio **La tua flotta su un foglio**
 | IA sulla CPU | 1,5 GB per il modello di prova, 6,5 GB per Qwen3.5 4B | 0,4 GB o 2,7 GB per il modello | risponde lentamente; basta per provare Zorec |
 | IA su una GPU | 29 GB per Qwen3.6 35B-A3B, 45 GB per Qwen4 35B-A3B | 23 GB o 36 GB per il modello | una GPU con un driver Vulkan (AMD o Intel vengono scelte da sole) |
 
+Debian 12 ha oggi due limiti: le [applicazioni con elenco di destinazioni consentite](compatibilita.md#cosa-non-e-stato-provato) non si possono ancora installare, e non si può aggiungere alcun percorso di archiviazione, quindi non c'è un backup fuori dalla flotta.
+
 Porte tra le tue macchine:
 
 | Porta | Per cosa | Chi la raggiunge |

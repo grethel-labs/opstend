@@ -15,6 +15,7 @@ import logging
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
@@ -410,6 +411,7 @@ OWN_ENDPOINT = frozenset(
 # Only administrators may approve these, whoever prepared them.
 ADMIN_ONLY = frozenset(
     {
+        "audit.archive",  # takes entries out of the controllers' audit logs
         "settings.change",
         "settings.change_connection",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
@@ -480,6 +482,7 @@ INTERNAL = frozenset(
 # a new action is refused there until it is placed on purpose.
 FREEFORM = frozenset(
     {
+        "audit.archive",  # its run checks the setting, its place and the approval
         "container.adopt",
         "container.protect",
         "container.remove_unprotected",
@@ -3576,6 +3579,12 @@ class LiveBackend:
         if action == "workload.deploy":
             if p.get("from_sandbox"):
                 return await self._deploy_from_sandbox(wl, runner, p)
+            # Never had data here: a new installation, or a failed one that is tried
+            # again. A volume of its name that is not its own is not taken over.
+            never_ran = bool(p.get("fresh")) or bool(doc.get("never_held_data"))
+            if never_ran:  # saved before anything can fail: a removal has to know too
+                doc["never_held_data"] = True
+                await self._save_workload(doc)
             if sandbox_start(doc):
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
@@ -3644,6 +3653,8 @@ class LiveBackend:
                 dns = directory_resolver.container_dns(self.store, host_id)
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
+                if never_ran:
+                    plan = [replace(c, own_of=wl.id) if c.volume else c for c in plan]
                 await backend.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
@@ -3678,6 +3689,7 @@ class LiveBackend:
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
+            doc["never_held_data"] = False  # its volumes are there, and its own
             if wiring:
                 await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
@@ -3817,8 +3829,6 @@ class LiveBackend:
         `later` (see `opstend.workloads.first_start`), then run its checks. Safe to run
         again: a start that is done is seen at once.
         """
-        from dataclasses import replace
-
         from opstend.workloads import first_start, manager
 
         seen_by = first_start.watch(wl, self._adapters().get(wl.adapter or ""))

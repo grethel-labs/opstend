@@ -62,8 +62,65 @@ des autres contrôleurs sont dans le dossier `audit-restored` du répertoire de 
 lisibles seulement par root et le service. Une chaîne qui ne tient pas est restaurée telle
 quelle et signalée ; elle n'arrête pas la restauration.
 
-OpsTend ne supprime aucun journal. Il le signale sur la page d'accueil quand un journal
-dépasse 500 Mo ou quand son disque a peu de place à côté.
+OpsTend ne retire aucune entrée, sauf si vous choisissez un emplacement de stockage pour les années
+terminées (ci-dessous). Il le signale sur la page d'accueil quand un journal dépasse 500 Mo ou
+quand son disque a peu de place à côté.
+
+### Les années terminées, dans un emplacement de stockage
+
+Sous **Paramètres → Sauvegarde OpsTend → Journal d'audit**, vous choisissez l'un de vos
+[emplacements de stockage](sauvegardes.md) ou aucun (par défaut). Ce choix est une tâche qu'une
+personne approuve. Ensuite, quand un contrôleur a des entrées d'une année terminée, OpsTend
+propose la tâche **Sortir les anciennes entrées du journal** ; le réglage d'automatisation des
+sauvegardes dit si elle vous attend.
+
+Chaque contrôleur fait tout pour son propre journal : il écrit un fichier pour l'année, le
+copie vers l'emplacement, le relit de là, vérifie sa chaîne, et seulement alors retire ces
+entrées, en une seule étape avec une entrée `audit.archived` dans son propre journal. Aucun
+nœud ne peut faire retirer quoi que ce soit à un autre. Si quelque chose échoue, tout reste et
+l'exécution suivante est sûre. Les entrées de l'année en cours ne sont jamais déplacées. Un
+contrôleur avec un OpsTend plus ancien, injoignable ou qui ne reçoit pas les identifiants du
+stockage garde son journal : la tâche dit lequel et pourquoi, et l'entrée de l'étape dans le journal indique `partial`. Si aucun contrôleur n'a rien pu sortir, la tâche échoue. Les journaux rangés dans `audit-restored`
+après une restauration ne sont pas sortis.
+
+La page du journal et l'historique d'une tâche disent jusqu'à quelle année des entrées ont été
+sorties, et où. Désactiver ou changer le choix ne ramène rien et ne supprime rien. Si vous
+retirez l'emplacement, la page d'accueil dit que des fichiers y sont encore. Restaurer une
+copie faite avant la sortie d'une année ramène ces entrées ; l'exécution suivante trouve le
+même fichier dans le stockage, le lit et retire seulement les entrées à nouveau. Les versions
+d'OpsTend antérieures à celle qui a mis le journal dans la copie ne peuvent pas vérifier la
+chaîne d'un journal raccourci.
+
+### Lire un fichier sans OpsTend
+
+L'emplacement est un dépôt [restic](https://restic.net) ordinaire. Avec son adresse et son mot
+de passe (affiché quand vous avez ajouté l'emplacement) :
+
+```sh
+restic -r <repository> snapshots --tag opstend-audit
+restic -r <repository> restore <snapshot> --target audit
+```
+
+Un fichier s'appelle `opstend-audit-<node>-<year>-<end>.jsonl.gz` : gzip, un objet JSON par
+ligne. La première ligne dit de quel nœud et de quelle année il s'agit, à quoi fait suite la
+première entrée (`follows`) et l'empreinte de la dernière (`ends`). `follows` d'une année est
+`ends` de l'année précédente ; la plus ancienne entrée encore sur le contrôleur fait suite à
+`ends` du fichier le plus récent. Pour vérifier un fichier :
+
+```python
+import gzip, hashlib, json, sys
+
+lines = [json.loads(line) for line in gzip.open(sys.argv[1], "rt")]
+head, entries = lines[0], lines[1:]
+prev = head["follows"]
+for e in entries:
+    fields = ("at", "actor", "action", "target", "job_id", "outcome", "detail")
+    body = json.dumps({k: e[k] for k in fields}, sort_keys=True, separators=(",", ":"))
+    assert e["prev"] == prev and e["hash"] == hashlib.sha256(f"{prev}\n{body}".encode()).hexdigest()
+    prev = e["hash"]
+assert len(entries) == head["entries"] and prev == head["ends"]
+print("the chain holds:", len(entries), "entries")
+```
 
 ## Il reste un contrôleur
 

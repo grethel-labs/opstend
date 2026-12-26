@@ -98,3 +98,9 @@ con respuestas grabadas ([fuentes de red](../network-sources.md#kinds-of-source)
 servidores arm64 y Mac y teléfonos reales más allá de las pruebas en el navegador no se
 probaron. Consulta la
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
+En Debian 12 hay dos cosas que todavía no funcionan: con su Podman 4.3 no se pueden instalar
+las aplicaciones con una lista de destinos permitidos para sus conexiones salientes, porque su
+proxy de salida no arranca ([#924](https://github.com/grethel-labs/opstend/issues/924)); con su restic 0.14 no se puede añadir ninguna
+ubicación de almacenamiento, así que no hay copia fuera de la flota ([#925](https://github.com/grethel-labs/opstend/issues/925)). El
+almacén de secretos (OpenBao) sí se instala.

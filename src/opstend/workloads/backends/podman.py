@@ -210,6 +210,14 @@ class PodmanBackend:
         found = await runner.run(["podman", "volume", "exists", name], check=False)
         return found.code == 0
 
+    async def volume_application(self, runner: Runner, name: str) -> str:
+        """The application a volume says it belongs to; "" when it says none."""
+        show = '{{index .Labels "opstend.workload"}}'
+        found = await runner.run(
+            ["podman", "volume", "inspect", name, "--format", show], check=False
+        )
+        return found.stdout.strip() if found.code == 0 else ""
+
     # --- lifecycle -----------------------------------------------------------------
 
     async def start_all(
@@ -451,7 +459,10 @@ class PodmanBackend:
     # --- secrets -------------------------------------------------------------------
 
     async def secret_exists(self, runner: Runner, name: str) -> bool:
-        found = await runner.run(["podman", "secret", "exists", name], check=False)
+        # Not `secret exists`: Podman 4.3 (Debian 12) does not know it.
+        found = await runner.run(
+            ["podman", "secret", "inspect", "--format", "{{.ID}}", name], check=False
+        )
         return found.code == 0
 
     async def discard_secret(self, runner: Runner, name: str) -> None:

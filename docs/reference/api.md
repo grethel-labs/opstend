@@ -259,6 +259,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/jobs/{job_id}/end` | operator | End a running job, against the `fingerprint` of the preview you saw |
 | `POST /api/jobs/{job_id}/update-anyway` | operator | For an update of OpsTend that running jobs held up: prepare a job that ends exactly those and updates |
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
+| `GET /api/audit/archive` | viewer | The finished years of the audit log that were moved out, and where they are |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
 | `GET /api/cluster` | viewer | Cluster state: Raft (with each voter's vote), nodes, what happens if each node fails, which node runs which role and why, and discovered systems |
 | `POST /api/cluster/host-changes` | operator | Prepare a typed add, edit or remove request |
@@ -2595,7 +2596,8 @@ Role: **viewer**.
 
 ### `GET /api/events`
 
-The audit log, newest first (at most 500), optionally for one `target`.
+The audit log, newest first (at most 500), optionally for one `target`. Years
+moved out to a storage location are not in it (`/api/audit/archive`).
 
 Role: **viewer**.
 
@@ -2603,6 +2605,12 @@ Role: **viewer**.
 | --- | --- | --- | --- |
 | `target` | query | string |  |
 | `limit` | query | integer |  |
+
+### `GET /api/audit/archive`
+
+The finished years of the audit log that were moved out, and where they are.
+
+Role: **viewer**.
 
 ### `GET /api/stream`
 

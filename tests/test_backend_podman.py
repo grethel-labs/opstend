@@ -205,8 +205,8 @@ async def test_secrets():
     assert not await B.secret_exists(host, "s")
     await B.discard_secret(host, "s")
     assert host.calls == [
-        (["podman", "secret", "exists", "s"], {"check": False}),
-        (["podman", "secret", "exists", "s"], {"check": False}),
+        (["podman", "secret", "inspect", "--format", "{{.ID}}", "s"], {"check": False}),
+        (["podman", "secret", "inspect", "--format", "{{.ID}}", "s"], {"check": False}),
         (["podman", "secret", "rm", "s"], {"check": False}),
     ]
 

@@ -61,8 +61,65 @@ de los demás controladores están en la carpeta `audit-restored` del directorio
 solo pueden leer root y el servicio. Una cadena que no cuadra se restaura tal como está y se
 comunica; no detiene la restauración.
 
-OpsTend no borra ningún registro. Avisa en la página de inicio cuando un registro supera los
-500 MB o cuando queda poco espacio a su lado en el disco.
+OpsTend no quita ninguna entrada, salvo que elijas una ubicación de almacenamiento para los
+años terminados (abajo). Avisa en la página de inicio cuando un registro supera los 500 MB o
+cuando queda poco espacio a su lado en el disco.
+
+### Años terminados en una ubicación de almacenamiento
+
+En **Ajustes → Copia de seguridad de OpsTend → Registro de auditoría** eliges una de tus
+[ubicaciones de almacenamiento](copias-de-seguridad.md) o ninguna (por defecto). La elección es
+una tarea que aprueba una persona. Desde entonces, cuando un controlador tiene entradas de un
+año terminado, OpsTend propone la tarea **Sacar las entradas antiguas del registro**; el ajuste
+de automatización de las copias dice si te espera.
+
+Cada controlador lo hace todo para su propio registro: escribe un fichero del año, lo copia a
+la ubicación, lo vuelve a leer desde allí, comprueba su cadena y solo entonces quita esas
+entradas, en un solo paso junto con una entrada `audit.archived` en su propio registro. Ningún
+nodo puede hacer que otro quite nada. Si algo falla, todo se queda y la siguiente ejecución es
+segura. Las entradas del año en curso nunca se mueven. Un controlador con un OpsTend más
+antiguo, al que no se puede llegar o que no recibe las credenciales del almacenamiento conserva
+su registro: la tarea dice cuál y por qué, y la entrada del paso en el registro dice `partial`. Si ningún controlador pudo sacar nada, la tarea falla. Los registros guardados en `audit-restored` tras una
+restauración no se sacan.
+
+La página del registro y el historial de una tarea dicen hasta qué año se sacaron entradas y
+adónde. Desactivar o cambiar la elección no trae nada de vuelta ni borra nada. Si eliminas la
+ubicación, la página de inicio dice que allí siguen los ficheros. Restaurar una copia hecha
+antes de sacar un año devuelve esas entradas; la siguiente ejecución encuentra el mismo fichero
+en el almacenamiento, lo lee y solo vuelve a quitar las entradas. Las versiones de OpsTend
+anteriores a la que puso el registro en la copia no pueden comprobar la cadena de un registro
+acortado.
+
+### Leer un fichero sin OpsTend
+
+La ubicación es un repositorio [restic](https://restic.net) corriente. Con su dirección y su
+contraseña (mostrada cuando añadiste la ubicación):
+
+```sh
+restic -r <repository> snapshots --tag opstend-audit
+restic -r <repository> restore <snapshot> --target audit
+```
+
+Un fichero se llama `opstend-audit-<node>-<year>-<end>.jsonl.gz`: gzip, un objeto JSON por
+línea. La primera línea dice qué nodo y qué año es, a qué sigue la primera entrada (`follows`)
+y el hash de la última (`ends`). `follows` de un año es `ends` del anterior; la entrada más
+antigua que queda en el controlador sigue a `ends` del fichero más reciente. Para comprobar un
+fichero:
+
+```python
+import gzip, hashlib, json, sys
+
+lines = [json.loads(line) for line in gzip.open(sys.argv[1], "rt")]
+head, entries = lines[0], lines[1:]
+prev = head["follows"]
+for e in entries:
+    fields = ("at", "actor", "action", "target", "job_id", "outcome", "detail")
+    body = json.dumps({k: e[k] for k in fields}, sort_keys=True, separators=(",", ":"))
+    assert e["prev"] == prev and e["hash"] == hashlib.sha256(f"{prev}\n{body}".encode()).hexdigest()
+    prev = e["hash"]
+assert len(entries) == head["entries"] and prev == head["ends"]
+print("the chain holds:", len(entries), "entries")
+```
 
 ## Queda un controlador
 

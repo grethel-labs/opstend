@@ -21,14 +21,15 @@ from opstend.api.auth import RANK, Role
 from opstend.builder import published
 from opstend.core.host_names import name_of
 from opstend.core.models import utcnow
-from opstend.core.policy import Autonomy, Policy
+from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.windows import DAYS
+from opstend.disaster import audit_archive
 from opstend.entry import service as entry
 from opstend.i18n import languages, tr
 from opstend.network import modules as network_modules
 from opstend.network.router import SOURCE
 from opstend.updates import host_mode
-from opstend.workloads import relocate, relocate_job
+from opstend.workloads import locations, relocate, relocate_job
 from opstend.workloads.models import (
     BackupPolicy,
     RecoveryPolicy,
@@ -690,6 +691,76 @@ class Moves(Group):
         rt.audit.record(how.by, "relocation.settings", "relocation", detail=new)
 
 
+class AuditYears(Group):
+    key, page = "audit", "/settings?tab=recovery"
+
+    def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
+        places = [(loc.id, loc.name) for loc in locations.list_locations(rt.store)
+                  if loc.use == "backup"]  # fmt: skip
+        return [Setting("audit/archive-to", tr("Move finished years of the audit log to"),
+                        Kind.CHOICE, ("location",),
+                        tr("Off: every entry stays on its controller. With a storage location, OpsTend writes each finished year into a file there, reads it back, and only then removes those entries here."),
+                        _options(("", tr("Nowhere: keep everything here")), *places))]  # fmt: skip
+
+    def read(self, rt: Runtime, subject: str) -> Doc:
+        return {"location": audit_archive.chosen(rt.store)}
+
+    def default(self, rt: Runtime, subject: str) -> Doc:
+        return {"location": ""}
+
+    def check(self, rt: Runtime, subject: str, doc: Doc) -> Doc:
+        wanted = str(doc.get("location") or "")
+        loc = locations.get(rt.store, wanted) if wanted else None
+        if wanted and (loc is None or loc.use != "backup"):
+            raise Refused(tr("This storage location does not exist."))
+        return {"location": wanted}
+
+    def remarks(self, rt: Runtime, c: Change) -> list[str]:
+        out: list[str] = []
+        loc = locations.get(rt.store, c.new["location"]) if c.new["location"] else None
+        if loc is not None:  # what is approved here takes entries away from then on
+            out.append(
+                tr(
+                    "From then on, finished years of each controller's audit log are written "
+                    "into files at {location}. Once a file is there and read back, those "
+                    "entries are removed from the controller: its own log gets shorter.",
+                    location=loc.name,
+                )
+            )
+            out.append(self._who_starts(rt))
+        if audit_archive.records(rt.store):
+            out.append(
+                tr(
+                    "Files already moved out stay where they are. Nothing is brought back and "
+                    "nothing is deleted."
+                )
+            )
+        return out
+
+    @staticmethod
+    @staticmethod
+    def _who_starts(rt: Runtime) -> str:
+        level = rt.policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE)
+        if level == Autonomy.AUTO:
+            return tr(
+                "In your automation settings “Backups” runs alone: from then on this happens "
+                "by itself, each year, without asking again."
+            )
+        if level == Autonomy.PROPOSE:
+            return tr(
+                "Each year OpsTend proposes the move, and it waits for you (Settings, "
+                "Automation, “Backups”)."
+            )
+        return tr(
+            "In your automation settings “Backups” only reports: nothing is moved until that "
+            "changes."
+        )
+
+    async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:
+        await rt.write({"op": "meta", "key": audit_archive.SETTING, "value": new["location"]})
+        rt.audit.record(how.by, "audit.archive_setting", "audit", detail=new)
+
+
 class OwnProxy(Group):
     key, page, reads = "entry", "/settings?tab=entry", Role.VIEWER
 
@@ -932,7 +1003,7 @@ class PersonOnly(Group):
 
 GROUPS: dict[str, Group] = {
     g.key: g
-    for g in (Automation(), Ai(), Notifications(), NewApps(), Look(), Moves(), OwnProxy(),
+    for g in (Automation(), Ai(), Notifications(), NewApps(), Look(), Moves(), OwnProxy(), AuditYears(),
               Machine(), AppRules(), PersonOnly())
 }  # fmt: skip
 OWN_PAGE = {

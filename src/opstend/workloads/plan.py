@@ -508,6 +508,12 @@ class Command:
     # leaves nothing half done and starts nothing that lives on. Unsaid means it is
     # waited for.
     stoppable: bool = False
+    # The data volume this command creates or deletes.
+    volume: str = ""
+    # For a data volume of an application that never had data: the application a volume
+    # of this name has to belong to, when the host has one already, to be used (create)
+    # or deleted (rm). Unsaid: whatever is there is this application's.
+    own_of: str | None = None
 
 
 def _squid_config(
@@ -1000,12 +1006,12 @@ def podman_plan(
                         "podman",
                         "volume",
                         "create",
-                        "--ignore",
                         "--label",
                         f"opstend.workload={w.id}",
                         vol,
                     ],
                     tr("Create data volume {name}", name=v.name),
+                    volume=vol,
                 )
             )
     as_hash = hashed.variables(w)
@@ -1355,6 +1361,8 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                         ["podman", "volume", "rm", "-f", f"opstend-{w.id}-{v.name}"],
                         tr("Delete data volume {name}", name=v.name),
                         check=False,
+                        volume=f"opstend-{w.id}-{v.name}",
+                        own_of=w.id if w.never_held_data else None,
                     )
                 )
         # What the host knew of the owners of the deleted volumes goes with them.

@@ -66,7 +66,7 @@ test("before the first enabling a person sees who keeps access and names more ne
   await page.getByRole("button", { name: "Turn on safely" }).click();
   const step = page.getByTestId("who-keeps-access");
   await expect(step.getByText("trusted: signed in to OpsTend · you work from here")).toBeVisible();
-  await expect(step.getByText("OpsTend does not know the networks your router hands out")).toBeVisible();
+  await expect(step.getByText("OpsTend does not know every network that is handed to people")).toBeVisible();
   await expect(step.getByTestId("access-left-out")).toContainText("203.0.113.9/32");
   await expect(step.getByTestId("access-unheard")).toContainText("who signed in to OpsTend on cn-2");
   expect(jobs, "no job before the person saw the list").toEqual([]);

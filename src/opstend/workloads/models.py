@@ -368,6 +368,9 @@ class Workload(Localized):
     # Set once its volumes exist on its host: from then on they are never created again
     # by a repair or redeploy.
     has_data: bool = False
+    # A new installation whose volumes were never made or checked: a volume of its name
+    # on the host is its own only if it says so. Unset for everything from before.
+    never_held_data: bool = False
     devices: list[DeviceRequest] = Field(default_factory=list)
     # What its adapter requires of a host, per part (see `workloads.requirements`).
     needs: Needs | None = None

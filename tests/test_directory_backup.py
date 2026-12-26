@@ -48,6 +48,11 @@ class VmHost:
         out, rc = "", 0
         if argv[:3] == ["podman", "exec", directory_serve.NAME] and argv[3] == "ipa-backup":
             out, rc = self.said, self.code
+        elif argv[:3] == ["podman", "volume", "create"]:
+            if "--ignore" in argv:  # Podman 4.3, the one of Debian 12
+                return subprocess.CompletedProcess(argv, 125, "", "Error: unknown flag: --ignore")
+            said = f"Error: volume with name {argv[-1]} already exists: volume already exists"
+            return subprocess.CompletedProcess(argv, 125, "", said)  # from last night
         elif argv[:3] == ["podman", "volume", "inspect"]:
             out = str(self.data if argv[3] == directory_serve.VOLUME else self.keep) + "\n"
         return subprocess.CompletedProcess(argv, rc, out, "")

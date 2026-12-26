@@ -22,6 +22,7 @@ import httpx
 
 from opstend.adapters.base import pinned_context
 from opstend.core.models import (
+    REMOTE_ACCESS,
     Client,
     Device,
     DeviceKind,
@@ -57,8 +58,13 @@ def _norm_mac(mac: str | None) -> str | None:
 def map_networks(raw: list[dict[str, Any]]) -> list[Network]:
     out = []
     for n in raw:
-        if n.get("purpose") in ("wan", "vpn-client", "site-vpn", "remote-user-vpn"):
+        purpose = n.get("purpose", "corporate")
+        if purpose in ("wan", "vpn-client", "site-vpn"):
             continue
+        if purpose == "remote-user-vpn":
+            if n.get("enabled") is False:
+                continue
+            purpose = REMOTE_ACCESS
         out.append(
             Network(
                 id=n["_id"],
@@ -70,7 +76,7 @@ def map_networks(raw: list[dict[str, Any]]) -> list[Network]:
                 gateway=(n.get("ip_subnet") or "").split("/")[0] or None,
                 dhcp_start=n.get("dhcpd_start"),
                 dhcp_stop=n.get("dhcpd_stop"),
-                purpose=n.get("purpose", "corporate"),
+                purpose=purpose,
                 isolated=bool(n.get("network_isolation_enabled")),
                 source="unifi",
             )
@@ -108,8 +114,9 @@ def map_tunnels(raw: list[dict[str, Any]], devices: list[Device]) -> list[Tunnel
 def map_devices(
     raw: list[dict[str, Any]], networks: list[Network], profiles: list[dict[str, Any]]
 ) -> list[Device]:
-    vlan_of = {n.id: n.vlan or 1 for n in networks}
-    all_vlans = sorted({n.vlan or 1 for n in networks})
+    vlans = [n for n in networks if n.purpose != REMOTE_ACCESS]
+    vlan_of = {n.id: n.vlan or 1 for n in vlans}
+    all_vlans = sorted({n.vlan or 1 for n in vlans})
     prof = {p["_id"]: p for p in profiles}
     devices = []
     for d in raw:

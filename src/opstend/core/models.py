@@ -387,6 +387,10 @@ class Device(Stored):
     chassis_id: str | None = None
 
 
+# `Network.purpose` of the addresses a router hands out to people who dial in: not a VLAN.
+REMOTE_ACCESS = "remote-access"
+
+
 class Network(Stored):
     id: str
     name: str

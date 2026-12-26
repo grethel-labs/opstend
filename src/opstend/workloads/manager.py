@@ -448,6 +448,26 @@ async def execute(
                 res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
             else:
                 res = await run()
+        if res.code != 0 and cmd.volume and cmd.check:
+            # Not `volume create --ignore`: Podman 4.3 (Debian 12) does not know it.
+            if "already exists" in res.stderr:
+                if (
+                    cmd.own_of
+                    and await backend_for().volume_application(runner, cmd.volume) != cmd.own_of
+                ):
+                    await _undo(done, runner)
+                    raise RuntimeError(
+                        tr(
+                            "{step}: this host already has a volume named {name}, which does "
+                            "not belong to this application. It was not touched. Install "
+                            "under another short name, or remove the volume on the host if "
+                            "nothing in it is needed.",
+                            step=cmd.describe,
+                            name=cmd.volume,
+                        )
+                    )
+                done.append(cmd)
+                continue
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
             if cmd.argv == [OPSTEND, "prepare-containers"] or (
@@ -664,6 +684,9 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        owner = cmd.own_of
+        if owner and await backend_for(w).volume_application(runner, cmd.volume) != owner:
+            continue  # a volume of this name that never was this application's stays
         await runner.run(cmd.argv, check=False, input_data=data)
     if not publishes_on_host(w):  # the forwarders on the host that passed its ports on
         for cmd in guest_forward.removal_plan(w):

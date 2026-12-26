@@ -38,8 +38,8 @@ class Forgetful(Updating):
             self.expected.add(argv[3])
         if argv[:3] == ["podman", "secret", "rm"]:
             self.secrets.discard(argv[3])
-        if argv[:3] == ["podman", "secret", "exists"]:
-            return Result(argv, 0 if argv[3] in self.secrets else 1, "", "")
+        if argv[:3] == ["podman", "secret", "inspect"]:
+            return Result(argv, 0 if argv[-1] in self.secrets else 1, "", "")
         if argv[:2] == ["podman", "start"] and "upd-" in argv[2] and not self.lost and self.lose:
             self.lost = True
             self.secrets.clear()  # tidied away by the new leader just before the start

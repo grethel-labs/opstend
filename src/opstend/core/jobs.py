@@ -116,6 +116,9 @@ SKIP = "skipped"
 # of its result: that becomes what the job has to say (a restore test that could restore
 # the data but not start the application).
 NOTE = "note"
+# A step that did only part of what it was for puts here what it did and what not: the
+# entry of the log says "partial" with it, never "ok" (the job's words are `NOTE`).
+PARTLY = "partly"
 # A step with this parameter set only runs after a person approved its job while signed
 # in to OpsTend: never the policy, an AI, an API token or a link in a message (the API
 # says who approves). An update without a trial on a copy is such a step.
@@ -469,6 +472,9 @@ class Engine:
             step.effect = await action.preview(step.params, ctx)
             if not step.title:
                 step.title = step.effect
+        if not job.reason and len(job.steps) == 1:  # an action may say why by itself
+            why = getattr(self.registry.get(job.steps[0].action), "reason", None)
+            job.reason = why(job.steps[0].params) if callable(why) else ""
         job.fingerprint = self._fingerprint(job)
         job.drafted_by = DRAFTED_BY.get()
         auto_approve = auto_approve and not needs_a_person(job)
@@ -1088,12 +1094,14 @@ class Engine:
                 job.state = JobState.RUNNING
                 step.state = StepState.DONE
                 completed.append((step, result))
+                partly = made.get(PARTLY) or {}
                 self.audit.record(
                     "opstend",
                     step.action,
                     job.target,
-                    job_id=job.id,
-                    detail={"effect": step.effect},
+                    "partial" if partly else "ok",
+                    job.id,
+                    detail={"effect": step.effect, **partly},
                 )
             except Exception as exc:
                 if self._deposed(job):

@@ -37,7 +37,7 @@ def _why(item: dict[str, Any]) -> str:
 def propose(wanted: list[dict[str, Any]]) -> list[Proposal]:
     return [
         Proposal(
-            Category.SYSTEM,
+            Category(item.get("category") or Category.SYSTEM),
             item["target"],
             item["title"],
             _why(item),

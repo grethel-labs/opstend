@@ -49,6 +49,14 @@ choose **Password** for the private API with a dedicated local account. OpsTend
 sends each job through one API. Existing password-based sources continue using
 their local accounts.
 
+With the private features, OpsTend also reports the networks of the gateway's remote access
+VPN servers (WireGuard, L2TP, OpenVPN) as **Remote access (VPN)**, so that the Proxmox
+firewall offers them by name. They are not VLANs. The official API lists those servers only
+with type, name and whether they are on, without their addresses, so without the private
+features they are not reported. Whether either API names the network of **Teleport** is not
+known. This was built from the shape of the private API's answers and has not been checked on
+a real console.
+
 To switch an app-configured source, add and verify the replacement under a
 different name before removing the previous entry. Check the listed capabilities
 under **Network → Sources** before switching a setup with jobs that use the private API.

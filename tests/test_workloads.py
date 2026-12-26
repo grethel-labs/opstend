@@ -527,8 +527,8 @@ class SecretHost:
         from opstend.adapters.runner import Result
 
         self.calls.append(list(argv))
-        if argv[:3] == ["podman", "secret", "exists"]:
-            return Result(argv, 0 if argv[3] in self.secrets else 1, "", "")
+        if argv[:3] == ["podman", "secret", "inspect"]:
+            return Result(argv, 0 if argv[-1] in self.secrets else 1, "", "")
         if argv[:3] == ["podman", "secret", "rm"]:
             if argv[3] not in self.secrets:
                 return Result(argv, 1, "", f"Error: no secret with name or id {argv[3]}")
@@ -592,7 +592,9 @@ async def test_a_second_deployment_replaces_the_secrets_it_finds(podman):
     assert host.secrets["opstend-jf-egress-config"] != "old"
     assert host.secrets[f"opstend-jf-file-{w.services[0].name}-0"] == "new"
     calls = host.calls
-    exists = calls.index(["podman", "secret", "exists", "opstend-jf-egress-config"])
+    exists = calls.index(
+        ["podman", "secret", "inspect", "--format", "{{.ID}}", "opstend-jf-egress-config"]
+    )
     gone = calls.index(["podman", "secret", "rm", "opstend-jf-egress-config"])
     made = next(i for i, c in enumerate(calls) if c[:3] == ["podman", "secret", "create"])
     assert exists < gone < made, "removed only after it was found, created right after"
