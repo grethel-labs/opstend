@@ -482,6 +482,12 @@ async def test_a_backup_ended_while_the_application_is_stopped_starts_it_again(m
     assert at(log, "podman stop") < at(log, "a: podman start notes-db")
 
 
+def test_the_record_of_an_ended_backup_says_that_it_was_interrupted():
+    from opstend.workloads import backup_ops
+
+    assert str(backup_ops._reason(asyncio.CancelledError())) == "The backup was interrupted."
+
+
 async def test_a_restore_ended_half_way_goes_back_to_todays_data(monkeypatch):
     sleep = asyncio.sleep
     monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))

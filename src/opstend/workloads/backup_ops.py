@@ -1676,5 +1676,7 @@ def restored(current: Workload, record: Backup) -> Workload:
 
 
 def _reason(exc: BaseException) -> str:
+    if isinstance(exc, asyncio.CancelledError):  # says nothing of itself: the job was ended
+        return tr("The backup was interrupted.")
     first = exc.args[0] if exc.args else None
     return first if isinstance(first, str) else str(exc)[:300]
