@@ -588,8 +588,9 @@ that writes `/etc/ssh/sshd_config.d/01-opstend-ssh.conf` (`PasswordAuthenticatio
 first value wins. Nothing is written unless somebody who still has an account signed in with
 a key in the last 90 days; `sshd -t` and the effective settings are checked before SSH is
 reloaded, and the old state comes back if anything is wrong. For a host the internet reaches
-OpsTend offers the job by itself; declining it keeps the passwords. It never changes anything
-without an approved job.
+OpsTend offers the job by itself; declining it keeps the passwords. That answer is a setting of
+the host, **Keep sign-in with passwords over SSH** on its page: switch it off and OpsTend offers
+the job again. It never changes anything without an approved job.
 
 Jobs that fix a security finding have their own rule, **Fix security findings** under
 **Settings → Automation**, separate from network changes. A job you start from a finding always

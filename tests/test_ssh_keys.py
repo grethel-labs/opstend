@@ -24,6 +24,7 @@ from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.security import fleet, scanner
 from opstend.selfmanage.reconciler import Observations, Reconciler
+from opstend.updates import host_mode
 
 KEY = "Accepted publickey for claude from 192.0.2.7 port 50000 ssh2: ED25519 SHA256:x"
 PASSWORD = "Accepted password for claude from 192.0.2.7 port 50001 ssh2"
@@ -192,6 +193,44 @@ async def test_declining_keeps_the_passwords_for_good():
     assert job.state == JobState.AWAITING_APPROVAL
     await r.engine.reject(job.id, "admin")
     assert _offers(r, _seen(), now + timedelta(days=30)) == []
+
+
+def _setting(r):
+    return r.engine.store.get(host_mode.KIND, "linux:entry") or {}
+
+
+async def _declined(r, now):
+    await r.act(r.propose(_seen(), now), now)
+    job = next(j for j in r.engine.list() if j.state == JobState.AWAITING_APPROVAL)
+    await r.engine.reject(job.id, "admin")
+    await r.act(r.propose(_seen(), now), now)
+    return job
+
+
+async def test_the_no_is_a_setting_of_the_host_and_outlives_the_job():
+    r, now = _reconciler(), datetime.now(UTC)
+    job = await _declined(r, now)
+    assert _setting(r)["keep_passwords"] is True
+    r.engine.store.delete("job", job.id)  # thinned out
+    assert _offers(r, _seen(), now + timedelta(days=30)) == []
+
+
+async def test_changing_the_setting_back_brings_the_offer_and_a_new_no_counts():
+    r, now = _reconciler(), datetime.now(UTC)
+    await _declined(r, now)
+    r.engine.store.put(host_mode.KIND, "linux:entry", {**_setting(r), "keep_passwords": False})
+    # At once, and the old rejected job does not set it again.
+    assert len(_offers(r, _seen(), now)) == 1
+    await _declined(r, now)
+    assert _setting(r)["keep_passwords"] is True
+    assert _offers(r, _seen(), now + timedelta(days=30)) == []
+
+
+async def test_the_setting_keeps_what_else_is_set_for_the_host():
+    r, now = _reconciler(), datetime.now(UTC)
+    r.engine.store.put(host_mode.KIND, "linux:entry", {"id": "linux:entry", "updates": "all"})
+    await _declined(r, now)
+    assert _setting(r)["updates"] == "all"
 
 
 def test_the_scanner_names_the_change_for_passwords_only():

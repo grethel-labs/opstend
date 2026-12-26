@@ -22,7 +22,8 @@ from typing import Any
 from opstend.i18n import tr
 from opstend.updates import host_security, host_way_back
 
-KIND = "host_settings"  # one document per machine: {"id", "updates"}
+# One document per machine: {"id", "updates", "keep_passwords", "declined_job"}.
+KIND = "host_settings"
 
 
 class Mode(StrEnum):
