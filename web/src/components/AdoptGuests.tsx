@@ -52,7 +52,7 @@ export function AdoptGuests({ onStart }: { onStart: (taskId: string) => void }) 
         {(c) => (
           <>
             <span className="add-who"><b>{c.name}</b><span className="small muted">{c.address || "–"} · {c.kind}</span>{c.reason && <span className="small muted">{c.reason}</span>}</span>
-            {isAdmin && <Button id={`${id}/guests/${c.guest}/take`} name={t("Take in")} effect="change" by="person" call="POST /api/guests/{}/host-key" disabled={!c.fits && (c.reason || t("This guest cannot be taken in."))} onPress={async () => { await choose(c); return { ok: true }; }} />}
+            {isAdmin && <Button id={`${id}/guests/${c.guest}/take`} name={t("Take in")} effect="change" call="POST /api/guests/{}/host-key" asks={t("OpsTend asks {address} for its key.", { address: c.address || c.name })} disabled={!c.fits && (c.reason || t("This guest cannot be taken in."))} onPress={async () => { await choose(c); return { ok: true }; }} />}
           </>
         )}
       </List>

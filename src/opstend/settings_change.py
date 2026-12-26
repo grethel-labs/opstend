@@ -18,7 +18,7 @@ import copy
 import json
 import re
 import secrets
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -28,6 +28,7 @@ from pydantic import ValidationError
 from opstend import i18n
 from opstend.api.auth import RANK
 from opstend.core.jobs import (
+    ASKS,
     PERSON,
     TERMINAL,
     Context,
@@ -61,6 +62,8 @@ if TYPE_CHECKING:
 
 FEATURE = "settings-job"
 CONNECTIONS_FEATURE = "settings-job-2"
+# A node without it would approve a job that asks for a proof without the proof.
+PROOF_FEATURE = "settings-job-proof"
 ACTIONS = {CHANGE: FEATURE, CHANGE_APP: FEATURE, CONNECT: CONNECTIONS_FEATURE}
 WAITING = SETTINGS_WAITING  # store: a value of a job that waits, sealed
 SEALED = ("private", "secrets")  # parts of a step whose values wait there
@@ -81,6 +84,7 @@ class Change:
     secrets: dict[str, str] = field(default_factory=dict)  # setting -> secret; "" removes it
     person: bool = False  # only a signed-in person may approve it
     tried: Doc | None = None  # what `Group.ready` found, once it was asked
+    asks: str = ""  # the proof the approval asks for, see `Group.asks`
 
 
 # -- what is asked for ------------------------------------------------------------------
@@ -93,6 +97,13 @@ def _said_wrong(exc: ValidationError, settings: list[Setting]) -> Refused:
     about = next((s for s in settings if s.at and s.at == at[: len(s.at)]), None)
     text = str(first["msg"]).removeprefix("Value error, ")
     return Refused(tr("{group}: {name}", group=about.name, name=text) if about else text)
+
+
+def _chosen(item: Any, limits: dict[str, Any]) -> Any:
+    """What an item of a list is chosen by: in a list of objects its `id`."""
+    if limits.get("items") == "object" and isinstance(item, dict):
+        return item.get("id")
+    return item
 
 
 def _within(s: Setting, value: Any) -> None:
@@ -117,7 +128,7 @@ def _within(s: Setting, value: Any) -> None:
     elif s.kind is Kind.LIST and value not in limits.get("words", []):
         if not isinstance(value, list):
             why = tr("A list is needed.")
-        elif options and (wrong := [str(v) for v in value if v not in options]):
+        elif options and (wrong := [str(v) for v in value if _chosen(v, limits) not in options]):
             why = tr("Not possible: {values}.", values=", ".join(wrong)[:200])
     if why:
         raise Refused(tr("{group}: {name}", group=s.name, name=why))
@@ -351,6 +362,15 @@ def _now_in_effect(c: Change, known: dict[str, Setting]) -> list[str]:
 
 
 def _held_back(rt: Runtime, changes: list[Change]) -> None:
+    # Every node, also one that is down: it may lead when the job is approved.
+    if any(c.asks for c in changes) and (behind := old_nodes(rt, PROOF_FEATURE)):
+        raise HeldBack(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older version would approve "
+                "this change without your proof.",
+                names=", ".join(behind),
+            )
+        )
     needed = {ACTIONS[c.group.action] for c in changes}
     if old := sorted({n for f in needed for n in old_nodes(rt, f, up_only=True)}):
         raise HeldBack(
@@ -391,12 +411,20 @@ async def prepare(
     *,
     in_person: bool = False,
     reviewed: tuple[str, ...] = (),
+    proven: Collection[str] = (),
 ) -> Job:
-    """The job for what is to change, waiting for approval."""
+    """The job for what is to change, waiting for approval. `proven`: the proofs a signed-in
+    administrator gave in this very request; the approval does not ask for them again."""
     changes = list(changes)
+    for c in changes:
+        asks = c.group.asks(rt, c)
+        c.asks = "" if asks in proven else asks
+        c.person = c.person or bool(c.asks)
     _held_back(rt, changes)
     for c in changes:
-        if c.tried is None:
+        if c.asks == "key":
+            c.tried = {}  # the service is asked once there is a key
+        elif c.tried is None:
             c.tried = await c.group.ready(rt, c.new, c.secrets)
     await _replace_earlier(rt, user, {k for c in changes for k in [*c.values, *c.secrets]})
     steps: list[Step] = []
@@ -408,6 +436,7 @@ async def prepare(
                 "in_person": in_person,
                 "reviewed": list(reviewed) if c.group.key == "automation" else [],
                 **({PERSON: True} if c.person else {}),
+                **({ASKS: c.asks, "shown": c.group.shown(rt, c)} if c.asks else {}),
             }
             steps.append(Step(action=c.group.action, params=params))
         one = len(changes) == 1
@@ -432,6 +461,22 @@ def _settings_of(job: Job) -> set[str]:
 
 def _staged(job: Job) -> list[str]:
     return [str(v) for s in job.steps for p in SEALED for v in s.params[p].values()]
+
+
+def proof_of(job_id: str) -> str:
+    """Where the key given with the approval of a job waits for its run."""
+    return f"proof-{job_id}"
+
+
+async def keep_proof(rt: Runtime, job_id: str, typed: dict[str, str]) -> None:
+    key = proof_of(job_id)
+    doc = rt.vault.inside(key, json.dumps(typed), "Setting waiting for approval", WAITING)
+    await rt.write({"op": "put", "kind": WAITING, "id": key, "data": doc})
+
+
+def proposed(rt: Runtime, step: Step) -> Doc:
+    """What a step would save, for whoever checks a proof against it."""
+    return cast(_Change, rt.engine.registry.get(step.action)).change(step.params).new
 
 
 def readers(job: Job) -> int:
@@ -554,10 +599,12 @@ class _Change:
             raise JobError(i18n.said(exc)) from exc
         self.rt.publish({"type": "settings", "group": c.group.key})
 
-    async def _ready(self, params: dict[str, Any]) -> Change:
+    async def _ready(self, params: dict[str, Any], job_id: str) -> Change:
         """The change, checked and tried again; until here nothing is written."""
         try:
             c = self.change(params)
+            if params.get(ASKS) == "key":
+                c.secrets |= self._open(proof_of(job_id))
             c.new = _checked(self.rt, c.group, c.subject, c.new)
             await c.group.ready(self.rt, c.new, c.secrets)
         except (JobError, Refused) as exc:
@@ -565,7 +612,7 @@ class _Change:
         return c
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
-        c = await self._ready(params)
+        c = await self._ready(params, ctx.job.id)
         before = self._now(c, params["set"])
         by = ctx.job.approved_by or ctx.job.requested_by
         await self._save(c, Saving(by=by, secrets=c.secrets, in_person=params["in_person"],
@@ -585,7 +632,7 @@ class _Change:
         for key, value in {**result.get("before", {}), **private}.items():
             known[key].put(c.new, value)
         await self._save(c, Saving(by="opstend"))
-        if c.secrets:
+        if c.secrets or params.get(ASKS) == "key":
             raise Kept  # the secret that was there before is not known any more
 
 
@@ -595,7 +642,7 @@ def register(rt: Runtime) -> None:
 
     async def ended(job: Job) -> None:
         if job.state in TERMINAL and _mine(job):
-            for staged in _staged(job):
+            for staged in [*_staged(job), proof_of(job.id)]:
                 await _drop(rt, staged)
 
     rt.engine.on_change(ended)
@@ -604,7 +651,8 @@ def register(rt: Runtime) -> None:
 async def tick(rt: Runtime) -> None:
     """Now and then on the leader: clear a value no job waits for (a leader that stopped
     between the two writes). A young one is left: `prepare` writes it before its job."""
-    waiting = {x for j in rt.engine.list(open_only=True) if _mine(j) for x in _staged(j)}
+    open_jobs = [j for j in rt.engine.list(open_only=True) if _mine(j)]
+    waiting = {x for j in open_jobs for x in [*_staged(j), proof_of(j.id)]}
     for doc in rt.store.list(WAITING):
         young = datetime.now(UTC) - datetime.fromisoformat(doc["updated_at"]) < BEING_MADE
         if doc["id"] not in waiting and not young:

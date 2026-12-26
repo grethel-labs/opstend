@@ -18,5 +18,5 @@ export function ReadAgain({ candidates, onRead }: { candidates: Judged[]; onRead
       .then(() => window.setTimeout(() => { setBusy(false); onRead(); }, 8000));
     return { ok: true } as const;
   };
-  return <div className="item"><Button id="read-again" name={busy ? t("Reading…") : t("Read these hosts again")} effect="change" by="person" call="POST /api/hosts/{}/read" busy={busy} onPress={read} /></div>;
+  return <div className="item"><Button id="read-again" name={busy ? t("Reading…") : t("Read these hosts again")} effect="change" call="POST /api/hosts/{}/read" busy={busy} onPress={read} /></div>;
 }

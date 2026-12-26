@@ -15,7 +15,7 @@ type Press =
   | { effect: "look" | "draft"; onPress: () => unknown }
   | { effect: "change"; onPress: () => Promise<ActionResult> };
 
-export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call"> & {
+export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call" | "asks"> & {
   /** What the action is called in the index: "restart". */
   action?: string;
   look?: ButtonLook;
@@ -39,13 +39,13 @@ export type ButtonProps = Named & Data & Press & Pick<ActionSpec, "by" | "call">
 export const buttonClass = (look: ButtonLook, small = false) =>
   ["btn", { plain: "", primary: "primary", danger: "danger", quiet: "ghost" }[look], small ? "small" : ""].filter(Boolean).join(" ");
 
-export function Button({ id, name, effect, onPress, by, call, action = "press", look = "plain", small = false, icon, iconOnly = false, busy = false, disabled = false, submit = false, pressed, children = name, ...data }: ButtonProps) {
+export function Button({ id, name, effect, onPress, by, call, asks, action = "press", look = "plain", small = false, icon, iconOnly = false, busy = false, disabled = false, submit = false, pressed, children = name, ...data }: ButtonProps) {
   const run = async (): Promise<ActionResult> => {
     const result = await onPress();
     return effect === "change" ? (result as ActionResult) : { ok: true };
   };
   const spec: ControlSpec | null = id === null ? null
-    : { id, kind: "button", name, state: busy ? "busy" : disabled ? "off" : undefined, disabled: disabled || undefined, actions: [{ name: action, effect, by, call, run }] };
+    : { id, kind: "button", name, state: busy ? "busy" : disabled ? "off" : undefined, disabled: disabled || undefined, actions: [{ name: action, effect, by, call, asks, run }] };
   return (
     <button {...data} {...useElement(spec)} type={submit ? "submit" : "button"} className={buttonClass(look, small)} data-gives=""
       disabled={busy || Boolean(disabled)} title={disabled || (iconOnly ? name : undefined)} aria-label={iconOnly ? name : undefined} aria-busy={busy || undefined} aria-pressed={pressed}

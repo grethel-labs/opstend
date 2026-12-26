@@ -145,7 +145,7 @@ export function AddSoftware() {
           </div>
           <div className="app-step-bar">
             <Button id="new/from/build" name={busy === "ai" ? t("Reading …") : t("Build the adapter with AI")} icon="plus" look="primary" effect="change" disabled={(!ready || busy !== null) && t("Give a repository, or instructions and a name.")} submit onPress={build} />
-            <Button id="new/from/rules" name={busy === "rules" ? t("Reading …") : t("Without AI: draft with fixed rules")} effect="change" disabled={(!repo || busy !== null) && t("Give a repository.")} onPress={byRules} />
+            <Button id="new/from/rules" name={busy === "rules" ? t("Reading …") : t("Without AI: draft with fixed rules")} effect="change" call="POST /api/catalog/draft" asks={t("OpsTend reads {repository} to draft an adapter.", { repository: repo })} disabled={(!repo || busy !== null) && t("Give a repository.")} onPress={byRules} />
           </div>
           </form>
         </Section>

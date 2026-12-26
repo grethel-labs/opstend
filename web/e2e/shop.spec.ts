@@ -67,7 +67,6 @@ test("the status line says when it looked; Look now asks for a look", async ({ p
   await page.goto("/#/apps");
   await expect(page.getByTestId("shop-status")).toContainText("3 sources");
   await page.getByRole("button", { name: "Look now" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Look now" }).click();
   await expect.poll(() => asked).toEqual(["look"]);
   await expect(page.getByTestId("update-default")).toContainText("Fully automatic with Zorec");
 });

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type AuditEntry, type Job } from "../api";
+import { useProof } from "../components/ApprovalProof";
 import { PanelResult } from "../components/Panel";
 import { waitsAt } from "../components/firewallWaits";
 import { Loading } from "../components/Loading";
@@ -133,6 +134,7 @@ export function JobDetail({ id }: { id: string }) {
   const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   const whole = useWholeValues(data?.job ?? null);
+  const proof = useProof("decide/proof", data?.job ?? null);
   if (!data) return <Loading />;
   const j = data.job;
   const assessment = j.state === "succeeded" ? j.steps.find((step) =>
@@ -143,7 +145,8 @@ export function JobDetail({ id }: { id: string }) {
   async function act(kind: "approve" | "reject"): Promise<ActionResult> {
     setError(null);
     try {
-      await api.post(`/api/jobs/${j.id}/${kind}`, kind === "approve" ? { fingerprint: j.fingerprint } : { reason: "" });
+      await api.post(`/api/jobs/${j.id}/${kind}`, kind === "approve" ? { fingerprint: j.fingerprint, ...proof.body } : { reason: "" });
+      proof.forget();
       reload();
       return { ok: true, job: j.id };
     } catch (e) {
@@ -197,6 +200,7 @@ export function JobDetail({ id }: { id: string }) {
             {blocked ?? (byPolicy ? t("The policy approved this job, so the kill switch holds it. Approve it yourself to let it run anyway.")
               : t("Review the steps. After approval OpsTend runs them and reads the result back."))}
           </Text>
+          {proof.fields}
           <div className="row">
             {!byPolicy && <Button id="decide/reject" name={t("Reject")} effect="change" by="person" call="POST /api/jobs/{}/reject" disabled={blocked ?? false} onPress={() => act("reject")} />}
             <Button id="decide/approve" name={t("Approve")} look={byPolicy ? "plain" : "primary"} icon="check" effect="change" by="person" call="POST /api/jobs/{}/approve" disabled={blocked ?? false} onPress={() => act("approve")} />

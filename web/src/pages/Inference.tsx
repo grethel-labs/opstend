@@ -313,7 +313,7 @@ function Discovered({ engine, discovery, models, start, reload }: {
               {t("This engine has no scanner rules (YARA-X), so it cannot verify files. Adding a discovered model stays closed until it does. Adding from Hugging Face by hand works as before, without this scan.")}
             </div>
           )}
-          {admin && <div><Button id={`${base}/refresh`} name={t("Read the repositories again")} effect="change" by="person" call="POST /api/model-table/refresh" onPress={refresh} /></div>}
+          {admin && <div><Button id={`${base}/refresh`} name={t("Read the repositories again")} effect="change" call="POST /api/model-table/refresh" asks={t("OpsTend asks the model repositories of {engine} what is new.", { engine: engine.name })} onPress={refresh} /></div>}
           {error && <div className="banner warn small" role="alert">{error}</div>}
           <List id={`${base}/candidates`} name={t("Discovered models on {engine}", { engine: engine.name })} items={discovery.candidates}
             idOf={(c) => enc(`${c.repository}@${c.revision}`)} nameOf={(c) => c.repository}>

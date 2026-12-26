@@ -85,7 +85,7 @@ export function SourceBuildCard({ adapterId, build, built, onSaved }: { adapterI
                   + ": " + Object.entries(b.licenses.counts ?? {}).filter(([, n]) => n > 0).map(([c, n]) => `${c} ${n}`).join(", ")
                 : t("License report incomplete: {reason}", { reason: b.licenses.reason ?? "" })
               : t("No license report")}
-            {isAdmin && <> <Button id={`${base}/image-${b.image_id.slice(7, 19)}/licenses`} name={t("Make a license report")} small look="quiet" effect="change" onPress={() => askLicenses(b.image_id)} /></>}
+            {isAdmin && <> <Button id={`${base}/image-${b.image_id.slice(7, 19)}/licenses`} name={t("Make a license report")} small look="quiet" effect="change" call="POST /api/images/{}/licenses" onPress={() => askLicenses(b.image_id)} /></>}
           </Fact>
         ))}
       </Facts>

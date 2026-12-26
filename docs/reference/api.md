@@ -112,7 +112,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `DELETE /api/storage/locations/{location_id}` | admin (web app only) | Remove a location and its secrets |
 | `POST /api/storage/locations/{location_id}/check` | admin (web app only) | Test a location now from every machine of yours; the answer is what each machine saw and, where the storage can tell, how much room is left |
 | `POST /api/storage/locations/{location_id}/sign-in` | admin (web app only) | Sign in to an Internxt location again (after a password change or when it asked for a two-factor code) |
-| `PUT /api/storage/rules` | admin (web app only) | Say which locations every backup is copied to (in this order) and how many copies each keeps |
+| `PUT /api/storage/rules` | admin | Say which locations every backup is copied to (in this order) and how many copies each keeps |
 | `GET /api/secrets/applications` | admin | Every application with what it holds: counts of settings, secrets and subscription credentials, where they lie in OpenBao, and what needs a person; those that need one first (docs/design-app-config.md) |
 | `GET /api/secrets` | admin | Where the secrets of applications live, and how OpenBao is (never a value) |
 | `POST /api/secrets/openbao` | admin (web app only) | Run OpenBao as a system service and move every secret that belongs there into it: one job with a preview |
@@ -234,7 +234,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/directory/vm` | admin | The Directory VM OpsTend runs, if any, and the Proxmox VE servers it can make one on, with their bridges |
 | `POST /api/directory/vm` | admin | Preview the job that makes the Directory's own VM on a Proxmox VE server and adds it as a node without a vote |
 | `POST /api/directory/admin-password` | admin (web app only) | The password of the administrator `admin` of the Directory OpsTend runs in its own VM |
-| `PUT /api/directory/external` | admin (web app only) | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
+| `PUT /api/directory/external` | admin | Switch the fleet to an existing FreeIPA endpoint after verifying the private address, certificate hostname and independently pinned CA |
 | `POST /api/directory/account` | admin (web app only) | Make OpsTend's own account in the selected Directory: role `OpsTend` (DNS, hosts, host enrollment, people, groups) and user `opstend` |
 | `GET /api/system-services` | viewer | Every slot the system needs and what fills it: built in, run by OpsTend, external, not set up, or not possible yet |
 | `GET /api/web-apps` | viewer | Every hosted service with a web interface of its own, ordered by name |
@@ -902,9 +902,10 @@ Role: **admin (web app only)**.
 Switch the fleet to an existing FreeIPA endpoint after verifying the private
 address, certificate hostname and independently pinned CA. Does not migrate
 identities. Prepares a job (`202`), which verifies them again; only an administrator
-signed in to the web app approves it.
+signed in to the web app approves it, and for a job prepared with an API token
+confirms the CA fingerprint they compared.
 
-Role: **admin (web app only)**.
+Role: **admin**.
 
 Body (`ExternalConnection`):
 
@@ -2246,7 +2247,8 @@ Body (`Trial`):
 Use a vulnerability data service that runs elsewhere. It is tested at once
 (status and a real query, `tested`); only for a service that answers a job is
 prepared (`202`), and it is tested again before it is saved. The key is stored
-encrypted and never shown again; a new address needs the key again. While
+encrypted and never shown again; a new address needs the key again, and a job
+prepared with an API token without it asks the approver for it. While
 OpsTend sets up its own service (`pending`), your choice stays: that setup
 does not switch to the new service.
 
@@ -2502,9 +2504,10 @@ Body (`InternxtSignIn`):
 
 Say which locations every backup is copied to (in this order) and how many
 copies each keeps. An unknown location is refused. Prepares a job (`202`), which
-only an administrator signed in to the web app approves.
+only an administrator signed in to the web app approves. In the web app, send your
+own password here; a job prepared with an API token asks the approver for it.
 
-Role: **admin (web app only)**.
+Role: **admin**.
 
 Body (`RulesBody`):
 
@@ -4923,7 +4926,9 @@ Role: **viewer**.
 Approve a previewed job; it runs on the cluster leader. Send the `fingerprint` of the
 preview you saw: if the facts changed since, approval is refused. Some jobs only a
 person signed in to the web app can approve (an update without a trial on a copy):
-with an API token they are refused.
+with an API token they are refused. A step with `asks` needs a proof with the
+approval: your own `password`, the CA fingerprint you `compared` with `shown`, or the
+`key` of the service; only an administrator gives it.
 
 Role: **operator**.
 
@@ -4936,6 +4941,9 @@ Body (`opstend__api__app__Approve`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `fingerprint` | string |  |  |
+| `password` | string |  | Your own password |
+| `compared` | string |  | The CA fingerprint |
+| `key` | string |  | The key of the service |
 
 ### `POST /api/jobs/{job_id}/reject`
 

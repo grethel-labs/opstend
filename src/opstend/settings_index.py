@@ -150,6 +150,16 @@ class Group:
         """Refuse what this person may not choose; whether a person has to approve it."""
         return False
 
+    def asks(self, rt: Runtime, c: Change) -> str:
+        """The proof only a person can give for this change: "password", "fingerprint",
+        "key" or none. It is given with the approval (`api.proof`), unless who prepared the
+        change gave it in that same request."""
+        return ""
+
+    def shown(self, rt: Runtime, c: Change) -> str:
+        """What the approver compares their proof with."""
+        return ""
+
     def fits(self, rt: Runtime, c: Change) -> None:
         """Refuse a change whose values and secrets do not go together. Asks nobody else."""
 
