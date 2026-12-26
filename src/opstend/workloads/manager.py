@@ -14,6 +14,7 @@ from pydantic import Field
 
 from opstend import i18n
 from opstend.adapters.runner import CommandError, Runner
+from opstend.core import inflight
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
@@ -442,10 +443,11 @@ async def execute(
             if asyncio.iscoroutine(result):
                 await result
         run = functools.partial(runner.run, cmd.argv, check=False, input_data=stdin, timeout=900)
-        if podman_backend.is_pull(cmd.argv):
-            res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
-        else:
-            res = await run()
+        with inflight.stoppable(cmd.stoppable):
+            if podman_backend.is_pull(cmd.argv):
+                res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
+            else:
+                res = await run()
         if res.code != 0 and cmd.check:
             await _undo(done, runner)
             if cmd.argv == [OPSTEND, "prepare-containers"] or (

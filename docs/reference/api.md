@@ -4902,7 +4902,8 @@ Role: **operator**.
 ### `POST /api/jobs/{job_id}/end`
 
 End a running job, against the `fingerprint` of the preview you saw. Only a
-person signed in to the web app; asked again while it takes back, it stops that.
+person signed in to the web app; asked again while it takes back, it stops that,
+and asked again while a command from before a restart holds it, it frees the target.
 
 Role: **operator**.
 

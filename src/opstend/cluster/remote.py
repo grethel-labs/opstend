@@ -18,19 +18,43 @@ import httpx
 
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError, Result, Runner
+from opstend.core import inflight
 from opstend.core.inflight import counted
+
+ASK = 5.0  # seconds to reach a node, or to hear what runs there
 
 
 class ClusterRunner(Runner):
     def __init__(
-        self, url: Callable[[], str | None], context: Callable[[], ssl.SSLContext]
+        self,
+        url: Callable[[], str | None],
+        context: Callable[[], ssl.SSLContext],
+        node_id: str = "",
     ) -> None:
         super().__init__()
+        self._node_id = node_id
         self._url = url
         self._context = context
 
     def available(self, program: str) -> bool:
         return True
+
+    @property
+    def machine(self) -> str | None:
+        return self._node_id or None
+
+    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+        url = self._url()
+        if not url:
+            raise ConnectionError("the node is not reachable")
+        # A node that is off is noticed quickly; only stopping takes a while to answer.
+        limit = httpx.Timeout(40 if stop else ASK, connect=ASK)
+        async with httpx.AsyncClient(verify=self._context(), timeout=limit) as client:
+            resp = await client.post(f"{url}/cluster/commands", json={"key": key, "stop": stop})
+        if resp.status_code != 200:  # a node of an earlier version has no such path
+            return None
+        found = resp.json().get("commands")
+        return [bool(x) for x in found] if isinstance(found, list) else None
 
     @counted
     async def run(
@@ -52,6 +76,8 @@ class ClusterRunner(Runner):
             "timeout": limit,
             "stdin": base64.b64encode(input_data).decode() if input_data is not None else None,
         }
+        if key := inflight.key():
+            body |= {"key": key, "stoppable": inflight.is_stoppable()}
         async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 403:
@@ -60,8 +86,10 @@ class ClusterRunner(Runner):
             raise ConnectionError(resp.json().get("detail", "the node's agent did not answer"))
         resp.raise_for_status()
         data = resp.json()
-        result = Result(argv, int(data["code"]), data["stdout"], data["stderr"])
-        if check and result.code != 0:
+        result = Result(
+            argv, int(data["code"]), data["stdout"], data["stderr"], bool(data.get("stopped"))
+        )
+        if check and result.code != 0 and not result.stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
 
@@ -84,6 +112,8 @@ class ClusterRunner(Runner):
         body: dict[str, Any] = {"argv": argv, "env": {}, "timeout": timeout, "stdin_openbao": path}
         if input_data is not None:
             body["stdin"] = base64.b64encode(input_data).decode()
+        if job_key := inflight.key():
+            body |= {"key": job_key, "stoppable": inflight.is_stoppable()}
         async with httpx.AsyncClient(verify=self._context(), timeout=timeout + 15) as client:
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 503:
@@ -96,7 +126,9 @@ class ClusterRunner(Runner):
             raise RuntimeError(resp.json().get("detail", "refused"))
         resp.raise_for_status()
         data = resp.json()
-        return Result(argv, int(data["code"]), data["stdout"], data["stderr"])
+        return Result(
+            argv, int(data["code"]), data["stdout"], data["stderr"], bool(data.get("stopped"))
+        )
 
 
 class Machines(Mapping[str, Linux]):
@@ -131,7 +163,7 @@ class Machines(Mapping[str, Linux]):
                 adapter = Linux(
                     host_id,
                     node.get("address", ""),
-                    ClusterRunner(self._url_of(str(node["id"])), self._context),
+                    ClusterRunner(self._url_of(str(node["id"])), self._context, str(node["id"])),
                     site=node.get("site", "default"),
                 )
                 self._cache[host_id] = adapter

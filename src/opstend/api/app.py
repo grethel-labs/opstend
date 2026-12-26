@@ -2109,7 +2109,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         back, what stays, and how long a command under way may still take."""
         known_job(job_id)
         try:
-            return dump(rt.engine.end_preview(job_id))
+            said = rt.engine.end_preview(job_id)
+            return dump({**said, "how": await rt.engine.how_it_ends(job_id)})
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
 
@@ -2118,10 +2119,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         job_id: str, body: EndJob, request: Request, s: Session = Depends(operator)
     ) -> Any:
         """End a running job, against the `fingerprint` of the preview you saw. Only a
-        person signed in to the web app; asked again while it takes back, it stops that."""
+        person signed in to the web app; asked again while it takes back, it stops that,
+        and asked again while a command from before a restart holds it, it frees the target."""
         may_decide(request, s, known_job(job_id).steps)
         try:
-            return dump(await rt.engine.end(job_id, s.user, body.fingerprint))
+            return dump(await rt.engine.end(job_id, s.user, body.fingerprint, release=True))
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
 

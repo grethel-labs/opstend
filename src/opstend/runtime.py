@@ -458,6 +458,9 @@ class Runtime:
             is_leader=lambda: self.raft.role == Role.LEADER,
             writer=self.write,
         )
+        self.engine.node_id = lambda: self.config.node.id
+        self.engine.runner_of = self._runner_of
+        self.engine.is_gone = self._node_gone
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -2709,8 +2712,16 @@ class Runtime:
         """
         waiting = self._interrupted()
         self._stuck = {j.id: self._stuck[j.id] for j in waiting if j.id in self._stuck}
-        for job in waiting:
+        # Asked together: a machine that does not answer delays no other job.
+        held = await asyncio.gather(
+            *(self.engine.hold(job.id) for job in waiting), return_exceptions=True
+        )
+        for job, waits in zip(waiting, held, strict=True):
             try:
+                if isinstance(waits, BaseException):
+                    raise waits
+                if waits:
+                    continue
                 try:
                     adopted = await self.engine.adopt(job.id)
                 except NotStored as exc:  # no reason to end it; its target stays taken
@@ -2726,6 +2737,22 @@ class Runtime:
             except Exception as exc:  # not even that could be written: the next round tries
                 log.exception("job %s could not be ended", job.id)
                 self._not_written(job, exc)
+
+    def _node_gone(self, node_id: str) -> bool:
+        """Whether a node is down or no longer part of the fleet, so that nothing is
+        waited for on it. The leader judges it, the same way it moves a node's roles."""
+        if node_id in (self.config.node.id, "ssh"):
+            return False
+        node = self.store.get("node", node_id)
+        return node is None or node.get("state") in (NodeState.DOWN, NodeState.LEFT)
+
+    def _runner_of(self, node_id: str) -> Runner | None:
+        """What asks a node about commands from before a restart; None if nothing can (a
+        machine reached over SSH, a node that is gone)."""
+        try:
+            return self.runner_for(node_id)
+        except ConnectionError:
+            return None
 
     def _not_written(self, job: Job, why: BaseException | None) -> None:
         rounds = self._stuck.get(job.id, (0, job, ""))[0]

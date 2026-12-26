@@ -40,6 +40,7 @@ RUNNING_NOTES = frozenset(
 # What is read from the fleet again and again; it does not make a new copy necessary.
 OBSERVED = frozenset(
     {
+        "job_commands",  # which running commands to ask for; no part of a copy at all
         "guest",
         "host",
         "update",
