@@ -199,6 +199,8 @@ running() {
 NOW="$(basename "$(readlink "$PREFIX/current" 2>/dev/null || true)")"
 # Settings are stored where OpsTend keeps its data; without it, going back loses none.
 STORE="$(sed -n 's/^data_dir: *//p' "$CONF/opstend.yaml" 2>/dev/null | head -n1)"
+# As YAML reads it: without a comment behind it, quotes around it and blanks at its end.
+STORE="$(printf '%s' "$STORE" | sed -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")"
 STORE="${STORE:-$DATA}/state.db"
 # 0: not an earlier version. Compared by the shell, so that a broken release can still be
 # repaired; a pre-release sorts before its release.

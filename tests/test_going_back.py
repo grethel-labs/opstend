@@ -196,6 +196,19 @@ def test_a_machine_that_stores_nothing_is_not_asked(tmp_path):
     assert "went-on" in _installer(tmp_path, told=None, running=False, stored=False)
 
 
+@needs_sh
+@pytest.mark.parametrize(
+    "written", ["{}", '"{}"', "'{}'", "{}  # where it is", '"{}" # where', "{}   "]
+)
+def test_the_installer_finds_the_data_however_the_path_is_written(tmp_path, written):
+    elsewhere = tmp_path / "data"
+    elsewhere.mkdir()
+    (elsewhere / "state.db").write_text("")
+    (tmp_path / "opstend.yaml").write_text(f"data_dir: {written.format(elsewhere)}\n")
+    out = _installer(tmp_path, told=None, running=False, stored=False)
+    assert "DIE" in out
+
+
 def test_the_list_of_a_node_reaches_the_cluster_bounded():
     from opstend.cluster.node import _update_result
 
