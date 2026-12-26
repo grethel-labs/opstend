@@ -1,0 +1,92 @@
+[
+ {
+  "language": "de",
+  "english": "Check the image.",
+  "text": "Prüfen Sie das Image.",
+  "other_form": true
+ },
+ {
+  "language": "de",
+  "english": "You approve every change.",
+  "text": "Sie geben jede Änderung frei.",
+  "other_form": true
+ },
+ {
+  "language": "de",
+  "english": "It starts again when its host is back.",
+  "text": "Sie startet wieder, wenn ihr Host zurück ist.",
+  "other_form": false
+ },
+ {
+  "language": "de",
+  "english": "Its host is gone.",
+  "text": "Ihr Host ist weg.",
+  "other_form": false
+ },
+ {
+  "language": "es",
+  "english": "Enter the address first.",
+  "text": "Introduzca primero la dirección.",
+  "other_form": true
+ },
+ {
+  "language": "es",
+  "english": "You approve it.",
+  "text": "Usted lo aprueba.",
+  "other_form": true
+ },
+ {
+  "language": "es",
+  "english": "Its libraries take this secret.",
+  "text": "Sus bibliotecas aceptan este secreto.",
+  "other_form": false
+ },
+ {
+  "language": "es",
+  "english": "Enter the address first.",
+  "text": "Introduce primero la dirección.",
+  "other_form": false
+ },
+ {
+  "language": "fr",
+  "english": "Try again.",
+  "text": "Réessaie.",
+  "other_form": true
+ },
+ {
+  "language": "fr",
+  "english": "Your keys",
+  "text": "Tes clés",
+  "other_form": true
+ },
+ {
+  "language": "fr",
+  "english": "Checks every repository.",
+  "text": "Vérifie chaque dépôt.",
+  "other_form": false
+ },
+ {
+  "language": "it",
+  "english": "Look at the image.",
+  "text": "Controlli l'immagine.",
+  "other_form": true
+ },
+ {
+  "language": "it",
+  "english": "Checks: {checks}",
+  "text": "Controlli: {checks}",
+  "other_form": false
+ },
+ {
+  "language": "it",
+  "english": "Save a new token.",
+  "text": "Salvate un nuovo token.",
+  "other_form": true
+ },
+ {
+  "language": "it",
+  "english": "Shown once.",
+  "text": "Mostrate una sola volta.",
+  "other_form": false
+ }
+]
