@@ -3661,6 +3661,13 @@ class LiveBackend:
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
+                if (wl.guest or {}).get("forwarded") and self.guests is not None:
+                    # A port that changed is passed on by the machine's host as well.
+                    passed = await self.guests(
+                        "forward",
+                        {"workload": wl.id, "definition": wl.model_dump(mode="json")},
+                    )
+                    doc["guest"] = passed["guest"]
                 if not later and all(t.get("ok") for t in doc["tests"]):
                     await apply_settings.apply_all(wl, runner, self.vault)
             except Exception as exc:

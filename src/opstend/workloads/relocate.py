@@ -598,7 +598,9 @@ async def relocate(
         # The old copy stays: stopped, and not to start again by itself. Only when that
         # holds is the move done: else everything goes back. On the same host the
         # forwarders are the new place's by now (they carry the same names).
-        off = [n for n in names if "-in-" not in n or target.side.host_id != source.host_id]
+        # (A machine's ports are passed on by the old host too: `Target.reach`.)
+        apart = target.side.host_id != source.host_id and target.reach is None
+        off = [n for n in names if "-in-" not in n or apart]
         await _set_policies(backend, source.runner, current, off, "no")
     except BaseException as exc:
         log.warning("relocation of %s failed, going back: %s", current.id, exc)
@@ -660,6 +662,8 @@ async def relocate(
         async def clear_away() -> None:
             await clean_up_old(current, backend, source, purge=True)
             await keep_reach(moved, target.side)
+            if target.reach is not None:  # the old copy took the old ports with it
+                await target.reach()
 
         await inflight.past_return(clear_away())
     return record
@@ -861,6 +865,8 @@ async def go_back(
             # of a new place that publishes no port of its own.
             try:
                 await keep_reach(now_workload, new.side)
+                if new.reach is not None:
+                    await new.reach()
             except Exception as inner:
                 log.warning("the ports of %s are not passed on: %s", before.id, inner)
 
