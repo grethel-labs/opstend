@@ -520,6 +520,7 @@ def _squid_config(
     hosts: list[str],
     ways: list[tuple[str, int]] | None = None,
     access_log: str = "stdio:/dev/stdout",
+    pid_file: bool = True,
 ) -> str:
     acl = " ".join(("." + h[2:]) if h.startswith("*.") else h for h in hosts) or "none.invalid"
     # The services an application uses: one address and one port each, nothing else
@@ -547,6 +548,7 @@ def _squid_config(
             "http_access deny all",
             "cache deny all",
             f"access_log {access_log}",
+            *([] if pid_file else ["pid_filename none"]),
             "",
         ]
     )
@@ -861,7 +863,7 @@ def egress_proxy_plan(w: Workload) -> list[Command]:
         Command(
             ["podman", "secret", "create", cfg, "-"],
             tr("Store the outbound allowlist"),
-            stdin_text=_squid_config(w.network.egress_hosts, w.ways()),
+            stdin_text=_squid_config(w.network.egress_hosts, w.ways(), pid_file=False),
             undo=["podman", "secret", "rm", cfg],
             check=True,
             creates=cfg,
@@ -882,7 +884,10 @@ def egress_proxy_plan(w: Workload) -> list[Command]:
                 f"{w.network_name}:alias=egress",
                 "--cap-drop=ALL",
                 UNPRIVILEGED_PORTS,
-                "--cap-add=SETUID,SETGID",
+                # Squid's own user from the start, with no capability: Podman 4.3 (Debian 12)
+                # gives the output of a container to the user it starts as, and squid
+                # could not open root's (#924). Its pid file would be in root's /run.
+                "--user=proxy",
                 "--security-opt=no-new-privileges",
                 "--userns=auto",
                 f"--ulimit=nofile={PROXY_FILES}:{PROXY_FILES}",
