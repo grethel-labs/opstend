@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 from opstend.core import machines
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -223,7 +224,7 @@ def job(rt: Runtime, host_id: str, user: str) -> Job:
     host = rt.store.get("host", host_id)
     if host is None or host not in candidates(rt.store):
         raise JobError(tr("This host is not a Proxmox VE server that OpsTend can add."))
-    name = str(host.get("name") or host_id)
+    name = name_of(rt.store, host_id)
     doc = own(rt.store, host) if covered(rt.store, host) else None
     if doc is not None:
         cluster = str(doc.get("cluster") or "")

@@ -24,6 +24,7 @@ from opstend import directory_resolver, hostpower, i18n, ssh_keys
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
+from opstend.core.host_names import name_of
 from opstend.core.jobs import (
     NOTE,
     PERSON,
@@ -112,6 +113,8 @@ def check_values(action: str, params: dict[str, Any]) -> None:
 
 
 def _name(store: Store, kind: str, oid: str | None) -> str:
+    if kind == "host" and oid:
+        return name_of(store, oid)
     doc = store.get(kind, oid or "") if oid else None
     return str(doc.get("name", oid)) if doc else str(oid)
 

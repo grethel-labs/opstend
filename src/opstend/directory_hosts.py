@@ -24,6 +24,7 @@ import httpx
 
 from opstend import directory, directory_resolver
 from opstend.adapters import freeipa
+from opstend.core.host_names import name_of
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.core.store import Store
 from opstend.i18n import tr
@@ -46,7 +47,9 @@ def enrolled(rt: Runtime) -> dict[str, dict[str, str]]:
 
 def _name(rt: Runtime, host_id: str) -> str:
     doc = rt.store.get("host", host_id) or {}
-    return str(doc.get("name") or host_id.removeprefix("linux:"))
+    if not doc.get("name"):
+        return host_id.removeprefix("linux:")
+    return name_of(rt.store, host_id)
 
 
 def candidates(rt: Runtime) -> list[str]:
