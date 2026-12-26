@@ -403,6 +403,8 @@ class Workload(Localized):
     # A person stopped it: its containers keep that through a restart of their machine,
     # and OpsTend offers to stop a system service again that runs anyway.
     keep_stopped: bool = False
+    # The stop of a node cut its update off: the job and when (see `selfmanage.resume`).
+    cut_off: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("id")
     @classmethod
@@ -536,6 +538,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         recovery_failed={},
         closed_off=None,
         keep_stopped=False,
+        cut_off={},
         started_at=None,
         message="",
         production_network=ProductionNetwork(
