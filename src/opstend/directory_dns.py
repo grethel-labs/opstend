@@ -329,6 +329,12 @@ class Names:
         mine: dict[str, str] = dict(before["records"]) if before.get("zone") == zone_name else {}
         taken = [n for n in before.get("taken") or [] if before.get("zone") == zone_name]
         put, drop = changes(rt, params)
+        # The job was looked at earlier and may have waited: a publication can have entered
+        # or taken back a name since. What no longer holds is left to the next round.
+        if (now := step(rt)) is not None and now.params["zone"] == zone_name:
+            current = now.params["records"]
+            put = {n: a for n, a in put.items() if current.get(n) == a}
+            drop = {n: a for n, a in drop.items() if n not in current}
         published = _published(rt, zone_name)
         # Names only an older publication wants: a wildcard that answers for one counts too.
         older = set(_publication_names(rt, zone_name)) - published

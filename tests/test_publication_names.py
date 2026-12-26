@@ -1,10 +1,12 @@
 """Names of the public entry in the Directory's zone (#575): the publication enters them,
 the round of `directory_dns` keeps them, and only OpsTend's own records are ever changed."""
 
+import asyncio
+
 import pytest
 
 from opstend import directory_dns
-from opstend.core.jobs import JobError, JobState, Step
+from opstend.core.jobs import Job, JobError, JobState, Step
 from opstend.entry import preflight
 from opstend.entry import service as entry_service
 from opstend.entry.endpoint import Endpoint
@@ -128,6 +130,34 @@ async def test_the_round_never_runs_beside_a_publication(public):
     step = Step(action="publication.publish", params={"publication": doc["id"], "document": doc})
     job = type("J", (), {"target": "publication/x", "steps": [step]})()
     assert directory_dns.TARGET in rt._touches(job)
+
+
+async def test_a_round_that_waited_leaves_a_name_published_meanwhile(public):
+    """A round is looked at when it is made and runs later: in between, a publication job
+    may have entered a name, or taken one back."""
+    rt, ipa, names = public
+    await round_of(rt)
+    await put(rt, "host", "linux:new", {"id": "linux:new", "name": "newbox",
+                                       "platform": "linux", "address": "10.10.1.61"})  # fmt: skip
+    steps = directory_dns.wanted(rt)[0]["steps"]  # made before the publication
+    job = await rt.engine.preview(
+        Job(
+            title="t",
+            category="system",
+            target=directory_dns.TARGET,
+            steps=steps,
+            requested_by="opstend",
+        )
+    )
+    await rt.engine.approve(job.id, "admin", job.fingerprint)
+    await names.hold(NAME)
+    await live(rt)
+    await rt.dispatch()
+    async with asyncio.timeout(5):
+        while rt.engine.get(job.id).state != JobState.SUCCEEDED:
+            await asyncio.sleep(0.01)
+    assert ipa.records["media"] == [ENTRY]
+    assert ipa.records["newbox"] == ["10.10.1.61"]
 
 
 async def test_the_name_follows_the_entry(public):
