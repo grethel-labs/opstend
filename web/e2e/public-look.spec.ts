@@ -228,3 +228,22 @@ test("a target the entry cannot connect to is said, on a phone as well", async (
   await expect(entry).toContainText(said);
   expect(await sideways(page)).toBeLessThanOrEqual(0);
 });
+
+test("the form to publish appears whole: what comes late does not move its buttons", async ({ page }) => {
+  // #882: the answer about the sign-in service came after the form and pushed "Prepare"
+  // down, so a click that was on its way hit nothing.
+  let answer: () => void = () => {};
+  const late = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/publications/sign-in-groups", async (route) => {
+    await late;
+    await route.fulfill({ json: { provider: "", listed: false, groups: [] } });
+  });
+  await open(page);
+  const targets = page.waitForResponse("**/api/publications/targets");
+  await page.getByTestId("publish").click();
+  await targets;
+  await expect(page.getByRole("dialog")).toContainText("Loading");
+  await expect(page.getByTestId("publish-form")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("publish-form")).toContainText("no sign-in service runs");
+});
