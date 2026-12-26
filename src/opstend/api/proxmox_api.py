@@ -17,7 +17,7 @@ from opstend.demo import proxmox as demo
 from opstend.i18n import tr, trn
 from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
-from opstend.proxmox import cluster, firewall, firewall_confirm, firewall_job
+from opstend.proxmox import cluster, firewall, firewall_confirm, firewall_job, firewall_named
 from opstend.proxmox.firewall_write import Change, ChangeError
 from opstend.workloads.reviews.rules import in_person
 
@@ -382,7 +382,10 @@ def routes(
         why = {r.network: r.why for r in reach}
         person = s.user if in_person(request, s) else ""
         try:
-            job = firewall_job.build(rt, cluster_id, body, s.user, here, why, person, unheard)
+            signed = firewall_named.sign_ins_of(reach)
+            job = firewall_job.build(
+                rt, cluster_id, body, s.user, here, why, person, unheard, signed
+            )
             return job, {r.network: r.seen for r in reach if r.seen}
         except (ChangeError, JobError) as exc:
             raise HTTPException(422, str(exc)) from exc

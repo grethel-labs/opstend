@@ -95,10 +95,11 @@ def where_to_add() -> str:
     )
 
 
-def _reasons(needs: Needs, kept: list[str]) -> dict[str, str]:
-    """Why each network keeps management access: those of people and of the hosts."""
-    why = {net: needs.why.get(net, "") for net in needs.people}
-    why |= {net: tr("in the list already") for net in kept if net not in why}
+def _reasons(needs: Needs, kept: list[str], told: dict[str, str]) -> dict[str, str]:
+    """Why each network keeps management access: those of people and of the hosts.
+    `told`: the reasons of the list's networks, with what was kept about them."""
+    why = {net: told.get(net) or needs.why.get(net, "") for net in needs.people}
+    why |= {net: told.get(net, "") for net in kept if net not in why}
     why = {net: w for net, w in why.items() if not ipaddress.ip_network(net).is_loopback}
     own = {bare(n) for n in [*needs.nodes, *needs.members]}
     return {net: w for net, w in why.items() if bare(net) not in own or net in needs.people}
@@ -106,16 +107,18 @@ def _reasons(needs: Needs, kept: list[str]) -> dict[str, str]:
 
 def people_networks(needs: Needs, kept: list[str]) -> list[str]:
     """The networks the preview names as those people reach the hosts from."""
-    found = _reasons(needs, kept).items()
+    # A network nothing is known about now still is one people may come from.
+    found = _reasons(needs, kept, {}).items()
     return [net for net, w in found if not firewall_reach.only_attached(w)]
 
 
-def describe_enabling(needs: Needs, kept: list[str]) -> list[str]:
+def describe_enabling(needs: Needs, kept: list[str], told: dict[str, str]) -> list[str]:
     """Whose networks keep management access when the firewall comes on, and how to add
     one. `kept`: what the management set holds already."""
-    why = _reasons(needs, kept)
-    people = [_line(net, w) for net, w in why.items() if not firewall_reach.only_attached(w)]
-    hosts = [_line(net, w) for net, w in why.items() if firewall_reach.only_attached(w)]
+    why = _reasons(needs, kept, told)
+    attached = {n for n in why if firewall_reach.only_attached(needs.why.get(n, ""))}
+    people = [_line(net, w) for net, w in why.items() if net not in attached]
+    hosts = [_line(net, w) for net, w in why.items() if net in attached]
     lines = (
         [tr("People keep management access (SSH, web interface) from:"), *people]
         if people
@@ -150,18 +153,22 @@ def describe_node(kept: list[str]) -> list[str]:
 
 
 def describe_change(
-    needs: Needs, gained: list[str], lost: list[str], still: dict[str, str]
+    needs: Needs,
+    gained: list[str],
+    lost: list[str],
+    still: dict[str, str],
+    told: dict[str, str],
 ) -> list[str]:
     """What a change of the list means, the firewall being on."""
     lines: list[str] = []
     if gained:
         lines.append(tr("These networks get management access (SSH, web interface):"))
-        lines += [_line(net, needs.why.get(net, "")) for net in gained]
+        lines += [_line(net, told.get(net) or needs.why.get(net, "")) for net in gained]
         lines += _public(gained)
     gone = [net for net in lost if net not in still]
     if gone:
         lines.append(tr("These networks lose management access (SSH, web interface):"))
-        lines += [_line(net, needs.why.get(net, "")) for net in gone]
+        lines += [_line(net, told.get(net) or needs.why.get(net, "")) for net in gone]
     for net, through in still.items():
         lines.append(
             tr(
@@ -188,6 +195,8 @@ def shown(
     documents: dict[str, list[dict[str, Any]]],
     names: dict[str, str],
     seen: dict[str, str],
+    told: dict[str, str],
+    jobs: dict[str, str],
 ) -> dict[str, list[dict[str, Any]]]:
     """`networks`: who keeps access, each with the reason. `offers`: what a person may
     want to add: networks somebody came from that have no access, and what the network
@@ -201,17 +210,19 @@ def shown(
     named = {bare(n) for n in needs.named}
 
     def entry(net: str) -> dict[str, Any]:
-        why = needs.why.get(net) or called.get(net, "")
+        now = needs.why.get(net) or called.get(net, "")
+        why = told.get(net) or now
         kind = (
             "opstend"
             if bare(net) in own
             else "host"
-            if firewall_reach.only_attached(why)
+            if firewall_reach.only_attached(now)
             else "person"
         )
         return {
             "network": net,
             "why": why,
+            "job": jobs.get(bare(net), "") if net in kept else "",
             "kind": kind,
             "listed": net in kept,
             "named": bare(net) in named,

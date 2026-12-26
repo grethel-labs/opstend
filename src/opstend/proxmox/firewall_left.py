@@ -23,7 +23,7 @@ from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core.jobs import PERSON, TERMINAL, Context, JobError, JobState
 from opstend.core.store import Store
 from opstend.i18n import as_said, tr
-from opstend.proxmox import firewall
+from opstend.proxmox import firewall, firewall_named
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_write import Op, apply, effective, rule_text
 
@@ -327,11 +327,14 @@ class FirewallCleanup:
         self.rt = rt
         self.clock = time.monotonic
         self.looked: dict[str, Looked] = {}
+        self.named = firewall_named.Keeper(rt)
 
     async def survey(self) -> tuple[list[dict[str, Any]], set[str]]:
         """The notes there is something to offer for, and the targets that could not be
         read (what waits for them stays as it is). Between two looks at a note, what the
-        last one found holds. Notes with nothing left, and declined ones, go."""
+        last one found holds. Notes with nothing left, and declined ones, go. The same
+        look drops what is kept about networks somebody took out (`firewall_named`)."""
+        await self.named.sweep()
         notes = await self._open_notes()
         self.looked = {str(n["id"]): self.looked.get(str(n["id"]), Looked()) for n in notes}
         # The longest due first, so that one that hangs cannot starve the others.
