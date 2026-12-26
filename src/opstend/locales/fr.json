@@ -6453,6 +6453,7 @@
  "{env} looks like a secret: remove it from the env list and add a setting of type secret with env: {env}": "{env} ressemble à un secret : retirez-le de la liste env et ajoutez un paramètre de type secret avec env: {env}",
  "{env} of {service} is set twice": "{env} de {service} est défini deux fois",
  "{env}: placeholders do not work in env lists; give the setting env: {env} instead": "{env} : les espaces réservés ne fonctionnent pas dans les listes env ; donnez plutôt au paramètre env: {env}",
+ "{error} Putting the containers back as they were failed too: {why}": "{error} La remise des conteneurs dans leur état précédent a elle aussi échoué : {why}",
  "{f_cve} is known to be exploited and the service is reachable from the internet": "{f_cve} est exploitée de façon connue et le service est joignable depuis internet",
  "{failed}. The last repair: {error}": "{failed}. La dernière réparation : {error}",
  "{failures} health check failed": "{failures} vérification de santé a échoué",

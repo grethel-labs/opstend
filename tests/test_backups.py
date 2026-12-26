@@ -1061,6 +1061,24 @@ async def storage_lab(*places, keep=None, **answers):
     return store, record, ops, keeper
 
 
+@pytest.mark.parametrize("lost", [False, True])
+async def test_an_ended_copy_stays_ended_when_it_cannot_be_noted(monkeypatch, lost):
+    """Leadership handed over just then: the job ends as ended, not with another error."""
+    _store, _record, ops, _keeper = await storage_lab(a_location("l1"))
+
+    async def ended(*_args, **_kwargs):
+        raise asyncio.CancelledError
+
+    async def save(_record):
+        if lost:
+            raise RuntimeError("not the leader any more")
+
+    monkeypatch.setattr(ops, "storage_call", ended)
+    monkeypatch.setattr(ops, "save", save)
+    with pytest.raises(asyncio.CancelledError):
+        await ops.push_outside(BID, "l1")
+
+
 async def test_push_records_per_location():
     from opstend.workloads import locations
 

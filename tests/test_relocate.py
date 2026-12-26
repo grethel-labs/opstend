@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from opstend.adapters.runner import Result
+from opstend.adapters.runner import CommandError, Result
 from opstend.workloads import relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
@@ -253,17 +253,40 @@ async def test_vm_target_is_made_first_and_is_the_new_side(monkeypatch):
 
 
 class OldHost(Host):
+    """Podman 4: no `podman update --restart`, no `create --detach`, and every container
+    it makes holds a user range of its own, to which its data has to follow."""
+
+    def __init__(self, log, name, fail=""):
+        super().__init__(log, name, fail)
+        self.containers = dict.fromkeys(("mqtt-broker", "mqtt-in-1883"), "the old one")
+
     async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        line = " ".join(argv)
         if argv[:2] == ["podman", "update"]:
-            self.log.append(f"{self.name}: {' '.join(argv)}")
+            self.log.append(f"{self.name}: {line}")
             return Result(argv, 125, "", "Error: unknown flag: --restart")
-        if "CreateCommand" in " ".join(argv):
+        if "CreateCommand" in line:
             name = argv[-1]
             made = ["podman", "run", "--detach", "--name", name, "--restart=always",
                     "--network", "net", "docker.io/library/alpine:3"]  # fmt: skip
             said = {"command": made, "id": "f" * 64, "networks": {"net": {}, "link": {}}}
             return Result(argv, 0, json.dumps(said), "")
-        return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+        if "volume-owner" in line:
+            asked = json.loads(input_data)
+            line = f"data {asked['action']} {asked['container']}"
+            self.log.append(f"{self.name}: {line}")
+            return Result(argv, 0, "{}", "")
+        done = await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+        if argv[:2] == ["podman", "create"]:
+            assert "--detach" not in argv, "podman create does not know --detach"
+            name = argv[argv.index("--name") + 1]
+            assert name not in self.containers
+            self.containers[name] = "new, " + argv[2].removeprefix("--restart=")
+        elif argv[:2] == ["podman", "rename"]:
+            self.containers[argv[3]] = self.containers.pop(argv[2])
+        elif argv[:2] == ["podman", "rm"]:
+            self.containers.pop(argv[-1], None)
+        return done
 
 
 def old_sides(log, fail=""):
@@ -280,20 +303,61 @@ async def test_an_old_podman_creates_the_old_copy_again_so_that_it_does_not_star
         w, old, target_for(w, new), None, Pulls(log), hold_days=14, settle=0
     )
     assert record.state == relocate.State.HELD
-    made = [line for line in log if line.startswith("a: podman create")]
-    assert made and all("--replace --restart=no" in line for line in made)
-    assert not any("--restart=always" in line or "--detach" in line for line in made)
+    assert old.runner.containers == {"mqtt-broker": "new, no", "mqtt-in-1883": "new, no"}
     assert any("network connect" in line and "link" in line for line in log)
+    # The data is closed before the old one is set aside, and follows the new one before
+    # the old one goes.
+    assert (
+        position(log, "a: data prepare mqtt-broker")
+        < position(log, "a: podman rename mqtt-broker mqtt-broker-opstend-aside")
+        < position(log, "a: podman create --restart=no")
+        < position(log, "a: data follow mqtt-broker")
+        < position(log, "a: podman rm mqtt-broker-opstend-aside")
+    )
 
 
-async def test_an_old_copy_that_cannot_be_kept_off_fails_the_move_and_comes_back():
+@pytest.mark.parametrize("failing", ["create --restart=no", "network connect", "data follow"])
+@pytest.mark.parametrize("state, back", [("running", "always"), ("stopped", "no")])
+async def test_an_old_copy_that_cannot_be_kept_off_fails_the_move_and_comes_back(
+    failing, state, back
+):
     log: list[str] = []
-    w = workload()
-    old, new = old_sides(log, "--restart=no")
+    w = workload(state=state)
+    old, new = old_sides(log, "" if failing == "data follow" else failing)
+    if failing == "data follow":  # the new range fails once; giving the data back works
+        real, failed = old.runner.run, []
+
+        async def run(argv, **kw):
+            if "volume-owner" in argv and b'"follow"' in kw["input_data"] and not failed:
+                failed.append(True)
+                raise RuntimeError("boom")
+            return await real(argv, **kw)
+
+        old.runner.run = run
     with pytest.raises(RuntimeError, match="old place again"):
         await relocate.relocate(w, old, target_for(w, new), None, Pulls(log), settle=0)
-    tried = position(log, "create --replace --restart=no")
-    again = next(
-        i for i, x in enumerate(log) if i > tried and "create --replace --restart=always" in x
-    )
-    assert any("a: podman start" in line for line in log[again:])
+    # What stood there stands again, or was made again with the rule it had: never nothing.
+    kept = old.runner.containers
+    assert set(kept) == {"mqtt-broker", "mqtt-in-1883"}
+    rules = [x for x in log if x.startswith("a: podman create --restart=")]
+    if back == "no":
+        assert not any("--restart=always" in x for x in rules)
+    elif failing == "create --restart=no":
+        assert set(kept.values()) == {"new, always"}
+    assert log.index("a: data follow mqtt-broker") > position(log, "a: data prepare")
+
+
+async def test_a_way_back_of_the_containers_that_fails_is_said():
+    log: list[str] = []
+    old, _new = old_sides(log, "create --restart=no")
+    real = old.runner.run
+
+    async def run(argv, **kw):
+        if argv[:2] == ["podman", "rename"] and argv[2].endswith("-opstend-aside"):
+            raise CommandError(argv, 125, "name in use")
+        return await real(argv, **kw)
+
+    old.runner.run = run
+    with pytest.raises(RuntimeError, match="Putting the containers back as they were failed"):
+        await relocate._set_policies(PODMAN, old.runner, workload(), ["mqtt-broker"], "no")
+    assert "mqtt-broker-opstend-aside" in old.runner.containers, "nothing is lost"

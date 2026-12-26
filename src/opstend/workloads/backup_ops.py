@@ -1150,7 +1150,10 @@ class BackupOps:
                 **copies_now,
                 loc.id: {"state": "failed", "at": utcnow().isoformat(), "error": ended},
             }
-            await asyncio.shield(self.save(record))
+            try:
+                await asyncio.shield(self.save(record))
+            except Exception as exc:  # the job was ended: that is what goes on
+                log.warning("the ended copy of %s was not noted: %s", backup_id, exc)
             raise
         except Exception as exc:
             failed = {"state": "failed", "at": utcnow().isoformat(), "error": _reason(exc)}
