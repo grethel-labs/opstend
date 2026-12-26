@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.store import Store
 from opstend.runtime import Runtime
+from opstend.workloads import relocate_job
+from opstend.workloads.models import Workload
 from settings_jobs import settled
 
 
@@ -60,3 +63,114 @@ def test_there_is_no_way_back_without_an_old_copy(client):
 def test_guests_that_can_be_taken_in_are_listed(client):
     found = client.get("/api/adoptable-guests").json()["guests"]
     assert all({"guest", "ways", "fits"} <= set(g) for g in found)
+
+
+# -- into a virtual machine with a port others use (#921) ---------------------
+
+NOT_YET = "that port would stop answering"
+
+
+def _app(**port):
+    return Workload.model_validate(
+        {
+            "id": "mqtt",
+            "name": "MQTT",
+            "state": "running",
+            "host_id": "linux:a",
+            "services": [
+                {
+                    "name": "broker",
+                    "image": "docker.io/library/eclipse-mosquitto:2",
+                    "ports": [{"container": 1883, **port}] if port else [],
+                }
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+@pytest.mark.parametrize(
+    ("port", "published", "refused"),
+    [
+        ({"exposure": "lan"}, False, True),
+        ({"exposure": "public"}, False, True),
+        ({"exposure": "internal"}, True, True),
+        ({"exposure": "internal"}, False, False),
+        ({}, False, False),
+    ],
+)
+def test_a_move_into_a_vm_is_refused_while_others_use_a_port(runtime, port, published, refused):
+    w = _app(**port)
+    store = Store(":memory:")
+    if published:
+        store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
+    why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
+    assert (NOT_YET in why) is refused
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"service_id": "wl-mqtt", "port": 1883},
+        {"endpoint": {"kind": "workload", "workload": "mqtt", "service": "broker", "port": 1883}},
+    ],
+    ids=["from before endpoints", "with an endpoint"],
+)
+def test_a_publication_counts_however_it_was_stored(stored):
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", **stored})
+    why = relocate_job.refusal(_app(), "libvirt-vm", {"libvirt-vm": ""}, None, store)
+    assert NOT_YET in why
+
+
+def test_a_proxmox_container_takes_the_port_along():
+    w = _app(exposure="lan")
+    assert relocate_job.refusal(w, "proxmox-lxc", {}, None, Store(":memory:")) == ""
+
+
+def test_the_offer_and_the_request_say_so_before_anybody_approves(client):
+    rt = client.rt
+    doc = next(
+        d for d in rt.store.list("workload") if d["state"] == "running" and not d.get("guest")
+    )
+    doc["services"][0]["ports"] = [{"container": 80, "exposure": "lan"}]
+    rt.store.put("workload", doc["id"], doc)
+    host = rt.store.get("host", doc["host_id"])
+    host["facts"] = {**(host.get("facts") or {}), "libvirt": True, "kvm": True}
+    rt.store.put("host", host["id"], host)
+    options = client.get(f"/api/workloads/{doc['id']}/relocate").json()
+    found = next(r for r in options["runtimes"] if r["runtime"] == "libvirt-vm")
+    assert NOT_YET in found["reason"] and found["preview"] is None
+    refused = client.post(f"/api/workloads/{doc['id']}/relocate", json={"runtime": "libvirt-vm"})
+    assert refused.status_code == 409 and NOT_YET in refused.json()["detail"]
+
+
+def test_a_libvirt_machine_is_said_to_answer_only_its_own_host():
+    why = relocate_job.refusal(
+        _app(exposure="lan"), "libvirt-vm", {"libvirt-vm": ""}, None, Store(":memory:")
+    )
+    assert "only be reached from the computer that runs it" in why
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"connections": [{"to_workload": "mqtt", "to_service": "broker", "port": 1883}]},
+        {
+            "wiring": [
+                {
+                    "slot": "model", "url": "http://10.0.0.1:1883", "provider": "mqtt",
+                    "address": "10.0.0.1", "port": 1883, "key_name": "k", "secret_id": "s",
+                }
+            ]
+        },
+    ],
+    ids=["a direct path", "used as a service"],
+)  # fmt: skip
+def test_a_move_into_a_vm_is_refused_while_another_application_reaches_it(runtime, other):
+    w = _app()
+    store = Store(":memory:")
+    store.put("workload", "user", {**_app().model_dump(mode="json"), "id": "user", **other})
+    why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
+    assert "other applications" in why

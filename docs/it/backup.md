@@ -45,6 +45,10 @@ L'operazione che l'ha fatto lo dice nel risultato, e se il secondo host è solo 
 ce n'è. La sezione **Backup** dell'applicazione dice la stessa cosa. Un backup del genere non
 sopravvive alla perdita di quella macchina.
 
+Se una posizione di archiviazione esterna riceve la copia da sola, il lavoro dice invece che la copia segue.
+
+Mentre OpsTend arresta il proprio OpenBao per un backup o un aggiornamento, i lavori che hanno bisogno di un segreto attendono prima di partire, e quel lavoro attende quelli già in corso (al massimo 2 ore).
+
 **Ogni backup aggiunge solo ciò che è cambiato.** Solo ciò che è cambiato passa in rete, e
 restic salva una sola volta i dati già presenti nel repository. Sette backup notturni di
 un volume da 1,3 GB che cambia poco occupano circa 1,3 GB nel repository (meno, perché

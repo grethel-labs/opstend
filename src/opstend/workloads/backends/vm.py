@@ -12,8 +12,8 @@ behalf of an application, except the fixed, validated ones that make and remove 
 
 from __future__ import annotations
 
-import contextlib
 import json
+import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
@@ -25,6 +25,8 @@ from opstend.core.jobs import JobError
 from opstend.i18n import said, tr
 from opstend.workloads.backends import Kind
 from opstend.workloads.backends.podman import PodmanBackend
+
+log = logging.getLogger("opstend.vm")
 
 if TYPE_CHECKING:
     from opstend.workloads.models import Workload
@@ -251,25 +253,42 @@ class GuestBackend(PodmanBackend):
             node = await self.fleet.join(name, ip, host_public, setup_private)
             await self.fleet.drop_setup_login(ip, host_public, setup_private)
         except BaseException as exc:
-            await inflight.to_the_end(self._undo(server, made, node.get("node_id")))
+            clean = await inflight.to_the_end(self._undo(server, made, node.get("node_id")))
+            # A refusal by the server took its own work back; a command that did not come
+            # back may still have made the guest.
+            left = not clean or (not made and not isinstance(exc, JobError))
+            error: BaseException = exc
             if isinstance(exc, Exception) and not isinstance(exc, JobError):
-                raise JobError(
+                error = JobError(
                     tr(
                         "The VM for {name} could not be made: {reason}",
                         name=name,
                         reason=said(exc, 300),
                     )
-                ) from exc
-            raise
+                )
+            if left:
+                error.left_behind = True  # type: ignore[attr-defined]
+            if error is exc:
+                raise
+            raise error from exc
         return Made(name, ip, str(node["node_id"]), str(node["host_id"]), made)
 
-    async def _undo(self, server: str, made: dict[str, Any], node_id: str | None) -> None:
+    async def _undo(self, server: str, made: dict[str, Any], node_id: str | None) -> bool:
+        """Take away what was made; False when something of it could not be."""
+        clean = True
         if node_id:
-            with contextlib.suppress(Exception):  # the guest is removed in any case
+            try:  # the guest is removed in any case
                 await self.fleet.remove_node(node_id)
+            except Exception as exc:
+                log.warning("removing the node %s failed: %s", node_id, exc)
+                clean = False
         if made:
-            with contextlib.suppress(Exception):
+            try:
                 await self.fleet.on_server(server, {"action": "remove", **_ident(made)}, 300)
+            except Exception as exc:
+                log.warning("removing the guest failed: %s", exc)
+                clean = False
+        return clean
 
 
 def _ident(made: dict[str, Any]) -> dict[str, Any]:

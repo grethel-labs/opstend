@@ -45,6 +45,7 @@ from opstend import (
     model_service,
     model_table,
     notify,
+    secrets_wait,
     secretstore,
     settings_change,
     setup,
@@ -105,6 +106,7 @@ from opstend.core.models import (
     Trust,
     Usage,
     trust_of,
+    utcnow,
 )
 from opstend.core.policy import (
     APART,
@@ -1382,6 +1384,9 @@ class Runtime:
                 self.identity.bootstrap(cfg.cluster.name, cfg.node.id, [cfg.node.address])
                 self.vault.reset(*_data_key(self.data_dir))
                 log.info("created a new cluster %s", cfg.cluster.name)
+        if self.identity.membership().get("founder") is False:
+            # A member is set up by its cluster: no code of its own stays behind (#916).
+            setup.consume(self.data_dir)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
         self.identity.post_quantum = self._post_quantum_between_nodes()
         self._client_tls = self.identity.client_context()
@@ -2117,6 +2122,10 @@ class Runtime:
             return
         await self._follow_policy()
         held = {item for job in self._interrupted() for item in self._touches(job)}
+        kept = secretstore.load(self)
+        openbao = kept.workload if kept.active and kept.provider == "managed" else ""
+        running = [self.engine.get(i) for i in self._active]
+        secrets = secrets_wait.Round(self.store, openbao, running, utcnow())
         # The oldest first, but before them what a restart interrupted: it has run (`term`).
         for job in sorted(reversed(self.engine.due()), key=lambda j: j.term == 0):
             if self.policy.kill_switch and job.approved_by == "policy":
@@ -2213,6 +2222,15 @@ class Runtime:
                 lane, limit = "person", MAX_PERSONAL
             if sum(item[0] == lane for item in self._active.values()) >= limit:
                 continue
+            if why := secrets.holds(job):
+                if not secrets_wait.says_waiting(job):
+                    await self.engine.retime(job.id, job.not_before, why)
+                continue
+            if job.id in secrets.gave_up:  # in the log, as it starts all the same
+                self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
+            if secrets_wait.says_waiting(job):
+                await self.engine.retime(job.id, job.not_before, "")
+            running.append(job)
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
             task.add_done_callback(partial(self._job_done, job.id))

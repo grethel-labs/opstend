@@ -90,7 +90,7 @@ def routes(
         days = relocate_job.hold_days(rt.store)
         runtimes = []
         for name in backends.RUNTIMES:
-            why = relocate_job.refusal(w, name, offered, record)
+            why = relocate_job.refusal(w, name, offered, record, rt.store)
             runtimes.append(
                 {
                     "runtime": name,
@@ -126,7 +126,7 @@ def routes(
         if w.host_id:
             await containers_api.fresh(rt, w.host_id)
         if why := relocate_job.refusal(
-            w, body.runtime, offered_for(w), relocate_job.record_of(rt.store, w.id)
+            w, body.runtime, offered_for(w), relocate_job.record_of(rt.store, w.id), rt.store
         ):
             raise HTTPException(409, why)
         params: dict[str, Any] = {"workload": w.id, "runtime": body.runtime}

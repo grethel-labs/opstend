@@ -13,13 +13,14 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from opstend import setup
 from opstend.api.app import build_app
 from opstend.cluster import node as cluster_node
 from opstend.cluster.consensus import Role as RaftRole
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import Identity
 from opstend.config import Config
-from opstend.runtime import Runtime
+from opstend.runtime import JoinRefused, Runtime
 from opstend.secrets import DataKey
 
 
@@ -242,3 +243,50 @@ async def test_a_join_code_we_may_not_read_starts_no_cluster_of_its_own(
     finally:
         locked.chmod(mode)
     assert caplog.text.count("may not read the join code") == 1
+
+
+# -- the setup code of a node that joined (#916) ------------------------------
+
+
+async def test_the_setup_code_goes_once_the_node_has_joined(leader, far):
+    far.data.mkdir()
+    setup.ensure_code(far.data)
+    far.code.write_text(await leader.rt.issue_join_token(external=True))
+    rt = far.runtime()
+    await rt._cluster_setup()
+    try:
+        assert not (far.data / "setup-code").exists()
+    finally:
+        await rt.stop()
+    # A node that joined before this was fixed still has the file: gone at its next start.
+    setup.ensure_code(far.data)
+    again = far.runtime()
+    await again._cluster_setup()
+    try:
+        assert not (far.data / "setup-code").exists()
+    finally:
+        await again.stop()
+
+
+async def test_a_refused_join_leaves_a_fresh_node_its_code(leader, far):
+    far.data.mkdir()
+    code = setup.ensure_code(far.data)
+    token = await leader.rt.issue_join_token(external=True)
+    parts = token.split(".")
+    parts[2] = ("A" if parts[2][0] != "A" else "B") + parts[2][1:]
+    far.code.write_text(".".join(parts))
+    rt = far.runtime()
+    with pytest.raises(JoinRefused):
+        await rt._cluster_setup()
+    assert setup.ensure_code(far.data) == code
+
+
+async def test_a_node_of_its_own_keeps_its_code(far):
+    far.data.mkdir()
+    code = setup.ensure_code(far.data)
+    rt = far.runtime()
+    await rt._cluster_setup()
+    try:
+        assert rt.fresh() and setup.ensure_code(far.data) == code
+    finally:
+        await rt.stop()

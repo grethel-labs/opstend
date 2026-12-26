@@ -266,3 +266,45 @@ async def test_a_nodes_labels_are_facts_of_its_machine(monkeypatch):
     monkeypatch.setattr(rt.integrations, "collect_own", collect_own)
     await rt._collect_own()
     assert written[0]["docs"][host["id"]]["facts"]["labels"] == {"gpu": "yes"}
+
+
+# -- what a virtual machine needs on a libvirt host (#906) --------------------
+
+
+class Libvirt(Machine):
+    def __init__(self, installed, **kw):
+        super().__init__(**kw)
+        self.installed = installed
+
+    async def run(self, argv, check=True, **kw):
+        if argv == ["virsh", "--version"]:
+            return Result(argv, 0, "11.0", "")
+        if argv[0] in ("qemu-img", *linux.SEED_TOOLS) and argv != self.refuse:
+            return Result(argv, 0 if argv[0] in self.installed else 127, "", "")
+        return await super().run(argv, check, **kw)
+
+
+@pytest.mark.parametrize(
+    ("installed", "missing"),
+    [
+        (("qemu-img", "genisoimage"), []),
+        (("qemu-img", "xorriso"), []),
+        (("qemu-img",), ["seed-tool"]),
+        ((), ["qemu-img", "seed-tool"]),
+    ],
+)
+async def test_the_host_says_what_a_virtual_machine_lacks(installed, missing):
+    host = await host_of(Libvirt(installed))
+    assert host.facts is not None and host.facts.vm_missing == missing
+
+
+async def test_an_older_agent_leaves_the_missing_tools_unknown():
+    host = await host_of(Libvirt((), refuse=["qemu-img", "--version"]))
+    assert host.facts is not None and host.facts.vm_missing is None
+
+
+def test_the_agent_only_asks_whether_the_tools_are_there():
+    for tool in ("qemu-img", *linux.SEED_TOOLS):
+        check([tool, "-version" if tool == "xorriso" else "--version"])
+        with pytest.raises(PermissionError):
+            check([tool, "-o", "/etc/passwd"])

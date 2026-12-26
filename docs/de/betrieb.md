@@ -276,6 +276,16 @@ dort als Sicherheitskopie.
 - Auf beiden Hosts muss OpsTend laufen, und Anwendungen mit direkten Wegen zu anderen
   Anwendungen lassen sich nicht umziehen.
 
+Eine virtuelle Maschine auf einem Host mit libvirt braucht außerdem `qemu-img` und ein
+Werkzeug, das die cloud-init-Platte erstellt (`genisoimage` oder `xorriso`). Fehlt eines,
+nennen Angebot und Vorschau das Paket, das zuerst zu installieren ist.
+
+Eine virtuelle Maschine auf libvirt ist derzeit nur von dem Rechner aus erreichbar, auf dem
+sie läuft, auch bei einer Anwendung, die direkt darin installiert wurde. Eine Anwendung kann
+noch nicht in eine virtuelle Maschine umziehen, wenn sie über einen Port ihres Hosts erreicht
+wird oder veröffentlicht ist, oder wenn sie und andere Anwendungen einander direkt oder als
+Dienst erreichen.
+
 ## Hochverfügbarkeit mit Proxmox
 
 **Systeme → Proxmox-Cluster** zeigt Quorum, Stimmen und geschützte VMs und Container.

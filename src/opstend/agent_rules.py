@@ -1639,6 +1639,11 @@ RULES: dict[str, Rule] = {
     "lsblk": _rule("lsblk", {**FACTS, "-o": True, "--output": True}),
     "df": _rule("df", {**FACTS, "--output": True}),
     "virsh": _virsh,
+    # Only asked whether they are installed (before a VM is offered).
+    "qemu-img": _exactly("qemu-img", ["--version"]),
+    "genisoimage": _exactly("genisoimage", ["--version"]),
+    "xorriso": _exactly("xorriso", ["-version"]),
+    "mkisofs": _exactly("mkisofs", ["--version"]),
     "virt-clone": _rule("virt-clone", {**FLAGS(["--original", "--name", "-n", "-o"], True),
                                        "--auto-clone": False}),
     "restic": _restic,
