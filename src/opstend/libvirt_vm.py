@@ -135,7 +135,8 @@ def user_data(req: Request) -> str:
 
 def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> str:
     """The domain: q35, KVM, virtio disks (the data disk has a fixed serial), the network
-    by name, a serial console and the guest agent channel."""
+    by name, a graphics card (without one Debian's boot loader restarts for ever), a serial
+    console and the guest agent channel."""
     q = escape
     return f"""<domain type='kvm'>
   <name>{q(req.domain)}</name>
@@ -162,6 +163,7 @@ def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> st
     <interface type='network'>
       <mac address='{mac}'/><source network='{q(req.network)}'/><model type='virtio'/>
     </interface>
+    <video><model type='virtio'/></video>
     <serial type='pty'/><console type='pty'/>
     <channel type='unix'>
       <target type='virtio' name='org.qemu.guest_agent.0'/>

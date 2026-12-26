@@ -572,6 +572,8 @@ def test_libvirt_create_makes_disks_a_seed_and_the_domain(pool):
     xml = (folder / "domain.xml").read_text()
     assert "org.qemu.guest_agent.0" in xml and vm.LIBVIRT_DATA_SERIAL in xml
     assert "<description>" + libvirt_vm.MARK in xml and "network='default'" in xml
+    # Without a graphics card Debian's boot loader restarts for ever before its kernel.
+    assert "<video><model type='virtio'/></video>" in xml
     assert ["virsh", "start", "opstend-vm-adminer"] in virsh.calls
     assert ["qemu-img", "resize", str(folder / "root.qcow2"), "6G"] in virsh.calls
     # An image whose checksum does not match is not used.
