@@ -510,6 +510,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         expires_at=datetime.now(UTC) + timedelta(hours=hours),
         sandbox_hours=hours,
         sandbox_of=source.id,
+        has_data=False,  # its volumes are its own and empty, not the application's (#801)
         production_network=ProductionNetwork(
             network=source.network, connections=source.connections
         ).model_dump(),
