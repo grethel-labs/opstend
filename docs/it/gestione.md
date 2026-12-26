@@ -276,16 +276,26 @@ Una macchina virtuale su un host con libvirt ha bisogno anche di `qemu-img` e di
 strumento che crea il disco cloud-init (`genisoimage` o `xorriso`). Se ne manca uno,
 l'offerta e l'anteprima indicano il pacchetto da installare prima.
 
-Per ora una macchina virtuale su libvirt è raggiungibile solo dal computer che la esegue,
-anche per un'applicazione installata direttamente al suo interno. Un'applicazione spostata in
-una macchina virtuale di Proxmox VE mantiene le sue porte su quel server: il server inoltra
-ciascuna alla macchina, e solo dopo aver visto che l'indirizzo appartiene alla scheda di rete
-della macchina. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
-altrimenti l'applicazione non sarà più raggiungibile quando l'indirizzo cambia. Per ora è
-rifiutato: lo spostamento in una macchina libvirt finché una porta è in uso, e in qualsiasi
-macchina virtuale per un'applicazione pubblicata, con una porta UDP, con accesso diretto a
-internet e una porta sul suo host, o che altre applicazioni raggiungono direttamente o come
-servizio (o che ne raggiunge altre direttamente).
+Una macchina virtuale su libvirt sta dietro la rete `default` di libvirt, che traduce gli
+indirizzi: la raggiunge solo il suo server. Il server inoltra quindi alla macchina ogni porta
+TCP dell’applicazione destinata alla rete locale o al pubblico, sia che l’applicazione vi sia
+stata spostata sia installata direttamente. Ascolta sullo stesso indirizzo e sulla stessa porta
+usati per un contenitore su quel server. Apre quella porta in firewalld o ufw e la richiude
+quando l’applicazione se ne va; una regola che c’era già resta. Le proprie regole nftables non
+vengono modificate: OpsTend indica le porte da accettare. L’indirizzo della macchina è
+riservato nella rete di libvirt, e la rete si avvia da sola. Le porte UDP, e un’applicazione con
+un indirizzo proprio, non sono raggiungibili da altri computer in una macchina libvirt;
+l’anteprima lo dice.
+
+Un’applicazione spostata in una macchina virtuale di Proxmox VE mantiene le sue porte su quel
+server allo stesso modo. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
+altrimenti l’applicazione non sarà più raggiungibile quando l’indirizzo cambia.
+
+Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
+una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio
+(o che ne raggiunge altre direttamente); in una macchina libvirt anche con un indirizzo proprio,
+o dove le proprie regole nftables tengono chiusa la porta; in una macchina Proxmox VE anche con
+accesso diretto a internet e una porta sul suo host.
 
 **Rimuovi ed elimina i dati** porta via anche la macchina virtuale creata per l’applicazione,
 anche se non si avvia o non risponde più, purché il suo server confermi che è quella che OpsTend

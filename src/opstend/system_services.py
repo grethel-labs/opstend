@@ -171,8 +171,10 @@ class _Fleet:
 
         out = []
         for w in self.workloads:
-            host = self.hosts.get(w.host_id or "", {})
-            names = {str(w.address or "").split("/")[0], host.get("address"), host.get("name")}
+            # Its own host, and the server that passes its ports on where that is another.
+            hosts = [self.hosts.get(x or "", {}) for x in (w.host_id, w.reached_on())]
+            names = {str(w.address or "").split("/")[0]}
+            names |= {str(h.get(key) or "") for h in hosts for key in ("address", "name")}
             if where not in {str(n).lower() for n in names if n}:
                 continue
             if port is None or (port, "tcp") in published(w):

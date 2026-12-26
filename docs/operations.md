@@ -302,15 +302,26 @@ A virtual machine on a host with libvirt also needs `qemu-img` and a tool that m
 cloud-init disk (`genisoimage` or `xorriso`). Where one is missing, the offer and the preview
 name the package to install first.
 
-A virtual machine on libvirt can at present only be reached from the computer that runs it,
-also for an application installed into it directly. An application moved into a Proxmox VE
-virtual machine keeps its ports on that server: the server passes each one on to the machine,
-and only after it has seen that the address belongs to the machine's network card. The machine
-gets its address by DHCP: reserve it in your router, otherwise the application can no longer be
-reached after the address changes. Refused for now: a move into a libvirt machine while a port
-is in use, and into any virtual machine for a published application, a UDP port, an application
-that reaches the internet directly and has a port on its host, or one that other applications
-reach directly or as a service (or that reaches them directly).
+A virtual machine on libvirt sits behind libvirt's network `default`, which translates
+addresses: only its server reaches it. The server therefore passes each TCP port of the
+application that is meant for the local network or the public on to the machine, whether the
+application was moved there or installed into it. It listens on the same address and port as
+for a container on that server. It opens that port in firewalld or ufw and closes it again
+when the application goes; a rule that was there before stays. Rules of your own in nftables
+are not changed: OpsTend names the ports to accept. The address of the machine is reserved in
+libvirt's network, and that network starts by itself. UDP ports, and an application with an
+address of its own, are not reached from other computers in a libvirt machine; the preview
+says so.
+
+An application moved into a Proxmox VE virtual machine keeps its ports on that server in the
+same way. The machine gets its address by DHCP: reserve it in your router, otherwise the
+application can no longer be reached after the address changes.
+
+Refused for now: a move into a virtual machine for a published application, a UDP port in
+use, or an application that other applications reach directly or as a service (or that
+reaches them directly); into a libvirt machine also with an address of its own, or where
+rules of your own in nftables keep its port closed; into a Proxmox VE machine also for an
+application that reaches the internet directly and has a port on its host.
 
 **Remove and delete data** takes a virtual machine made for the application with it, also
 when the machine no longer starts or answers, as long as its server confirms that it is the

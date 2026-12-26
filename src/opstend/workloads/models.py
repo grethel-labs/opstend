@@ -470,6 +470,13 @@ class Workload(Localized):
         """The port on its host that its own `port` is published on."""
         return self.host_ports.get(f"{port}/{protocol}", port)
 
+    def reached_on(self) -> str | None:
+        """The host at whose address its published ports are reached: its own, or for a
+        virtual machine on libvirt, which only its server reaches, the server that passes
+        them on (`workloads.guest_reach`)."""
+        passed = (self.guest or {}).get("forwarded") or {}
+        return str(passed["host"]) if passed.get("way") == "host" else self.host_id
+
     def bind(self, host_address: str) -> str:
         """Where published ports listen: the workload's own address, or the host's."""
         if self.address:

@@ -18,7 +18,7 @@ from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Job, Step
 from opstend.i18n import tr, trn
 from opstend.workloads import manager
-from opstend.workloads.models import Environment
+from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
     from opstend.engine_control import ControlError
@@ -364,7 +364,7 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator: Calla
         found = rt.adapters().get(doc.get("adapter") or "")
         fit = ms.contract(found) if found else None
         if fit is not None and fit.connection is None:
-            host = rt.store.get("host", doc.get("host_id") or "") or {}
+            host = rt.store.get("host", Workload.model_validate(doc).reached_on() or "") or {}
             managed = ms.load(rt)
             before = managed.address if managed and managed.workload == wid else ""
             names = str((doc.get("settings") or {}).get(ms.NAMES_SETTING) or "").split(",")

@@ -667,6 +667,55 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     return said
 
 
+def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and what a server will pass on to a virtual machine for the first time."""
+    from opstend.workloads import guest_reach
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", p["workload"])
+    more = guest_reach.pending_text(store, Workload.model_validate(doc)) if doc else ""
+    return joined([tr("{text}.", text=said), more], " ") if more else said
+
+
+def _reopens(store: Store, pub_id: str, said: str) -> str:
+    """`said`, and where the entry kept a port closed to everyone else: that it opens
+    again when the last name for it goes."""
+    from opstend.deploy.spec import Exposure
+    from opstend.workloads.models import Workload
+
+    doc = store.get("publication", pub_id) or {}
+    app = str(doc.get("workload_id") or "")
+    found = store.get("workload", app) if app else None
+    if not found:
+        return said
+    w = Workload.model_validate(found)
+    served = (app, doc.get("port"))
+    others = any(
+        (x.get("workload_id"), x.get("port")) == served and x.get("state", "live") == "live"
+        for x in store.list("publication")
+        if x.get("hostname") != doc.get("hostname")
+    )
+    ports = [
+        w.host_port(port.container)
+        for service in w.services
+        for port in service.ports
+        if port.container == doc.get("port") and port.exposure == Exposure.PUBLIC
+    ]
+    if others or not ports or w.reached_on() is None:
+        return said
+    return joined(
+        [
+            said,
+            tr(
+                "Port {port} of {host} is then open again for everyone who reaches {host}.",
+                port=ports[0],
+                host=_name(store, "host", w.reached_on()),
+            ),
+        ],
+        " ",
+    )
+
+
 def _target_check(doc: dict[str, Any]) -> str:
     from opstend.entry import trust
 
@@ -1300,17 +1349,26 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "publication.withdraw": (
             Category.QUARANTINE,
-            lambda p: tr(
-                "Withdraw public access ({hostname})",
-                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _reopens(
+                store,
+                p["publication"],
+                tr(
+                    "Withdraw public access ({hostname})",
+                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                ),
             ),
         ),
         "publication.publish": (Category.NETWORK, lambda p: _publish_effect(store, p)),
         "publication.remove": (
             Category.NETWORK,
-            lambda p: tr(
-                "Remove the public entry {hostname}: the name no longer leads to the application",
-                hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _reopens(
+                store,
+                p["publication"],
+                tr(
+                    "Remove the public entry {hostname}: the name no longer leads to the "
+                    "application",
+                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                ),
             ),
         ),
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),
@@ -1771,7 +1829,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.deploy": (
             Category.DEPLOY,
-            lambda p: (
+            lambda p: _and_passed_on(
+                store,
+                p,
                 tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
                 if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
                 else tr(
@@ -1781,7 +1841,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     host=wh(p),
                 )
                 if p.get("later")
-                else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
+                else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
             ),
         ),
         "workload.forwarders": (
@@ -3615,6 +3675,14 @@ class LiveBackend:
             if sandbox_start(doc):
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
+            if wl.runtime == "libvirt-vm" and not wl.guest and p.get("fresh"):
+                # Its server passes the ports on (#926): one that is taken there is said
+                # before a machine is made for nothing.
+                if refusal := await self._taken_on_server(wl, host_id, runner):
+                    doc = i18n.with_text(doc, "message", refusal)
+                    doc["state"] = "failed"
+                    await self._save_workload(doc)
+                    raise RuntimeError(refusal)
             if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.
@@ -3669,7 +3737,9 @@ class LiveBackend:
             others = [
                 Workload.model_validate(x) for x in self.store.list("workload") if x["id"] != wl.id
             ]
-            wl.host_ports = await manager.place_ports(wl, host, runner, others)
+            # A libvirt machine's ports are its server's as well: chosen there.
+            at_host, at_runner = self._ports_taken_on(wl, host, runner)
+            wl.host_ports = await manager.place_ports(wl, at_host, at_runner, others)
             doc.update(state="deploying", host_id=host_id, host_ports=wl.host_ports)
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
@@ -3689,11 +3759,19 @@ class LiveBackend:
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
-                if (wl.guest or {}).get("forwarded") and self.guests is not None:
+                if (
+                    self.guests is not None
+                    and wl.guest
+                    and (wl.guest.get("forwarded") or wl.runtime == "libvirt-vm")
+                ):
                     # A port that changed is passed on by the machine's host as well.
                     passed = await self.guests(
                         "forward",
-                        {"workload": wl.id, "definition": wl.model_dump(mode="json")},
+                        {
+                            "workload": wl.id,
+                            "definition": wl.model_dump(mode="json"),
+                            "later": later,
+                        },
                     )
                     doc["guest"] = passed["guest"]
                 if not later and all(t.get("ok") for t in doc["tests"]):
@@ -3769,6 +3847,35 @@ class LiveBackend:
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         await self._save_workload(doc)
         return {}
+
+    def _ports_taken_on(self, wl: Any, host: Any, runner: Any) -> tuple[Any, Any]:
+        """The host (and its runner) whose ports count for `wl`: for a libvirt machine its
+        server, which passes them on."""
+        from opstend.core.models import Host
+
+        if wl.runtime != "libvirt-vm" or not wl.guest:
+            return host, runner
+        node = self.store.get("node", str(wl.guest.get("server") or "")) or {}
+        server = str(node.get("host_id") or "")
+        doc = self.store.get("host", server)
+        if doc is None or server not in self.linux:
+            return host, runner
+        return shown(self.store, Host.model_validate(doc)), self.linux[server].runner
+
+    async def _taken_on_server(self, wl: Any, host_id: str, runner: Any) -> str | None:
+        from opstend.core.models import Host
+        from opstend.workloads import manager
+        from opstend.workloads.models import Workload
+
+        doc = self.store.get("host", host_id)
+        if doc is None:
+            return None
+        server = shown(self.store, Host.model_validate(doc))
+        others = [
+            Workload.model_validate(x) for x in self.store.list("workload") if x["id"] != wl.id
+        ]
+        wl.host_ports = await manager.place_ports(wl, server, runner, others)
+        return await manager.port_refusal(wl, server, runner, others)
 
     async def _remove(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         """Remove an application, with `purge` with its data: also where the machine made
