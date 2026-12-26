@@ -89,6 +89,9 @@ def _candidates(rt: Runtime) -> dict[str, list[str]]:
         if doc.get("state") != WorkloadState.REMOVED:
             for secret_id in (doc.get("secrets") or {}).values():
                 holders.setdefault(str(secret_id), set()).add(f"workload/{doc['id']}")
+                # One held again is looked at like any other: a new value is stored before
+                # the record that names it is written.
+                rt.refile_unnamed.discard(str(secret_id))
     out = {
         owner: [s for s in ids if holders.get(s) != {owner} and s not in rt.refile_unnamed]
         for owner, ids in filed.items()
@@ -123,8 +126,8 @@ def _waiting(rt: Runtime) -> list[tuple[dict[str, Any], str]]:
             if secret_id in named:
                 out.append((doc, secret_id))
             else:
-                # Replaced and no backup names it: a later backup cannot either, so the
-                # backups are not read for it again while this process runs.
+                # Neither the application nor a backup names it: the backups are not read
+                # for it again, until a record holds it.
                 rt.refile_unnamed.add(secret_id)
     return out
 

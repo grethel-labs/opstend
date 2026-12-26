@@ -273,3 +273,19 @@ async def test_a_problem_that_went_away_is_said_again_when_it_returns(rt, bao, m
     monkeypatch.setattr(client, "write", broken)
     await refile.refile(rt)
     assert caplog.text.count("taken over from a sandbox waits") == 2
+
+
+async def test_a_value_stored_before_its_record_names_it_still_moves(rt, bao):  # noqa: F811
+    """A round sees a sandbox's new value while neither record names it yet; the sandbox
+    is then taken into operation with it."""
+    await openbao_in_use(rt)
+    app = a_workload(rt, state="running", host_id="linux:a")
+    rt.store.put("workload", app.id, app.model_dump(mode="json"))
+    doc = rt.vault.seal(SID, "kept", label="Reader (Sandbox): token", owner="workload/reader-sbx")
+    rt.store.put("secret", SID, doc)
+    await refile.refile(rt)
+    assert SID in rt.refile_unnamed
+    held = app.model_copy(update={"secrets": {"TOKEN": SID}})
+    rt.store.put("workload", app.id, held.model_dump(mode="json"))
+    await refile.refile(rt)
+    assert rt.store.get("secret", SID)["owner"] == "workload/reader"
