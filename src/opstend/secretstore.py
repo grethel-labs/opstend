@@ -1097,7 +1097,11 @@ def read_as_node(rt: Runtime, path: str) -> str:
     """On a node: read one secret from OpenBao with this node's own certificate."""
     settings = load(rt)
     if rt.identity is None or settings.provider == "builtin":
-        raise openbao.Unavailable("this node has no way into OpenBao")
+        # The leader asks only once OpenBao knows the nodes: an older leader did not say
+        # where it is.
+        raise openbao.Unavailable(
+            tr("This node was not told where OpenBao is. Update OpsTend on the leading node.")
+        )
     me = rt.config.node.id
     bao = openbao.as_node(
         settings.address,

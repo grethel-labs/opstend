@@ -19,6 +19,7 @@ that hears of a newer one stops voting and takes that history over, data and all
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import random
@@ -33,6 +34,7 @@ from typing import Any, Protocol
 
 from opstend.cluster.quorum import Votes, overlaps
 from opstend.cluster.wire import plain
+from opstend.core import sqlfiles
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +121,8 @@ class StateMachine(Protocol):
     def apply(self, command: dict[str, Any]) -> Any: ...
     def dump(self) -> dict[str, Any]: ...
     def restore(self, data: dict[str, Any]) -> None: ...
+    def checkpoint(self) -> None: ...
+    def clear_old(self) -> bool: ...
 
 
 class NotSettled(RuntimeError):
@@ -139,19 +143,15 @@ def _size(value: Any) -> int:
     return len(json.dumps(value, separators=(",", ":"), default=str))
 
 
-def _scrub(db: sqlite3.Connection) -> None:
-    db.execute("PRAGMA secure_delete=ON")
-    db.execute("VACUUM")
-    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-
-
 class RaftStorage:
     """Durable term, vote and log. Lost state would allow double votes."""
 
     def __init__(self, path: str | Path = ":memory:") -> None:
         self._lock = threading.Lock()
+        self._path = str(path)
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
+        sqlfiles.open_cleared(self._db)
         self._db.execute("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS log (idx INTEGER PRIMARY KEY, term INTEGER, cmd TEXT)"
@@ -197,8 +197,24 @@ class RaftStorage:
 
     def scrub(self) -> None:
         """Rewrite the file so that deleted entries do not linger in it."""
+        sqlfiles.rewrite(self._db, self._lock)
+
+    def checkpoint(self) -> None:
+        """Empty the write-ahead log, which still holds pages as they were."""
+        sqlfiles.empty_log(self._db, self._lock)
+
+    def clear_old(self) -> bool:
+        """What was deleted before deleted rows were cleared goes, once."""
+        return sqlfiles.vacuum_once(self._db, self._lock, self._path)
+
+    def compacted_at(self) -> float | None:
         with self._lock:
-            _scrub(self._db)
+            row = self._db.execute("SELECT v FROM kv WHERE k='compacted_at'").fetchone()
+        return float(row[0]) if row else None
+
+    def mark_compacted(self, at: float) -> None:
+        with self._lock:
+            self._db.execute("INSERT OR REPLACE INTO kv VALUES('compacted_at', ?)", (str(at),))
 
     def clear_log(self) -> None:
         """Forget every entry; used only when a recovery starts a new history."""
@@ -229,6 +245,12 @@ class RaftConfig:
     heartbeat: float = 0.4
     rpc_timeout: float = 1.0
     snapshot_every: int = 1000
+    # A quiet fleet reaches that late: the log is compacted after this long as well, so
+    # that a deleted value leaves it within a day (each node a little earlier, so that
+    # they do not all do it at once). The check itself runs every `tidy_every`.
+    compact_after: float = 86400.0
+    tidy_every: float = 60.0
+    first_tidy: float = 300.0  # not while this node is still starting
     # How long a voter may be silent before it no longer counts towards the majority
     # that is reported to people. It changes nothing about elections.
     silent_after: float = 12.0
@@ -251,6 +273,7 @@ class RaftNode:
     storage: RaftStorage = field(default_factory=RaftStorage)
     config: RaftConfig = field(default_factory=RaftConfig)
     clock: Callable[[], float] = time.monotonic
+    wall: Callable[[], float] = time.time  # survives a restart: when it last compacted
     rng: random.Random = field(default_factory=random.Random)
     on_role_change: Callable[[Role, int], Awaitable[None] | None] | None = None
     learners: list[str] = field(default_factory=list)
@@ -295,6 +318,11 @@ class RaftNode:
         for entry in self.log:
             if entry.command.get("op") == "voters":
                 self._take_voters(entry.command)
+        early = int(hashlib.sha256(self.id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+        self.compact_after = self.config.compact_after * (1 - 0.25 * early)
+        self._next_tidy = self.clock() + self.config.first_tidy
+        if self.storage.compacted_at() is None:
+            self.storage.mark_compacted(self.wall())
 
     def _take_voters(self, command: dict[str, Any]) -> None:
         """A change of voters counts from the moment it is in the log (as in Raft)."""
@@ -447,6 +475,9 @@ class RaftNode:
 
     async def tick(self) -> None:
         now = self.clock()
+        if now >= self._next_tidy:
+            self._next_tidy = now + self.config.tidy_every
+            await self.tidy()
         if self.role == Role.LEADER:
             if now >= self._next_heartbeat:
                 await self._replicate()
@@ -455,6 +486,23 @@ class RaftNode:
         elif self.id in self.voters and (now >= self._deadline or self.voters == [self.id]):
             # A single voter has nobody to wait for; everyone else waits for the timeout.
             await self._elect()
+
+    async def tidy(self) -> None:
+        """Let a deleted value leave the files: compact when the last time is a day ago,
+        then empty the write-ahead logs."""
+        try:
+            since = self.wall() - (self.storage.compacted_at() or 0.0)
+            if not 0 <= since < self.compact_after:  # also after the clock was set back
+                if self.last_applied > self.snap_index:
+                    self._compact()
+                else:
+                    self.storage.mark_compacted(self.wall())
+                self.storage.checkpoint()
+                self.machine.checkpoint()
+            for copy in (self.storage, self.machine):
+                await asyncio.to_thread(copy.clear_old)
+        except (OSError, sqlite3.Error):  # another time; the cluster goes on
+            log.warning("could not tidy the files of the replicated log", exc_info=True)
 
     async def run(self, interval: float = 0.05) -> None:
         while True:
@@ -802,6 +850,7 @@ class RaftNode:
             "data": self.machine.dump(),
         }
         self.storage.compact(upto, snapshot)
+        self.storage.mark_compacted(self.wall())
         self.log = self.log[upto - self.snap_index :]
         self.snap_index, self.snap_term = upto, term
 

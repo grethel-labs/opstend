@@ -18,6 +18,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from opstend.core import sqlfiles
+
 DATA_KEY_META = "datakey"  # which key secrets are sealed with (see secrets)
 
 
@@ -36,6 +38,7 @@ class Store:
         self._db = sqlite3.connect(self._path, check_same_thread=False, isolation_level=None)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
+        sqlfiles.open_cleared(self._db)
         self._db.execute(
             """CREATE TABLE IF NOT EXISTS docs (
                 kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,
@@ -264,10 +267,15 @@ class Store:
 
     def scrub(self) -> None:
         """Rewrite the file so that deleted documents do not linger in it."""
-        with self._lock:
-            self._db.execute("PRAGMA secure_delete=ON")
-            self._db.execute("VACUUM")
-            self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        sqlfiles.rewrite(self._db, self._lock)
+
+    def checkpoint(self) -> None:
+        """Empty the write-ahead log, which still holds pages as they were."""
+        sqlfiles.empty_log(self._db, self._lock)
+
+    def clear_old(self) -> bool:
+        """What was deleted before deleted rows were cleared goes, once."""
+        return sqlfiles.vacuum_once(self._db, self._lock, self._path)
 
     def close(self) -> None:
         with self._lock:
