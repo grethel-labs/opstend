@@ -5,6 +5,7 @@ it stopped anywhere."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import SimpleNamespace
@@ -313,30 +314,20 @@ async def test_the_old_copy_goes_when_the_job_is_run_again(monkeypatch, broken):
 # --- what the server is asked -----------------------------------------------------------
 
 
-def pve(tags: str, name: str):
-    calls: list[list[str]] = []
-
-    def run(argv, **kw):
-        calls.append(argv)
-        if argv[:3] == ["pvesh", "get", "/cluster/resources"]:
-            return f'[{{"vmid": 100, "tags": "{tags}", "name": "{name}", "node": "a", "type": "qemu"}}]'
-        if argv[:2] == ["pvesh", "get"]:
-            return f'{{"net0": "virtio={MAC.upper()},bridge=vmbr0"}}'
-        return ""
-
-    return run, calls
-
-
-def test_the_server_says_what_holds_a_number(monkeypatch):
-    run, _ = pve(guest_vm.TAG, "vm-mqtt")
+def test_the_server_says_what_holds_a_number():
+    run, _ = proxmox({"tags": guest_vm.TAG, "name": "vm-mqtt", "mac": MAC})
     found = guest_vm.handle(guest_vm.Request(action="look", vmid=100), run)
-    assert found == {"exists": True, "ours": True, "name": "vm-mqtt", "mac": MAC}
+    assert found == {
+        "exists": True, "ours": True, "name": "vm-mqtt", "mac": MAC,
+        "node": "a", "here": "a", "protected": False,
+    }  # fmt: skip
     assert guest_vm.handle(guest_vm.Request(action="look", vmid=101), run) == {"exists": False}
 
 
 def test_the_server_leaves_a_machine_of_another_name_alone(monkeypatch, tmp_path):
-    monkeypatch.setattr(guest_vm.shared, "files_storage", lambda run: ("local", tmp_path))
-    run, calls = pve(guest_vm.TAG, "vm-other")
+    """Without a recorded network card the name decides."""
+    snippets(monkeypatch, tmp_path)
+    run, calls = proxmox({"tags": guest_vm.TAG, "name": "vm-other", "mac": MAC})
     guest_vm.handle(guest_vm.Request(action="remove", vmid=100, name="vm-mqtt"), run)
     assert not any(c[0] == "qm" for c in calls)
     guest_vm.handle(guest_vm.Request(action="remove", vmid=100, name="vm-other"), run)
@@ -355,3 +346,137 @@ def test_the_libvirt_server_says_whether_the_guest_is_there():
     found = look(libvirt_vm.Request(action="look", name="vm-mqtt"))
     assert found == {"exists": True, "ours": True, "name": "vm-mqtt", "mac": MAC}
     assert look(libvirt_vm.Request(action="look", name="vm-none")) == {"exists": False}
+
+
+# --- from the review of #937 ------------------------------------------------------------
+
+
+async def test_cleaning_up_never_takes_the_machine_an_application_is_recorded_on(monkeypatch):
+    """The way back and "remove what is left" go through the same step; only a removal of
+    the application may leave it out of the count."""
+    world = World(monkeypatch)
+    w = Workload.model_validate(world.doc())
+    with pytest.raises(RuntimeError, match="Applications still run on it"):
+        await guests.unmake(world.rt, w, world.guest, purge=True)
+    assert world.vm is not None and world.store.get("node", "n-vm")
+
+
+async def test_a_machine_that_is_still_there_afterwards_fails_the_job(monkeypatch):
+    world = World(monkeypatch)
+
+    async def stubborn(rt, server, request, timeout, command):
+        if request["action"] == "look":
+            return {"exists": True, **world.vm}
+        raise RuntimeError("the machine is still there")
+
+    monkeypatch.setattr(directory_vm, "on_server", stubborn)
+    with pytest.raises(RuntimeError, match="still there"):
+        await world.remove()
+    assert world.doc()["guest"] and world.doc()["state"] != "removed"
+
+
+@pytest.mark.parametrize(
+    "found, why",
+    [({"node": "other", "here": "pve1"}, "other"), ({"protected": True}, "protection")],
+)
+async def test_nothing_goes_when_the_server_could_not_destroy_it(monkeypatch, found, why):
+    world = World(monkeypatch)
+    world.vm = {**world.vm, **found}
+    with pytest.raises(Untouched, match=why):
+        await world.remove()
+    assert world.untouched()
+
+
+async def test_an_entry_removed_with_its_data_kept_still_counts_as_using_a_volume(monkeypatch):
+    world = World(monkeypatch)
+    held(world, services=[service("cache-data")])
+    world.store.put("workload", "mqtt-cache", Workload(
+        id="mqtt-cache", name="Other", state="removed", has_data=True, host_id="linux:a",
+        services=[service("data")],
+    ))  # fmt: skip
+    with pytest.raises(Untouched, match="Other"):
+        await world.remove()
+    assert world.untouched()
+
+
+def proxmox(vm: dict[str, Any] | None, *, survives: bool = False):
+    """A Proxmox VE server with one VM under number 100."""
+    state = {"vm": vm}
+    calls: list[list[str]] = []
+
+    def run(argv, **kw):
+        calls.append(argv)
+        if argv[:3] == ["pvesh", "get", "/cluster/resources"]:
+            v = state["vm"]
+            return json.dumps([{"vmid": 100, "node": "a", "type": "qemu", **v}] if v else [])
+        if argv[:2] == ["pvesh", "get"]:
+            v = state["vm"]
+            return json.dumps({"net0": f"virtio={v['mac'].upper()}", **v.get("config", {})})
+        if argv[:2] == ["qm", "destroy"] and not survives:
+            state["vm"] = None
+        return "a" if argv == ["hostname"] else ""
+
+    return run, calls
+
+
+def snippets(monkeypatch, tmp_path) -> Any:
+    monkeypatch.setattr(guest_vm.shared, "files_storage", lambda run: ("local", tmp_path))
+    path = guest_vm.snippet_path(tmp_path, 100)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x")
+    return path
+
+
+def test_a_renamed_machine_is_destroyed_by_its_network_card(monkeypatch, tmp_path):
+    snippets(monkeypatch, tmp_path)
+    run, calls = proxmox({"tags": guest_vm.TAG, "name": "renamed", "mac": MAC})
+    ask = guest_vm.Request(action="remove", vmid=100, name="vm-mqtt", mac=MAC)
+    guest_vm.handle(ask, run)
+    assert ["qm", "destroy"] in [c[:2] for c in calls]
+
+
+def test_the_server_reports_a_machine_it_could_not_destroy(monkeypatch, tmp_path):
+    path = snippets(monkeypatch, tmp_path)
+    run, _ = proxmox({"tags": guest_vm.TAG, "name": "vm-mqtt", "mac": MAC}, survives=True)
+    ask = guest_vm.Request(action="remove", vmid=100, name="vm-mqtt", mac=MAC)
+    with pytest.raises(RuntimeError, match="still there"):
+        guest_vm.handle(ask, run)
+    assert path.exists()
+
+
+def test_the_start_file_of_another_machine_under_the_number_stays(monkeypatch, tmp_path):
+    path = snippets(monkeypatch, tmp_path)
+    run, calls = proxmox({"tags": guest_vm.TAG, "name": "vm-other", "mac": "aa:00:00:00:00:01"})
+    guest_vm.handle(guest_vm.Request(action="remove", vmid=100, name="vm-mqtt", mac=MAC), run)
+    assert path.exists() and not any(c[0] == "qm" for c in calls)
+
+
+def test_the_server_says_where_a_machine_is_and_whether_it_is_protected(monkeypatch):
+    vm = {"tags": guest_vm.TAG, "name": "vm-mqtt", "mac": MAC, "config": {"protection": 1}}
+    run, _ = proxmox(vm)
+    found = guest_vm.handle(guest_vm.Request(action="look", vmid=100), run)
+    assert found["node"] == "a" and found["here"] == "a" and found["protected"]
+
+
+@pytest.mark.parametrize("mac, goes", [(MAC, True), ("aa:00:00:00:00:01", False)])
+def test_the_libvirt_server_destroys_only_its_own_and_says_when_it_stays(
+    monkeypatch, tmp_path, mac, goes
+):
+    monkeypatch.setattr(libvirt_vm, "POOL", tmp_path)
+    calls: list[str] = []
+
+    def run(argv, **kw):
+        calls.append(argv[1])
+        if argv[1] == "list":
+            return "opstend-vm-mqtt\n"  # undefine does nothing here
+        if argv[1] == "desc":
+            return libvirt_vm.MARK
+        return f" vnet0 network default virtio {MAC}\n"
+
+    ask = libvirt_vm.Request(action="remove", name="vm-mqtt", mac=mac)
+    if goes:
+        with pytest.raises(RuntimeError, match="still there"):
+            libvirt_vm.handle(ask, run)
+    else:
+        libvirt_vm.handle(ask, run)
+    assert ("undefine" in calls) == goes

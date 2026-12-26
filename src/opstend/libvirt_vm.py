@@ -61,6 +61,7 @@ class Request(BaseModel):
     host_key: SecretStr = SecretStr("")
     host_key_public: str = ""
     setup_key: str = ""
+    mac: str = ""  # remove: the network card of the guest that is meant
 
     @field_validator("name")
     @classmethod
@@ -311,24 +312,39 @@ def restore(req: Request, run: Run) -> dict[str, Any]:
     return {"name": req.name}
 
 
+def _listed(req: Request, run: Run) -> bool:
+    """`virsh list` fails where libvirt does not answer, which therefore never reads as
+    "gone"."""
+    return req.domain in run(["virsh", "list", "--all", "--name"]).split()
+
+
+def _card(req: Request, run: Run) -> str:
+    text = run(["virsh", "domiflist", req.domain]).lower()
+    found = re.search(r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})", text)
+    return found.group(1) if found else ""
+
+
 def look(req: Request, run: Run) -> dict[str, Any]:
-    """What has this name: asked before a guest is removed for good. `virsh list` fails
-    where libvirt does not answer, which therefore never reads as "gone"."""
-    if req.domain not in run(["virsh", "list", "--all", "--name"]).split():
+    """What has this name: asked before a guest is removed for good."""
+    if not _listed(req, run):
         return {"exists": False}
-    found = re.search(
-        r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})", run(["virsh", "domiflist", req.domain]).lower()
-    )
     return {
         "exists": True,
         "ours": is_ours(run, req.domain),
         "name": req.name,
-        "mac": found.group(1) if found else "",
+        "mac": _card(req, run),
     }
 
 
 def remove(req: Request, run: Run) -> dict[str, Any]:
+    """Destroy the guest of this name, unless its network card says it is another one; it
+    is a success only when it is gone (`_destroy` also serves the clean-up of a half-made
+    guest, where nothing may fail)."""
+    if req.mac and _listed(req, run) and _card(req, run) != req.mac.lower():
+        return {"name": req.name, "removed": True}
     _destroy(run, req)
+    if _listed(req, run) and is_ours(run, req.domain):
+        raise RuntimeError(f"{req.domain} is still there after removing it")
     return {"name": req.name, "removed": True}
 
 

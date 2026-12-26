@@ -112,7 +112,7 @@ async def test_removing_the_application_closes_the_ports_on_the_host(monkeypatch
     w = moved(forwarded={"host": "linux:a", "ports": [1883]})
     rt.store.put("workload", w.id, w.model_dump(mode="json"))
 
-    async def unmake(rt, w, guest, *, purge):
+    async def unmake(rt, w, guest, *, purge, leaving=False):
         log.append("unmake")
         return []
 

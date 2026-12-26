@@ -104,10 +104,38 @@ async def _machine(rt: Any, w: Workload, guest: dict[str, Any]) -> None:
     same_mac = bool(mac) and found.get("mac") == mac
     same_name = found.get("name") == guest.get("name")
     if found.get("ours") and (same_mac or (not mac and same_name)):
+        _destroyable(w, guest, found)
         return
     if not same_name and not same_mac:
         return  # another machine has its number now: that one is left alone
     raise Untouched(foreign)
+
+
+def _destroyable(w: Workload, guest: dict[str, Any], found: dict[str, Any]) -> None:
+    """What would let the server refuse to destroy the VM, said while nothing is gone."""
+    machine = str(guest.get("vmid") or guest.get("domain") or "")
+    node, here = str(found.get("node") or ""), str(found.get("here") or "")
+    if node and here and node != here:
+        raise Untouched(
+            tr(
+                "Nothing was deleted: the virtual machine {machine} of {name} is now on the "
+                "Proxmox VE node {node}. Move it back to {here} in Proxmox VE, then remove "
+                "{name} again.",
+                machine=machine,
+                name=w.name,
+                node=node,
+                here=here,
+            )
+        )
+    if found.get("protected"):
+        raise Untouched(
+            tr(
+                "Nothing was deleted: protection is switched on for the virtual machine "
+                "{machine} of {name}. Switch it off in Proxmox VE, then remove {name} again.",
+                machine=machine,
+                name=w.name,
+            )
+        )
 
 
 def _volumes(w: Workload) -> set[str]:
@@ -128,7 +156,8 @@ async def _old(rt: Any, w: Workload, record: relocate.Relocation) -> None:
         for x in rt.store.list("workload")
         if x["id"] != w.id
         and x.get("host_id") == record.from_host
-        and x.get("state") not in ("removed", "draft")
+        and x.get("state") != "draft"
+        and (x.get("state") != "removed" or x.get("has_data"))  # its data is kept
         and wanted & _volumes(Workload.model_validate(x))
     )
     if others:
@@ -160,7 +189,7 @@ async def drop_old(rt: Any, w: Workload) -> None:
         return
     before = Workload.model_validate(record.before)
     if before.runtime in VM_RUNTIMES and before.guest:
-        await guests.unmake(rt, before, before.guest, purge=True)
+        await guests.unmake(rt, before, before.guest, purge=True, leaving=True)
     elif rt.store.get("host", record.from_host) is not None:
         side, _host = guest_reach.side_of(rt, record.from_host)
         await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)

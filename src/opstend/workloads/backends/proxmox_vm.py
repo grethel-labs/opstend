@@ -211,7 +211,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
             await self.shutdown(guest)
             return
         await self.fleet.remove_node(guest.node)
-        request = {"action": "remove", "vmid": guest.vmid, "name": guest.name}
+        request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
         await self.fleet.on_server(guest.server, request, 300)
 
     # --- power ---------------------------------------------------------------------

@@ -161,7 +161,8 @@ class LibvirtVmBackend(vm.GuestBackend):
             await self.shutdown(guest)
             return
         await self.fleet.remove_node(guest.node)
-        await self.fleet.on_server(guest.server, {"action": "remove", "name": guest.name}, 300)
+        request = {"action": "remove", "name": guest.name, "mac": guest.mac}
+        await self.fleet.on_server(guest.server, request, 300)
 
     # --- power ---------------------------------------------------------------------
 
