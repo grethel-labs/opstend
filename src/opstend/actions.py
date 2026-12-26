@@ -3595,6 +3595,9 @@ class LiveBackend:
                 host_id = made["host"]
                 doc.update(host_id=host_id, guest=made["guest"])
                 await self._save_workload(doc)
+                if self.secret_access is not None:
+                    # Only now has the new machine's node an application to read for.
+                    await self.secret_access()
                 wl = Workload.model_validate(doc)
                 runner = self.linux[host_id].runner
             elif wl.guest and self.guests is not None:

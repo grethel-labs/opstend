@@ -16,6 +16,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
+from opstend import secretstore
 from opstend.adapters.runner import Runner
 from opstend.core import inflight
 from opstend.core.host_names import name_of
@@ -296,6 +297,9 @@ class Relocate:
         async def say(text: str) -> None:
             ctx.log(text)
 
+        async def placed(host: str) -> None:
+            await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
+
         await self._save({**doc, "state": "moving"})
         try:
             result = await relocate.relocate(
@@ -306,6 +310,7 @@ class Relocate:
                 rt.pull_volume,
                 hold_days=self._days(params),
                 say=say,
+                placed=placed,
             )
         except asyncio.CancelledError:
             # The job was ended (or the service stops): it is not moving any more.
@@ -416,6 +421,8 @@ class Back:
             )
             await self._keep(record)
 
+        # The old place starts its units and passes their settings on again.
+        await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
         before = await relocate.go_back(
             record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note
         )
