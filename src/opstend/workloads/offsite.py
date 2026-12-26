@@ -708,7 +708,11 @@ def push_audit(restic: Restic, request: dict[str, Any], folder: Path) -> dict[st
     for number, item in enumerate(found):
         snapshot = _need(_FULL, item.get("id"), "the copy")
         parent = str(PurePosixPath(str((item.get("paths") or [""])[0])).parent)
-        if _read_back(restic, snapshot, parent, name, folder / f"there-{number}") == written:
+        try:
+            there = _read_back(restic, snapshot, parent, name, folder / f"there-{number}")
+        except OffsiteError:
+            continue  # a damaged copy: another one, or a new one, is read back below
+        if there == written:
             return {"snapshot": snapshot, "sha256": sha256, "existing": True}
     done = restic(
         "backup", "--json", "--host", HOST_TAG, "--tag", f"{AUDIT_TAG},file={name}", str(path)

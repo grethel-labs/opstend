@@ -118,6 +118,7 @@ class Storage:
     def __init__(self):
         self.kept: list[dict] = []
         self.broken = self.spoils = False
+        self.unreadable = ""
         self.calls: list[tuple] = []
 
     def __call__(self, *args, check=True):
@@ -138,6 +139,8 @@ class Storage:
             out = json.dumps({"message_type": "summary", "snapshot_id": ident})
         elif args[0] == "restore":
             item = next(k for k in self.kept if k["id"] == args[1].split(":")[0])
+            if item["id"] == self.unreadable:
+                raise offsite.OffsiteError("ciphertext verification failed")
             data = b"spoilt" if self.spoils else item["data"]
             (Path(args[-1]) / Path(item["paths"][0]).name).write_bytes(data)
         return subprocess.CompletedProcess(args, 0, out, "")
@@ -355,3 +358,17 @@ async def test_no_controller_moved_anything_and_the_job_failed(tmp_path, monkeyp
     assert "alpha" in said and "beta" in said and "NAS" in said and "Nothing was removed" in said
     assert "the storage is gone" not in said
     assert targets(rt.audit) == ["user/0", "user/1"]
+
+
+async def test_a_copy_that_cannot_be_read_any_more_does_not_block_the_next_one(
+    tmp_path, monkeypatch
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    before = AuditLog()
+    before.load(read_export(rt.audit.export(10**6)))
+    await audit_archive.archive_own(rt, "j1")
+    rt.audit = before
+    storage.unreadable = storage.kept[0]["id"]
+    assert len((await audit_archive.archive_own(rt, "j1"))["files"]) == 1
+    assert len(storage.kept) == 2 and targets(rt.audit) == ["audit", "user/1"]
