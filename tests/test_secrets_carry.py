@@ -388,6 +388,6 @@ def test_a_token_openbao_does_not_know_any_more_is_replaced_at_once(how):
     assert bao.request("GET", "kv/x")["data"]["ok"] and len(logins) == 1
     known.clear()  # restored
     assert bao.request("GET", "kv/x")["data"]["ok"] and len(logins) == 2
-    with pytest.raises(openbao.Unavailable):  # what the policy forbids stays forbidden
+    with pytest.raises(openbao.Unavailable):  # forbidden stays forbidden: once more, no loop
         bao.request("GET", "kv/forbidden")
     assert len(logins) == 3
