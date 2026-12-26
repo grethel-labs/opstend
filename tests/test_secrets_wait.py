@@ -67,6 +67,14 @@ def test_a_person_s_job_for_later_waits_and_an_application_not_made_yet_counts()
     assert holds([job(BACKUP)], later)
 
 
+def test_a_move_counts_on_both_sides():
+    """Seen live: an update of OpenBao started while an application was being moved."""
+    move = job(("workload.relocate", "advisories"), approved_by="admin")
+    assert holds([move], job(("workload.update", "openbao")))
+    assert holds([job(BACKUP)], job(("workload.relocate_back", "advisories")))
+    assert holds([job(("workload.relocate", "openbao"))], job(*SETUP))
+
+
 def test_nothing_waits_without_an_openbao_of_opstend():
     assert secrets_wait.Round(store(), "", [job(BACKUP)], utcnow()).holds(job(*SETUP)) is None
 

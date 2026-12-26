@@ -19,7 +19,10 @@ NEEDS_AT_MOST = timedelta(seconds=900)
 STOPS_AT_MOST = timedelta(hours=2)
 # Repairs do not wait.
 REPAIRS = ("workload.restore", "workload.recover")
-STOPPING = REBUILDS | {"workload.backup"}
+# A move makes the application again on the other side (`workloads.relocate_job`).
+MOVES = frozenset({"workload.relocate", "workload.relocate_back"})
+STARTING = REBUILDS | MOVES
+STOPPING = STARTING | {"workload.backup"}
 ALWAYS_NEEDS = ("vulnerability_data.", "model_service.")
 
 
@@ -89,7 +92,7 @@ class Round:
         if step.action.startswith(ALWAYS_NEEDS):
             return True
         workload = step.params.get("workload")
-        if step.action not in REBUILDS or not workload:
+        if step.action not in STARTING or not workload:
             return False
         doc = self.store.get("workload", str(workload))
         return doc is None or bool(doc.get("secrets"))  # not made yet: it will have them
