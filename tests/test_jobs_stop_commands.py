@@ -56,7 +56,9 @@ class Machine:
         return list(self.running)
 
 
-def engine(machine: Machine, *, stoppable: bool, store: Store | None = None) -> Engine:
+def engine(
+    machine: Machine, *, stoppable: bool, store: Store | None = None, term: int = 1
+) -> Engine:
     async def work(p, ctx):
         with inflight.stoppable(stoppable):
             await machine.run()
@@ -64,7 +66,7 @@ def engine(machine: Machine, *, stoppable: bool, store: Store | None = None) -> 
 
     registry = ActionRegistry()
     registry.register(FunctionAction("x.work", "x", describe=lambda p: "work", execute=work))
-    made = Engine(store or Store(), AuditLog(), registry)
+    made = Engine(store or Store(), AuditLog(), registry, term=lambda: term)
     made.runner_of = lambda node: machine
     return made
 
@@ -124,7 +126,7 @@ async def restarted(machine: Machine, *, stoppable: bool):
     store = Store()
     before = engine(machine, stoppable=stoppable, store=store)
     job, task = await start(before, machine)
-    made = engine(machine, stoppable=stoppable, store=store)
+    made = engine(machine, stoppable=stoppable, store=store, term=2)
     return made, job, task
 
 
@@ -202,3 +204,15 @@ async def test_commands_are_not_written_one_by_one():
     job = await submit(made)
     await made.run(job.id)
     assert writes.count("meta") <= 4  # the key, the machine, perhaps a later end, gone
+
+
+async def test_only_the_leader_of_a_later_term_speaks_of_a_leftover():
+    """A follower is asked for the preview too while the job runs on the leader."""
+    machine = Machine()
+    store = Store()
+    leading = engine(machine, stoppable=True, store=store)
+    job, task = await start(leading, machine)
+    other = engine(machine, stoppable=True, store=store)
+    assert await other.how_it_ends(job.id) == "none"
+    machine.done.set()
+    await task

@@ -639,6 +639,11 @@ class Engine:
             record["machines"][node] = until
             await self._keep(job_id, record)
 
+    def _from_before(self, job: Job) -> bool:
+        """Whether an earlier leader, or this one before a restart, ran the job. A node
+        that does not lead knows nothing of what runs."""
+        return self._is_leader() and job.term < self._term()
+
     async def still_running(self, job: Job, *, stop: bool | None = None) -> bool:
         """Whether a command of an earlier run of this job may still be running. A job
         that will not carry on has the ones that may be cut off stopped."""
@@ -790,7 +795,7 @@ class Engine:
         back = [s for s in done if self._reversible(s)]
         commands = self._commands.get(job_id)
         wait = commands.longest() if commands else 0.0
-        if commands is None and (record := self._record(job_id)):
+        if commands is None and self._from_before(job) and (record := self._record(job_id)):
             wait = max([0.0, *(u - time.time() for u in record["machines"].values())])
         facts = json.dumps([job.id, [s.state for s in job.steps], job.ended_by])
         return {
@@ -809,7 +814,8 @@ class Engine:
         ("unable"), or one from before a restart may still run ("leftover")."""
         commands = self._commands.get(job_id)
         if commands is None:
-            left = await self.still_running(self.get(job_id), stop=False)
+            job = self.get(job_id)
+            left = self._from_before(job) and await self.still_running(job, stop=False)
             return "leftover" if left else "none"
         under_way = builtins.list(commands.under_way.values())
         if not under_way:
