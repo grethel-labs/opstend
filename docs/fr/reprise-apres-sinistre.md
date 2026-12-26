@@ -80,7 +80,7 @@ entrées, en une seule étape avec une entrée `audit.archived` dans son propre 
 nœud ne peut faire retirer quoi que ce soit à un autre. Si quelque chose échoue, tout reste et
 l'exécution suivante est sûre. Les entrées de l'année en cours ne sont jamais déplacées. Un
 contrôleur avec un OpsTend plus ancien, injoignable ou qui ne reçoit pas les identifiants du
-stockage garde son journal, et la tâche le nomme. Les journaux rangés dans `audit-restored`
+stockage garde son journal : la tâche dit lequel et pourquoi, et l'entrée de l'étape dans le journal indique `partial`. Si aucun contrôleur n'a rien pu sortir, la tâche échoue. Les journaux rangés dans `audit-restored`
 après une restauration ne sont pas sortis.
 
 La page du journal et l'historique d'une tâche disent jusqu'à quelle année des entrées ont été

@@ -72,7 +72,8 @@ to the location, reads it back from there, checks its chain, and only then remov
 entries, in one step with an entry `audit.archived` in its own log. No node can make another
 remove anything. If anything fails, everything stays and the next run is safe. The entries of
 the running year are never moved. A controller that runs an older OpsTend, cannot be reached
-or does not get storage credentials keeps its log, and the job names it. Logs filed in
+or does not get storage credentials keeps its log: the job says which and why, and the log
+entry of the step says `partial`. If no controller could move anything, the job fails. Logs filed in
 `audit-restored` after a restore are not moved.
 
 The log page and a job's history say up to which year entries were moved out and where.

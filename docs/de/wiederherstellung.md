@@ -79,7 +79,9 @@ erst dann diese Einträge, in einem Schritt mit einem Eintrag `audit.archived` i
 eigenen Protokoll. Kein Knoten kann einen anderen etwas entfernen lassen. Schlägt etwas fehl,
 bleibt alles, und der nächste Lauf ist sicher. Einträge des laufenden Jahres werden nie
 verschoben. Ein Controller mit älterem OpsTend, der nicht erreichbar ist oder keine
-Zugangsdaten für den Speicher bekommt, behält sein Protokoll, und der Auftrag nennt ihn.
+Zugangsdaten für den Speicher bekommt, behält sein Protokoll: Der Auftrag sagt, welcher und
+warum, und der Protokolleintrag des Schritts lautet `partial`. Konnte kein Controller etwas
+auslagern, schlägt der Auftrag fehl.
 Protokolle, die nach einer Wiederherstellung in `audit-restored` liegen, werden nicht
 ausgelagert.
 

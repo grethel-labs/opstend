@@ -79,7 +79,7 @@ passo insieme a una voce `audit.archived` nel proprio registro. Nessun nodo può
 qualcosa a un altro. Se qualcosa fallisce, tutto resta e l'esecuzione successiva è sicura. Le
 voci dell'anno in corso non vengono mai spostate. Un controller con un OpsTend più vecchio, non
 raggiungibile o che non riceve le credenziali dell'archiviazione tiene il suo registro, e
-l'attività lo nomina. I registri finiti in `audit-restored` dopo un ripristino non vengono
+l'attività dice quale e perché, e la voce del passo nel registro dice `partial`. Se nessun controller ha potuto spostare nulla, l'attività fallisce. I registri finiti in `audit-restored` dopo un ripristino non vengono
 spostati.
 
 La pagina del registro e la cronologia di un'attività dicono fino a quale anno le voci sono

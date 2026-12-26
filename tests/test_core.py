@@ -437,3 +437,20 @@ async def test_what_a_step_noted_stays_in_its_output(fails):
     await engine.approve(job.id, "ada")
     done = await engine.run(job.id)
     assert [x["text"] for x in done.steps[0].output["attempts"]] == ["attempt 1 failed"]
+
+
+async def test_a_step_that_did_only_part_says_so_in_the_log_and_in_the_job():
+    async def execute(params, ctx):
+        return {"note": "one is missing", "partly": {"missing": {"beta": "asleep"}}}
+
+    reg = ActionRegistry()
+    reg.register(FunctionAction("m", "power", describe=lambda p: "move", execute=execute))
+    engine = Engine(Store(), AuditLog(), reg)
+    job = await engine.preview(
+        Job(title="t", category="power", target="g1", steps=[Step(action="m")])
+    )
+    await engine.approve(job.id, "alice", job.fingerprint)
+    done = await engine.run(job.id)
+    assert (done.state, done.message) == (JobState.SUCCEEDED, "one is missing")
+    (entry,) = [e for e in engine.audit.entries() if e["action"] == "m"]
+    assert entry["outcome"] == "partial" and entry["detail"]["missing"] == {"beta": "asleep"}

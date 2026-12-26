@@ -13,6 +13,7 @@ import pytest
 from opstend.config import Config
 from opstend.core import audit
 from opstend.core.audit import AuditLog, chain_holds, read_export
+from opstend.core.jobs import JobError
 from opstend.core.models import Node
 from opstend.core.store import Store
 from opstend.disaster import audit_archive
@@ -303,3 +304,54 @@ def test_whoever_approves_reads_where_the_years_go_and_that_the_log_gets_shorter
     change = Change(AuditYears(), "", {"location": "x" if not new else ""}, {"location": new})
     text = " ".join(AuditYears().remarks(rt, change))
     assert ("Cellar" in text and "shorter" in text) is said
+
+
+def two_controllers(tmp_path, monkeypatch, *, storage, other):
+    """This node and one more; `other` is what asking that one answers or raises."""
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    rt.store.put(
+        "node", "node-b", Node(id="node-b", name="beta", address="10.0.0.3").model_dump(mode="json")
+    )
+    monkeypatch.setattr(audit_archive.auditlogs, "controllers", lambda _rt: ["node-b"])
+
+    async def ask(_rt, _node, _job):
+        if isinstance(other, Exception):
+            raise other
+        return other
+
+    monkeypatch.setattr(audit_archive, "_ask", ask)
+    said: list[str] = []
+    ctx = SimpleNamespace(job=SimpleNamespace(id="j1"), log=said.append)
+    return rt, ctx, said
+
+
+async def test_all_controllers_moved_and_the_job_has_nothing_to_add(tmp_path, monkeypatch):
+    rt, ctx, _ = two_controllers(tmp_path, monkeypatch, storage=Storage(), other={"files": []})
+    result = await audit_archive.Archive(rt).run({"location": "l1"}, ctx)
+    assert len(result["files"]) == 1 and not result["missing"]
+    assert "note" not in result and "partly" not in result
+
+
+async def test_one_controller_missing_is_said_in_the_result(tmp_path, monkeypatch):
+    away = audit_archive.Stopped("NAS could not be reached.", "ssh: connect to host: timed out")
+    rt, ctx, _ = two_controllers(tmp_path, monkeypatch, storage=Storage(), other=away)
+    result = await audit_archive.Archive(rt).run({"location": "l1"}, ctx)
+    note = result["note"]
+    assert "beta" in note and "Nothing was removed there" in note and "again" in note
+    assert "NAS" in note and "ssh:" not in note, "the raw message is a detail only"
+    assert result["details"] == {"beta": "ssh: connect to host: timed out"}
+    assert list(result["partly"]["missing"]) == ["beta"] and len(result["partly"]["files"]) == 1
+
+
+async def test_no_controller_moved_anything_and_the_job_failed(tmp_path, monkeypatch):
+    storage = Storage()
+    storage.broken = True
+    rt, ctx, _ = two_controllers(
+        tmp_path, monkeypatch, storage=storage, other=audit_archive.Stopped("It is asleep.")
+    )
+    with pytest.raises(JobError) as failed:
+        await audit_archive.Archive(rt).run({"location": "l1"}, ctx)
+    said = str(failed.value)
+    assert "alpha" in said and "beta" in said and "NAS" in said and "Nothing was removed" in said
+    assert "the storage is gone" not in said
+    assert targets(rt.audit) == ["user/0", "user/1"]

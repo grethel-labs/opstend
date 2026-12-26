@@ -79,7 +79,7 @@ entradas, en un solo paso junto con una entrada `audit.archived` en su propio re
 nodo puede hacer que otro quite nada. Si algo falla, todo se queda y la siguiente ejecución es
 segura. Las entradas del año en curso nunca se mueven. Un controlador con un OpsTend más
 antiguo, al que no se puede llegar o que no recibe las credenciales del almacenamiento conserva
-su registro, y la tarea lo nombra. Los registros guardados en `audit-restored` tras una
+su registro: la tarea dice cuál y por qué, y la entrada del paso en el registro dice `partial`. Si ningún controlador pudo sacar nada, la tarea falla. Los registros guardados en `audit-restored` tras una
 restauración no se sacan.
 
 La página del registro y el historial de una tarea dicen hasta qué año se sacaron entradas y

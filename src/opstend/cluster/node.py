@@ -832,7 +832,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         )
 
     @app.post("/cluster/audit/archive")
-    async def audit_years(body: dict[str, Any], request: Request) -> dict[str, Any]:
+    async def audit_years(body: dict[str, Any], request: Request) -> Any:
         """The leader asks this node to move finished years of its own audit log out. It
         only says which job: what to do and whether it was approved, this node reads in
         its own state (`disaster.audit_archive`). Nothing is removed on anybody's word.
@@ -842,7 +842,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         try:
             return await audit_archive.archive_own(rt, str(body.get("job", ""))[:128])
         except audit_archive.Stopped as exc:
-            raise HTTPException(409, str(exc)) from exc
+            reason = exc.args[0]
+            meta = reason.meta() if isinstance(reason, i18n.I18nStr) else None
+            answer = {"detail": str(reason), "i18n": meta, "error": exc.error}
+            return JSONResponse(answer, status_code=409)
 
     @app.post("/cluster/recovery/controller")
     async def recovery_controller(body: dict[str, Any]) -> dict[str, Any]:

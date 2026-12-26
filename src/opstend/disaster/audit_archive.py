@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from opstend.core import audit
-from opstend.core.jobs import Context, JobError, JobState, Step
+from opstend.core.jobs import NOTE, PARTLY, Context, JobError, JobState, Step
 from opstend.core.models import Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.disaster import auditlogs
-from opstend.i18n import said, tr, trn
+from opstend.i18n import I18nStr, joined, said, tr, trn
 from opstend.workloads import locations, outside
 
 if TYPE_CHECKING:
@@ -49,7 +49,12 @@ YEARS = 30  # at most in one job
 
 
 class Stopped(RuntimeError):
-    """Why nothing (more) is moved out here; for a person to read."""
+    """Why nothing (more) is moved out here; for a person to read. `error` is what the
+    storage said, a detail for whoever looks closer."""
+
+    def __init__(self, reason: str, error: str = "") -> None:
+        super().__init__(reason)
+        self.error = error
 
 
 def chosen(store: Store) -> str:
@@ -120,7 +125,13 @@ async def _move(rt: Runtime, job_id: str, loc: locations.Location, year: int) ->
             rt.runner_for(me), loc, "audit", name=name, create=False
         )
     except (outside.Failed, locations.Busy, ConnectionError, OSError) as exc:
-        raise Stopped(said(exc, 500)) from exc
+        raise Stopped(
+            tr(
+                "The storage location {location} could not be reached or used from here.",
+                location=loc.name,
+            ),
+            str(exc)[:500],
+        ) from exc
     finally:
         path.unlink(missing_ok=True)
     if done.get("sha256") != hashlib.sha256(packed).hexdigest():
@@ -170,7 +181,13 @@ async def _ask(rt: Runtime, node_id: str, job_id: str) -> dict[str, Any]:
         if answer.status_code == 404:
             raise Stopped(tr("It runs an older OpsTend, which cannot do this yet."))
         if answer.status_code != 200:
-            raise Stopped(str(answer.json().get("detail", answer.status_code))[:500])
+            refused = answer.json()
+            reason = str(refused.get("detail", answer.status_code))[:500]
+            if meta := refused.get("i18n"):  # its template: told in the reader's language
+                reason = I18nStr(
+                    reason, meta["t"], meta.get("p") or {}, meta.get("one"), meta.get("by")
+                )
+            raise Stopped(reason, str(refused.get("error", ""))[:500])
         return dict(answer.json())
     except (httpx.HTTPError, OSError, ValueError) as exc:
         raise Stopped(tr("This machine cannot be reached.")) from exc
@@ -205,6 +222,7 @@ class Archive:
         me = rt.config.node.id
         files: list[dict[str, Any]] = []
         missing: dict[str, str] = {}
+        details: dict[str, str] = {}
         for node_id in [me, *([] if rt.demo else auditlogs.controllers(rt))]:
             name = (rt.store.get("node", node_id) or {}).get("name", node_id)
             try:
@@ -216,6 +234,8 @@ class Archive:
                     done = await _ask(rt, node_id, ctx.job.id)
             except Stopped as exc:
                 missing[name] = said(exc)
+                if exc.error:
+                    details[name] = exc.error
                 ctx.log(
                     tr("The log of {name} stays as it is: {reason}", name=name, reason=said(exc))
                 )
@@ -239,10 +259,28 @@ class Archive:
                             name=name,
                         )
                     )
+        kept = joined(
+            [tr("{name}: {reason}", name=n, reason=why) for n, why in missing.items()], " "
+        )
         if missing and not files:
-            raise JobError(" ".join(f"{n}: {why}" for n, why in missing.items()))
+            raise JobError(
+                tr(
+                    "{missing} Nothing was removed. OpsTend proposes the job again, a day from "
+                    "now at the earliest.",
+                    missing=kept,
+                )
+            )
         await _note(rt, {})
-        return {"files": [f["name"] for f in files], "missing": missing}
+        names = [f["name"] for f in files]
+        result: dict[str, Any] = {"files": names, "missing": missing, "details": details}
+        if missing:
+            result[NOTE] = tr(
+                "Not every controller moved its years out. {missing} Nothing was removed there. "
+                "OpsTend proposes the job again, a day from now at the earliest.",
+                missing=kept,
+            )
+            result[PARTLY] = {"files": names, "missing": missing}
+        return result
 
     async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
         return True  # each file was read back before anything was removed
