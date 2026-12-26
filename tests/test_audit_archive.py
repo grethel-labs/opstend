@@ -15,6 +15,7 @@ from opstend.core import audit
 from opstend.core.audit import AuditLog, chain_holds, read_export
 from opstend.core.jobs import JobError
 from opstend.core.models import Node
+from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
 from opstend.disaster import audit_archive
 from opstend.settings_change import Change
@@ -303,7 +304,7 @@ def test_whoever_approves_reads_where_the_years_go_and_that_the_log_gets_shorter
         "loc1",
         {"id": "loc1", "name": "Cellar", "kind": "rest", "target": {}, "use": "backup"},
     )
-    rt = SimpleNamespace(store=store)
+    rt = SimpleNamespace(store=store, policy=Policy())
     change = Change(AuditYears(), "", {"location": "x" if not new else ""}, {"location": new})
     text = " ".join(AuditYears().remarks(rt, change))
     assert ("Cellar" in text and "shorter" in text) is said
@@ -372,3 +373,33 @@ async def test_a_copy_that_cannot_be_read_any_more_does_not_block_the_next_one(
     storage.unreadable = storage.kept[0]["id"]
     assert len((await audit_archive.archive_own(rt, "j1"))["files"]) == 1
     assert len(storage.kept) == 2 and targets(rt.audit) == ["audit", "user/1"]
+
+
+@pytest.mark.parametrize(
+    ("level", "said"),
+    [
+        (None, "by itself, each year, without asking again"),
+        (Autonomy.PROPOSE, "waits for you"),
+        (Autonomy.OBSERVE, "nothing is moved"),
+    ],
+)
+def test_the_approval_says_whether_the_moves_after_it_will_ask_again(level, said):
+    """`None`: a fleet with the defaults."""
+    store = Store()
+    store.put(
+        locations.KIND,
+        "loc1",
+        {"id": "loc1", "name": "Cellar", "kind": "rest", "target": {}, "use": "backup"},
+    )
+    policy = Policy()
+    if level:
+        policy.autonomy[Category.BACKUP] = level
+    rt = SimpleNamespace(store=store, policy=policy)
+    change = Change(AuditYears(), "", {"location": ""}, {"location": "loc1"})
+    assert said in " ".join(AuditYears().remarks(rt, change))
+
+
+async def test_a_job_started_by_hand_says_which_year_is_over(tmp_path, monkeypatch):
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=Storage())
+    said = await audit_archive.Archive(rt).preview({"location": "l1"}, None)
+    assert "entries of 2024, which is over" in said

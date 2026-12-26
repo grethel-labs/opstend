@@ -21,7 +21,7 @@ from opstend.api.auth import RANK, Role
 from opstend.builder import published
 from opstend.core.host_names import name_of
 from opstend.core.models import utcnow
-from opstend.core.policy import Autonomy, Policy
+from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.windows import DAYS
 from opstend.disaster import audit_archive
 from opstend.entry import service as entry
@@ -717,6 +717,7 @@ class AuditYears(Group):
                     location=loc.name,
                 )
             )
+            out.append(self._who_starts(rt))
         if audit_archive.records(rt.store):
             out.append(
                 tr(
@@ -725,6 +726,23 @@ class AuditYears(Group):
                 )
             )
         return out
+
+    @staticmethod
+    def _who_starts(rt: Runtime) -> str:
+        level = rt.policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE)
+        if level == Autonomy.AUTO:
+            return tr(
+                "Your automation settings let backup jobs run alone: from then on this "
+                "happens by itself, each year, without asking again."
+            )
+        if level == Autonomy.PROPOSE:
+            return tr(
+                "Each year OpsTend proposes the move, and it waits for you (automation "
+                "settings for backups)."
+            )
+        return tr(
+            "Your automation settings only report on backups: nothing is moved until that changes."
+        )
 
     async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:
         await rt.write({"op": "meta", "key": audit_archive.SETTING, "value": new["location"]})

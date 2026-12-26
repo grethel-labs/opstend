@@ -210,12 +210,19 @@ class Archive:
         loc = locations.get(self.rt.store, str(params.get("location", "")))
         if loc is None or loc.id != chosen(self.rt.store):
             raise JobError(tr("Moving old log entries out is not set to this storage location."))
-        return tr(
+        what = tr(
             "Each controller writes the finished years of its audit log into files, copies "
             "them to {location}, reads them back and checks them, and only then removes "
             "those entries from itself. The entries of this year stay.",
             location=loc.name,
         )
+        over = json.loads(self.rt.store.meta(FINISHED) or "{}")
+        over[self.rt.config.node.id] = self.rt.audit.finished_year()
+        years = [y for y in over.values() if y]
+        if not years:
+            return what
+        year = tr("The log holds entries of {year}, which is over.", year=str(min(years)))
+        return joined([what, year], " ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
