@@ -429,6 +429,21 @@ async def test_a_publication_beside_a_record_of_somebody_else(public, monkeypatc
     assert ipa.records["media"] == ["10.9.9.9"]
 
 
+async def test_a_record_removed_later_is_entered_by_a_round(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    ipa.records["media"] = ["10.9.9.9"]
+    with pytest.raises(JobError):
+        await names.hold(NAME)
+    await live(rt)
+    await names.free(NAME)  # still theirs
+    assert directory_dns.wanted(rt) == []
+    del ipa.records["media"]  # as the check advised
+    await names.free(NAME)
+    await round_of(rt)
+    assert ipa.records["media"] == [ENTRY]
+
+
 async def test_the_round_enters_a_name_published_while_the_directory_was_away(public, monkeypatch):
     rt, ipa, _ = public
     await round_of(rt)

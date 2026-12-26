@@ -2644,6 +2644,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
             host = _hosts(ctx.store).get(entry.host_id or "")
             accepted = [*public_addresses(entry), *([host.address] if host else [])]
             status.addresses = v4
+            if ctx.live and not v4 and ctx.names:
+                await ctx.names.free(pub.hostname)
             if not ctx.live:
                 status.addresses = public_addresses(entry)[:1] or accepted[:1]
                 status.dns_ok = True

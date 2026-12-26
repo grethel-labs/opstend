@@ -489,6 +489,18 @@ class Published:
                 out.append((w, host, shared))
         return out
 
+    async def free(self, hostname: str) -> None:
+        """A name noted as somebody else's that nothing answers for any more: the next
+        round may enter it."""
+        z = zone(self.rt)
+        name = name_in(z, hostname) if z else None
+        if z is None or name is None or name not in self._taken(z):
+            return
+        kept = await self.look(hostname)
+        if kept is not None and not kept.error and kept.records is None:
+            taken = [n for n in self._taken(z) if n != name]
+            await _write(self.rt, z, self._mine(z), taken, _published(self.rt, z))
+
     async def planned(self, hostname: str) -> dict[str, Any] | None:
         """What a publication job will enter, and what the name stops leading to, for its
         preview."""

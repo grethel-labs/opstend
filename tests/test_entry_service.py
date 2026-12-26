@@ -1018,3 +1018,20 @@ async def test_a_name_that_leads_to_another_address_at_home_is_not_fine():
     world.ctx.resolver = elsewhere
     await service.observe(world.ctx, force=True)
     assert world.stored()["status"]["dns_ok"] is False
+
+
+async def test_a_name_that_leads_nowhere_is_offered_to_the_names_round():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    asked = []
+
+    class Names:
+        async def free(self, hostname):
+            asked.append(hostname)
+
+    async def nowhere(name):
+        return [], []
+
+    world.ctx.names, world.ctx.resolver = Names(), nowhere
+    await service.observe(world.ctx, force=True)
+    assert asked == [world.stored()["hostname"]]
