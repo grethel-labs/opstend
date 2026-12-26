@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -11,7 +12,7 @@ from pydantic import BaseModel
 
 from opstend.api import settings_index_api
 from opstend.api.asking import in_person
-from opstend.core.jobs import JobError, NeedsAPerson
+from opstend.core.jobs import JobError, JobState, NeedsAPerson
 from opstend.i18n import tr
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import settings, store
@@ -119,19 +120,32 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/reviews")
     async def start_review(
-        workload_id: str, review: str | None = None, s: Any = Depends(operator)
+        workload_id: str,
+        request: Request,
+        review: str | None = None,
+        s: Any = Depends(operator),
     ) -> dict[str, Any]:
         """Review the version offered now, also under the rules `ask` and `automatic`: on a
         copy of the data, without changing the application. A version whose review was
         cancelled is reviewed again this way; `review` (its id) picks it when more than
-        one version is offered. Returns the job. 409 when this version is reviewed already,
+        one version is offered. A review the policy put in the maintenance window starts
+        now. Returns the job, and `waits_until`: when it starts, if a person had put it
+        later (or an AI asked), else null. 409 when this version is reviewed already,
         404 when nothing (or not this one) is offered."""
         w = application(workload_id)
         # An AI prepares it; a person approves it.
         job = await answer(
-            planning().start(w, s.user, approve=not getattr(s, "ai", False), review=review)
+            planning().start(
+                w,
+                s.user,
+                approve=not getattr(s, "ai", False),
+                review=review,
+                in_person=in_person(request, s),
+            )
         )
-        return {"job": job.id}
+        later = job.state == JobState.SCHEDULED and job.not_before is not None
+        waits = job.not_before if later and job.not_before > datetime.now(UTC) else None
+        return {"job": job.id, "waits_until": waits.isoformat() if waits else None}
 
     @app.post("/api/workloads/{workload_id}/reviews/{review_id}/cancel")
     async def cancel_review(
