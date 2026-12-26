@@ -181,6 +181,14 @@ Finché OpsTend gestisce il servizio, fermalo prima, poi collega il tuo. **Disco
 smette di usare il tuo servizio e dimentica la chiave; da quel momento non ci sono dati
 sulle vulnerabilità finché non ne colleghi di nuovo uno o lasci che OpsTend lo gestisca.
 
+**Ciò che scegli mentre OpsTend configura il proprio servizio resta.** Il primo
+caricamento richiede un po'; se nel frattempo colleghi o scolleghi il tuo servizio, la
+configurazione non passa la scansione al servizio installato. Il suo lavoro lo dice.
+L'applicazione resta installata e inutilizzata; rimuovila in Applicazioni se non la vuoi.
+Una chiave va solo all'indirizzo per cui è stata data, anche quando un cambio viene
+annullato: se allora guida un altro nodo e non ha più la tua chiave precedente, il lavoro
+dice che devi inserirla di nuovo.
+
 ## Che cosa invia OpsTend
 
 Il servizio tiene una propria copia del database OSV, del catalogo KEV e dei punteggi

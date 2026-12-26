@@ -83,8 +83,12 @@ async def move(
     if moved.address:
         await _address(target.runner, "check", moved.address)
 
+    begun = False  # whether anything of the new units may have been made
+
     async def clean_target() -> None:
-        await there.remove(moved, target.runner, purge=True)
+        # Only what this move made itself, never on the host the application is on.
+        if begun and target.host_id != source.host_id:
+            await there.remove(moved, target.runner, purge=True)
 
     try:
         # A stopped application stays stopped there, also when that host restarts.
@@ -98,6 +102,7 @@ async def move(
             restart=policy,
             dns=target.dns,
         )
+        begun = True
         await there.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
         await there.fetch_probe(target.runner)

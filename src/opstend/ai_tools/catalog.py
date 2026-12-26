@@ -963,6 +963,51 @@ TOOLS: tuple[Tool, ...] = (
         check="/api/proxmox/firewall/{cluster}/check",
     ),
     Tool(
+        "prepare_unifi_firewall_change",
+        "Prepare a UniFi firewall policy",
+        "Prepare a job that adds a firewall policy on a UniFi gateway, from addresses or "
+        "networks of the site to others, or removes policies OpsTend made. It does NOT run: "
+        "the preview shows every policy, and a person approves it. Name single addresses "
+        "rather than whole networks where the wish allows it.",
+        "POST",
+        "/api/network/sources/{source}/firewall/jobs",
+        params={
+            "source": _id("UniFi console: its id or name, or anything when there is only one"),
+            "name": _text("Name of the policy.", maxLength=60),
+            "action": _text("allow (the default) or block.", enum=["allow", "block"]),
+            "source_addresses": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 20,
+                "description": "From: IPv4 addresses or networks.",
+            },
+            "destination": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 20,
+                "description": "To: IPv4 addresses or networks.",
+            },
+            "protocol": _text("Default any.", enum=["any", "tcp", "udp", "tcp_udp"]),
+            "ports": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 20,
+                "description": 'Target ports, such as "443" or "8000-8010"; needs a protocol.',
+            },
+            "enabled": {"type": "boolean", "description": "false adds it switched off."},
+            "remove": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 20,
+                "description": "Instead of adding: ids of policies OpsTend made.",
+            },
+        },
+        required=("source",),
+        role=Role.ADMIN,
+        changes=True,
+        check="/api/network/sources/{source}/firewall/check",
+    ),
+    Tool(
         "prepare_update_rollout",
         "Prepare updates",
         "Prepare one coordinated update of the given targets (ids from list_updates), or of "

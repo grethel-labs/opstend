@@ -32,6 +32,16 @@ Un aggiornamento di OpsTend aspetta i lavori in corso che il suo riavvio interro
 
 Se lavori in corso hanno trattenuto un aggiornamento di OpsTend, l'aggiornamento fallito offre **Aggiorna comunque**: un lavoro a sé, che li nomina e che una persona approva. Termina prima esattamente quei lavori; quello non terminato dopo dieci minuti viene interrotto dal riavvio. Un lavoro che ha trattenuto più di un aggiornamento compare sotto **richiede te**.
 
+## Quando un riavvio ha interrotto un aggiornamento
+
+Un nodo che si riavvia nel mezzo dell'aggiornamento di un'applicazione la lascia in
+`failed`. OpsTend la riavvia da sé, secondo la tua regola per i riavvii: da solo, o come
+un lavoro che attende la tua approvazione. L'avvio dà prima i dati ai suoi container e
+ricrea quelli mancanti; se manca un volume, non avvia nulla. Dopo tre avvii non riusciti,
+chiede a te. Un'applicazione che hai fermato, una fallita per un altro motivo e una che un
+altro lavoro ha modificato nel frattempo restano come sono. Ripristini e spostamenti
+interrotti non ne fanno parte.
+
 ## Certificati
 
 I nodi rinnovano da soli i propri certificati (vedi [sicurezza](sicurezza.md#certificati-del-cluster-e-rimozione-di-macchine)).
@@ -701,6 +711,16 @@ per un attimo. Cambiamenti simili non avvengono mai in silenzio all'avvio di un 
 
 **Le versioni fino alla 0.21 non potevano aggiornarsi dall'app.** Aggiorna ogni nodo una
 volta eseguendo di nuovo l'installer (vedi [Installare](#installare)).
+
+### Un servizio che non riesce ad avviarsi
+
+systemd e OpenRC riavviano il servizio cinque secondi dopo un avvio fallito e non si
+arrendono mai. Dopo dieci fallimenti di seguito (circa 90 secondi, il tempo per cui un
+aggiornamento attende una risposta), il servizio aspetta prima di terminare: 10, 20, 40,
+80, 160, poi 300 secondi. Il registro dice perché e quando arriva il prossimo tentativo;
+nel frattempo systemd lo dà per attivo. Un riavvio tuo o di un aggiornamento lo avvia
+subito, e una nuova versione riparte da zero. Gli errori di importazione e un processo
+terminato da un segnale vengono ancora ritentati ogni cinque secondi.
 
 ## Risoluzione dei problemi
 

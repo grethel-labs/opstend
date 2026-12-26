@@ -32,6 +32,16 @@ Una actualización de OpsTend espera a los trabajos en marcha que su reinicio co
 
 Si trabajos en marcha frenaron una actualización de OpsTend, la actualización fallida ofrece **Actualizar de todos modos**: un trabajo aparte, que los nombra y que aprueba una persona. Primero termina exactamente esos trabajos; el que no haya terminado tras diez minutos lo corta el reinicio. Un trabajo que ha frenado más de una actualización aparece en **te necesita**.
 
+## Cuando un reinicio interrumpió una actualización
+
+Un nodo que se reinicia en medio de la actualización de una aplicación la deja en
+`failed`. OpsTend la inicia de nuevo por sí mismo, según tu regla para reinicios: solo, o
+como un trabajo que espera tu aprobación. El inicio entrega primero sus datos a sus
+contenedores y vuelve a crear los que falten; si falta un volumen, no inicia nada. Tras
+tres inicios sin éxito, te pregunta. Una aplicación que detuviste, una que falló por otro
+motivo y una que otro trabajo cambió entretanto quedan como están. Las restauraciones y
+los traslados interrumpidos no forman parte de esto.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
@@ -700,6 +710,16 @@ al arrancar un agente.
 
 **Las versiones hasta la 0.21 no podían actualizarse desde la aplicación.** Actualiza
 cada nodo una vez volviendo a ejecutar el instalador (ver [Instalar](#instalar)).
+
+### Un servicio que no consigue arrancar
+
+systemd y OpenRC vuelven a arrancar el servicio cinco segundos después de un arranque
+fallido y nunca se rinden. Tras diez fallos seguidos (unos 90 segundos, lo que una
+actualización espera una respuesta), el servicio espera antes de terminar: 10, 20, 40, 80,
+160 y después 300 segundos. El registro dice por qué y cuándo llega el siguiente intento;
+systemd lo da por activo mientras tanto. Si tú o una actualización lo reiniciáis, arranca
+al momento, y una versión nueva cuenta desde cero. Los errores al importar y un proceso
+terminado por una señal se siguen reintentando cada cinco segundos.
 
 ## Solución de problemas
 

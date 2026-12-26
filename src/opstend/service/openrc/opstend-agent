@@ -8,6 +8,8 @@ command_background="yes"
 pidfile="/run/${RC_SVCNAME}.pid"
 supervisor="supervise-daemon"
 respawn_delay=5
+# Never give up: a service that can start again comes up by itself.
+respawn_max=0
 
 depend() {
   need localmount

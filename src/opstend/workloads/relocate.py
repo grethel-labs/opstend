@@ -317,6 +317,7 @@ async def relocate(
     # 1. The new side, made while the application keeps running.
     undo_reach: Callable[[], Awaitable[None]] | None = None
     made = False
+    begun = False  # whether anything of the new units may have been made
 
     async def clean_target() -> None:
         nonlocal undo_reach
@@ -326,10 +327,17 @@ async def relocate(
             except Exception as exc:  # the rest is cleaned in any case
                 log.warning("undoing the reachability of %s failed: %s", current.id, exc)
             undo_reach = None
-        try:
-            await there.remove(moved, target.side.runner, purge=True)
-        except Exception as exc:
-            log.warning("removing the new units of %s failed: %s", current.id, exc)
+        # Only what this move made itself, and never where the new units would be the old
+        # ones: a VM's side is the old host until `prepare` has returned, and there the
+        # names, and so the data, are the application's own.
+        same_place = target.side.host_id == source.host_id and (
+            target.prepare is not None or there.name == backend.name
+        )
+        if begun and not same_place:
+            try:
+                await there.remove(moved, target.side.runner, purge=True)
+            except Exception as exc:
+                log.warning("removing the new units of %s failed: %s", current.id, exc)
         if made and target.discard is not None:
             await target.discard(True)
 
@@ -351,6 +359,7 @@ async def relocate(
             restart=policy,
             dns=target.side.dns,
         )
+        begun = True
         await there.execute(steps, target.side.runner, vault)
         await there.fetch_probe(target.side.runner)
         owners = {

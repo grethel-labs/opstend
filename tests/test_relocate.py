@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -245,3 +246,67 @@ async def test_vm_target_is_made_first_and_is_the_new_side(monkeypatch):
     assert target.side is new_side and w.host_id == "vm-host"
     await target.discard(True)
     assert calls == [("make", "proxmox-vm", "pve"), ("unmake", 9750, True)]
+
+
+def no_removal(log, host="a"):
+    return not any(x.startswith(f"{host}: ") and (" rm " in x or "rm -f" in x) for x in log)
+
+
+@pytest.mark.parametrize("ended", [RuntimeError, asyncio.CancelledError])
+async def test_a_new_place_that_could_not_be_made_takes_nothing_away_from_the_old_one(ended):
+    """Seen live: making the VM failed, and the clean-up removed "the new units" while the
+    new place was still the old host: the application's containers and data were gone."""
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+    discarded: list[bool] = []
+
+    async def prepare():
+        raise ended("no tool to make the cloud-init disk")
+
+    async def discard(purge):
+        discarded.append(purge)
+
+    # Until `prepare` has made the guest, the new side is the old host itself.
+    target = relocate.Target(PODMAN, old, w, "libvirt-vm", prepare=prepare, discard=discard)
+    with pytest.raises((RuntimeError, asyncio.CancelledError)):
+        await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert discarded == [True], "what was half made goes"
+    assert no_removal(log), log
+
+
+async def test_units_that_fail_in_a_new_vm_are_removed_there_only():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log, "podman create")
+    target = relocate.Target(PODMAN, old, w.model_copy(), "libvirt-vm")
+
+    async def prepare():
+        target.side = new
+        return {"vmid": 9750}
+
+    async def discard(purge):
+        log.append(f"discard {purge}")
+
+    target.prepare, target.discard = prepare, discard
+    with pytest.raises(RuntimeError):
+        await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert not no_removal(log, "b") and no_removal(log), log
+
+
+@pytest.mark.parametrize("elsewhere", [False, True])
+async def test_a_move_that_fails_before_making_anything_removes_nothing(monkeypatch, elsewhere):
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("no plan")
+
+    monkeypatch.setattr(type(PODMAN), "create_plan", refuse)
+    side = new if elsewhere else old
+    with pytest.raises(RuntimeError):
+        await relocate.relocate(
+            w, old, relocate.Target(PODMAN, side, w, "podman"), None, Pulls(log), settle=0
+        )
+    assert no_removal(log) and no_removal(log, "b"), log

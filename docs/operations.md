@@ -71,6 +71,16 @@ a job of its own, which names them and which a person approves. It ends exactly 
 jobs first; one that has not ended after ten minutes is cut off by the restart. A job
 that has held up more than one update shows under **needs you**.
 
+## After a restart cut an update off
+
+A node that restarts in the middle of an application's update leaves the application
+`failed`. OpsTend starts it again by itself, under your rule for restarts: by itself, or
+as a job that waits for your approval. The start gives its data to its containers first
+and makes missing containers again; it starts nothing when a volume is gone. After three
+starts that did not work, it asks you. An application you stopped, one that failed for
+another reason, and one that another job changed meanwhile are left alone. Cut-off
+restores and moves are not part of this.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).
@@ -724,6 +734,15 @@ a moment. Such changes never happen silently at an agent's start.
 
 **Versions up to 0.21 could not update themselves from the app.** Update each node once
 by running the installer again (see [Install](#install)).
+
+### A service that keeps failing to start
+
+systemd and OpenRC start the service again five seconds after a failed start, and never
+give up. After ten failures in a row (about 90 seconds, the time an update waits for an
+answer) the service waits before it ends: 10, 20, 40, 80, 160, then 300 seconds. The log
+says why and when the next try comes; systemd calls the service active meanwhile. A
+restart by you or by an update starts it at once, and a new version counts from zero.
+Errors at import and a process ended by a signal are still retried every five seconds.
 
 ## Troubleshooting
 

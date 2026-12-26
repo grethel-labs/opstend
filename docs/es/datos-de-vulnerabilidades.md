@@ -182,6 +182,13 @@ Mientras OpsTend gestiona el servicio, detenlo primero y luego conecta el tuyo.
 **Desconectar** deja de usar tu servicio y olvida la clave; desde entonces no hay datos
 de vulnerabilidades hasta que vuelvas a conectar uno o dejes que OpsTend lo gestione.
 
+**Lo que eliges mientras OpsTend configura su propio servicio se mantiene.** La primera
+carga tarda un rato; si entretanto conectas o desconectas tu servicio, la configuración no
+cambia el análisis al servicio instalado. Su trabajo lo dice. La aplicación queda
+instalada y sin uso; quítala en Aplicaciones si no la quieres. Una clave solo va a la
+dirección para la que se dio, también cuando se deshace un cambio: si entonces dirige otro
+nodo y ya no tiene tu clave anterior, el trabajo dice que tienes que introducirla de nuevo.
+
 ## Lo que envía OpsTend
 
 El servicio guarda su propia copia de la base de datos de OSV, del catálogo KEV y de las

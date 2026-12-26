@@ -184,6 +184,14 @@ Solange OpsTend den Dienst betreibt, beende ihn zuerst, dann verbinde deinen eig
 es keine Schwachstellendaten, bis du wieder einen verbindest oder OpsTend ihn betreiben
 lässt.
 
+**Was du wählst, während OpsTend seinen eigenen Dienst einrichtet, bleibt.** Das erste
+Laden dauert eine Weile; verbindest oder trennst du inzwischen deinen eigenen Dienst,
+stellt die Einrichtung die Prüfung nicht auf den installierten Dienst um. Ihr Auftrag sagt
+das. Die Anwendung bleibt installiert und ungenutzt; entferne sie unter „Anwendungen“,
+wenn du sie nicht willst. Ein Schlüssel geht nur an die Adresse, für die er gegeben wurde,
+auch wenn ein Wechsel zurückgenommen wird: Führt dann ein anderer Knoten und hat deinen
+früheren Schlüssel nicht mehr, sagt der Auftrag, dass du ihn neu eingeben musst.
+
 ## Was OpsTend sendet
 
 Der Dienst hält seine eigene Kopie der OSV-Datenbank, des KEV-Katalogs und der EPSS-Werte

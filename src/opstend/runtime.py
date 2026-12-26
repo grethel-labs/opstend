@@ -128,6 +128,7 @@ from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.network import modules as network_modules
+from opstend.network import unifi_firewall
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
 from opstend.proxmox import firewall_confirm
 from opstend.proxmox import firewall_job as pve_firewall_job
@@ -138,6 +139,7 @@ from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
+from opstend.selfmanage import resume
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
@@ -517,6 +519,7 @@ class Runtime:
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
         self.registry.register(pve_firewall_job.FirewallWrite(self))
+        self.registry.register(unifi_firewall.UnifiFirewall(self))
         self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
         self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))
@@ -605,6 +608,10 @@ class Runtime:
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
         self._stuck: dict[str, tuple[int, Job, str]] = {}
+        # The vulnerability data slot: one change of it at a time, and the key the
+        # latest switch of this node replaced, for its way back (see `vulndata.use`).
+        self.slot_lock = asyncio.Lock()
+        self.former_key: tuple[str, dict[str, Any]] | None = None
         # Jobs an approved update ends that would not end in time: it restarts anyway.
         self._cut_anyway: set[str] = set()
         # What `_notify` remembers and could not save: it still counts.
@@ -2784,8 +2791,10 @@ class Runtime:
 
     async def _update_left_halfway(self, job: Job) -> None:
         """An application whose update stopped with its node (a reboot in the middle) is
-        not being updated any more: it shows as failed, with what to do. Its data may still
-        be closed to its containers (`volume_owner`); a start gives it to them first."""
+        not being updated any more: it shows as failed. Its data may still be closed to its
+        containers (`volume_owner`); a start gives it to them first. Self-management makes
+        that start (`selfmanage.resume`), unless a person ended the job or had stopped the
+        application."""
         doc = self.store.get("workload", job.target.removeprefix("workload/"))
         if not job.target.startswith("workload/") or doc is None:
             return
@@ -2795,8 +2804,54 @@ class Runtime:
             "Its update stopped halfway, when the node that ran it stopped. Start it: its "
             "data is given to its containers first. Then change or update it again."
         )
-        found = i18n.with_text({**doc, "state": WorkloadState.FAILED}, "message", said)
+        mark: dict[str, str] = {}
+        if not job.ended_by and not doc.get("keep_stopped"):
+            mark = {"job": job.id, "at": datetime.now(UTC).isoformat()}
+            said = (
+                tr(
+                    "Its update stopped halfway, when the node that ran it stopped. OpsTend "
+                    "starts it by itself shortly; its data is given to its containers first. "
+                    "Then change or update it again."
+                )
+                if self.governor.policy.autonomy.get(Category.RESTART) == Autonomy.AUTO
+                else tr(
+                    "Its update stopped halfway, when the node that ran it stopped. A job that "
+                    "starts it waits for your approval under Jobs; its data is given to its "
+                    "containers first. Then change or update it again."
+                )
+            )
+        failed = {**doc, "state": WorkloadState.FAILED, "cut_off": mark}
+        found = i18n.with_text(failed, "message", said)
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": found})
+        # An application is only "updating" while it is switched over: any trial on a copy
+        # was done by then.
+        await self.engine.explain(
+            job.id,
+            tr(
+                "The node stopped while the application was being switched over. See the "
+                "application for what happens next, then try the whole job again."
+            ),
+        )
+
+    async def _say_given_up(self) -> None:
+        """An application that was not started by itself after all says so, and no longer
+        that it will be."""
+        jobs = self.engine.list()
+        for doc in self.store.list("workload"):
+            tries = resume.waiting(doc, jobs)
+            if tries is None or not tries.exhausted:
+                continue
+            said = trn(
+                "Its update stopped halfway, and OpsTend tried {count} time to start it "
+                "without success. See its latest job under Jobs, then start it.",
+                "Its update stopped halfway, and OpsTend tried {count} times to start it "
+                "without success. See its latest job under Jobs, then start it.",
+                by="count",
+                count=tries.count,
+            )
+            found = i18n.with_text(doc, "message", said)
+            if found != doc:
+                await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": found})
 
     async def _send_views(self) -> None:
         """Tell the nodes that only carry out what they may know."""
@@ -3218,6 +3273,7 @@ class Runtime:
                 **{w["id"]: w["name"] for w in self.store.list("workload")},
             },
         )
+        await self._say_given_up()
         found = await self.reconciler.act(
             self.reconciler.propose(obs),
             busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays

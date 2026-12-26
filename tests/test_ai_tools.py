@@ -107,6 +107,8 @@ def test_no_tool_leads_to_an_approval_or_a_secret():
         if tool.method != "GET":
             assert tool.path in (
                 "/api/network/explain",
+                # Only prepares a job; the preview shows every policy, an administrator approves.
+                "/api/network/sources/{source}/firewall/jobs",
                 "/api/publications/preflight",
                 "/api/publications/protected-application",
                 "/api/publications/jobs/{id}/retry",
