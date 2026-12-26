@@ -589,8 +589,13 @@ keiner von ihnen gestartet ist, stellt ein Fehler Container und Besitzer wieder 
 nennt die Befehle, mit denen du die Volumes vorher sicherst. Eine Kopie, die Ordner oder das Netz des
 Hosts erreicht, ihre Daten mit einem Container teilt, den OpsTend nicht angelegt hat, oder Dateien
 hat, deren Bereich nichts verrät, kann nur entfernt werden; ihre Volumes bleiben.
-Mit Podman 4 lässt sich nur eine einzelne Kopie neu anlegen: Es kann ein Volume nicht Containern mit
-verschiedenen Benutzerbereichen zeigen.
+Podman 4 kann den Bereich des Originals nicht relativ zum eigenen der Kopie angeben. Mit Podman 4.3
+bis 4.9 schreibt OpsTend beide aus: Es fragt Podman, welchen Bereich es vergeben würde, legt die Kopie
+mit diesem Bereich an und prüft vor ihrem ersten Start, dass kein anderer Container ihn hat. Die
+Kopie ist so getrennt wie jede andere. Dasselbe gilt beim Kopieren. Vor Podman 4.3 lässt sich nur
+eine einzelne Kopie neu anlegen. Podman 4 kann auch nicht nachträglich ändern, ob ein Container mit
+dem Rechner startet: Dort werden die gestoppten Container mit denselben Volumes neu angelegt; wird eine
+Anwendung umgezogen und lässt sich am alten Ort der Start nicht verhindern, geht der Umzug zurück.
 
 ## SSH nur mit Schlüsseln
 

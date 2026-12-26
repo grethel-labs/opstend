@@ -10,7 +10,7 @@ type Preview = {
   stays_reachable: string[]; old_copy: { kept_days: number; text: string };
 };
 type Option = { runtime: string; current: boolean; reason: string; preview: Preview | null };
-type OldCopy = { state: string; from_runtime: string; hold_until: string };
+type OldCopy = { state: string; from_runtime: string; hold_until: string; message: string };
 type Plan = { runtime: string; runtimes: Option[]; hold_days: number; old_copy: OldCopy | null };
 
 /** Choose where an application runs (Podman on its host, a container of its own on Proxmox);
@@ -36,6 +36,7 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
   }, [open, workload]);
 
   const kept = plan?.old_copy?.state === "held" ? plan.old_copy : null;
+  const left = plan?.old_copy?.state === "left" ? plan.old_copy : null;
   const chosen = plan?.runtimes.find((x) => x.runtime === runtime);
   const post = (path: string, body?: object) => () => api.post<Job>(`/api/workloads/${workload}/relocate${path}`, body ?? {});
   const start = (create: () => Promise<Job>) => { onClose(); return onStart(create); };
@@ -46,20 +47,32 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
   return (
     <Dialog id={id} open={open} onClose={onClose} name={t("Where {name} runs", { name })}
       footer={<><Button id={`${id}/cancel`} name={t("Cancel")} effect="look" onPress={async () => { onClose(); return { ok: true }; }} />
-        {!kept && <Button id={`${id}/preview`} name={t("Create preview")} look="primary" effect="change" disabled={(!chosen || !!chosen.reason) && t("Choose another way of running first.")}
+        {!kept && !left && <Button id={`${id}/preview`} name={t("Create preview")} look="primary" effect="change" disabled={(!chosen || !!chosen.reason) && t("Choose another way of running first.")}
           onPress={() => start(post("", { runtime, hold_days: Number(days) }))} />}</>}>
       {!plan ? <Loading /> : (
         <div className="stack" data-testid="relocate-dialog">
           {kept && (
             <div className="banner warn">
-              <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString(lang) })}</p>
-              <div className="row">
-                <Button id={`${id}/back`} name={t("Go back to the old copy")} effect="change" onPress={() => start(post("/back"))} />
-                <Button id={`${id}/clean`} name={t("Delete the old copy now")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+              <div className="stack">
+                <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString(lang) })}</p>
+                <div className="row">
+                  <Button id={`${id}/back`} name={t("Go back to the old copy")} effect="change" onPress={() => start(post("/back"))} />
+                  <Button id={`${id}/clean`} name={t("Delete the old copy now")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+                </div>
               </div>
             </div>
           )}
-          {!kept && (
+          {left && (
+            <div className="banner warn">
+              <div className="stack">
+                <p>{left.message}</p>
+                <div className="row">
+                  <Button id={`${id}/clean`} name={t("Remove what is left")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+                </div>
+              </div>
+            </div>
+          )}
+          {!kept && !left && (
             <>
               <p className="small muted">{t("Nothing changes before you approve the preview. If a step fails, the application runs in its old place again.")}</p>
               {chosen && !chosen.current && <Flow label={t("{name} moves from {from} to {to}.", { name, from: now, to: label(chosen.runtime) })}

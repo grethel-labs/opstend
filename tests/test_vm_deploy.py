@@ -44,6 +44,9 @@ def world(api: Api, fleet: Fleet, monkeypatch, joined: bool = True):
         "bridge", "b1", {"id": "b1", "host_id": "linux:pve", "name": "vmbr9", "address": None}
     )
     store.put("bridge", "b2", {"id": "b2", "host_id": "linux:pve", "name": "vmbr0", "address": "10.0.0.1"})  # fmt: skip
+    if joined:  # a node that reported has its machine recorded
+        store.put("host", "host-vm", Host(id="host-vm", name="vm-adminer", platform=Platform.LINUX,
+                                          address="10.0.0.9"))  # fmt: skip
     w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm", host_id="linux:pve")
     store.put("workload", w.id, w)
     rt = SimpleNamespace(

@@ -163,14 +163,16 @@ def routes(
         """Delete the old copy now, before the hold time is over (a preview)."""
         w = get(workload_id)
         record = relocate_job.record_of(rt.store, w.id)
-        if record is None or record.state != relocate.State.HELD:
+        if record is None or record.state not in (relocate.State.HELD, relocate.State.LEFT):
             raise HTTPException(409, tr("There is no old copy to clean up."))
         return await job(
             relocate_job.CLEAN,
             {"workload": w.id},
             f"workload/{w.id}",
             s.user,
-            tr("The old copy and its data are deleted for good."),
+            tr("What is left of the last move is removed.")
+            if record.state == relocate.State.LEFT
+            else tr("The old copy and its data are deleted for good."),
         )
 
     @app.put("/api/relocation/settings", tags=["Workloads"])

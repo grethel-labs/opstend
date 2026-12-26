@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import agent_rules
 from opstend.adapters.runner import CommandError
+from opstend.core import inflight
 from opstend.core.jobs import TookBack, Untouched
 from opstend.i18n import tr
 from opstend.workloads import volume_owner
@@ -141,13 +142,13 @@ def _unreadable(name: str) -> str:
 
 
 async def _can_share(machine: Linux, name: str, members: list[str]) -> None:
-    """A further copy sees the volumes through the first one's user range. Podman 4
-    refuses such a mount ("could not find a user namespace mapping"), so there several
-    copies cannot be created anew."""
+    """A further copy sees the volumes through the first one's user range. Podman before
+    4.3 refuses such a mount ("could not find a user namespace mapping") and nothing is
+    known to work there; 4.3 up to 5 get it written out (`Linux._create`)."""
     said = await machine.podman("--version", check=False)
     version = said.stdout.split()[-1] if said.code == 0 and said.stdout.split() else ""
-    major = version.split(".")[0]
-    if major.isdigit() and int(major) < 5:
+    parts = [int(n) for n in version.split(".")[:2] if n.isdigit()]
+    if len(parts) == 2 and tuple(parts) < (4, 3):
         raise RuntimeError(
             tr(
                 "{name} shares its data with {others}, and Podman {version} on this host "
@@ -244,7 +245,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
         if committed:
             raise
         try:
-            await _back(machine, members, old, owner)
+            await inflight.to_the_end(_back(machine, members, old, owner))
         except Exception:
             raise RuntimeError(
                 tr(

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from opstend.adapters.runner import Runner
+from opstend.core import inflight
 from opstend.core.models import HostDevice
 from opstend.i18n import said, tr
 from opstend.secrets import Vault
@@ -121,7 +122,7 @@ async def move(
             passes[volume] = result["manifest"]
             stats["bytes"] += result["bytes"]
     except BaseException:
-        await clean_target()
+        await inflight.to_the_end(clean_target())
         raise
 
     stopped_at = time.monotonic()
@@ -164,11 +165,20 @@ async def move(
             stats["restart_s"] = round(time.monotonic() - halted_at, 1)
     except BaseException as exc:
         log.warning("move of %s failed, going back: %s", current.id, exc)
-        await clean_target()
-        if current.address:
-            await _address(source.runner, "add", current.address, check=False)
-        if was_running:
-            await backend.start_all(source.runner, names, current.network_name, check=False)
+
+        async def way_back() -> None:
+            try:
+                await clean_target()
+            except Exception as inner:  # the old host must get its service back
+                log.warning("removing %s from the new host failed: %s", current.id, inner)
+            if current.address:
+                await _address(source.runner, "add", current.address, check=False)
+            if was_running:
+                await backend.start_all(source.runner, names, current.network_name, check=False)
+
+        await inflight.to_the_end(way_back())
+        if isinstance(exc, asyncio.CancelledError):
+            raise  # the job was ended: it says so
         raise RuntimeError(
             tr(
                 "The move failed and the service runs on the old host again: {error}",
@@ -177,5 +187,5 @@ async def move(
         ) from exc
 
     # The old containers go; the data stays there until somebody deletes it.
-    await backend.remove(current, source.runner, purge=False)
+    await inflight.past_return(backend.remove(current, source.runner, purge=False))
     return stats

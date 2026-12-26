@@ -594,8 +594,13 @@ que le premier n'a pas démarré, un échec remet en place conteneurs et propri�
 les commandes pour sauvegarder d'abord les volumes. Une copie qui accède à des dossiers ou au réseau
 de l'hôte, partage ses données avec un conteneur qu'OpsTend n'a pas créé, ou contient des fichiers
 dont rien n'indique la plage, peut seulement être supprimée ; ses volumes restent.
-Avec Podman 4, seule une copie unique peut être recréée : il ne peut pas montrer un volume à des
-conteneurs aux plages d'utilisateurs différentes.
+Podman 4 ne sait pas désigner la plage de l'original par rapport à celle de la copie. Avec
+Podman 4.3 à 4.9, OpsTend écrit les deux : il demande à Podman quelle plage il attribuerait, crée la
+copie avec cette plage et vérifie avant son premier démarrage qu'aucun autre conteneur ne l'a. La
+copie est aussi séparée que les autres. Il en va de même à la copie. Avant Podman 4.3, seule une copie
+unique peut être recréée. Podman 4 ne sait pas non plus changer après coup si un conteneur démarre
+avec la machine : les conteneurs arrêtés y sont recréés avec les mêmes volumes ; si une application
+déménage et que son ancien emplacement ne peut pas être empêché de démarrer, le déménagement est annulé.
 
 ## SSH avec des clés seulement
 

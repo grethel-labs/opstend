@@ -3,17 +3,21 @@
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from opstend import agent, libvirt_vm
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.directory_vm import keypair
 from opstend.proxmox import directory_vm as shared
 from opstend.proxmox import guest_vm as hostside
+from opstend.workloads import guests
 from opstend.workloads.backends import Kind, vm
 from opstend.workloads.backends import libvirt_vm as lv
 from opstend.workloads.backends import proxmox_vm as pv
@@ -423,6 +427,30 @@ def test_no_address_in_time_fails_and_cleans_up():
     assert fleet.calls[-1][2] == "remove"
 
 
+def test_a_job_ended_while_the_guest_starts_takes_the_guest_away():
+    """Waiting for the guest is where a person ends the job: nothing of it stays."""
+    commands = inflight.Commands()
+
+    class Ended(Fleet):
+        @inflight.counted
+        async def on_server(self, server, request, timeout):
+            if request["action"] == "address":
+                commands.stop = True
+                raise asyncio.CancelledError
+            return await super().on_server(server, request, timeout)
+
+    fleet = Ended()
+
+    async def making():
+        inflight.CURRENT.set(commands)
+        b = lv.LibvirtVmBackend(fleet, None, sleep=no_sleep)
+        await b.provision(workload(), server="n1")
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(making())
+    assert [c[2] for c in fleet.calls if c[0] == "server"] == ["create", "remove"]
+
+
 def test_power_backup_restore_and_purge():
     api, fleet = Api(), Fleet()
     b = backend(api, fleet)
@@ -521,6 +549,21 @@ def lreq(**kw: Any) -> libvirt_vm.Request:
     return libvirt_vm.Request.model_validate({**base, **kw})
 
 
+def test_the_qemu_user_can_pass_the_folders_of_a_guest(pool, monkeypatch):
+    """The agent runs with umask 0077, and QEMU runs as a user of its own (#910): it must
+    get through to the disks, without seeing what else is there."""
+    root = pool / "opstend"  # not there yet: made while the image is fetched
+    monkeypatch.setattr(libvirt_vm, "POOL", root)
+    before = os.umask(0o077)
+    try:
+        libvirt_vm.handle(lreq(), Virsh(root), lambda: MEMINFO)
+    finally:
+        os.umask(before)
+    for folder in (root, root / "vm-adminer"):
+        assert folder.stat().st_mode & 0o777 == 0o711, folder
+    assert (root / "vm-adminer" / "seed.iso").stat().st_mode & 0o077 == 0
+
+
 def test_libvirt_create_makes_disks_a_seed_and_the_domain(pool):
     virsh = Virsh(pool)
     out = libvirt_vm.handle(lreq(), virsh, lambda: MEMINFO)
@@ -531,6 +574,8 @@ def test_libvirt_create_makes_disks_a_seed_and_the_domain(pool):
     xml = (folder / "domain.xml").read_text()
     assert "org.qemu.guest_agent.0" in xml and vm.LIBVIRT_DATA_SERIAL in xml
     assert "<description>" + libvirt_vm.MARK in xml and "network='default'" in xml
+    # Without a graphics card Debian's boot loader restarts for ever before its kernel.
+    assert "<video><model type='virtio'/></video>" in xml
     assert ["virsh", "start", "opstend-vm-adminer"] in virsh.calls
     assert ["qemu-img", "resize", str(folder / "root.qcow2"), "6G"] in virsh.calls
     # An image whose checksum does not match is not used.
@@ -703,3 +748,20 @@ def test_a_backend_without_the_node_still_runs_the_units_of_a_guest():
     assert isinstance(b, PodmanBackend) and b.kind == Kind.VM
     with pytest.raises(JobError):
         asyncio.run(b.provision(workload(), server="n1"))
+
+
+def test_a_new_guest_is_ready_once_its_machine_is_recorded_too(monkeypatch):
+    """Seen live: the node had joined and its agent answered, but the record of the machine
+    it runs on was not written yet, and the move failed with "add them as hosts"."""
+    records: dict[str, dict[str, str]] = {}
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+        records["linux:vm"] = {"id": "linux:vm"}
+
+    monkeypatch.setattr(guests.asyncio, "sleep", sleep)
+    store = SimpleNamespace(get=lambda _kind, key: records.get(key))
+    rt: Any = SimpleNamespace(machines={"linux:vm": object()}, store=store)
+    asyncio.run(guests._machine_ready(rt, "linux:vm"))
+    assert waited == [2]

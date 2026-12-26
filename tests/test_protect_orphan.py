@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from opstend import agent_rules
 from opstend.actions import LiveBackend
 from opstend.adapters import linux
 from opstend.adapters.runner import Result
@@ -69,6 +70,7 @@ class World:
         self.next = P + 200_000
         self.calls: list[list[str]] = []
         self.old_podman = False  # 4.9: no `podman update --restart`
+        self.old_version = "4.9.3"
         self.fail: dict[str, str] = {}  # first words of a command -> its error
 
     def volume(self) -> Volume:
@@ -123,11 +125,13 @@ class World:
         verb = argv[1]
         if verb == "--version":
             return Result(
-                argv, 0, f"podman version {'4.9.3' if self.old_podman else '5.4.2'}\n", ""
+                argv, 0, f"podman version {self.old_version if self.old_podman else '5.4.2'}\n", ""
             )
         if verb == "ps":
             names = [n for n in self.containers]
             return Result(argv, 0, "\n".join(names), "")
+        if verb == "container" and argv[-1] == "probe":
+            return Result(argv, 0, json.dumps(self.containers["probe"]["ids"]), "")
         if verb == "container":
             look = argv[argv.index("--format") + 1]
             names = argv[argv.index("--format") + 2 :]
@@ -149,11 +153,17 @@ class World:
         name = argv[-1]
         if verb == "rename":
             self.containers[argv[3]] = self.containers.pop(argv[2])
+        elif verb == "create" and argv[-1] == "true":
+            ids = [f"0:{self.next}:65536"]
+            self.containers["probe"] = {"ids": {"UidMap": ids, "GidMap": ids}}
+            return Result(argv, 0, "probe\n", "")
         elif verb == "create":
             name = argv[argv.index("--name") + 1]
             labels = dict(argv[i + 1].split("=", 1) for i, a in enumerate(argv) if a == "--label")
             restart = next(a.split("=")[1] for a in argv if a.startswith("--restart="))
-            ids = [f"0:{self.next}:65536"]
+            ids = [
+                argv[argv.index("--uidmap") + 1] if "--uidmap" in argv else f"0:{self.next}:65536"
+            ]
             self.next += 100_000
             self.containers[name] = {
                 "command": argv, "running": False, "restart": restart, "labels": labels,
@@ -175,6 +185,12 @@ class World:
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     w = World(tmp_path)
+
+    class Ids:  # the host's ranges for containers, not those of the machine testing
+        def ranges(self, path):
+            return [(vo.POOL[0], 2147483648)]
+
+    monkeypatch.setattr(agent_rules, "SUBIDS", Ids())
     monkeypatch.setattr(volume_adopt, "_podman", w.podman)
     monkeypatch.setattr(volume_adopt, "volume_facts", lambda name: ("notes", w.volume()))
     monkeypatch.setattr(volume_adopt, "mount_point_owner", lambda *a: (0, 0))
@@ -338,7 +354,11 @@ def test_a_volume_is_told_apart_from_one_whose_name_starts_like_it():
             ["--mount", f"type=volume,source={name},target=/data,{wanted}"],
             [f"--mount=type=volume,src={name},target=/data,{wanted}"],
         ):
-            assert volume_adopt._sees(command_, VOLUME, maps) is expected, command_
+            assert volume_adopt._sees(command_, VOLUME, maps, []) is expected, command_
+    own = [(0, P, 65536)]
+    spelled = f"/data:idmap=uids={OLD}-{P}-65536;gids={OLD}-{P}-65536"
+    assert volume_adopt._sees(["-v", f"{VOLUME}:{spelled}"], VOLUME, maps, own)
+    assert not volume_adopt._sees(["-v", f"{VOLUME}:{spelled}"], VOLUME, maps, [(0, P + 1, 65536)])
 
 
 async def test_podman_4_creates_a_single_copy_anew(world):
@@ -351,11 +371,25 @@ async def test_podman_4_creates_a_single_copy_anew(world):
     moved_as_expected(world)
 
 
-async def test_podman_4_leaves_several_copies_alone(world):
-    world.old_podman = True
+@pytest.mark.parametrize("version", ["4.3.1", "4.9.3"])
+async def test_podman_4_creates_several_copies_anew_with_ranges_written_out(world, version):
+    world.old_podman, world.old_version = True, version
+    await machine(world).adopt_copy("notes-a", ["notes-a", "notes-b"])
+    assert sorted(world.containers) == ["notes-a", "notes-b"]
+    moved_as_expected(world)
+    owner, own = new_base(world), new_base(world, "notes-b")
+    further = world.containers["notes-b"]["command"]
+    mount = next(a for a in further if a.startswith(VOLUME))
+    assert f"idmap=uids={owner}-{own}-65536" in mount
+    assert further[further.index("--uidmap") + 1] == f"0:{own}:65536"
+    assert not any(a.startswith("--userns") for a in further)
+
+
+async def test_podman_before_4_3_leaves_several_copies_alone(world):
+    world.old_podman, world.old_version = True, "4.2.0"
     before = world.state()
     items = await found(world)
-    assert "4.9.3" in items[0].blocked
+    assert "4.2.0" in items[0].blocked
     with pytest.raises(RuntimeError, match="different user ranges"):
         await machine(world).adopt_copy("notes-a", [])
     assert world.state() == before and sorted(world.containers) == ["notes-a", "notes-b"]

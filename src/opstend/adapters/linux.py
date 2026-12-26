@@ -1449,7 +1449,10 @@ class Linux:
             a.split("=", 1)[1].split(":", 1)[0] for a in command if a.startswith("--network=")
         }
         later = [n for n in networks if n not in (given or {"podman"})]
-        await self.runner.run(command, timeout=900)
+        if agent_rules.shared_ids(command) and await self._spells_ranges_out():
+            await self._create_with_own_range(command, name)
+        else:
+            await self.runner.run(command, timeout=900)
         for network in later:
             aliases = (networks[network] or {}).get("Aliases") or []
             extra = [
@@ -1463,6 +1466,91 @@ class Linux:
             except (CommandError, PermissionError):
                 await self.runner.run(["podman", "rm", name], check=False)
                 raise
+
+    async def _spells_ranges_out(self) -> bool:
+        """Whether this Podman cannot mount a shared volume through the original's range
+        relative to the new container's own, and takes both written out: 4.3 up to 5
+        (measured with 4.3 and 4.9)."""
+        said = await self.runner.run(["podman", "--version"], check=False)
+        found = parse_podman_version(said.stdout) if said.code == 0 else ""
+        parts = found.split(".")
+        if len(parts) < 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+            return False
+        return (4, 3) <= (int(parts[0]), int(parts[1])) < (5, 0)
+
+    async def _create_with_own_range(self, command: list[str], name: str) -> None:
+        """`podman create` with a user range of its own that Podman chose but OpsTend
+        writes down, so the shared volumes can be spelled out against it. Between asking
+        and creating, another container may take the range: looked at before the new one
+        ever starts, then chosen again."""
+        for _ in range(3):
+            start, size = await self._free_range(command)
+            try:
+                await self.runner.run(agent_rules.with_own_range(command, start, size), timeout=900)
+            except PermissionError as exc:
+                raise RuntimeError(self._update_first()) from exc
+            try:
+                taken = await self._range_taken(name, start, size)
+            except BaseException:
+                await self.runner.run(["podman", "rm", name], check=False)
+                raise
+            if not taken:
+                return
+            await self.runner.run(["podman", "rm", name])
+        raise RuntimeError(
+            tr(
+                "Other containers on this host took each user range before {name} could "
+                "have it. Try again when no other containers are being created there.",
+                name=name,
+            )
+        )
+
+    async def _free_range(self, command: list[str]) -> tuple[int, int]:
+        """The range Podman would give a container made now: asked with one that never
+        runs and is removed at once."""
+        userns = agent_rules.userns_of(command)
+        if userns == "auto":
+            userns = f"auto:size={max(65536, agent_rules.shared_ids(command))}"
+        head = command[: command.index("create")]
+        made = await self.runner.run(
+            [*head, "create", f"--userns={userns}", "--cap-drop=all",
+             "--security-opt=no-new-privileges", agent_rules.image_of(command), "true"],
+            timeout=900,
+        )  # fmt: skip
+        probe = made.stdout.split()[-1]
+        try:
+            seen = await self.runner.run(
+                ["podman", "container", "inspect", "--format",
+                 "{{json .HostConfig.IDMappings}}", probe]
+            )  # fmt: skip
+            _, start, size = str(json.loads(seen.stdout)["UidMap"][0]).split(":")
+            return int(start), int(size)
+        finally:
+            await self.runner.run(["podman", "rm", probe], check=False)
+
+    async def _range_taken(self, name: str, start: int, size: int) -> bool:
+        """Whether any other container of this host, running or not, holds part of it."""
+        listed = await self.runner.run(["podman", "ps", "--all", "--quiet", "--no-trunc"])
+        ids = listed.stdout.split()
+        if not ids:
+            return False
+        seen = await self.runner.run(
+            ["podman", "container", "inspect", "--format",
+             '{"name":{{json .Name}},"ids":{{json .HostConfig.IDMappings}}}', *ids],
+            check=False,
+        )  # fmt: skip
+        found = [json.loads(line) for line in seen.stdout.splitlines() if line.startswith("{")]
+        if seen.code != 0 and not found:
+            raise CommandError(seen.argv, seen.code, seen.stderr)
+        for other in found:
+            if other["name"] == name:
+                continue
+            maps = other["ids"] or {}
+            for entry in [*(maps.get("UidMap") or []), *(maps.get("GidMap") or [])]:
+                _, host, count = (int(n) for n in str(entry).split(":"))
+                if host < start + size and start < host + count:
+                    return True
+        return False
 
     # -- containers without protection (#689) ---------------------------------
 

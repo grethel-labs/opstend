@@ -30,6 +30,7 @@ from opstend import i18n
 from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
+from opstend.core import inflight
 from opstend.core.jobs import NOTE, StepFailed, Untouched
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
@@ -630,25 +631,40 @@ class UpdateOps(BackupOps):
                 **self.kept_here(proof),
             }
         final: Backup | None = None
-        if has_data:
-            final = await self._copied(current.id, leave_stopped=True)
-        await self._state(current.id, WorkloadState.UPDATING)
+        switching = False
         try:
+            if has_data:
+                final = await self._copied(current.id, leave_stopped=True)
+            switching = True
+            await self._state(current.id, WorkloadState.UPDATING)
             await self._switch(current, target)
+        except asyncio.CancelledError:
+            if inflight.ended():  # not when the service stops: the next one sees to that
+                if switching:
+                    await inflight.to_the_end(self._go_back(target, current, final))
+                else:  # the last copy may have left it stopped
+                    await inflight.to_the_end(self._start_again(current, side))
+            raise
         except Exception as exc:
+            if not switching:
+                raise
             log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
             reason = i18n.said(exc, 300)
             await failed(reason, False)
             raise RuntimeError(not_for_real(reason)) from exc
-        target.pins = {**target.pins, **await updates.pins(target, side.runner)}
-        # The checks of the new definition, run: stored unrun they read as failed.
-        target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
-        target.state = WorkloadState.RUNNING
-        target.message = done
-        target.i18n.pop("message", None)
-        target.remember_texts("message")
-        await self._put(target)
+
+        async def keep() -> None:  # it runs: what is left to say of it
+            target.pins = {**target.pins, **await updates.pins(target, side.runner)}
+            # The checks of the new definition, run: stored unrun they read as failed.
+            target.tests = await manager.smoke_tests(target, side.runner, vault=self.vault)
+            target.state = WorkloadState.RUNNING
+            target.message = done
+            target.i18n.pop("message", None)
+            target.remember_texts("message")
+            await self._put(target)
+
+        await inflight.past_return(keep())
         if proof is not None:
             # The one made right before switching is newer; one copy of before is enough.
             await self.delete(proof.id)
@@ -667,6 +683,14 @@ class UpdateOps(BackupOps):
             )
             result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
         return result
+
+    async def _start_again(self, current: Workload, side: Side) -> None:
+        """Start what a change that did not begin had stopped."""
+        backend = backend_for(current)
+        await backend.start_all(
+            side.runner, backend.units(current), current.network_name, check=False
+        )
+        await self._state(current.id, WorkloadState.RUNNING)
 
     async def _copied(self, workload_id: str, leave_stopped: bool = False) -> Backup:
         """The backup before a change. One that failed left the application as it was."""
@@ -690,6 +714,15 @@ class UpdateOps(BackupOps):
         await self._state(current.id, WorkloadState.UPDATING)
         try:
             await self._create_stopped(current, target)
+        except asyncio.CancelledError:
+            if inflight.ended():
+
+                async def as_before() -> None:
+                    await self._create_stopped(target, current)
+                    await self._put(current)
+
+                await inflight.to_the_end(as_before())
+            raise
         except Exception as exc:
             log.warning("changing the stopped %s failed, going back: %s", current.id, exc)
             reason = i18n.said(exc, 300)

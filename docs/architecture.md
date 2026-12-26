@@ -106,8 +106,10 @@ category that waits for a person). The new units are made stopped, the volumes a
 with the volume export/import of `transfer.py` (a Proxmox container's volume is addressed
 as `lxc:<id>/<volume>` and read through `pct mount`), the old units stop for the last
 pass, the address moves, and the new units start and must pass the health check (which
-waits and retries). The old copy stays stopped for the hold time and the way back copies
-back what was written meanwhile. For a guest (container or VM) the host's published ports
+waits and retries). The old copy stays stopped for the hold time. The way back copies back
+what was written meanwhile, starts and checks the old copy, notes it, and only then takes the
+new place away; a failure or an ended job before that note leaves the application in the new
+place. An old copy is deleted only once the new place is seen to hold the data. For a guest (container or VM) the host's published ports
 become a forwarder container in the guest (`guest_forward.py`, its own non-isolated
 network), which also gives the public entry its way in (`manager.forward_ports`). A VM
 target is made first (`Target.prepare`: the guest joins as a host without a vote) and is

@@ -11,6 +11,7 @@ from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core import inflight
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.runtime import Runtime
@@ -436,6 +437,71 @@ async def test_a_failed_restore_goes_back_to_todays_data(monkeypatch):
     ops = operations(log, store, source, storage, puller(log, fail_on=3))
     with pytest.raises(RuntimeError, match="runs as before"):
         await ops.restore(record.id)
+    after = store.get("workload", "notes")
+    assert after["state"] == "running"
+    assert after["services"][1]["image"] == "ghcr.io/acme/notes:2.1"
+    safety = next(d for d in store.list("backup") if d["kind"] == "before-restore")
+    assert any(
+        f"copy backup:notes/{safety['id']}/opstend-notes-db node-b->node-a" in x for x in log
+    )
+
+
+def ended_at(log, commands, passes, **given):
+    """Copies that work, until a person ends the job during one of them."""
+    plain = puller(log, **given)
+    done: list[int] = []
+
+    async def pull(*args):
+        done.append(1)
+        if len(done) == passes:
+            commands.stop = True
+            raise asyncio.CancelledError
+        return await plain(*args)
+
+    return pull
+
+
+class Counted(Machine):
+    @inflight.counted
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout, env=env)
+
+
+async def test_a_backup_ended_while_the_application_is_stopped_starts_it_again(monkeypatch):
+    log = []
+    commands = inflight.Commands()
+    source, storage = sides(log)
+    source = Side(source.host_id, source.node_id, source.address, Counted(log, "a"))
+    w = app()
+    token = inflight.CURRENT.set(commands)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await backups.create(w, new_record(w), source, storage, ended_at(log, commands, 2))
+    finally:
+        inflight.CURRENT.reset(token)
+    assert at(log, "podman stop") < at(log, "a: podman start notes-db")
+
+
+def test_the_record_of_an_ended_backup_says_that_it_was_interrupted():
+    from opstend.workloads import backup_ops
+
+    assert str(backup_ops._reason(asyncio.CancelledError())) == "The backup was interrupted."
+
+
+async def test_a_restore_ended_half_way_goes_back_to_todays_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    commands = inflight.Commands()
+    ops = operations(log, store, source, storage, ended_at(log, commands, 3))
+    token = inflight.CURRENT.set(commands)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await ops.restore(record.id)
+    finally:
+        inflight.CURRENT.reset(token)
     after = store.get("workload", "notes")
     assert after["state"] == "running"
     assert after["services"][1]["image"] == "ghcr.io/acme/notes:2.1"
@@ -1059,6 +1125,24 @@ async def storage_lab(*places, keep=None, **answers):
     rules = [{"location": loc.id, "keep": keep or {"daily": 3}} for loc in places]
     store.set_meta(locations.RULES, json.dumps({"backup": {"targets": rules}}))
     return store, record, ops, keeper
+
+
+@pytest.mark.parametrize("lost", [False, True])
+async def test_an_ended_copy_stays_ended_when_it_cannot_be_noted(monkeypatch, lost):
+    """Leadership handed over just then: the job ends as ended, not with another error."""
+    _store, _record, ops, _keeper = await storage_lab(a_location("l1"))
+
+    async def ended(*_args, **_kwargs):
+        raise asyncio.CancelledError
+
+    async def save(_record):
+        if lost:
+            raise RuntimeError("not the leader any more")
+
+    monkeypatch.setattr(ops, "storage_call", ended)
+    monkeypatch.setattr(ops, "save", save)
+    with pytest.raises(asyncio.CancelledError):
+        await ops.push_outside(BID, "l1")
 
 
 async def test_push_records_per_location():

@@ -628,5 +628,10 @@ created before anything on disk changes; until the first of them has started, a 
 containers and owners back. The job names the commands that back the volumes up first. A copy
 that reaches folders or the network of the host, shares its data with a container OpsTend did
 not make, or has files whose range nothing tells, can only be removed; its volumes stay.
-With Podman 4, only a single copy can be created anew: it cannot show one volume to containers
-with different user ranges.
+Podman 4 cannot name the original's range relative to the copy's own. With Podman 4.3 to 4.9
+OpsTend writes both out: it asks Podman which range it would give, creates the copy with that
+range and checks before its first start that no other container holds it. The copy is as
+separate as any other. The same holds when a copy is made. Before Podman 4.3, only a single
+copy can be created anew. Podman 4 also cannot change afterwards whether a container starts
+with the machine: there the stopped containers are created again with the same volumes; when
+an application is moved and its old place cannot be kept from starting, the move goes back.

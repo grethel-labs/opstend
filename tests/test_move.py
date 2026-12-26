@@ -1,3 +1,4 @@
+import asyncio
 import io
 import json
 import os
@@ -7,6 +8,7 @@ import tarfile
 import pytest
 
 from opstend.adapters.runner import Result, Runner
+from opstend.core import inflight
 from opstend.workloads import copying, move, transfer
 from opstend.workloads.address import Request, lan_address
 from opstend.workloads.models import Workload
@@ -252,6 +254,47 @@ async def test_a_host_lost_for_the_last_copy_leaves_the_service_running_where_it
     assert position(log, "a: podman stop") < position(log, "a: podman start mqtt-broker")
 
 
+class Counted(Host):
+    """A host whose commands count to the job, as a real runner's do, and on which the
+    job is ended once more during the first command of the way back."""
+
+    again = False
+
+    @inflight.counted
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if self.again:
+            self.again = False
+            asyncio.current_task().get_loop().call_soon(self.job.cancel)
+            await asyncio.sleep(0)
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout, env=env)
+
+
+async def test_a_move_ended_during_the_last_copy_starts_the_application_again():
+    log: list[str] = []
+    passes = []
+    commands = inflight.Commands()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Counted(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Counted(log, "b"))
+
+    async def pull(*args):
+        passes.append(1)
+        if len(passes) == 2:  # the application is stopped: a person ends the job
+            commands.stop = True
+            target.runner.job, target.runner.again = job, True
+            raise asyncio.CancelledError
+        return {"manifest": {}, "bytes": 0}
+
+    async def moving():
+        inflight.CURRENT.set(commands)
+        w = workload(address="10.0.0.60/24")
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+
+    job = asyncio.create_task(moving())
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    assert position(log, "b: podman rm") < position(log, "a: podman start mqtt-broker")
+
+
 async def test_the_agent_streams_a_volume_between_two_sockets(tmp_path, monkeypatch):
     """Export through one agent and import through another, as between two hosts."""
     import asyncio
@@ -359,6 +402,37 @@ async def test_the_last_copy_of_a_move_is_under_the_one_limit_of_a_stopped_appli
     target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
     await move.move(w, w, source, target, [], {}, None, pull, settle=0)
     assert seen == [(False, False), (True, True)]
+
+
+async def test_ending_a_move_that_is_done_comes_too_late():
+    """The old containers are cleared away and the move is told as done: everything else
+    would leave OpsTend saying the application is where it no longer is."""
+    log: list[str] = []
+    commands = inflight.Commands()
+
+    class Ending(Host):
+        @inflight.counted
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if argv[:2] == ["podman", "rm"]:
+                commands.stop = True
+                asyncio.get_running_loop().call_soon(job.cancel)
+                await asyncio.sleep(0)
+            return await super().run(argv, check=check, input_data=input_data)
+
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Ending(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+
+    async def pull(*args):
+        return {"manifest": {}, "bytes": 0}
+
+    async def moving():
+        inflight.CURRENT.set(commands)
+        w = workload()
+        return await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+
+    job = asyncio.create_task(moving())
+    assert (await job)["volumes"] == 1
+    assert any(line.startswith("a: podman rm") for line in log)
 
 
 @pytest.mark.parametrize("to", ["linux:b", "linux:a"])
