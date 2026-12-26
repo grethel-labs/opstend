@@ -53,18 +53,22 @@ export function RelocateDialog({ workload, name, open, onClose, onStart }: {
         <div className="stack" data-testid="relocate-dialog">
           {kept && (
             <div className="banner warn">
-              <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString(lang) })}</p>
-              <div className="row">
-                <Button id={`${id}/back`} name={t("Go back to the old copy")} effect="change" onPress={() => start(post("/back"))} />
-                <Button id={`${id}/clean`} name={t("Delete the old copy now")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+              <div className="stack">
+                <p>{t("The old copy ({old}) is kept until {until}.", { old: label(kept.from_runtime), until: new Date(kept.hold_until).toLocaleString(lang) })}</p>
+                <div className="row">
+                  <Button id={`${id}/back`} name={t("Go back to the old copy")} effect="change" onPress={() => start(post("/back"))} />
+                  <Button id={`${id}/clean`} name={t("Delete the old copy now")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+                </div>
               </div>
             </div>
           )}
           {left && (
             <div className="banner warn">
-              <p>{left.message}</p>
-              <div className="row">
-                <Button id={`${id}/clean`} name={t("Remove what is left")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+              <div className="stack">
+                <p>{left.message}</p>
+                <div className="row">
+                  <Button id={`${id}/clean`} name={t("Remove what is left")} look="danger" effect="change" onPress={() => start(post("/clean"))} />
+                </div>
               </div>
             </div>
           )}

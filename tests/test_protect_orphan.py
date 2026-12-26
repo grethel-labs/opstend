@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from opstend import agent_rules
 from opstend.actions import LiveBackend
 from opstend.adapters import linux
 from opstend.adapters.runner import Result
@@ -184,6 +185,12 @@ class World:
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     w = World(tmp_path)
+
+    class Ids:  # the host's ranges for containers, not those of the machine testing
+        def ranges(self, path):
+            return [(vo.POOL[0], 2147483648)]
+
+    monkeypatch.setattr(agent_rules, "SUBIDS", Ids())
     monkeypatch.setattr(volume_adopt, "_podman", w.podman)
     monkeypatch.setattr(volume_adopt, "volume_facts", lambda name: ("notes", w.volume()))
     monkeypatch.setattr(volume_adopt, "mount_point_owner", lambda *a: (0, 0))
