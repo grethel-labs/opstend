@@ -104,6 +104,7 @@ against recorded answers ([network sources](network-sources.md#kinds-of-source))
 arm64 servers, and real Macs and phones beyond the browser tests, were not tested. See the
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
-On Debian 12 (Podman 4.3), the secrets store (OpenBao) installs, but applications with an allow
-list for outbound connections cannot be installed yet: their outbound proxy does not start
-([#924](https://github.com/grethel-labs/opstend/issues/924)).
+On Debian 12, two things do not work yet: with its Podman 4.3, applications with an allow list
+for outbound connections cannot be installed, because their outbound proxy does not start
+([#924](https://github.com/grethel-labs/opstend/issues/924)); with its restic 0.14, no storage location can be added, so there is no backup
+outside the fleet ([#925](https://github.com/grethel-labs/opstend/issues/925)). The secrets store (OpenBao) installs.

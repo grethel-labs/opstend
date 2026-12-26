@@ -62,10 +62,10 @@ solo pueden leer root y el servicio. Una cadena que no cuadra se restaura tal co
 comunica; no detiene la restauración.
 
 OpsTend no quita ninguna entrada, salvo que elijas una ubicación de almacenamiento para los
-años cerrados (abajo). Avisa en la página de inicio cuando un registro supera los 500 MB o
+años terminados (abajo). Avisa en la página de inicio cuando un registro supera los 500 MB o
 cuando queda poco espacio a su lado en el disco.
 
-### Años cerrados en una ubicación de almacenamiento
+### Años terminados en una ubicación de almacenamiento
 
 En **Ajustes → Copia de seguridad de OpsTend → Registro de auditoría** eliges una de tus
 [ubicaciones de almacenamiento](copias-de-seguridad.md) o ninguna (por defecto). La elección es

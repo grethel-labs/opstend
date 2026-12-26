@@ -101,6 +101,8 @@ Access Points; UniFi nur gegen aufgezeichnete Antworten
 und Telefone über die Browser-Tests hinaus wurden nicht getestet. Siehe die
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
-Auf Debian 12 (Podman 4.3) lässt sich der Geheimnisspeicher (OpenBao) installieren,
-Anwendungen mit einer Erlaubnisliste für ausgehende Verbindungen aber noch nicht: Ihr
-Ausgangs-Proxy startet nicht ([#924](https://github.com/grethel-labs/opstend/issues/924)).
+Auf Debian 12 geht zweierlei noch nicht: Mit seinem Podman 4.3 lassen sich Anwendungen mit
+einer Erlaubnisliste für ausgehende Verbindungen nicht installieren, weil ihr Ausgangs-Proxy
+nicht startet ([#924](https://github.com/grethel-labs/opstend/issues/924)); mit seinem restic 0.14 lässt sich kein Speicherort anlegen,
+es gibt also keine Sicherung außerhalb der Flotte ([#925](https://github.com/grethel-labs/opstend/issues/925)). Der Geheimnisspeicher
+(OpenBao) lässt sich installieren.

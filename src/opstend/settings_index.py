@@ -738,20 +738,22 @@ class AuditYears(Group):
         return out
 
     @staticmethod
+    @staticmethod
     def _who_starts(rt: Runtime) -> str:
         level = rt.policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE)
         if level == Autonomy.AUTO:
             return tr(
-                "Your automation settings let backup jobs run alone: from then on this "
-                "happens by itself, each year, without asking again."
+                "In your automation settings “Backups” runs alone: from then on this happens "
+                "by itself, each year, without asking again."
             )
         if level == Autonomy.PROPOSE:
             return tr(
-                "Each year OpsTend proposes the move, and it waits for you (automation "
-                "settings for backups)."
+                "Each year OpsTend proposes the move, and it waits for you (Settings, "
+                "Automation, “Backups”)."
             )
         return tr(
-            "Your automation settings only report on backups: nothing is moved until that changes."
+            "In your automation settings “Backups” only reports: nothing is moved until that "
+            "changes."
         )
 
     async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:

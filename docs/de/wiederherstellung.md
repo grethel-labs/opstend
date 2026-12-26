@@ -61,11 +61,11 @@ umbenannt, nicht gelöscht. Die Protokolle der anderen Controller liegen im Ordn
 nicht zusammenpasst, wird so wiederhergestellt, wie sie ist, und gemeldet; sie hält die
 Wiederherstellung nicht auf.
 
-OpsTend entfernt keinen Eintrag, außer du wählst einen Speicherort für abgeschlossene Jahre
+OpsTend entfernt keinen Eintrag, außer du wählst einen Speicherort für abgelaufene Jahre
 (unten). Es sagt auf der Startseite Bescheid, wenn ein Protokoll 500 MB überschreitet oder
 daneben wenig Platz auf der Festplatte ist.
 
-### Abgeschlossene Jahre in einem Speicherort
+### Abgelaufene Jahre in einem Speicherort
 
 Unter **Einstellungen → OpsTend-Backup → Änderungsprotokoll** wählst du einen deiner
 [Speicherorte](backups.md) oder keinen (Vorgabe). Die Wahl ist ein Auftrag, den ein Mensch

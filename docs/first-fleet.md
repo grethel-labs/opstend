@@ -18,7 +18,7 @@ page points to it until they are done.
 | AI on the CPU | 1.5 GB for the test model, 6.5 GB for Qwen3.5 4B | 0.4 GB or 2.7 GB for the model | answers slowly; good enough to try Zorec |
 | AI on a GPU | 29 GB for Qwen3.6 35B-A3B, 45 GB for Qwen4 35B-A3B | 23 GB or 36 GB for the model | a GPU with a Vulkan driver (AMD or Intel are chosen by themselves) |
 
-Debian 12 has one limit today: [applications with an allow list](compatibility.md#what-was-not-tested) cannot be installed yet.
+Debian 12 has two limits today: [applications with an allow list](compatibility.md#what-was-not-tested) cannot be installed yet, and no storage location can be added, so there is no backup outside the fleet.
 
 Ports between your machines:
 

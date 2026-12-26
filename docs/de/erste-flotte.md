@@ -18,7 +18,7 @@ Blatt**; die Seite **Betrieb** verweist darauf, bis sie erledigt sind.
 | KI auf der CPU | 1,5 GB für das Testmodell, 6,5 GB für Qwen3.5 4B | 0,4 GB oder 2,7 GB für das Modell | antwortet langsam; reicht, um Zorec auszuprobieren |
 | KI auf einer GPU | 29 GB für Qwen3.6 35B-A3B, 45 GB für Qwen4 35B-A3B | 23 GB oder 36 GB für das Modell | eine GPU mit Vulkan-Treiber (AMD oder Intel werden von selbst gewählt) |
 
-Debian 12 hat heute eine Grenze: [Anwendungen mit Erlaubnisliste](kompatibilitaet.md#was-nicht-getestet-wurde) lassen sich noch nicht installieren.
+Debian 12 hat heute zwei Grenzen: [Anwendungen mit Erlaubnisliste](kompatibilitaet.md#was-nicht-getestet-wurde) lassen sich noch nicht installieren, und es lässt sich kein Speicherort anlegen, es gibt also keine Sicherung außerhalb der Flotte.
 
 Ports zwischen deinen Maschinen:
 
