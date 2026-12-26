@@ -382,6 +382,9 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/network/source-types` | viewer | The kinds of network source that can be added, with the standard each uses, what it reads and changes, how it was tested and the fields to fill in |
 | `POST /api/network/sources/certificate` | admin | The SHA-256 fingerprint of the certificate at an `https://` address, for the person to compare with the one the device shows before anything is sent to it |
 | `GET /api/network/sources/{source_id}/firewall-api` | admin | What a network source's controller serves for its firewall (UniFi: from its own API document): which paths and methods, and whether OpsTend could change policies there |
+| `GET /api/network/sources/{source_id}/firewall/policies` | admin | The firewall policies OpsTend made on a UniFi console, with the ids to remove them by |
+| `POST /api/network/sources/{source_id}/firewall/jobs` | admin | Prepare a job that adds firewall policies on a UniFi console, from addresses or networks of the site to others, or removes policies OpsTend made (`remove`: their ids) |
+| `POST /api/network/sources/{source_id}/firewall/check` | admin | Whether such a job could be prepared, and its preview, without preparing it |
 | `DELETE /api/network/sources/{source_id}` | admin | Remove a network source added in the web app, with its sealed secrets |
 | `GET /api/proxmox` | viewer | Connected Proxmox clusters: nodes, quorum, votes and highly available guests |
 | `POST /api/proxmox/preflight` | admin | Check whether standalone Proxmox nodes can form a cluster |
@@ -4730,6 +4733,66 @@ Role: **admin**.
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `source_id` | path | string | yes |
+
+### `GET /api/network/sources/{source_id}/firewall/policies`
+
+The firewall policies OpsTend made on a UniFi console, with the ids to remove
+them by.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `source_id` | path | string | yes |
+
+### `POST /api/network/sources/{source_id}/firewall/jobs`
+
+Prepare a job that adds firewall policies on a UniFi console, from addresses or
+networks of the site to others, or removes policies OpsTend made (`remove`: their
+ids). It does NOT run: a person approves the preview. Addresses in several zones
+become one policy per pair of zones.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `source_id` | path | string | yes |
+
+Body (`PolicyChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string |  |  |
+| `action` | `allow` \\| `block` | `"allow"` |  |
+| `source_addresses` | list of string |  |  |
+| `destination` | list of string |  |  |
+| `protocol` | `any` \\| `tcp` \\| `udp` \\| `tcp_udp` | `"any"` |  |
+| `ports` | list of string |  |  |
+| `enabled` | boolean | `true` |  |
+| `remove` | list of string |  |  |
+
+### `POST /api/network/sources/{source_id}/firewall/check`
+
+Whether such a job could be prepared, and its preview, without preparing it.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `source_id` | path | string | yes |
+
+Body (`PolicyChange`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string |  |  |
+| `action` | `allow` \\| `block` | `"allow"` |  |
+| `source_addresses` | list of string |  |  |
+| `destination` | list of string |  |  |
+| `protocol` | `any` \\| `tcp` \\| `udp` \\| `tcp_udp` | `"any"` |  |
+| `ports` | list of string |  |  |
+| `enabled` | boolean | `true` |  |
+| `remove` | list of string |  |  |
 
 ### `DELETE /api/network/sources/{source_id}`
 

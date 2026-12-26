@@ -11,7 +11,7 @@ whichever sources you have, and several sources at once are joined into one pict
 
 | Kind | Interface | Reads | Changes | Tested |
 | --- | --- | --- | --- | --- |
-| **UniFi** | [official local UniFi Network Integration API](https://developer.ui.com/network/v10.6.109/gettingstarted) with an API key; optional private API features on compatible UniFi OS consoles | devices, port speed and PoE state, device uplinks, connected clients, networks and firewall policy summaries; with the private API also LLDP and port profiles | restart a device, power-cycle a PoE port; with the private API also install firmware, assign a port profile and block a client | official and combined API inventory tested on a real console; writes contract-tested |
+| **UniFi** | [official local UniFi Network Integration API](https://developer.ui.com/network/v10.6.109/gettingstarted) with an API key; optional private API features on compatible UniFi OS consoles | devices, port speed and PoE state, device uplinks, connected clients, networks and firewall policy summaries; with the private API also LLDP and port profiles | restart a device, power-cycle a PoE port, add firewall policies and remove its own; with the private API also install firmware, assign a port profile and block a client | official and combined API inventory tested on a real console; writes contract-tested |
 | **SNMP** (any managed switch or router) | SNMP v3 or v2c: IF-MIB, BRIDGE-MIB, Q-BRIDGE-MIB, LLDP-MIB, ENTITY-MIB, IP-MIB, IP-FORWARD-MIB | devices, ports with VLANs and errors, LLDP neighbours, clients (learned MAC addresses and ARP), VLANs | nothing | in virtual machines on RouterOS 7.24.7 (SNMPv3) and on Net-SNMP 5.9 with lldpd on Debian 13 (SNMP v2c and v3); against an SNMP agent (snmpsim) answering from a walk written from the MIBs and from recorded walks |
 | **OPNsense** | the OPNsense REST API with a key and secret | the firewall with its interfaces, networks and VLANs, clients (ARP, NDP), DHCP leases (Kea or Dnsmasq), filter rules, port forwards | nothing | in a virtual machine on OPNsense 26.7; against recorded answers |
 | **OpenWrt** | ubus over HTTP (rpcd JSON-RPC, as LuCI uses it) | the router with its ports and bridge VLANs, networks, DHCP leases, known hosts, wireless clients with their signal | nothing | in a virtual machine on OpenWrt 25.12.6; against recorded answers |
@@ -149,6 +149,32 @@ Changes go through the fixed root command `opstend router-apply`, which takes on
 interface names; the agent allows nothing else on the router (see the
 [threat model](threat-model.md)).
 
+## Firewall policies on a UniFi gateway
+
+OpsTend can add firewall policies on a UniFi gateway, and remove those it added, through the
+official Network API. It is always a job: an administrator approves the preview, and what the
+preview shows is exactly what is sent. Prepare one by asking Zorec, or with
+`POST /api/network/sources/{id}/firewall/jobs`:
+
+```json
+{"name": "Workstation to IoT", "source_addresses": ["192.0.2.10"],
+ "destination": ["198.51.100.0/24"], "protocol": "tcp", "ports": ["80", "443"]}
+```
+
+- UniFi rules hold between zones. OpsTend finds the zone of each address from the site's
+  networks; addresses in several zones become one policy per pair of zones.
+- `action` is `allow` (answers come back, the other side opens nothing) or `block`. Blocking an
+  address of one of OpsTend's own nodes is refused.
+- `enabled: false` adds the policy switched off. `remove` takes the ids of policies OpsTend made
+  (`GET /api/network/sources/{id}/firewall/policies` lists them); your own are never touched.
+- OpsTend reads the policies back and undoes the job if one is not as shown. Unlike a Proxmox
+  host, a UniFi gateway has no timer that takes a change back by itself: if OpsTend loses the
+  gateway, only you can undo it, in the UniFi app.
+- A policy that comes earlier may decide instead. The preview names the ones you have between
+  the same zones; OpsTend does not change their order.
+
+The API key needs write access to the Network application.
+
 ## The firewall of a Proxmox system
 
 Every Proxmox system OpsTend uses is also a network source, `proxmox-firewall:<cluster>`:
@@ -201,5 +227,5 @@ addresses, MAC addresses and names replaced by documentation values) under
 ## Not built
 
 Changing devices through SNMP, OPNsense, OpenWrt or MikroTik (these read only);
-changing the VLANs of a switch port and adding firewall rules from OpsTend, except
-blocks on a Linux router; SNMP traps and notifications from network devices.
+changing the VLANs of a switch port; adding firewall rules from OpsTend, except on a
+UniFi gateway, a Proxmox system and as blocks on a Linux router; SNMP traps and notifications from network devices.
