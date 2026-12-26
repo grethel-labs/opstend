@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import ipaddress
+import json
 import os
 import socket
 from pathlib import Path
@@ -88,6 +89,25 @@ def make(addresses: list[str]) -> tuple[bytes, bytes]:
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
+
+
+# Below the data folder: what a node serves once it took a certificate of the authority.
+ADOPTED = "web/adopted.json"
+
+
+def served(data: Path, own: Path) -> Path | None:
+    """The certificate of the authority this node serves in place of its file `own`
+    (the one the service was started with), or None: then `own` is served. A file that
+    was renewed or exchanged since counts again, whatever it is.
+    """
+    try:
+        taken = json.loads((data / ADOPTED).read_text())
+        cert = data / "web" / "tls.crt"
+        if taken["replaces"] == fingerprint(own.read_bytes()) and cert.is_file():
+            return cert
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
 
 
 def write(folder: Path, addresses: list[str]) -> None:
@@ -277,15 +297,16 @@ def constraints(ca_pem: bytes) -> list[str]:
     return [str(entry.value) for entry in found.permitted_subtrees or []]
 
 
-def issue(
+def sign(
     ca_pem: bytes,
     ca_key_pem: bytes,
+    public: ec.EllipticCurvePublicKey,
     addresses: list[str],
     days: int = LEAF_DAYS,
     checked: bool = True,
-) -> tuple[bytes, bytes]:
-    """A server certificate of the authority for those of `addresses` it may vouch for,
-    and its new key. `checked=False` is for tests of the limits themselves.
+) -> bytes:
+    """A server certificate of the authority for `public` and those of `addresses` it
+    may vouch for. `checked=False` is for tests of the limits themselves.
     """
     ca = x509.load_pem_x509_certificate(ca_pem)
     signer = serialization.load_pem_private_key(ca_key_pem, password=None)
@@ -295,14 +316,13 @@ def issue(
     names = list(dict.fromkeys(e for e in map(_entry, wanted) if e is not None))
     if not names:
         raise ValueError("the authority may vouch for none of these addresses")
-    key = _new_key()
     now = datetime.datetime.now(datetime.UTC)
     cert = (
         x509.CertificateBuilder()
         # Not a host name: without a DNS name, OpenSSL holds the constraints against it.
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "OpsTend web app")]))
         .issuer_name(ca.subject)
-        .public_key(key.public_key())
+        .public_key(public)
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(min(now + datetime.timedelta(days=days), ca.not_valid_after_utc))
@@ -314,7 +334,24 @@ def issue(
         )
         .sign(signer, hashes.SHA256())
     )
-    return _pems(cert, key)
+    return cert.public_bytes(serialization.Encoding.PEM)
+
+
+def issue(
+    ca_pem: bytes,
+    ca_key_pem: bytes,
+    addresses: list[str],
+    days: int = LEAF_DAYS,
+    checked: bool = True,
+) -> tuple[bytes, bytes]:
+    """`sign` with a new key: (certificate, key)."""
+    key = _new_key()
+    cert = sign(ca_pem, ca_key_pem, key.public_key(), addresses, days, checked)
+    return cert, key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
 
 
 def issued_by(pem: bytes, ca_pem: bytes) -> bool:

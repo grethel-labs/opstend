@@ -1,0 +1,669 @@
+"""One authority for the web certificates of all nodes (#716), trusted once.
+
+It is not the cluster's authority for the nodes themselves: it signs server
+certificates for the web app only, and only for the names and networks written into
+its own certificate. The controllers hold its key, like the cluster CA's.
+
+A person turns it on with a job. The nodes then take a certificate of it one after the
+other; each keeps the file it was started with, and serves that again as soon as
+somebody renews or exchanges it. Certificates of the authority are renewed like the
+nodes' own.
+
+A node gets a certificate only for the names the approved job (or, for a node that
+joined later, the leader) wrote down for it, so that a node somebody took over cannot
+pose as another one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import json
+import logging
+import ssl
+import time
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import httpx
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
+from opstend import i18n, webtls
+from opstend.cluster import certificates
+from opstend.cluster.consensus import Role
+from opstend.core import jobs
+from opstend.core.models import NodeState
+from opstend.i18n import joined, tr
+from opstend.secrets import offer, open_sealed, seal_for
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+    from opstend.cluster.peers import Peer
+    from opstend.core.jobs import Context
+    from opstend.core.store import Store
+    from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.webauthority")
+
+FEATURE = "web-authority"  # from this version on, a node can take such a certificate
+KIND, CURRENT = "web_authority", "current"
+ACTION = "web.authority"
+KEY = "web-ca.key"
+_LOCAL = ["localhost", "127.0.0.1", "::1"]
+_WAIT = 30  # seconds a node waits for the authority to reach its copy of the data
+
+
+def current(store: Store) -> dict[str, Any] | None:
+    return store.get(KIND, CURRENT)
+
+
+def key_path(rt: Runtime) -> Path:
+    assert rt.identity is not None  # noqa: S101 - only called on cluster nodes
+    return rt.identity.path(KEY)
+
+
+def _key_for(rt: Runtime, ca_pem: bytes) -> bytes | None:
+    """This node's copy of the key, if it is the one of this authority."""
+    try:
+        pem = key_path(rt).read_bytes()
+    except OSError:
+        return None
+    key = serialization.load_pem_private_key(pem, password=None)
+    wanted = x509.load_pem_x509_certificate(ca_pem).public_key()
+    same = (serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return pem if key.public_key().public_bytes(*same) == wanted.public_bytes(*same) else None  # type: ignore[union-attr]
+
+
+def store_key(rt: Runtime, pem: bytes) -> None:
+    certificates._write(key_path(rt), pem)
+
+
+# --- what a node says about itself ---------------------------------------------
+
+
+_networks: dict[str, tuple[float, str]] = {}
+
+
+async def _network(address: str) -> str:
+    """The network of the interface that carries this node's address. Looked up once a
+    minute: every report asks.
+    """
+    found = _networks.get(address)
+    if found is None or time.monotonic() - found[0] > 60:
+        found = _networks[address] = (time.monotonic(), await _look_up_network(address))
+    return found[1]
+
+
+async def _look_up_network(address: str) -> str:
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "ip", "-j", "addr", "show",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )  # fmt: skip
+        out, _ = await asyncio.wait_for(process.communicate(), 10)
+        for link in json.loads(out):
+            for found in link.get("addr_info", []):
+                if found.get("local") == address:
+                    return f"{address}/{int(found['prefixlen'])}"
+    except (OSError, ValueError, KeyError, TimeoutError):
+        pass
+    return ""
+
+
+async def report(rt: Runtime) -> dict[str, Any] | None:
+    """What this node serves on its web port; None where it serves no certificate."""
+    own, served = rt.web_certificate_file, rt.web_certificate
+    if own is None or served is None or rt.identity is None:
+        return None
+    try:
+        first, pem = own.read_bytes(), served.read_bytes()
+        names = webtls.names(first)
+    except (OSError, ValueError):
+        return None
+    doc = current(rt.store)
+    return {
+        "names": names,
+        "network": await _network(rt.config.node.address),
+        "replaceable": webtls.made_here(first),
+        "authority": bool(doc) and webtls.issued_by(pem, doc["ca"].encode()),
+        "fingerprint": webtls.fingerprint(pem),
+    }
+
+
+def reported(body: Any) -> dict[str, Any] | None:
+    """The same, as received from another node: only what has the right form."""
+    if not isinstance(body, dict) or not isinstance(body.get("names"), list):
+        return None
+    return {
+        "names": [n for n in body["names"][:32] if isinstance(n, str) and 0 < len(n) <= 253],
+        "network": str(body.get("network") or "")[:64],
+        "replaceable": body.get("replaceable") is True,
+        "authority": body.get("authority") is True,
+        "fingerprint": str(body.get("fingerprint") or "")[:95],
+    }
+
+
+# --- what a job would do --------------------------------------------------------
+
+
+def _names_of(node: dict[str, Any], others: list[dict[str, Any]]) -> list[str]:
+    """The names and addresses of this node, without any that another node uses."""
+    taken = {
+        str(n).lower()
+        for other in others
+        for n in [other.get("address"), *((other.get("web") or {}).get("names") or [])]
+        if n
+    } - {n.lower() for n in _LOCAL}
+    own = str(node.get("address") or "")
+    found = [own, *((node.get("web") or {}).get("names") or [])]
+    return list(dict.fromkeys(n for n in found if n and (n == own or n.lower() not in taken)))
+
+
+def plan(rt: Runtime, scope: str = "fleet", extra: list[str] | None = None) -> dict[str, Any]:
+    """Which names each node would get, what the authority may vouch for, which names
+    it cannot cover and which nodes are left out.
+    """
+    all_nodes = [n for n in rt.store.list("node") if n.get("state") != NodeState.LEFT]
+    nodes: dict[str, list[str]] = {}
+    facts: dict[str, dict[str, Any]] = {}
+    left: list[dict[str, str]] = []
+    for node in sorted(all_nodes, key=lambda n: str(n["id"])):
+        web = node.get("web")
+        if FEATURE not in (node.get("features") or []):
+            left.append({"node": node["id"], "why": "old"})
+        elif web is None:
+            left.append({"node": node["id"], "why": "none"})
+        elif not web["replaceable"]:
+            left.append({"node": node["id"], "why": "own"})
+        else:
+            others = [n for n in all_nodes if n["id"] != node["id"]]
+            nodes[node["id"]] = _names_of(node, others)
+            facts[node["id"]] = {"names": nodes[node["id"]], "network": web["network"]}
+    entries = webtls.permitted(facts, scope)
+    asked = [e.lower() for e in extra or []]
+    names = {n for found in nodes.values() for n in found}
+    entries += [n for n in asked if n in {x.lower() for x in names} and n not in entries]
+    uncovered = sorted(
+        n for n in names if not webtls.allowed(n, entries) and n not in _LOCAL
+    )
+    return {
+        "scope": scope,
+        "permitted": entries,
+        "nodes": {
+            key: [n for n in dict.fromkeys([*found, *_LOCAL]) if webtls.allowed(n, entries)]
+            for key, found in nodes.items()
+        },
+        "uncovered": uncovered,
+        "left": left,
+    }
+
+
+def step(rt: Runtime, scope: str, extra: list[str], replace: bool) -> jobs.Step:
+    found = plan(rt, scope, extra)
+    return jobs.Step(
+        action=ACTION,
+        params={
+            "scope": scope,
+            "extra": sorted(extra),
+            "replace": replace,
+            "permitted": found["permitted"],
+            "nodes": found["nodes"],
+            jobs.PERSON: True,  # it changes what every browser and program sees
+        },
+    )
+
+
+def _scope(scope: str) -> str:
+    """What this choice means, in a sentence."""
+    if scope == "private":
+        return tr(
+            "It may vouch for every private network. That is convenient when you grow, but "
+            "whoever steals its key can pose as any device in any private network you are in."
+        )
+    if scope == "exact":
+        return tr(
+            "It may vouch for your computers as they are now. Every new computer or address "
+            "needs a new authority, which everybody has to trust again."
+        )
+    return tr(
+        "It may vouch for the networks and names your computers use now. A new computer "
+        "in the same network needs no new confirmation."
+    )
+
+
+def _name(rt: Runtime, node_id: str) -> str:
+    """The node's name, for a sentence."""
+    return str((rt.store.get("node", node_id) or {}).get("name") or node_id)
+
+
+def _listed(rt: Runtime, found: list[str]) -> str:
+    return joined([_name(rt, node) for node in found])
+
+
+def describe(rt: Runtime, params: dict[str, Any]) -> str:
+    parts = [
+        tr(
+            "OpsTend gets an authority of its own for the web certificates of: {nodes}. "
+            "Browsers warn once more, and programs such as AI clients stop connecting until "
+            "they are given the authority's certificate.",
+            nodes=_listed(rt, sorted(params["nodes"])),
+        ),
+        _scope(params["scope"]),
+        tr("It may vouch for: {names}", names=", ".join(params["permitted"])),
+    ]
+    skipped = sorted(n["node"] for n in plan(rt, params["scope"], params["extra"])["left"])
+    if skipped:
+        parts.append(
+            tr(
+                "These keep their certificate, because they run an older OpsTend or use a "
+                "certificate of their own: {nodes}",
+                nodes=_listed(rt, skipped),
+            )
+        )
+    return joined(parts, "\n")
+
+
+class Enable:
+    name = ACTION
+    category = "system"
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def _fresh(self, params: dict[str, Any]) -> None:
+        now = step(self.rt, params["scope"], params["extra"], params["replace"]).params
+        if now != params:
+            raise jobs.JobError(tr("The target changed after the preview. Create a new preview."))
+
+    def fingerprint(self, params: dict[str, Any], store: Store) -> Any:
+        doc = current(store)
+        return [params, doc and doc["ca"]]
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        self._fresh(params)
+        return describe(self.rt, params)
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        self._fresh(params)
+        rt = self.rt
+        if not params["nodes"]:
+            raise jobs.JobError(tr("No computer can take such a certificate."))
+        ca = await _ensure(rt, params)
+        failed: list[str] = []
+        # The node whose web app a person is most likely looking at comes last.
+        for node_id in sorted(params["nodes"], key=lambda n: (n == rt.config.node.id, n)):
+            try:
+                await _adopt_on(rt, node_id, ca)
+                ctx.log(tr("{node} has its new certificate.", node=_name(rt, node_id)))
+            except Exception as exc:
+                log.warning("%s kept its web certificate: %s", node_id, exc)
+                ctx.log(
+                    tr(
+                        "{node} kept its certificate: {why}",
+                        node=_name(rt, node_id),
+                        why=i18n.said(exc),
+                    )
+                )
+                failed.append(node_id)
+        if len(failed) == len(params["nodes"]):
+            raise jobs.JobError(tr("No computer could take the new certificate."))
+        if failed:
+            return {
+                jobs.NOTE: tr(
+                    "These computers kept their old certificate: {nodes}. Run this again "
+                    "once they answer.",
+                    nodes=_listed(rt, failed),
+                )
+            }
+        return {}
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        return current(self.rt.store) is not None
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
+        """Nothing to take back: a node that failed kept its certificate."""
+
+
+async def _ensure(rt: Runtime, params: dict[str, Any]) -> bytes:
+    """The authority for these limits: the present one, or a new one."""
+    doc = current(rt.store)
+    keep = (
+        doc is not None
+        and not params["replace"]
+        and doc["permitted"] == params["permitted"]
+        and _key_for(rt, doc["ca"].encode()) is not None
+    )
+    if keep:
+        assert doc is not None  # noqa: S101
+        ca = doc["ca"].encode()
+    else:
+        ca, key = webtls.authority(rt.config.cluster.name, params["permitted"])
+        store_key(rt, key)
+    await rt.write(
+        {
+            "op": "put",
+            "kind": KIND,
+            "id": CURRENT,
+            "data": {
+                "ca": ca.decode(),
+                "permitted": params["permitted"],
+                "scope": params["scope"],
+                "nodes": params["nodes"],
+                # Every node there is now; one that joins later takes a certificate by itself.
+                "known": sorted(n["id"] for n in rt.store.list("node")),
+            },
+        }
+    )
+    return ca
+
+
+async def enroll_new(rt: Runtime) -> None:
+    """On the leader: write down the names of nodes that joined since."""
+    doc = current(rt.store)
+    if doc is None:
+        return
+    nodes = [n for n in rt.store.list("node") if n.get("state") != NodeState.LEFT]
+    added: dict[str, list[str]] = {}
+    for node in nodes:
+        web = node.get("web")
+        if node["id"] in doc["known"] or not web or not web["replaceable"]:
+            continue
+        others = [n for n in nodes if n["id"] != node["id"]]
+        names = [n for n in _names_of(node, others) if webtls.allowed(n, doc["permitted"])]
+        if names:
+            added[node["id"]] = [*names, *(n for n in _LOCAL if n not in names)]
+    doc = current(rt.store)  # read again: a job may have written meanwhile
+    if doc is None or not added:
+        return
+    await rt.write(
+        {
+            "op": "put",
+            "kind": KIND,
+            "id": CURRENT,
+            "data": {
+                **doc,
+                "nodes": {**doc["nodes"], **added},
+                "known": sorted({*doc["known"], *added}),
+                "join": sorted({*doc.get("join", []), *added}),
+            },
+        }
+    )
+
+
+# --- signing and taking a certificate -------------------------------------------
+
+
+def sign_for(rt: Runtime, node_id: str, public_pem: bytes) -> bytes:
+    """A certificate for this node's new key, for exactly the names written down for it."""
+    doc = current(rt.store)
+    key = _key_for(rt, doc["ca"].encode()) if doc else None
+    if doc is None or key is None:
+        raise RuntimeError(tr("This computer does not hold the key of the authority."))
+    names = doc["nodes"].get(node_id)
+    if not names:
+        raise RuntimeError(tr("No names are written down for this computer."))
+    public = serialization.load_pem_public_key(public_pem)
+    if not isinstance(public, ec.EllipticCurvePublicKey):
+        raise ValueError("an EC key is needed")
+    return webtls.sign(doc["ca"].encode(), key, public, names)
+
+
+async def _new_certificate(rt: Runtime, public: bytes) -> bytes:
+    doc = current(rt.store)
+    assert doc is not None  # noqa: S101 - checked by the caller
+    if _key_for(rt, doc["ca"].encode()) is not None:
+        return sign_for(rt, rt.config.node.id, public)
+    answer = await certificates._ask(
+        rt, "/cluster/web-certificate/sign", {"public": public.decode()}
+    )
+    if answer is None:
+        raise RuntimeError(tr("No controller could sign the certificate."))
+    return str(answer["cert"]).encode()
+
+
+def _write(path: Path, data: bytes) -> None:
+    certificates._write(path, data)
+
+
+async def _answers(rt: Runtime, ca: bytes, cert: bytes) -> bool:
+    """Whether the web port now presents exactly `cert`, accepted by the authority."""
+    host, _, port = rt.config.listen.web.rpartition(":")
+    host = host.strip("[]")
+    host = {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)  # noqa: S104
+    context = ssl.create_default_context(cadata=ca.decode())
+    context.check_hostname = False
+    _, writer = await asyncio.wait_for(
+        asyncio.open_connection(host, int(port), ssl=context, server_hostname=host), 10
+    )
+    try:
+        found = writer.get_extra_info("ssl_object").getpeercert(True)
+    finally:
+        writer.close()
+        with contextlib.suppress(OSError):
+            await writer.wait_closed()
+    der = x509.load_pem_x509_certificate(cert).public_bytes(serialization.Encoding.DER)
+    return hashlib.sha256(found).digest() == hashlib.sha256(der).digest()
+
+
+async def adopt(rt: Runtime) -> None:
+    """Serve a new certificate of the authority on this node, or keep what it serves."""
+    own = rt.web_certificate_file
+    if own is None or rt.identity is None:
+        raise RuntimeError(tr("This node does not serve its own certificate."))
+    first = own.read_bytes()
+    taken = webtls.served(rt.config.data_dir, own) is not None
+    if not taken and not webtls.made_here(first):
+        raise RuntimeError(tr("It uses a certificate of its own, which OpsTend does not replace."))
+    doc = current(rt.store)
+    if doc is None:
+        raise RuntimeError(tr("There is no authority yet."))
+    ca = doc["ca"].encode()
+    key = ec.generate_private_key(ec.SECP256R1())
+    cert = await _new_certificate(
+        rt,
+        key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        ),
+    )
+    address = rt.config.node.address
+    if not webtls.issued_by(cert, ca) or (
+        webtls.covers(first, address) and not webtls.covers(cert, address)
+    ):
+        raise RuntimeError(tr("The new certificate would not do for this computer's address."))
+    folder = rt.config.data_dir / "web"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    files = [folder / "tls.crt", folder / "tls.key", rt.config.data_dir / webtls.ADOPTED]
+    before = [f.read_bytes() if f.exists() else None for f in files]
+    key_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    record = json.dumps({"replaces": webtls.fingerprint(first)}).encode()
+    for file, data in zip(files, (cert, key_pem, record), strict=True):
+        _write(file, data)
+    try:
+        rt.reload_web()
+        if not await _answers(rt, ca, cert):
+            raise RuntimeError(tr("The web app did not answer with the new certificate."))
+    except Exception:
+        for file, data in zip(files, before, strict=True):
+            if data is None:
+                file.unlink(missing_ok=True)
+            else:
+                _write(file, data)
+        rt.reload_web()
+        raise
+    rt.audit.record("cluster", "node.web_certificate", f"node/{rt.config.node.id}")
+    log.info("this node serves a certificate of OpsTend's web authority")
+
+
+async def _adopt_here(rt: Runtime, fingerprint: str) -> None:
+    """`adopt`, once this node's copy of the data has the authority named."""
+    for _ in range(_WAIT * 10):
+        doc = current(rt.store)
+        if doc and webtls.fingerprint(doc["ca"].encode()) == fingerprint:
+            return await adopt(rt)
+        await asyncio.sleep(0.1)
+    raise RuntimeError(tr("The authority has not reached this computer yet."))
+
+
+async def _adopt_on(rt: Runtime, node_id: str, ca: bytes) -> None:
+    fingerprint = webtls.fingerprint(ca)
+    if node_id == rt.config.node.id:
+        return await _adopt_here(rt, fingerprint)
+    peers = json.loads(rt.store.meta("peers") or "{}")
+    if node_id not in peers or rt.identity is None:
+        raise RuntimeError(tr("It has no address in the cluster."))
+    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=90) as client:
+        response = await client.post(
+            f"{peers[node_id]}/cluster/web-certificate/adopt", json={"authority": fingerprint}
+        )
+    if response.status_code != 200:
+        raise RuntimeError(str(response.json().get("detail", response.status_code))[:300])
+
+
+# --- in the background ------------------------------------------------------------
+
+
+async def fetch_key(rt: Runtime) -> bool:
+    """A voter without the authority's key gets it from a voter that has it."""
+    doc = current(rt.store)
+    if doc is None or rt.identity is None or rt.config.node.id not in rt.raft.voters:
+        return False
+    ca = doc["ca"].encode()
+    if _key_for(rt, ca) is not None:
+        return False
+    sealing, kem_key = offer()
+    answer = await certificates._ask(rt, "/cluster/web-certificate/key", {"sealing": sealing})
+    if answer is None:
+        return False
+    pem = open_sealed(certificates.private_key(rt.identity), answer["sealed"], kem_key)
+    store_key(rt, pem)
+    return _key_for(rt, ca) is not None
+
+
+def due(rt: Runtime, within_days: int | None = None) -> bool:
+    """Whether this node should take a new certificate by itself."""
+    doc, own = current(rt.store), rt.web_certificate_file
+    if doc is None or own is None or rt.identity is None:
+        return False
+    node_id = rt.config.node.id
+    cert = webtls.served(rt.config.data_dir, own)
+    if cert is None:
+        # A node that joined after the authority was made takes one at once.
+        return node_id in doc.get("join", []) and webtls.made_here(own.read_bytes())
+    pem = cert.read_bytes()
+    until = x509.load_pem_x509_certificate(pem).not_valid_after_utc
+    days = certificates.window(node_id, within_days)
+    return until - datetime.now(UTC) < timedelta(days=days)
+
+
+async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
+    await fetch_key(rt)
+    if rt.raft.role == Role.LEADER:
+        await enroll_new(rt)
+    if not due(rt, within_days):
+        return False
+    await adopt(rt)
+    return True
+
+
+def routes(app: FastAPI, rt: Runtime, caller: Any) -> None:
+    """The cluster port's part: nodes among themselves."""
+    from fastapi import HTTPException, Request
+
+    @app.post("/cluster/web-certificate/sign")
+    async def sign(body: dict[str, Any], request: Request) -> dict[str, str]:
+        peer: Peer = caller(request)
+        try:
+            cert = sign_for(rt, peer.node_id, str(body.get("public", "")).encode())
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(403, str(exc)) from exc
+        rt.audit.record("cluster", "node.web_certificate", f"node/{peer.node_id}")
+        return {"cert": cert.decode()}
+
+    @app.post("/cluster/web-certificate/key")
+    async def key(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        peer: Peer = caller(request)
+        if peer.node_id not in rt.raft.voters:
+            raise HTTPException(403, "only voters hold the authority's key")
+        doc = current(rt.store)
+        pem = _key_for(rt, doc["ca"].encode()) if doc else None
+        if pem is None:
+            raise HTTPException(409, "this node does not hold it")
+        rt.audit.record("cluster", "node.web_ca_key", f"node/{peer.node_id}")
+        return {"sealed": seal_for(peer.public_key_pem, pem, body.get("sealing"))}
+
+    @app.post("/cluster/web-certificate/adopt")
+    async def take(body: dict[str, Any], request: Request) -> dict[str, bool]:
+        peer: Peer = caller(request)
+        if peer.node_id != rt.raft.leader_id:
+            raise HTTPException(403, "only the leading node asks for this")
+        try:
+            await _adopt_here(rt, str(body.get("authority", "")))
+        except Exception as exc:
+            log.warning("kept the web certificate: %s", exc)
+            raise HTTPException(409, str(exc)) from exc
+        return {"ok": True}
+
+
+# --- for the web app ------------------------------------------------------------
+
+
+def job(rt: Runtime, scope: str, extra: list[str], replace: bool, user: str) -> jobs.Job:
+    title = tr("One certificate authority for the web app on all computers")
+    if replace:
+        title = tr("Replace the certificate authority of the web app")
+    return jobs.Job(
+        title=title,
+        category="system",
+        target="cluster/web-authority",
+        requested_by=user,
+        steps=[step(rt, scope, extra, replace)],
+    )
+
+
+def overview(rt: Runtime, scope: str) -> dict[str, Any]:
+    """The authority, if there is one, and what turning it on (again) would do."""
+    doc = current(rt.store)
+    found = None
+    if doc:
+        pem = doc["ca"].encode()
+        until = x509.load_pem_x509_certificate(pem).not_valid_after_utc
+        found = {
+            "pem": doc["ca"],
+            "fingerprint": webtls.fingerprint(pem),
+            "until": until.date().isoformat(),
+            "permitted": doc["permitted"],
+            "scope": doc["scope"],
+        }
+    would = plan(rt, scope)
+    using = [
+        _name(rt, n["id"])
+        for n in rt.store.list("node")
+        if (n.get("web") or {}).get("authority")
+    ]
+    return {
+        "authority": found,
+        "using": sorted(using),
+        "nodes": sorted(_name(rt, n) for n in would["nodes"]),
+        "permitted": would["permitted"],
+        "uncovered": would["uncovered"],
+        "left": [{"node": _name(rt, n["node"]), "why": n["why"]} for n in would["left"]],
+    }
+
+
+def shown_certificate(rt: Runtime, served: bytes) -> bytes:
+    """What a browser or program is to trust for the certificate served: the
+    authority's, if it signed it, else that certificate itself.
+    """
+    doc = current(rt.store)
+    if doc and webtls.issued_by(served, doc["ca"].encode()):
+        return str(doc["ca"]).encode()
+    return served
