@@ -1,6 +1,7 @@
 """The secrets slot with OpenBao: setting it up, where secrets go, unsealing, moving."""
 
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -10,8 +11,10 @@ from opstend import openbao, secretstore
 from opstend.api.app import build_app
 from opstend.cluster import datakey
 from opstend.config import Config
+from opstend.core.jobs import FunctionAction
 from opstend.runtime import FEATURES, Runtime
 from opstend.secrets import HELD_OUTSIDE
+from opstend.workloads import relocate, relocate_job
 from wired import followed
 
 
@@ -595,11 +598,9 @@ async def two_nodes(rt, monkeypatch, *, volumes=True, fail=""):
     and the leader's actions that start it elsewhere carried out live.
     """
     import asyncio
-    from types import SimpleNamespace
 
     from opstend.actions import LiveBackend
     from opstend.cluster.consensus import Role
-    from opstend.core.jobs import FunctionAction
     from opstend.core.models import Host, Platform
     from opstend.workloads.models import Workload
 
@@ -1420,3 +1421,112 @@ async def test_setting_up_again_keeps_the_data_of_an_openbao_opstend_set_up(rt, 
     rt.store.put("job", job.id, job.model_dump(mode="json"))
     await secretstore.setup(rt, "ada")
     assert rt.store.get("workload", wid)["has_data"] is True
+
+
+# -- a virtual machine made while a job runs (#934) -------------------------------------
+# No round of the leader runs in these tests: what grants the access is the job itself.
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+async def test_a_first_install_into_a_new_machine_reads_its_secret(rt, bao, monkeypatch, runtime):
+    log, backend = await two_nodes(rt, monkeypatch, volumes=False)
+    w = rt.store.get("workload", "reader")
+    rt.store.put("workload", "reader", w | {"runtime": runtime, "state": "draft"})
+
+    async def guests(op, params):
+        assert op == "make" and not reads("node-b")  # the machine joins without a right
+        return {"host": "linux:b", "guest": {"kind": runtime, "host": "linux:b"}}
+
+    backend.guests = guests
+    rt.registry._actions["workload.deploy"] = FunctionAction(
+        "workload.deploy", "x", describe=lambda p: "",
+        execute=lambda p, ctx: backend.call("workload.deploy", p),
+    )  # fmt: skip
+    job = await run_job(rt, "workload.deploy", workload="reader", host="linux:a")
+    assert f"b: read {AT}" in log, job.steps[0].error
+    assert reads("node-b") and not reads("node-a")
+
+
+async def relocation(rt, monkeypatch, name, inside):
+    """Run the job of `name` with `inside` standing for the move itself."""
+    _log, backend = await two_nodes(rt, monkeypatch, volumes=False)
+    side = SimpleNamespace(host_id="linux:a", runner=backend.linux["linux:a"].runner)
+    monkeypatch.setattr(relocate_job, "side_of", lambda rt, host: (side, None))
+    monkeypatch.setattr(relocate_job, "refusal", lambda *a: "")
+    monkeypatch.setattr(relocate_job.Relocate, "_target", lambda *a: None)
+    monkeypatch.setattr(relocate_job.Relocate, "_offered", lambda *a: [])
+    monkeypatch.setattr(relocate, "relocate", inside)
+    action = relocate_job.Relocate(rt)
+
+    async def preview(params, ctx):
+        return name
+
+    monkeypatch.setattr(action, "preview", preview)
+    rt.registry._actions[name] = action
+    return action
+
+
+@pytest.mark.parametrize("moves", [True, False])
+async def test_a_move_into_a_machine_reads_there_and_the_old_host_loses_the_right(
+    rt, bao, monkeypatch, moves
+):
+    seen = []
+
+    async def inside(w, *a, placed, **kw):
+        await placed("linux:b")
+        seen.append((reads("node-b"), reads("node-a")))
+        if not moves:
+            raise RuntimeError("broke")
+        doc = w.model_dump(mode="json") | {"host_id": "linux:b", "runtime": "libvirt-vm"}
+        rt.store.put("workload", w.id, doc)
+        return relocate.Relocation(
+            workload=w.id, from_runtime="podman", to_runtime="libvirt-vm",
+            from_host="linux:a", to_host="linux:b", before=w.model_dump(mode="json"),
+        )  # fmt: skip
+
+    await relocation(rt, monkeypatch, "workload.relocate", inside)
+    job = await run_job(rt, "workload.relocate", workload="reader", runtime="libvirt-vm")
+    assert seen == [(True, True)], job.steps[0].error
+    assert (reads("node-b"), reads("node-a")) == ((True, False) if moves else (False, True))
+
+
+async def test_the_way_back_reads_at_the_old_place_before_it_is_switched(rt, bao, monkeypatch):
+    seen = []
+
+    async def go_back(record, w, *a, **kw):
+        seen.append(reads("node-b"))
+        raise RuntimeError("broke")
+
+    _log, backend = await two_nodes(rt, monkeypatch, volumes=False)
+    w = rt.store.get("workload", "reader")
+    record = relocate.Relocation(
+        workload="reader", from_runtime="podman", to_runtime="libvirt-vm",
+        from_host="linux:b", to_host="linux:a", state=relocate.State.HELD, before=w,
+    )  # fmt: skip
+    rt.store.put(relocate.KIND, "reader", record.model_dump(mode="json"))
+    side = SimpleNamespace(host_id="linux:a", runner=backend.linux["linux:a"].runner)
+    monkeypatch.setattr(relocate_job, "side_of", lambda rt, host: (side, None))
+    monkeypatch.setattr(relocate, "go_back", go_back)
+    action = relocate_job.Back(rt)
+
+    async def preview(params, ctx):
+        return "back"
+
+    monkeypatch.setattr(action, "preview", preview)
+    rt.registry._actions["workload.relocate_back"] = action
+    job = await run_job(rt, "workload.relocate_back", workload="reader")
+    assert seen == [True], job.steps[0].error
+    assert not reads("node-b") and reads("node-a")
+
+
+async def test_the_right_of_a_place_counts_only_for_the_job_that_said_it(rt, bao, monkeypatch):
+    await two_nodes(rt, monkeypatch, volumes=False)
+    await secretstore.makes_ready(rt, "j1", "reader", "linux:b")
+    assert not reads("node-b")  # no such job runs
+    step = {"action": "workload.relocate", "state": "running", "params": {"workload": "reader"}}
+    rt.store.put("job", "j2", {"id": "j2", "state": "running", "steps": [step]})
+    await secretstore.keep_nodes(rt)
+    assert not reads("node-b")
+    rt.store.put("job", "j1", {"id": "j1", "state": "running", "steps": [step]})
+    await secretstore.keep_nodes(rt)
+    assert reads("node-b")

@@ -874,3 +874,22 @@ async def test_a_move_into_a_virtual_machine_starts_the_forwarder_and_back_stops
 def test_a_proxmox_container_has_no_forwarder_of_its_own():
     there = backends.load("proxmox-lxc", {})
     assert not [n for n in relocate.names_of(there, workload()) if "-in-" in n]
+
+
+async def test_the_host_of_the_new_place_is_said_before_anything_is_made_there():
+    """Its node may then read the application's secrets when the units are made (#934)."""
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    async def prepare():
+        log.append("prepare")
+        return {"vmid": 9750}
+
+    async def placed(host):
+        log.append(f"placed {host}")
+
+    target = target_for(w, new, prepare=prepare)
+    await relocate.relocate(w, old, target, None, Pulls(log), settle=0, placed=placed)
+    assert position(log, "prepare") < position(log, "placed linux:b")
+    assert position(log, "placed linux:b") < position(log, "b: podman create")

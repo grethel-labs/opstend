@@ -964,7 +964,28 @@ def closed(area: str) -> bool:
 
 # Steps that start an application's containers on the host in their `host` parameter,
 # which need not be its host yet: the target of a move, of a recovery, a deployment.
-STARTS_ON_HOST = frozenset({"workload.deploy", "workload.move", "workload.recover"})
+STARTS_ON_HOST = frozenset(
+    {
+        "workload.deploy",
+        "workload.move",
+        "workload.recover",
+        "workload.relocate",
+        "workload.relocate_back",
+    }
+)
+# Where a change of runtime starts the application, which its parameters cannot name: a
+# virtual machine is only made while the job runs. One record per application, counted
+# only while the job that wrote it runs its step.
+MAKES_READY = "secret_new_place"
+_RELOCATES = frozenset({"workload.relocate", "workload.relocate_back"})
+
+
+async def makes_ready(rt: Runtime, job_id: str, workload_id: str, host_id: str) -> None:
+    """A running change of runtime starts the application on `host_id` next: that host's
+    node may read its secrets from now on."""
+    data = {"id": workload_id, "host": host_id, "job": job_id}
+    await rt.write({"op": "put", "kind": MAKES_READY, "id": workload_id, "data": data})
+    await keep_nodes(rt)
 
 
 def starting(rt: Runtime) -> set[tuple[str, str]]:
@@ -984,6 +1005,10 @@ def starting(rt: Runtime) -> set[tuple[str, str]]:
             if step.get("state") == StepState.RUNNING and step.get("action") in STARTS_ON_HOST:
                 if params.get("host") and params.get("workload"):
                     out.add((str(params["host"]), str(params["workload"])))
+            if step.get("state") == StepState.RUNNING and step.get("action") in _RELOCATES:
+                new = rt.store.get(MAKES_READY, str(params.get("workload") or "")) or {}
+                if new.get("job") == job.get("id") and new.get("host"):
+                    out.add((str(new["host"]), str(new["id"])))
     for doc in rt.store.list(SANDBOX):
         host = (doc.get("sandbox") or {}).get("host_id")
         if host and doc.get("workload"):

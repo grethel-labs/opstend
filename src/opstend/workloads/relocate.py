@@ -437,6 +437,7 @@ async def relocate(
     hold_days: int = DEFAULT_HOLD_DAYS,
     restore_old: Callable[[], Awaitable[None]] | None = None,
     say: Note | None = None,
+    placed: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     settle: float = 3.0,
 ) -> Relocation:
@@ -511,6 +512,8 @@ async def relocate(
             made = True  # set first: a prepare that fails half way is discarded too
             record.guest = await target.prepare()
             record.to_host = target.side.host_id  # a VM's place is known only now
+        if placed is not None:
+            await placed(target.side.host_id)
         policy = "always" if was_running else "no"
         await tell(tr("Making the new units"))
         steps = there.create_plan(
