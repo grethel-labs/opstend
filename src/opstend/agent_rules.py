@@ -400,7 +400,7 @@ RUN_OPTIONS = {
     "--dns": True, "--tz": True, "--network-alias": True, "--shm-size": True,
     "--stop-signal": True, "--expose": True, "--group-add": True, "--network": True,
     "--net": True, "--cap-add": True, "--cap-drop": True, "--security-opt": True,
-    "--userns": True, "--volume": True, "-v": True, "--mount": True,
+    "--userns": True, "--uidmap": True, "--gidmap": True, "--volume": True, "-v": True, "--mount": True,
     "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
     "--timeout": True,  # seconds after which Podman stops the container
 }  # fmt: skip
@@ -693,7 +693,10 @@ def copy_of(
         head, args = head + args[:2], args[2:]
     if not made or os.path.basename(made[0]) != "podman" or args[:1] not in (["run"], ["create"]):
         return None
-    kept: list[str] = []
+    own = _copied_range(args)
+    if own is False:
+        return None
+    kept: list[str] = [f"--userns=auto:size={own[1]}"] if own else []
     i = 1
     while i < len(args) and args[i].startswith("-"):
         option, value = _option(args[i])
@@ -704,12 +707,13 @@ def copy_of(
             if i + 1 >= len(args):
                 return None
             value, width = args[i + 1], 2
-        if option not in ("--name", "--replace", "--detach", "-d") and not (
+        if option not in ("--name", "--replace", "--detach", "-d", "--uidmap", "--gidmap") and not (
             restart and option == "--restart"
         ):
             rewrite = _MOUNTING.get(option)
             if rewrite and value:
-                seen = rewrite(value, ids or {})
+                relative = _shifted(value, own[0], to_fixed=False) if own else value
+                seen = rewrite(relative, ids or {})
                 kept += [option, seen] if seen != value else args[i : i + width]
             else:
                 kept += args[i : i + width]
@@ -719,6 +723,120 @@ def copy_of(
     if restart:
         kept.append(f"--restart={restart}")
     return [*head, "create", "--name", name, *kept, *args[i:]]
+
+
+# Podman before 5 cannot read the original's mapping relative to the new container's own
+# range (`@H-0-N`): measured with 4.3 and 4.9, it takes "relative" for the other side. The
+# same mount is written there with both ranges spelled out, `H-B-N`, and the container is
+# given the range B by `--uidmap`. It is as separate as with `--userns=auto`.
+_IDMAP = re.compile(r"(?<=idmap=)uids=([^,:;]+);gids=([^,:;]+)")
+_PIECE = re.compile(r"(@?)([0-9]{1,10})-([0-9]{1,10})-([0-9]{1,10})")
+_OWN = re.compile(r"0:([0-9]{1,10}):([0-9]{1,10})")
+
+
+def _options(args: list[str]) -> list[tuple[int, int, str, str | None]]:
+    """(where, how many arguments, option, value) of each option up to the image."""
+    found: list[tuple[int, int, str, str | None]] = []
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        option, value = _option(args[i])
+        width = 1
+        if RUN_OPTIONS.get(option) and value is None:
+            value, width = (args[i + 1] if i + 1 < len(args) else None), 2
+        found.append((i, width, option, value))
+        i += width
+    return found
+
+
+def _after_create(command: list[str]) -> int:
+    """Where the options of a `podman create` or `run` start."""
+    return next(i for i, a in enumerate(command) if a in ("create", "run")) + 1
+
+
+def _shifted(value: str, own: int, *, to_fixed: bool) -> str:
+    """The `idmap=` of one mount, written for a container whose range starts at `own`:
+    relative (`@H-C-N`) to fixed (`H-own+C-N`), or back. Anything else stays."""
+
+    def side(text: str) -> str:
+        out = []
+        for part in text.split("#"):
+            found = _PIECE.fullmatch(part)
+            if not found or bool(found[1]) != to_fixed:
+                return text
+            host, inside, size = (int(n) for n in found.groups()[1:])
+            if to_fixed:
+                out.append(f"{host}-{own + inside}-{size}")
+            elif inside < own:
+                return text
+            else:
+                out.append(f"@{host}-{inside - own}-{size}")
+        return "#".join(out)
+
+    return _IDMAP.sub(lambda m: f"uids={side(m[1])};gids={side(m[2])}", value)
+
+
+def _copied_range(args: list[str]) -> tuple[int, int] | None | bool:
+    """The range a copy of this command was given by `--uidmap` (start, size). None when
+    it has none, False when it has one OpsTend did not write."""
+    after = _options(args[1:])
+    uid = [v for *_, o, v in after if o == "--uidmap"]
+    gid = [v for *_, o, v in after if o == "--gidmap"]
+    if not uid and not gid:
+        return None
+    found = _OWN.fullmatch(uid[0] or "") if len(uid) == 1 and uid == gid else None
+    if not found or int(found[1]) < HOST_IDS:
+        return False
+    own = int(found[1]), int(found[2])
+    values = [v or "" for *_, o, v in after if o in _MOUNTING]
+    ours = any(_shifted(v, own[0], to_fixed=False) != v for v in values)
+    return own if ours else False
+
+
+def shared_ids(command: list[str]) -> int:
+    """How many IDs a `podman create` needs to mount the original's volumes: 0 when it
+    mounts none through the original's mapping."""
+    at = _after_create(command)
+    needed = 0
+    for *_, option, value in _options(command[at:]):
+        for sides in _IDMAP.findall(value or "") if option in _MOUNTING else []:
+            for part in "#".join(sides).split("#"):
+                found = _PIECE.fullmatch(part)
+                if found and found[1]:
+                    needed = max(needed, int(found[3]) + int(found[4]))
+    return needed
+
+
+def userns_of(command: list[str]) -> str:
+    """The `--userns` value of a `podman create`, "auto" when it says nothing."""
+    values = [v for *_, o, v in _options(command[_after_create(command) :]) if o == "--userns"]
+    return values[-1] or "auto" if values else "auto"
+
+
+def image_of(command: list[str]) -> str:
+    at = _after_create(command)
+    options = _options(command[at:])
+    return command[at + (options[-1][0] + options[-1][1] if options else 0)]
+
+
+def with_own_range(command: list[str], start: int, size: int) -> list[str]:
+    """`command` of `copy_of` for Podman before 5: the range given by hand instead of
+    `--userns=auto`, and the original's mapping spelled out against it."""
+    at = _after_create(command)
+    options = _options(command[at:])
+    end = at + (options[-1][0] + options[-1][1] if options else 0)
+    out: list[str] = []
+    for where, width, option, value in options:
+        words = command[at + where : at + where + width]
+        if option == "--userns":
+            continue
+        if option in _MOUNTING and value:
+            fixed = _shifted(value, start, to_fixed=True)
+            words = [option, fixed] if fixed != value else words
+        out += words
+    mine = f"0:{start}:{size}"
+    name = out.index("--name") + 2
+    out[name:name] = ["--uidmap", mine, "--gidmap", mine]
+    return [*command[:at], *out, *command[end:]]
 
 
 def check_volume_source(name: str, code: int, mounts: str) -> None:
@@ -742,16 +860,23 @@ def check_volume_source(name: str, code: int, mounts: str) -> None:
 # range Podman gave the original's user namespace.
 HOST_IDS = 65536
 _RANGE = re.compile(r"@([0-9]{1,10})-([0-9]{1,10})-([0-9]{1,10})")
+_FIXED = re.compile(r"([0-9]{1,10})-([0-9]{1,10})-([0-9]{1,10})")
 
 
 def _copy_ids(ranges: str) -> bool:
-    """`@H-0-N[#@H2-N-M]`: ranges of the original's IDs, in its order from 0."""
-    start = 0
+    """`@H-0-N[#@H2-N-M]`: ranges of the original's IDs, in its order from 0. Or the same
+    with the container's own range spelled out, `H-B-N[#H2-B+N-M]` (`_own_ids`)."""
+    fixed = not ranges.startswith("@")
+    start: int | None = None if fixed else 0
     for part in ranges.split("#"):
-        found = _RANGE.fullmatch(part)
+        found = (_FIXED if fixed else _RANGE).fullmatch(part)
         if not found:
             return False
         host, inside, size = (int(n) for n in found.groups())
+        if start is None:
+            if inside < HOST_IDS:
+                return False
+            start = inside
         if inside != start or not size or host < HOST_IDS or host + size >= 2**32:
             return False
         start += size
@@ -883,6 +1008,54 @@ def _run_value(name: str, value: str) -> None:
         raise refuse(f"the log driver {value[:40]} is not allowed through the agent")
 
 
+class SubIds:
+    """The ranges of IDs this host gives to containers (a test gives others)."""
+
+    def ranges(self, path: str) -> list[tuple[int, int]]:
+        try:
+            with open(path, encoding="ascii", errors="replace") as fh:
+                lines = [line.strip().split(":") for line in fh]
+        except OSError:
+            return []
+        return [
+            (int(f[1]), int(f[2]))
+            for f in lines
+            if len(f) == 3 and f[0] == "containers" and f[1].isdigit() and f[2].isdigit()
+        ]
+
+
+SUBIDS = SubIds()
+
+
+def _own_ids(seen: list[tuple[str, str | None]]) -> tuple[int, int] | None:
+    """The range `--uidmap` and `--gidmap` give (start, size), None without them. Only
+    one range, the same for both, from the root of the container on, inside what the host
+    keeps for containers; every mapping spelled out by hand stays within it."""
+    uid = [v for n, v in seen if n == "--uidmap"]
+    gid = [v for n, v in seen if n == "--gidmap"]
+    own: tuple[int, int] | None = None
+    if uid or gid:
+        found = _OWN.fullmatch(uid[0] or "") if len(uid) == 1 and uid == gid else None
+        if not found or any(n == "--userns" for n, _ in seen):
+            raise refuse("a container takes one user range, the same for users and groups")
+        own = int(found[1]), int(found[2])
+        for path in ("/etc/subuid", "/etc/subgid"):
+            if not own[1] or not any(
+                start <= own[0] and own[0] + own[1] <= start + count
+                for start, count in SUBIDS.ranges(path)
+            ):
+                raise refuse("the user range is not one this host keeps for containers")
+    for name, value in seen:
+        for sides in _IDMAP.findall(value or "") if name in _MOUNTING else []:
+            for part in "#".join(sides).split("#"):
+                found = _FIXED.fullmatch(part)
+                if found and not (
+                    own and own[0] <= int(found[2]) and int(found[2]) + int(found[3]) <= sum(own)
+                ):
+                    raise refuse("a mapping written out fits the container's own user range")
+    return own
+
+
 def _nested_stays_sealed(seen: list[tuple[str, str | None]], module: bool) -> None:
     """A container that starts containers of its own sees the paths under /proc that
     Podman masks, and with the module its profile allows the mounts of its inner
@@ -893,7 +1066,8 @@ def _nested_stays_sealed(seen: list[tuple[str, str | None]], module: bool) -> No
             raise refuse("the module for nested containers is only for such a part")
         return
     userns = [v for n, v in seen if n == "--userns"]
-    if not userns or not all(v and v.startswith(("auto", "container:")) for v in userns):
+    own = _own_ids(seen) is not None
+    if not own and (not userns or not all(v and v.startswith(("auto", "container:")) for v in userns)):
         raise refuse("a container that starts containers keeps its own user namespace")
     if ("--cap-drop", "ALL") not in seen and ("--cap-drop", "all") not in seen:
         raise refuse("a container that starts containers drops all capabilities first")
@@ -952,6 +1126,7 @@ def _hardened(seen: list[tuple[str, str | None]], image: str) -> None:
     privileges: the floor OpsTend gives each one."""
     userns = [v for n, v in seen if n == "--userns"]
     own = bool(userns) and all(v and v.startswith(("auto", "container:")) for v in userns)
+    own = (_own_ids(seen) is not None) or own  # judged first: it also reads the mappings
     drops = any(n == "--cap-drop" and (v or "").upper() == "ALL" for n, v in seen)
     nnp = any(n == "--security-opt" and v in NO_NEW_PRIVILEGES for n, v in seen)
     if own and drops and nnp:

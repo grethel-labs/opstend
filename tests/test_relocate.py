@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from opstend.adapters.runner import Result
 from opstend.workloads import relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
@@ -245,3 +247,51 @@ async def test_vm_target_is_made_first_and_is_the_new_side(monkeypatch):
     assert target.side is new_side and w.host_id == "vm-host"
     await target.discard(True)
     assert calls == [("make", "proxmox-vm", "pve"), ("unmake", 9750, True)]
+
+
+# -- a host whose Podman cannot change a restart policy (4.x, #901) ----------
+
+
+class OldHost(Host):
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if argv[:2] == ["podman", "update"]:
+            self.log.append(f"{self.name}: {' '.join(argv)}")
+            return Result(argv, 125, "", "Error: unknown flag: --restart")
+        if "CreateCommand" in " ".join(argv):
+            name = argv[-1]
+            made = ["podman", "run", "--detach", "--name", name, "--restart=always",
+                    "--network", "net", "docker.io/library/alpine:3"]  # fmt: skip
+            said = {"command": made, "id": "f" * 64, "networks": {"net": {}, "link": {}}}
+            return Result(argv, 0, json.dumps(said), "")
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout)
+
+
+def old_sides(log, fail=""):
+    old = Side("linux:a", "node-a", "10.0.0.1", OldHost(log, "a", fail))
+    new = Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    return old, new
+
+
+async def test_an_old_podman_creates_the_old_copy_again_so_that_it_does_not_start():
+    log: list[str] = []
+    w = workload()
+    old, new = old_sides(log)
+    record = await relocate.relocate(
+        w, old, target_for(w, new), None, Pulls(log), hold_days=14, settle=0
+    )
+    assert record.state == relocate.State.HELD
+    made = [line for line in log if line.startswith("a: podman create")]
+    assert made and all("--replace --restart=no" in line for line in made)
+    assert not any("--restart=always" in line or "--detach" in line for line in made)
+    assert any("network connect" in line and "link" in line for line in log)
+
+
+async def test_an_old_copy_that_cannot_be_kept_off_fails_the_move_and_comes_back():
+    log: list[str] = []
+    w = workload()
+    old, new = old_sides(log, "--restart=no")
+    with pytest.raises(RuntimeError, match="old place again"):
+        await relocate.relocate(w, old, target_for(w, new), None, Pulls(log), settle=0)
+    tried = position(log, "create --replace --restart=no")
+    again = next(i for i, x in enumerate(log) if i > tried and "create --replace --restart=always" in x)
+    assert any("a: podman start" in line for line in log[again:])

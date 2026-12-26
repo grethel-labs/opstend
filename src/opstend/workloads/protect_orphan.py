@@ -141,13 +141,13 @@ def _unreadable(name: str) -> str:
 
 
 async def _can_share(machine: Linux, name: str, members: list[str]) -> None:
-    """A further copy sees the volumes through the first one's user range. Podman 4
-    refuses such a mount ("could not find a user namespace mapping"), so there several
-    copies cannot be created anew."""
+    """A further copy sees the volumes through the first one's user range. Podman before
+    4.3 refuses such a mount ("could not find a user namespace mapping") and nothing is
+    known to work there; 4.3 up to 5 get it written out (`Linux._create`)."""
     said = await machine.podman("--version", check=False)
     version = said.stdout.split()[-1] if said.code == 0 and said.stdout.split() else ""
-    major = version.split(".")[0]
-    if major.isdigit() and int(major) < 5:
+    parts = [int(n) for n in version.split(".")[:2] if n.isdigit()]
+    if len(parts) == 2 and tuple(parts) < (4, 3):
         raise RuntimeError(
             tr(
                 "{name} shares its data with {others}, and Podman {version} on this host "

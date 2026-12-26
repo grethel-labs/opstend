@@ -20,6 +20,8 @@ The job never starts by itself: `preview` says what would happen, and a person a
 from __future__ import annotations
 
 import asyncio
+import itertools
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -29,7 +31,7 @@ from typing import Any
 
 from pydantic import Field
 
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
@@ -274,6 +276,68 @@ async def _stop_units(backend: Backend, runner: Runner, names: list[str]) -> Non
         await backend.stop(runner, [name], grace=30, timeout=90, check=True)
 
 
+async def _made_again(runner: Runner, name: str, policy: str) -> None:
+    """Create a stopped container again from the command that made it, with `policy`, for a
+    Podman that cannot change one (4.x has no `podman update --restart`). Its volumes,
+    secrets and image stay; the networks it joined later are joined again. When the new one
+    cannot be made, the old one is made as it was."""
+    look = (
+        '{"command":{{json .Config.CreateCommand}},"networks":{{json .NetworkSettings.Networks}},'
+        '"id":{{json .ID}}}'
+    )
+    seen = await runner.run(["podman", "container", "inspect", "--format", look, name])
+    made = json.loads(seen.stdout)
+    command = [str(a) for a in made["command"]]
+    at = next(i for i, a in enumerate(command) if a in ("create", "run"))
+    head, rest = ["podman", *command[1:at]], command[at + 1 :]
+    kept: list[str] = []
+    skip = False
+    for i, arg in enumerate(rest):
+        if skip:
+            skip = False
+            continue
+        if arg == "--restart" and (i + 1 < len(rest)):
+            skip = True
+        elif not arg.startswith("--restart=") and arg not in ("--detach", "-d", "--replace"):
+            kept.append(arg)
+    new = [*head, "create", "--replace", f"--restart={policy}", *kept]
+    try:
+        await runner.run(new, timeout=900)
+    except (CommandError, PermissionError):
+        await runner.run([*head, "create", "--replace", *rest], check=False, timeout=900)
+        raise
+    named = {
+        value.split(":", 1)[0]
+        for flag, value in itertools.pairwise(kept)
+        if flag in ("--network", "--net")
+    } | {a.split("=", 1)[1].split(":", 1)[0] for a in kept if a.startswith("--network=")}
+    for network, given in (made["networks"] or {}).items():
+        if network in (named or {"podman"}):
+            continue
+        aliases = [
+            x
+            for alias in (given or {}).get("Aliases") or []
+            if not str(made["id"]).startswith(alias)
+            for x in ("--alias", alias)
+        ]
+        await runner.run(["podman", "network", "connect", *aliases, network, name])
+
+
+async def _set_policy(backend: Backend, runner: Runner, name: str, policy: str) -> None:
+    """Whether a unit starts with the machine. Raises when that could not be set."""
+    try:
+        code = await backend.set_restart_policy(runner, name, policy)
+    except PermissionError:
+        code = -1  # an agent that does not allow `podman update`
+    if code == 0:
+        return
+    if backend.name != "podman":
+        raise RuntimeError(
+            tr("It could not be set whether {name} starts with the machine.", name=name)
+        )
+    await _made_again(runner, name, policy)
+
+
 async def relocate(
     current: Workload,
     source: Side,
@@ -377,6 +441,7 @@ async def relocate(
 
     stopped_at = time.monotonic()
     old_address_removed = False
+    off: list[str] = []
     try:
         if was_running:
             await tell(tr("Stopping the application for the last copy"))
@@ -419,6 +484,13 @@ async def relocate(
             moved, target.side.runner, moved.bind(target.side.address), backend_ready=was_running
         )
         record.bytes = stats["bytes"]
+        # The old copy stays: stopped, and not to start again by itself. Only when that
+        # holds is the move done: else everything goes back. On the same host the
+        # forwarders are the new place's by now (they carry the same names).
+        for name in names:
+            if "-in-" not in name or target.side.host_id != source.host_id:
+                off.append(name)
+                await _set_policy(backend, source.runner, name, "no")
     except BaseException as exc:
         log.warning("relocation of %s failed, going back: %s", current.id, exc)
         await clean_target()
@@ -428,6 +500,11 @@ async def relocate(
             await restore_forwarders(backend, current, source, vault, restore_old)
         except Exception as inner:  # the units must start in any case
             log.warning("making the old forwarders of %s again failed: %s", current.id, inner)
+        for name in off:
+            try:
+                await _set_policy(backend, source.runner, name, "always")
+            except Exception as inner:  # it starts below in any case
+                log.warning("%s will not start with the machine again: %s", name, inner)
         if was_running:
             await backend.start_all(source.runner, names, current.network_name, check=False)
         raise RuntimeError(
@@ -437,9 +514,6 @@ async def relocate(
             )
         ) from exc
 
-    # The old copy stays: stopped, and not to start again by itself.
-    for name in names:
-        await backend.set_restart_policy(source.runner, name, "no")
     switched = now()
     record.switched_at = switched.isoformat()
     record.hold_until = hold_until(hold_days, switched)
@@ -580,10 +654,20 @@ async def go_back(
     if new.discard is not None:
         await new.discard(True)
     await restore_forwarders(old_backend, before, old_side, vault, restore_old)
+    unset = ""
     for name in old_names:
-        await old_backend.set_restart_policy(
-            old_side.runner, name, "always" if was_running else "no"
-        )
+        try:
+            await _set_policy(
+                old_backend, old_side.runner, name, "always" if was_running else "no"
+            )
+        except (CommandError, PermissionError, RuntimeError) as exc:
+            # The way back goes on: the data is there again and the application must run.
+            log.warning("restart policy of %s not set: %s", name, exc)
+            unset = tr(
+                "It could not be set whether {name} starts with the machine: {why}",
+                name=name, why=said(exc, 200),
+            )  # fmt: skip
+            await tell(unset)
     if was_running:
         await tell(tr("Starting the application in its old place"))
         await old_backend.start_all(old_side.runner, old_names, before.network_name)
@@ -598,4 +682,6 @@ async def go_back(
             raise RuntimeError(manager.checks_failed(failed))
         await apply_settings.apply_all(before, old_side.runner, vault)
     record.state = State.BACK
+    if unset:
+        record.message = unset
     return before

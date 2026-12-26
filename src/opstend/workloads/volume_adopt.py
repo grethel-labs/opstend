@@ -20,7 +20,7 @@ import stat
 from typing import Any
 
 from opstend.agent_rules import HOST_IDS, SET_ASIDE
-from opstend.workloads.transfer import parse_idmap
+from opstend.workloads.transfer import IdMap, parse_idmap
 from opstend.workloads.volume_owner import (
     ACL_ACCESS,
     ACL_DEFAULT,
@@ -332,19 +332,22 @@ def _made_anew(found: dict[str, dict[str, Any]], owner: str) -> Maps:
         if ranges is None:
             ranges = new["maps"]
             continue
-        if not all(_sees(new["command"], volume, ranges) for volume in sorted(new["volumes"])):
+        own = new["maps"].uid
+        if not all(_sees(new["command"], v, ranges, own) for v in sorted(new["volumes"])):
             raise Refused("request")
     assert ranges is not None  # noqa: S101 - `found` holds the owner
     return ranges
 
 
-def _sees(command: list[str], volume: str, ranges: Maps) -> bool:
-    """Whether the command mounts `volume` through the owner's range."""
-    from opstend.agent_rules import _idmap
+def _sees(command: list[str], volume: str, ranges: Maps, own: IdMap) -> bool:
+    """Whether the command mounts `volume` through the owner's range: relative to the
+    container's own, or with that range (`own`) written out, as for Podman before 5."""
+    from opstend.agent_rules import _idmap, _shifted
 
     maps = ranges.as_json()
-    wanted = _idmap({"UidMap": maps["uid"], "GidMap": maps["gid"]})
-    return any(_volume_of(a) == volume and wanted in a for a in command)
+    relative = _idmap({"UidMap": maps["uid"], "GidMap": maps["gid"]})
+    wanted = [relative] + [_shifted(relative, start, to_fixed=True) for _, start, _ in own[:1]]
+    return any(_volume_of(a) == volume and any(w in a for w in wanted) for a in command)
 
 
 def _volume_of(arg: str) -> str:
