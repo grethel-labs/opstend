@@ -35,8 +35,7 @@ SCOPES = ("fleet", "private", "exact")
 PRIVATE_ENDINGS = ("home.arpa", "internal", "local")
 _LOOPBACK = ["localhost", "127.0.0.0/8", "::1/128"]
 _PRIVATE_NETWORKS = [
-    ipaddress.ip_network(n)
-    for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+    ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
 ]
 _NARROWEST = {4: 16, 6: 64}  # a larger network than this is not taken from a node's word
 
@@ -108,6 +107,16 @@ def served(data: Path, own: Path) -> Path | None:
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return None
+
+
+DATA = Path("/var/lib/opstend")  # where an installed OpsTend keeps its data
+
+
+def answering(own: Path, data: Path = DATA) -> Path:
+    """The certificate the web app of this machine presents, for a program here that
+    checks it: the one of the authority where the node took one, else `own`.
+    """
+    return served(data, own) or own
 
 
 def write(folder: Path, addresses: list[str]) -> None:
@@ -254,9 +263,7 @@ def _pems(cert: x509.Certificate, key: ec.EllipticCurvePrivateKey) -> tuple[byte
 def authority(cluster: str, entries: list[str], days: int = AUTHORITY_DAYS) -> tuple[bytes, bytes]:
     """A new authority that signs server certificates for `entries` and nothing else."""
     key = _new_key()
-    name = x509.Name(
-        [x509.NameAttribute(NameOID.COMMON_NAME, f"OpsTend web {cluster}"[:64])]
-    )
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"OpsTend web {cluster}"[:64])])
     now = datetime.datetime.now(datetime.UTC)
     subtrees: list[x509.GeneralName] = [
         x509.IPAddress(ipaddress.ip_network(e)) if "/" in e else x509.DNSName(e) for e in entries

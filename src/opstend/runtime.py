@@ -2523,7 +2523,7 @@ class Runtime:
         own = self.web_certificate_file
         if own is None:
             return
-        cert = webtls.served(self.config.data_dir, own)
+        cert = webtls.served(Path(self.config.data_dir), own)
         self.web_certificate = cert or own
         if self.web_context is not None:
             key = cert.with_name("tls.key") if cert else self.web_key

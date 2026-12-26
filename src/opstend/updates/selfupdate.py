@@ -568,6 +568,10 @@ def healthy(
     if cert.exists():
         import ssl
 
+        from opstend import webtls
+
+        cert = webtls.answering(cert)
+
         ctx = ssl.create_default_context(cafile=str(cert))
         ctx.check_hostname = False
         ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN

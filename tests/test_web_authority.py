@@ -11,7 +11,10 @@ import pytest
 from opstend import webtls
 
 FLEET = {
-    "a": {"names": ["node-a1", "nas", "box.fritz.box", "10.0.3.7", "::1"], "network": "10.0.3.7/24"},
+    "a": {
+        "names": ["node-a1", "nas", "box.fritz.box", "10.0.3.7", "::1"],
+        "network": "10.0.3.7/24",
+    },
     "b": {"names": ["b.internal", "203.0.113.9"], "network": ""},
 }
 

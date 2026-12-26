@@ -76,7 +76,7 @@ def _key_for(rt: Runtime, ca_pem: bytes) -> bytes | None:
     key = serialization.load_pem_private_key(pem, password=None)
     wanted = x509.load_pem_x509_certificate(ca_pem).public_key()
     same = (serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-    return pem if key.public_key().public_bytes(*same) == wanted.public_bytes(*same) else None  # type: ignore[union-attr]
+    return pem if key.public_key().public_bytes(*same) == wanted.public_bytes(*same) else None
 
 
 def store_key(rt: Runtime, pem: bytes) -> None:
@@ -130,7 +130,7 @@ async def report(rt: Runtime) -> dict[str, Any] | None:
         "names": names,
         "network": await _network(rt.config.node.address),
         "replaceable": webtls.made_here(first),
-        "authority": bool(doc) and webtls.issued_by(pem, doc["ca"].encode()),
+        "authority": doc is not None and webtls.issued_by(pem, doc["ca"].encode()),
         "fingerprint": webtls.fingerprint(pem),
     }
 
@@ -188,9 +188,7 @@ def plan(rt: Runtime, scope: str = "fleet", extra: list[str] | None = None) -> d
     asked = [e.lower() for e in extra or []]
     names = {n for found in nodes.values() for n in found}
     entries += [n for n in asked if n in {x.lower() for x in names} and n not in entries]
-    uncovered = sorted(
-        n for n in names if not webtls.allowed(n, entries) and n not in _LOCAL
-    )
+    uncovered = sorted(n for n in names if not webtls.allowed(n, entries) and n not in _LOCAL)
     return {
         "scope": scope,
         "permitted": entries,
@@ -456,7 +454,7 @@ async def adopt(rt: Runtime) -> None:
     if own is None or rt.identity is None:
         raise RuntimeError(tr("This node does not serve its own certificate."))
     first = own.read_bytes()
-    taken = webtls.served(rt.config.data_dir, own) is not None
+    taken = webtls.served(Path(rt.config.data_dir), own) is not None
     if not taken and not webtls.made_here(first):
         raise RuntimeError(tr("It uses a certificate of its own, which OpsTend does not replace."))
     doc = current(rt.store)
@@ -475,9 +473,9 @@ async def adopt(rt: Runtime) -> None:
         webtls.covers(first, address) and not webtls.covers(cert, address)
     ):
         raise RuntimeError(tr("The new certificate would not do for this computer's address."))
-    folder = rt.config.data_dir / "web"
+    folder = Path(rt.config.data_dir) / "web"
     folder.mkdir(mode=0o700, exist_ok=True)
-    files = [folder / "tls.crt", folder / "tls.key", rt.config.data_dir / webtls.ADOPTED]
+    files = [folder / "tls.crt", folder / "tls.key", Path(rt.config.data_dir) / webtls.ADOPTED]
     before = [f.read_bytes() if f.exists() else None for f in files]
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -492,11 +490,11 @@ async def adopt(rt: Runtime) -> None:
         if not await _answers(rt, ca, cert):
             raise RuntimeError(tr("The web app did not answer with the new certificate."))
     except Exception:
-        for file, data in zip(files, before, strict=True):
-            if data is None:
+        for file, earlier in zip(files, before, strict=True):
+            if earlier is None:
                 file.unlink(missing_ok=True)
             else:
-                _write(file, data)
+                _write(file, earlier)
         rt.reload_web()
         raise
     rt.audit.record("cluster", "node.web_certificate", f"node/{rt.config.node.id}")
@@ -554,7 +552,7 @@ def due(rt: Runtime, within_days: int | None = None) -> bool:
     if doc is None or own is None or rt.identity is None:
         return False
     node_id = rt.config.node.id
-    cert = webtls.served(rt.config.data_dir, own)
+    cert = webtls.served(Path(rt.config.data_dir), own)
     if cert is None:
         # A node that joined after the authority was made takes one at once.
         return node_id in doc.get("join", []) and webtls.made_here(own.read_bytes())
@@ -645,9 +643,7 @@ def overview(rt: Runtime, scope: str) -> dict[str, Any]:
         }
     would = plan(rt, scope)
     using = [
-        _name(rt, n["id"])
-        for n in rt.store.list("node")
-        if (n.get("web") or {}).get("authority")
+        _name(rt, n["id"]) for n in rt.store.list("node") if (n.get("web") or {}).get("authority")
     ]
     return {
         "authority": found,

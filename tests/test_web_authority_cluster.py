@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from opstend import webtls
+from opstend.adapters.base import pinned_context
 from opstend.cluster import webauthority
 from opstend.core import jobs
 
@@ -200,3 +201,17 @@ async def test_a_node_that_joins_later_takes_a_certificate_by_itself(tmp_path):
         await webauthority.enroll_new(rt)
         doc = rt.docs["web_authority", "current"]
         assert doc["join"] == ["n2"] and "127.0.0.2" in doc["nodes"]["n2"]
+
+
+async def test_programs_on_the_node_trust_the_certificate_it_presents_now(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        own = rt.web_certificate_file
+        assert webtls.answering(own, rt.config.data_dir) == own
+        await _turn_on(rt)
+        presented = webtls.answering(own, rt.config.data_dir)
+        assert presented == rt.web_certificate
+        port = int(rt.config.listen.web.rpartition(":")[2])
+        _, writer = await asyncio.open_connection(
+            "127.0.0.1", port, ssl=pinned_context(presented.read_text()), server_hostname="x"
+        )
+        writer.close()
