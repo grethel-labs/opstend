@@ -4528,6 +4528,7 @@
  "The node accepted it and restarts": "Il nodo l'ha accettato e si riavvia",
  "The node did not report back. Check that it can reach the cluster port 47471 of the other nodes.": "Il nodo non si è fatto sentire. Verifica che possa raggiungere la porta di cluster 47471 degli altri nodi.",
  "The node name {name} is already in use.": "Il nome del nodo {name} è già in uso.",
+ "The node stopped while the application was being switched over. See the application for what happens next, then try the whole job again.": "Il nodo si è fermato mentre l’applicazione veniva cambiata. Guarda nell’applicazione come prosegue, poi riprova l’intera operazione.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Il nodo che ha creato il cluster non è raggiungibile, quindi ora non si può creare alcun codice.",
  "The node that ran it stopped, and OpsTend cannot save how it goes on: {reason}. Until that works, no other job starts on {target}.": "Il nodo che lo eseguiva si è fermato e OpsTend non riesce a salvare come va avanti: {reason}. Finché non funziona, nessun altro lavoro parte su {target}.",
  "The node that ran this build stopped or lost leadership. Start it again to continue.": "Il nodo che eseguiva questa build si è fermato o ha perso la guida. Avviala di nuovo per continuare.",

@@ -4528,6 +4528,7 @@
  "The node accepted it and restarts": "Der Knoten hat ihn angenommen und startet neu",
  "The node did not report back. Check that it can reach the cluster port 47471 of the other nodes.": "Der Knoten hat sich nicht zurückgemeldet. Prüfe, ob er den Cluster-Port 47471 der anderen Knoten erreicht.",
  "The node name {name} is already in use.": "Der Knotenname {name} ist schon vergeben.",
+ "The node stopped while the application was being switched over. See the application for what happens next, then try the whole job again.": "Der Knoten hielt an, während die Anwendung umgestellt wurde. Sieh bei der Anwendung nach, wie es weitergeht, und versuche dann den ganzen Auftrag noch einmal.",
  "The node that created the cluster is not reachable, so no code can be made now.": "Der Knoten, der den Cluster angelegt hat, ist nicht erreichbar. Deshalb kann gerade kein Code erstellt werden.",
  "The node that ran it stopped, and OpsTend cannot save how it goes on: {reason}. Until that works, no other job starts on {target}.": "Der Knoten, der ihn ausgeführt hat, ist stehen geblieben, und OpsTend kann nicht speichern, wie es weitergeht: {reason}. Bis das klappt, startet kein anderer Auftrag auf {target}.",
  "The node that ran this build stopped or lost leadership. Start it again to continue.": "Der Knoten, auf dem dieser Bau lief, wurde angehalten oder hat die Führung verloren. Starte ihn erneut, um weiterzumachen.",

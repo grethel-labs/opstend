@@ -217,3 +217,10 @@ async def test_given_up_it_no_longer_says_that_it_will_be_started():
         started_and_failed(rt, p, minutes)
     await rt._say_given_up()
     assert "3 times" in rt.store.get("workload", "kuma")["message"]
+
+
+async def test_the_cut_off_job_says_what_happened_not_that_a_trial_lost_its_secrets():
+    rt = fleet()
+    await cut_off(rt)
+    (job,) = [j for j in rt.engine.list() if j.title == "Update kuma"]
+    assert "switched over" in job.message and "secrets" not in job.message

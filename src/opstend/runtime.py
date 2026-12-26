@@ -2820,6 +2820,15 @@ class Runtime:
         failed = {**doc, "state": WorkloadState.FAILED, "cut_off": mark}
         found = i18n.with_text(failed, "message", said)
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": found})
+        # An application is only "updating" while it is switched over: any trial on a copy
+        # was done by then.
+        await self.engine.explain(
+            job.id,
+            tr(
+                "The node stopped while the application was being switched over. See the "
+                "application for what happens next, then try the whole job again."
+            ),
+        )
 
     async def _say_given_up(self) -> None:
         """An application that was not started by itself after all says so, and no longer
