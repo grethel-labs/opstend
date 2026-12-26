@@ -7,6 +7,7 @@ it. The host notes it and keeps its rules with the networks (`workloads.app_rule
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 log = logging.getLogger("opstend.ufw")
+NOTICE_WAIT_S = 4.0  # a page asks this: it must not wait for a host that is away
 
 
 def opening(w: Workload) -> Opens:
@@ -219,3 +221,13 @@ async def closed(rt: Runtime, w: Workload, host: str) -> str:
         "computers do not reach these ports: {ports}.",
         **said,
     )
+
+
+async def notice(rt: Runtime, w: Workload, host: str) -> dict[str, Any]:
+    """For the application's page: what does not work, and whether the one job of its host
+    has anything to open for it. A host that is slow to answer says nothing: unknown."""
+    try:
+        said = await asyncio.wait_for(closed(rt, w, host), NOTICE_WAIT_S)
+    except TimeoutError:
+        said = ""
+    return {"closed": said, "open": bool(said) and _lacks(w)}

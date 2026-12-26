@@ -651,7 +651,7 @@ def routes(
         """What a ufw on its host keeps from the application, asked of the host."""
         w = get(workload_id)
         host = name_of(rt.store, w.host_id or "")
-        return {"closed": await host_ufw.closed(rt, w, host), "host": w.host_id}
+        return {**await host_ufw.notice(rt, w, host), "host": w.host_id}
 
     @app.post("/api/hosts/{host_id}/app-firewall")
     async def open_firewall(host_id: str, s: Any = Depends(operator)) -> Any:

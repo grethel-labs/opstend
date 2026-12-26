@@ -1,5 +1,6 @@
 """What a ufw lets through is named in the job and takes a person's approval (#944)."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -259,3 +260,30 @@ def test_a_person_reads_the_opening_in_the_deployment_step_before_approving():
     assert "3001/tcp" in said
     del asked["opens"]
     assert actions._and_passed_on(store, asked, "Deploy web") == "Deploy web"
+
+
+async def test_the_page_is_told_whether_there_is_anything_to_open(monkeypatch):
+    behind_ufw(monkeypatch)
+    rt = SimpleNamespace()
+    found = await host_ufw.notice(rt, installed("web"), "server1")
+    assert found["open"] and found["closed"]
+
+    async def said(side, **request):
+        return {"firewall": "ufw", "kept_closed": ["3001/tcp"]}
+
+    monkeypatch.setattr(host_ufw.guest_reach, "ask", said)
+    found = await host_ufw.notice(rt, installed("web", host_ufw.opening(app())), "server1")
+    assert found["closed"] and not found["open"], "only a rule of your own keeps it shut"
+
+
+async def test_a_host_that_does_not_answer_does_not_hold_the_page(monkeypatch):
+    async def never(side, **request):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(host_ufw.guest_reach, "side_of", lambda rt, host: (None, None))
+    monkeypatch.setattr(host_ufw.guest_reach, "ask", never)
+    monkeypatch.setattr(host_ufw, "NOTICE_WAIT_S", 0.05)
+    found = await asyncio.wait_for(
+        host_ufw.notice(SimpleNamespace(), installed("web"), "server1"), 5
+    )
+    assert found == {"closed": "", "open": False}
