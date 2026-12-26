@@ -54,7 +54,8 @@ def size_of(w: Workload) -> vm.Size:
 async def _machine_ready(rt: Runtime, host_id: str) -> None:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + JOIN_WAIT_S
-    while host_id not in rt.machines:
+    # Its machine is recorded a little after its agent answers, and moving needs both.
+    while host_id not in rt.machines or rt.store.get("host", host_id) is None:
         if loop.time() > deadline:
             raise JobError(tr("The new VM joined, but OpsTend cannot reach its agent yet."))
         await asyncio.sleep(2)

@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,6 +17,7 @@ from opstend.core.jobs import JobError
 from opstend.directory_vm import keypair
 from opstend.proxmox import directory_vm as shared
 from opstend.proxmox import guest_vm as hostside
+from opstend.workloads import guests
 from opstend.workloads.backends import Kind, vm
 from opstend.workloads.backends import libvirt_vm as lv
 from opstend.workloads.backends import proxmox_vm as pv
@@ -746,3 +748,20 @@ def test_a_backend_without_the_node_still_runs_the_units_of_a_guest():
     assert isinstance(b, PodmanBackend) and b.kind == Kind.VM
     with pytest.raises(JobError):
         asyncio.run(b.provision(workload(), server="n1"))
+
+
+def test_a_new_guest_is_ready_once_its_machine_is_recorded_too(monkeypatch):
+    """Seen live: the node had joined and its agent answered, but the record of the machine
+    it runs on was not written yet, and the move failed with "add them as hosts"."""
+    records: dict[str, dict[str, str]] = {}
+    waited: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waited.append(seconds)
+        records["linux:vm"] = {"id": "linux:vm"}
+
+    monkeypatch.setattr(guests.asyncio, "sleep", sleep)
+    store = SimpleNamespace(get=lambda _kind, key: records.get(key))
+    rt: Any = SimpleNamespace(machines={"linux:vm": object()}, store=store)
+    asyncio.run(guests._machine_ready(rt, "linux:vm"))
+    assert waited == [2]
