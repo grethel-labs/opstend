@@ -119,6 +119,34 @@ async def test_reach_is_made_after_the_checks_and_undone_on_failure():
     assert position(log, "b: podman start mqtt-broker") < position(log, "reach")
 
 
+async def test_ports_the_old_host_passes_on_to_a_machine_keep_starting_by_themselves():
+    """The forwarder to the machine has the old one's name, on the same host (#921)."""
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    async def reach():
+        log.append("reach")
+
+    await relocate.relocate(w, old, target_for(w, new, reach=reach), None, Pulls(log), settle=0)
+    off = [line for line in log if line.startswith("a: podman update --restart=no")]
+    assert off and not any("mqtt-in-" in line for line in off)
+
+
+async def test_a_move_without_hold_time_opens_the_ports_again_after_the_old_copy_went():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+
+    async def reach():
+        log.append("reach")
+
+    target = target_for(w, new, reach=reach)
+    await relocate.relocate(w, old, target, None, Pulls(log), hold_days=0, settle=0)
+    assert log.count("reach") == 2
+    assert position(log, "a: podman rm") < len(log) - 1 - log[::-1].index("reach")
+
+
 async def test_the_way_back_copies_the_data_back_and_starts_the_old_copy():
     log: list[str] = []
     w = workload()

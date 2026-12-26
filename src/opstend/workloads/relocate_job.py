@@ -13,17 +13,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from opstend.adapters.runner import Runner
-from opstend.core.host_names import name_of, shown
+from opstend.core import inflight
+from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, Context, JobError
-from opstend.core.models import Host
 from opstend.core.store import Store
 from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import said, tr, trn
-from opstend.workloads import backends, guests, relocate
+from opstend.workloads import backends, guest_reach, guests, ingress, relocate
 from opstend.workloads.backends import load, runtime_of
+from opstend.workloads.guest_reach import side_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import volume_owners
@@ -58,20 +60,6 @@ def record_of(store: Store, workload_id: str) -> relocate.Relocation | None:
     return relocate.Relocation.model_validate(doc) if doc else None
 
 
-def side_of(rt: Runtime, host_id: str) -> tuple[Side, Host]:
-    """The host an application runs on: its node, its address and its agent."""
-    from opstend import directory_resolver
-
-    node = next((n for n in rt.store.list("node") if n.get("host_id") == host_id), None)
-    runner = rt.host_runner(host_id)
-    doc = rt.store.get("host", host_id)
-    if node is None or runner is None or doc is None:
-        raise JobError(tr("This needs hosts that run OpsTend themselves (add them as hosts)."))
-    host = shown(rt.store, Host.model_validate(doc))
-    dns = tuple(directory_resolver.container_dns(rt.store, host_id))
-    return Side(host_id, node["id"], host.address, runner, dns), host
-
-
 async def _answers(runner: Runner) -> None:
     """Wait until a machine that may just have been started carries out commands."""
     loop = asyncio.get_running_loop()
@@ -97,6 +85,10 @@ def _port_in_use(w: Workload, store: Store) -> bool:
     """Whether people reach the application at a port of its host, or it is published."""
     if any(str(p.exposure) in ("lan", "public") for s in w.services for p in s.ports):
         return True
+    return _published(w, store)
+
+
+def _published(w: Workload, store: Store) -> bool:
     ends = (endpoint_of(d) for d in store.list("publication"))
     return any(e.kind == "workload" and e.workload == w.id for e in ends)
 
@@ -112,6 +104,22 @@ def _tied_to_others(w: Workload, store: Store) -> bool:
         or any(u.get("provider") == w.id for u in x.get("wiring") or [])
         for x in others
     )
+
+
+def _port_would_stop(w: Workload, runtime: str, store: Store) -> bool:
+    """Whether a port in use would stop answering: the host of a Proxmox VE VM passes on
+    what `ingress` can (TCP, for a sealed application). A libvirt VM is only reachable from
+    its own host (#926), and a publication has not been seen to work."""
+    if not _port_in_use(w, store):
+        return False
+    passed_on = {(s.name, p.container) for s, p in ingress.ports(w)}
+    used = {
+        (s.name, p.container)
+        for s in w.services
+        for p in s.ports
+        if str(p.exposure) in ("lan", "public")
+    }
+    return runtime != "proxmox-vm" or _published(w, store) or not used <= passed_on
 
 
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:
@@ -134,8 +142,8 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
         return tr("Moving an application out of its own VM is not offered yet.")
     if why := offered.get(runtime, ""):
         return why
-    # Nothing on the host passes a port on to a virtual machine yet (#921).
-    if runtime in backends.VM_RUNTIMES and _port_in_use(w, store):
+    # Where no port can be passed on to a virtual machine (#921, #926).
+    if runtime in backends.VM_RUNTIMES and _port_would_stop(w, runtime, store):
         if runtime == "libvirt-vm":
             return tr(
                 "{name} cannot move into a virtual machine yet: it is reached at a port of its "
@@ -172,7 +180,19 @@ def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None
         if target.workload.guest:
             await guests.unmake(rt, target.workload, target.workload.guest, purge=purge)
 
+    async def reach() -> Callable[[], Awaitable[None]]:
+        try:
+            await guest_reach.reach(rt, target.workload)
+        except BaseException:
+            await inflight.to_the_end(unreach())
+            raise
+        return unreach
+
+    async def unreach() -> None:
+        await guest_reach.unreach(rt, target.workload)
+
     target.prepare, target.discard = prepare, discard
+    target.reach, target.unreach = reach, unreach
 
 
 class Relocate:
@@ -220,7 +240,20 @@ class Relocate:
             ),
             "days": shown["old_copy"]["kept_days"],
         }
-        if runtime in backends.VM_RUNTIMES:  # it has no port others use (`refusal`)
+        if runtime in backends.VM_RUNTIMES and _port_in_use(w, self.rt.store):
+            return trn(
+                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+                "{days} day and one click brings it back. Its ports on the host stay as "
+                "they are. The virtual machine gets its address by DHCP: reserve it in your "
+                "router, otherwise {name} can no longer be reached after the address changes.",
+                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+                "{days} days and one click brings it back. Its ports on the host stay as "
+                "they are. The virtual machine gets its address by DHCP: reserve it in your "
+                "router, otherwise {name} can no longer be reached after the address changes.",
+                by="days",
+                **said,
+            )
+        if runtime in backends.VM_RUNTIMES:  # it has no port others use
             return trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back.",
@@ -356,6 +389,14 @@ class Back:
         )
         if w.guest:
 
+            async def unreach() -> None:
+                await guest_reach.unreach(rt, w)
+
+            async def reach() -> None:  # only when the way back fails
+                await guest_reach.reach(rt, w)
+
+            target.unreach, target.reach = unreach, reach
+
             async def discard(purge: bool) -> None:
                 await guests.unmake(rt, w, w.guest or {}, purge=purge)
 
@@ -479,6 +520,10 @@ class Clean:
         else:
             await relocate.keep_reach(w, old_side)
 
+    async def _save_guest(self, w: Workload) -> None:
+        data = w.model_dump(mode="json")
+        await self.rt.write({"op": "put", "kind": "workload", "id": w.id, "data": data})
+
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
@@ -512,6 +557,9 @@ class Clean:
         await relocate.clean_up_old(before, backends.backend_for(before), side, purge=True)
         now = _workload(rt.store, {"workload": record.workload})
         await relocate.keep_reach(now, side)
+        if (now.guest or {}).get("forwarded"):  # the old copy took the old ports with it
+            await guest_reach.reach(rt, now)
+            await self._save_guest(now)
         record.state = relocate.State.DONE
         await rt.write(
             {

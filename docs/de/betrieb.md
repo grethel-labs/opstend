@@ -281,10 +281,15 @@ Werkzeug, das die cloud-init-Platte erstellt (`genisoimage` oder `xorriso`). Feh
 nennen Angebot und Vorschau das Paket, das zuerst zu installieren ist.
 
 Eine virtuelle Maschine auf libvirt ist derzeit nur von dem Rechner aus erreichbar, auf dem
-sie läuft, auch bei einer Anwendung, die direkt darin installiert wurde. Eine Anwendung kann
-noch nicht in eine virtuelle Maschine umziehen, wenn sie über einen Port ihres Hosts erreicht
-wird oder veröffentlicht ist, oder wenn sie und andere Anwendungen einander direkt oder als
-Dienst erreichen.
+sie läuft, auch bei einer Anwendung, die direkt darin installiert wurde. Eine Anwendung, die in
+eine virtuelle Maschine von Proxmox VE umzieht, behält ihre Ports auf diesem Server: Der Server
+reicht jeden an die Maschine weiter, und erst, nachdem er gesehen hat, dass die Adresse zur
+Netzwerkkarte der Maschine gehört. Die Maschine bekommt ihre Adresse per DHCP: Vergib sie in
+deinem Router fest, sonst ist die Anwendung nach einem Wechsel der Adresse nicht mehr
+erreichbar. Noch abgelehnt: ein Umzug in eine libvirt-Maschine, solange ein Port benutzt wird,
+und in jede virtuelle Maschine bei einer veröffentlichten Anwendung, einem UDP-Port, einer
+Anwendung mit direktem Internetzugang und einem Port auf ihrem Host oder einer, die andere
+Anwendungen direkt oder als Dienst erreichen (oder die selbst andere direkt erreicht).
 
 ## Hochverfügbarkeit mit Proxmox
 

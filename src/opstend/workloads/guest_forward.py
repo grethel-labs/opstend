@@ -151,3 +151,27 @@ def removal_plan(w: Workload) -> list[Command]:
         )
     )
     return steps
+
+
+def knock_plan(w: Workload, address: str, port: int) -> list[list[str]]:
+    """The host talks to `address` once, so that its neighbour table says who answered."""
+    net = network_name(w)
+    return [
+        ["podman", "network", "create", net],
+        ["podman", "pull", "--quiet", ingress.IMAGE],
+        ["podman", "run", "--rm", "--network", net, "--cap-drop=ALL",
+         "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
+         "--entrypoint", "busybox", ingress.IMAGE, "nc", "-z", "-w", "2", address, str(port)],
+    ]  # fmt: skip
+
+
+def close_plan(w: Workload, port: int) -> list[list[str]]:
+    """Take away the forwarder of one port."""
+    return [
+        ["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, port)],
+        ["podman", "secret", "rm", ingress.config_name(w.id, port)],
+    ]
+
+
+def drop_network(w: Workload) -> list[str]:
+    return ["podman", "network", "rm", "-f", network_name(w)]
