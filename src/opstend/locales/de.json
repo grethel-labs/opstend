@@ -2005,6 +2005,7 @@
  "Local storage": "Lokaler Speicher",
  "Log": "Protokoll",
  "Log of {name}, {year}: {count} entries moved out.": "Protokoll von {name}, {year}: {count} Einträge ausgelagert.",
+ "Log of {name}, {year}: {count} entry moved out.": "Protokoll von {name}, {year}: {count} Eintrag ausgelagert.",
  "Long data": "Lange Daten",
  "Look": "Nachsehen",
  "Look and prepare changes (you approve them)": "Lesen und Änderungen vorbereiten (du gibst sie frei)",

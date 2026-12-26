@@ -411,6 +411,7 @@ OWN_ENDPOINT = frozenset(
 # Only administrators may approve these, whoever prepared them.
 ADMIN_ONLY = frozenset(
     {
+        "audit.archive",  # takes entries out of the controllers' audit logs
         "settings.change",
         "settings.change_connection",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
@@ -481,6 +482,7 @@ INTERNAL = frozenset(
 # a new action is refused there until it is placed on purpose.
 FREEFORM = frozenset(
     {
+        "audit.archive",  # its run checks the setting, its place and the approval
         "container.adopt",
         "container.protect",
         "container.remove_unprotected",
@@ -3579,9 +3581,10 @@ class LiveBackend:
                 return await self._deploy_from_sandbox(wl, runner, p)
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
-            never_ran = bool(p.get("fresh")) or (
-                not doc.get("has_data") and doc.get("state") == "failed"
-            )
+            never_ran = bool(p.get("fresh")) or bool(doc.get("never_held_data"))
+            if never_ran:  # saved before anything can fail: a removal has to know too
+                doc["never_held_data"] = True
+                await self._save_workload(doc)
             if sandbox_start(doc):
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
@@ -3651,12 +3654,7 @@ class LiveBackend:
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
                 if never_ran:
-                    plan = [
-                        replace(c, own_of=wl.id)
-                        if c.argv[:3] == ["podman", "volume", "create"]
-                        else c
-                        for c in plan
-                    ]
+                    plan = [replace(c, own_of=wl.id) if c.volume else c for c in plan]
                 await backend.execute(plan, runner, self.vault, host_name=host.name)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
@@ -3691,6 +3689,7 @@ class LiveBackend:
 
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
+            doc["never_held_data"] = False  # its volumes are there, and its own
             if wiring:
                 await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]

@@ -68,6 +68,9 @@
   "Loading vulnerability data ({minutes} minute so far)",
   "minutes"
  ],
+ "Log of {name}, {year}: {count} entries moved out.": [
+  "Log of {name}, {year}: {count} entry moved out."
+ ],
  "Make {count} Proxmox containers": [
   "Make {count} Proxmox container"
  ],

@@ -61,8 +61,66 @@ umbenannt, nicht gelöscht. Die Protokolle der anderen Controller liegen im Ordn
 nicht zusammenpasst, wird so wiederhergestellt, wie sie ist, und gemeldet; sie hält die
 Wiederherstellung nicht auf.
 
-OpsTend löscht kein Protokoll. Es sagt auf der Startseite Bescheid, wenn ein Protokoll 500 MB
-überschreitet oder daneben wenig Platz auf der Festplatte ist.
+OpsTend entfernt keinen Eintrag, außer du wählst einen Speicherort für abgeschlossene Jahre
+(unten). Es sagt auf der Startseite Bescheid, wenn ein Protokoll 500 MB überschreitet oder
+daneben wenig Platz auf der Festplatte ist.
+
+### Abgeschlossene Jahre in einem Speicherort
+
+Unter **Einstellungen → OpsTend-Backup → Änderungsprotokoll** wählst du einen deiner
+[Speicherorte](backups.md) oder keinen (Vorgabe). Die Wahl ist ein Auftrag, den ein Mensch
+freigibt. Ab dann schlägt OpsTend den Auftrag **Alte Protokolleinträge auslagern** vor, sobald
+ein Controller Einträge eines vergangenen Jahres hat; die Automatik-Einstellung für Backups
+sagt, ob er auf dich wartet.
+
+Jeder Controller erledigt alles für sein eigenes Protokoll: Er schreibt eine Datei für das
+Jahr, kopiert sie an den Speicherort, liest sie von dort zurück, prüft ihre Kette und entfernt
+erst dann diese Einträge, in einem Schritt mit einem Eintrag `audit.archived` in seinem
+eigenen Protokoll. Kein Knoten kann einen anderen etwas entfernen lassen. Schlägt etwas fehl,
+bleibt alles, und der nächste Lauf ist sicher. Einträge des laufenden Jahres werden nie
+verschoben. Ein Controller mit älterem OpsTend, der nicht erreichbar ist oder keine
+Zugangsdaten für den Speicher bekommt, behält sein Protokoll, und der Auftrag nennt ihn.
+Protokolle, die nach einer Wiederherstellung in `audit-restored` liegen, werden nicht
+ausgelagert.
+
+Die Protokollseite und der Verlauf eines Auftrags sagen, bis zu welchem Jahr Einträge
+ausgelagert wurden und wohin. Die Wahl abzuschalten oder zu ändern holt nichts zurück und
+löscht nichts. Entfernst du den Speicherort, sagt die Startseite, dass dort noch Dateien
+liegen. Eine Kopie von vor dem Auslagern wiederherzustellen bringt die Einträge zurück; der
+nächste Lauf findet dieselbe Datei im Speicher, liest sie und entfernt nur die Einträge
+wieder. Fassungen von OpsTend, die älter sind als die, welche das Protokoll in die Kopie
+aufgenommen hat, können die Kette eines gekürzten Protokolls nicht prüfen.
+
+### Eine Datei ohne OpsTend lesen
+
+Der Speicherort ist ein gewöhnliches [restic](https://restic.net)-Repository. Mit seiner
+Adresse und seinem Passwort (gezeigt, als du den Speicherort angelegt hast):
+
+```sh
+restic -r <repository> snapshots --tag opstend-audit
+restic -r <repository> restore <snapshot> --target audit
+```
+
+Eine Datei heißt `opstend-audit-<node>-<year>-<end>.jsonl.gz`: gzip, ein JSON-Objekt je Zeile.
+Die erste Zeile sagt, welcher Knoten und welches Jahr es ist, worauf der erste Eintrag folgt
+(`follows`) und den Hash des letzten (`ends`). `follows` eines Jahres ist `ends` des Vorjahres;
+der älteste Eintrag, der noch auf dem Controller ist, folgt auf `ends` der neuesten Datei. So
+prüfst du eine Datei:
+
+```python
+import gzip, hashlib, json, sys
+
+lines = [json.loads(line) for line in gzip.open(sys.argv[1], "rt")]
+head, entries = lines[0], lines[1:]
+prev = head["follows"]
+for e in entries:
+    fields = ("at", "actor", "action", "target", "job_id", "outcome", "detail")
+    body = json.dumps({k: e[k] for k in fields}, sort_keys=True, separators=(",", ":"))
+    assert e["prev"] == prev and e["hash"] == hashlib.sha256(f"{prev}\n{body}".encode()).hexdigest()
+    prev = e["hash"]
+assert len(entries) == head["entries"] and prev == head["ends"]
+print("the chain holds:", len(entries), "entries")
+```
 
 ## Ein Controller ist übrig
 

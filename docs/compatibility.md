@@ -97,3 +97,7 @@ OPNsense 26.7, OpenWrt 25.12.6, RouterOS 7.24.7 (over REST and over SNMP) and Ne
 against recorded answers ([network sources](network-sources.md#kinds-of-source)).
 arm64 servers, and real Macs and phones beyond the browser tests, were not tested. See the
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
+On Debian 12 (Podman 4.3), the secrets store (OpenBao) installs, but applications with an allow
+list for outbound connections cannot be installed yet: their outbound proxy does not start
+([#924](https://github.com/grethel-labs/opstend/issues/924)).

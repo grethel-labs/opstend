@@ -210,6 +210,14 @@ class PodmanBackend:
         found = await runner.run(["podman", "volume", "exists", name], check=False)
         return found.code == 0
 
+    async def volume_application(self, runner: Runner, name: str) -> str:
+        """The application a volume says it belongs to; "" when it says none."""
+        show = '{{index .Labels "opstend.workload"}}'
+        found = await runner.run(
+            ["podman", "volume", "inspect", name, "--format", show], check=False
+        )
+        return found.stdout.strip() if found.code == 0 else ""
+
     # --- lifecycle -----------------------------------------------------------------
 
     async def start_all(

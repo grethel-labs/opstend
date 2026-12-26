@@ -61,8 +61,64 @@ registri degli altri controller stanno nella cartella `audit-restored` della dir
 dati, leggibile solo da root e dal servizio. Una catena che non torna viene ripristinata così
 com'è e segnalata; non ferma il ripristino.
 
-OpsTend non cancella alcun registro. Lo segnala nella pagina iniziale quando un registro
-supera 500 MB o quando accanto il disco ha poco spazio.
+OpsTend non toglie alcuna voce, a meno che tu scelga un percorso di archiviazione per gli anni
+conclusi (sotto). Lo segnala nella pagina iniziale quando un registro supera 500 MB o quando
+accanto il disco ha poco spazio.
+
+### Anni conclusi, in un percorso di archiviazione
+
+In **Impostazioni → Backup di OpsTend → Registro di controllo** scegli uno dei tuoi
+[percorsi di archiviazione](backup.md) o nessuno (predefinito). La scelta è un'attività che una
+persona approva. Da allora, quando un controller ha voci di un anno concluso, OpsTend propone
+l'attività **Sposta le vecchie voci del registro**; l'impostazione di automazione dei backup
+dice se ti aspetta.
+
+Ogni controller fa tutto per il proprio registro: scrive un file per l'anno, lo copia nel
+percorso, lo rilegge da lì, ne controlla la catena e solo allora toglie quelle voci, in un solo
+passo insieme a una voce `audit.archived` nel proprio registro. Nessun nodo può far togliere
+qualcosa a un altro. Se qualcosa fallisce, tutto resta e l'esecuzione successiva è sicura. Le
+voci dell'anno in corso non vengono mai spostate. Un controller con un OpsTend più vecchio, non
+raggiungibile o che non riceve le credenziali dell'archiviazione tiene il suo registro, e
+l'attività lo nomina. I registri finiti in `audit-restored` dopo un ripristino non vengono
+spostati.
+
+La pagina del registro e la cronologia di un'attività dicono fino a quale anno le voci sono
+state spostate e dove. Disattivare o cambiare la scelta non riporta nulla e non cancella nulla.
+Se rimuovi il percorso, la pagina iniziale dice che lì ci sono ancora file. Ripristinare una
+copia fatta prima che un anno fosse spostato riporta quelle voci; l'esecuzione successiva trova
+lo stesso file nell'archiviazione, lo legge e toglie di nuovo solo le voci. Le versioni di
+OpsTend precedenti a quella che ha messo il registro nella copia non possono controllare la
+catena di un registro accorciato.
+
+### Leggere un file senza OpsTend
+
+Il percorso è un normale repository [restic](https://restic.net). Con il suo indirizzo e la sua
+password (mostrata quando hai aggiunto il percorso):
+
+```sh
+restic -r <repository> snapshots --tag opstend-audit
+restic -r <repository> restore <snapshot> --target audit
+```
+
+Un file si chiama `opstend-audit-<node>-<year>-<end>.jsonl.gz`: gzip, un oggetto JSON per riga.
+La prima riga dice di quale nodo e anno si tratta, a che cosa segue la prima voce (`follows`) e
+l'hash dell'ultima (`ends`). `follows` di un anno è `ends` dell'anno prima; la voce più vecchia
+rimasta sul controller segue a `ends` del file più recente. Per controllare un file:
+
+```python
+import gzip, hashlib, json, sys
+
+lines = [json.loads(line) for line in gzip.open(sys.argv[1], "rt")]
+head, entries = lines[0], lines[1:]
+prev = head["follows"]
+for e in entries:
+    fields = ("at", "actor", "action", "target", "job_id", "outcome", "detail")
+    body = json.dumps({k: e[k] for k in fields}, sort_keys=True, separators=(",", ":"))
+    assert e["prev"] == prev and e["hash"] == hashlib.sha256(f"{prev}\n{body}".encode()).hexdigest()
+    prev = e["hash"]
+assert len(entries) == head["entries"] and prev == head["ends"]
+print("the chain holds:", len(entries), "entries")
+```
 
 ## Resta un controller
 

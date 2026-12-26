@@ -104,3 +104,7 @@ d'accès matériels ; UniFi seulement avec des réponses enregistrées
 ([sources réseau](../network-sources.md#kinds-of-source)). Les serveurs arm64 ainsi que
 de vrais Mac et téléphones au-delà des tests dans le navigateur n'ont pas été testés.
 Voir la [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
+Sur Debian 12 (Podman 4.3), le coffre à secrets (OpenBao) s'installe, mais pas encore les
+applications avec une liste d'autorisation pour les connexions sortantes : leur proxy de
+sortie ne démarre pas ([#924](https://github.com/grethel-labs/opstend/issues/924)).

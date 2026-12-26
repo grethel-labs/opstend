@@ -162,6 +162,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/audit/archive": {
+   "required": [],
+   "body": []
+  },
   "GET /api/build-sources": {
    "required": [],
    "body": []

@@ -98,3 +98,7 @@ con respuestas grabadas ([fuentes de red](../network-sources.md#kinds-of-source)
 servidores arm64 y Mac y teléfonos reales más allá de las pruebas en el navegador no se
 probaron. Consulta la
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
+En Debian 12 (Podman 4.3) se instala el almacén de secretos (OpenBao), pero todavía no las
+aplicaciones con una lista de destinos permitidos para sus conexiones salientes: su proxy de
+salida no arranca ([#924](https://github.com/grethel-labs/opstend/issues/924)).

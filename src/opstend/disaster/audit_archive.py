@@ -30,7 +30,7 @@ from opstend.core.models import Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.disaster import auditlogs
-from opstend.i18n import said, tr
+from opstend.i18n import said, tr, trn
 from opstend.workloads import locations, outside
 
 if TYPE_CHECKING:
@@ -215,19 +215,20 @@ class Archive:
                 else:
                     done = await _ask(rt, node_id, ctx.job.id)
             except Stopped as exc:
-                missing[name] = str(exc)
+                missing[name] = said(exc)
                 ctx.log(
-                    tr("The log of {name} stays as it is: {reason}", name=name, reason=str(exc))
+                    tr("The log of {name} stays as it is: {reason}", name=name, reason=said(exc))
                 )
                 continue
             for record in done["files"]:
                 files.append(record)
                 ctx.log(
-                    tr(
+                    trn(
+                        "Log of {name}, {year}: {count} entry moved out.",
                         "Log of {name}, {year}: {count} entries moved out.",
                         name=name,
                         year=str(record["year"]),
-                        count=str(record["entries"]),
+                        count=record["entries"],
                     )
                 )
                 if record.get("early"):

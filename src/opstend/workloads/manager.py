@@ -390,15 +390,6 @@ async def _make_room(name: str, runner: Runner) -> None:
         await backend.discard_secret(runner, name)
 
 
-async def _volume_of(name: str, runner: Runner) -> str:
-    """The application a volume on the host says it belongs to; "" when it says none."""
-    res = await runner.run(
-        ["podman", "volume", "inspect", name, "--format", '{{index .Labels "opstend.workload"}}'],
-        check=False,
-    )
-    return res.stdout.strip() if res.code == 0 else ""
-
-
 async def execute(
     plan: list[Command],
     runner: Runner,
@@ -457,10 +448,13 @@ async def execute(
                 res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
             else:
                 res = await run()
-        if res.code != 0 and cmd.argv[:3] == ["podman", "volume", "create"]:
+        if res.code != 0 and cmd.volume and cmd.check:
             # Not `volume create --ignore`: Podman 4.3 (Debian 12) does not know it.
             if "already exists" in res.stderr:
-                if cmd.own_of and await _volume_of(cmd.argv[-1], runner) != cmd.own_of:
+                if (
+                    cmd.own_of
+                    and await backend_for().volume_application(runner, cmd.volume) != cmd.own_of
+                ):
                     await _undo(done, runner)
                     raise RuntimeError(
                         tr(
@@ -469,7 +463,7 @@ async def execute(
                             "under another short name, or remove the volume on the host if "
                             "nothing in it is needed.",
                             step=cmd.describe,
-                            name=cmd.argv[-1],
+                            name=cmd.volume,
                         )
                     )
                 done.append(cmd)
@@ -690,7 +684,8 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
-        if cmd.own_of and await _volume_of(cmd.argv[-1], runner) != cmd.own_of:
+        owner = cmd.own_of
+        if owner and await backend_for(w).volume_application(runner, cmd.volume) != owner:
             continue  # a volume of this name that never was this application's stays
         await runner.run(cmd.argv, check=False, input_data=data)
     if not publishes_on_host(w):  # the forwarders on the host that passed its ports on

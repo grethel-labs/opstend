@@ -100,3 +100,7 @@ Access Points; UniFi nur gegen aufgezeichnete Antworten
 ([Netzwerkquellen](../network-sources.md#kinds-of-source)). arm64-Server und echte Macs
 und Telefone über die Browser-Tests hinaus wurden nicht getestet. Siehe die
 [ROADMAP](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
+
+Auf Debian 12 (Podman 4.3) lässt sich der Geheimnisspeicher (OpenBao) installieren,
+Anwendungen mit einer Erlaubnisliste für ausgehende Verbindungen aber noch nicht: Ihr
+Ausgangs-Proxy startet nicht ([#924](https://github.com/grethel-labs/opstend/issues/924)).

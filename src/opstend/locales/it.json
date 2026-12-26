@@ -2005,6 +2005,7 @@
  "Local storage": "Storage locale",
  "Log": "Registro",
  "Log of {name}, {year}: {count} entries moved out.": "Registro di {name}, {year}: {count} voci spostate.",
+ "Log of {name}, {year}: {count} entry moved out.": "Registro di {name}, {year}: {count} voce spostata.",
  "Long data": "Dati lunghi",
  "Look": "Consulta",
  "Look and prepare changes (you approve them)": "Consultare e preparare modifiche (le approvi tu)",

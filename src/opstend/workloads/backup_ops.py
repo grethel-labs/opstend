@@ -1416,6 +1416,7 @@ class BackupOps:
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
         target.has_data = True
+        target.never_held_data = False
         target.message = done
         target.remember_texts("message")
         await self.write(

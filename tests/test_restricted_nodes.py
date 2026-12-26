@@ -667,4 +667,4 @@ def test_only_the_leading_node_is_given_a_nodes_audit_log(cluster):
     given = as_node(me).post("/cluster/audit", json={})
     assert given.status_code == 200 and given.headers["content-type"] == "application/gzip"
     said = as_node(me).post("/cluster/audit", json={"size_only": True}).json()
-    assert set(said) == {"bytes", "free"}
+    assert set(said) == {"bytes", "free", "finished_year"}

@@ -2005,6 +2005,7 @@
  "Local storage": "Stockage local",
  "Log": "Journal",
  "Log of {name}, {year}: {count} entries moved out.": "Journal de {name}, {year} : {count} entrées sorties.",
+ "Log of {name}, {year}: {count} entry moved out.": "Journal de {name}, {year} : {count} entrée sortie.",
  "Long data": "Données longues",
  "Look": "Consulter",
  "Look and prepare changes (you approve them)": "Consulter et préparer des modifications (vous les approuvez)",

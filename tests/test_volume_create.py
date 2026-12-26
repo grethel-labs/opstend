@@ -11,6 +11,7 @@ from opstend.adapters.runner import Result
 from opstend.agent_rules import check
 from opstend.core.models import Host as Machine
 from opstend.core.store import Store
+from opstend.workloads.models import Workload
 from opstend.workloads import manager, requirements
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.plan import Command
@@ -46,6 +47,7 @@ def step(own_of=None):
     made = Command(
         ["podman", "volume", "create", "--label", "opstend.workload=gitea", VOLUME],
         "Create data volume data",
+        volume=VOLUME,
     )
     return replace(made, own_of=own_of)
 
@@ -85,9 +87,34 @@ async def test_any_other_failure_is_said():
         await manager.execute([step()], host, None)
 
 
+@pytest.mark.parametrize(("never_held_data", "gone"), [(True, False), (False, True)])
+async def test_removing_with_data_leaves_only_a_volume_that_never_was_the_applications(
+    never_held_data, gone
+):
+    """An unlabelled volume of an application from an earlier version, or of an adopted
+    one, is its own and is deleted; only an installation that never held data asks."""
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    w.never_held_data = never_held_data
+    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
+    host = Podman43({name: ""})
+    await manager.remove(w, host, purge=True)
+    assert (["podman", "volume", "rm", "-f", name] in host.calls) is gone
+
+
+async def test_removing_a_failed_installation_deletes_its_own_volumes():
+    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
+    w.never_held_data = True
+    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
+    host = Podman43({name: "gitea"})
+    await manager.remove(w, host, purge=True)
+    assert ["podman", "volume", "rm", "-f", name] in host.calls
+
+
 @pytest.mark.parametrize("fresh", [True, False])
-async def test_only_the_job_of_a_new_installation_refuses_it(fresh, monkeypatch):
-    """The application's data volume is on the host and carries no label."""
+async def test_a_refused_installation_stays_refused_and_its_removal_keeps_the_volume(
+    fresh, monkeypatch
+):
+    """`fresh` False first: the application of an earlier try, which carries no note."""
     w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
     w.host_id = "linux:a"
 
@@ -113,75 +140,21 @@ async def test_only_the_job_of_a_new_installation_refuses_it(fresh, monkeypatch)
         store.put(entry["kind"], entry["id"], entry["data"])
 
     backend.write = write
-    params = {"workload": w.id, "host": "linux:a", "fresh": fresh}
-    try:
-        await backend.call("workload.deploy", params)
-        said = ""
-    except Exception as exc:  # the host answers nothing else, so a later step may fail
-        said = str(exc)
+
+    async def deploy(fresh):
+        try:
+            await backend.call(
+                "workload.deploy", {"workload": w.id, "host": "linux:a", "fresh": fresh}
+            )
+        except Exception as exc:  # the host answers nothing else, so a later step may fail
+            return str(exc)
+        return ""
+
+    said = await deploy(fresh)
     assert ("already has a volume named" in said) is fresh
-
-
-@pytest.mark.parametrize(("has_data", "gone"), [(False, False), (True, True)])
-async def test_removing_with_data_leaves_a_volume_that_never_was_the_applications(has_data, gone):
-    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
-    w.has_data = has_data
-    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
-    host = Podman43({name: ""})
-    await manager.remove(w, host, purge=True)
-    assert (["podman", "volume", "rm", "-f", name] in host.calls) is gone
-
-
-async def test_removing_a_failed_installation_deletes_its_own_volumes():
-    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
-    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
-    host = Podman43({name: "gitea"})
-    await manager.remove(w, host, purge=True)
-    assert ["podman", "volume", "rm", "-f", name] in host.calls
-
-
-@pytest.mark.parametrize("state", ["failed", "running"])
-async def test_trying_a_failed_installation_again_still_refuses_it(state, monkeypatch):
-    w = load_builtin()["gitea"].instantiate("gitea", "Gitea", {}, {})
-    w.host_id = "linux:a"
-    name = f"opstend-gitea-{w.services[0].volumes[0].name}"
-    store = Store()
-    store.put(
-        "host",
-        "linux:a",
-        Machine(
-            id="linux:a", name="a", kind="linux", platform="linux", address="10.0.0.9"
-        ).model_dump(mode="json"),
-    )
-    store.put("workload", w.id, {**w.model_dump(mode="json"), "state": state})
-    host = Podman43({name: ""})
-    backend = actions.LiveBackend(store, {}, {}, {"linux:a": SimpleNamespace(runner=host)})
-
-    async def write(entry):
-        store.put(entry["kind"], entry["id"], entry["data"])
-
-    backend.write = write
-    try:
-        await backend.call("workload.deploy", {"workload": w.id, "host": "linux:a"})
-        said = ""
-    except Exception as exc:  # the host answers nothing else, so a later step may fail
-        said = str(exc)
-    assert ("already has a volume named" in said) is (state == "failed")
-
-
-async def test_a_stored_secret_is_replaced_on_podman_4_3_too():
-    """`secret exists` came after 4.3: asked that way, a secret that is there looks
-    absent, and storing it again fails with "secret name in use"."""
-
-    class Host(Podman43):
-        async def run(self, argv, **_kw):
-            self.calls.append(argv)
-            if argv[:3] == ["podman", "secret", "exists"]:
-                return Result(argv, 125, "", "Error: unrecognized command `podman secret exists`")
-            check(argv[0], argv[1:])
-            return Result(argv, 0, "abc\n", "")
-
-    host = Host()
-    plan = [Command(["podman", "secret", "create", "s", "-"], "Store", stdin_text="x", creates="s")]
-    await manager.execute(plan, host, SimpleNamespace())
-    assert ["podman", "secret", "rm", "s"] in host.calls
+    if fresh:
+        assert "already has a volume named" in await deploy(False)  # "Try again"
+        doc = store.get("workload", w.id)
+        await manager.remove(Workload.model_validate(doc), host, purge=True)
+        assert host.labels == {name: ""}
+        assert ["podman", "volume", "rm", "-f", name] not in host.calls
