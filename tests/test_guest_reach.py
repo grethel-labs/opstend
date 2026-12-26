@@ -10,7 +10,9 @@ import pytest
 from opstend import agent, agent_rules
 from opstend.adapters.runner import Result
 from opstend.core.jobs import JobError
+from opstend.core.models import Endpoint, Publication
 from opstend.core.store import Store
+from opstend.deploy.spec import Exposure
 from opstend.workloads import guest_forward, guest_reach
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
@@ -270,3 +272,34 @@ async def test_a_server_of_an_earlier_version_does_not_stop_a_removal_without_po
 
     host.run = refused
     await guest_reach.unreach(server(monkeypatch, host), moved("libvirt-vm"))
+
+
+def meant_for_the_entry(w):
+    ports = [p.model_copy(update={"exposure": Exposure.PUBLIC}) for p in w.services[0].ports]
+    return w.model_copy(update={"services": [w.services[0].model_copy(update={"ports": ports})]})
+
+
+@pytest.mark.parametrize("published", [False, True])
+async def test_a_port_meant_for_the_entry_is_not_said_to_be_open_to_all_once_published(published):
+    store = Store(":memory:")
+    store.put("host", "linux:a", {"id": "linux:a", "name": "alpha", "address": "8.8.4.4"})
+    w = meant_for_the_entry(moved("libvirt-vm"))
+    if published:
+        store.put(
+            "publication",
+            "pub",
+            Publication(
+                id="pub",
+                hostname="a.example.org",
+                service_id="wl-x",
+                proxy_host="",
+                target="10.0.0.1:1883",
+                endpoint=Endpoint(kind="workload", port=1883, workload=w.id, service="broker"),
+                workload_id=w.id,
+                port=1883,
+            ).model_dump(mode="json"),
+        )
+    said = " ".join(await guest_reach.notes(SimpleNamespace(store=store), w, "linux:a"))
+    assert "1883" in said and "public entry" in said and "VPN" in said
+    assert ("for everyone who reaches alpha" in said) is not published
+    assert ("internet" in said) is not published

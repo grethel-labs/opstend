@@ -106,6 +106,15 @@ def _public(rt: Runtime, w: Workload, server_host: str) -> bool:
         return False
 
 
+def _published(rt: Runtime, w: Workload) -> set[int]:
+    """The ports of `w` that the public entry serves now: the host keeps them for it."""
+    return {
+        int(doc.get("port") or 0)
+        for doc in rt.store.list("publication")
+        if doc.get("workload_id") == w.id and doc.get("state", "live") == "live"
+    }
+
+
 def closed_text(w: Workload, host: str, ports: list[int]) -> str:
     return tr(
         "Rules of their own on {host} drop what arrives at these TCP ports, and OpsTend "
@@ -130,24 +139,52 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
         )
     ]
     if ports := _tcp_ports(w):
-        listed = ", ".join(map(str, ports))
+        meant = [
+            (w.host_port(port.container), port.container)
+            for _, port in passed_on(w)
+            if port.exposure == Exposure.PUBLIC
+        ]
+        served = _published(rt, w)
+        open_to_all = [
+            p for p in ports if p not in {out for out, inside in meant if inside in served}
+        ]
+        lan = [p for p in ports if p not in {out for out, _ in meant}]
         one = len(ports) == 1
-        said.append(
-            tr(
-                "Port {ports} of {host} leads to this application, for everyone who "
-                "reaches {host}.",
-                ports=listed,
-                host=host,
+        if lan:
+            listed = ", ".join(map(str, lan))
+            said.append(
+                tr(
+                    "Port {ports} of {host} leads to this application, for everyone who "
+                    "reaches {host}.",
+                    ports=listed,
+                    host=host,
+                )
+                if len(lan) == 1
+                else tr(
+                    "Ports of {host} that lead to this application, for everyone who "
+                    "reaches {host}: {ports}.",
+                    ports=listed,
+                    host=host,
+                )
             )
-            if one
-            else tr(
-                "Ports of {host} that lead to this application, for everyone who reaches "
-                "{host}: {ports}.",
-                ports=listed,
-                host=host,
+        for outside, inside in meant:
+            said.append(
+                tr(
+                    "Port {port} of {host} is meant for the public entry: only the entry "
+                    "and the VPN reach it.",
+                    port=outside,
+                    host=host,
+                )
+                if inside in served
+                else tr(
+                    "Port {port} of {host} is meant for the public entry. Until a name is "
+                    "published for it, it is open for everyone who reaches {host}; after "
+                    "that only the entry and the VPN reach it.",
+                    port=outside,
+                    host=host,
+                )
             )
-        )
-        if _public(rt, w, server_host):
+        if open_to_all and _public(rt, w, server_host):
             said.append(
                 tr(
                     "{host} has a public address, so this is also for everyone on the internet.",

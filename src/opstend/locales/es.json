@@ -3255,6 +3255,8 @@
  "Port {port} administers a machine. Yes, publish it to everyone without a sign-in in front.": "El puerto {port} administra una máquina. Sí, publicarlo para todos sin inicio de sesión delante.",
  "Port {port} is the way to administer a machine. Open to everyone and without a sign-in in front, anyone may try to log in. Limit it to address ranges, or choose explicitly to publish it like this.": "El puerto {port} sirve para administrar una máquina. Abierto a todos y sin inicio de sesión delante, cualquiera puede intentar entrar. Limítalo a rangos de direcciones o elige expresamente publicarlo así.",
  "Port {port} of the entry's host is taken by the entry, OpsTend or its VPN. Choose another public port.": "El puerto {port} del host de la entrada lo usan la entrada, OpsTend o su VPN. Elige otro puerto público.",
+ "Port {port} of {host} is meant for the public entry. Until a name is published for it, it is open for everyone who reaches {host}; after that only the entry and the VPN reach it.": "El puerto {port} de {host} está pensado para la entrada pública. Hasta que se publique un nombre para él, está abierto para todos los que llegan a {host}; después solo llegan a él la entrada y la VPN.",
+ "Port {port} of {host} is meant for the public entry: only the entry and the VPN reach it.": "El puerto {port} de {host} está pensado para la entrada pública: solo llegan a él la entrada y la VPN.",
  "Port {port} of {service} becomes reachable from the internet": "El puerto {port} de {service} pasa a ser accesible desde internet",
  "Port {port} of {service} becomes reachable in your network": "El puerto {port} de {service} pasa a ser accesible en tu red",
  "Ports": "Puertos",
