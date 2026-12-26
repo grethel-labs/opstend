@@ -674,7 +674,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
 
     doc = store.get("workload", p["workload"])
     more = guest_reach.pending_text(store, Workload.model_validate(doc)) if doc else ""
-    return joined([said, more], " ") if more else said
+    return joined([tr("{text}.", text=said), more], " ") if more else said
 
 
 def _reopens(store: Store, pub_id: str, said: str) -> str:

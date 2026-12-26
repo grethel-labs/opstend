@@ -93,3 +93,4 @@ def test_the_deployment_says_that_the_server_will_pass_the_ports_on(passed):
     sentence = "From now on server passes these TCP ports on to mqtt, for everyone who reaches server: 1883."
     assert (sentence in said) is not passed
     assert ("firewalld or ufw" in said) is not passed
+    assert ("vm-mqtt. From now on" in said) is not passed
