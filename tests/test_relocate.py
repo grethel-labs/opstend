@@ -361,3 +361,25 @@ async def test_a_way_back_of_the_containers_that_fails_is_said():
     with pytest.raises(RuntimeError, match="Putting the containers back as they were failed"):
         await relocate._set_policies(PODMAN, old.runner, workload(), ["mqtt-broker"], "no")
     assert "mqtt-broker-opstend-aside" in old.runner.containers, "nothing is lost"
+
+
+async def test_a_new_place_that_could_not_be_made_takes_nothing_away_from_the_old_one():
+    """Seen live: making the VM failed, and the clean-up removed "the new units" while the
+    new place was still the old host: the application's containers and data were gone."""
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+    discarded: list[bool] = []
+
+    async def prepare():
+        raise RuntimeError("no tool to make the cloud-init disk")
+
+    async def discard(purge):
+        discarded.append(purge)
+
+    # Until `prepare` has made the guest, the new side is the old host itself.
+    target = relocate.Target(PODMAN, old, w, "libvirt-vm", prepare=prepare, discard=discard)
+    with pytest.raises(RuntimeError, match="cloud-init"):
+        await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert discarded == [True], "what was half made goes"
+    assert not any(" rm " in line or "rm -f" in line for line in log), log

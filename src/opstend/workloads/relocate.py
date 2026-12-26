@@ -478,10 +478,13 @@ async def relocate(
             except Exception as exc:  # the rest is cleaned in any case
                 log.warning("undoing the reachability of %s failed: %s", current.id, exc)
             undo_reach = None
-        try:
-            await there.remove(moved, target.side.runner, purge=True)
-        except Exception as exc:
-            log.warning("removing the new units of %s failed: %s", current.id, exc)
+        # Only once the new place is there: until `prepare` has made it, `target.side`
+        # is still the old host, and its units and data have the very same names.
+        if target.prepare is None or record.guest:
+            try:
+                await there.remove(moved, target.side.runner, purge=True)
+            except Exception as exc:
+                log.warning("removing the new units of %s failed: %s", current.id, exc)
         if made and target.discard is not None:
             await target.discard(True)
 
