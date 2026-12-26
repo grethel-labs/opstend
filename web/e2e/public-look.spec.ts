@@ -209,3 +209,52 @@ test("Zorec may check a name, which only reads, and then reads what was found", 
   expect(sent).toEqual(["POST /api/publications/preflight"]);
   expect(await said(page, "public/publish/")).toContain("passed");
 });
+
+test("a target the entry cannot connect to is said, on a phone as well", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const said = "The entry's host cannot reach the target at 10.0.0.9:3001: the connection timed out.";
+  await page.route("**/api/publications", async (route) => {
+    const rows = await (await route.fetch()).json();
+    for (const row of rows) {
+      if (row.hostname !== "status.workshop.example") continue;
+      row.status = { ...row.status, checked_at: new Date().toISOString(), serving: true, target_reached: false, target_unreached: "timeout", error: said };
+    }
+    await route.fulfill({ json: rows });
+  });
+  await open(page);
+  const entry = page.getByTestId("entry-status.workshop.example");
+  await expect(entry.getByText("target cannot be reached", { exact: true })).toBeVisible();
+  await expect(entry.getByRole("group", { name: /^Way of a request/ })).toContainText("cannot be reached");
+  await expect(entry).toContainText(said);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});
+
+test("the form to publish appears whole: what comes late does not move its buttons", async ({ page }) => {
+  // #882: the answer about the sign-in service came after the form and pushed "Prepare"
+  // down, so a click that was on its way hit nothing.
+  let answer: () => void = () => {};
+  const late = new Promise<void>((done) => { answer = done; });
+  await page.route("**/api/publications/sign-in-groups", async (route) => {
+    await late;
+    await route.fulfill({ json: { provider: "", listed: false, groups: [] } });
+  });
+  await open(page);
+  const targets = page.waitForResponse("**/api/publications/targets");
+  await page.getByTestId("publish").click();
+  await targets;
+  await expect(page.getByRole("dialog")).toContainText("Loading");
+  await expect(page.getByTestId("publish-form")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("publish-form")).toContainText("no sign-in service runs");
+});
+
+test("a page that only offers to publish does not ask for the sign-in service yet", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/publications/sign-in-groups", (route) => { asked += 1; return route.fallback(); });
+  await page.goto("/#/apps/kuma");
+  await page.getByTestId("add-entry").waitFor();
+  await page.waitForLoadState("networkidle");
+  expect(asked).toBe(0);
+  await page.getByTestId("add-entry").click();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+});

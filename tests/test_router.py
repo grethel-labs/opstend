@@ -1,6 +1,7 @@
 """The Linux router module: what it reads, the rules it writes, the jobs."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,9 +10,13 @@ from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.models import Device, DeviceKind, Host, Platform
+from opstend.core.store import Store
 from opstend.network import router
+from opstend.network.modules import router_for
 from opstend.network.router import Block, LinuxRouter
 from opstend.runtime import Runtime
+from opstend.state import Fleet
 from settings_jobs import settled
 
 LINKS = [
@@ -181,3 +186,32 @@ async def test_blocking_still_works_after_an_application_was_built_up_again():
 
 def blocks(machine):
     return router.blocks_in(machine.table)
+
+
+def test_the_map_names_a_managed_gateway_as_opstend_does():
+    # #787: the machine reports another name than the one it was added under.
+    store = Store()
+    host = Host(id="linux:b", name="vps-4711", platform=Platform.LINUX, address="10.0.0.2")
+    store.put("host", host.id, host.model_dump(mode="json"))
+    store.put("node", "n-b", {"id": "n-b", "name": "branch office", "host_id": host.id})
+    device = Device(id="router:linux:b", name="vps-4711", kind=DeviceKind.GATEWAY, mac="aa:bb")
+    store.put("device", device.id, device.model_dump(mode="json"))
+
+    fleet = Fleet(store)
+    assert [d.name for d in fleet.devices()] == ["branch office"]
+    assert fleet.graph.vertices["router:linux:b"].name == "branch office"
+
+    # A switch of the same name is a machine of its own, not that host.
+    store.put("device", "sw", {**device.model_dump(mode="json"), "id": "sw", "kind": "switch"})
+    assert {d.id: d.name for d in Fleet(store).devices()}["sw"] == "vps-4711"
+
+
+def test_the_router_in_the_list_of_network_sources_has_the_opstend_name_too():
+    # #787: the source is made with the name; the machine's own name is not the one.
+    store = Store()
+    host = Host(id="linux:b", name="vps-4711", platform=Platform.LINUX, address="10.0.0.2")
+    store.put("host", host.id, host.model_dump(mode="json"))
+    store.put("node", "n-b", {"id": "n-b", "name": "branch office", "host_id": host.id})
+    rt = SimpleNamespace(store=store, machines={host.id: SimpleNamespace(runner=None)})
+
+    assert router_for(rt, host.id).name == "branch office"

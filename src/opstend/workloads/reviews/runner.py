@@ -434,10 +434,18 @@ class Planning:
         self.rt, self.reviews = rt, reviews
 
     async def start(
-        self, w: Workload, actor: str, *, approve: bool = True, review: str | None = None
+        self,
+        w: Workload,
+        actor: str,
+        *,
+        approve: bool = True,
+        review: str | None = None,
+        in_person: bool = False,
     ) -> Job:
         """`approve` False (an AI asked): the job waits for a person's approval. `review`:
-        the offered version with this review id, not the first one."""
+        the offered version with this review id, not the first one. A job the policy put in
+        the maintenance window for this review starts now, as the person's own; one whose
+        time a person chose stays where it is (its `not_before` says when)."""
         p = next((p for p in offers(self.rt, w) if review in (None, p["review"])), None)
         if p is None:
             raise NothingOffered(tr("No newer version is offered for this application."))
@@ -460,9 +468,18 @@ class Planning:
             urgent=True,
         )
         made = await self.rt.engine.preview(job)
-        if not approve or made.state != JobState.AWAITING_APPROVAL:
+        if not approve:
             return made
-        return await self.rt.engine.approve(made.id, actor, made.fingerprint)
+        if made.state == JobState.AWAITING_APPROVAL:
+            return await self.rt.engine.approve(made.id, actor, made.fingerprint)
+        later = made.not_before is not None and made.not_before > datetime.now(UTC)
+        if made.state != JobState.SCHEDULED or not made.by_policy or not later:
+            return made
+        started = await self.rt.engine.start_at(
+            made.id, actor, None, made.fingerprint, in_person=in_person
+        )
+        await self.rt.dispatch()
+        return started
 
     async def cancel(self, review: UpdateReview, actor: str) -> None:
         if review.state in (ReviewState.TAKEN_OVER, ReviewState.CANCELLED):

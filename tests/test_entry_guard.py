@@ -303,3 +303,20 @@ async def test_changing_who_may_open_a_publication():
         await service.run(world.ctx, "publication.access", {**p, "access": ["everyone"]})
     await service.run(world.ctx, "publication.access", {**p, "access": ["10.8.0.5"]})
     assert world.stored()["access"] == ["10.8.0.5/32"]
+
+
+async def test_behind_a_sign_in_the_target_is_still_asked_and_reported():
+    # #874: the sign-in answers before the target is asked, so what the entry answers says
+    # nothing about the way to the target.
+    world, _provider = signed_world()
+    await world.publish(sign_in=SignIn(mode="required"))
+    assert guard_of(world, "media.example.org")[-1]["handle"], "a name behind sign-in"
+    world.hosts.down = {world.stored()["target"]}
+    await service.observe(world.ctx, force=True)
+    status = world.stored()["status"]
+    assert world.stored()["sign_in"]["mode"] == "required"
+    assert status["serving"] is True
+    assert status["target_reached"] is False and status["target_unreached"] == "timeout"
+    assert "cannot reach the target" in status["error"]
+    shown = service.shown(world.store, service.publications(world.store)[0], {}, CATALOG)
+    assert shown["status"] == status, "what the page and Zorec read"

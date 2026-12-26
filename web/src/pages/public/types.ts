@@ -19,7 +19,7 @@ export type EntryState = {
 };
 export type Seen = {
   checked_at: string | null; addresses: string[]; dns_ok: boolean | null; serving: boolean | null;
-  certificate_until: string | null; certificate_issuer: string; requests: number | null; error: string;
+  certificate_until: string | null; certificate_issuer: string; requests: number | null; error: string; target_reached?: boolean | null;
 };
 
 export type Kind = "workload" | "guest" | "host" | "address";

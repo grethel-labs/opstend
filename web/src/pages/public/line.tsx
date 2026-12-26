@@ -66,6 +66,7 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
           {s.serving && until && <Pill state="ok">{t("Certificate valid until {date}", { date: until })}</Pill>}
           {s.serving && layer4 && <Pill state="ok">{t("forwarded by the entry's host")}</Pill>}
           {s.serving === false && <Pill state="failed">{t("does not answer")}</Pill>}
+          {s.target_reached === false && <Pill state="failed">{t("target cannot be reached")}</Pill>}
           {s.requests != null && <span className="muted">{tn("{n} request since it was published", "{n} requests since it was published", s.requests, { n: s.requests })}</span>}
         </span>
       )}

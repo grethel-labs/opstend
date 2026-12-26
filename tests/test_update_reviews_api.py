@@ -385,3 +385,58 @@ def test_the_sentence_is_said_in_the_readers_language(demo):
     german = i18n.render(kept, "de")
     assert i18n.translate("Also new major versions", "de") in german
     assert german != review_note
+
+
+# --- #718: asking for a review now while the policy's job waits for the window -----------
+
+
+def waiting_job(rt, client, **changed):
+    """The review job as the policy leaves it: approved, waiting for the window."""
+    from opstend.workloads.reviews.runner import Planning
+
+    w = Workload.model_validate(rt.store.get("workload", APP))
+    job = client.portal.call(lambda: Planning(rt, rt.reviews).start(w, "policy", approve=False))
+    doc = rt.store.get("job", job.id)
+    doc.update(
+        state="scheduled",
+        approved_by="policy",
+        not_before="2099-01-04T02:00:00+00:00",
+        **changed,
+    )
+    rt.store.put("job", job.id, doc)
+    return job.id
+
+
+def test_asking_for_a_review_now_starts_the_job_the_policy_put_in_the_window(demo):
+    rt, client = demo
+    job = waiting_job(rt, client)
+    r = client.post(f"/api/workloads/{APP}/reviews")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"job": job, "waits_until": None}
+    wait_for(lambda: store.open_review(rt.store, APP))
+    stored = rt.store.get("job", job)
+    assert stored["approved_by"] == "policy" and stored["moved_by"] == "demo"
+    assert ("demo", "job.start_at") in {
+        (e["actor"], e["action"]) for e in rt.audit.entries(job_id=job)
+    }
+
+
+def test_a_review_a_person_put_later_is_not_pulled_forward_and_the_answer_says_when(demo):
+    rt, client = demo
+    job = waiting_job(rt, client, moved_by="somebody")
+    r = client.post(f"/api/workloads/{APP}/reviews")
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] == job
+    assert r.json()["waits_until"].startswith("2099-01-04T02:00")
+    assert rt.store.get("job", job)["not_before"].startswith("2099-01-04")
+
+
+def test_an_ai_does_not_pull_a_waiting_review_forward(demo):
+    from opstend.workloads.reviews.runner import Planning
+
+    rt, client = demo
+    job = waiting_job(rt, client)
+    w = Workload.model_validate(rt.store.get("workload", APP))
+    made = client.portal.call(lambda: Planning(rt, rt.reviews).start(w, "ai:x", approve=False))
+    assert made.id == job and made.not_before is not None
+    assert rt.store.get("job", job)["moved_by"] is None
