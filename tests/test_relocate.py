@@ -10,6 +10,7 @@ import pytest
 
 from opstend.adapters.runner import CommandError, Result
 from opstend.core import inflight
+from opstend.core.jobs import TookBack
 from opstend.workloads import relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
@@ -747,3 +748,72 @@ async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_ol
     after = log[removed + 1 :]
     assert any("--name mqtt-in-1883" in x for x in after), log
     assert any(x.startswith("a: podman start") and "mqtt-in-1883" in x for x in after), log
+
+
+# -- what a failed move says (#906): "taken back" only when it really was ------
+
+
+def failing_on(runner, *words):
+    real = runner.run
+
+    async def run(argv, **kw):
+        if any(word in " ".join(argv) for word in words):
+            raise CommandError(argv, 125, "no")
+        return await real(argv, **kw)
+
+    runner.run = run
+
+
+async def moved_and_failed(old, new, w, **kw):
+    with pytest.raises(RuntimeError) as failed:
+        await relocate.relocate(
+            w, old, target_for(w, new, **kw), None, Pulls([]), settle=0, sleep=no_sleep
+        )
+    return failed.value
+
+
+async def no_sleep(_seconds):
+    return None
+
+
+@pytest.mark.parametrize("step", ["podman create", "podman start mqtt-broker"])
+async def test_a_move_that_came_back_cleanly_counts_as_taken_back(step):
+    old, new = sides([], step)
+    error = await moved_and_failed(old, new, workload(address="10.0.0.60/24"))
+    assert isinstance(error, TookBack)
+
+
+@pytest.mark.parametrize(
+    ("step", "also"),
+    [
+        ("podman create", "podman rm"),  # the new units could not be removed
+        ("podman start mqtt-broker", "podman rm"),
+    ],
+)
+async def test_a_move_that_left_something_new_behind_does_not(step, also):
+    old, new = sides([], step)
+    failing_on(new.runner, also)
+    error = await moved_and_failed(old, new, workload())
+    assert not isinstance(error, TookBack)
+
+
+async def test_a_move_whose_old_copy_does_not_start_again_does_not():
+    old, new = sides([], "podman start mqtt-broker")
+    failing_on(old.runner, "podman start mqtt-broker")
+    error = await moved_and_failed(old, new, workload())
+    assert not isinstance(error, TookBack)
+
+
+async def test_a_new_machine_that_could_not_be_removed_is_not_taken_back():
+    old, new = sides([])
+
+    async def prepare():
+        error = RuntimeError("boom")
+        error.left_behind = True
+        raise error
+
+    async def discard(purge):
+        return None
+
+    error = await moved_and_failed(old, new, workload(), prepare=prepare, discard=discard)
+    assert not isinstance(error, TookBack)

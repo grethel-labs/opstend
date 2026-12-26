@@ -152,12 +152,11 @@ async def _on_server(
         [OPSTEND, command], input_data=json.dumps(request).encode(), check=False, timeout=timeout
     )
     if res.code != 0:
+        why = " ".join((res.stderr or res.stdout).split())[-300:] or "–"
+        if command == "libvirt-vm":  # `backends.libvirt_vm.COMMAND`; the others: Proxmox VE
+            raise JobError(tr("libvirt on {node} refused: {reason}", node=server, reason=why))
         raise JobError(
-            tr(
-                "The Proxmox VE server {node} refused: {reason}",
-                node=server,
-                reason=" ".join((res.stderr or res.stdout).split())[-300:] or "–",
-            )
+            tr("The Proxmox VE server {node} refused: {reason}", node=server, reason=why)
         )
     try:
         out = json.loads(res.stdout)

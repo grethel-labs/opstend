@@ -10,6 +10,7 @@ application can take the guest away as well (`unmake`, with the data when purgin
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
@@ -18,6 +19,8 @@ from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
+
+log = logging.getLogger("opstend.guests")
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -100,8 +103,12 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
         guest = await lv.provision(w, server=server, log=log)
     try:
         await _machine_ready(rt, guest.host)
-    except BaseException:
-        await inflight.to_the_end(unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True))
+    except BaseException as exc:
+        try:
+            await inflight.to_the_end(unmake(rt, w, {**guest.doc(), "kind": w.runtime}, purge=True))
+        except Exception as inner:
+            log.warning("removing the guest of %s failed: %s", w.id, inner)
+            exc.left_behind = True  # type: ignore[attr-defined]
         raise
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 

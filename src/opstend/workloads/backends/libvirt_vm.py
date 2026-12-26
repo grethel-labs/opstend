@@ -49,13 +49,31 @@ class Guest:
         return cls(**{k: doc[k] for k in cls.__dataclass_fields__ if k in doc})
 
 
-def not_offered(*, libvirt: bool, kvm: bool) -> str:
+# The package that brings each missing tool, by package manager (`adapters.linux`).
+PACKAGES = {
+    "qemu-img": {"apt": "qemu-utils", "*": "qemu-img"},
+    "seed-tool": {"apt": "genisoimage", "pacman": "libisoburn", "*": "xorriso"},
+}
+
+
+def not_offered(
+    *, libvirt: bool, kvm: bool, missing: list[str] | None = None, manager: str = ""
+) -> str:
     """Why a VM on this host is not offered, in plain words; "" when it is. A host without
     KVM offers containers only."""
     if not kvm:
         return tr("This machine has no KVM (hardware virtualisation), so it runs containers only.")
     if not libvirt:
         return tr("libvirt is not installed on this machine.")
+    if packages := [
+        PACKAGES[tool].get(manager) or PACKAGES[tool]["*"]
+        for tool in missing or []
+        if tool in PACKAGES
+    ]:
+        return tr(
+            "Software for virtual machines is missing on this machine. Install first: {packages}.",
+            packages=", ".join(packages),
+        )
     return ""
 
 
@@ -83,7 +101,13 @@ class LibvirtVmBackend(vm.GuestBackend):
     def unavailable(self, w: Workload, host: Any, store: Any) -> str:
         facts = (host.get("facts") if isinstance(host, dict) else host.facts) or {}
         get = facts.get if isinstance(facts, dict) else lambda k: getattr(facts, k, None)
-        return not_offered(libvirt=bool(get("libvirt")), kvm=bool(get("kvm")))
+        tags = (host.get("tags") if isinstance(host, dict) else host.tags) or []
+        return not_offered(
+            libvirt=bool(get("libvirt")),
+            kvm=bool(get("kvm")),
+            missing=get("vm_missing"),
+            manager=next((t[4:] for t in tags if t.startswith("pkg=")), ""),
+        )
 
     async def provision(
         self,

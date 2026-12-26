@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from opstend import agent, libvirt_vm
+from opstend import agent, directory_vm, libvirt_vm
+from opstend.adapters.runner import Result
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.directory_vm import keypair
@@ -765,3 +766,34 @@ def test_a_new_guest_is_ready_once_its_machine_is_recorded_too(monkeypatch):
     rt: Any = SimpleNamespace(machines={"linux:vm": object()}, store=store)
     asyncio.run(guests._machine_ready(rt, "linux:vm"))
     assert waited == [2]
+
+
+@pytest.mark.parametrize(
+    ("manager", "package"),
+    [("apt", "genisoimage"), ("dnf", "xorriso"), ("pacman", "libisoburn"), ("", "xorriso")],
+)
+def test_a_missing_tool_is_named_with_the_package_of_the_host(manager, package):
+    host = {
+        "facts": {"libvirt": True, "kvm": True, "vm_missing": ["seed-tool"]},
+        "tags": [f"pkg={manager}"] if manager else [],
+    }
+    said = lv.LibvirtVmBackend(None, None).unavailable(None, host, None)
+    assert package in said
+
+
+def test_a_host_that_did_not_say_is_offered_as_before():
+    host = {"facts": {"libvirt": True, "kvm": True}, "tags": ["pkg=apt"]}
+    assert lv.LibvirtVmBackend(None, None).unavailable(None, host, None) == ""
+
+
+@pytest.mark.parametrize(
+    ("command", "names"), [("libvirt-vm", "libvirt on"), ("guest-vm", "Proxmox VE server")]
+)
+async def test_a_refusal_names_what_refused(command, names):
+    class Refuses:
+        async def run(self, argv, **kw):
+            return Result(argv, 1, "", "no tool")
+
+    rt = SimpleNamespace(runner_for=lambda server: Refuses())
+    with pytest.raises(JobError, match=names):
+        await directory_vm.on_server(rt, "node-a", {"action": "create"}, 5, command)

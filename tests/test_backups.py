@@ -12,12 +12,14 @@ from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core import inflight
+from opstend.core.jobs import NOTE
 from opstend.core.models import Host, Node, NodeState, Platform
+from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
-from opstend.workloads import backups, transfer
+from opstend.workloads import backups, locations, transfer
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
@@ -1964,3 +1966,69 @@ async def test_the_job_says_that_the_backup_stayed_on_the_same_machine(monkeypat
     for result in (done, restored):
         assert (said in str(result[NOTE])) if said else (NOTE not in result)
     assert other_host_away(store, app()) is (said == AWAY)
+
+
+# --- the copy outside that follows (#904) ------------------------------------------------
+
+
+def _outside_place(store, ident="l1", **checked):
+    doc = {"id": ident, "name": f"Place {ident}", "kind": "sftp", "checked": checked}
+    store.put(locations.KIND, ident, doc)
+    rules = {"backup": {"targets": [{"location": ident}]}}
+    store.set_meta(locations.RULES, json.dumps(rules))
+
+
+def _policy(store, **change):
+    store.set_meta("policy", Policy(**change).model_dump_json())
+
+
+@pytest.mark.parametrize(
+    ("case", "follows"),
+    [
+        ("a place", True),
+        ("no place", False),
+        ("not asked for", False),
+        ("not tested yet", False),
+        ("the last copy failed", False),
+        ("a later copy arrived", True),
+        ("no machine reaches it", False),
+        ("copies wait for approval", False),
+        ("the kill switch is on", False),
+    ],
+)
+async def test_the_note_promises_a_copy_outside_only_when_one_comes(monkeypatch, case, follows):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log: list[str] = []
+    store = cluster(("a", "home", NodeState.HEALTHY, False))
+    changes = {}
+    if case == "not asked for":
+        changes["backup"] = {"outside": "none"}
+    store.put("workload", "notes", app(**changes))
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    record = await ops.backup("notes")
+    if case != "no place":
+        checked = {"not tested yet": {"pending": True}, "no machine reaches it": {
+            "reachable_from": []}}.get(case, {})  # fmt: skip
+        _outside_place(store, **checked)
+    copies = {
+        "the last copy failed": [("failed", "2026-01-02T00:00:00+00:00")],
+        "a later copy arrived": [
+            ("failed", "2026-01-02T00:00:00+00:00"),
+            ("copied", "2026-01-03T00:00:00+00:00"),
+        ],
+    }.get(case, [])
+    for n, (state, at) in enumerate(copies):
+        old = record.model_copy(
+            update={"id": f"old{n}", "outside": {"l1": {"state": state, "at": at}}}
+        )
+        store.put("backup", old.id, old.model_dump(mode="json"))
+    if case == "copies wait for approval":
+        _policy(store, autonomy={Category.BACKUP: Autonomy.PROPOSE})
+    if case == "the kill switch is on":
+        _policy(store, kill_switch=True)
+
+    note = str(ops.kept_here(record)[NOTE])
+    assert ("Place l1" in note) is follows
+    assert ("does not survive" in note) is not follows
