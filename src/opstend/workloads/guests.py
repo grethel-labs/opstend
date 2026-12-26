@@ -89,13 +89,12 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
         if adapter is None:
             raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
         await check_role(adapter)
+        own = on_node.node_of(rt.store, host_id)  # the Linux host itself may be the node
         pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
         guest = await pve.provision(
             w,
             server=server,
-            pve_node=own[1]
-            if (own := on_node.node_of(rt.store, host_id))
-            else str(host.get("name") or ""),
+            pve_node=str(host.get("name") or "") if own is None else own[1],
             bridge=_bridge(rt, host_id),
             log=log,
         )

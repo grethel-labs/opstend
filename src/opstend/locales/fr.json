@@ -4457,6 +4457,7 @@
  "The host change request has conflicting fields.": "Les champs de la demande de modification de l’hôte sont incompatibles.",
  "The host connects to your network (port forward on the router)": "L'hôte se connecte à votre réseau (redirection de port sur le routeur)",
  "The host connects to {endpoint}.": "L'hôte se connecte à {endpoint}.",
+ "The host could not confirm that {address} belongs to the virtual machine of {name}, so none of its ports were passed on to it.": "L'hôte n'a pas pu confirmer que {address} appartient à la machine virtuelle de {name} ; aucun de ses ports ne lui a donc été transmis.",
  "The host could not install Podman or its container DNS dependency. Check the host's package manager and configured repositories, then retry setup.": "L’hôte n’a pas pu installer Podman ou sa dépendance DNS pour les conteneurs. Vérifiez le gestionnaire de paquets et les dépôts configurés sur l’hôte, puis relancez la configuration.",
  "The host did not let OpsTend change the owner of a file of {service}: {why}": "L'hôte n'a pas laissé OpsTend changer le propriétaire d'un fichier de {service} : {why}",
  "The host does not answer.": "L'hôte ne répond pas.",

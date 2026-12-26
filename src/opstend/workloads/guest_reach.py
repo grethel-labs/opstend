@@ -40,20 +40,15 @@ async def _run(side: Side, steps: list[Any]) -> None:
         await side.runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
 
+async def _close(side: Side, w: Workload, port: int) -> None:
+    for argv in guest_forward.close_plan(w, port):
+        await side.runner.run(argv, check=False)
+
+
 async def _confirm(side: Side, w: Workload, address: str, port: int) -> None:
     """The host talks to the address and then says which card answered."""
-    net = guest_forward.network_name(w)
-    await side.runner.run(["podman", "network", "create", net], check=False)
-    await side.runner.run(
-        ["podman", "pull", "--quiet", ingress.IMAGE], check=False, timeout=600
-    )  # fmt: skip
-    await side.runner.run(
-        ["podman", "run", "--rm", "--network", net, "--cap-drop=ALL",
-         "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
-         "--entrypoint", "busybox", ingress.IMAGE,
-         "nc", "-z", "-w", "2", address, str(port)],
-        check=False, timeout=60,
-    )  # fmt: skip
+    for argv in guest_forward.knock_plan(w, address, port):
+        await side.runner.run(argv, check=False, timeout=600)
     found = await side.runner.run(["ip", "-4", "-j", "neigh", "show", address], timeout=20)
     mac = str((w.guest or {}).get("mac") or "").lower()
     seen = {str(e.get("lladdr", "")).lower() for e in json.loads(found.stdout or "[]")}
@@ -80,12 +75,7 @@ async def reach(rt: Runtime, w: Workload) -> dict[str, Any]:
     ways = guest_forward.ways_for(w, {"*": address}, inside_ports=True)
     await _confirm(side, w, address, ways[0].target_port)
     for gone in set((guest.get("forwarded") or {}).get("ports") or []) - set(ports):
-        await side.runner.run(
-            ["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, gone)], check=False
-        )
-        await side.runner.run(
-            ["podman", "secret", "rm", ingress.config_name(w.id, gone)], check=False
-        )
+        await _close(side, w, gone)
     kept = {"host": side.host_id, "ports": ports}
     w.guest = {**guest, "forwarded": kept}
     bind = w.bind(side.address)
@@ -103,13 +93,6 @@ async def unreach(rt: Runtime, w: Workload) -> None:
         return
     side, _host = side_of(rt, str(kept["host"]))
     for gone in kept.get("ports") or []:
-        await side.runner.run(
-            ["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, gone)], check=False
-        )
-        await side.runner.run(
-            ["podman", "secret", "rm", ingress.config_name(w.id, gone)], check=False
-        )
-    await side.runner.run(
-        ["podman", "network", "rm", "-f", guest_forward.network_name(w)], check=False
-    )
+        await _close(side, w, gone)
+    await side.runner.run(guest_forward.drop_network(w), check=False)
     w.guest = {k: v for k, v in (w.guest or {}).items() if k != "forwarded"}
