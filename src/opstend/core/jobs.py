@@ -472,6 +472,9 @@ class Engine:
             step.effect = await action.preview(step.params, ctx)
             if not step.title:
                 step.title = step.effect
+        if not job.reason and len(job.steps) == 1:  # an action may say why by itself
+            why = getattr(self.registry.get(job.steps[0].action), "reason", None)
+            job.reason = why(job.steps[0].params) if callable(why) else ""
         job.fingerprint = self._fingerprint(job)
         job.drafted_by = DRAFTED_BY.get()
         auto_approve = auto_approve and not needs_a_person(job)

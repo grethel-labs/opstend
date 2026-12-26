@@ -150,6 +150,19 @@ def _masked(text: str, hidden: tuple[str, ...]) -> str:
     return _USERINFO.sub("://***@", text)
 
 
+def _without_logins(text: str, secrets: dict[str, str]) -> str:
+    """`text` without any line or setting of a storage's secrets, for a message that a
+    person reads: a program is not trusted to keep them to itself."""
+    values: list[str] = []
+    for secret in secrets.values():
+        for line in str(secret).splitlines():
+            values += [line.strip(), line.partition("=")[2].strip()]
+    for value in sorted(values, key=len, reverse=True):
+        if len(value) >= _LOOSE_MASK and not value.startswith("-----"):
+            text = text.replace(value, "***")
+    return _masked(text, ())
+
+
 def _need(pattern: re.Pattern[str], value: Any, what: str) -> str:
     text = str(value or "")
     if not pattern.fullmatch(text) or ".." in text:
@@ -1225,7 +1238,11 @@ def perform(
                 if operation == "state-fetch":
                     answer = fetch_state(restic, request, private)
                 elif operation == "audit":
-                    answer = push_audit(restic, request, private)
+                    try:
+                        answer = push_audit(restic, request, private)
+                    except OffsiteError as exc:  # its words reach a job's page
+                        message = _without_logins(str(exc), secrets)
+                        raise OffsiteError(message, kind=exc.kind) from None
                 elif operation == "verify":
                     answer = verify(restic, request, private)
                 elif operation == "about":

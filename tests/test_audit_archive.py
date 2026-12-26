@@ -13,7 +13,7 @@ import pytest
 from opstend.config import Config
 from opstend.core import audit
 from opstend.core.audit import AuditLog, chain_holds, read_export
-from opstend.core.jobs import StepFailed
+from opstend.core.jobs import ActionRegistry, Engine, Job, Step, StepFailed
 from opstend.core.models import Node
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
@@ -431,3 +431,32 @@ async def test_a_copy_that_comes_back_wrong_is_told_apart_from_a_storage_that_is
     assert ("does not match the original" in str(stopped.value)) is damaged
     assert ("could not be reached or used" in str(stopped.value)) is not damaged
     assert targets(rt.audit) == ["user/0", "user/1"]
+
+
+async def test_a_job_started_by_hand_has_the_reason_the_proposed_one_has(tmp_path, monkeypatch):
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=Storage())
+    reg = ActionRegistry()
+    reg.register(audit_archive.Archive(rt))
+    engine = Engine(rt.store, AuditLog(), reg)
+    steps = [Step(action=audit_archive.ACTION, params={"location": "l1"})]
+    job = await engine.preview(Job(title="t", category="audit", target="audit", steps=steps))
+    assert job.reason == "The log holds entries of 2024, which is over"
+    kept = await engine.preview(
+        Job(title="t", category="audit", target="audit", steps=steps, reason="mine")
+    )
+    assert kept.reason == "mine"
+
+
+def test_no_login_of_the_storage_reaches_what_a_person_reads(tmp_path, monkeypatch):
+    key = "-----BEGIN OPENSSH PRIVATE KEY-----\nmadeUpKeyLine0123456789\n-----END-----"
+    secrets = {"login": "made-up-password", "secret_key": "madeUpSecretKey42", "ssh_key": key}
+    said = "Fatal: refused made-up-password madeUpSecretKey42 madeUpKeyLine0123456789 at x"
+
+    def refuse(*_):
+        raise offsite.OffsiteError(said, kind="damaged")
+
+    monkeypatch.setattr(offsite, "push_audit", refuse)
+    monkeypatch.setattr(offsite, "repository", lambda *a, **k: ("repo", {}, []))
+    with pytest.raises(offsite.OffsiteError) as failed:
+        offsite.handle({"op": "audit", "target": {"kind": "rest"}, "secrets": secrets})
+    assert str(failed.value) == "Fatal: refused *** *** *** at x" and failed.value.kind == "damaged"

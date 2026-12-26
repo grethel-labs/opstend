@@ -223,6 +223,19 @@ class Archive:
     def survives_restart(self, params: dict[str, Any]) -> bool:
         return True
 
+    def reason(self, params: dict[str, Any]) -> str:
+        """Why the job is there, also when somebody started it by hand."""
+        year = self._over()
+        if year is None:
+            return ""
+        return tr("The log holds entries of {year}, which is over", year=str(year))
+
+    def _over(self) -> int | None:
+        """The oldest year that is over and still on a controller, as far as known."""
+        over = json.loads(self.rt.store.meta(FINISHED) or "{}")
+        over[self.rt.config.node.id] = self.rt.audit.finished_year()
+        return min((y for y in over.values() if y), default=None)
+
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         loc = locations.get(self.rt.store, str(params.get("location", "")))
         if loc is None or loc.id != chosen(self.rt.store):
@@ -233,12 +246,10 @@ class Archive:
             "those entries from itself. The entries of this year stay.",
             location=loc.name,
         )
-        over = json.loads(self.rt.store.meta(FINISHED) or "{}")
-        over[self.rt.config.node.id] = self.rt.audit.finished_year()
-        years = [y for y in over.values() if y]
-        if not years:
+        over = self._over()
+        if over is None:
             return what
-        year = tr("The log holds entries of {year}, which is over.", year=str(min(years)))
+        year = tr("The log holds entries of {year}, which is over.", year=str(over))
         return joined([what, year], " ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
