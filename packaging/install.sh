@@ -503,7 +503,7 @@ fi
 ok=no
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   # Bounded: a port that drops packets or a service that hangs must not hold this up.
-  if curl -fsk --connect-timeout 3 --max-time 5 -o /dev/null https://127.0.0.1:8443/api/session; then ok=yes; break; fi
+  if SESSION="$(curl -fsk --connect-timeout 3 --max-time 5 https://127.0.0.1:8443/api/session)"; then ok=yes; break; fi
   sleep 2
 done
 if [ "$ok" != "yes" ]; then
@@ -512,7 +512,7 @@ if [ "$ok" != "yes" ]; then
     ln -sfn "$PREV" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
     [ "$INIT" = "systemd" ] && systemctl restart opstend.service || rc-service opstend restart
   fi
-  die "OpsTend did not answer on port 8443; see the service log"
+  die "OpsTend did not answer on port 8443; see the service log (not set up yet? sudo $PREFIX/current/bin/opstend setup-code shows the code)"
 fi
 
 URL="https://${ADDR:-$(hostname)}:8443"
@@ -522,7 +522,13 @@ elif [ -n "$APPLY" ]; then
   say "applying $APPLY"
   "$PREFIX/current/bin/opstend" apply -f "$APPLY" --yes || die "could not apply $APPLY (OpsTend itself is installed)"
 fi
+# The link only while the node says it is fresh: a member of a cluster takes no code (#916).
+FRESH=no
 if [ -f "$DATA/setup-code" ] && [ -z "$JOIN" ]; then
+  FRESH="$(printf '%s' "$SESSION" | "$REL/bin/python" -I -c 'import json, sys; print("yes" if json.load(sys.stdin).get("setup") else "no")' 2>/dev/null)" \
+    || FRESH=unknown
+fi
+if [ "$FRESH" = yes ]; then
   CODE="$(cat "$DATA/setup-code")"
   FP="$("$REL/bin/python" -c 'import hashlib, ssl; print(":".join(f"{b:02X}" for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(open("/etc/opstend/tls.crt").read())).digest()))')"
   say "ready. Open this link to set it up (new, or connected to your existing OpsTend):"
@@ -531,4 +537,5 @@ if [ -f "$DATA/setup-code" ] && [ -z "$JOIN" ]; then
   say "certificate SHA-256:  $FP"
 else
   say "ready: $URL"
+  [ "$FRESH" != unknown ] || say "not set up yet? sudo $PREFIX/current/bin/opstend setup-code shows the code"
 fi

@@ -80,6 +80,9 @@ def parse_os_release(text: str) -> dict[str, str]:
     return out
 
 
+SEED_TOOLS = ("genisoimage", "xorriso", "mkisofs")
+
+
 def package_manager_for(os_release: dict[str, str]) -> str:
     ids = {os_release.get("ID", "")} | set(os_release.get("ID_LIKE", "").split())
     if ids & {"debian", "ubuntu", "raspbian", "linuxmint", "pop"}:
@@ -401,6 +404,7 @@ class HostFacts:
     podman_version: str = ""
     libvirt: bool = False
     kvm: bool = False  # the processor can virtualise (vmx or svm)
+    vm_missing: list[str] | None = None  # see `core.models.Facts.vm_missing`
     # The version of Proxmox VE (its package pve-manager); "" when it is none, None when
     # it was not read (not a dpkg system, or an agent of an earlier version).
     proxmox: str | None = None
@@ -691,6 +695,19 @@ class Linux:
     async def _out(self, argv: list[str], check: bool = True) -> str:
         return (await self.runner.run(argv, check=check)).stdout
 
+    async def _vm_missing(self) -> list[str]:
+        async def there(argv: list[str]) -> bool:
+            try:
+                return (await self.runner.run(argv, check=False)).code != 127  # not installed
+            except FileNotFoundError:
+                return False
+
+        missing = [] if await there(["qemu-img", "--version"]) else ["qemu-img"]
+        for tool in SEED_TOOLS:
+            if await there([tool, "-version" if tool == "xorriso" else "--version"]):
+                return missing
+        return [*missing, "seed-tool"]
+
     async def detect(self) -> HostFacts:
         f = HostFacts()
         f.os = parse_os_release(await self._out(["cat", "/etc/os-release"]))
@@ -709,6 +726,10 @@ class Linux:
         f.podman = podman.code == 0
         f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
+        if f.libvirt:
+            # An older agent refuses the question: not known.
+            with contextlib.suppress(CommandError, PermissionError, OSError):
+                f.vm_missing = await self._vm_missing()
         if f.manager == "apt":
             with contextlib.suppress(CommandError, PermissionError, OSError):
                 pve = await self.runner.run(PVE_QUERY, check=False)
@@ -833,6 +854,7 @@ class Linux:
                     proxmox=f.proxmox,
                     libvirt=f.libvirt,
                     kvm=f.kvm,
+                    vm_missing=f.vm_missing,
                 ),
                 tags=[
                     f"arch={f.arch}",

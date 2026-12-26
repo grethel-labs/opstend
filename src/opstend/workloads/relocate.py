@@ -34,11 +34,12 @@ from pydantic import Field
 from opstend import agent_rules
 from opstend.adapters.runner import CommandError, Runner
 from opstend.core import inflight
+from opstend.core.jobs import TookBack
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import apply_settings, ingress, manager, plan, volume_owner
-from opstend.workloads.backends import Backend, Kind, runtime_of
+from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import volume_owners
@@ -187,7 +188,7 @@ def preview(
     ]
     seconds = None if data_bytes is None else max(10, round(data_bytes / COPY_RATE / 4) + 10)
     keeps: list[str] = []
-    if ports:
+    if ports and to_runtime not in VM_RUNTIMES:  # nothing passes them on to a VM (#921)
         keeps.append(
             tr(
                 "The ports on the host stay the same: the host passes them on to the new "
@@ -470,6 +471,8 @@ async def relocate(
     undo_reach: Callable[[], Awaitable[None]] | None = None
     made = False
     begun = False  # whether anything of the new units may have been made
+    # What could not be put back: the job says "taken back" only when this stays empty.
+    left: list[str] = []
 
     async def clean_target() -> None:
         nonlocal undo_reach
@@ -477,6 +480,7 @@ async def relocate(
             try:
                 await undo_reach()
             except Exception as exc:  # the rest is cleaned in any case
+                left.append("reach")
                 log.warning("undoing the reachability of %s failed: %s", current.id, exc)
             undo_reach = None
         # Only what this move made itself, and never where the new units would be the old
@@ -485,13 +489,20 @@ async def relocate(
         same_place = target.side.host_id == source.host_id and (
             target.prepare is not None or there.name == backend.name
         )
-        if begun and not same_place:
+        if begun and same_place:
+            left.append("units")
+        elif begun:
             try:
                 await there.remove(moved, target.side.runner, purge=True)
             except Exception as exc:
+                left.append("units")
                 log.warning("removing the new units of %s failed: %s", current.id, exc)
         if made and target.discard is not None:
             await target.discard(True)
+
+    def failure(text: str, exc: BaseException) -> RuntimeError:
+        clean = not left and not getattr(exc, "left_behind", False)
+        return TookBack(text) if clean else RuntimeError(text)
 
     stats = {"bytes": 0, "final_bytes": 0}
     try:
@@ -532,9 +543,12 @@ async def relocate(
             )
             passes[volume] = out["manifest"]
             stats["bytes"] += out["bytes"]
-    except BaseException:
+    except BaseException as exc:
         await inflight.to_the_end(clean_target())
-        raise
+        if not isinstance(exc, Exception):
+            raise  # the job was ended: it says so
+        why = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc, 300)
+        raise failure(why, exc) from exc
 
     stopped_at = time.monotonic()
     old_address_removed = False
@@ -592,10 +606,15 @@ async def relocate(
         async def way_back() -> None:
             await clean_target()
             if current.address and old_address_removed:
-                await _address(source.runner, "add", current.address, check=False)
+                try:
+                    await _address(source.runner, "add", current.address)
+                except Exception as inner:
+                    left.append("address")
+                    log.warning("the old address of %s is not back: %s", current.id, inner)
             try:
                 await restore_forwarders(backend, current, source, vault, restore_old)
             except Exception as inner:  # the units must start in any case
+                left.append("forwarders")
                 log.warning("making the old forwarders of %s again failed: %s", current.id, inner)
             if off:
                 try:
@@ -603,18 +622,26 @@ async def relocate(
                         backend, source.runner, current, off, "always" if was_running else "no"
                     )
                 except Exception as inner:  # it starts below in any case
+                    left.append("policy")
                     log.warning("restart policy of %s not set back: %s", current.id, inner)
             if was_running:
                 await backend.start_all(source.runner, names, current.network_name, check=False)
+                try:  # `check=False` says nothing: look whether it runs
+                    if await wait_running(backend, source.runner, names, sleep=sleep):
+                        left.append("not running")
+                except Exception as inner:
+                    left.append("not running")
+                    log.warning("whether %s runs again is not known: %s", current.id, inner)
 
         await inflight.to_the_end(way_back())
         if isinstance(exc, asyncio.CancelledError):
             raise  # the job was ended: it says so
-        raise RuntimeError(
+        raise failure(
             tr(
                 "The move failed and the application runs in its old place again: {error}",
                 error=said(exc, 300),
-            )
+            ),
+            exc,
         ) from exc
 
     switched = now()
@@ -645,9 +672,11 @@ def backend_of(w: Workload) -> Backend:
 
 
 def names_of(backend: Backend, w: Workload) -> list[str]:
-    """The units of `w` in the order they start, with the entry forwarders left to the
-    ingress code (they are not units of a guest)."""
-    return [n for n in backend.units(w) if "-in-" not in n or backend.kind == Kind.CONTAINER]
+    """The units of `w` in the order they start. A place that publishes on its own host
+    (Podman, also in a virtual machine) has its entry forwarders among them; where each
+    unit has an address of its own, they are left to the ingress code (#921)."""
+    own = getattr(backend, "publishes_on_host", True)
+    return [n for n in backend.units(w) if own or "-in-" not in n]
 
 
 async def keep_reach(w: Workload, side: Side) -> None:

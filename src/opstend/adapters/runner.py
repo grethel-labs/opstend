@@ -51,6 +51,10 @@ ALLOWED = {
     "podman",
     "docker",
     "virsh",
+    "qemu-img",  # this and the next three: only `--version` (agent_rules)
+    "genisoimage",
+    "xorriso",
+    "mkisofs",
     "qm",
     "pct",
     "pvesh",

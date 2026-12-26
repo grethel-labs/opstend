@@ -1,6 +1,8 @@
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -292,3 +294,33 @@ def test_every_download_goes_through_fetch_and_nothing_is_checked_less():
         '|| die "signature of SHA256SUMS is not valid"',
     ):
         assert check in text, check
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("answer", "link", "hint"),
+    [
+        ('{"setup": true}', True, False),
+        ('{"setup": false}', False, False),  # joined, or set up already (#916)
+        ("<html>", False, True),  # no readable answer: no link on a guess
+    ],
+)
+def test_the_setup_link_shows_only_while_the_node_is_fresh(tmp_path, answer, link, hint):
+    text = INSTALLER.read_text()
+    block = text[text.index("\nFRESH=no\n") :]
+    (tmp_path / "setup-code").write_text("ABCD-EFGH-JKMN\n")
+    (tmp_path / "bin").mkdir()
+    python = tmp_path / "bin" / "python"
+    python.write_text(
+        f'#!/bin/sh\ncase "$*" in *ssl*) echo AA:BB ;; *) exec {sys.executable} "$@" ;; esac\n'
+    )
+    python.chmod(0o755)
+    script = (
+        f'DATA={tmp_path}; REL={tmp_path}; PREFIX=/opt/x; URL=https://h:8443; JOIN=""\n'
+        'say() { printf "%s\\n" "$*"; }\n'
+        f"SESSION={shlex.quote(answer)}\n" + block
+    )
+    out = subprocess.run(["sh", "-c", script], capture_output=True, text=True, check=True).stdout  # noqa: S607
+    assert ("code=ABCD-EFGH-JKMN" in out) is link
+    assert ("opstend setup-code" in out) is (link or hint)
+    assert "https://h:8443" in out

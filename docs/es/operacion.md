@@ -269,6 +269,15 @@ seguridad.
 - Ambos hosts deben ejecutar OpsTend, y las aplicaciones con rutas directas a otras
   aplicaciones no se pueden mover.
 
+Una máquina virtual en un host con libvirt también necesita `qemu-img` y una herramienta
+que crea el disco de cloud-init (`genisoimage` o `xorriso`). Si falta alguna, la oferta y
+la vista previa indican el paquete que hay que instalar primero.
+
+Por ahora, a una máquina virtual de libvirt solo se llega desde el equipo que la ejecuta,
+también en el caso de una aplicación instalada directamente en ella. Una aplicación todavía no
+puede trasladarse a una máquina virtual si se accede a ella por un puerto de su host o está
+publicada, o si esta y otras aplicaciones se comunican directamente o como servicio.
+
 ## Alta disponibilidad con Proxmox
 
 **Sistemas → Clústeres de Proxmox** muestra el quórum, los votos y las VM y contenedores

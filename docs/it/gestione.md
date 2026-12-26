@@ -272,6 +272,15 @@ torna a girare sul vecchio host. I vecchi volumi restano lì come copia di sicur
 - Su entrambi gli host deve girare OpsTend, e le applicazioni con percorsi diretti verso
   altre applicazioni non possono essere spostate.
 
+Una macchina virtuale su un host con libvirt ha bisogno anche di `qemu-img` e di uno
+strumento che crea il disco cloud-init (`genisoimage` o `xorriso`). Se ne manca uno,
+l'offerta e l'anteprima indicano il pacchetto da installare prima.
+
+Per ora una macchina virtuale su libvirt è raggiungibile solo dal computer che la esegue,
+anche per un'applicazione installata direttamente al suo interno. Un'applicazione non può
+ancora spostarsi in una macchina virtuale se è raggiunta da una porta del suo host o è
+pubblicata, o se essa e altre applicazioni si raggiungono direttamente o come servizio.
+
 ## Alta disponibilità con Proxmox
 
 **Sistemi → Cluster Proxmox** mostra quorum, voti e VM e container protetti. Seleziona

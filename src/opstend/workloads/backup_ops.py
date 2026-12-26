@@ -20,6 +20,7 @@ from opstend.core import inflight
 from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
+from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import tr
@@ -39,7 +40,7 @@ from opstend.workloads.backends import backend_for
 from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreTest
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
-from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
+from opstend.workloads.models import Environment, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side
 from opstend.workloads.plan import match_devices
 
@@ -350,7 +351,14 @@ class BackupOps:
         if record is None or record.stored_on != record.host_id:
             return {}
         host = name_of(self.store, record.host_id)
-        if second_host(self.store, self.workload(record.workload_id)):
+        if places := self._copy_follows(record):
+            note = tr(
+                "The backup of {name} stayed on {host}, the machine it runs on. A copy to {places} follows by itself; the backups of the application show whether it arrived.",
+                name=record.name,
+                host=host,
+                places=", ".join(places),
+            )  # fmt: skip
+        elif second_host(self.store, self.workload(record.workload_id)):
             note = tr(
                 "The backup of {name} stayed on {host}, the machine it runs on, because no other host can take it right now. It does not survive the loss of that machine.",
                 name=record.name,
@@ -363,6 +371,29 @@ class BackupOps:
                 host=host,
             )  # fmt: skip
         return {NOTE: note}
+
+    def _copy_follows(self, record: Backup) -> list[str]:
+        """The storage locations outside that OpsTend copies this backup to by itself
+        (`selfmanage.backups`): none when no copy starts without a person, and not one
+        whose last copy of this application failed."""
+        policy = stored(self.store.meta("policy"), None)
+        level = Autonomy(policy.autonomy.get(Category.BACKUP, Autonomy.PROPOSE))
+        if policy.kill_switch or level is not Autonomy.AUTO:
+            return []
+        w = self.workload(record.workload_id)
+        node = self.store.get("node", record.node_id)
+        if w.environment != Environment.PRODUCTION or not node:
+            return []
+        if not outside.may_copy(Node.model_validate(node)):
+            return []
+        mine = [b.model_dump(mode="json") for b in self.records(w.id)]
+        places = []
+        for loc in locations.wanted(locations.ready_targets(self.store), w.backup.outside):
+            tried = [state for b in mine if (state := locations.copy_state(b, loc))]
+            last = max(tried, key=lambda state: str(state.get("at") or ""), default={})
+            if locations.reaches(loc, record.node_id) and last.get("state") != "failed":
+                places.append(loc.name)
+        return places
 
     async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
         """Deal with backups a keeping host holds without a record there. One whose record

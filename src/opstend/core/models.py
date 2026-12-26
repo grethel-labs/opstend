@@ -214,6 +214,9 @@ class Facts(Stored):
     # Whether libvirt is installed and whether the machine has KVM (None: not read).
     libvirt: bool | None = None
     kvm: bool | None = None
+    # What a virtual machine needs on it and is not there: "qemu-img", "seed-tool" (the
+    # tool that makes the cloud-init disk). None: not read (also an older agent).
+    vm_missing: list[str] | None = None
 
 
 class ProxmoxSide(Stored):

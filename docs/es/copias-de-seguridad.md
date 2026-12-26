@@ -47,6 +47,10 @@ la aplicación. La tarea que la hizo lo dice en su resultado, y si el segundo ho
 o no hay ninguno. La sección **Copias de seguridad** de la aplicación dice lo mismo. Una copia
 así no sobrevive a la pérdida de esa máquina.
 
+Si una ubicación de almacenamiento externa recibe la copia por sí sola, el trabajo dice en su lugar que la copia sigue.
+
+Mientras OpsTend detiene su propio OpenBao para una copia de seguridad o una actualización, los trabajos que necesitan un secreto esperan para empezar, y ese trabajo espera a los que ya están en marcha (como máximo 2 horas).
+
 **Cada copia añade solo lo que ha cambiado.** Solo lo que ha cambiado pasa por la red, y
 restic guarda una sola vez los datos que ya están en el repositorio. Siete copias
 nocturnas de un volumen de 1,3 GB que cambia poco ocupan unos 1,3 GB en el repositorio

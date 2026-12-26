@@ -44,6 +44,10 @@ made it says so in its result, and whether the second host is only away or there
 application's **Backups** section says the same. Such a backup does not survive the loss of
 that machine.
 
+When a storage location outside takes the copy by itself, the job says that the copy follows instead.
+
+While OpsTend stops its own OpenBao for a backup or an update, jobs that need a secret wait with their start, and that job waits for those already running (at most 2 hours).
+
 **Each backup adds only what changed.** Only what changed crosses the network, and restic
 stores data that is already in the repository once. Seven nightly backups of a volume of
 1.3 GB in which little changes need about 1.3 GB in the repository (less, as restic
