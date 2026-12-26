@@ -1586,6 +1586,7 @@
  "If it does not answer, no new flaws are found until it is back.": "Se non risponde, non si trovano nuove vulnerabilità finché non torna.",
  "If its disk fails, its data is lost.": "Se il suo disco si guasta, i suoi dati vanno persi.",
  "If its host is gone": "Se il suo host è sparito",
+ "If the virtual machine or system container of {name} is switched off, start it first and then clean up.": "Se la macchina virtuale o il container di sistema di {name} è spento, avvialo prima e poi fai pulizia.",
  "If this is taken back, the policies are made anew, at the end of the order.": "Se questo viene annullato, le regole vengono ricreate, alla fine dell'ordine.",
  "If this machine routes between your networks, OpsTend shows them with their clients and can block traffic between them.": "Se questa macchina instrada tra le tue reti, OpsTend le mostra con i loro client e può bloccare il traffico tra di esse.",
  "If this switch fails, the control plane loses its majority and automatic repairs pause until it returns. Connect one voter to another switch.": "Se questo switch si guasta, il piano di controllo perde la maggioranza e le riparazioni automatiche si fermano finché non torna. Collega un votante a un altro switch.",

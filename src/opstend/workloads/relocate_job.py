@@ -379,14 +379,20 @@ class Clean:
             backend = backends.backend_for(w, None, {"rt": self.rt})
             missing = [v for v in volumes if not await backend.volume_exists(side.runner, v)]
         except Exception as exc:
-            raise JobError(
-                tr(
-                    "Nothing was deleted: it could not be checked whether {name} has its data "
-                    "in its new place: {why}",
+            text = tr(
+                "Nothing was deleted: it could not be checked whether {name} has its data "
+                "in its new place: {why}",
+                name=w.name,
+                why=said(exc, 200),
+            )
+            if w.guest:
+                hint = tr(
+                    "If the virtual machine or system container of {name} is switched off, "
+                    "start it first and then clean up.",
                     name=w.name,
-                    why=said(exc, 200),
                 )
-            ) from exc
+                text = f"{text} {hint}"
+            raise JobError(text) from exc
         if missing:
             raise JobError(
                 tr(
@@ -409,7 +415,11 @@ class Clean:
         else:
             side, _host = side_of(rt, record.to_host)
             await backends.backend_for(gone).remove(gone, side.runner, purge=True)
-            await relocate.keep_reach(w, side_of(rt, record.from_host)[0])
+        old_side = side_of(rt, record.from_host)[0]
+        if record.to_host == record.from_host:
+            await relocate.old_ways_in(backends.backend_for(w), w, old_side, rt.vault)
+        else:
+            await relocate.keep_reach(w, old_side)
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)

@@ -684,3 +684,66 @@ async def test_the_old_copy_goes_only_once_the_new_place_holds_the_data(monkeypa
             await job._data_is_there(w)
     else:
         await job._data_is_there(w)
+
+
+# -- a new place on the same host, with no published ports of its own (LXC) ------------
+
+
+@pytest.mark.parametrize("failing", ["", "podman start mqtt-broker"])
+async def test_a_failed_way_back_on_the_same_host_gives_the_new_place_its_ports_again(
+    monkeypatch, failing
+):
+    """The old copy's forwarders, of the same names, had replaced those of the new place
+    and were stopped with it: without them it runs and nobody reaches it."""
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+    target = target_for(w, old)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    target.workload.runtime = "proxmox-lxc"
+    log.clear()
+
+    async def forward(moved, _runner, _bind):
+        log.append(f"forwarders to {moved.runtime}")
+
+    monkeypatch.setattr(relocate.manager, "forward_ports", forward)
+    real, starts = old.runner.run, []
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "start", "mqtt-broker"]:
+            starts.append(1)
+            # The old copy does not start; with `failing`, the new place does not either.
+            if len(starts) == 1 or failing:
+                log.append("a: failed start")
+                raise RuntimeError("boom")
+        return await real(argv, **kw)
+
+    old.runner.run = run
+    with pytest.raises(RuntimeError):
+        await back(record, target, old, log)
+    stopped = max(i for i, x in enumerate(log) if x.startswith("a: podman stop"))
+    assert "forwarders to proxmox-lxc" in log[stopped:], log
+
+
+async def test_removing_what_is_left_on_the_same_host_leaves_the_ports_of_the_old_copy(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    from opstend.workloads import relocate_job
+
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+    record = relocate.Relocation(
+        workload=w.id, from_runtime="podman", to_runtime="proxmox-lxc",
+        from_host=w.host_id, to_host=w.host_id, state=relocate.State.LEFT,
+        before=w.model_dump(mode="json"),
+    )  # fmt: skip
+    store = SimpleNamespace(get=lambda *_: w.model_dump(mode="json"))
+    monkeypatch.setattr(relocate_job, "side_of", lambda *_: (old, None))
+    await relocate_job.Clean(SimpleNamespace(store=store, vault=None))._remove_left(record)
+    removed = max(i for i, x in enumerate(log) if "podman rm" in x and "mqtt-in-1883" in x)
+    after = log[removed + 1 :]
+    assert any("--name mqtt-in-1883" in x for x in after), log
+    assert any(x.startswith("a: podman start") and "mqtt-in-1883" in x for x in after), log

@@ -710,6 +710,21 @@ async def restore_forwarders(
     await backend.execute(steps, side.runner, vault)
 
 
+async def old_ways_in(
+    backend: Backend,
+    w: Workload,
+    side: Side,
+    vault: Vault,
+    restore: Callable[[], Awaitable[None]] | None = None,
+) -> None:
+    """A new place on the same host, once removed, took what passes the ports on to the old
+    copy with it (the names are the same): make that again and start the old copy."""
+    await restore_forwarders(backend, w, side, vault, restore)
+    await keep_reach(w, side)
+    if w.state != "stopped":
+        await backend.start_all(side.runner, backend.units(w), w.network_name, check=False)
+
+
 async def go_back(
     record: Relocation,
     now_workload: Workload,
@@ -806,10 +821,19 @@ async def go_back(
                 log.warning("the old copy of %s was not set back: %s", before.id, inner)
             if now_workload.address:
                 await _address(new.side.runner, "add", now_workload.address, check=False)
-            if was_running:
-                await new_backend.start_all(
-                    new.side.runner, new_names, now_workload.network_name, check=False
-                )
+            try:
+                if was_running:
+                    await new_backend.start_all(
+                        new.side.runner, new_names, now_workload.network_name, check=False
+                    )
+            except Exception as inner:  # the job says why the way back failed, not this
+                log.warning("the new place of %s did not start: %s", before.id, inner)
+            # On the same host the old copy's ways in had the same names and replaced those
+            # of a new place that publishes no port of its own.
+            try:
+                await keep_reach(now_workload, new.side)
+            except Exception as inner:
+                log.warning("the ports of %s are not passed on: %s", before.id, inner)
 
         await inflight.to_the_end(stay())
         if isinstance(exc, asyncio.CancelledError):
@@ -837,12 +861,7 @@ async def go_back(
             if new.discard is not None:
                 await new.discard(True)
             if new.side.host_id == old_side.host_id:
-                # What passes the ports on has the same names in both places.
-                await restore_forwarders(old_backend, before, old_side, vault, restore_old)
-                if was_running:
-                    await old_backend.start_all(
-                        old_side.runner, old_names, before.network_name, check=False
-                    )
+                await old_ways_in(old_backend, before, old_side, vault, restore_old)
         except Exception as exc:
             record.state = State.LEFT
             record.guest = dict(now_workload.guest or record.guest)
