@@ -48,6 +48,10 @@ l'application. La tâche qui l'a faite le dit dans son résultat, et si le secon
 seulement absent ou s'il n'y en a pas. La section **Sauvegardes** de l'application dit la
 même chose. Une telle sauvegarde ne survit pas à la perte de cette machine.
 
+Si un emplacement de stockage extérieur prend la copie de lui-même, la tâche indique à la place que la copie suit.
+
+Pendant qu'OpsTend arrête son propre OpenBao pour une sauvegarde ou une mise à jour, les tâches qui ont besoin d'un secret attendent pour démarrer, et cette tâche attend celles qui sont déjà en cours (2 heures au plus).
+
 **Chaque sauvegarde n'ajoute que ce qui a changé.** Seul ce qui a changé passe par le
 réseau, et restic n'enregistre qu'une fois les données déjà présentes dans le dépôt. Sept
 sauvegardes nocturnes d'un volume de 1,3 Go qui change peu occupent environ 1,3 Go dans

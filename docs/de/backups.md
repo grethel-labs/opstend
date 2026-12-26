@@ -46,6 +46,10 @@ Anwendung. Der Auftrag, der es gemacht hat, sagt das in seinem Ergebnis, und ob 
 Host nur weg ist oder es keinen gibt. Der Abschnitt **Backups** der Anwendung sagt dasselbe.
 Ein solches Backup übersteht den Verlust dieses Rechners nicht.
 
+Übernimmt ein Speicherort außerhalb die Kopie von selbst, sagt der Auftrag stattdessen, dass die Kopie folgt.
+
+Während OpsTend sein eigenes OpenBao für ein Backup oder ein Update anhält, warten Aufträge, die ein Geheimnis brauchen, mit dem Start; und dieser Auftrag wartet auf die, die schon laufen (höchstens 2 Stunden).
+
 **Jedes Backup fügt nur Geändertes hinzu.** Nur Geändertes geht über das Netz, und restic
 speichert Daten, die schon im Repository sind, nur einmal. Sieben nächtliche Backups eines
 Volumes von 1,3 GB, in dem sich wenig ändert, brauchen etwa 1,3 GB im Repository (weniger,

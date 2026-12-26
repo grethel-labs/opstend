@@ -298,6 +298,10 @@ host again. The old volumes stay there as a safety copy.
 - Both hosts must run OpsTend, and applications with direct paths to other applications
   cannot be moved.
 
+A virtual machine on a host with libvirt also needs `qemu-img` and a tool that makes the
+cloud-init disk (`genisoimage` or `xorriso`). Where one is missing, the offer and the preview
+name the package to install first.
+
 ## Proxmox high availability
 
 **Systems → Proxmox clusters** shows quorum, votes and protected VMs and containers. Select two or more
