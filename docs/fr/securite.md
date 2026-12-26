@@ -104,6 +104,11 @@ envoie toutes les quelques secondes une *vue* avec seulement :
   de l'état d'OpsTend (elle garde cette [copie](reprise-apres-sinistre.md), qu'elle ne
   peut pas lire).
 
+Quand les secrets sont dans OpenBao, la vue dit aussi où il se trouve et à quel certificat se
+fier, mais rien qui permette de s'y connecter. La machine s'authentifie avec son propre
+certificat du cluster, et OpenBao ne la laisse lire que les secrets de ses propres applications
+(et ce qu'une personne a accordé).
+
 Elle ne détient ni comptes, ni jetons d'API, ni secrets, ni règles d'automatisation, ni
 tâches, ni rien sur les applications des autres machines. Quand un contrôleur lui
 demande de démarrer ou de modifier une application, la commande porte juste les secrets
@@ -440,6 +445,20 @@ propriétaire `opstend`) ou dans des identifiants systemd. Ils ne sont jamais en
 dans l'état répliqué, les tâches, les journaux ni le contexte de Zorec. Les jetons
 d'adhésion sont l'exception : le secret à usage unique est répliqué pour que tout votant
 puisse vérifier la preuve ; il expire après 30 minutes et est supprimé à l'usage.
+
+### Valeurs supprimées
+
+Une valeur qu'OpsTend supprime (une clé ou un jeton qui attendait une tâche, un secret) est
+effacée dans ses fichiers de base de données au moment de la suppression. Le journal répliqué
+la porte encore jusqu'à son compactage : après 1000 changements, et dans tous les cas en un
+jour. Les journaux d'écriture anticipée sont ensuite vidés. Les fichiers écrits par une
+version plus ancienne sont réécrits une fois, quand le disque a la place pour le double de
+leur taille.
+
+Ce qui reste au-delà : les copies de l'état d'OpsTend faites avant la suppression (chiffrées,
+sept sur chaque nœud et une à l'extérieur), les sauvegardes ou instantanés du disque ou de la
+machine virtuelle, et ce que le disque garde lui-même des blocs réécrits (courant avec les
+SSD). Si une valeur supprimée a pu fuiter, changez-la.
 
 ## Remplacer la clé de données
 
