@@ -144,13 +144,8 @@ async def resolve(name: str) -> tuple[list[str], list[str]]:
     v6: list[str] = []
     for family, found in ((socket.AF_INET, v4), (socket.AF_INET6, v6)):
         try:
-            # Bounded: a resolver whose server is away (the Directory's zone, when it is
-            # down) can otherwise hold a check for minutes.
-            infos = await asyncio.wait_for(
-                loop.getaddrinfo(name, None, family=family, type=socket.SOCK_STREAM),
-                RESOLVE_SECONDS,
-            )
-        except (socket.gaierror, OSError, TimeoutError):
+            infos = await loop.getaddrinfo(name, None, family=family, type=socket.SOCK_STREAM)
+        except (socket.gaierror, OSError):
             continue
         found.extend(sorted({str(info[4][0]) for info in infos}))
     return v4, v6
@@ -302,7 +297,23 @@ async def run(
             return checks
         v4 = [kept.address]
     else:
-        v4, v6 = await resolver(hostname)
+        # Bounded: a resolver whose server is away (the Directory's zone, when it is down)
+        # can otherwise hold the check for minutes. No answer is not "there is no name".
+        try:
+            v4, v6 = await asyncio.wait_for(resolver(hostname), RESOLVE_SECONDS)
+        except TimeoutError:
+            text = tr(
+                "OpsTend cannot tell where {name} leads: the name server did not answer in time.",
+                name=hostname,
+            )
+            if kept is not None and kept.error:
+                text = tr(
+                    "OpsTend cannot ask the Directory about {name}: {reason}",
+                    name=hostname,
+                    reason=kept.error,
+                )
+            checks.append(Check("dns", False, text, tr("Try again later."), blocking=acme))
+            return checks
     if asked:
         pass
     elif kept is not None and not (v4 and all(a in accepted for a in v4)):

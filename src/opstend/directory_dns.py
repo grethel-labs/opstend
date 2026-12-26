@@ -559,7 +559,12 @@ class Published:
                         raise JobError(tr("The Directory did not keep the record for {name}.",
                                           name=hostname))  # fmt: skip
         except JobError:
-            v4, _ = await preflight.resolve(hostname)
+            try:
+                v4, _ = await asyncio.wait_for(
+                    preflight.resolve(hostname), preflight.RESOLVE_SECONDS
+                )
+            except TimeoutError:
+                v4 = []
             if v4 and set(v4) <= set(accepted):
                 return  # it leads to the entry already
             raise

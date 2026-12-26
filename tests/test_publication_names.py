@@ -13,8 +13,6 @@ from opstend.entry.endpoint import Endpoint
 from test_directory_dns import ZONE, fleet, run_job, trust, workload  # noqa: F401 - fixtures
 from test_entry_service import entry
 
-# The real one: the fixture below replaces it.
-RESOLVE = preflight.resolve
 HOST = "linux:cn-0001"
 NAME = f"media.{ZONE}"
 ENTRY = "10.10.1.3"
@@ -292,11 +290,14 @@ async def test_an_entry_known_only_by_its_public_address(public):
     assert entry_service.record_address(rt.store, dict(rt.adapters()))[0] == "203.0.113.20"
 
 
-async def test_a_resolver_that_does_not_answer_is_given_up_on(monkeypatch):
-    async def silent(*_args, **_kwargs):
+async def test_a_resolver_that_does_not_answer_is_not_a_missing_name(monkeypatch):
+    async def silent(_name):
         await asyncio.sleep(60)
 
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", silent)
     monkeypatch.setattr(preflight, "RESOLVE_SECONDS", 0.05)
+    door = preflight.Entry(name="door", address=ENTRY, public=[], running=True, tunnel=False)
     async with asyncio.timeout(2):
-        assert await RESOLVE(NAME) == ([], [])
+        found = await preflight.run(NAME, certificate="acme", entry=door, taken={}, resolver=silent)
+    said = next(c for c in found if c.id == "dns")
+    assert (said.ok, said.blocking) == (False, True)
+    assert "did not answer" in said.text
