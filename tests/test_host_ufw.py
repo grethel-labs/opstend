@@ -247,3 +247,15 @@ def test_a_job_that_takes_it_to_another_host_says_what_opens_there(action):
     assert "3001/tcp" in str(said)
     assert actions.goes_elsewhere(store, {"workload": "web", "host": "linux:a"}, "x") == "x"
     assert actions.goes_elsewhere(store, {"workload": "web"}, "x") == "x"
+
+
+def test_a_person_reads_the_opening_in_the_deployment_step_before_approving():
+    w = installed("web")
+    docs = {("workload", "web"): w.model_dump(mode="json")}
+    store = SimpleNamespace(get=lambda kind, key: docs.get((kind, key)), list=lambda kind: [])
+    asked = {"workload": "web", "host": "linux:a", "opens": host_ufw.opening(w).model_dump()}
+    said = str(actions._and_passed_on(store, asked, "Deploy web"))
+    assert said.startswith("Deploy web. ufw on ") and "is opened for web" in said
+    assert "3001/tcp" in said
+    del asked["opens"]
+    assert actions._and_passed_on(store, asked, "Deploy web") == "Deploy web"
