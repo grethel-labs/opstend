@@ -429,7 +429,7 @@ más reciente publicada hace al menos un día (**Ajustes**, **Automatización**,
 días). La aprueba una persona; en **Actualizar OpsTend** puedes dejar que se ejecute sola en
 la ventana de mantenimiento. Una versión más reciente sustituye una propuesta que aún espera;
 un despliegue aprobado o en curso nunca se sustituye ni se duplica. Una versión que rechazas,
-o cuyo despliegue falla, no se vuelve a proponer, solo una más reciente. **Operaciones** dice
+o cuyo despliegue falla, no se vuelve a proponer, solo una más reciente. **Operación** dice
 cuánto se ha quedado atrás la flota.
 
 ### Volver a una versión anterior
@@ -438,7 +438,7 @@ cuánto se ha quedado atrás la flota.
 guardados no conservaría esa versión, como las rutas bloqueadas de un nombre publicado, y los
 nombra. Solo vuelve con `--lose-newer-settings`, también cuando no puede comprobarlo (OpsTend
 no está en marcha en esa máquina). Una actualización que vuelve atrás por sí sola nunca se
-detiene; lo que ya no se conservó se dice en **Operaciones** y en su tarea.
+detiene; lo que ya no se conservó se dice en **Operación** y en su tarea.
 
 ### Actualizaciones de máquinas Linux
 

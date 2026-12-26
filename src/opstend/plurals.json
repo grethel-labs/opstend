@@ -207,6 +207,10 @@
  "Until a person unseals it under Settings, Secrets, {count} applications cannot be installed, changed or moved; running ones keep running: {names}.": [
   "Until a person unseals it under Settings, Secrets, {count} application cannot be installed, changed or moved; if it runs, it keeps running: {names}."
  ],
+ "Update OpsTend to {version} on {count} nodes": [
+  "Update OpsTend to {version} on {count} node",
+  "count"
+ ],
  "Vulnerability data is {days} days old": [
   "Vulnerability data is {days} day old",
   "days"
@@ -253,6 +257,10 @@
  "{count} checks failed": [
   "{count} check failed"
  ],
+ "{count} days": [
+  "{count} day",
+  "count"
+ ],
  "{count} entries of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind}).": [
   "{count} entry of {what} cannot be looked up: there is no vulnerability data for contents of this kind ({kind})."
  ],
@@ -267,6 +275,10 @@
  ],
  "{count} questions": [
   "{count} question"
+ ],
+ "{count} releases": [
+  "{count} release",
+  "count"
  ],
  "{count} security updates": [
   "{count} security update"

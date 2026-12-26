@@ -488,7 +488,7 @@ Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates** startest
 ### Das eigene Update von OpsTend
 
 OpsTend schlägt sein eigenes Update vor: einen Rollout über alle Knoten auf die neueste
-Fassung, die seit einem Tag veröffentlicht ist (**Einstellungen**, **Automatik**, 0 bis 14
+Fassung, die seit einem Tag veröffentlicht ist (**Einstellungen**, **Automatisierung**, 0 bis 14
 Tage). Eine Person gibt ihn frei; unter **OpsTend selbst aktualisieren** kannst du ihn im
 Wartungsfenster von selbst laufen lassen. Eine neuere Fassung ersetzt einen Vorschlag, der
 noch wartet; ein freigegebener oder laufender Rollout wird nie ersetzt oder verdoppelt.

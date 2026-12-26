@@ -317,7 +317,7 @@ l'operazione finisce come **Non riuscito** e chiede di controllare. Nell'API: `c
 Le regole e gli elenchi che un’operazione di questo tipo non è riuscita a ritirare perché
 Proxmox non rispondeva non vanno cancellati a mano. L’operazione annota ciò che sta per scrivere
 prima di scriverlo. Non appena Proxmox risponde di nuovo e il firewall del datacenter è spento,
-OpsTend propone in **Operazioni**: **Togliere ciò che l’attivazione del firewall ha lasciato**.
+OpsTend propone in **Operatività**: **Togliere ciò che l’attivazione del firewall ha lasciato**.
 L’anteprima nomina ogni voce che viene tolta e ogni voce che resta, con il motivo (modificato da
 allora, usato da una regola che resta, c’era già prima). Solo una persona può approvarla, non
 accende mai un firewall e una proposta rifiutata non torna. Serve `pve-firewall` 4.2-7 o successivo (presente in tutti i Proxmox VE 8 e 9).
@@ -433,7 +433,7 @@ approva una persona; sotto **Aggiornare OpsTend** puoi lasciarlo eseguire da sol
 finestra di manutenzione. Una versione più recente sostituisce una proposta che aspetta
 ancora; un rollout approvato o in corso non viene mai sostituito né raddoppiato. Una versione
 che rifiuti, o il cui rollout fallisce, non viene più proposta, solo una più recente.
-**Operazioni** dice di quanto la flotta è rimasta indietro.
+**Operatività** dice di quanto la flotta è rimasta indietro.
 
 ### Tornare a una versione precedente
 
@@ -441,7 +441,7 @@ che rifiuti, o il cui rollout fallisce, non viene più proposta, solo una più r
 impostazioni salvate quella versione non conserverebbe, come i percorsi bloccati di un nome
 pubblicato, e le nomina. Torna indietro solo con `--lose-newer-settings`, anche quando non può
 verificarlo (OpsTend non è in esecuzione sulla macchina). Un aggiornamento che torna indietro
-da solo non viene mai fermato; ciò che non è stato conservato è detto in **Operazioni** e nel
+da solo non viene mai fermato; ciò che non è stato conservato è detto in **Operatività** e nel
 suo lavoro.
 
 ### Aggiornamenti delle macchine Linux
