@@ -36,6 +36,7 @@ import ipaddress
 import json
 import logging
 import re
+import secrets
 import ssl
 import time
 import weakref
@@ -143,6 +144,49 @@ async def settle(rt: Runtime) -> Settings:
     settings = without_service(legacy=bool(fleet.state(rt.store).get("finished")))
     await save(rt, settings)
     return settings
+
+
+def slot_now(rt: Runtime) -> dict[str, Any]:
+    """What a switch of the slot is planned from: with it, `use` sees that a person chose
+    something else meanwhile. The address counts only for a service of a person's own;
+    the one OpsTend runs moves by itself."""
+    now = load(rt)
+    return {
+        "provider": now.provider,
+        "workload": now.workload,
+        "address": now.address if now.provider == "external" else "",
+        "chosen": now.chosen,
+        "since": now.since,
+    }
+
+
+def use_params(rt: Runtime, settings: Settings) -> dict[str, Any]:
+    return {"settings": settings.model_dump(mode="json"), "was": slot_now(rt)}
+
+
+def _kept(rt: Runtime, wanted: Settings, was: dict[str, Any] | None) -> str:
+    """Why the switch to `wanted` is not made: a person chose something else since it was
+    planned. "" when it goes ahead. Without `was` (a job from before this version) any
+    choice of a person stays."""
+    now = load(rt)
+    if wanted.provider != "managed" or (now.provider, now.workload) == ("managed", wanted.workload):
+        return ""
+    if was is not None and was == slot_now(rt):
+        return ""
+    if was is None and now.provider != "external" and not now.chosen:
+        return ""
+    name = str((rt.store.get("workload", wanted.workload) or {}).get("name") or wanted.workload)
+    said = (
+        tr("Your choice stays: the security scan keeps using your own service.")
+        if now.provider == "external"
+        else tr("Your choice stays: there is no vulnerability data service.")
+    )
+    return tr(
+        "{choice} {name} is installed and runs, and nothing uses it. Remove it under "
+        "Applications if you do not want it.",
+        choice=said,
+        name=name,
+    )
 
 
 async def save(rt: Runtime, settings: Settings) -> None:
@@ -1088,7 +1132,7 @@ def setup_steps(
         Step(action="workload.deploy", params={"workload": workload_id, "host": host}),
         *([Step(action="vulnerability_data.connect", params={"workload": workload_id})] if tls else []),
         Step(action="vulnerability_data.load", params={"workload": workload_id, "address": url}),
-        Step(action="vulnerability_data.use", params={"settings": settings.model_dump(mode="json")}),
+        Step(action="vulnerability_data.use", params=use_params(rt, settings)),
     ]  # fmt: skip
 
 
@@ -1105,7 +1149,7 @@ def use_steps(rt: Runtime, doc: dict[str, Any]) -> list[Any]:
     return [
         *([Step(action="vulnerability_data.connect", params={"workload": wid})] if tls else []),
         Step(action="vulnerability_data.load", params={"workload": wid, "address": url}),
-        Step(action="vulnerability_data.use", params={"settings": settings.model_dump(mode="json")}),
+        Step(action="vulnerability_data.use", params=use_params(rt, settings)),
     ]  # fmt: skip
 
 
@@ -1411,7 +1455,12 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     """Switch the slot. A service is asked a real question first; only when it answers
     does the scan use it. Returns what was set before, for the way back.
     """
+    from opstend.core.jobs import SKIP
+
     wanted = Settings.model_validate(p["settings"])
+    was = p.get("was")
+    if reason := _kept(rt, wanted, was):
+        return {SKIP: reason}
     before = load(rt)
     if wanted.provider == "none" and not wanted.since:
         wanted.since = datetime.now(UTC).isoformat()
@@ -1425,25 +1474,73 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
                 tr("OpsTend does not go back from HTTPS to plain HTTP for {workload}.",
                    workload=wanted.workload)
             )  # fmt: skip
+    key, checked = "", {}
     if wanted.provider == "managed" and not rt.demo:
         key = _workload_key(rt, wanted.workload)
         service = advisories.Client(wanted.address, key, wanted.ca_pem, transport=transport)
         try:
             checked = await service.check()
         except advisories.Unavailable as exc:
+            if reason := _kept(rt, wanted, was):
+                return {SKIP: reason}
             raise RuntimeError(
                 tr("The service at {address} cannot be used: {reason}.",
                    address=wanted.address, reason=exc.reason)
             ) from None  # fmt: skip
-        await put_key(rt, key)
-    else:
-        checked = {}
-        if wanted.provider == "managed":
-            await put_key(rt, "demo-" + wanted.workload)
-    await save(rt, wanted)
+    elif wanted.provider == "managed":
+        key = "demo-" + wanted.workload
+    async with rt.slot_lock:
+        # A person may have chosen while the service was asked.
+        if reason := _kept(rt, wanted, was):
+            return {SKIP: reason}
+        before = load(rt)
+        former = rt.store.get("secret", KEY)
+        if key:
+            await put_key(rt, key)
+        await save(rt, wanted)
+    # The former key, sealed, for the way back: in this node's memory only, so that it
+    # does not stay in the log of the cluster.
+    token = secrets.token_hex(8)
+    if former is not None:
+        rt.former_keys[token] = former
     if (wanted.provider, wanted.address) != (before.provider, before.address):
         await scan_soon(rt)
-    return {"before": before.model_dump(mode="json"), "checked": checked}
+    return {
+        "before": before.model_dump(mode="json"),
+        "after": wanted.model_dump(mode="json"),
+        "key": token,
+        "checked": checked,
+    }
+
+
+async def back_from_use(rt: Runtime, result: dict[str, Any]) -> None:
+    """The way back of `use`. What a person chose after the switch stays. The key goes
+    only to the address it was given for: the former one comes back with it, or the key
+    is forgotten."""
+    before = Settings.model_validate(result["before"])
+    async with rt.slot_lock:
+        now = load(rt)
+        if "after" in result and now != Settings.model_validate(result["after"]):
+            return
+        former = rt.former_keys.pop(str(result.get("key") or ""), None)
+        same = (before.provider, before.address) == (now.provider, now.address)
+        if same or (before.provider == "managed" and before.workload == now.workload):
+            await save(rt, before)
+            return
+        # Without a service first: neither address ever sees the other's key.
+        await save(rt, without_service(legacy=before.legacy, chosen=before.chosen))
+        if former is None or before.provider == "none":
+            await forget_key(rt)
+        else:
+            await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": former})
+        await save(rt, before)
+    if before.provider == "external" and former is None:
+        raise RuntimeError(
+            tr(
+                "Your own service is connected again, but its key is gone. Enter the key "
+                "again on the page Vulnerability data."
+            )
+        )
 
 
 async def scan_soon(rt: Runtime) -> None:
@@ -1563,7 +1660,7 @@ def reconnect_job(rt: Runtime) -> list[Any]:
     return [
         Step(action=action, params={"workload": wid})
         if action != "vulnerability_data.use"
-        else Step(action=action, params={"settings": wanted.model_dump(mode="json")})
+        else Step(action=action, params=use_params(rt, wanted))
         for action in reconnect_steps(rt)
     ]
 
@@ -1600,7 +1697,8 @@ def switch_in(store: Any, steps: list[Any]) -> dict[str, Any] | None:
         or not settings.workload
         or switch.get("workload") != settings.workload
         or connect_ != {"workload": settings.workload}
-        or use_ != {"settings": settings.model_dump(mode="json")}
+        or use_.get("settings") != settings.model_dump(mode="json")
+        or set(use_) - {"settings", "was"}
     ):
         return None
     return dict(switch)
@@ -1736,7 +1834,7 @@ async def action(rt: Runtime, name: str, p: dict[str, Any]) -> Any:
         wanted, now = Settings.model_validate(p["settings"]), load(rt)
         return (now.provider, now.workload) == (wanted.provider, wanted.workload)
     if name == "undo:vulnerability_data.use":
-        await save(rt, Settings.model_validate(p["before"]))
+        await back_from_use(rt, p)
         return {}
     raise RuntimeError(f"unknown action {name}")
 
