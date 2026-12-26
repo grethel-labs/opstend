@@ -134,3 +134,10 @@ async def test_a_sign_in_over_ssh_counts_and_a_connection_does_not(tmp_path):
         firewall_reach.Reach(TRUSTED, "signed in to OpsTend", "x", signed=True),
     ]
     assert firewall_named.sign_ins_of(reach) == {PUBLIC: ""}
+
+
+async def test_opstends_own_addresses_are_not_said_to_have_no_reason(tmp_path, monkeypatch):
+    """Seen live: a node's own address said its reason was not known."""
+    _fake, _agent, rt, action = world(tmp_path)
+    await make(rt, action, enable())
+    assert why_of(rt, monkeypatch, "192.0.2.9/32")["why"] == ""

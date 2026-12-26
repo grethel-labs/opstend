@@ -211,7 +211,6 @@ def shown(
 
     def entry(net: str) -> dict[str, Any]:
         now = needs.why.get(net) or called.get(net, "")
-        why = told.get(net) or now
         kind = (
             "opstend"
             if bare(net) in own
@@ -219,6 +218,8 @@ def shown(
             if firewall_reach.only_attached(now)
             else "person"
         )
+        # OpsTend's own addresses need no reason: the page says what they are.
+        why = now if kind == "opstend" else told.get(net) or now
         return {
             "network": net,
             "why": why,
