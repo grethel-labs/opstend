@@ -83,6 +83,7 @@ def _served(tmp_path, cert: bytes, key: bytes, ca: bytes, asked: str) -> str:
     thread.start()
     try:
         client = ssl.create_default_context(cadata=ca.decode())
+        client.minimum_version = ssl.TLSVersion.TLSv1_2
         with client.wrap_socket(right, server_hostname=asked):
             return ""
     except ssl.SSLCertVerificationError as exc:

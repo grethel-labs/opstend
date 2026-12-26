@@ -6,7 +6,7 @@ test.use({ serviceWorkers: "block" });
 
 const overview = {
   authority: { pem: "-----BEGIN CERTIFICATE-----\n", fingerprint: "AB:CD", until: "2031-12-25", permitted: ["10.0.0.0/24", "node-a"], scope: "fleet" },
-  using: ["node-a"], nodes: ["node-a"], permitted: ["10.0.0.0/24", "node-a"], uncovered: ["node-b"], left: [],
+  using: ["node-a"], nodes: ["node-a"], permitted: ["10.0.0.0/24", "node-a"], uncovered: ["node-b"], expiring: false, confirm: [] as string[], left: [],
 };
 
 test("uncovered names are named and a new authority is offered", async ({ page }) => {
@@ -22,4 +22,12 @@ test("adding a computer says what it gets from the authority", async ({ page }) 
   await page.route("**/api/web-certificate/authority**", (route) => route.fulfill({ json: overview }));
   await page.goto("/#/infra/add?where=command");
   await expect(page.getByTestId("join-authority")).toContainText("until you make a new one");
+});
+
+test("an authority near its end and a moved computer are said, with the way to act", async ({ page }) => {
+  await page.route("**/api/web-certificate/authority**", (route) => route.fulfill({ json: { ...overview, expiring: true, confirm: ["node-a"] } }));
+  await page.goto("/#/settings?tab=api");
+  await expect(page.getByTestId("web-authority-ending").getByRole("button", { name: "Replace the authority" })).toBeVisible();
+  await expect(page.getByTestId("web-authority-moved")).toContainText("node-a");
+  await expect(page.getByTestId("web-authority-moved").getByRole("button", { name: "Confirm the new address" })).toBeVisible();
 });

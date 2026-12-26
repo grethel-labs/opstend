@@ -649,6 +649,9 @@ class Runtime:
         # which may be one of OpsTend's web authority instead (`cluster.webauthority`).
         self.web_certificate_file: Path | None = None
         self.web_context: Any = None  # the web port's TLS context, to renew without a restart
+        # The web authority's last switch of this node, to take back; when to try again.
+        self.web_before: list[tuple[Path, bytes | None]] = []
+        self.web_retry_at = 0.0
         self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
@@ -3350,6 +3353,7 @@ class Runtime:
             + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
             + audit_archive.wanted(self)
+            + webauthority.wanted(self)
             if configured
             else [],
             own_update=await self._own_update(fleet.nodes()),

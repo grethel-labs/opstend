@@ -4,14 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import http.server
+import os
 import socket
 import ssl
+import threading
+from datetime import datetime, timedelta
+from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from opstend import webtls
@@ -107,9 +113,18 @@ class _Web:
         self.audit = SimpleNamespace(record=lambda *a, **k: None)
         self.docs = {("node", "n1"): _node("n1", "127.0.0.1", ["127.0.0.1", "localhost"])}
         self.store = SimpleNamespace(
+            meta=lambda key: None,
             get=lambda kind, key: self.docs.get((kind, key)),
             list=lambda kind: [d for (k, _), d in self.docs.items() if k == kind],
+            where=lambda kind, field, value: [
+                d for (k, _), d in self.docs.items() if k == kind and d.get(field) == value
+            ],
         )
+        self.demo = False
+        self.web_before: list = []
+        self.web_retry_at = 0.0
+        self.adapters = dict
+        self.entry_ctx = lambda: None
         self.raft = SimpleNamespace(voters=["n1"], leader_id="n1")
         self.reloads = True
 
@@ -123,6 +138,22 @@ class _Web:
         key = cert.with_name("tls.key") if cert else own.with_name("tls.key")
         if self.reloads:
             self.context.load_cert_chain(self.web_certificate, key)
+
+
+def _later(monkeypatch, days):
+    """The renewal looks at a clock that many days ahead."""
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(days=days)
+
+    monkeypatch.setattr(webauthority, "datetime", Later)
+
+
+def _ends_in(monkeypatch, days):
+    """Authorities made from now on end after that many days."""
+    monkeypatch.setattr(webtls, "authority", partial(webtls.authority, days=days))
 
 
 @contextlib.asynccontextmanager
@@ -144,7 +175,7 @@ async def _turn_on(rt, **how):
     return await webauthority.Enable(rt).run(step.params, SimpleNamespace(log=lambda m: None))
 
 
-async def test_turning_it_on_serves_a_certificate_of_the_authority(tmp_path):
+async def test_turning_it_on_serves_a_certificate_of_the_authority(tmp_path, monkeypatch):
     async with _web_node(tmp_path) as rt:
         first = rt.web_certificate_file.read_bytes()
         assert await _turn_on(rt) == {}
@@ -159,9 +190,10 @@ async def test_turning_it_on_serves_a_certificate_of_the_authority(tmp_path):
 
         # Renewal needs nobody, and the authority stays.
         served = rt.web_certificate.read_bytes()
-        assert webauthority.due(rt, within_days=1000)
+        _later(monkeypatch, 80)
+        assert webauthority.due(rt)
         rt.raft.role = None
-        assert await webauthority.renew_if_due(rt, within_days=1000)
+        assert await webauthority.renew_if_due(rt)
         assert rt.web_certificate.read_bytes() != served
         assert rt.docs["web_authority", "current"]["ca"].encode() == ca
 
@@ -214,9 +246,9 @@ async def test_a_node_that_joins_later_takes_a_certificate_by_itself(tmp_path):
 async def test_programs_on_the_node_trust_the_certificate_it_presents_now(tmp_path):
     async with _web_node(tmp_path) as rt:
         own = rt.web_certificate_file
-        assert webtls.answering(own, rt.config.data_dir) == own
+        assert (webtls.served(Path(rt.config.data_dir), own) or own) == own
         await _turn_on(rt)
-        presented = webtls.answering(own, rt.config.data_dir)
+        presented = webtls.served(Path(rt.config.data_dir), own) or own
         assert presented == rt.web_certificate
         port = int(rt.config.listen.web.rpartition(":")[2])
         _, writer = await asyncio.open_connection(
@@ -329,13 +361,15 @@ async def test_a_person_can_take_a_node_back_to_its_own_certificate(tmp_path):
         assert webtls.served(rt.config.data_dir, rt.web_certificate_file) is not None
 
 
-async def test_nothing_is_renewed_before_the_web_app_listens(tmp_path):
+async def test_nothing_is_renewed_before_the_web_app_listens(tmp_path, monkeypatch):
     async with _web_node(tmp_path) as rt:
         await _turn_on(rt)
         rt.raft.role = None
         served = rt.web_certificate.read_bytes()
         rt.config.listen.web = "127.0.0.1:1"  # nothing answers there
-        assert await webauthority.renew_if_due(rt, within_days=90) is False
+        _later(monkeypatch, 80)
+        assert webauthority.due(rt)
+        assert await webauthority.renew_if_due(rt) is False
         assert rt.web_certificate.read_bytes() == served
 
 
@@ -347,3 +381,231 @@ async def test_a_later_computers_name_is_named_as_uncovered_and_a_new_authority_
         step = webauthority.step(rt, "fleet", [], True)
         assert "b-2" in step.params["permitted"] and step.params["new"] is True
         assert "If more computers will join later" in webauthority.describe(rt, step.params)
+
+
+async def test_the_longest_renewal_window_does_not_renew_a_fresh_certificate(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        assert not webauthority.due(rt, within_days=90)
+        _later(monkeypatch, 46)
+        assert webauthority.due(rt, within_days=90)
+
+
+async def test_nothing_is_renewed_that_the_authoritys_end_would_cut_as_short(tmp_path, monkeypatch):
+    _ends_in(monkeypatch, 35)
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        assert not webauthority.due(rt, within_days=90)
+        _later(monkeypatch, 30)
+        assert not webauthority.due(rt, within_days=90)
+
+
+async def test_an_authority_near_its_end_is_said_with_the_job_to_replace_it(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        assert webauthority.wanted(rt) == []
+        assert webauthority.overview(rt, "fleet")["expiring"] is False
+    _ends_in(monkeypatch, 100)
+    (tmp_path / "b").mkdir()
+    async with _web_node(tmp_path / "b") as rt:
+        await _turn_on(rt)
+        assert webauthority.overview(rt, "fleet")["expiring"] is True
+        (item,) = webauthority.wanted(rt)
+        assert item["ask"] and item["steps"][0].params["replace"] is True
+        # Declined, it stays as a warning without a job.
+        rt.docs["job", "j"] = {"state": "rejected", "idempotency_key": item["key"]}
+        assert webauthority.wanted(rt)[0]["steps"] == []
+
+
+async def test_a_node_that_moved_waits_for_a_person_and_says_so(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.config.node.address = rt.docs["node", "n1"]["address"] = "127.0.0.9"
+        rt.docs["node", "n1"]["web"]["authority"] = True
+        assert not webauthority.due(rt, within_days=90)
+        assert webauthority.overview(rt, "fleet")["confirm"] == ["n1"]
+        (item,) = webauthority.wanted(rt)
+        assert item["ask"] and "127.0.0.9" in item["steps"][0].params["nodes"]["n1"]
+
+
+async def test_a_pair_that_does_not_fit_is_taken_again(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        (rt.config.data_dir / "web" / "tls.key").write_bytes(webtls.make(["a"])[1])
+        assert webauthority.due(rt)
+
+
+async def test_the_old_key_stays_when_the_new_authority_cannot_be_stored(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        key = rt.identity.path("web-ca.key").read_bytes()
+
+        async def fail(op):
+            raise OSError("no quorum")
+
+        rt.write = fail
+        with pytest.raises(OSError, match="no quorum"):
+            await _turn_on(rt, replace=True)
+        assert rt.identity.path("web-ca.key").read_bytes() == key
+
+
+async def test_a_renewal_that_failed_is_not_tried_again_at_once(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.raft.role = None
+        _later(monkeypatch, 80)
+        tried = []
+
+        async def fail(rt):
+            tried.append(1)
+            raise RuntimeError("no")
+
+        monkeypatch.setattr(webauthority, "adopt", fail)
+        with pytest.raises(RuntimeError):
+            await webauthority.renew_if_due(rt)
+        assert await webauthority.renew_if_due(rt) is False
+        assert tried == [1]
+
+
+@pytest.mark.parametrize("name", ["nobody", "ba-d", "bank.example.com", "\u00e4"])
+def test_only_a_short_name_a_computer_has_can_be_asked_for(tmp_path, name):
+    rt = SimpleNamespace(store=_Store([_node("n1", "10.0.3.7", ["nas", "ba-d"])]))
+    with pytest.raises(HTTPException) as refused:
+        webauthority.job(rt, "fleet", [name], False, "admin")
+    assert refused.value.status_code == 422
+
+
+def _published(rt, monkeypatch, fail=()):
+    """Two names that lead to this node and check its own certificate."""
+    from opstend.entry import service
+    from opstend.entry.trust import TargetTrust, of_certificate, one_certificate
+
+    own = one_certificate(rt.web_certificate_file.read_text())
+    rt.docs["node", "n1"]["web"]["fingerprint"] = webtls.fingerprint(
+        rt.web_certificate_file.read_bytes()
+    )
+    check = of_certificate("certificate", own, "127.0.0.1")
+    check.own = True
+    for name in ("one", "two"):
+        rt.docs["publication", name] = {
+            "hostname": f"{name}.example.org",
+            "target": "127.0.0.1:8443",
+            "upstream_trust": check.model_dump(mode="json"),
+        }
+    asked: list = []
+
+    def publications(store):
+        return [
+            SimpleNamespace(
+                id=name,
+                state="live",
+                protocol="http",
+                upstream_https=True,
+                target=doc["target"],
+                upstream_trust=TargetTrust.model_validate(doc["upstream_trust"]),
+            )
+            for (kind, name), doc in list(rt.docs.items())
+            if kind == "publication"
+        ]
+
+    async def run(ctx, action, p):
+        if p["publication"] in fail and p["trust"]["check"] == "authority":
+            raise service.EntryError("the target shows another certificate")
+        asked.append((p["publication"], p["trust"]["check"]))
+        doc = rt.docs["publication", p["publication"]]
+        rt.docs["publication", p["publication"]] = {**doc, "upstream_trust": p["trust"]}
+        return {}
+
+    async def verify(ctx, action, p, result):
+        return True
+
+    monkeypatch.setattr(service, "provider", lambda store, adapters: "managed")
+    monkeypatch.setattr(service, "publications", publications)
+    monkeypatch.setattr(service, "run", run)
+    monkeypatch.setattr(service, "verify", verify)
+    return asked
+
+
+async def test_published_names_of_the_web_app_are_switched_with_it(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        asked = _published(rt, monkeypatch)
+        step = webauthority.step(rt, "fleet", [], False)
+        assert step.params["published"] == {"n1": ["one", "two"]}
+        assert "one.example.org, two.example.org" in webauthority.describe(rt, step.params)
+        assert await _turn_on(rt) == {}
+        assert asked == [("one", "authority"), ("two", "authority")]
+        # Replacing it: the names that check the old authority are switched again.
+        asked.clear()
+        await _turn_on(rt, replace=True)
+        assert asked == [("one", "authority"), ("two", "authority")]
+        ca = rt.docs["web_authority", "current"]["ca"].encode()
+        doc = rt.docs["publication", "one"]["upstream_trust"]
+        assert doc["fingerprint"] == webtls.fingerprint(ca) and doc["own"]
+
+
+async def test_a_name_that_cannot_be_switched_takes_the_computer_back(tmp_path, monkeypatch):
+    async with _web_node(tmp_path) as rt:
+        asked = _published(rt, monkeypatch, fail=("two",))
+        with pytest.raises(jobs.JobError):
+            await _turn_on(rt)
+        assert rt.web_certificate == rt.web_certificate_file
+        assert not (rt.config.data_dir / "web" / "tls.crt").exists()
+        assert asked == [("one", "authority"), ("one", "certificate")]
+
+
+@contextlib.contextmanager
+def _https(tmp_path, cert, key):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b'{"version": "9"}'
+            self.send_response(200)
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    (tmp_path / "s.crt").write_bytes(cert)
+    (tmp_path / "s.key").write_bytes(key)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(tmp_path / "s.crt", tmp_path / "s.key")
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        yield f"https://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+@pytest.mark.parametrize("which", ["own", "authority"])
+def test_the_health_check_takes_either_certificate(tmp_path, which):
+    """An update must not be taken back because the web app fell back to its own file,
+    or renewed while it was waited for."""
+    from opstend.updates import selfupdate
+
+    own, own_key = webtls.make(["127.0.0.1"])
+    ca, ca_key = webtls.authority("home", ["127.0.0.0/8"])
+    leaf, leaf_key = webtls.issue(ca, ca_key, ["127.0.0.1"])
+    (tmp_path / "own.crt").write_bytes(own)
+    data = tmp_path / "data"
+    (data / "web").mkdir(parents=True)
+    (data / "web" / "tls.crt").write_bytes(leaf)
+    pair = (own, own_key) if which == "own" else (leaf, leaf_key)
+    presented = partial(webtls.presented, data=data)
+    with _https(tmp_path, *pair) as url, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(webtls, "presented", presented)
+        assert selfupdate.healthy(url, 5, tmp_path / "own.crt", "9")
+
+
+def test_going_back_as_root_leaves_the_files_to_the_service(tmp_path, monkeypatch):
+    given: list = []
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr(os, "chown", lambda path, uid, gid, **kw: given.append((path, uid)))
+    webtls.go_back(tmp_path)
+    owner = tmp_path.stat().st_uid
+    assert given == [(tmp_path / "web", owner), (tmp_path / webtls.OWN, owner)]

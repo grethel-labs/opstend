@@ -562,22 +562,24 @@ def healthy(
     url: str, timeout: float = 90.0, cert: Path = Path("/etc/opstend/tls.crt"), version: str = ""
 ) -> bool:
     """Wait until the local web app answers (with `version`, if given), trusting
-    exactly this node's certificate.
+    exactly this node's certificates: its own and the one of the web authority.
     """
-    verify: Any = True
-    if cert.exists():
-        import ssl
+    import ssl
 
-        from opstend import webtls
+    from opstend import webtls
 
-        cert = webtls.answering(cert)
-
-        ctx = ssl.create_default_context(cafile=str(cert))
-        ctx.check_hostname = False
-        ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
-        verify = ctx
+    own = cert
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        # Read in every round: the new process may renew or fall back while we wait.
+        verify: Any = True
+        if own.exists():
+            verify = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            verify.check_hostname = False
+            verify.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+            for file in webtls.presented(own):
+                with contextlib.suppress(OSError, ssl.SSLError):
+                    verify.load_verify_locations(cafile=str(file))
         try:
             answer = httpx.get(url, verify=verify, timeout=3)
             if answer.status_code == 200 and (

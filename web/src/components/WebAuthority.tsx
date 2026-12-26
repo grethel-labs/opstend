@@ -12,6 +12,8 @@ type Overview = {
   nodes: string[];
   permitted: string[];
   uncovered: string[];
+  expiring: boolean;
+  confirm: string[];
   left: { node: string; why: "old" | "own" | "none" }[];
 };
 
@@ -47,10 +49,24 @@ export function WebAuthority() {
       <p className="muted">{t("A short name of letters only: the authority could then also vouch for every web address ending in .{name}, if such addresses exist. Without it, open OpsTend by another of its names or its address.", { name })}</p>
     </div>
   ));
+  // Only such a name can be asked for; the others stay out, whatever a person says.
+  const short = (name: string) => /^[a-z]+$/i.test(name);
   const waiting = data.nodes.filter((n) => !data.using.includes(n));
   return (
     <Section id="api/web-certificate" name={t("Certificate of the web app")} sub={t("Browsers and programs can trust one certificate authority of OpsTend once, instead of the certificate of every computer again and again.")}>
       <div className="stack small" data-testid="web-authority">
+        {authority && data.expiring && <div className="banner warn" data-testid="web-authority-ending">
+          <div>
+            <p>{t("The authority ends on {date}. From then on browsers refuse the certificates of your computers. Make a new one in time; every device then has to trust it once.", { date: authority.until })}</p>
+            <Button id="api/web-certificate/renew-authority" name={t("Replace the authority")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(true)} />
+          </div>
+        </div>}
+        {authority && data.confirm.length > 0 && <div className="banner warn" data-testid="web-authority-moved">
+          <div>
+            <p>{t("These computers have a new address that their certificate does not name, and it is not renewed until you confirm it: {nodes}", { nodes: data.confirm.join(", ") })}</p>
+            <Button id="api/web-certificate/confirm" name={t("Confirm the new address")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(false)} />
+          </div>
+        </div>}
         {authority && <>
           <p><State tone="ok">{t("Authority in use")}</State> {t("Valid until {date}.", { date: authority.until })} {data.using.join(", ")}</p>
           <div className="settings-more"><Button id="api/web-certificate/download" name={t("Download the authority's certificate")} effect="look" look="primary" onPress={save} /></div>
@@ -76,7 +92,8 @@ export function WebAuthority() {
           {!authority && <Text id="api/web-certificate/scope-what" name={t("What the authority may vouch for")} value={scopes[scope as keyof typeof scopes]}><p className="muted">{scopes[scope as keyof typeof scopes]}</p></Text>}
           {!authority && <p className="muted">{t("It may vouch for: {names}", { names: data.permitted.join(", ") })}</p>}
           {!authority && <p className="muted">{t("If more computers will join later: choose all private networks, or give them names ending in .internal. A new computer's short name is never covered without a new authority.")}</p>}
-          {!authority && switches(data.uncovered)}
+          {!authority && switches(data.uncovered.filter(short))}
+          {!authority && data.uncovered.some((name) => !short(name)) && <p className="muted">{t("These names stay outside the authority; open OpsTend there by another name or address: {names}", { names: data.uncovered.filter((name) => !short(name)).join(", ") })}</p>}
           <p>{t("Turning it on changes the certificate of these computers: {nodes}. Browsers warn once more, and programs such as AI clients stop connecting until they are given the authority's certificate.", { nodes: waiting.join(", ") })}</p>
           <div className="settings-more">
             <Button id="api/web-certificate/turn-on" name={t("One certificate authority for all computers")} look={authority ? "plain" : "primary"} effect="change" by="person" call="POST /api/web-certificate/authority" disabled={!data.nodes.length && t("No computer can take such a certificate.")} onPress={() => prepare(false)} />
@@ -86,7 +103,7 @@ export function WebAuthority() {
         {authority && data.uncovered.length > 0 && <div className="banner warn" data-testid="web-authority-uncovered">
           <div>
             <p>{t("The authority does not cover these names, so browsers warn there: {names}. Open OpsTend by another name or the address, or make a new authority that covers them. Every device then has to trust the new one once.", { names: data.uncovered.join(", ") })}</p>
-            {switches(data.uncovered.filter((name) => /^[a-z]+$/i.test(name)))}
+            {switches(data.uncovered.filter(short))}
             <Button id="api/web-certificate/cover" name={t("Make a new authority that covers them")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(true)} />
           </div>
         </div>}

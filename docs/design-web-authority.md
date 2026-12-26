@@ -64,6 +64,16 @@ exchange stays `X25519MLKEM768`.
   is served again. After `opstend web-certificate --renew`, or after the controller moved, the
   computer takes a certificate of the authority again by itself.
 - A computer that joins afterwards takes a certificate by itself.
+- A computer whose address changed gets no further certificate until a person confirms it; a
+  finding and the page say so, with the job.
+- 180 days before the authority ends, a finding and the page ask to replace it.
+- Published names that lead to the web app, and check it as OpsTend's own certificate, are switched
+  to the authority in the same job, computer by computer; they do not answer for a moment. If one
+  cannot be switched, its computer serves its earlier certificate again. Names whose certificate a
+  person confirmed by themselves are left alone.
+- A certificate is renewed when less than the configured days, and never more than half its life,
+  remain, and only if the new one lasts at least a week longer. A renewal that failed is tried
+  again after an hour.
 - Its names may not be covered: the page names them, the place where computers are added says it,
   and a person can make a new authority that covers them, which every device trusts once.
 - Turning it on again keeps the authority people trust, as long as it may vouch for every

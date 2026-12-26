@@ -99,9 +99,15 @@ OWN = "web/own"
 def go_back(data: Path) -> None:
     """Serve this node's own file again (after a restart), until the job runs again."""
     folder = data / "web"
-    folder.mkdir(mode=0o755, exist_ok=True)
+    new = not folder.exists()
+    folder.mkdir(mode=0o700, exist_ok=True)
     (data / OWN).touch(mode=0o644)
     (data / ADOPTED).unlink(missing_ok=True)
+    if os.geteuid() == 0:
+        # `sudo` runs this: the service still has to write and remove what is here.
+        owner = data.stat()
+        for path in [folder, data / OWN] if new else [data / OWN]:
+            os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
 
 
 def served(data: Path, own: Path) -> Path | None:
@@ -122,11 +128,11 @@ def served(data: Path, own: Path) -> Path | None:
 DATA = Path("/var/lib/opstend")  # where an installed OpsTend keeps its data
 
 
-def answering(own: Path, data: Path = DATA) -> Path:
-    """The certificate the web app of this machine presents, for a program here that
-    checks it: the one of the authority where the node took one, else `own`.
+def presented(own: Path, data: Path = DATA) -> list[Path]:
+    """Every certificate the web app of this machine may present: its own file, and the
+    one of the authority. Which of them it is changes while it restarts or renews.
     """
-    return served(data, own) or own
+    return [file for file in (own, data / "web" / "tls.crt") if file.is_file()]
 
 
 def write(folder: Path, addresses: list[str]) -> None:
