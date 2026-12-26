@@ -41,7 +41,7 @@ MIN_ID = 100
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "finish", "remove"]
+    action: Literal["create", "finish", "remove", "look"]
     vmid: int | None = Field(default=None, ge=MIN_ID)
     name: str = ""
     bridge: str = Field(default="", max_length=15)
@@ -58,6 +58,7 @@ class Request(BaseModel):
     host_key: SecretStr = SecretStr("")
     host_key_public: str = ""
     setup_key: str = ""
+    mac: str = ""  # remove: the network card of the VM that is meant
     # Where the data disk is mounted: Podman's folder for an application, or the data folder
     # of OpsTend's own core.
     data_mount: Literal["/var/lib/containers", "/var/lib/opstend"] = "/var/lib/containers"
@@ -162,11 +163,18 @@ def next_id(req: Request, run: Run) -> int:
     return int(str(run(["pvesh", "get", "/cluster/nextid"])).strip().strip('"'))
 
 
-def mac_of(run: Run, vmid: int) -> str:
-    node = run(["hostname"]).strip()
-    config = shared._json(run, ["pvesh", "get", f"/nodes/{node}/qemu/{vmid}/config"]) or {}
+def _config(run: Run, vmid: int, node: str = "") -> dict[str, Any]:
+    node = node or run(["hostname"]).strip()
+    return dict(shared._json(run, ["pvesh", "get", f"/nodes/{node}/qemu/{vmid}/config"]) or {})
+
+
+def _mac(config: dict[str, Any]) -> str:
     found = re.search(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", str(config.get("net0") or ""))
     return found.group(1).lower() if found else ""
+
+
+def mac_of(run: Run, vmid: int, node: str = "") -> str:
+    return _mac(_config(run, vmid, node))
 
 
 def create(req: Request, run: Run, read_meminfo: Callable[[], str],
@@ -227,12 +235,53 @@ def finish(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid}
 
 
+def _holder(run: Run, vmid: int) -> dict[str, Any] | None:
+    """The VM or container that has this number now."""
+    found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+    return next((r for r in found if int(r["vmid"]) == vmid), None)
+
+
+def look(req: Request, run: Run) -> dict[str, Any]:
+    """What has this number: asked before a VM is removed for good. Also where it is and
+    whether it is protected: either would stop `qm destroy` after the data is gone."""
+    vmid = int(req.vmid or 0)
+    held = _holder(run, vmid)
+    if held is None:
+        return {"exists": False}
+    node = str(held.get("node") or "")
+    config = _config(run, vmid, node) if held.get("type") != "lxc" else {}
+    return {
+        "exists": True,
+        "ours": TAG in str(held.get("tags") or "").split(";"),
+        "name": str(held.get("name") or ""),
+        "mac": _mac(config),
+        "node": node,
+        "here": run(["hostname"]).strip(),
+        "protected": bool(int(config.get("protection") or 0)),
+    }
+
+
+def _is_the_guest(req: Request, run: Run) -> bool:
+    """Whether the number still holds the VM `req` means: one OpsTend made, known by its
+    network card, and by its name where no card is recorded."""
+    vmid = int(req.vmid or 0)
+    if vmid not in ours(run):
+        return False
+    if req.mac:
+        held = _holder(run, vmid) or {}
+        return mac_of(run, vmid, str(held.get("node") or "")) == req.mac.lower()
+    return not req.name or (_holder(run, vmid) or {}).get("name") == req.name
+
+
 def remove(req: Request, run: Run) -> dict[str, Any]:
     vmid = int(req.vmid or 0)
-    if vmid in ours(run):
+    if _is_the_guest(req, run):
         shared._destroy(run, vmid)
-    _, folder = shared.files_storage(run)
-    snippet_path(folder, vmid).unlink(missing_ok=True)
+        if _is_the_guest(req, run):
+            raise RuntimeError(f"VM {vmid} is still there after removing it")
+    if _holder(run, vmid) is None:  # the start file of another VM under the number stays
+        _, folder = shared.files_storage(run)
+        snippet_path(folder, vmid).unlink(missing_ok=True)
     return {"vmid": vmid, "removed": True}
 
 
@@ -247,6 +296,8 @@ def handle(
         return create(req, run, read_meminfo, read_resolv)
     if req.action == "finish":
         return finish(req, run)
+    if req.action == "look":
+        return look(req, run)
     return remove(req, run)
 
 

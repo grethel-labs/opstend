@@ -287,6 +287,12 @@ macchina virtuale per un'applicazione pubblicata, con una porta UDP, con accesso
 internet e una porta sul suo host, o che altre applicazioni raggiungono direttamente o come
 servizio (o che ne raggiunge altre direttamente).
 
+**Rimuovi ed elimina i dati** porta via anche la macchina virtuale creata per l’applicazione,
+anche se non si avvia o non risponde più, purché il suo server confermi che è quella che OpsTend
+ha creato per questa applicazione, e la vecchia copia lasciata da uno spostamento. Tutto ciò che
+potrebbe impedirlo viene controllato prima della prima eliminazione; un’operazione interrotta a
+metà si può riavviare.
+
 ## Alta disponibilità con Proxmox
 
 **Sistemi → Cluster Proxmox** mostra quorum, voti e VM e container protetti. Seleziona

@@ -1044,6 +1044,14 @@ def short_title(action: str, params: dict[str, Any]) -> str:
     return ""
 
 
+def _with_old_copy(store: Store, p: dict[str, Any], text: str) -> str:
+    """ "Delete data" also takes the old copy a move left behind: the question says so."""
+    from opstend.workloads import removal
+
+    more = removal.question(store, str(p.get("workload"))) if p.get("purge") else ""
+    return joined([tr("{text}.", text=text), more], " ") if more else text
+
+
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
     n = lambda kind, key: lambda p: _name(store, kind, p.get(key))  # noqa: E731
     w = n("workload", "workload")
@@ -1840,13 +1848,15 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.remove": (
             Category.DEPLOY,
-            lambda p: (
+            lambda p: _with_old_copy(
+                store,
+                p,
                 tr(
                     "Remove {workload} and delete its data, its secrets and its backups on your machines",
                     workload=w(p),
                 )
                 if p.get("purge")
-                else tr("Remove {workload}; keep its data", workload=w(p))
+                else tr("Remove {workload}; keep its data", workload=w(p)),
             ),
         ),
         "workload.move": (
@@ -3561,6 +3571,8 @@ class LiveBackend:
         # A new action replaces the last message, including its translation template.
         doc["message"] = ""
         doc["i18n"] = {k: v for k, v in (doc.get("i18n") or {}).items() if k != "message"}
+        if action == "workload.remove":
+            return await self._remove(wl, doc, p)
         host_id = p.get("host") or wl.host_id
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
@@ -3742,54 +3754,96 @@ class LiveBackend:
                     raise
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
-        elif action == "workload.remove":
-            # Before anything goes: an application whose machine a sandbox entry names too
-            # would lose its data and keep the machine.
-            if wl.guest and wl.environment != Environment.SANDBOX and self.guests is not None:
-                others = (await self.guests("shared", {"workload": wl.id})).get("shared")
-                if others:
-                    raise Untouched(
-                        tr(
-                            "Remove {names} first: it uses the virtual machine of this "
-                            "application too. Nothing was changed.",
-                            names=", ".join(others),
-                        )
-                    )
-            await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
-            shared_with: list[str] = []
-            if wl.guest and self.guests is not None:
-                done = await self.guests(
-                    "unmake", {"workload": wl.id, "purge": bool(p.get("purge"))}
-                )
-                shared_with = done.get("shared") or []
-                # A sandbox only borrowed a shared machine; an application keeps its own
-                # on record while it still stands.
-                if p.get("purge") and (not shared_with or wl.sandbox_of):
-                    doc["guest"] = None
-            shared = (
-                {
-                    NOTE: tr(
-                        "Its virtual machine was left as it is, because {names} uses it too.",
-                        names=", ".join(shared_with),
-                    )
-                }
-                if shared_with
-                else {}
-            )
-            doc["state"] = "removed"
-            if wl.wiring and self.uses is not None:
-                # Its keys are switched off at the services and their secrets deleted,
-                # whether its data stays or not: a key is made again if it comes back.
-                doc.update(await self.uses("unwire", {"workload": wl.id}))
-            if p.get("purge"):
-                doc["has_data"] = False
-                # Its data includes its backups on your machines, wherever they are.
-                await self._save_workload(doc)
-                return {**await self.backup_ops().purge(wl), **shared}
-            await self._save_workload(doc)
-            return shared
         await self._save_workload(doc)
         return {}
+
+    async def _remove(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+        """Remove an application, with `purge` with its data: also where the machine made
+        for it does not answer any more (#930), and the old copy a move left behind."""
+        from opstend.workloads import removal
+
+        # Before anything goes: an application whose machine a sandbox entry names too
+        # would lose its data and keep the machine.
+        if wl.guest and wl.environment != Environment.SANDBOX and self.guests is not None:
+            others = (await self.guests("shared", {"workload": wl.id})).get("shared")
+            if others:
+                raise Untouched(
+                    tr(
+                        "Remove {names} first: it uses the virtual machine of this "
+                        "application too. Nothing was changed.",
+                        names=", ".join(others),
+                    )
+                )
+        purge = bool(p.get("purge"))
+        kept = self.store.get("relocation", wl.id)
+        found: dict[str, Any] = {}
+        if purge and self.guests is not None and (wl.guest or kept):
+            # Everything that could stand in the way, before the first deletion.
+            found = await self.guests("removal", {"workload": wl.id})
+        machine = bool(found.get("machine"))
+        host_id = p.get("host") or wl.host_id
+        here = self.linux.get(host_id) if host_id else None
+        # An earlier job may already have taken the machine, and with it its host.
+        taken = purge and wl.runtime in VM_RUNTIMES and not wl.guest
+        taken = taken and self.store.get("host", str(host_id)) is None
+        if here is None and not machine and not taken:
+            raise RuntimeError(tr("No managed Linux host for this workload"))
+        if machine:  # nothing starts it again while it is taken apart
+            doc.update(state="stopped", keep_stopped=True)
+            await self._save_workload(doc)
+        silent = machine and here is None
+        if here is not None:
+            try:
+                await backend_for(wl).remove(wl, here.runner, purge)
+            except Exception:
+                if not machine:
+                    raise
+                silent = True  # its data goes with the machine
+        notes: list[str] = []
+        shared_with: list[str] = []
+        if wl.guest and self.guests is not None:
+            done = await self.guests("unmake", {"workload": wl.id, "purge": purge})
+            shared_with = done.get("shared") or []
+            # A sandbox only borrowed a shared machine; an application keeps its own
+            # on record while it still stands.
+            if purge and (not shared_with or wl.sandbox_of):
+                doc["guest"] = None
+        if shared_with:
+            notes.append(
+                tr(
+                    "Its virtual machine was left as it is, because {names} uses it too.",
+                    names=", ".join(shared_with),
+                )
+            )
+        if silent:
+            notes.append(
+                tr(
+                    "Nothing could be done inside its virtual machine, which did not answer. "
+                    "Its data went with the machine and its disks."
+                )
+            )
+        if found.get("old") and self.guests is not None:
+            await self.guests("drop_old", {"workload": wl.id})
+        elif not purge and kept and (record := removal.old_copy(self.store, wl)):
+            notes.append(
+                tr(
+                    "The old copy from before the move is still kept on {host}.",
+                    host=removal.where(self.store, record.from_host),
+                )
+            )
+        note = {NOTE: joined(notes, " ")} if notes else {}
+        doc["state"] = "removed"
+        if wl.wiring and self.uses is not None:
+            # Its keys are switched off at the services and their secrets deleted,
+            # whether its data stays or not: a key is made again if it comes back.
+            doc.update(await self.uses("unwire", {"workload": wl.id}))
+        if purge:
+            doc["has_data"] = False
+            # Its data includes its backups on your machines, wherever they are.
+            await self._save_workload(doc)
+            return {**await self.backup_ops().purge(wl), **note}
+        await self._save_workload(doc)
+        return note
 
     async def _deploy_from_sandbox(
         self, workload: Any, runner: Runner, params: dict[str, Any]

@@ -312,6 +312,12 @@ is in use, and into any virtual machine for a published application, a UDP port,
 that reaches the internet directly and has a port on its host, or one that other applications
 reach directly or as a service (or that reaches them directly).
 
+**Remove and delete data** takes a virtual machine made for the application with it, also
+when the machine no longer starts or answers, as long as its server confirms that it is the
+one OpsTend made for this application, and the old copy a move left behind. Everything that
+could stand in the way is checked before the first deletion; a job that stopped halfway can
+be started again.
+
 ## Proxmox high availability
 
 **Systems → Proxmox clusters** shows quorum, votes and protected VMs and containers. Select two or more

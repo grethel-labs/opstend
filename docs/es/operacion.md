@@ -284,6 +284,12 @@ máquina virtual de una aplicación publicada, con un puerto UDP, con acceso dir
 un puerto en su host, o a la que otras aplicaciones llegan directamente o como servicio (o que
 llega directamente a otras).
 
+**Quitar y borrar los datos** se lleva también la máquina virtual creada para la aplicación,
+aunque ya no arranque ni responda, siempre que su servidor confirme que es la que OpsTend creó
+para esta aplicación, y la copia antigua que dejó un traslado. Todo lo que pueda impedirlo se
+comprueba antes de borrar lo primero; un trabajo que se quedó a medias se puede volver a
+iniciar.
+
 ## Alta disponibilidad con Proxmox
 
 **Sistemas → Clústeres de Proxmox** muestra el quórum, los votos y las VM y contenedores

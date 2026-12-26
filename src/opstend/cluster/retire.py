@@ -33,16 +33,25 @@ def _node(store: Store, node_id: str) -> dict[str, Any]:
     return dict(doc)
 
 
-def _apps(store: Store, node: dict[str, Any]) -> list[dict[str, Any]]:
+def _apps(store: Store, node: dict[str, Any], leaving: str = "") -> list[dict[str, Any]]:
+    """The applications on the node, without `leaving`: that one is being removed."""
     return [
         w
         for w in store.list("workload")
-        if node.get("host_id") and w.get("host_id") == node["host_id"] and w["state"] not in GONE
+        if node.get("host_id")
+        and w.get("host_id") == node["host_id"]
+        and w["state"] not in GONE
+        and w["id"] != leaving
     ]
 
 
 def plan(
-    store: Store, node_id: str, voters: list[str], leader: str | None, weak: str | None = None
+    store: Store,
+    node_id: str,
+    voters: list[str],
+    leader: str | None,
+    weak: str | None = None,
+    leaving: str = "",
 ) -> dict[str, list[str]]:
     """What stands in the way of removing a node, what removing it will do, and what to
     know about the votes afterwards."""
@@ -77,7 +86,7 @@ def plan(
     vpn = store.get("vpn", VPN_DOC)
     if vpn and vpn.get("hub_node") == node_id:
         blockers.append(tr("It runs the VPN service. Move the VPN to another node first."))
-    apps = _apps(store, node)
+    apps = _apps(store, node, leaving)
     if apps and not down:
         blockers.append(
             tr(
@@ -129,12 +138,12 @@ async def revoke(store: Store, write: Write, node_id: str, at: datetime | None =
     await write({"op": "meta", "key": REVOKED, "value": json.dumps(value, sort_keys=True)})
 
 
-async def forget(store: Store, write: Write, node_id: str) -> dict[str, Any]:
+async def forget(store: Store, write: Write, node_id: str, leaving: str = "") -> dict[str, Any]:
     """Take a removed node, and what lived only on it, out of the fleet."""
     node = _node(store, node_id)
     host_id = node.get("host_id")
     failed = []
-    for doc in _apps(store, node):
+    for doc in _apps(store, node, leaving):
         message = tr(
             "Its machine {name} was removed. Restore it from a backup on another host.",
             name=node["name"],

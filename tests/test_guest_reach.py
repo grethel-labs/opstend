@@ -10,7 +10,7 @@ import pytest
 from opstend import agent_rules
 from opstend.adapters.runner import Result
 from opstend.core.jobs import JobError
-from opstend.workloads import guest_reach
+from opstend.workloads import guest_forward, guest_reach
 from opstend.workloads.move import Side
 from test_move import Host, position, workload
 
@@ -112,7 +112,7 @@ async def test_removing_the_application_closes_the_ports_on_the_host(monkeypatch
     w = moved(forwarded={"host": "linux:a", "ports": [1883]})
     rt.store.put("workload", w.id, w.model_dump(mode="json"))
 
-    async def unmake(rt, w, guest, *, purge):
+    async def unmake(rt, w, guest, *, purge, leaving=False):
         log.append("unmake")
         return []
 
@@ -135,3 +135,10 @@ async def test_a_new_definition_is_passed_on_as_it_is_now(monkeypatch):
     )
     assert done["guest"]["forwarded"] == {"host": "linux:a", "ports": [1883]}
     assert position(log, "--publish 10.0.0.1:11883:1883") >= 0
+
+
+def test_the_network_the_knock_makes_is_marked_as_the_applications():
+    """The forwarders' plan finds it there and leaves it: what it lacks now, it keeps."""
+    create = guest_forward.knock_plan(moved(), "10.0.0.50", 1883, ("10.0.0.1",))[0]
+    assert create[:3] == ["podman", "network", "create"]
+    assert "opstend.workload=mqtt" in create and create[create.index("--dns") + 1] == "10.0.0.1"

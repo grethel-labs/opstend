@@ -135,19 +135,28 @@ def also_on(rt: Runtime, w: Workload, guest: dict[str, Any]) -> list[str]:
     )
 
 
-async def unmake(rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool) -> list[str]:
+async def unmake(
+    rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool, leaving: bool = False
+) -> list[str]:
     """Stop the guest of `w`; with `purge`, take it and its data away and let its node go.
     A machine another application's record names too is neither stopped nor deleted:
-    returns those applications' names (none when it was done)."""
+    returns those applications' names (none when it was done). With `leaving`,
+    `w` is being removed and does not keep the machine's node in the fleet; every other
+    caller is refused while `w` is recorded on it."""
     if others := also_on(rt, w, guest):
         return others
     if guest.get("kind") == "proxmox-vm" or w.runtime == "proxmox-vm":
-        adapter = _any_adapter(rt, guest)
-        pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
+        # Deleting goes through the server itself, so it needs no API access.
+        adapter = None if purge else _any_adapter(rt, guest)
+        fleet = proxmox_vm.RuntimeFleet(rt, leaving=w.id if leaving else "")
+        pve = proxmox_vm.ProxmoxVmBackend(adapter, fleet, rt=rt)
         await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
     else:
         lv = libvirt_vm.LibvirtVmBackend(
-            proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
+            proxmox_vm.RuntimeFleet(
+                rt, command=libvirt_vm.COMMAND, leaving=w.id if leaving else ""
+            ),
+            rt.runner_for,
         )
         await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
     return []
@@ -205,6 +214,14 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
             from opstend.workloads import guest_reach
 
             await guest_reach.unreach(rt, w)
-            return {"shared": await unmake(rt, w, w.guest, purge=bool(params.get("purge")))}
+            purge = bool(params.get("purge"))
+            return {"shared": await unmake(rt, w, w.guest, purge=purge, leaving=purge)}
+        return {}
+    if op in ("removal", "drop_old"):
+        from opstend.workloads import removal  # it asks this module
+
+        if op == "removal":
+            return await removal.check(rt, w)
+        await removal.drop_old(rt, w)
         return {}
     raise JobError(f"unknown guest operation {op}")

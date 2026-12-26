@@ -47,7 +47,7 @@ async def _close(side: Side, w: Workload, port: int) -> None:
 
 async def _confirm(side: Side, w: Workload, address: str, port: int) -> None:
     """The host talks to the address and then says which card answered."""
-    for argv in guest_forward.knock_plan(w, address, port):
+    for argv in guest_forward.knock_plan(w, address, port, side.dns):
         await side.runner.run(argv, check=False, timeout=600)
     found = await side.runner.run(["ip", "-4", "-j", "neigh", "show", address], timeout=20)
     mac = str((w.guest or {}).get("mac") or "").lower()
