@@ -218,10 +218,9 @@ def test_a_key_that_waits_goes_when_the_job_is_over(
 ) -> None:
     job = waits(web, robot_admin(web).put(OWN, json={"address": SERVICE["address"]}))
 
-    async def held_back() -> None:
-        return None
-
-    monkeypatch.setattr(web.rt, "dispatch", held_back)
+    # Nothing is due: the loop that starts jobs holds the method it was started with, so
+    # replacing `rt.dispatch` here would not stop it from starting this job.
+    monkeypatch.setattr(web.rt.engine, "due", lambda now=None: [])
     assert give(web, job, key=KEY).status_code == 200
     assert web.rt.store.list(settings_change.WAITING), "it waits, sealed"
     assert KEY not in kept_everywhere(web)
