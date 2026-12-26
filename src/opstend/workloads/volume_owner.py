@@ -804,18 +804,25 @@ def reclaim(original: str, copy: str, disk: Disk) -> dict[str, Any]:
     if theirs[2].uid or theirs[2].gid:
         raise Refused("copy_mapped")
     check_pool(ours[2])
-    moved, left = 0, []
+    moved, left, done = 0, [], set()
     for name in sorted(ours[3] & theirs[3]):
         if not name.startswith(f"opstend-{ours[0]}-"):
             continue
         found = volume_facts(name)
         if found is None or found[0] != ours[0]:
             continue
+        done.add(name)
         with _root(found[1].folder) as root:
             changed, stayed = take_back(root, ours[2], disk)
         moved += changed
         left += [{**x, "path": f"{name}/{x['path']}"} for x in stayed]
-    return {"moved": moved, "left": left[:200], "more": max(0, len(left) - 200)}
+    return {
+        "moved": moved,
+        "left": left[:200],
+        "more": max(0, len(left) - 200),
+        # What the copy also mounts and nobody touched: the job names it to a person.
+        "skipped": sorted(theirs[3] - done),
+    }
 
 
 # --- Podman and the command line (run as root by the agent) --------------------------------
