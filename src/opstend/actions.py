@@ -3642,10 +3642,26 @@ class LiveBackend:
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         elif action == "workload.remove":
             await backend_for(wl).remove(wl, runner, bool(p.get("purge")))
+            kept: list[str] = []
             if wl.guest and self.guests is not None:
-                await self.guests("unmake", {"workload": wl.id, "purge": bool(p.get("purge"))})
-                if p.get("purge"):
+                done = await self.guests(
+                    "unmake", {"workload": wl.id, "purge": bool(p.get("purge"))}
+                )
+                kept = done.get("shared") or []
+                # A sandbox only borrowed a shared machine; an application keeps its own
+                # on record while it still stands.
+                if p.get("purge") and (not kept or wl.sandbox_of):
                     doc["guest"] = None
+            shared = (
+                {
+                    NOTE: tr(
+                        "Its virtual machine was left as it is, because {names} uses it too.",
+                        names=", ".join(kept),
+                    )
+                }
+                if kept
+                else {}
+            )
             doc["state"] = "removed"
             if wl.wiring and self.uses is not None:
                 # Its keys are switched off at the services and their secrets deleted,
@@ -3655,7 +3671,9 @@ class LiveBackend:
                 doc["has_data"] = False
                 # Its data includes its backups on your machines, wherever they are.
                 await self._save_workload(doc)
-                return dict(await self.backup_ops().purge(wl))
+                return {**await self.backup_ops().purge(wl), **shared}
+            await self._save_workload(doc)
+            return shared
         await self._save_workload(doc)
         return {}
 
@@ -3670,23 +3688,25 @@ class LiveBackend:
         if not doc:
             raise RuntimeError(tr("The application no longer exists."))
         sandbox = Workload.model_validate(doc)
+        # In a VM, the sandbox and the application each have a machine of their own.
         if (
             sandbox.environment != Environment.SANDBOX
             or (sandbox.sandbox_of or sandbox.id.removesuffix("-sbx")) != workload.id
-            or sandbox.host_id != workload.host_id
+            or (sandbox.runtime not in VM_RUNTIMES and sandbox.host_id != workload.host_id)
         ):
             raise RuntimeError(tr("Only sandboxes can be taken into operation."))
         start = {k: v for k, v in params.items() if k != "from_sandbox"}
         if sandbox.state != WorkloadState.TESTING:
             return await self._workload("workload.deploy", start)
-        await self._power(sandbox, runner, "stop")
+        theirs = self.linux[sandbox.host_id].runner if sandbox.runtime in VM_RUNTIMES else runner
+        await self._power(sandbox, theirs, "stop")
         try:
             return await self._workload("workload.deploy", start)
         except Exception:
             # A failed check can leave the production containers running. Keep any
             # volumes and remove its containers before putting the sandbox back.
             await backend_for(workload).remove(workload, runner, False)
-            await self._power(sandbox, runner, "start")
+            await self._power(sandbox, theirs, "start")
             raise
 
     async def _first_start(

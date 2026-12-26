@@ -104,8 +104,28 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 
 
-async def unmake(rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool) -> None:
-    """Stop the guest of `w`; with `purge`, take it and its data away and let its node go."""
+def server_host(rt: Runtime, guest: dict[str, Any]) -> str:
+    """The host of the server that made this guest."""
+    node = rt.store.get("node", str(guest.get("server") or "")) or {}
+    return str(node.get("host_id") or "")
+
+
+def also_on(rt: Runtime, w: Workload, guest: dict[str, Any]) -> list[str]:
+    """The names of other applications whose record names the same machine."""
+    host = guest.get("host")
+    return sorted(
+        str(x.get("name") or x["id"])
+        for x in rt.store.list("workload")
+        if x["id"] != w.id and host and (x.get("guest") or {}).get("host") == host
+    )
+
+
+async def unmake(rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool) -> list[str]:
+    """Stop the guest of `w`; with `purge`, take it and its data away and let its node go.
+    A machine another application's record names too is neither stopped nor deleted:
+    returns those applications' names (none when it was done)."""
+    if others := also_on(rt, w, guest):
+        return others
     if guest.get("kind") == "proxmox-vm" or w.runtime == "proxmox-vm":
         adapter = _any_adapter(rt, guest)
         pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
@@ -115,6 +135,7 @@ async def unmake(rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool
             proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
         )
         await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+    return []
 
 
 def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
@@ -135,6 +156,14 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         return await make(rt, w, str(params["host"]))
     if op == "boot":
         if w.guest:
+            if w.sandbox_of and (others := also_on(rt, w, w.guest)):
+                raise JobError(
+                    tr(
+                        "Nothing was started: this sandbox points at the virtual machine of "
+                        "{names}. Remove the sandbox and start a new one.",
+                        names=", ".join(others),
+                    )
+                )
             if w.runtime == "proxmox-vm":
                 pve = proxmox_vm.ProxmoxVmBackend(_any_adapter(rt, w.guest), None, rt=rt)
                 await pve.boot(proxmox_vm.Guest.from_doc(w.guest))
@@ -145,6 +174,6 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         return {}
     if op == "unmake":
         if w.guest:
-            await unmake(rt, w, w.guest, purge=bool(params.get("purge")))
+            return {"shared": await unmake(rt, w, w.guest, purge=bool(params.get("purge")))}
         return {}
     raise JobError(f"unknown guest operation {op}")

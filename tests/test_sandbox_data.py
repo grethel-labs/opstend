@@ -6,6 +6,7 @@ import pytest
 from opstend.adapters.runner import Result
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import sandbox_from
+from opstend.workloads.plan import OPSTEND
 from test_ports import Machine, backend_with
 
 
@@ -43,3 +44,27 @@ async def test_the_application_itself_is_never_started_with_empty_data():
     with pytest.raises(RuntimeError, match="not on its host any more"):
         await backend.call("workload.deploy", {"workload": w.id, "host": "linux:solo"})
     assert not any(c[:2] in (["podman", "run"], ["podman", "start"]) for c in machine.calls)
+
+
+async def test_removing_a_sandbox_with_its_data_names_nothing_of_the_application():
+    """Containers, volumes, networks and secrets of the sandbox only, and no folder of
+    the host; its machine is its own (test_sandbox_machine)."""
+    app = deployed()
+    sbx = sandbox_from(app)
+    sbx.host_id = "linux:solo"
+    machine = Machine()
+    backend, store = backend_with(machine, sbx, others=(app,))
+
+    class Purged:
+        async def purge(self, w):
+            assert w.id == sbx.id
+            return {}
+
+    backend.backup_ops = lambda: Purged()
+    await backend.call("workload.remove", {"workload": sbx.id, "purge": True})
+    words = [word for call in machine.calls for word in call]
+    assert any(word.startswith(f"opstend-{sbx.id}-") for word in words)
+    for word in words:
+        assert "kuma" not in word or "kuma-sbx" in word, word
+        assert not word.startswith("/") or word == OPSTEND, word  # no folder of the host
+    assert store.get("workload", app.id) == app.model_dump(mode="json")

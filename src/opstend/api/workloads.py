@@ -49,6 +49,7 @@ from opstend.workloads import (
     upstream,
     uses,
 )
+from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
 from opstend.workloads.backends import backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
@@ -1917,6 +1918,12 @@ def routes(
                 prod.connections = previous.connections
                 prod.has_data = previous.has_data
             prod.host_id = w.host_id
+            if w.guest:
+                prod.host_id = vm_guests.server_host(rt, w.guest)  # it gets a machine there
+            if original and previous.guest:
+                # Removed with its data kept: its own machine still holds that data.
+                prod.guest, prod.runtime = previous.guest, previous.runtime
+                prod.host_id = previous.host_id
             await rt.write(
                 {
                     "op": "put",
@@ -1934,7 +1941,7 @@ def routes(
                         action="workload.deploy",
                         params={
                             "workload": prod.id,
-                            "host": w.host_id,
+                            "host": prod.host_id,
                             "from_sandbox": w.id,
                         },
                     ),
@@ -1953,13 +1960,20 @@ def routes(
         if body.action == "sandbox":
             sbx = sandbox_from(w, body.hours)
             sbx.host_id = w.host_id
+            if w.guest:
+                # The application's host is its own machine: the sandbox's is made on the
+                # server, unless an earlier sandbox of its own still has one.
+                sbx.host_id = vm_guests.server_host(rt, w.guest)
+                old = rt.store.get("workload", sbx.id) or {}
+                if old.get("guest") and old["guest"].get("host") != w.guest.get("host"):
+                    sbx.guest, sbx.host_id = old["guest"], old.get("host_id")
             await rt.write(
                 {"op": "put", "kind": "workload", "id": sbx.id, "data": sbx.model_dump(mode="json")}
             )
             return await job(
                 tr("Test a copy of {name} in a sandbox", name=w.name),
                 f"workload/{sbx.id}",
-                [Step(action="workload.deploy", params={"workload": sbx.id, "host": w.host_id})],
+                [Step(action="workload.deploy", params={"workload": sbx.id, "host": sbx.host_id})],
                 s.user,
             )
         raise HTTPException(422, tr("Unknown action"))

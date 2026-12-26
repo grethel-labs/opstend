@@ -511,6 +511,18 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         sandbox_hours=hours,
         sandbox_of=source.id,
         has_data=False,  # its volumes are its own and empty, not the application's (#801)
+        # A VM runtime: it gets a machine of its own, never the application's (#900).
+        guest=None,
+        # What belongs to the running application, not to a copy made for a test.
+        host_ports={},
+        listen_all=False,
+        emergency=[],
+        abandoned_on=[],
+        recovery_failed={},
+        closed_off=None,
+        keep_stopped=False,
+        started_at=None,
+        message="",
         production_network=ProductionNetwork(
             network=source.network, connections=source.connections
         ).model_dump(),
@@ -540,6 +552,7 @@ def promote(sandbox: Workload) -> Workload:
         environment=Environment.PRODUCTION,
         state=WorkloadState.DRAFT,
         has_data=False,
+        guest=None,  # the sandbox's machine goes with the sandbox (#900)
         expires_at=None,
         sandbox_of=None,
         production_network=None,
