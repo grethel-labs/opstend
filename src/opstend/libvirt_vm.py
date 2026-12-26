@@ -216,6 +216,10 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str,
     )
     folder = _folder(req)
     folder.mkdir(parents=True, mode=0o700)
+    # QEMU runs as a user of its own and has to get through to the disks (#910). It may
+    # pass, not list: whatever the umask of the service, and also in a pool made before.
+    for passed in (POOL, folder):
+        passed.chmod(0o711)
     root, data = folder / "root.qcow2", folder / "data.qcow2"
     mac = new_mac()
     try:

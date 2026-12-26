@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -544,6 +545,21 @@ def pool(tmp_path, monkeypatch, image):
 def lreq(**kw: Any) -> libvirt_vm.Request:
     base = {k: v for k, v in CREATE.items() if k not in ("bridge",)}
     return libvirt_vm.Request.model_validate({**base, **kw})
+
+
+def test_the_qemu_user_can_pass_the_folders_of_a_guest(pool, monkeypatch):
+    """The agent runs with umask 0077, and QEMU runs as a user of its own (#910): it must
+    get through to the disks, without seeing what else is there."""
+    root = pool / "opstend"  # not there yet: made while the image is fetched
+    monkeypatch.setattr(libvirt_vm, "POOL", root)
+    before = os.umask(0o077)
+    try:
+        libvirt_vm.handle(lreq(), Virsh(root), lambda: MEMINFO)
+    finally:
+        os.umask(before)
+    for folder in (root, root / "vm-adminer"):
+        assert folder.stat().st_mode & 0o777 == 0o711, folder
+    assert (root / "vm-adminer" / "seed.iso").stat().st_mode & 0o077 == 0
 
 
 def test_libvirt_create_makes_disks_a_seed_and_the_domain(pool):
