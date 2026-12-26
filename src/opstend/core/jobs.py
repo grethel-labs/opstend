@@ -526,6 +526,9 @@ class Engine:
         in_person: bool,
         proven: Collection[str] = (),
     ) -> None:
+        if needs_a_person(job) and not in_person:
+            self.audit.record(actor, "job.approve", job.target, "refused", job.id)
+            raise NeedsAPerson(_not_by_a_person())
         # Only `approve` is told of proofs, so every other way to approve refuses. Moving
         # the time of a job that is approved asks for none.
         if job.state == JobState.AWAITING_APPROVAL and asks(job) - set(proven):
@@ -533,9 +536,6 @@ class Engine:
             raise NeedsAPerson(
                 tr("This change needs your proof. Approve it on the page of the job.")
             )
-        if needs_a_person(job) and not in_person:
-            self.audit.record(actor, "job.approve", job.target, "refused", job.id)
-            raise NeedsAPerson(_not_by_a_person())
         if fingerprint is not None and fingerprint != job.fingerprint:
             raise Refused("approval refers to a different preview")
         if not self.preview_matches(job):
