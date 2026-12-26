@@ -589,6 +589,9 @@ class Published:
                         if present and set(present) <= set(accepted):
                             await self._keep(z, name, None, False)  # theirs now
                             return None  # right as it is, and not OpsTend's to keep
+                        # Noted as taken: no round then says it would set this name.
+                        await _write(self.rt, z, mine, sorted({*self._taken(z), name}),
+                                     _published(self.rt, z))  # fmt: skip
                         raise JobError(tr(
                             "{name} has a record in the Directory that OpsTend did not make "
                             "({addresses}). OpsTend does not change it.",

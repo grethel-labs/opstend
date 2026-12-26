@@ -425,6 +425,7 @@ async def test_a_publication_beside_a_record_of_somebody_else(public, monkeypatc
         out = await entry_service.run(ctx, "publication.publish", params)
         assert "10.9.9.9" in out["note"]
         assert rt.store.get("publication", doc["id"])["state"] == "live"
+    assert "media" not in await round_of(rt)  # no job says it would set the name
     assert ipa.records["media"] == ["10.9.9.9"]
 
 
