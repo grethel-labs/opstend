@@ -5,7 +5,10 @@ from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.store import Store
 from opstend.runtime import Runtime
+from opstend.workloads import relocate_job
+from opstend.workloads.models import Workload
 from settings_jobs import settled
 
 
@@ -60,3 +63,68 @@ def test_there_is_no_way_back_without_an_old_copy(client):
 def test_guests_that_can_be_taken_in_are_listed(client):
     found = client.get("/api/adoptable-guests").json()["guests"]
     assert all({"guest", "ways", "fits"} <= set(g) for g in found)
+
+
+# -- into a virtual machine with a port others use (#921) ---------------------
+
+NOT_YET = "that port would stop answering"
+
+
+def _app(**port):
+    return Workload.model_validate(
+        {
+            "id": "mqtt",
+            "name": "MQTT",
+            "state": "running",
+            "host_id": "linux:a",
+            "services": [
+                {
+                    "name": "broker",
+                    "image": "docker.io/library/eclipse-mosquitto:2",
+                    "ports": [{"container": 1883, **port}] if port else [],
+                }
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+@pytest.mark.parametrize(
+    ("port", "published", "refused"),
+    [
+        ({"exposure": "lan"}, False, True),
+        ({"exposure": "public"}, False, True),
+        ({"exposure": "internal"}, True, True),
+        ({"exposure": "internal"}, False, False),
+        ({}, False, False),
+    ],
+)
+def test_a_move_into_a_vm_is_refused_while_others_use_a_port(runtime, port, published, refused):
+    w = _app(**port)
+    store = Store(":memory:")
+    if published:
+        store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
+    why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
+    assert (NOT_YET in why) is refused
+
+
+def test_a_proxmox_container_takes_the_port_along():
+    w = _app(exposure="lan")
+    assert relocate_job.refusal(w, "proxmox-lxc", {}, None, Store(":memory:")) == ""
+
+
+def test_the_offer_and_the_request_say_so_before_anybody_approves(client):
+    rt = client.rt
+    doc = next(
+        d for d in rt.store.list("workload") if d["state"] == "running" and not d.get("guest")
+    )
+    doc["services"][0]["ports"] = [{"container": 80, "exposure": "lan"}]
+    rt.store.put("workload", doc["id"], doc)
+    host = rt.store.get("host", doc["host_id"])
+    host["facts"] = {**(host.get("facts") or {}), "libvirt": True, "kvm": True}
+    rt.store.put("host", host["id"], host)
+    options = client.get(f"/api/workloads/{doc['id']}/relocate").json()
+    found = next(r for r in options["runtimes"] if r["runtime"] == "libvirt-vm")
+    assert NOT_YET in found["reason"] and found["preview"] is None
+    refused = client.post(f"/api/workloads/{doc['id']}/relocate", json={"runtime": "libvirt-vm"})
+    assert refused.status_code == 409 and NOT_YET in refused.json()["detail"]

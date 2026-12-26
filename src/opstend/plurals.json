@@ -71,6 +71,10 @@
  "Make {count} Proxmox containers": [
   "Make {count} Proxmox container"
  ],
+ "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} days and one click brings it back.": [
+  "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back.",
+  "days"
+ ],
  "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} days and one click brings it back. Its ports on the host stay as they are.": [
   "Move {name} from {old} to {new}. {down} The old copy stays stopped for {days} day and one click brings it back. Its ports on the host stay as they are.",
   "days"

@@ -39,7 +39,7 @@ from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import apply_settings, ingress, manager, plan, volume_owner
-from opstend.workloads.backends import Backend, runtime_of
+from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import volume_owners
@@ -188,7 +188,7 @@ def preview(
     ]
     seconds = None if data_bytes is None else max(10, round(data_bytes / COPY_RATE / 4) + 10)
     keeps: list[str] = []
-    if ports:
+    if ports and to_runtime not in VM_RUNTIMES:  # nothing passes them on to a VM (#921)
         keeps.append(
             tr(
                 "The ports on the host stay the same: the host passes them on to the new "

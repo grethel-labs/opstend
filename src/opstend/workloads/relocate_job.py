@@ -92,7 +92,14 @@ def _workload(store: Store, params: dict[str, Any]) -> Workload:
     return Workload.model_validate(doc)
 
 
-def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any) -> str:
+def _port_in_use(w: Workload, store: Store) -> bool:
+    """Whether people reach the application at a port of its host, or it is published."""
+    return any(str(p.exposure) in ("lan", "public") for s in w.services for p in s.ports) or any(
+        d.get("workload_id") == w.id for d in store.list("publication")
+    )
+
+
+def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:
     """Why this move cannot be made now, in words ("" when it can)."""
     if runtime not in backends.RUNTIMES:
         return tr("Unknown runtime {name}.", name=runtime)
@@ -110,7 +117,16 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any) -> 
         )
     if w.guest:
         return tr("Moving an application out of its own VM is not offered yet.")
-    return offered.get(runtime, "")
+    if why := offered.get(runtime, ""):
+        return why
+    # Nothing on the host passes a port on to a virtual machine yet (#921).
+    if runtime in backends.VM_RUNTIMES and _port_in_use(w, store):
+        return tr(
+            "{name} cannot move into a virtual machine yet: it is reached at a port of its "
+            "host, and that port would stop answering after the move.",
+            name=w.name,
+        )
+    return ""
 
 
 def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None:
@@ -152,7 +168,9 @@ class Relocate:
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         w = _workload(self.rt.store, params)
         runtime = str(params.get("runtime", ""))
-        if why := refusal(w, runtime, self._offered(w), record_of(self.rt.store, w.id)):
+        if why := refusal(
+            w, runtime, self._offered(w), record_of(self.rt.store, w.id), self.rt.store
+        ):
             raise JobError(why)
         shown = relocate.preview(
             w,
@@ -163,6 +181,26 @@ class Relocate:
             stateless=relocate.is_stateless(w),
             hold_days=self._days(params),
         )
+        said: dict[str, Any] = {
+            "name": w.name,
+            "old": shown["from"],
+            "new": runtime,
+            "down": (
+                tr("It has no data to copy.")
+                if shown["stateless"]
+                else tr("Its data is copied while it runs; it stops only for the last changes.")
+            ),
+            "days": shown["old_copy"]["kept_days"],
+        }
+        if runtime in backends.VM_RUNTIMES:  # it has no port others use (`refusal`)
+            return trn(
+                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+                "{days} day and one click brings it back.",
+                "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
+                "{days} days and one click brings it back.",
+                by="days",
+                **said,
+            )
         return trn(
             "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
             "{days} day and one click brings it back. Its ports on the host stay as "
@@ -171,15 +209,7 @@ class Relocate:
             "{days} days and one click brings it back. Its ports on the host stay as "
             "they are.",
             by="days",
-            name=w.name,
-            old=shown["from"],
-            new=runtime,
-            down=(
-                tr("It has no data to copy.")
-                if shown["stateless"]
-                else tr("Its data is copied while it runs; it stops only for the last changes.")
-            ),
-            days=shown["old_copy"]["kept_days"],
+            **said,
         )
 
     def _target(self, w: Workload, runtime: str, side: Side) -> relocate.Target:
@@ -196,7 +226,7 @@ class Relocate:
         rt = self.rt
         w = _workload(rt.store, params)
         runtime = str(params.get("runtime", ""))
-        if why := refusal(w, runtime, self._offered(w), record_of(rt.store, w.id)):
+        if why := refusal(w, runtime, self._offered(w), record_of(rt.store, w.id), rt.store):
             raise JobError(why)
         side, _host = side_of(rt, str(w.host_id))
         target = self._target(w, runtime, side)

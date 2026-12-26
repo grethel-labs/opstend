@@ -302,6 +302,9 @@ A virtual machine on a host with libvirt also needs `qemu-img` and a tool that m
 cloud-init disk (`genisoimage` or `xorriso`). Where one is missing, the offer and the preview
 name the package to install first.
 
+An application that is reached at a port of its host, or is published, cannot move into a
+virtual machine yet: nothing on the host passes that port on to the machine.
+
 ## Proxmox high availability
 
 **Systems → Proxmox clusters** shows quorum, votes and protected VMs and containers. Select two or more

@@ -280,6 +280,10 @@ Eine virtuelle Maschine auf einem Host mit libvirt braucht außerdem `qemu-img` 
 Werkzeug, das die cloud-init-Platte erstellt (`genisoimage` oder `xorriso`). Fehlt eines,
 nennen Angebot und Vorschau das Paket, das zuerst zu installieren ist.
 
+Eine Anwendung, die über einen Port ihres Hosts erreicht wird oder veröffentlicht ist, kann
+noch nicht in eine virtuelle Maschine umziehen: Nichts auf dem Host reicht diesen Port an die
+Maschine weiter.
+
 ## Hochverfügbarkeit mit Proxmox
 
 **Systeme → Proxmox-Cluster** zeigt Quorum, Stimmen und geschützte VMs und Container.
