@@ -158,7 +158,8 @@ TOOLS: tuple[Tool, ...] = (
     _one(
         "inspect_application_access",
         "Application access diagnostics",
-        "Inspect configured and adapter-default egress, live publications, the separate "
+        "Inspect configured and adapter-default egress, live publications and what was "
+        "last seen of them (also whether the entry can connect to the target), the separate "
         "sign-in provider and application OIDC setting presence, and relevant job failures. "
         "Use first for access, OIDC, publication and deployment failures.",
         "/api/workloads/{id}/access-diagnostics",

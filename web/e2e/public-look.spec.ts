@@ -209,3 +209,22 @@ test("Zorec may check a name, which only reads, and then reads what was found", 
   expect(sent).toEqual(["POST /api/publications/preflight"]);
   expect(await said(page, "public/publish/")).toContain("passed");
 });
+
+test("a target the entry cannot connect to is said, on a phone as well", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const said = "The entry's host cannot reach the target at 10.0.0.9:3001: the connection timed out.";
+  await page.route("**/api/publications", async (route) => {
+    const rows = await (await route.fetch()).json();
+    for (const row of rows) {
+      if (row.hostname !== "status.workshop.example") continue;
+      row.status = { ...row.status, checked_at: new Date().toISOString(), serving: true, target_reached: false, target_unreached: "timeout", error: said };
+    }
+    await route.fulfill({ json: rows });
+  });
+  await open(page);
+  const entry = page.getByTestId("entry-status.workshop.example");
+  await expect(entry.getByText("target cannot be reached", { exact: true })).toBeVisible();
+  await expect(entry.getByRole("group", { name: /^Way of a request/ })).toContainText("cannot be reached");
+  await expect(entry).toContainText(said);
+  expect(await sideways(page)).toBeLessThanOrEqual(0);
+});

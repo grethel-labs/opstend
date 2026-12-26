@@ -650,7 +650,13 @@ def routes(
             "adapter_network": dump(definition.network) if definition else None,
             "uses": dump(uses.status(rt, w)),
             "publications": [
-                {"hostname": p.hostname, "state": p.state, "sign_in": dump(p.sign_in)}
+                {
+                    "hostname": p.hostname,
+                    "state": p.state,
+                    "sign_in": dump(p.sign_in),
+                    # What was last seen of it, as the page about public access says it.
+                    "status": dump(p.status),
+                }
                 for p in publications if p.workload_id == w.id
             ],
             "sign_in": {

@@ -17,6 +17,8 @@ export function Way({ id, row, external }: { id: string; row: PublicEntryRow; ex
     : s.serving === false ? { tone: "bad", word: t("does not answer") }
       : s.dns_ok === false ? { tone: "bad", word: t("DNS does not point to the entry") }
         : s.serving ? { tone: "ok", word: t("answers") } : undefined;
+  const reached: Thing["state"] = external || !s.checked_at || s.target_reached !== false
+    ? undefined : { tone: "bad", word: t("cannot be reached") };
   return (
     <Flow label={t("Way of a request: {name} from the Internet through the entry to {target}", { name: row.hostname, target: name })} stages={[
       { things: [{ key: "internet", name: "Internet", note: layer4 ? `${row.hostname}:${row.public_port}` : row.hostname }] },
@@ -26,7 +28,7 @@ export function Way({ id, row, external }: { id: string; row: PublicEntryRow; ex
       },
       {
         by: !row.public ? t("limited") : signedIn ? t("sign-in") : t("open to everyone"),
-        things: [{ key: "target", name, note: row.target, to: path ? { id: `${id}/target`, path } : undefined }],
+        things: [{ key: "target", name, note: row.target, state: reached, to: path ? { id: `${id}/target`, path } : undefined }],
       },
     ]} />
   );

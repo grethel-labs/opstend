@@ -486,6 +486,10 @@ class PublicationStatus(Localized):
     target_ok: bool | None = None
     target_found: TargetTrust | None = None
     target_why: str = ""
+    # Whether the entry's host can connect to the target, asked from the entry's own
+    # networks (None: unknown, e.g. a forwarded TCP or UDP port), and why it cannot.
+    target_reached: bool | None = None
+    target_unreached: Literal["", "timeout", "refused", "no_route"] = ""
     error: str = ""
 
 
