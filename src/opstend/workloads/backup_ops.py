@@ -1519,6 +1519,7 @@ class BackupOps:
         others = [x for x in peers.values() if x.id != target.id]
         target.host_ports = await manager.place_ports(target, host, side.runner, others)
         await self._state(current.id, WorkloadState.RESTORING)
+        begun = False  # whether anything of the application may have been made on this host
         try:
             await requirements.verify(target, host, side.runner)
             if target.address:
@@ -1535,6 +1536,7 @@ class BackupOps:
                 start=record is None,
                 dns=side.dns,
             )
+            begun = True
             await backend.execute(plan, side.runner, self.vault)
             if record is not None and storage is not None:
                 if target.address:
@@ -1546,7 +1548,9 @@ class BackupOps:
                 if not outcome.ok:
                     raise RuntimeError(explain(outcome))
         except Exception as exc:
-            await backend_for(target).remove(target, side.runner, purge=True)
+            # Before that, what bears these names here was not made now: it stays.
+            if begun:
+                await backend_for(target).remove(target, side.runner, purge=True)
             # Its old host is gone: it is not running, whatever it said before.
             message = tr(
                 "Its host is gone, and starting it on {host} did not work: {error}",
