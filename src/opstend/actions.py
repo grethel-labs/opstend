@@ -45,7 +45,7 @@ from opstend.core.jobs import (
     StepFailed,
     Untouched,
 )
-from opstend.core.models import Guest, GuestKind, GuestState, Health, Node, NodeState, utcnow
+from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
@@ -276,6 +276,7 @@ WITH_JOB = frozenset(
         "workload.configure",
         "workload.verify_backup",
         "workload.egress",
+        "host.app_firewall",
     }
 )
 # Actions that take an application down and build it up again; they need its secrets.
@@ -337,6 +338,7 @@ VULNERABILITY_UNDO = {
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
     {
+        "host.app_firewall",  # POST /api/hosts/{host_id}/app-firewall
         "settings.change",  # POST /api/settings/changes and the PUT of each page
         "settings.change_app",
         "settings.change_connection",
@@ -667,14 +669,69 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     return said
 
 
-def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
-    """`said`, and what a server will pass on to a virtual machine for the first time."""
-    from opstend.workloads import guest_reach
+def _names_opening(
+    store: Store, describe: Callable[[dict[str, Any]], str]
+) -> Callable[[dict[str, Any]], str]:
+    return lambda p: goes_elsewhere(store, p, describe(p))
+
+
+def goes_elsewhere(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and for an application that takes its approved opening to another host:
+    what opens there (`workloads.host_ufw`)."""
+    from opstend.workloads import host_ufw, manager
     from opstend.workloads.models import Workload
 
+    doc, target = store.get("workload", p["workload"]), str(p.get("host") or "")
+    if not doc or not target:
+        return said
+    w = Workload.model_validate(doc)
+    opens = w.opens
+    if not opens or target == w.host_id or w.runtime not in ("", "podman"):
+        return said
+    if host := store.get("host", target):
+        others = [Workload.model_validate(x) for x in store.list("workload")]
+        there = w.model_copy(update={"host_id": target})
+        with contextlib.suppress(Exception):  # an unreadable host record keeps the ports
+            there.host_ports = manager.host_ports_on(there, Host.model_validate(host), others)
+        w = there
+    opened = host_ufw.text(name_of(store, target), w, opens)
+    where = tr(
+        "Where ufw is active on {host}, it is opened there as approved before. {opened}",
+        host=name_of(store, target),
+        opened=opened,
+    )
+    return joined([tr("{text}.", text=said), where], " ")
+
+
+def _app_firewall_effect(store: Store, p: dict[str, Any]) -> str:
+    """What the one job of a host opens, application by application."""
+    from opstend.workloads import host_ufw
+    from opstend.workloads.models import Opens, Workload
+
+    host = name_of(store, p["host"])
+    said = [
+        host_ufw.text(host, Workload.model_validate(doc), Opens.model_validate(asked))
+        for app, asked in sorted(p["apps"].items())
+        if (doc := store.get("workload", app))
+    ]
+    return joined(said, " ")
+
+
+def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and what a server will pass on to a virtual machine for the first time."""
+    from opstend.workloads import guest_reach, host_ufw
+    from opstend.workloads.models import Opens, Workload
+
     doc = store.get("workload", p["workload"])
-    more = guest_reach.pending_text(store, Workload.model_validate(doc)) if doc else ""
-    return joined([tr("{text}.", text=said), more], " ") if more else said
+    if not doc:
+        return said
+    w = Workload.model_validate(doc)
+    more = [guest_reach.pending_text(store, w)]
+    if p.get("opens"):
+        host = name_of(store, str(p.get("host") or w.host_id or ""))
+        more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))
+    more = [x for x in more if x]
+    return joined([tr("{text}.", text=said), *more], " ") if more else said
 
 
 def _reopens(store: Store, pub_id: str, said: str) -> str:
@@ -1844,6 +1901,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
             ),
         ),
+        "host.app_firewall": (
+            Category.DEPLOY,
+            lambda p: _app_firewall_effect(store, p),
+        ),
         "workload.forwarders": (
             Category.MAINTENANCE,
             lambda p: tr(
@@ -2264,6 +2325,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     ],
     "workload.backup": _app_facts,
     "workload.close": _app_facts,
+    "host.app_firewall": lambda p, s: [
+        (s.get("workload", app) or {}).get("host_id") for app in sorted(p["apps"])
+    ],
     "workload.forwarders": _app_facts,
     "workload.move": _app_facts,
     "workload.own_data": _app_facts,
@@ -2624,6 +2688,8 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
             describe = _needs_source(backend, real, describe)
         elif real == "opstend.self_update":
             describe = _names_jobs_in_the_way(backend, describe)
+        elif real in ("workload.move", "workload.restore", "workload.recover"):
+            describe = _names_opening(store, describe)
         if isinstance(backend, DemoBackend) and name.startswith("secrets."):
             describe = _real_systems_only
 
@@ -3311,6 +3377,8 @@ class LiveBackend:
             return await self.host_updates().patch(p)
         if action == "host.update_snapshot":
             return await self.host_updates().take(p)
+        if action == "host.app_firewall":
+            return await self._app_firewall(p)
         if action == "host.update_check":
             return await self.host_updates().check(p)
         if action == "host.update_keep":
@@ -3596,6 +3664,38 @@ class LiveBackend:
     async def _save_workload(self, doc: dict[str, Any]) -> None:
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
 
+    async def _app_firewall(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Open a ufw for the applications this job names (`workloads.host_ufw`)."""
+        from opstend.workloads import host_ufw
+        from opstend.workloads.models import Workload
+
+        if p["host"] not in self.linux:
+            raise RuntimeError(tr("No managed Linux host for this workload"))
+        job = self.store.get("job", str(p.get("job")))
+        opened: list[str] = []
+        said: list[str] = []
+        unapproved = False
+        for app, asked in sorted(p["apps"].items()):
+            doc = self.store.get("workload", app)
+            if not doc or doc.get("host_id") != p["host"]:
+                continue  # removed or moved since: nothing is opened for it here
+            w = Workload.model_validate(doc)
+            if not (opens := host_ufw.granted(job, w, asked)):
+                unapproved = True
+                continue
+            kept = await host_ufw.allow(self.linux[p["host"]].runner, w, opens)
+            doc["opens"] = opens.model_dump()
+            await self._save_workload(doc)
+            opened.append(app)
+            if kept:
+                host = name_of(self.store, p["host"])
+                said.append(host_ufw.kept_text(host, w, kept))
+        if unapproved:
+            raise RuntimeError(
+                tr("A firewall is opened only where a person approves the job; nothing was.")
+            )
+        return {"opened": opened} | ({"summary": joined(said, " ")} if said else {})
+
     async def _workload(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.core.models import Host
         from opstend.workloads import manager
@@ -3746,6 +3846,10 @@ class LiveBackend:
             # here only that it started and that its way out works; a later step of the
             # same job waits for it and runs its own checks.
             later = bool(p.get("later"))
+            from opstend.workloads import host_ufw
+
+            job = self.store.get("job", str(p.get("job")))
+            grant = host_ufw.Grant(job, wl, p.get("opens") or {}) if p.get("opens") else None
             try:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
@@ -3755,7 +3859,14 @@ class LiveBackend:
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)
                 if never_ran:
                     plan = [replace(c, own_of=wl.id) if c.volume else c for c in plan]
-                await backend.execute(plan, runner, self.vault, host_name=host.name)
+                try:
+                    await backend.execute(plan, runner, self.vault, host_name=host.name)
+                except Exception:
+                    if grant:
+                        await grant.failed(runner)
+                    raise
+                if grant:
+                    grant.held(doc)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
                 await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
@@ -3823,7 +3934,12 @@ class LiveBackend:
             await self._save_workload(doc)
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
-            return {"later": True} if later else {}
+            result: dict[str, Any] = {"later": True} if later else {}
+            if grant and grant.new:
+                seen = await host_ufw.shut(runner, wl)
+                if seen:
+                    result["summary"] = host_ufw.kept_text(name_of(self.store, host_id), wl, seen)
+            return result
         if action == "workload.move":
             return await self._move(wl, doc, p)
         if action == "workload.power":

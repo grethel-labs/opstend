@@ -255,6 +255,16 @@ quello.
   indirizzo, per esempio `ListenAddress` in `sshd_config`. Non si taglia nulla: un'applicazione
   non parte mai su una porta occupata.
 
+### Un host con ufw
+
+ufw rifiuta ciò che viene inoltrato e ciò che arriva da una rete di container: le porte pubblicate non sono raggiungibili da altri computer e i container non possono risolvere nomi né raggiungere nulla all'esterno. firewalld non ne ha bisogno: Podman gli comunica le sue reti.
+
+Dove ufw è attivo, il job che installa un'applicazione (o ne applica le regole di rete) indica che cosa apre per essa: la risoluzione dei nomi, le sue porte pubblicate e, se ha accesso a internet, la sua uscita. Si apre solo se una persona approva il job; una regola di approvazione non apre nulla. Per un'applicazione installata prima, la sua pagina dice che cosa non funziona e offre un job che copre tutte le applicazioni in questa situazione sull'host.
+
+Ciò che è approvato sono l'applicazione e le sue porte, non un indirizzo: le regole seguono le sue reti quando vengono ricreate e spariscono con esse. Portano il commento `opstend-app <application>`. Una tua regola, che consente o rifiuta la stessa cosa, resta com'è, e vengono rimosse solo le regole con quel commento.
+
+L'approvazione segue l'applicazione. Quando viene spostata o ripristinata su un altro host con ufw, il job dice che cosa viene aperto lì; un ripristino dopo il guasto di un host apre lì le stesse cose, mai di più, e lo dice. Sull'host lasciato le regole spariscono quando vi viene rimossa la vecchia copia.
+
 ## Spostare applicazioni
 
 Nella pagina di un'applicazione scegli **Sposta su un altro host**. OpsTend prepara il

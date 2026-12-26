@@ -23,6 +23,7 @@ import { NetworkEditor } from "./NetworkEditor";
 import { paths } from "./paths";
 import type { Adapter, Connection, Line, Network, Workload } from "./workload";
 import { AppPublicEntries } from "../pages/PublicEntry";
+import { AppFirewall } from "./AppFirewall";
 import { useConfirm } from "./Confirm";
 import { More } from "./More";
 import { shopPath } from "./routes";
@@ -173,6 +174,7 @@ export function WorkloadDetail({ id }: { id: string }) {
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
 
       <NetworkFlow base={base} workload={w} lines={data.isolation} hostAddress={data.host?.address ?? null} onChange={canAct ? () => { setNet(w.network); setConns(w.connections); setEditNet(true); } : undefined} />
+      {!sandbox && running && <AppFirewall workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <AppPublicEntries workload={w.id} canAct={canAct} start={flow.start} />}
       {!sandbox && <Recovery base={base} workload={w.id} name={w.name} hostName={data.host?.name ?? null} canAct={canAct} onAction={act} />}
       {!sandbox && <EmergencyPath workload={w.id} canAct={canAct} isAdmin={isAdmin} onStart={flow.start} />}

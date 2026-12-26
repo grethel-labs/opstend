@@ -910,6 +910,16 @@ def egress_proxy_plan(w: Workload) -> list[Command]:
     return plan
 
 
+def _ufw(w: Workload, action: str, said: str) -> Command:
+    """What a ufw lets through for `w` (`workloads.app_rules`), noted or forgotten."""
+    request: dict[str, object] = {"action": action, "workload": w.id}
+    if action == "allow" and w.opens:
+        request |= {"release": w.opens.ports, "out": w.opens.out}
+    return Command(
+        [OPSTEND, "guest-forward"], said, stdin_text=json.dumps(request), check=action == "allow"
+    )
+
+
 def podman_plan(
     w: Workload,
     bind: str,
@@ -1154,6 +1164,9 @@ def podman_plan(
                 )
             )
     plan = _isolate_first(plan)
+    if w.opens:  # the networks are there, and no container asks its way yet
+        at = next(i for i, c in enumerate(plan) if c.argv == [OPSTEND, "isolate"]) + 1
+        plan.insert(at, _ufw(w, "allow", tr("Let the firewall of this host through")))
     for command in plan:
         if command.argv[:3] != ["podman", "run", "--detach"]:
             continue
@@ -1323,6 +1336,8 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
             check=False,
         )
     )
+    if w.opens:
+        plan.append(_ufw(w, "revoke", tr("Close what the firewall of this host let through")))
     plan.append(Command([OPSTEND, "isolate"], tr("Update the host firewall"), check=False))
     for env in w.secrets:
         plan.append(
