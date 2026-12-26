@@ -31,6 +31,7 @@ and keep it with the code.
 | Accounts, second factors, API token keys | The data of your applications (see [backups](backups.md)) |
 | Settings, policy, integrations, notifications | Measurements and inventory older than the copy (they are read again) |
 | Applications and their adapters, backup records | What was decided after the copy was made |
+| The audit log of every controller, with its chain of hashes | Entries made after the copy |
 | OpsTend's own access data (among it the way into OpenBao and to the storage outside the fleet), the key that opens it, the cluster's certificate authority | The secrets of applications and services: OpenBao keeps them, backed up like an application |
 
 Whoever opens a copy controls the fleet. That is why it is only ever stored encrypted:
@@ -41,6 +42,23 @@ not even a node that was broken into.
 A copy holds every data key that was in use when it was made. After [replacing the data
 key](security.md#replacing-the-data-key), a new copy is made right away. Older copies
 still open with the same recovery code and contain what was stored then.
+
+### The audit log
+
+Each controller writes a log of its own. The leader takes all of them into the copy. A log
+it cannot get (the controller does not answer, or runs an older version) is named in the
+web app under OpsTend's own backup, and the copy is made without it. Of a log larger than
+50 MB (before compression) the newest part is kept, and the web app says so.
+
+A restore gives the restored controller its log back: the next entry, `cluster.restore`,
+follows on the chain of the copy and names where it ended. The log the fresh installation
+had is renamed to `audit-before-restore-<time>.db`, not deleted. The logs of the other
+controllers are in the folder `audit-restored` of the data directory, readable only by root
+and the service. A chain that does not check out is restored as it is and reported; it
+does not stop the restore.
+
+OpsTend deletes no log. It says so on the start page when a log passes 500 MB, or when its
+disk has little room beside it.
 
 ## One controller is left
 

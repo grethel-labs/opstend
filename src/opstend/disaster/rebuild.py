@@ -25,9 +25,10 @@ from typing import Any
 from opstend.cluster.consensus import RaftStorage
 from opstend.cluster.enrollment import ClusterCA, key_pem, make_csr, new_key
 from opstend.cluster.node import Identity
+from opstend.core.audit import AuditLog
 from opstend.core.jobs import Job, JobState
 from opstend.core.store import Store
-from opstend.disaster import copies, guard
+from opstend.disaster import auditlogs, copies, guard
 from opstend.i18n import tr
 from opstend.secrets import DataKey, MissingKey, Vault, sealed_here
 from opstend.setup import NODE_FILE, NODE_NAME
@@ -164,6 +165,16 @@ def restore(
     for text in payload.get("more_keys", []):
         more = DataKey(base64.b64decode(text))
         more.save(identity.path("keys") / more.id)
+    logs = auditlogs.restore(data_dir, payload.get("audit") or {}, me)
+    record = AuditLog(data_dir / auditlogs.FILE)
+    record.record(
+        "opstend",
+        "cluster.restore",
+        f"node/{me}",
+        outcome="failed" if logs["broken"] else "ok",
+        detail={"copy": payload["created"], **logs},
+    )
+    record.close()
     mine = f"https://{address}:{cluster_port}"
     peers = {**json.loads(store.meta("peers") or "{}"), me: mine}
     store.set_meta("peers", json.dumps(peers))
@@ -172,7 +183,14 @@ def restore(
     # What the restored fleet must tell its people: everything decided after this copy is gone.
     store.set_meta(
         copies.RESTORED,
-        json.dumps({"copy": payload["created"], "at": datetime.now(UTC).isoformat(), "as": me}),
+        json.dumps(
+            {
+                "copy": payload["created"],
+                "at": datetime.now(UTC).isoformat(),
+                "as": me,
+                "audit_broken": logs["broken"],
+            }
+        ),
     )
     identity._save_membership([me], {}, founder=True)
 
@@ -200,6 +218,7 @@ def restore(
         "others": sorted(set(nodes) - {me}),
         "interrupted_jobs": interrupted,
         "cancelled_jobs": cancelled,
+        "audit": logs,
     }
 
 

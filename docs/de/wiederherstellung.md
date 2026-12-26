@@ -32,6 +32,7 @@ Kopie herunter und bewahre sie beim Code auf.
 | Konten, zweite Faktoren, Schlüssel der API-Tokens | Die Daten deiner Anwendungen (siehe [Backups](backups.md)) |
 | Einstellungen, Regeln, Anbindungen, Benachrichtigungen | Messwerte und Bestandsdaten, die älter als die Kopie sind (sie werden neu eingelesen) |
 | Anwendungen mit ihren Adaptern, Verzeichnis der Backups | Was nach der Kopie entschieden wurde |
+| Das Änderungsprotokoll jedes Controllers, mit seiner Prüfkette | Einträge, die nach der Kopie entstanden |
 | OpsTends eigene Zugangsdaten (darunter der Weg zu OpenBao und zum Speicher außerhalb der Flotte), der Schlüssel dazu, die Zertifizierungsstelle des Clusters | Die Geheimnisse von Anwendungen und Diensten: OpenBao hält sie, gesichert wie eine Anwendung |
 
 Wer eine Kopie öffnet, beherrscht die Flotte. Deshalb liegt sie nur verschlüsselt vor:
@@ -43,6 +44,25 @@ Eine Kopie enthält jeden Datenschlüssel, der bei ihrer Erstellung in Gebrauch 
 dem [Ersetzen des Datenschlüssels](sicherheit.md#den-datenschlussel-ersetzen) wird sofort
 eine neue Kopie erstellt. Ältere Kopien öffnen sich weiter mit demselben
 Wiederherstellungscode und enthalten, was damals gespeichert war.
+
+### Das Änderungsprotokoll
+
+Jeder Controller schreibt sein eigenes Protokoll. Der Leader nimmt alle in die Kopie auf. Ein
+Protokoll, das er nicht bekommt (der Controller antwortet nicht oder hat eine ältere Fassung),
+wird in der Web-App unter dem eigenen Backup von OpsTend genannt, und die Kopie entsteht ohne
+es. Von einem Protokoll über 50 MB (vor dem Packen) bleibt der neueste Teil, und die Web-App
+sagt das.
+
+Eine Wiederherstellung gibt dem wiederhergestellten Controller sein Protokoll zurück: Der
+nächste Eintrag, `cluster.restore`, schließt an die Kette der Kopie an und nennt, wo sie
+endete. Das Protokoll der frischen Installation wird in `audit-before-restore-<time>.db`
+umbenannt, nicht gelöscht. Die Protokolle der anderen Controller liegen im Ordner
+`audit-restored` des Datenverzeichnisses, lesbar nur für root und den Dienst. Eine Kette, die
+nicht zusammenpasst, wird so wiederhergestellt, wie sie ist, und gemeldet; sie hält die
+Wiederherstellung nicht auf.
+
+OpsTend löscht kein Protokoll. Es sagt auf der Startseite Bescheid, wenn ein Protokoll 500 MB
+überschreitet oder daneben wenig Platz auf der Festplatte ist.
 
 ## Ein Controller ist übrig
 

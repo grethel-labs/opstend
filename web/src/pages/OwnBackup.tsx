@@ -18,6 +18,8 @@ export type OwnBackupState = {
   latest: { name: string; created: string; bytes: number } | null;
   nodes: { id: string; name: string; site: string; external: boolean; copy: string | null; current: boolean }[];
   places_with_current_copy: number;
+  audit_missing: string[];
+  audit_cut: string[];
   outside: { state: "copied" | "failed"; name: string; at: string; to: string; error?: string } | null;
 };
 
@@ -141,6 +143,8 @@ function Places({ data }: { data: OwnBackupState }) {
               ? <Note id="own-backup/places/outside">{t("The copy could not go outside the fleet ({to}): {reason}", { to: data.outside.to, reason: data.outside.error ?? "–" })}</Note>
               : <Note id="own-backup/places/one-place">{t("All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Storage: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.")}</Note>
         )}
+        {!!data.audit_missing?.length && <Note id="own-backup/places/audit-missing">{t("The newest copy does not contain the audit log of: {nodes}. It goes into a later copy once the node answers and runs a current version.", { nodes: data.audit_missing.join(", ") })}</Note>}
+        {!!data.audit_cut?.length && <Note id="own-backup/places/audit-cut" tone="info">{t("The audit log of {nodes} is too large for the copy: only its newest part is in it.", { nodes: data.audit_cut.join(", ") })}</Note>}
         <Table id="own-backup/nodes" name={t("Nodes")} items={data.nodes} idOf={(n) => n.id} nameOf={(n) => n.name}
           columns={[
             { key: "node", name: t("Node"), cell: (n) => <><b>{n.name}</b>{n.external && <span className="sub">{t("external")}</span>}</> },

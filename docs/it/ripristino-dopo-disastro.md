@@ -33,6 +33,7 @@ con il codice.
 | Account, secondi fattori, chiavi dei token API | I dati delle tue applicazioni (vedi [backup](backup.md)) |
 | Impostazioni, regole, integrazioni, notifiche | Misure e inventario più vecchi della copia (vengono riletti) |
 | Applicazioni e i loro adattatori, registro dei backup | Ciò che è stato deciso dopo la copia |
+| Il registro di controllo di ogni controller, con la sua catena di verifica | Le voci fatte dopo la copia |
 | I dati di accesso propri di OpsTend (tra cui l'accesso a OpenBao e allo spazio fuori dalla flotta), la chiave che li apre, l'autorità di certificazione del cluster | I segreti di applicazioni e servizi: li tiene OpenBao, salvato come un'applicazione |
 
 Chi apre una copia controlla la flotta. Per questo viene salvata solo cifrata: una nuova
@@ -44,6 +45,24 @@ Una copia contiene ogni chiave dei dati in uso quando è stata creata. Dopo aver
 [sostituito la chiave dei dati](sicurezza.md#sostituire-la-chiave-dei-dati) viene subito
 creata una nuova copia. Le copie più vecchie si aprono ancora con lo stesso codice di
 ripristino e contengono ciò che era salvato allora.
+
+### Il registro di controllo
+
+Ogni controller scrive il proprio registro. Il nodo principale li prende tutti nella copia. Un
+registro che non riesce ad avere (il controller non risponde o ha una versione precedente)
+viene indicato nell'app web, sotto il backup proprio di OpsTend, e la copia viene fatta senza.
+Di un registro oltre 50 MB (prima della compressione) si tiene la parte più recente, e l'app
+web lo dice.
+
+Un ripristino restituisce al controller ripristinato il suo registro: la voce successiva,
+`cluster.restore`, continua la catena della copia e dice dove finiva. Il registro
+dell'installazione nuova viene rinominato `audit-before-restore-<time>.db`, non cancellato. I
+registri degli altri controller stanno nella cartella `audit-restored` della directory dei
+dati, leggibile solo da root e dal servizio. Una catena che non torna viene ripristinata così
+com'è e segnalata; non ferma il ripristino.
+
+OpsTend non cancella alcun registro. Lo segnala nella pagina iniziale quando un registro
+supera 500 MB o quando accanto il disco ha poco spazio.
 
 ## Resta un controller
 
