@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.core import inflight
 from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
 from opstend.workloads.backends import Kind, UnitState
@@ -357,7 +358,8 @@ class PodmanBackend:
 
     async def fetch_probe(self, runner: Runner) -> None:
         """Download the check image ahead, so that checks do not wait for it later."""
-        await runner.run(["podman", "pull", "--quiet", PROBE_IMAGE], check=False, timeout=600)
+        with inflight.stoppable():
+            await runner.run(["podman", "pull", "--quiet", PROBE_IMAGE], check=False, timeout=600)
 
     async def replace_egress_proxy(self, runner: Runner, w: Workload, vault: Vault) -> None:
         """Replace only the outbound proxy, keeping the application units and volumes."""

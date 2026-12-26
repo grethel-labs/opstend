@@ -42,11 +42,25 @@ for it. What the job tells when it fails: [notifications](notifications.md).
 
 A job that hangs or takes very long can be ended from its page (operator; administrator
 for administrator-only jobs; a person signed in, not a token or an AI). You first see what
-it leaves behind: the step under way, what is taken back, what stays. It ends once no
-command of it is under way on a machine - each command has its own time limit - so no other
-job works on its target meanwhile. Work another system does by itself (a task on Proxmox,
-an update on another node) is not stopped. The job ends as **Ended by** you; pressing
-again while it takes back stops that too.
+it leaves behind: the step under way, what is taken back, what stays.
+
+A command that may be cut off halfway is stopped at once: the download of a container
+image. It is asked to end, and killed ten seconds later if it has not. Every other command
+is waited for - packages, disks, data, a restore, and anything not marked - each within its
+own time limit, so no other job works on its target meanwhile. A machine reached over SSH,
+or one that runs an earlier version of OpsTend, cannot stop a command; it is waited for too.
+Work another system does by itself (a task on Proxmox, an update on another node) is not
+stopped. The job ends as **Ended by** you; pressing again while it takes back stops that too.
+If a command that was waited for then finishes, the job says when, and whether it did so
+without an error; the rest of the job was not done, so check the target. Where nobody can tell (the machine is gone, the time limit passed, the
+target was freed early), it asks you to check the target.
+
+After a restart of OpsTend, or when another controller takes over, a command may still run
+on a machine. The job stays running and its target stays taken until the machine says it is
+gone, or until the command's time limit has passed; then the job carries on or fails as
+usual. A node that counts as down (nothing heard of it for 90 seconds) is not waited for:
+its roles and, later, its applications go to others in any case. If you cannot wait, for instance because the machine is off, end the job a second
+time: the warning says what may happen, and the record names you.
 
 An update of OpsTend waits for running jobs its restart would cut off. A job whose
 steps carry on after a restart (the updates of a host, a reboot) does not hold it up; an

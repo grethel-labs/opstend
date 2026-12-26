@@ -52,6 +52,7 @@ from opstend.cluster.peers import (
     restricted,
 )
 from opstend.cluster.transport import decode, decode_append, encode
+from opstend.core import inflight
 from opstend.core.models import Node, Trust, Usage
 from opstend.core.store import StaleKey
 from opstend.disaster import copies as state_copies
@@ -745,8 +746,10 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         # Storing or unpacking a backup is part of a copy: a restart waits for it too.
         stores = argv[1:] == [backups.STORE]
         kept = backups.kept_by(data) if stores else ""
+        key = body.get("key")
+        mark = inflight.tagged(key if isinstance(key, str) else "", body.get("stoppable") is True)
         try:
-            with rt.copies.of(kept) if kept else contextlib.nullcontext():
+            with mark, rt.copies.of(kept) if kept else contextlib.nullcontext():
                 result = await AgentRunner(timeout=timeout).run(
                     argv,
                     check=False,
@@ -759,7 +762,25 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             # The agent is restarting (an update) or not running: the caller may try again.
             log.info("the agent did not answer: %s", exc)
             raise HTTPException(503, "the agent of this machine did not answer") from exc
-        return {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+        out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+        return out | ({"stopped": True} if result.stopped else {})
+
+    @app.post("/cluster/commands")
+    async def commands(body: dict[str, Any]) -> dict[str, Any]:
+        """What runs on this machine for a job's key, and stopping what may be stopped.
+        Open to the same nodes as `/cluster/exec`."""
+        from opstend.agent import AgentRunner
+
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        key = body.get("key")
+        if not isinstance(key, str) or not key:
+            raise HTTPException(422, "a key is needed")
+        try:
+            found = await AgentRunner().commands(key, body.get("stop") is True)
+        except (ConnectionError, OSError, ValueError) as exc:
+            raise HTTPException(503, "the agent of this machine did not answer") from exc
+        return {"commands": found}
 
     @app.post("/cluster/recovery/make")
     async def recovery_make() -> dict[str, Any]:

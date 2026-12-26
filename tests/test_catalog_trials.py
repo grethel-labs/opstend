@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -5,7 +6,7 @@ import pytest
 
 from opstend.builder import catalog_trials, trial
 from opstend.core.jobs import Context, Job, JobError
-from opstend.core.models import Host, Platform, Resources
+from opstend.core.models import Host, Platform, Resources, utcnow
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
 from opstend.workloads.catalog import AdapterStatus, load_builtin
@@ -110,3 +111,21 @@ async def test_the_trial_s_networks_carry_the_dns_servers(monkeypatch):
     await trial.run(w, secrets, SimpleNamespace(), dns=["192.0.2.53"])
     created = [c.argv for c in plans[0] if c.argv[:3] == ["podman", "network", "create"]]
     assert created and all("--dns" in argv for argv in created)
+
+
+async def test_an_ended_trial_is_cleaned_up_at_once(catalog, monkeypatch):
+    """Ending a job starts no new command of it, so the trial leaves its removal to the
+    next round, which must not wait half an hour (#881)."""
+
+    async def run(w, secrets, _, dns=()):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(trial, "run", run)
+    monkeypatch.setattr(catalog.registry, "digest", AsyncMock(return_value="sha256:" + "a" * 64))
+    job = Job(title="Trial", category="deploy", target="adapter/whoami")
+    params = catalog.step("whoami", "linux:lab").params
+    with pytest.raises(asyncio.CancelledError):
+        await catalog.run(params, Context(job, catalog.store, lambda _: None))
+    [doc] = catalog.store.list(catalog_trials.KIND)
+    record = catalog_trials.Cleanup.model_validate(doc)
+    assert record.after <= utcnow()

@@ -150,6 +150,22 @@ class CatalogTrials:
             except TimeoutError as exc:
                 # A remote operation may still be ending. Retain the cleanup record.
                 raise JobError(tr("The application trial exceeded its time limit.")) from exc
+            except asyncio.CancelledError:
+                # The job is ended or the service stops: no new command of it starts, so
+                # the trial could not be removed. It is due at once, not in half an hour.
+                record.after = utcnow()
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(
+                        self.write(
+                            {
+                                "op": "put",
+                                "kind": KIND,
+                                "id": trial_id,
+                                "data": record.model_dump(mode="json"),
+                            }
+                        )
+                    )
+                raise
             if not await self.clean(trial_id, record):
                 raise JobError(tr("Trial cleanup is pending. OpsTend will retry it."))
         finally:

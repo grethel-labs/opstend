@@ -18,8 +18,12 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import functools
 import hashlib
 import json
+import logging
+import secrets
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
@@ -83,6 +87,14 @@ RESUMABLE = frozenset(
 # not run again.
 AFTER_RESTART = frozenset({"network.device_upgrade", "unifi.device_upgrade"})
 
+log = logging.getLogger("opstend.jobs")
+
+# Where the key of a job's commands and the machines they may run on are kept, so that
+# they are still found after a restart. Deleted once the job ended; never in a recovery
+# copy, and no API serves this kind.
+COMMANDS = "job_commands"
+NOTE_STEP = 900  # seconds; the latest end of a command is written in these steps
+
 # Steps that try a change on a sealed copy of the application first. The copy and its
 # secrets belong to the node that ran them; another node taking over has neither, and
 # these steps are not run again from the middle: a whole new job tries again.
@@ -120,6 +132,27 @@ def _waits_for_a_person(step: Step) -> bool:
         return True
     name = PERSON_WITH.get(step.action)
     return name is not None and bool(step.params.get(name))
+
+
+def _left(name: str, finished: builtins.list[tuple[datetime, bool | None]]) -> str:
+    """What an ended job says of a command that could not be cut off, once it is over."""
+    if not finished or any(ok is None for _, ok in finished):
+        return tr("Ended by {name}. What it changed may partly stay. Check the target.", name=name)
+    at = max(when for when, _ in finished).strftime("%H:%M:%S")
+    if all(ok for _, ok in finished):
+        return tr(
+            "Ended by {name}. The command that was under way finished without an error at "
+            "{time} UTC. The rest of the job was not done. What it changed may partly stay. "
+            "Check the target.",
+            name=name,
+            time=at,
+        )
+    return tr(
+        "Ended by {name}. The command that was under way finished with an error at {time} UTC. "
+        "The rest of the job was not done. What it changed may partly stay. Check the target.",
+        name=name,
+        time=at,
+    )
 
 
 def _stopping(task: asyncio.Task[Any], commands: inflight.Commands) -> bool:
@@ -352,6 +385,14 @@ class Engine:
         self._tasks: dict[str, asyncio.Task[Any]] = {}
         self._commands: dict[str, inflight.Commands] = {}
         self._ending: set[asyncio.Task[None]] = set()
+        # Of those jobs: the key of their commands and where some may still be running,
+        # each with the time it is over at the latest (stored as `COMMANDS`, for after a restart).
+        self._records: dict[str, dict[str, Any]] = {}
+        # Set by the runtime: this node's name, the runner that reaches a node, and whether
+        # a node counts as down (nothing is waited for on it then).
+        self.node_id: Callable[[], str] = lambda: ""
+        self.runner_of: Callable[[str], Any] = lambda node: None
+        self.is_gone: Callable[[str], bool] = lambda node: False
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -382,6 +423,8 @@ class Engine:
             )
         else:
             self.store.put("job", job.id, job)
+        if job.state in TERMINAL and self._record(job.id):
+            await self._keep(job.id, None)
         for listener in self._listeners:
             result = listener(job)
             if asyncio.iscoroutine(result):
@@ -595,6 +638,88 @@ class Engine:
             if s.state != StepState.DONE
         )
 
+    # -- commands that may outlast the service ------------------------------
+
+    def _record(self, job_id: str) -> dict[str, Any] | None:
+        return self.store.get(COMMANDS, job_id)
+
+    async def _keep(self, job_id: str, record: dict[str, Any] | None) -> None:
+        if self._writer is not None:
+            op: dict[str, Any] = {"kind": COMMANDS, "id": job_id}
+            await self._writer(op | ({"op": "put", "data": record} if record else {"op": "delete"}))
+        elif record:
+            self.store.put(COMMANDS, job_id, record)
+        else:
+            self.store.delete(COMMANDS, job_id)
+
+    async def _note(self, job_id: str, where: str, limit: float) -> None:
+        """A command starts that may go on after a restart. Written only when a machine
+        is new or the latest end moves by a quarter of an hour, not for every command."""
+        record = self._records.get(job_id)
+        if record is None:
+            return
+        node = self.node_id() if where == "local" else where
+        until = (int(time.time() + limit) // NOTE_STEP + 1) * NOTE_STEP
+        if record["machines"].get(node, 0) < until:
+            record["machines"][node] = until
+            await self._keep(job_id, record)
+
+    def _from_before(self, job: Job) -> bool:
+        """Whether an earlier leader, or this one before a restart, ran the job. A node
+        that does not lead knows nothing of what runs."""
+        return self._is_leader() and job.term < self._term()
+
+    async def still_running(self, job: Job, *, stop: bool | None = None) -> bool:
+        """Whether a command of an earlier run of this job may still be running. A job
+        that will not carry on has the ones that may be cut off stopped."""
+        record = self._record(job.id)
+        if not record:
+            return False
+        if stop is None:
+            stop = bool(job.ended_by) or not self.survives_restart(job)
+
+        async def asked(node: str) -> bool:
+            runner = self.runner_of(node)
+            if runner is None:
+                return True
+            try:
+                found = await runner.commands(record["key"], stop)
+            except Exception as exc:  # out of reach: it cannot say
+                log.info("could not ask %s for commands under way: %s", node, exc)
+                return True
+            return found is None or bool(found)
+
+        # A machine that counts as down is not waited for: OpsTend gives its roles and,
+        # later, its applications to others whatever it may still be doing.
+        nodes = [
+            node
+            for node, until in record["machines"].items()
+            if until > time.time() and not self.is_gone(node)
+        ]
+        # All at once: one that does not answer keeps none of the others waiting.
+        return any(await asyncio.gather(*(asked(node) for node in nodes)))
+
+    async def hold(self, job_id: str) -> bool:
+        """Before a job of an earlier leader is taken up: while a command of it may still
+        run, it stays as it is and keeps its target."""
+        job = self.get(job_id)
+        if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+            return False
+        if not await self.still_running(job):
+            return False
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)  # it may have been ended while the machines were asked
+            if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+                return False
+            message = tr(
+                "A command from before the restart may still be running on a machine. "
+                "The target stays taken until it is gone."
+            )
+            if not job.ended_by and job.message != message:
+                job.message = message
+                await self._save(job)
+            return True
+
     async def adopt(self, job_id: str) -> Job:
         """Deal with a job whose runner is gone (the leader stopped or lost the lead)."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -669,10 +794,15 @@ class Engine:
             task = asyncio.current_task()
             assert task is not None  # noqa: S101 - we are in one
             self._tasks[job.id] = task
-            commands = self._commands[job.id] = inflight.Commands()
+            record = self._record(job.id) or {"key": secrets.token_hex(16), "machines": {}}
+            self._records[job.id] = record
+            commands = self._commands[job.id] = inflight.Commands(
+                key=record["key"], note=functools.partial(self._note, job.id)
+            )
             token = inflight.CURRENT.set(commands)
             try:
                 try:
+                    await self._keep(job.id, record)
                     await self._save(job)
                     self.audit.record("opstend", "job.start", job.target, job_id=job.id)
                     return await self._steps(job)
@@ -686,6 +816,7 @@ class Engine:
                 self._running.pop(job.id, None)
                 self._tasks.pop(job.id, None)
                 self._commands.pop(job.id, None)
+                self._records.pop(job.id, None)
 
     def end_preview(self, job_id: str) -> dict[str, Any]:
         """What ending a running job leaves behind, before a person does it."""
@@ -695,38 +826,61 @@ class Engine:
         done = [s for s in job.steps if s.state == StepState.DONE]
         back = [s for s in done if self._reversible(s)]
         commands = self._commands.get(job_id)
+        wait = commands.longest() if commands else 0.0
+        if commands is None and self._from_before(job) and (record := self._record(job_id)):
+            wait = max([0.0, *(u - time.time() for u in record["machines"].values())])
         facts = json.dumps([job.id, [s.state for s in job.steps], job.ended_by])
         return {
             "running": [s.title for s in job.steps if s.state == StepState.RUNNING],
             "takes_back": [s.title for s in back],
             "stays": [s.title for s in done if s not in back],
             "not_started": [s.title for s in job.steps if s.state == StepState.PENDING],
-            "wait_seconds": int(commands.longest()) if commands else 0,
+            "wait_seconds": int(wait),
             "ended_by": job.ended_by,
             "fingerprint": hashlib.sha256(facts.encode()).hexdigest()[:16],
         }
 
+    async def how_it_ends(self, job_id: str) -> str:
+        """What ending does about the commands under way: "none" runs, they are stopped
+        ("stops"), one must not be cut off ("protected"), a machine cannot stop them
+        ("unable"), or one from before a restart may still run ("leftover")."""
+        commands = self._commands.get(job_id)
+        if commands is None:
+            job = self.get(job_id)
+            left = self._from_before(job) and await self.still_running(job, stop=False)
+            return "leftover" if left else "none"
+        under_way = builtins.list(commands.under_way.values())
+        if not under_way:
+            return "none"
+        if not all(stoppable for stoppable, _ in under_way):
+            return "protected"
+        answers = await asyncio.gather(
+            *(runner.commands(commands.key) for _, runner in under_way), return_exceptions=True
+        )
+        if any(a is None or isinstance(a, BaseException) for a in answers):
+            return "unable"
+        return "stops"
+
     def _reversible(self, step: Step) -> bool:
         return bool(getattr(self.registry.get(step.action), "reversible", True))
 
-    async def end(self, job_id: str, actor: str, fingerprint: str | None = None) -> Job:
+    async def end(
+        self, job_id: str, actor: str, fingerprint: str | None = None, *, release: bool = False
+    ) -> Job:
         """A person ends a running job. It stops waiting once no command of it is under
-        way (each has its own time limit), takes back what it can, and says who ended it.
-        Asked again while it takes back, it stops that too."""
+        way (those that may be cut off are stopped; every other one is waited for, each
+        within its own time limit), takes back what it can, and says who ended it. Asked
+        again while it takes back, it stops that too.
+
+        `release`: a person who was warned asks again for a job held by a command from
+        before a restart; its target is freed without waiting for that command."""
         if not self._is_leader():
             raise Refused(tr("Only the leading controller can end a job."))
         if fingerprint is not None and fingerprint != self.end_preview(job_id)["fingerprint"]:
             raise Refused(tr("The job moved on since you looked. Look again."))
         job = self._running.get(job_id)
         if job is None:  # nothing here runs it: like a node that stopped, but said so
-            job = self.get(job_id)
-            if job.state not in (JobState.RUNNING, JobState.VERIFYING):
-                raise Refused(tr("Only a running job can be ended."))
-            job.ended_by = actor
-            self._stopped(job)
-            await self._save(job)
-            self.audit.record(actor, "job.end", job.target, job_id=job.id)
-            return job
+            return await self._end_elsewhere(job_id, actor, release and fingerprint is not None)
         commands, task = self._commands[job_id], self._tasks[job_id]
         if commands.stop:
             return job  # being ended already
@@ -740,8 +894,19 @@ class Engine:
         self.audit.record(actor, "job.end", job.target, job_id=job.id)
 
         async def cancel() -> None:
+            deaf: set[int] = set()  # machines that cannot stop a command
             while commands.stop and commands.until and not task.done():
-                await asyncio.sleep(0.2)
+                pause = 0.2
+                for stoppable, runner in builtins.list(commands.under_way.values()):
+                    if not stoppable or id(runner) in deaf:
+                        continue
+                    try:
+                        if await runner.commands(commands.key, True) is None:
+                            deaf.add(id(runner))
+                    except Exception as exc:
+                        log.info("could not stop a command of job %s: %s", job_id, exc)
+                        pause = 2.0
+                await asyncio.sleep(pause)
             if commands.stop and not task.done():
                 commands.cancelled = True
                 task.cancel()
@@ -751,6 +916,33 @@ class Engine:
         watcher.add_done_callback(self._ending.discard)
         await self._save(job)
         return job
+
+    async def _end_elsewhere(self, job_id: str, actor: str, release: bool) -> Job:
+        job = self.get(job_id)
+        if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+            raise Refused(tr("Only a running job can be ended."))
+        again = bool(job.ended_by)
+        job.ended_by = job.ended_by or actor
+        running = await self.still_running(job)
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            if job.state not in (JobState.RUNNING, JobState.VERIFYING):
+                return job
+            job.ended_by = job.ended_by or actor
+            if running and not (again and release):
+                job.message = tr(
+                    "Being ended by {name}. It ends once the commands under way are done.",
+                    name=job.ended_by,
+                )
+                self.audit.record(actor, "job.end", job.target, job_id=job.id)
+            else:
+                self._stopped(job)
+                if running:
+                    self.audit.record(actor, "job.end.release", job.target, job_id=job.id)
+                else:
+                    self.audit.record(actor, "job.end", job.target, job_id=job.id)
+            await self._save(job)
+            return job
 
     async def _ended(self, job: Job) -> Job:
         """The task of a job a person ends was stopped: take back and say what is left."""
@@ -915,6 +1107,9 @@ class Engine:
         untouched: bool = False,
     ) -> None:
         rolled, kept = True, False
+        under_way = self._commands.get(job.id)
+        # How the commands that were waited for came out, before taking back runs its own.
+        finished = builtins.list(under_way.finished) if under_way else []
         if failed is not None:
             # The failed step's own change first, the newest; it stays FAILED.
             step, result = failed
@@ -948,10 +1143,7 @@ class Engine:
             job.message = (
                 tr("Ended by {name}. What it had done was taken back.", name=job.ended_by)
                 if job.state == JobState.ROLLED_BACK
-                else tr(
-                    "Ended by {name}. What it changed may partly stay. Check the target.",
-                    name=job.ended_by,
-                )
+                else _left(job.ended_by, finished)
             )
         elif job.state == JobState.ROLLED_BACK and took_back:
             job.message = tr("A step failed. Its change was taken back; nothing is left to do.")
