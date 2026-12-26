@@ -6,10 +6,11 @@ data - and written back afterwards where the restored OpenBao differs."""
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from opstend.core.jobs import NOTE, TERMINAL
@@ -31,6 +32,8 @@ CARRY = "openbao_carry"
 # How long the restored OpenBao may take to be open again: a person may have to type
 # their key shares.
 UNSEAL_WAIT = 30 * 60
+# How long writing back is tried again: right after unsealing OpenBao may not serve yet.
+WRITE_PATIENCE = 60
 _sleep = asyncio.sleep
 _clock = time.monotonic
 
@@ -101,27 +104,37 @@ def _version(bao: Any, path: str) -> int:
         return 0
 
 
-def write_back(bao: Any, held: Held, mode: Mode) -> list[str]:
+def _updated(bao: Any, path: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(bao.metadata(path).get("updated_time")))
+    except (KeyError, ValueError):
+        return None
+
+
+def write_back(bao: Any, held: Held, mode: Mode, began: datetime, written: set[str]) -> list[str]:
     """After the restore: write what the restored OpenBao lacks ("new") or also holds
-    differently ("all"). Returns the paths written."""
-    written = []
+    differently ("all"), and note it in `written` (this can be run again). What was
+    stored since `began` is newer than what is held and is left. Returns the entries
+    that now have the backup's value instead of the one held."""
+    older = []
     for path, wanted in sorted(held.items()):
         try:
             there, version = bao.fields(path)
         except KeyError:  # none, or its newest version is deleted
             there, version = None, _version(bao, path)
-        if there == wanted or (mode == "new" and there is not None):
+        if there == wanted:
+            continue
+        stored = _updated(bao, path)
+        if there is not None and stored is not None and stored > began:
+            continue
+        if mode == "new" and there is not None:
+            older.append(path)
             continue
         bao.write_fields(path, wanted, cas=version)
         if bao.fields(path)[0] != wanted:
             raise RuntimeError(path)
-        written.append(path)
-    return written
-
-
-def _not_as_they_were(bao: Any, held: Held) -> list[str]:
-    """The entries that have the backup's value, not the one they had before the restore."""
-    return sorted(path for path, wanted in held.items() if bao.fields(path)[0] != wanted)
+        written.add(path)
+    return older
 
 
 def before_note(store: Store, safety: str) -> str:
@@ -167,6 +180,10 @@ def listed(store: Store, paths: list[str], most: int | None = MOST) -> str:
             [said, trn("and {count} more entry", "and {count} more entries", count=more)], " "
         )
     return said
+
+
+def being_restored() -> str:
+    return tr("OpenBao is being restored right now. Try again when that job has ended.")
 
 
 def missing(names: str, when: datetime | None) -> str:
@@ -253,6 +270,11 @@ def question(params: dict[str, Any], restore: str, store: Store) -> str:
             "Only the entries OpsTend manages are compared and written back; whatever else is in OpenBao is as it was at the backup."
         )
     )
+    said.append(
+        tr(
+            "While this runs, OpsTend stores nothing in OpenBao; what another program stores there then may be lost."
+        )
+    )
     if params["accesses"]:
         said.append(
             tr(
@@ -332,20 +354,12 @@ async def restore(
 
     if record.workload_id != openbao_app(rt):
         return await do()
-
-    if mode == "none":
-        result = await do()
-        safety = str(result.get("safety_backup") or "")
-        return _noted(result, [before_note(rt.store, safety)] if safety else [])
-    bao = secretstore.client(rt)
-    if bao is None:
-        return await do()
-    held = await asyncio.to_thread(collect, bao, record.created_at)
-    there = await asyncio.to_thread(_readable, bao)
-    if not held:
-        return await do()
-    names = sorted(held)
-    kept = {"job": job_id, "workload": record.workload_id, "paths": names, "replacing": False}
+    kept: dict[str, Any] = {
+        "job": job_id,
+        "workload": record.workload_id,
+        "paths": [],
+        "replacing": False,
+    }
 
     async def keep() -> None:
         await rt.write({"op": "meta", "key": CARRY, "value": json.dumps(kept)})
@@ -354,39 +368,50 @@ async def restore(
         kept["replacing"] = True
         await keep()
 
+    # First, so that nothing is stored between the reading and the restore. Cleared not
+    # in a `finally`: a job cut off (OpsTend stops, somebody ends it) keeps the record,
+    # from which its names are said afterwards.
+    began = datetime.now(UTC)
     await keep()
-    # Not in a `finally`: a job cut off (OpsTend stops, somebody ends it) keeps the
-    # record, from which its names are said afterwards.
     cleared = {"op": "meta", "key": CARRY, "value": "null"}
-    safety = ""
+    safety, names, written = "", [], set[str]()
+    older: list[str] = []
+    back: list[str] = []
     try:
+        held, there = Held(), None
+        bao = secretstore.client(rt)
+        if mode != "none" and bao is not None:
+            held = await asyncio.to_thread(collect, bao, record.created_at)
+            there = await asyncio.to_thread(_readable, bao)
+        names = kept["paths"] = sorted(held)
+        await keep()
         result = await do(replacing=replacing)
         safety = str(result.get("safety_backup") or "")
-        if secretstore.load(rt).unseal == "manual":
-            await rt.engine.progress(
-                job_id,
-                tr(
-                    "Waiting for somebody to unseal OpenBao with the key shares; what is younger than the backup is written back then."
-                ),
-            )
-        bao = await _open_again(rt)
-        written = await asyncio.to_thread(write_back, bao, held, mode)
-        older = await asyncio.to_thread(_not_as_they_were, bao, held)
-        back = sorted(await asyncio.to_thread(_readable, bao) - there - set(written))
+        if held:
+            if secretstore.load(rt).unseal == "manual":
+                await rt.engine.progress(
+                    job_id,
+                    tr(
+                        "Waiting for somebody to unseal OpenBao with the key shares; what is younger than the backup is written back then."
+                    ),
+                )
+            older, back = await _written_back(rt, held, mode, began, there or set(), written)
     except Exception as exc:
         await rt.write(cleared)
-        if not safety:  # the restore itself failed and was undone: nothing is lost
+        if not (safety and names):  # nothing was to carry, or the restore was undone
             raise
         taken = rt.store.get("backup", safety) or {}
         when = datetime.fromisoformat(str(taken.get("created_at")))
         raise RuntimeError(missing(listed(rt.store, names), when)) from exc
     await rt.write(cleared)
+    if mode == "none":
+        return _noted(result, [before_note(rt.store, safety)] if safety else [])
     notes = []
     if written:
         notes.append(
             tr(
                 "Entries younger than the backup were written back: {names}.",
-                names=listed(rt.store, written),
+                names=listed(rt.store, sorted(written)),
             )
         )
     if back:
@@ -405,6 +430,33 @@ async def restore(
         )
         notes.append(before_note(rt.store, safety))
     return _noted(result, notes)
+
+
+async def _written_back(
+    rt: Runtime,
+    held: Held,
+    mode: Mode,
+    began: datetime,
+    there: set[str],
+    written: set[str],
+) -> tuple[list[str], list[str]]:
+    """`write_back` on the restored OpenBao, tried again for a while when it fails to
+    answer. Returns the entries with the backup's value and those that are back."""
+    from opstend import openbao
+
+    until = None
+    while True:
+        bao = copy.copy(await _open_again(rt))
+        bao.guard = None  # this is the writing everything else waits for
+        try:
+            older = await asyncio.to_thread(write_back, bao, held, mode, began, written)
+            back = await asyncio.to_thread(_readable, bao) - there - set(held)
+            return older, sorted(back)
+        except openbao.Unavailable:
+            until = _clock() + WRITE_PATIENCE if until is None else until
+            if _clock() >= until:
+                raise
+        await _sleep(3)
 
 
 async def _open_again(rt: Runtime) -> Any:

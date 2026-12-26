@@ -164,11 +164,14 @@ eliges qué pasa con ellos, y la pregunta que apruebas nombra las entradas:
 
 OpsTend lee estas entradas antes de restaurar, las guarda solo en memoria y escribe lo que
 difiere en cuanto OpenBao vuelve a estar abierto; hasta entonces no se toma de él ningún
-secreto. Las entradas borradas desde la copia vuelven. Solo se comparan las entradas que gestiona OpsTend. Los programas ajenos a OpsTend cuyo
-acceso se creó o renovó después de la copia ya no pueden entrar; la pregunta los nombra,
-dales uno nuevo. Si OpenBao se abre a mano, alguien tiene que hacerlo en media hora. Si no
-se pudo volver a escribir nada, la página de la aplicación nombra las entradas: restaura la
-copia hecha antes de esta restauración para recuperarlas.
+secreto. Las entradas borradas desde la copia vuelven. Solo se comparan las entradas que
+gestiona OpsTend. Los programas ajenos a OpsTend cuyo acceso se creó o renovó después de
+la copia ya no pueden entrar; la pregunta los nombra, dales uno nuevo. Si OpenBao se abre
+a mano, alguien tiene que hacerlo en media hora. Si no se pudo volver a escribir nada, la
+página de la aplicación nombra las entradas: restaura la copia hecha antes de esta
+restauración para recuperarlas. Mientras esto se ejecuta, OpsTend no guarda nada en
+OpenBao y lo dice a quien lo intente; lo que otro programa guarde allí entonces puede
+perderse.
 
 Estas son las copias de seguridad de tus aplicaciones. El estado del propio OpsTend tiene
 [sus propias copias](recuperacion-ante-desastres.md); con almacenamiento fuera de la flota

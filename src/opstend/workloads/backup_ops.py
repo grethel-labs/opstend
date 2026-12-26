@@ -1623,7 +1623,7 @@ class BackupOps:
             message = tr(
                 "The restore of OpenBao was cut off before anything was put back: OpenBao is as it was. Unseal it if it is sealed."
             )
-        elif doc and before:
+        elif doc and before and kept.get("paths"):
             names = secrets_carry.listed(self.store, list(kept.get("paths") or []))
             message = secrets_carry.cut_off(names, before[0].created_at)
         if doc and message:

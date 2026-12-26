@@ -107,16 +107,24 @@ def test_a_value_that_cannot_be_read_stops_before_anything_else():
 
 
 @pytest.mark.parametrize(
-    ("mode", "written", "changed"),
-    [("all", ["apps/a/changed", "apps/a/new"], SECRET), ("new", ["apps/a/new"], "the old one")],
+    ("mode", "written", "older", "changed"),
+    [
+        ("all", {"apps/a/changed", "apps/a/new"}, [], SECRET),
+        ("new", {"apps/a/new"}, ["apps/a/changed"], "the old one"),
+    ],
 )
-def test_only_what_really_differs_after_the_restore_is_written(mode, written, changed):
+def test_only_what_really_differs_after_the_restore_is_written(mode, written, older, changed):
     live, restored = before_and_after()
     held = secrets_carry.collect(live, THEN)
-    assert secrets_carry.write_back(restored, held, mode) == written
+    began, done = THEN + timedelta(hours=1), set()
+    assert secrets_carry.write_back(restored, held, mode, began, done) == older
+    assert done == written
     assert restored.fields("apps/a/changed")[0]["value"] == changed
     assert restored.fields("apps/a/new")[0]["value"] == SECRET + "2"
-    assert secrets_carry.write_back(restored, held, mode) == []
+    # Run again, after a failure halfway: nothing is written twice.
+    versions = {p: e["version"] for p, e in restored.entries.items()}
+    assert secrets_carry.write_back(restored, held, mode, began, done) == older
+    assert {p: e["version"] for p, e in restored.entries.items()} == versions
 
 
 # --- around a restore, with OpenBao behind its API -------------------------------------------
@@ -391,3 +399,111 @@ def test_a_token_openbao_does_not_know_any_more_is_replaced_at_once(how):
     with pytest.raises(openbao.Unavailable):  # forbidden stays forbidden: once more, no loop
         bao.request("GET", "kv/forbidden")
     assert len(logins) == 3
+
+
+async def test_every_entry_is_compared_also_beyond_five_hundred(rt, app_bao):
+    """The listing stopped at 500, silently: what came after was lost again (#932)."""
+    await fleet(rt)
+    app_bao.sealed = False
+    for n in range(620):
+        later(app_bao, f"apps/wiki/k{n:03}")
+    assert len(secrets_carry.collect(secretstore.client(rt), THEN)) == 620
+
+
+async def test_nothing_is_stored_in_openbao_from_before_the_reading_until_it_is_back(
+    rt, app_bao, monkeypatch
+):
+    record, safety = await fleet(rt)
+    later(app_bao)
+    plain = restoring(rt, app_bao, safety, [])
+    collect = secrets_carry.collect
+    refused = []
+
+    def store(where):
+        for attempt in (
+            lambda bao: bao.write("apps/wiki/other", "late"),
+            lambda bao: bao.write_fields("apps/wiki/other", {"value": "late"}, cas=0),
+            lambda bao: bao.delete("apps/wiki/key"),
+            lambda bao: bao.put_role("opstend-app-ci", {}),
+        ):
+            with pytest.raises(openbao.Unavailable, match="being restored"):
+                attempt(secretstore.client(rt))
+        refused.append(where)
+
+    def while_reading(bao, since):
+        store("reading")
+        return collect(bao, since)
+
+    monkeypatch.setattr(secrets_carry, "collect", while_reading)
+
+    async def do(replacing):
+        store("restoring")
+        return await plain(replacing)
+
+    await secrets_carry.restore(rt, "j1", record, "all", do)
+    assert refused == ["reading", "restoring"]
+    secretstore.client(rt).write("apps/wiki/other", "now")  # and afterwards again
+
+
+@pytest.mark.parametrize("mode", ["all", "none"])
+async def test_storing_is_refused_also_when_nothing_is_carried(rt, app_bao, mode):
+    record, safety = await fleet(rt)
+    app_bao.sealed = False
+    plain = restoring(rt, app_bao, safety, [])
+
+    async def do(replacing=None):
+        with pytest.raises(openbao.Unavailable, match="being restored"):
+            secretstore.client(rt).write("apps/wiki/other", "late")
+        return await plain(replacing)
+
+    await secrets_carry.restore(rt, "j1", record, mode, do)
+    assert secrets_carry.pending(rt.store) is None
+
+
+async def test_what_a_program_stored_after_the_restore_is_not_overwritten(rt, app_bao):
+    """Programs with their own login write to OpenBao past OpsTend."""
+    record, safety = await fleet(rt)
+    later(app_bao)
+    plain = restoring(rt, app_bao, safety, [])
+
+    async def do(replacing):
+        result = await plain(replacing)
+        soon = (datetime.now(UTC) + timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
+        app_bao.data["apps/wiki/key"] = {"data": {"value": "newest"}, "version": 1,
+                                         "created": soon, "updated": soon}  # fmt: skip
+        return result
+
+    done = await secrets_carry.restore(rt, "j1", record, "all", do)
+    assert app_bao.data["apps/wiki/key"]["data"] == {"value": "newest"}
+    assert "value of the backup" not in str(done.get(NOTE, ""))
+
+
+@pytest.mark.parametrize(("for_seconds", "written"), [(20, True), (600, False)])
+async def test_a_short_failure_while_writing_back_is_tried_again(
+    rt, app_bao, monkeypatch, for_seconds, written
+):
+    record, safety = await fleet(rt)
+    later(app_bao)
+    now = [0.0]
+
+    async def sleep(seconds):
+        now[0] += seconds
+
+    write = secrets_carry.write_back
+
+    def not_yet(*args):
+        if now[0] < for_seconds:
+            raise openbao.Unavailable("no active node")
+        return write(*args)
+
+    monkeypatch.setattr(secrets_carry, "_clock", lambda: now[0])
+    monkeypatch.setattr(secrets_carry, "_sleep", sleep)
+    monkeypatch.setattr(secrets_carry, "write_back", not_yet)
+    carried = secrets_carry.restore(rt, "j1", record, "all", restoring(rt, app_bao, safety, []))
+    if written:
+        await carried
+        assert app_bao.data["apps/wiki/key"]["data"] == {"value": SECRET}
+    else:
+        with pytest.raises(RuntimeError, match="not written back"):
+            await carried
+        assert secrets_carry.WRITE_PATIENCE <= now[0] < secrets_carry.WRITE_PATIENCE + 10

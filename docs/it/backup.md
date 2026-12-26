@@ -162,11 +162,14 @@ scegli che cosa ne è, e la domanda che approvi nomina le voci:
 
 OpsTend legge queste voci prima del ripristino, le tiene solo in memoria e scrive ciò che
 differisce appena OpenBao è di nuovo aperto; fino ad allora non ne viene preso alcun
-segreto. Le voci eliminate dopo il backup ritornano. Vengono confrontate solo le voci gestite da OpsTend. I programmi esterni a OpsTend il cui
-accesso è stato creato o rinnovato dopo il backup non possono più accedere; la domanda li
-nomina, dagliene uno nuovo. Se OpenBao viene sbloccato a mano, qualcuno deve farlo entro
-mezz'ora. Se non è stato possibile riscrivere nulla, la pagina dell'applicazione nomina le
-voci: ripristina il backup fatto prima di questo ripristino per riaverle.
+segreto. Le voci eliminate dopo il backup ritornano. Vengono confrontate solo le voci
+gestite da OpsTend. I programmi esterni a OpsTend il cui accesso è stato creato o
+rinnovato dopo il backup non possono più accedere; la domanda li nomina, dagliene uno
+nuovo. Se OpenBao viene sbloccato a mano, qualcuno deve farlo entro mezz'ora. Se non è
+stato possibile riscrivere nulla, la pagina dell'applicazione nomina le voci: ripristina
+il backup fatto prima di questo ripristino per riaverle. Mentre è in corso, OpsTend non
+salva nulla in OpenBao e lo dice a chi ci prova; ciò che un altro programma vi salva in
+quel momento può andare perso.
 
 Questi sono i backup delle tue applicazioni. Lo stato di OpsTend stesso ha [copie
 proprie](ripristino-dopo-disastro.md); con uno storage fuori dalla flotta configurato, la

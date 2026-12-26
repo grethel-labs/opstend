@@ -174,12 +174,14 @@ approuvez nomme les entrées :
 
 OpsTend lit ces entrées avant la restauration, ne les garde qu'en mémoire et écrit ce qui
 diffère dès qu'OpenBao est de nouveau ouvert ; d'ici là aucun secret n'y est pris. Les
-entrées supprimées depuis la sauvegarde reviennent. Seules les entrées gérées par OpsTend sont comparées. Les programmes extérieurs à OpsTend
-dont l'accès a été créé ou renouvelé depuis la sauvegarde ne peuvent plus se connecter ; la
-question les nomme, donnez-leur-en un nouveau. Si OpenBao est descellé à la main, quelqu'un
-doit le faire dans la demi-heure. Si rien n'a pu être réécrit, la page de l'application
-nomme les entrées : restaurez la sauvegarde faite avant cette restauration pour les
-récupérer.
+entrées supprimées depuis la sauvegarde reviennent. Seules les entrées gérées par OpsTend
+sont comparées. Les programmes extérieurs à OpsTend dont l'accès a été créé ou renouvelé
+depuis la sauvegarde ne peuvent plus se connecter ; la question les nomme, donnez-leur-en
+un nouveau. Si OpenBao est descellé à la main, quelqu'un doit le faire dans la demi-heure.
+Si rien n'a pu être réécrit, la page de l'application nomme les entrées : restaurez la
+sauvegarde faite avant cette restauration pour les récupérer. Pendant ce temps, OpsTend
+n'enregistre rien dans OpenBao et le dit à qui essaie ; ce qu'un autre programme y
+enregistre alors peut être perdu.
 
 Ce sont les sauvegardes de vos applications. L'état d'OpsTend lui-même a [ses propres
 copies](reprise-apres-sinistre.md) ; avec un stockage hors du parc configuré, sa copie la

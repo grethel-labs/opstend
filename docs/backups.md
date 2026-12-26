@@ -153,11 +153,13 @@ and the question you approve names the entries:
 
 OpsTend reads these entries before the restore, keeps them only in memory, and writes what
 differs once OpenBao is open again; until then no secret is taken from it. Entries deleted
-since the backup come back. Only the entries OpsTend manages are compared. Programs outside OpsTend whose access was made or
-renewed since the backup cannot sign in any more - the question names them; give them a new
-one. If OpenBao is unsealed by hand, somebody has to do that within 30 minutes. If nothing
-could be written back, the application's page names the entries: restore the backup taken
-before this restore to get them.
+since the backup come back. Only the entries OpsTend manages are compared. Programs
+outside OpsTend whose access was made or renewed since the backup cannot sign in any more
+- the question names them; give them a new one. If OpenBao is unsealed by hand, somebody
+has to do that within 30 minutes. If nothing could be written back, the application's page
+names the entries: restore the backup taken before this restore to get them. While this
+runs, OpsTend stores nothing in OpenBao and says so to whoever tries; what another program
+stores there then may be lost.
 
 These are backups of your applications. OpsTend's own state has [its own
 copies](disaster-recovery.md); with storage outside the fleet set up, its newest copy -

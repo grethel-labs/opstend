@@ -501,9 +501,7 @@ class Vault:
         from opstend import secrets_carry
 
         if secrets_carry.pending(self.store):
-            raise MissingKey(
-                tr("OpenBao is being restored right now. Try again when that job has ended.")
-            )
+            raise MissingKey(secrets_carry.being_restored())
 
     def check(self, secret_id: str) -> None:
         """Raise if the secret cannot be read now. A secret in OpenBao is asked about,

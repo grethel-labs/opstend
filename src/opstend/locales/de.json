@@ -5785,6 +5785,7 @@
  "While cut off ({at:%Y-%m-%d %H:%M} UTC), {node}: {what}": "Während der Trennung ({at:%Y-%m-%d %H:%M} UTC), {node}: {what}",
  "While the local models are not available, applications you allow can be answered by a provider. Only requests they mark as shareable, text only, within a budget. Everything else gets an error.": "Solange die lokalen Modelle nicht verfügbar sind, können erlaubte Anwendungen von einem Anbieter beantwortet werden. Nur Anfragen, die sie als teilbar markieren, nur Text, im Rahmen eines Budgets. Alles andere bekommt einen Fehler.",
  "While the service does not answer, nothing leaves your network and new flaws are not found; OpsTend says since when, and repairs a service it runs like every application.": "Solange der Dienst nicht antwortet, verlässt nichts dein Netz und neue Lücken werden nicht gefunden; OpsTend sagt, seit wann, und repariert einen Dienst, den es betreibt, wie jede Anwendung.",
+ "While this runs, OpsTend stores nothing in OpenBao; what another program stores there then may be lost.": "Solange das läuft, speichert OpsTend nichts in OpenBao; was ein anderes Programm dann dort speichert, kann verloren gehen.",
  "Who": "Wer",
  "Who confirms that the firewall stays on": "Wer bestätigt, dass die Firewall an bleibt",
  "Who has an entry": "Wer einen Eintrag hat",

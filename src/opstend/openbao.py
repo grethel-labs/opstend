@@ -16,6 +16,7 @@ import base64
 import contextlib
 import ssl
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -94,6 +95,8 @@ class Client:
     # certificate does not.
     pinned: bool = False
     _expires: float = field(default=0.0, repr=False)
+    # Raises while nothing may be stored (`secretstore.client`, `secrets_carry`).
+    guard: Callable[[], None] | None = field(default=None, repr=False)
 
     def ssl_context(self) -> ssl.SSLContext:
         """The TLS settings for this server: its own CA, or the pinned certificate."""
@@ -126,6 +129,15 @@ class Client:
         auth: bool = True,
         timeout: float = TIMEOUT,
     ) -> dict[str, Any]:
+        # Entries and the logins of programs: not while they may still be the backup's.
+        if (
+            self.guard is not None
+            and auth
+            and method not in ("GET", "LIST")
+            and path.startswith((f"{MOUNT}/", "auth/approle/role"))
+        ):
+            self.guard()
+
         def send() -> httpx.Response:
             headers = {"X-Vault-Token": self._token()} if auth else {}
             try:
@@ -308,15 +320,15 @@ class Client:
             self.request("POST", f"{MOUNT}/data/{path}", body).get("data", {}).get("version", 0)
         )
 
-    def tree(self, path: str, limit: int = 500) -> list[str]:
-        """The entries below `path` (ending in /), as paths relative to it."""
+    def tree(self, path: str) -> list[str]:
+        """Every entry below `path` (ending in /), as paths relative to it."""
         out: list[str] = []
         todo = [""]
-        while todo and len(out) < limit:
+        while todo:
             here = todo.pop(0)
             for key in self.listing(path + here):
                 (todo if key.endswith("/") else out).append(here + key)
-        return sorted(out)[:limit]
+        return sorted(out)
 
     # -- rights, policies and AppRoles --------------------------------------------------
 
