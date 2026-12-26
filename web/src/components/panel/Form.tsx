@@ -97,7 +97,7 @@ export function SchemaForm({ id, schema, values, onChange, missing = [] }: {
   );
 }
 
-export function FormSection({ workload, id, title, section, info, start, shown, onSettled }: Turn & {
+export function FormSection({ workload, id, title, section, info, start, turn }: { turn: Turn;
   workload: string; id: string; title: string; section: Extract<Said, { type: "form" }>; info: ActionInfo | undefined; start: Start;
 }) {
   const t = useT();
@@ -117,8 +117,8 @@ export function FormSection({ workload, id, title, section, info, start, shown, 
     if (empty.length) return { ok: false, reason: t("Choose") };
     return start(() => api.post<Job>(`/api/workloads/${encodeURIComponent(workload)}/panel/actions/${encodeURIComponent(section.submit)}`, { input: values }));
   };
-  useSettled(!section.source || data !== null || error !== null, onSettled);
-  if (!shown) return null;
+  useSettled(turn, !section.source || data !== null || error !== null);
+  if (!turn.shown) return null;
   return (
     <Section id={`panel/${id}`} name={name} title={section.title || info?.label || ""}>
       {error ? <Problem id={`panel/${id}`} text={error} /> : section.source && !data ? <Loading /> : section.source && !current ? <Problem id={`panel/${id}`} text={agreed} /> : (

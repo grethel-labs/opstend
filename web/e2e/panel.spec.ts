@@ -125,6 +125,24 @@ test.describe("while a service answers slowly", () => {
     expect((await add.boundingBox())!.y).toBe(before);
   });
 
+  test("a source that does not answer holds back what is below for ten seconds, no longer", async ({ page: tab }) => {
+    await tab.clock.install();
+    const waiting = await held(tab);
+    await tab.goto("/#/apps/push?tab=topics");
+    const topics = tab.getByTestId("panel-page-topics");
+    const add = topics.getByRole("button", { name: "Add a topic" });
+    await expect.poll(() => waiting.length).toBeGreaterThanOrEqual(2);
+    await expect(topics.getByTestId("loading")).toHaveCount(1);
+    await tab.clock.runFor(8_000);
+    await expect(add).toHaveCount(0);
+    await tab.clock.runFor(3_000);
+    await expect(add).toBeVisible();
+    await expect(topics.getByTestId("loading")).toHaveCount(2); // both still say that they wait
+    for (const one of waiting.splice(0)) await one.go();
+    await expect(topics.getByTestId("loading")).toHaveCount(0);
+    await expect(topics.getByText("50.0 MiB")).toBeVisible();
+  });
+
   test("a source that fails says so, and what is below it appears; another tab starts again from the top", async ({ page: tab }) => {
     const waiting = await held(tab);
     await tab.goto("/#/apps/push?tab=topics");

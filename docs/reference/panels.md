@@ -127,7 +127,8 @@ its pages under its slot in **System services**.
 Sections appear from the top down, in the order written here. OpsTend asks for the data of
 all of them at once, but shows a section only when those above it have their data or a
 message why not, so that nothing a person is about to press moves. A slow `source` therefore
-holds back what stands below it: put the fast ones first.
+holds back what stands below it: put the fast ones first. After 10 seconds without an answer
+it holds nothing back any more: it goes on saying that it is loading, and the rest appears.
 
 ### Version 1.1
 

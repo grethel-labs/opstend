@@ -2,7 +2,7 @@
 // One renderer for every service: only the fixed section types and formats, every text
 // as plain text, no markup or scripts of the service, and no address from it except a
 // publication of the same application. Every part is an element: panel/<page>/<section>/….
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { api, type Job } from "../api";
 import { Button, Dialog, Fact, Facts, Link, Section, Text, useHold, type ActionResult } from "../elements";
 import { useT } from "../lib";
@@ -10,6 +10,7 @@ import { distinct, Problem, useAgreed, useMay, useSettled, useShow, useSource, t
 import { Drawn } from "./panel/Drawn";
 import { FormSection, SchemaForm } from "./panel/Form";
 import { Rows, useRows, type Row } from "./panel/Table";
+import { turnsOf } from "./panel/turns";
 import type { Panel, PanelPage, RowAction, Schema, Section as Said, Start } from "./panel/types";
 import { Loading } from "./Loading";
 
@@ -20,14 +21,14 @@ export type { Panel, PanelPage } from "./panel/types";
 type Press = (action: string, given: Record<string, unknown>) =>
   { effect: "look"; onPress: () => unknown } | { effect: "change"; onPress: () => Promise<ActionResult> };
 
-function FactsSection({ workload, id, title, section, shown, onSettled }: Turn & { workload: string; id: string; title: string; section: Extract<Said, { type: "facts" }> }) {
+function FactsSection({ workload, id, title, section, turn }: { turn: Turn; workload: string; id: string; title: string; section: Extract<Said, { type: "facts" }> }) {
   const show = useShow();
   const agreed = useAgreed();
   const { data, error } = useSource<Record<string, unknown>>(workload, section.source);
   const values = data && typeof data.data === "object" && data.data !== null && !Array.isArray(data.data) ? data.data : null;
   const keys = distinct(section.items, (item) => item.key);
-  useSettled(data !== null || error !== null, onSettled);
-  if (!shown) return null;
+  useSettled(turn, data !== null || error !== null);
+  if (!turn.shown) return null;
   return (
     <Section id={`panel/${id}`} name={section.title || title} title={section.title}>
       {error ? <Problem id={`panel/${id}`} text={error} /> : !data ? <Loading /> : !values ? <Problem id={`panel/${id}`} text={agreed} /> : (
@@ -39,15 +40,16 @@ function FactsSection({ workload, id, title, section, shown, onSettled }: Turn &
   );
 }
 
-function TableSection({ workload, id, title, section, actions, press, shown, onSettled }: Turn & {
+function TableSection({ workload, id, title, section, actions, press, turn }: {
+  turn: Turn;
   workload: string; id: string; title: string; section: Extract<Said, { type: "table" }>; actions: Panel["actions"]; press: Press;
 }) {
   const may = useMay();
   const { rows, problem } = useRows(workload, section.source);
   const name = section.title || title;
   const onRow = (b: RowAction, row: Row) => press(b.action, Object.fromEntries(Object.entries(b.args).map(([field, column]) => [field, row[column]])));
-  useSettled(rows !== null || problem !== null, onSettled);
-  if (!shown) return null;
+  useSettled(turn, rows !== null || problem !== null);
+  if (!turn.shown) return null;
   return (
     <Section id={`panel-box/${id}`} name={name} title={section.title} flush>
       {section.draw && rows && <Drawn section={section} name={name} rows={rows} />}
@@ -63,26 +65,27 @@ function Sections({ workload, panel, page, start, press }: { workload: string; p
   const t = useT();
   const may = useMay();
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
-  const settle = useCallback((own: string) => setSettled((before) => (before.has(own) ? before : new Set(before).add(own))), []);
-  const [onSettled] = useState(() => page.sections.map((section, place) => () => settle(section.id ?? String(place + 1))));
-  let above = true; // everything above has its data
+  const settle = useCallback((mark: string) => setSettled((before) => (before.has(mark) ? before : new Set(before).add(mark))), []);
+  const seen = useRef(new Set<string>());
+  const { turns, all } = turnsOf(page.sections, settled, seen.current);
+  useLayoutEffect(() => {
+    for (const turn of turns) if (turn.shown) seen.current.add(turn.mark);
+  });
   const drawn = page.sections.map((section, place) => {
     const own = section.id ?? String(place + 1);
-    const turn = { shown: above, onSettled: onSettled[place] };
-    const waits = section.type === "facts" || section.type === "table" || section.type === "form";
-    above = above && (!waits || settled.has(own));
-    const common = { workload, id: `${page.id}/${own}`, title: page.title };
+    const turn = { ...turns[place], settle };
+    const common = { workload, id: `${page.id}/${own}`, title: page.title, turn };
     const id = `panel/${page.id}/${own}`;
-    if (section.type === "facts") return <FactsSection key={own} {...common} {...turn} section={section} />;
-    if (section.type === "table") return <TableSection key={own} {...common} {...turn} section={section} actions={panel.actions} press={press} />;
-    if (section.type === "form") return <FormSection key={own} {...common} {...turn} section={section} info={panel.actions[section.submit]} start={start} />;
+    if (section.type === "facts") return <FactsSection key={turn.mark} {...common} section={section} />;
+    if (section.type === "table") return <TableSection key={turn.mark} {...common} section={section} actions={panel.actions} press={press} />;
+    if (section.type === "form") return <FormSection key={turn.mark} {...common} section={section} info={panel.actions[section.submit]} start={start} />;
     if (!turn.shown) return null;
     if (section.type === "actions") {
       const buttons = section.actions.filter((b) => may(panel.actions[b.action]));
       if (buttons.length === 0) return null;
       const named = distinct(buttons, (b) => b.action);
       return (
-        <Section key={own} id={id} name={section.title || page.title} title={section.title}>
+        <Section key={turn.mark} id={id} name={section.title || page.title} title={section.title}>
           <div className="row bare wrap">
             {buttons.map((b) => <Button key={named.get(b)} id={`${id}/${named.get(b)}`} name={b.label} {...press(b.action, {})} />)}
           </div>
@@ -92,7 +95,7 @@ function Sections({ workload, panel, page, start, press }: { workload: string; p
     if (section.type === "link") {
       const closed = t("Its own interface opens here once one of its ports is published.");
       return (
-        <Section key={own} id={id} name={section.title || section.label} title={section.title}>
+        <Section key={turn.mark} id={id} name={section.title || section.label} title={section.title}>
           {section.url
             ? <Link id={`${id}/open`} name={section.label} href={section.url} look="plain" />
             : <Text id={`${id}/closed`} name={closed} quiet><p className="small">{closed}</p></Text>}
@@ -102,7 +105,7 @@ function Sections({ workload, panel, page, start, press }: { workload: string; p
     return null;
   });
   // Neither a person nor Zorec is told the page is ready while a part of it is still to come.
-  useHold(!above);
+  useHold(!all);
   return <>{drawn}</>;
 }
 
