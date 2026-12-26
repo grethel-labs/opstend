@@ -43,17 +43,23 @@ class ClusterRunner(Runner):
     def machine(self) -> str | None:
         return self._node_id or None
 
-    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+    async def commands(
+        self, key: str, stop: bool = False, seal: bool = False
+    ) -> list[bool] | None:
         url = self._url()
         if not url:
             raise ConnectionError("the node is not reachable")
         # A node that is off is noticed quickly; only stopping takes a while to answer.
         limit = httpx.Timeout(40 if stop else ASK, connect=ASK)
         async with httpx.AsyncClient(verify=self._context(), timeout=limit) as client:
-            resp = await client.post(f"{url}/cluster/commands", json={"key": key, "stop": stop})
+            body = {"key": key, "stop": stop} | ({"seal": True} if seal else {})
+            resp = await client.post(f"{url}/cluster/commands", json=body)
         if resp.status_code != 200:  # a node of an earlier version has no such path
             return None
-        found = resp.json().get("commands")
+        data = resp.json()
+        found = data.get("commands")
+        if seal and data.get("sealed") is not True:  # a node of an earlier version
+            return None
         return [bool(x) for x in found] if isinstance(found, list) else None
 
     @counted

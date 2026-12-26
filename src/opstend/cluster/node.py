@@ -788,10 +788,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if not isinstance(key, str) or not key:
             raise HTTPException(422, "a key is needed")
         try:
-            found = await AgentRunner().commands(key, body.get("stop") is True)
+            seal = body.get("seal") is True
+            found = await AgentRunner().commands(key, body.get("stop") is True, seal)
         except (ConnectionError, OSError, ValueError) as exc:
             raise HTTPException(503, "the agent of this machine did not answer") from exc
-        return {"commands": found}
+        return {"commands": found} | ({"sealed": True} if seal and found is not None else {})
 
     @app.post("/cluster/recovery/make")
     async def recovery_make() -> dict[str, Any]:

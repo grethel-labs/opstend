@@ -263,3 +263,112 @@ async def test_a_started_agent_removes_the_folders_no_command_uses(tmp_path, she
     assert used.exists() and other.exists() and not left.exists()
     await Registry(path, grace=2).stop("key")
     await command
+
+
+# -- sealing a job's key (#953) ------------------------------------------------
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    monkeypatch.setattr("opstend.agent.check", lambda argv: None)
+    monkeypatch.setattr(
+        "opstend.agent.pwd.getpwnam",
+        lambda u: type("P", (), {"pw_uid": os.getuid(), "pw_gid": os.getgid()}),
+    )
+    agent = Agent(path=tmp_path / "agent.sock")
+    return agent, AgentRunner(path=agent.path)
+
+
+async def test_a_sealed_key_starts_nothing_any_more(tmp_path, shell, served):
+    """An old leader that was cut off and sends its next command after the seal."""
+    agent, client = served
+    mark = tmp_path / "ran"
+    async with await asyncio.start_unix_server(agent.handle, path=str(agent.path)):
+        assert await client.commands("job-key", seal=True) == []
+        with inflight.tagged("job-key", False), pytest.raises(PermissionError):
+            await client.run(["sh", "-c", f"touch {mark}"])
+        assert not mark.exists()
+        with inflight.tagged("another-key", False):
+            assert (await client.run(["uname"])).code == 0
+
+
+async def test_a_seal_is_kept_over_a_restart_of_the_agent(tmp_path):
+    Registry(tmp_path / "commands.json").seal("job-key")
+    again = Registry(tmp_path / "commands.json")
+    assert again.sealed("job-key") and not again.sealed("another-key")
+    kept = tmp_path / "sealed.json"
+    assert kept.stat().st_mode & 0o777 == 0o600
+    assert "job-key" not in kept.read_text()
+
+
+async def test_seals_long_past_are_dropped(tmp_path, monkeypatch):
+    registry = Registry(tmp_path / "commands.json")
+    now = agent_commands.time.time()
+    monkeypatch.setattr(agent_commands.time, "time", lambda: now - agent_commands.SEAL_KEPT - 1)
+    registry.seal("old-key")
+    monkeypatch.setattr(agent_commands.time, "time", lambda: now)
+    registry.seal("new-key")
+    assert not registry.sealed("old-key") and registry.sealed("new-key")
+
+
+async def test_a_command_under_way_at_the_seal_is_reported_and_left_to_run(tmp_path, shell, served):
+    agent, client = served
+    async with await asyncio.start_unix_server(agent.handle, path=str(agent.path)):
+        with inflight.tagged("job-key", True):
+            command = asyncio.create_task(client.run(["sleep", "1"]))
+        await under_way(agent.registry, "job-key")
+        assert await client.commands("job-key", seal=True) == [True]
+        assert (await command).code == 0  # not cut off
+        assert await client.commands("job-key", seal=True) == []
+
+
+async def test_a_command_accepted_but_not_started_yet_counts_as_under_way(
+    served, shell, monkeypatch
+):
+    """Between the check of the seal and the start of the process the agent may wait."""
+    agent, client = served
+    waiting, go_on = asyncio.Event(), asyncio.Event()
+    started = TrackedRunner.run
+
+    async def slow(self, argv, **kw):
+        waiting.set()
+        await go_on.wait()
+        return await started(self, argv, **kw)
+
+    monkeypatch.setattr(TrackedRunner, "run", slow)
+    async with await asyncio.start_unix_server(agent.handle, path=str(agent.path)):
+        with inflight.tagged("job-key", False):
+            command = asyncio.create_task(client.run(["uname"]))
+        await waiting.wait()
+        assert await client.commands("job-key", seal=True) == [False]
+        go_on.set()
+        await command
+        assert await client.commands("job-key", seal=True) == []
+
+
+async def test_an_agent_that_cannot_seal_is_no_proof(tmp_path):
+    """One of an earlier version answers what runs and knows nothing of a seal."""
+
+    async def old(reader, writer):
+        await reader.readline()
+        writer.write(b'{"commands": []}\n')
+        writer.close()
+
+    async with await asyncio.start_unix_server(old, path=str(tmp_path / "old.sock")):
+        assert await AgentRunner(path=tmp_path / "old.sock").commands("k", seal=True) is None
+
+
+async def test_a_node_that_cannot_seal_is_no_proof(monkeypatch):
+    answers = [{"commands": []}, {"commands": [], "sealed": True}]
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: client(
+            transport=httpx.MockTransport(lambda r: httpx.Response(200, json=answers.pop(0))),
+            timeout=kw["timeout"],
+        ),
+    )
+    node = ClusterRunner(lambda: "https://node-b", ssl.create_default_context, "node-b")
+    assert await node.commands("k", seal=True) is None
+    assert await node.commands("k", seal=True) == []

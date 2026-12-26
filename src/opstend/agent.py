@@ -222,11 +222,16 @@ class Agent:
                 wanted = req.get("key")
                 if not isinstance(wanted, str) or not wanted:
                     raise ValueError("a key is needed")
+                if req.get("seal") is True:  # first: nothing new starts from here on
+                    self.registry.seal(wanted)
                 if req.get("stop") is True:
                     left = await self.registry.stop(wanted)
                 else:
                     left = self.registry.running(wanted)
-                found = {"commands": [e.stoppable for e in left]}
+                starting = [False] * self.registry.starting(wanted)
+                found: dict[str, Any] = {"commands": [e.stoppable for e in left] + starting}
+                if req.get("seal") is True:
+                    found["sealed"] = True
                 writer.write(json.dumps(found).encode() + b"\n")
                 await writer.drain()
                 writer.close()
@@ -235,48 +240,56 @@ class Agent:
                 await self._volume(req, reader, writer)
                 writer.close()
                 return
-            argv = req["argv"]
-            check(argv)
-            env = agent_rules.allowed_env(req.get("env") or {})
-            env.update(agent_rules.build_environment(argv))
-            runner = self.runner or Runner()
-            # A container takes volumes only from one that has no folders of the host.
-            for source in agent_rules.volume_sources(argv):
-                seen = await runner.run(
-                    [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
-                    check=False,
-                    timeout=30,
-                )
-                agent_rules.check_volume_source(source, seen.code, seen.stdout)
-            if name := agent_rules.renamed(argv):
-                seen = await runner.run(
-                    [argv[0], "container", "inspect", "--format", "{{json .Config.Labels}}", name],
-                    check=False,
-                    timeout=30,
-                )
-                agent_rules.check_renamed(name, seen.code, seen.stdout)
-            stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
-            if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
-                runner = TrackedRunner(
-                    registry=self.registry,
-                    key=req["key"],
-                    stoppable=req.get("stoppable") is True,
-                )
-            result = await runner.run(
-                argv,
-                check=False,
-                timeout=float(req.get("timeout") or 120),
-                env=env,
-                input_data=stdin,
+            key = req.get("key")
+            accepted = (
+                self.registry.accepting(key)
+                if isinstance(key, str) and key
+                else contextlib.nullcontext(None)
             )
-            log.info("agent ran %s -> %s", argv[:3], result.code)
-            out: dict[str, Any] = {
-                "code": result.code,
-                "stdout": result.stdout,
-                "stderr": result.stderr,
-            }
-            if result.stopped:
-                out["stopped"] = True
+            with accepted as noted:
+                argv = req["argv"]
+                check(argv)
+                env = agent_rules.allowed_env(req.get("env") or {})
+                env.update(agent_rules.build_environment(argv))
+                runner = self.runner or Runner()
+                # A container takes volumes only from one that has no folders of the host.
+                for source in agent_rules.volume_sources(argv):
+                    seen = await runner.run(
+                        [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
+                        check=False,
+                        timeout=30,
+                    )
+                    agent_rules.check_volume_source(source, seen.code, seen.stdout)
+                if name := agent_rules.renamed(argv):
+                    seen = await runner.run(
+                        [argv[0], "container", "inspect", "--format", "{{json .Config.Labels}}", name],
+                        check=False,
+                        timeout=30,
+                    )
+                    agent_rules.check_renamed(name, seen.code, seen.stdout)
+                stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
+                if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
+                    runner = TrackedRunner(
+                        registry=self.registry,
+                        key=req["key"],
+                        stoppable=req.get("stoppable") is True,
+                        noted=noted,
+                    )
+                result = await runner.run(
+                    argv,
+                    check=False,
+                    timeout=float(req.get("timeout") or 120),
+                    env=env,
+                    input_data=stdin,
+                )
+                log.info("agent ran %s -> %s", argv[:3], result.code)
+                out: dict[str, Any] = {
+                    "code": result.code,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                }
+                if result.stopped:
+                    out["stopped"] = True
         except FileNotFoundError as exc:
             # Like a shell: a program that is not installed exits with 127.
             out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
@@ -498,18 +511,22 @@ class AgentRunner(Runner):
     def machine(self) -> str | None:
         return "local"
 
-    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+    async def commands(
+        self, key: str, stop: bool = False, seal: bool = False
+    ) -> list[bool] | None:
         # An agent that does not answer must not hold up who asks.
         async with asyncio.timeout(40 if stop else 5):
             reader, writer = await self._connect()
             try:
-                request = {"op": "commands", "key": key, "stop": stop}
+                request = {"op": "commands", "key": key, "stop": stop, "seal": seal}
                 writer.write(json.dumps(request).encode() + b"\n")
                 await writer.drain()
                 data = json.loads(await reader.readline() or b"{}")
             finally:
                 writer.close()
         found = data.get("commands")  # an agent of an earlier version has no such answer
+        if seal and data.get("sealed") is not True:  # nor does it seal
+            return None
         return [bool(x) for x in found] if isinstance(found, list) else None
 
     @counted
