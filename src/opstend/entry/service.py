@@ -1649,6 +1649,110 @@ def _upstream_argv(
     ]  # fmt: skip
 
 
+Unreached = Literal["", "timeout", "refused", "no_route"]
+REACH_WAIT = "5"  # seconds to connect, like Caddy's own limit (`caddy.DIAL_TIMEOUT`)
+REACH_AT_ONCE = 4  # probes side by side: an unreachable target must not hold up the others
+
+
+def _reach_argv(
+    entry: Workload, image: str, route: caddy.Route, links: list[Connection]
+) -> list[str]:
+    """Only whether a connection to the target opens, the way `_upstream_argv` goes to it."""
+    scheme = "https" if route.upstream_tls else "http"
+    plain = replace(route, trust=None)
+    run = _upstream_argv(entry, image, plain, links)
+    run = run[: run.index(image) + 1]
+    return [
+        *run, "-sS", "-k", "-v", "--connect-timeout", REACH_WAIT, "--max-time", "8",
+        "-o", "/dev/null", "-w", "%{time_connect}\n%{http_code}", f"{scheme}://{route.upstream}/",
+    ]  # fmt: skip
+
+
+def parse_reach(stdout: str, stderr: str, exit_code: int) -> tuple[bool | None, Unreached]:
+    """Whether curl got a connection. What happened after it is not asked here: a target
+    that is slow or answers nonsense was reached."""
+    first = stdout.strip().partition("\n")[0].strip()
+    with contextlib.suppress(ValueError):
+        if float(first) > 0:
+            return True, ""
+    if exit_code == 0:
+        return True, ""
+    if exit_code == 28:
+        return False, "timeout"
+    if exit_code == 7:
+        said = stderr.lower()
+        if "refused" in said:
+            return False, "refused"
+        if "no route" in said or "unreachable" in said:
+            return False, "no_route"
+        return False, "timeout" if "timed out" in said else "no_route"
+    return None, ""  # the probe itself did not run: nothing is known about the target
+
+
+async def reach(ctx: Ctx, entry: Workload, pub: Publication) -> tuple[bool | None, Unreached]:
+    """Whether the entry's host connects to the target of an HTTP publication, asked
+    directly: a request through the entry may be answered before the target is asked (by
+    the sign-in, or a range check). One lost connection is tried once more."""
+    if not ctx.live:
+        return True, ""
+    if not entry.host_id:
+        return None, ""
+    want = desired(ctx.store, ctx.adapters())
+    served = want.routes.get(entry.id, [])
+    route = next((r for r in served if r.hostname == pub.hostname), None)
+    if route is None or not route.upstream:
+        return None, ""
+    try:
+        runner = ctx.runner(entry.host_id)
+        links = want.links.get(entry.id, [])
+        if links:
+            joined = await _networks(runner, _container(entry))
+            links = [c for c in links if _link(entry, c) in joined]
+        argv = _reach_argv(entry, _image(ctx), route, links)
+        for _ in range(2):
+            res = await runner.run(argv, check=False, timeout=30)
+            found = parse_reach(res.stdout, res.stderr, res.code)
+            if found[0] is not False:
+                break
+    except Exception as exc:  # the host is away
+        log.info("the way to the target of %s could not be asked: %s", pub.id, exc)
+        return None, ""
+    return found
+
+
+async def _reaches(
+    ctx: Ctx, entry: Workload, pubs: list[Publication]
+) -> dict[str, tuple[bool | None, Unreached]]:
+    free = asyncio.Semaphore(REACH_AT_ONCE)
+
+    async def one(pub: Publication) -> tuple[str, tuple[bool | None, Unreached]]:
+        async with free:
+            return pub.id, await reach(ctx, entry, pub)
+
+    return dict(await asyncio.gather(*(one(p) for p in pubs)))
+
+
+def _cannot_reach(why: Unreached, target: str) -> str:
+    if why == "refused":
+        return tr(
+            "The entry's host cannot reach the target at {target}: the connection was "
+            "refused. Check that the application is running there and listens on this port.",
+            target=target,
+        )
+    if why == "no_route":
+        return tr(
+            "The entry's host cannot reach the target at {target}: there is no way to that "
+            "address. Check the address, and the network or tunnel between the two hosts.",
+            target=target,
+        )
+    return tr(
+        "The entry's host cannot reach the target at {target}: the connection timed out, "
+        "nothing answers. Check that the target is switched on and that no firewall between "
+        "them drops the traffic.",
+        target=target,
+    )
+
+
 def _near(store: Store, pub: Publication, found: list[Workload]) -> list[str]:
     """Hosts to read the target's certificate from. For a live name the entry's: that is the
     way the requests take. Before, that way may still be closed, and the target's own host
@@ -2465,6 +2569,11 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
     if only is None:
         await note_versions(ctx, found)
     counts = await new_requests(ctx)
+    reached = (
+        await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol == "http"])
+        if found
+        else {}
+    )
     for pub in every:
         counted = (pub.status.requests or 0) + counts.get(pub.hostname, 0)
         if not due(pub):
@@ -2518,6 +2627,9 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 status.error = why or str(tr("The entry does not answer for this name."))
             elif not seen.reached:
                 status.error = _unreached(seen.code)
+            status.target_reached, status.target_unreached = reached.get(pub.id, (None, ""))
+            if status.target_reached is False and seen.serving:
+                status.error = _cannot_reach(status.target_unreached, pub.target)
             agreed = pub.upstream_trust
             if pub.upstream_https and (agreed is None or agreed.checked):
                 looked = await read_target(ctx, pub, agreed)
@@ -2529,6 +2641,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
         problem = desired(ctx.store, adapters).problems.get(pub.id)
         if problem:
             status.error = problem
+        status.remember_texts("error")
         doc = ctx.store.get("publication", pub.id)
         if doc is None:
             continue

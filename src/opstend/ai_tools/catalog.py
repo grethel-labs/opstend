@@ -158,7 +158,8 @@ TOOLS: tuple[Tool, ...] = (
     _one(
         "inspect_application_access",
         "Application access diagnostics",
-        "Inspect configured and adapter-default egress, live publications, the separate "
+        "Inspect configured and adapter-default egress, live publications and what was "
+        "last seen of them (also whether the entry can connect to the target), the separate "
         "sign-in provider and application OIDC setting presence, and relevant job failures. "
         "Use first for access, OIDC, publication and deployment failures.",
         "/api/workloads/{id}/access-diagnostics",
@@ -794,8 +795,9 @@ TOOLS: tuple[Tool, ...] = (
         "Prepare an update review",
         "Prepare a job that reviews the version offered for an application on a copy of "
         "its data, without changing it: release notes, the new version tried with probes, "
-        "rights and security compared. It waits for a person to approve it. A review never "
-        "installs anything; what happens after it is the application's update rule.",
+        "rights and security compared. It waits for a person to approve it; if the update "
+        "rule already put it in the maintenance window, `waits_until` says when it runs. A "
+        "review never installs anything; what happens after it is the application's update rule.",
         "POST",
         "/api/workloads/{id}/reviews",
         params={"id": _id("application")},

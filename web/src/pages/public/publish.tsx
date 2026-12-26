@@ -10,6 +10,13 @@ import { PublicEntryLine } from "./line";
 import { Warning } from "./words";
 import { ADMIN_PORTS, words, type Check, type EntryState, type Kind, type OfApp, type Offered, type Protocol, type PublishPreset, type SignInGroups, type SignInState, type Start, type Targets } from "./types";
 
+/** The sign-in service and its groups. A form appears when it has answered (or failed):
+ * what comes late would move the buttons under a person's finger, and a click is lost. */
+function useSignIns(asked: boolean) {
+  const { data, error } = useData<SignInGroups>(asked ? "/api/publications/sign-in-groups" : null, []);
+  return { data, ready: data !== null || error !== null };
+}
+
 /** The checks of a name before it is published. */
 function useChecks() {
   const [checks, setChecks] = useState<Check[] | null>(null);
@@ -66,6 +73,8 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
   const [rules, setRules] = useState<Rule[]>([]);
   const [pathGroups, setPathGroups] = useState<string[]>([]);
   const { checks, error, check, forget } = useChecks();
+  // Asked when the form is opened: a page that only offers it needs no answer yet.
+  const signIns = useSignIns(open);
   if (!open) return <div className="item"><div><Button id={id} name={t("Add a public entry")} small effect="look" data-testid="add-entry" onPress={() => setOpen(true)} /></div></div>;
   const chosen = ports[port] ?? ports[0];
   const closed = chosen.closed_paths ?? [];
@@ -73,6 +82,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
   const name = hostname.trim().toLowerCase();
   const certificate = internal ? "internal" : "acme";
   const prepare = () => start(() => api.post<Job>("/api/publications", { workload, service: chosen.service, port: chosen.port, hostname: name, access: limited ? words(ranges) : [], certificate, ...(signIn ? { sign_in: signIn } : {}), ...(pathRules.length ? { paths: sent(pathRules), path_groups: asksSignIn(pathRules) ? pathGroups : [] } : {}) }));
+  if (!signIns.ready) return <Loading />;
   return (
     <form className="item stack" onSubmit={(e) => { e.preventDefault(); void prepare(); }}>
       {ports.length > 1 && (
@@ -82,7 +92,7 @@ function AddEntry({ workload, ports, managed, start }: { workload: string; ports
       <Field id={`${id}/hostname`} name={t("Host name")} mono field="entry-hostname" placeholder="media.example.org" value={hostname} required
         onChange={(v) => { setHostname(v); forget(); }} help={t("A name of your own domain. Its DNS record must point to the entry before you publish.")} />
       <AccessChoice id={id} field="entry" limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="192.168.1.0/24, 10.213.0.0/24" />
-      <SignInDefault id={`${id}/sign-in`} limited={limited} value={signIn} onChange={setSignIn} field="entry-sign-in" />
+      {signIns.data && <SignInDefault id={`${id}/sign-in`} known={signIns.data} limited={limited} value={signIn} onChange={setSignIn} field="entry-sign-in" />}
       <PathsChoice id={`${id}/paths`} rules={pathRules} onRules={setRules} groups={pathGroups} onGroups={setPathGroups} closed={closed} askable={managed && (signIn ? signIn.mode === "none" : limited)} field="entry-paths" />
       <Choice id={`${id}/certificate`} name={t("Certificate")} look="list" field="entry-certificate" value={certificate} onChange={(v) => { setInternal(v === "internal"); forget(); }}
         options={[{ value: "acme", name: t("From the entry's certificate authority") },
@@ -120,7 +130,8 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const t = useT();
   const id = "public/publish";
   const { data: targets } = useData<Targets>("/api/publications/targets");
-  const { data: signInService } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  const signIns = useSignIns(true);
+  const signInService = signIns.data;
   const defaultSignIn = !!signInService?.provider;
   const [kind, setKind] = useState<Kind>(preset?.kind ?? "workload");
   const [target, setTarget] = useState(preset?.id ?? "");
@@ -180,7 +191,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
   const fixed = !!preset && t("Chosen by the page you come from.");
   return (
     <Dialog id={id} name={t("Publish")} open onClose={onClose}>
-      {!targets ? <Loading /> : (
+      {!targets || !signIns.ready ? <Loading /> : (
         <form className="stack" data-testid="publish-form" onSubmit={(e) => { e.preventDefault(); if (!missing && !unconfirmed) void prepare(); }}>
           <Choice id={`${id}/kind`} name={t("What to publish")} field="publish-kind" value={kind} disabled={fixed} onChange={(v) => { setKind(v as Kind); setTarget(""); setService(""); }}
             options={[{ value: "workload", name: t("An application") }, { value: "guest", name: t("A virtual machine or container") }, { value: "host", name: t("A host") }, { value: "address", name: t("An address in your network") }]} />
@@ -215,7 +226,7 @@ export function PublishDialog({ preset, managed, onClose, start }: { preset?: Pu
             help={layer4 ? t("The name people use; its DNS record should point to the entry.") : t("A name of your own domain. Its DNS record must point to the entry before you publish.")} />
           <AccessChoice id={id} field="publish" limited={limited} onLimited={setLimited} ranges={ranges} onRanges={setRanges} rangesExample="198.51.100.0/24, 10.213.0.0/24"
             open={layer4 ? { on: openChoice, set: setOpenChoice } : null} admin={admin ? { on: adminChoice, set: setAdminChoice, port: targetPort } : null} />
-          {!layer4 && <SignInDefault id={`${id}/sign-in`} limited={limited} value={signIn} onChange={setSignIn} field="publish-sign-in" />}
+          {!layer4 && signInService && <SignInDefault id={`${id}/sign-in`} known={signInService} limited={limited} value={signIn} onChange={setSignIn} field="publish-sign-in" />}
           {!layer4 && <PathsChoice id={`${id}/paths`} rules={pathRules} onRules={setRules} groups={pathGroups} onGroups={setPathGroups} closed={closed} askable={managed && !guarded} field="publish-paths" />}
           {!layer4 && (
             <>

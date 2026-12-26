@@ -3417,7 +3417,9 @@ Role: **viewer**.
 Review the version offered now, also under the rules `ask` and `automatic`: on a
 copy of the data, without changing the application. A version whose review was
 cancelled is reviewed again this way; `review` (its id) picks it when more than
-one version is offered. Returns the job. 409 when this version is reviewed already,
+one version is offered. A review the policy put in the maintenance window starts
+now. Returns the job, and `waits_until`: when it starts, if a person had put it
+later (or an AI asked), else null. 409 when this version is reviewed already,
 404 when nothing (or not this one) is offered.
 
 Role: **operator**.

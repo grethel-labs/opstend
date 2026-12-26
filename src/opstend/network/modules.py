@@ -24,6 +24,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from opstend.core.host_names import node_names
 from opstend.i18n import tr
 from opstend.network.router import SOURCE, LinuxRouter
 from opstend.network.sources import NetworkSource, SourceSnapshot, problem_of
@@ -53,9 +54,11 @@ def router_for(rt: Runtime, host_id: str) -> LinuxRouter:
     machine = rt.machines.get(host_id)
     if machine is None:
         raise RuntimeError(f"no managed Linux machine {host_id}")
+    # Named as OpsTend names the host: the machine may report another name (#787).
+    name = node_names(rt.store.list("node")).get(host_id) or str(host.get("name", host_id))
     return LinuxRouter(
         host_id,
-        str(host.get("name", host_id)),
+        name,
         str(host.get("address", "")),
         machine.runner,
         site=str(host.get("site") or "default"),

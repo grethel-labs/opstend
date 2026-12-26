@@ -94,9 +94,11 @@ export function PathsChoice({ id, rules, onRules, groups, onGroups, closed, aska
 }
 
 /** Sign in first or not, and which groups may pass. Without a sign-in service, says what to install. */
-export function SignInChoice({ id, value, onChange, field }: { id: string; value: SignInState; onChange: (v: SignInState) => void; field: string }) {
+export function SignInChoice({ id, value, onChange, field, known }: { id: string; value: SignInState; onChange: (v: SignInState) => void; field: string; known?: SignInGroups }) {
   const t = useT();
-  const { data } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
+  // What the form around it has read already is not read again: it would show late here.
+  const { data: read } = useData<SignInGroups>(known ? null : "/api/publications/sign-in-groups", []);
+  const data = known ?? read;
   const [typed, setTyped] = useState(value.groups.join(", "));
   if (!data) return <Loading />;
   if (!data.provider && value.mode === "none") {
@@ -129,11 +131,9 @@ export function SignInChoice({ id, value, onChange, field }: { id: string; value
 
 /** The sign-in of a new web entry: unless chosen, OpsTend asks people to sign in first
  * when the name is open to everyone and a sign-in service runs. */
-export function SignInDefault({ id, limited, value, onChange, field }: { id: string; limited: boolean; value: SignInState | null; onChange: (v: SignInState) => void; field: string }) {
-  const { data } = useData<SignInGroups>("/api/publications/sign-in-groups", []);
-  if (!data) return null;
-  const shown = value ?? { mode: data.provider && !limited ? "required" : "none", groups: [] };
-  return <SignInChoice id={id} value={shown} onChange={onChange} field={field} />;
+export function SignInDefault({ id, known, limited, value, onChange, field }: { id: string; known: SignInGroups; limited: boolean; value: SignInState | null; onChange: (v: SignInState) => void; field: string }) {
+  const shown = value ?? { mode: known.provider && !limited ? "required" : "none", groups: [] };
+  return <SignInChoice id={id} value={shown} onChange={onChange} field={field} known={known} />;
 }
 
 export function Preflight({ id, checks, testid }: { id: string; checks: Check[]; testid: string }) {

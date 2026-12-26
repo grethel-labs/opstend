@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from opstend.adapters.runner import Result, Runner
-from opstend.core.models import Host, Platform
+from opstend.core.models import Host, Platform, PublicationStatus
 from opstend.core.store import Store
 from opstend.entry import caddy, service
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -872,3 +872,119 @@ async def test_the_path_to_an_application_names_the_dns_servers_of_a_host_behind
     assert argv[-3:] == ["--dns", "192.0.2.1", "opstend-link-entry-media"]
     assert "--internal" in argv
     agent.check(argv)
+
+
+# --- #874: whether the entry reaches the target ------------------------------------------
+
+
+SIGN_IN_ANSWER = "\n302"  # the sign-in answers before the target is ever asked
+
+
+async def _behind_sign_in() -> "World":
+    """A published name whose sign-in answers every request: only a probe of the target
+    itself can say whether the entry reaches it."""
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    original = world.hosts.run
+
+    async def run(argv, **kw):
+        if "--connect-to" in argv and argv[-1].startswith("https://media."):
+            return Result(list(argv), 0, SIGN_IN_ANSWER, CERT)
+        return await original(argv, **kw)
+
+    world.hosts.run = run
+    return world
+
+
+def _target(world: "World") -> str:
+    return world.stored()["target"]
+
+
+async def test_the_watch_says_that_the_target_cannot_be_reached_behind_a_sign_in():
+    world = await _behind_sign_in()
+    world.hosts.down = {_target(world)}
+    await service.observe(world.ctx, force=True)
+    seen = world.stored()["status"]
+    assert seen["serving"] is True, "the entry answers for the name (with the sign-in)"
+    assert seen["target_reached"] is False and seen["target_unreached"] == "timeout"
+    assert _target(world) in seen["error"] and "timed out" in seen["error"]
+    assert seen["i18n"]["error"], "kept as a template, so every reader gets their language"
+
+    world.hosts.down = set()
+    await service.observe(world.ctx, force=True)
+    seen = world.stored()["status"]
+    assert seen["target_reached"] is True and seen["target_unreached"] == ""
+    assert seen["error"] == "" and "error" not in seen["i18n"]
+
+
+@pytest.mark.parametrize(
+    ("code", "said", "why", "word"),
+    [
+        (7, "* connect to 10.0.0.9 port 80 failed: Connection refused", "refused", "refused"),
+        (7, "* connect to 10.0.0.9 port 80 failed: No route to host", "no_route", "no way"),
+        (28, "curl: (28) Connection timed out after 5001 ms", "timeout", "timed out"),
+    ],
+)
+async def test_the_reason_the_target_cannot_be_reached(code, said, why, word):
+    world = await _behind_sign_in()
+    inner = world.hosts.run
+
+    async def run(argv, **kw):
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith("http://"):
+            return Result(list(argv), code, "0.000000\n000", said)
+        return await inner(argv, **kw)
+
+    world.hosts.run = run
+    await service.observe(world.ctx, force=True)
+    seen = world.stored()["status"]
+    assert seen["target_reached"] is False and seen["target_unreached"] == why
+    assert word in seen["error"]
+
+
+async def test_one_lost_connection_is_not_reported():
+    world = await _behind_sign_in()
+    inner, asked = world.hosts.run, []
+
+    async def run(argv, **kw):
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith("http://"):
+            asked.append(argv)
+            if len(asked) == 1:
+                return Result(list(argv), 28, "0.000000\n000", "curl: (28) timed out")
+        return await inner(argv, **kw)
+
+    world.hosts.run = run
+    await service.observe(world.ctx, force=True)
+    assert len(asked) == 2 and world.stored()["status"]["target_reached"] is True
+
+
+async def test_a_target_that_answers_slowly_was_still_reached():
+    world = await _behind_sign_in()
+    inner = world.hosts.run
+
+    async def run(argv, **kw):
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith("http://"):
+            return Result(list(argv), 28, "0.004000\n000", "curl: (28) Operation timed out")
+        return await inner(argv, **kw)
+
+    world.hosts.run = run
+    await service.observe(world.ctx, force=True)
+    assert world.stored()["status"]["target_reached"] is True
+
+
+async def test_a_probe_that_could_not_run_says_nothing_about_the_target():
+    world = await _behind_sign_in()
+    inner = world.hosts.run
+
+    async def run(argv, **kw):
+        if argv[:2] == ["podman", "run"] and argv[-1].startswith("http://"):
+            return Result(list(argv), 125, "", "Error: unable to find image")
+        return await inner(argv, **kw)
+
+    world.hosts.run = run
+    await service.observe(world.ctx, force=True)
+    seen = world.stored()["status"]
+    assert seen["target_reached"] is None and seen["error"] == ""
+
+
+def test_a_status_from_before_says_nothing_about_the_target():
+    assert PublicationStatus.model_validate({"serving": True}).target_reached is None

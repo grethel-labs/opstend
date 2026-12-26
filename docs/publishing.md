@@ -72,6 +72,18 @@ the same file. OpsTend keeps a fingerprint of what each host was given; if that 
 from what is stored (an application moved, a host was away), it brings the entry up to
 date by itself.
 
+### Whether the target can still be reached
+
+While a name is published, OpsTend looks at it every five minutes. Besides asking the
+entry for the name, it opens a connection to the target itself, from a container in the
+entry's own networks, so through the same rules as a visitor's request. A sign-in in front
+of the name answers before the target is asked; this second question is what notices a
+target that is switched off or a firewall that drops the traffic on the way. The page about
+public access then says "target cannot be reached" and why: the connection timed out, was
+refused, or there is no way to the address. One lost connection is tried once more before
+anything is said. A forwarded TCP or UDP port is not asked this way: whether its target
+can be reached is not known to OpsTend.
+
 ### The checks before publishing
 
 | Check | Blocks the job |
