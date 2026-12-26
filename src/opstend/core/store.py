@@ -273,7 +273,7 @@ class Store:
         """Empty the write-ahead log, which still holds pages as they were."""
         sqlfiles.empty_log(self._db, self._lock)
 
-    def clear_old(self) -> bool:
+    def clear_old(self) -> bool | None:
         """What was deleted before deleted rows were cleared goes, once."""
         return sqlfiles.vacuum_once(self._db, self._lock, self._path)
 

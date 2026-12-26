@@ -44,9 +44,9 @@ def rewrite(db: sqlite3.Connection, lock: AbstractContextManager[object]) -> Non
 
 def vacuum_once(
     db: sqlite3.Connection, lock: threading.Lock | AbstractContextManager[object], path: str | Path
-) -> bool:
+) -> bool | None:
     """`rewrite` a file written before deleted rows were cleared, once; whether it did.
-    Only with room for twice the file; otherwise, or if it fails, another time."""
+    Only with room for twice the file; None: no room, or it failed - try later."""
     if str(path) == ":memory:":
         return False
     with lock:
@@ -58,9 +58,9 @@ def vacuum_once(
         )
         if shutil.disk_usage(Path(path).parent).free < 2 * size:
             log.warning("not enough room to clear deleted values out of %s yet", path)
-            return False
+            return None
         rewrite(db, lock)
     except (OSError, sqlite3.Error):
         log.warning("could not clear deleted values out of %s yet", path, exc_info=True)
-        return False
+        return None
     return True

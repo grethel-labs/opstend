@@ -122,7 +122,7 @@ class StateMachine(Protocol):
     def dump(self) -> dict[str, Any]: ...
     def restore(self, data: dict[str, Any]) -> None: ...
     def checkpoint(self) -> None: ...
-    def clear_old(self) -> bool: ...
+    def clear_old(self) -> bool | None: ...
 
 
 class NotSettled(RuntimeError):
@@ -203,7 +203,7 @@ class RaftStorage:
         """Empty the write-ahead log, which still holds pages as they were."""
         sqlfiles.empty_log(self._db, self._lock)
 
-    def clear_old(self) -> bool:
+    def clear_old(self) -> bool | None:
         """What was deleted before deleted rows were cleared goes, once."""
         return sqlfiles.vacuum_once(self._db, self._lock, self._path)
 
@@ -251,6 +251,7 @@ class RaftConfig:
     compact_after: float = 86400.0
     tidy_every: float = 60.0
     first_tidy: float = 300.0  # not while this node is still starting
+    retry_after: float = 6 * 3600.0  # what failed (a full disk) is not tried every minute
     # How long a voter may be silent before it no longer counts towards the majority
     # that is reported to people. It changes nothing about elections.
     silent_after: float = 12.0
@@ -321,6 +322,8 @@ class RaftNode:
         early = int(hashlib.sha256(self.id.encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
         self.compact_after = self.config.compact_after * (1 - 0.25 * early)
         self._next_tidy = self.clock() + self.config.first_tidy
+        self._clearing: asyncio.Task[None] | None = None
+        self._clear_after: dict[int, float] = {}  # which file is left alone until when
         if self.storage.compacted_at() is None:
             self.storage.mark_compacted(self.wall())
 
@@ -499,10 +502,22 @@ class RaftNode:
                     self.storage.mark_compacted(self.wall())
                 self.storage.checkpoint()
                 self.machine.checkpoint()
-            for copy in (self.storage, self.machine):
-                await asyncio.to_thread(copy.clear_old)
         except (OSError, sqlite3.Error):  # another time; the cluster goes on
             log.warning("could not tidy the files of the replicated log", exc_info=True)
+            self._next_tidy = self.clock() + self.config.retry_after
+            return
+        # Beside the timers: a rewrite takes seconds on a slow disk, and a leader must
+        # not stop its heartbeat for it.
+        if self._clearing is None or self._clearing.done():
+            self._clearing = asyncio.create_task(self._clear_old())
+
+    async def _clear_old(self) -> None:
+        steps = (self.storage.clear_old, self.machine.clear_old)
+        for which, clear_old in enumerate(steps):
+            if self.clock() < self._clear_after.get(which, 0.0):
+                continue
+            if await asyncio.to_thread(clear_old) is None:
+                self._clear_after[which] = self.clock() + self.config.retry_after
 
     async def run(self, interval: float = 0.05) -> None:
         while True:
@@ -735,6 +750,8 @@ class RaftNode:
     def close(self) -> None:
         """Give up what is still on its way."""
         self._stop_bulk()
+        if self._clearing is not None:
+            self._clearing.cancel()
 
     def _stop_bulk(self) -> None:
         for task in [*self._bulk.values(), *self._flying.values()]:
