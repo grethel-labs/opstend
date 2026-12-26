@@ -34,6 +34,7 @@ from opstend.network import analysis, graph
 from opstend.updates import host_security, releases
 
 T = TypeVar("T", bound=BaseModel)
+ROUTER = "router:"  # ids of the devices `network.router` makes of hosts
 
 
 @dataclass
@@ -66,7 +67,16 @@ class Fleet:
         return machines.regroup(self._all("guest", Guest), self.same)
 
     def devices(self) -> list[Device]:
-        return self._all("device", Device)
+        """Every network device. A managed Linux router is one of the hosts, so it is
+        named as that host is (its source only knows the name the machine reports)."""
+        found = self._all("device", Device)
+        if not any(d.id.startswith(ROUTER) for d in found):
+            return found
+        names = {h.id: h.name for h in self.hosts()}
+        for d in found:
+            if d.id.startswith(ROUTER):
+                d.name = names.get(self.host_id(d.id.removeprefix(ROUTER)), d.name)
+        return found
 
     def clients(self) -> list[Client]:
         return self._all("client", Client)
