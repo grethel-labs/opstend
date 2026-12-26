@@ -28,7 +28,8 @@ async def public(fleet, monkeypatch):  # noqa: F811
     rt, ipa = fleet
     door = entry(host_id=HOST, public_addresses="")
     await put(rt, "workload", door["id"], door)
-    app = workload("tv", "Television", [{"container": 80, "exposure": "lan"}],
+    shared = [{"container": 80, "exposure": "lan"}, {"container": 8096, "exposure": "lan"}]
+    app = workload("tv", "Television", shared,
                    address="10.10.1.60/24")  # fmt: skip
     await put(rt, "workload", "tv", app)
 
@@ -192,7 +193,7 @@ async def test_a_publication_wins_over_a_fleet_name_until_it_is_removed(public):
     name = f"television.{ZONE}"
     said = await names.planned(name)
     assert said == {
-        "name": name, "address": ENTRY, "before": "cn-0001", "ports": [80],
+        "name": name, "address": ENTRY, "before": "cn-0001", "ports": [8096],
         "new": False, "points": False,
     }  # fmt: skip
     await names.hold(name)

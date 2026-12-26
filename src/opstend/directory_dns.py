@@ -483,7 +483,8 @@ class Published:
                 continue
             leads = _private(w.bind(str(host.get("address") or ""))) or str(host.get("address"))
             if leads not in accepted:
-                before, ports = str(host.get("name")), sorted(set(shared))
+                # On 80 and 443 the entry answers itself (80 is sent on to https).
+                before, ports = str(host.get("name")), sorted(set(shared) - set(preflight.PORTS))
         if before is None:
             for host in hosts.values():
                 if (
