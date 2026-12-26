@@ -449,19 +449,35 @@ async def _new_certificate(rt: Runtime, public: bytes) -> bytes:
     return str(answer["cert"]).encode()
 
 
+def _web_port(rt: Runtime) -> tuple[str, int]:
+    """Where this node reaches its own web port."""
+    host, _, port = rt.config.listen.web.rpartition(":")
+    host = host.strip("[]")
+    return {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host), int(port)  # noqa: S104
+
+
+async def _listening(rt: Runtime) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(*_web_port(rt)), 5)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    with contextlib.suppress(OSError):
+        await writer.wait_closed()
+    return True
+
+
 def _write(path: Path, data: bytes) -> None:
     certificates._write(path, data)
 
 
 async def _answers(rt: Runtime, ca: bytes, cert: bytes) -> bool:
     """Whether the web port now presents exactly `cert`, accepted by the authority."""
-    host, _, port = rt.config.listen.web.rpartition(":")
-    host = host.strip("[]")
-    host = {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)  # noqa: S104
+    host, port = _web_port(rt)
     context = ssl.create_default_context(cadata=ca.decode())
     context.check_hostname = False
     _, writer = await asyncio.wait_for(
-        asyncio.open_connection(host, int(port), ssl=context, server_hostname=host), 10
+        asyncio.open_connection(host, port, ssl=context, server_hostname=host), 10
     )
     try:
         found = writer.get_extra_info("ssl_object").getpeercert(True)
@@ -603,7 +619,8 @@ async def renew_if_due(rt: Runtime, within_days: int | None = None) -> bool:
     await fetch_key(rt)
     if rt.raft.role == Role.LEADER:
         await enroll_new(rt)
-    if not due(rt, within_days):
+    # Just after a start the web app may not be there yet to be checked.
+    if not due(rt, within_days) or not await _listening(rt):
         return False
     await adopt(rt)
     return True

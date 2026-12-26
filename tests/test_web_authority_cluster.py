@@ -327,3 +327,13 @@ async def test_a_person_can_take_a_node_back_to_its_own_certificate(tmp_path):
         assert not webauthority.due(rt)
         await _turn_on(rt)  # turning it on again takes it back in
         assert webtls.served(rt.config.data_dir, rt.web_certificate_file) is not None
+
+
+async def test_nothing_is_renewed_before_the_web_app_listens(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.raft.role = None
+        served = rt.web_certificate.read_bytes()
+        rt.config.listen.web = "127.0.0.1:1"  # nothing answers there
+        assert await webauthority.renew_if_due(rt, within_days=90) is False
+        assert rt.web_certificate.read_bytes() == served
