@@ -4992,6 +4992,7 @@
  "The verification did not pass.": "La verificación no se ha superado.",
  "The virtual machine always keeps the same address in libvirt's network default; the network starts with the host from now on.": "La máquina virtual conserva siempre la misma dirección en la red default de libvirt; a partir de ahora la red arranca con el host.",
  "The virtual machine of the sandbox is not connected right now, so the sandbox cannot be stopped. Nothing was changed. Try again when it is back.": "La máquina virtual de la sandbox no está conectada ahora, así que no se puede detener la sandbox. No se cambió nada. Vuelve a intentarlo cuando esté de nuevo.",
+ "The virtual machine of {name} did not answer after it was started again.": "La máquina virtual de {name} no respondió después de arrancarla de nuevo.",
  "The volume {name}, which holds downloads, could not be copied for the test: {error}": "El volumen {name}, que contiene descargas, no se pudo copiar para la prueba: {error}",
  "The volume {volume} of {service} is no longer used": "El volumen {volume} de {service} ya no se usa",
  "The vulnerability data could not be reached at the last scan: {reason} Until it can, OpsTend cannot tell which updates fix security issues.": "Los datos de vulnerabilidades no se pudieron alcanzar en el último análisis: {reason} Hasta que se pueda, OpsTend no puede decir qué actualizaciones corrigen problemas de seguridad.",

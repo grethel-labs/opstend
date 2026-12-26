@@ -14,6 +14,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.workloads import guests, manager, relocate_job
+from opstend.workloads.backends import libvirt_vm
 from opstend.workloads.backends import proxmox_vm as pv
 from opstend.workloads.models import Workload
 from test_guest_vm import Api, Fleet
@@ -277,3 +278,28 @@ async def test_a_machine_that_is_started_again_is_waited_for_until_it_answers(mo
     monkeypatch.setattr(relocate_job.asyncio, "sleep", at_once)
     await guests.action(rt, "boot", {"workload": w.id})
     assert len(asked) == 3
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+async def test_a_machine_that_never_answers_after_its_start_is_said_so(monkeypatch, runtime):
+    api, fleet = PermApi(), Fleet()
+    rt, w = world(api, fleet, monkeypatch)
+    made = await guests.make(rt, w, "linux:pve")
+    guest = {**made["guest"], "kind": runtime}
+    w = w.model_copy(update={"runtime": runtime, "guest": guest})
+    rt.store.put("workload", w.id, w)
+
+    async def booted(self, guest):
+        return None
+
+    class Silent:
+        async def run(self, argv, **kw):
+            raise ConnectionError("All connection attempts failed")
+
+    monkeypatch.setattr(libvirt_vm.LibvirtVmBackend, "boot", booted)
+    monkeypatch.setattr(pv.ProxmoxVmBackend, "boot", booted)
+    monkeypatch.setattr(libvirt_vm.Guest, "from_doc", lambda doc: doc)
+    monkeypatch.setattr(relocate_job, "BOOT_WAIT_S", 0)
+    rt.host_runner = lambda host_id: Silent()
+    with pytest.raises(JobError, match="did not answer after it was started again"):
+        await guests.action(rt, "boot", {"workload": w.id})

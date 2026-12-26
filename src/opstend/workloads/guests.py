@@ -204,7 +204,14 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
             from opstend.workloads import relocate_job
 
             if runner := rt.host_runner(str(w.guest["host"])):
-                await relocate_job._answers(runner)
+                try:  # for relocate_job.BOOT_WAIT_S at most
+                    await relocate_job._answers(runner)
+                except Exception as exc:
+                    text = tr(
+                        "The virtual machine of {name} did not answer after it was started again.",
+                        name=w.name,
+                    )
+                    raise JobError(text) from exc
         return {}
     if op == "shared":  # the sandbox entries that name this application's machine
         sandboxes = {
