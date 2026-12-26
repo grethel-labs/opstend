@@ -30,6 +30,7 @@ class Machine:
         self.marked = False
         self.running: list[bool] = []
         self.asked: list[tuple[str, bool]] = []
+        self.sealed: list[str] = []
         self.started = asyncio.Event()
         self.done = asyncio.Event()
         self.ran = 0
@@ -47,7 +48,9 @@ class Machine:
         self.running = []
         return Result([], -15 if self.stopped else self.code, "", "", self.stopped)
 
-    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+    async def commands(self, key: str, stop: bool = False, seal: bool = False) -> list[bool] | None:
+        if seal:
+            self.sealed.append(key)
         if not self.able:
             return None
         self.asked.append((key, stop))
@@ -272,4 +275,13 @@ async def test_machines_are_asked_together_so_one_that_is_off_delays_no_other():
 
     made.runner_of = lambda node: Slow()
     assert not await made.still_running(job)
+    task.cancel()
+
+
+async def test_taking_over_a_job_seals_its_key_where_it_ran_commands():
+    """The leader before may be alive and go on: from here its commands are refused (#953)."""
+    machine = Machine()
+    made, job, task = await restarted(machine, stoppable=False)
+    await made.hold(job.id)
+    assert machine.sealed == [machine.key]
     task.cancel()

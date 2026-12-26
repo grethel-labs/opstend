@@ -43,6 +43,11 @@ def is_pull(argv: list[str]) -> bool:
     return argv[:2] == ["podman", "pull"]
 
 
+async def image_exists(runner: Runner, image: str) -> bool:
+    found = await runner.run(["podman", "image", "exists", image], check=False, timeout=60)
+    return found.code == 0
+
+
 def networks_command(name: str) -> list[str]:
     """Read one container's networks, as JSON."""
     return ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]

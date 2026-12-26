@@ -742,12 +742,33 @@ class Engine:
         # All at once: one that does not answer keeps none of the others waiting.
         return any(await asyncio.gather(*(asked(node) for node in nodes)))
 
+    async def _seal(self, job: Job) -> None:
+        """No further command of this job starts on the machines it ran some on: the
+        leader that ran it may be alive, only cut off, and go on with it (#953). A machine
+        out of reach or of an earlier version is not sealed; what brings an application
+        back asks it for the proof again (`workloads.comeback`)."""
+        record = self._record(job.id)
+        if not record:
+            return
+
+        async def sealed(node: str) -> None:
+            if (runner := self.runner_of(node)) is not None:
+                try:
+                    await runner.commands(record["key"], False, seal=True)
+                except Exception as exc:
+                    log.info("could not seal the job's commands on %s: %s", node, exc)
+
+        nodes = [node for node in record["machines"] if not self.is_gone(node)]
+        await asyncio.gather(*(sealed(node) for node in nodes))
+
     async def hold(self, job_id: str) -> bool:
         """Before a job of an earlier leader is taken up: while a command of it may still
         run, it stays as it is and keeps its target."""
         job = self.get(job_id)
         if job.state not in (JobState.RUNNING, JobState.VERIFYING):
             return False
+        if not self.survives_restart(job):
+            await self._seal(job)
         if not await self.still_running(job):
             return False
         async with self._locks.setdefault(job_id, asyncio.Lock()):

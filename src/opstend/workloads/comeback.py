@@ -174,8 +174,7 @@ async def fetch(
     pulls = [c for c in plan if podman_backend.is_pull(c.argv)]
     for command in pulls:
         if missing:
-            image = ["podman", "image", "exists", command.argv[-1]]
-            if (await runner.run(image, check=False, timeout=60)).code == 0:
+            if await podman_backend.image_exists(runner, command.argv[-1]):
                 continue
         await run([command])
     return [c for c in plan if c not in pulls]
