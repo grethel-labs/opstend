@@ -14,7 +14,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import appaccess, vulndata
+from opstend import appaccess, secrets_carry, vulndata
 from opstend.ai_tools import bridge
 from opstend.api import containers_api, settings_index_api
 from opstend.api.names import by_id_or_name
@@ -108,6 +108,8 @@ class WorkloadAction(BaseModel):
     purge: bool = False
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
+    # restore of OpenBao: which access data younger than the backup is written back
+    newer: secrets_carry.Mode = "all"
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
     # update: the version of the adapter, as offered by `/updates` (an adapter update)
     adapter: str | None = Field(default=None, max_length=40)
@@ -1341,6 +1343,8 @@ def routes(
             "keeps_next": names.get(node.host_id or "") if node else None,
             "same_host": bool(node and node.host_id == w.host_id),
             "other_host_away": other_host_away(rt.store, w),
+            # OpsTend's own OpenBao: a restore asks what becomes of younger access data.
+            "carries": w.id == secrets_carry.openbao_app(rt),
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
@@ -1898,15 +1902,15 @@ def routes(
                 raise HTTPException(404, tr("This backup no longer exists."))
             if body.action != "delete_backup" and record.get("state") != "complete":
                 raise HTTPException(409, tr("This backup is not complete. Choose another one."))
+            params: dict[str, Any] = {"workload": w.id, "backup": record["id"]}
+            if body.action == "restore":
+                lost = await secrets_carry.look(rt, Backup.model_validate(record))
+                if lost:
+                    params.update(lost, newer=body.newer)
             return await job(
                 "",
                 target,
-                [
-                    Step(
-                        action=f"workload.{body.action}",
-                        params={"workload": w.id, "backup": record["id"]},
-                    )
-                ],
+                [Step(action=f"workload.{body.action}", params=params)],
                 s.user,
             )
         if body.action == "test":

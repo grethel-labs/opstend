@@ -16,6 +16,7 @@ import base64
 import contextlib
 import ssl
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -94,6 +95,8 @@ class Client:
     # certificate does not.
     pinned: bool = False
     _expires: float = field(default=0.0, repr=False)
+    # Raises while nothing may be stored (`secretstore.client`, `secrets_carry`).
+    guard: Callable[[], None] | None = field(default=None, repr=False)
 
     def ssl_context(self) -> ssl.SSLContext:
         """The TLS settings for this server: its own CA, or the pinned certificate."""
@@ -126,17 +129,35 @@ class Client:
         auth: bool = True,
         timeout: float = TIMEOUT,
     ) -> dict[str, Any]:
-        headers = {}
-        if auth:
-            headers["X-Vault-Token"] = self._token()
-        try:
-            with self._http(timeout) as http:
-                response = http.request(method, f"/v1/{path}", json=body, headers=headers)
-        except httpx.HTTPError as exc:
-            raise Unreachable(
-                tr("OpenBao cannot be reached ({error})", error=type(exc).__name__)
-            ) from exc
+        # Entries and the logins of programs: not while they may still be the backup's.
+        if (
+            self.guard is not None
+            and auth
+            and method not in ("GET", "LIST")
+            and path.startswith((f"{MOUNT}/", "auth/approle/role", "sys/policies/acl/opstend-app-"))
+        ):
+            self.guard()
+
+        def send() -> httpx.Response:
+            headers = {"X-Vault-Token": self._token()} if auth else {}
+            try:
+                with self._http(timeout) as http:
+                    return http.request(method, f"/v1/{path}", json=body, headers=headers)
+            except httpx.HTTPError as exc:
+                raise Unreachable(
+                    tr("OpenBao cannot be reached ({error})", error=type(exc).__name__)
+                ) from exc
+
+        kept = self.token
+        response = send()
+        # A token kept from before may be of an OpenBao that was restored since: sign in
+        # anew once. A refused request did nothing, so it can be sent again.
+        if response.status_code == 403 and auth and kept and (self.role_id or self.node_role):
+            self.token = ""
+            response = send()
         if response.status_code == 503 and "sealed" in response.text:
+            if self.guard is not None:  # sealed because it is restored: that is the reason
+                self.guard()
             raise Unavailable(tr("OpenBao is sealed"))
         if response.status_code == 404 and method in ("GET", "LIST"):
             raise KeyError(path)
@@ -271,6 +292,11 @@ class Client:
         data = self.request("POST", f"{MOUNT}/data/{path}", {"data": {"value": value}})
         return int(data.get("data", {}).get("version", 0))
 
+    def metadata(self, path: str) -> dict[str, Any]:
+        """Times and versions of an entry, without its value; KeyError when there is none."""
+        data: dict[str, Any] = self.request("GET", f"{MOUNT}/metadata/{path}")["data"]
+        return data
+
     def delete(self, path: str) -> None:
         """Every version, and the metadata: the secret is gone."""
         with contextlib.suppress(KeyError):
@@ -296,15 +322,15 @@ class Client:
             self.request("POST", f"{MOUNT}/data/{path}", body).get("data", {}).get("version", 0)
         )
 
-    def tree(self, path: str, limit: int = 500) -> list[str]:
-        """The entries below `path` (ending in /), as paths relative to it."""
+    def tree(self, path: str) -> list[str]:
+        """Every entry below `path` (ending in /), as paths relative to it."""
         out: list[str] = []
         todo = [""]
-        while todo and len(out) < limit:
+        while todo:
             here = todo.pop(0)
             for key in self.listing(path + here):
                 (todo if key.endswith("/") else out).append(here + key)
-        return sorted(out)[:limit]
+        return sorted(out)
 
     # -- rights, policies and AppRoles --------------------------------------------------
 

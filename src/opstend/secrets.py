@@ -476,6 +476,7 @@ class Vault:
         if doc is None:
             raise KeyError(f"secret {secret_id} not found")
         if doc.get("held") == HELD_OUTSIDE:
+            self._not_while_restored()
             client = self.outside(doc["owner"], reading=True) if self.outside else None
             if client is None:
                 raise MissingKey(
@@ -494,6 +495,14 @@ class Vault:
                 ) from exc
         return self.open(secret_id, doc["sealed"])
 
+    def _not_while_restored(self) -> None:
+        """Between a restore of OpenBao and the writing back of what is younger than its
+        backup, a value there may be the old one: nothing takes it."""
+        from opstend import secrets_carry
+
+        if secrets_carry.pending(self.store):
+            raise MissingKey(secrets_carry.being_restored())
+
     def check(self, secret_id: str) -> None:
         """Raise if the secret cannot be read now. A secret in OpenBao is asked about,
         not read: its value then goes straight to the node that needs it.
@@ -504,6 +513,7 @@ class Vault:
         if doc.get("held") != HELD_OUTSIDE:
             self.open(secret_id, doc["sealed"])
             return
+        self._not_while_restored()
         client = self.outside(doc["owner"], reading=True) if self.outside else None
         if client is None:
             raise MissingKey(

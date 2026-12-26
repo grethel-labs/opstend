@@ -33,6 +33,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -127,7 +128,16 @@ def client(rt: Runtime, settings: Settings | None = None) -> openbao.Client | No
         )
         _clients.clear()
         _clients[key] = found
+    found.guard = partial(_not_while_restored, rt)
     return found
+
+
+def _not_while_restored(rt: Runtime) -> None:
+    """Refuses to store in OpenBao while it is restored (`secrets_carry`)."""
+    from opstend import secrets_carry
+
+    if secrets_carry.pending(rt.store):
+        raise openbao.Unavailable(secrets_carry.being_restored())
 
 
 def providers(rt: Runtime) -> set[str]:

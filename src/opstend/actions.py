@@ -17,11 +17,19 @@ import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 
 import httpx
 
-from opstend import directory_resolver, hostpower, i18n, model_release, ssh_keys
+from opstend import (
+    directory_resolver,
+    hostpower,
+    i18n,
+    model_release,
+    secrets_carry,
+    ssh_keys,
+)
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
@@ -1342,10 +1350,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.restore": (
             Category.DEPLOY,
-            lambda p: tr(
-                "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
-                workload=w(p),
-                when=_backup_time(store, p),
+            lambda p: secrets_carry.question(
+                p,
+                tr(
+                    "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
+                    workload=w(p),
+                    when=_backup_time(store, p),
+                ),
+                store,
             ),
         ),
         "workload.update": (
@@ -3023,6 +3035,7 @@ class LiveBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.uses: Any = None  # set by the runtime: (what, params) -> result
+        self.carry: Any = None  # set by the runtime: `secrets_carry.restore`
         self.guests: Any = None  # set by the runtime: (op, params) -> result (VM runtimes)
         self.emergency: Any = None  # set by the runtime: (action, params) -> result
         self.zorec: Any = None  # set by the runtime: (action, params) -> result
@@ -4186,7 +4199,16 @@ class LiveBackend:
                 **ops.kept_here(record),
             }
         if action == "workload.restore":
-            return await ops.restore(p["backup"])
+            if self.carry is None:
+                return await ops.restore(p["backup"])
+            return dict(
+                await self.carry(
+                    str(p.get("job") or ""),
+                    ops.record(p["backup"]),
+                    p.get("newer") or "all",
+                    partial(ops.restore, p["backup"]),
+                )
+            )
         if action == "workload.offsite_push":
             location_id = _location(self.store, p).id
             if p.get("state_only"):

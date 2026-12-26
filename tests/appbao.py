@@ -200,8 +200,15 @@ class AppBao(FakeBao):
             self.kv.pop(key, None)
             return ok(status=204)
         if kind == "metadata":
-            return ok({"data": {"current_version": self.data[key]["version"]}}) \
-                if key in self.data else ok(status=404)  # fmt: skip
+            if key not in self.data:
+                return ok(status=404)
+            entry, long_ago = self.data[key], "2000-01-01T00:00:00Z"
+            return ok({"data": {
+                "current_version": entry["version"],
+                "created_time": entry.get("created", long_ago),
+                "updated_time": entry.get("updated", long_ago),
+                "versions": {str(entry["version"]): {"deletion_time": "", "destroyed": False}},
+            }})  # fmt: skip
         if method == "POST":
             found = self.data.get(key)
             cas = (body.get("options") or {}).get("cas")

@@ -45,6 +45,7 @@ from opstend import (
     model_service,
     model_table,
     notify,
+    secrets_carry,
     secrets_wait,
     secretstore,
     settings_change,
@@ -591,6 +592,7 @@ class Runtime:
             self.backend.node_update = self._node_update
             self.backend.restart_waits = self._restart_waits
             self.backend.uses = partial(uses.action, self)
+            self.backend.carry = partial(secrets_carry.restore, self)
             self.backend.guests = partial(guests.action, self)
             self.backend.voters = lambda: list(self.raft.voters)
             self.backend.consensus = self.raft
@@ -3188,7 +3190,11 @@ class Runtime:
     async def _recover_backups(self) -> None:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
-            await self.backend.backup_ops().recover(self._busy())
+            ops = self.backend.backup_ops()
+            await ops.recover(self._busy())
+            said = await ops.say_what_was_not_written_back()
+            if said:
+                await self.engine.explain(*said)
 
     async def _survey_backups(self) -> None:
         """Find backups machines keep without a record there, also where no backup is
