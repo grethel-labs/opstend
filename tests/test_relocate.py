@@ -132,12 +132,12 @@ async def test_the_way_back_copies_the_data_back_and_starts_the_old_copy():
     assert (
         position(log, "b: podman stop")
         < position(log, "copy")
-        < position(log, "b: podman rm")
         < position(log, "a: podman update --restart=always")
         < position(log, "a: podman start mqtt-broker")
+        < position(log, "b: podman rm")
     )
     # The forwarder has the name of the one the new place made: it is made again.
-    assert position(log, "b: podman rm") < position(log, "a: podman run")
+    assert position(log, "a: podman run") < position(log, "a: podman start mqtt-broker")
 
 
 async def _nothing():
@@ -516,3 +516,120 @@ async def test_a_way_back_ended_during_the_copy_leaves_the_new_place_running():
     assert position(log, "b: podman stop") < position(log, "b: podman start mqtt-broker")
     assert not any(line.startswith(("b: podman rm", "a: podman start")) for line in log)
     assert record.state == relocate.State.HELD
+
+
+# -- the way back: the new place stays whole until the old copy runs and is noted (#914) --
+
+
+async def moved_to_a_machine(log, runtime="libvirt-vm"):
+    w = workload()
+    old, new = sides(log)
+    target = target_for(w, new)
+    target.runtime = runtime
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    log.clear()
+
+    async def discard(purge):
+        log.append(f"discard {purge}")
+
+    target.discard = discard
+    return w, old, new, target, record
+
+
+def back(record, target, old, log, pull=None):
+    async def commit(before):
+        log.append(f"note {before.host_id} {record.state}")
+
+    return relocate.go_back(
+        record,
+        target.workload,
+        old,
+        target,
+        None,
+        pull or Pulls(log),
+        sleep=lambda _s: _nothing(),
+        commit=commit,
+    )
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm", "proxmox-lxc"])
+async def test_the_new_place_goes_only_after_the_old_copy_runs_and_is_noted(runtime):
+    log: list[str] = []
+    _w, old, _new, target, record = await moved_to_a_machine(log, runtime)
+    await back(record, target, old, log)
+    assert (
+        position(log, "a: podman start mqtt-broker")
+        < position(log, "note linux:a back")
+        < position(log, "b: podman rm")
+        < position(log, "discard True")
+    )
+
+
+@pytest.mark.parametrize("ended", [RuntimeError, asyncio.CancelledError])
+async def test_an_old_copy_that_does_not_start_leaves_the_application_in_the_new_place(ended):
+    log: list[str] = []
+    _w, old, _new, target, record = await moved_to_a_machine(log)
+    real = old.runner.run
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "start", "mqtt-broker"]:
+            raise ended("boom")
+        return await real(argv, **kw)
+
+    old.runner.run = run
+    with pytest.raises((RuntimeError, asyncio.CancelledError)):
+        await back(record, target, old, log)
+    assert record.state == relocate.State.HELD
+    assert position(log, "a: podman update --restart=no") < position(
+        log, "b: podman start mqtt-broker"
+    )
+    assert not any(x.startswith(("note", "discard", "b: podman rm")) for x in log), log
+
+
+async def test_a_machine_that_cannot_be_removed_stays_noted_and_the_application_runs():
+    log: list[str] = []
+    _w, old, _new, target, record = await moved_to_a_machine(log)
+    record.guest = {"vmid": 9750}
+
+    async def discard(purge):
+        raise RuntimeError("the node still answers")
+
+    target.discard = discard
+    await back(record, target, old, log)
+    assert record.state == relocate.State.LEFT and record.guest == {"vmid": 9750}
+    assert "could not be removed" in record.message and "still answers" in record.message
+    assert position(log, "a: podman start mqtt-broker") > 0
+
+
+async def test_taking_a_new_place_on_the_same_host_away_leaves_the_old_ways_in():
+    """There the two places share the names of what passes the ports on."""
+    log: list[str] = []
+    w = workload()
+    old, _new = sides(log)
+    target = target_for(w, old)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    log.clear()
+    await back(record, target, old, log)
+    after = log[max(i for i, x in enumerate(log) if x.startswith("a: podman rm")) :]
+    assert any(x.startswith("a: podman start mqtt-broker") for x in after), after
+
+
+async def test_the_old_copy_is_never_cleaned_up_where_the_application_runs():
+    """A way back cut off between its two notes: the record still says an old copy is kept,
+    and the application already runs there."""
+    from types import SimpleNamespace
+
+    from opstend.core.jobs import JobError
+    from opstend.workloads import relocate_job
+
+    w = workload()
+    record = relocate.Relocation(
+        workload=w.id, from_runtime="podman", to_runtime="libvirt-vm",
+        from_host=w.host_id, to_host="linux:vm", state=relocate.State.HELD,
+    )  # fmt: skip
+    store = SimpleNamespace(
+        get=lambda kind, _id: (w if kind == "workload" else record).model_dump(mode="json")
+    )
+    job = relocate_job.Clean(SimpleNamespace(store=store))
+    with pytest.raises(JobError, match="no old copy"):
+        job._record({"workload": w.id})

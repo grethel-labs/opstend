@@ -67,6 +67,7 @@ class State:
     BACK = "back"  # taken back to the old runtime
     DONE = "done"  # the old copy is gone
     FAILED = "failed"  # nothing changed: the application runs where it ran
+    LEFT = "left"  # taken back, but the new place could not be removed yet
 
 
 class Relocation(Model):
@@ -720,10 +721,13 @@ async def go_back(
     restore_old: Callable[[], Awaitable[None]] | None = None,
     say: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    commit: Callable[[Workload], Awaitable[None]] | None = None,
 ) -> Workload:
     """The way back during the hold time: stop the new copy, bring what was written there
-    to the old one, start it, take the new place away. Returns the definition to keep
-    (the one from before the move)."""
+    to the old one, start and check it, have it noted (`commit`), and only then take the
+    new place away. Until it is noted, a failure or an ended job leaves the application in
+    the new place; after that, what could not be removed is kept in the record (`LEFT`).
+    Returns the definition to keep (the one from before the move)."""
     if record.state != State.HELD:
         raise RuntimeError(tr("There is no old copy to go back to."))
     before = Workload.model_validate(record.before)
@@ -751,30 +755,15 @@ async def go_back(
                 {"idmap": source_maps},
                 {"idmap": old_maps, "into": volume_ref(old_backend, before, volume, owner)},
             )
-    except BaseException:
-        # Nothing was taken away yet: the application stays in the new place, and runs.
-        if was_running:
-            await inflight.to_the_end(
-                new_backend.start_all(
-                    new.side.runner, new_names, now_workload.network_name, check=False
-                )
-            )
-        raise
-
-    unset = ""
-
-    async def switch_back() -> None:
-        nonlocal unset
+        # The new place stays whole until the old copy runs and is noted.
         if now_workload.address:
             await _address(new.side.runner, "remove", now_workload.address, check=False)
         if before.address:
             await _address(old_side.runner, "add", before.address)
         if new.unreach is not None:
             await new.unreach()
-        await new_backend.remove(now_workload, new.side.runner, purge=True)
-        if new.discard is not None:
-            await new.discard(True)
         await restore_forwarders(old_backend, before, old_side, vault, restore_old)
+        unset = ""
         try:
             await _set_policies(
                 old_backend, old_side.runner, before, old_names, "always" if was_running else "no"
@@ -800,9 +789,69 @@ async def go_back(
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
             await apply_settings.apply_all(before, old_side.runner, vault)
+        await manager.verify_ingress(
+            before, old_side.runner, before.bind(old_side.address), backend_ready=was_running
+        )
+    except BaseException as exc:
+        log.warning("taking %s back failed, it stays in the new place: %s", before.id, exc)
 
-    await inflight.past_return(switch_back())
-    record.state = State.BACK
-    if unset:
+        async def stay() -> None:
+            # The old copy off again first: the two must never run side by side.
+            try:
+                await _stop_units(old_backend, old_side.runner, old_names)
+                await _set_policies(old_backend, old_side.runner, before, old_names, "no")
+                if before.address:
+                    await _address(old_side.runner, "remove", before.address, check=False)
+            except Exception as inner:  # the application must run again in any case
+                log.warning("the old copy of %s was not set back: %s", before.id, inner)
+            if now_workload.address:
+                await _address(new.side.runner, "add", now_workload.address, check=False)
+            if was_running:
+                await new_backend.start_all(
+                    new.side.runner, new_names, now_workload.network_name, check=False
+                )
+
+        await inflight.to_the_end(stay())
+        if isinstance(exc, asyncio.CancelledError):
+            raise  # the job was ended: it says so
+        raise RuntimeError(
+            tr(
+                "Going back failed and the application stays in its new place: {error}",
+                error=said(exc, 300),
+            )
+        ) from exc
+
+    async def leave() -> None:
+        """Note where the application runs now, then take the new place away."""
+        record.state = State.BACK
         record.message = unset
+        if commit is not None:
+            await commit(before)
+        try:
+            try:
+                await new_backend.remove(now_workload, new.side.runner, purge=True)
+            except Exception as exc:
+                if new.discard is None:
+                    raise
+                log.warning("units of %s stay until their machine goes: %s", before.id, exc)
+            if new.discard is not None:
+                await new.discard(True)
+            if new.side.host_id == old_side.host_id:
+                # What passes the ports on has the same names in both places.
+                await restore_forwarders(old_backend, before, old_side, vault, restore_old)
+                if was_running:
+                    await old_backend.start_all(
+                        old_side.runner, old_names, before.network_name, check=False
+                    )
+        except Exception as exc:
+            record.state = State.LEFT
+            record.guest = dict(now_workload.guest or record.guest)
+            record.message = tr(
+                "{name} runs in its old place again, but the new place could not be removed: {why}",
+                name=before.name,
+                why=said(exc, 200),
+            )
+            await tell(record.message)
+
+    await inflight.past_return(leave())
     return before
