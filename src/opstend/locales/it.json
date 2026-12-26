@@ -1160,6 +1160,7 @@
  "End job …": "Termina il lavoro …",
  "End this job": "Termina questo lavoro",
  "Ended before the copy was finished. Copies made before stay.": "Terminato prima che la copia fosse completa. Le copie fatte prima restano.",
+ "The job was ended.": "Il lavoro è stato terminato.",
  "Ended before the move was finished.": "Terminato prima che lo spostamento fosse completo.",
  "Ended by {name}, before everything was taken back. Check the target.": "Terminato da {name} prima che tutto fosse annullato. Controlla la destinazione.",
  "Ended by {name}.": "Terminato da {name}.",

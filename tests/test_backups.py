@@ -11,6 +11,7 @@ from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core import inflight
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.runtime import Runtime
@@ -436,6 +437,65 @@ async def test_a_failed_restore_goes_back_to_todays_data(monkeypatch):
     ops = operations(log, store, source, storage, puller(log, fail_on=3))
     with pytest.raises(RuntimeError, match="runs as before"):
         await ops.restore(record.id)
+    after = store.get("workload", "notes")
+    assert after["state"] == "running"
+    assert after["services"][1]["image"] == "ghcr.io/acme/notes:2.1"
+    safety = next(d for d in store.list("backup") if d["kind"] == "before-restore")
+    assert any(
+        f"copy backup:notes/{safety['id']}/opstend-notes-db node-b->node-a" in x for x in log
+    )
+
+
+def ended_at(log, commands, passes, **given):
+    """Copies that work, until a person ends the job during one of them."""
+    plain = puller(log, **given)
+    done: list[int] = []
+
+    async def pull(*args):
+        done.append(1)
+        if len(done) == passes:
+            commands.stop = True
+            raise asyncio.CancelledError
+        return await plain(*args)
+
+    return pull
+
+
+class Counted(Machine):
+    @inflight.counted
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        return await super().run(argv, check=check, input_data=input_data, timeout=timeout, env=env)
+
+
+async def test_a_backup_ended_while_the_application_is_stopped_starts_it_again(monkeypatch):
+    log = []
+    commands = inflight.Commands()
+    source, storage = sides(log)
+    source = Side(source.host_id, source.node_id, source.address, Counted(log, "a"))
+    w = app()
+    token = inflight.CURRENT.set(commands)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await backups.create(w, new_record(w), source, storage, ended_at(log, commands, 2))
+    finally:
+        inflight.CURRENT.reset(token)
+    assert at(log, "podman stop") < at(log, "a: podman start notes-db")
+
+
+async def test_a_restore_ended_half_way_goes_back_to_todays_data(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    commands = inflight.Commands()
+    ops = operations(log, store, source, storage, ended_at(log, commands, 3))
+    token = inflight.CURRENT.set(commands)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await ops.restore(record.id)
+    finally:
+        inflight.CURRENT.reset(token)
     after = store.get("workload", "notes")
     assert after["state"] == "running"
     assert after["services"][1]["image"] == "ghcr.io/acme/notes:2.1"

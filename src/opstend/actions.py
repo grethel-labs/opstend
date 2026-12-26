@@ -4171,11 +4171,14 @@ class LiveBackend:
             stats = await moving.move(
                 wl, moved, source, target, devices, peers, self.vault, self.pull
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
             failed = Workload.model_validate({**doc, "state": before})
-            failed.message = (
-                exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
-            )
+            if isinstance(exc, asyncio.CancelledError):
+                failed.message = tr("Ended before the move was finished.")
+            else:
+                failed.message = (
+                    exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+                )
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
             raise

@@ -1160,6 +1160,7 @@
  "End job …": "Terminer la tâche …",
  "End this job": "Terminer cette tâche",
  "Ended before the copy was finished. Copies made before stay.": "Arrêté avant que la copie soit terminée. Les copies faites auparavant sont conservées.",
+ "The job was ended.": "La tâche a été arrêtée.",
  "Ended before the move was finished.": "Arrêté avant que le déplacement soit terminé.",
  "Ended by {name}, before everything was taken back. Check the target.": "Terminée par {name} avant que tout soit annulé. Vérifiez la cible.",
  "Ended by {name}.": "Terminée par {name}.",

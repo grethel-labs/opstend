@@ -16,11 +16,14 @@ import asyncio
 import contextlib
 import functools
 import inspect
-from collections.abc import Awaitable, Callable, Iterator
+import logging
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
+
+log = logging.getLogger("opstend.inflight")
 
 
 @dataclass
@@ -91,6 +94,41 @@ def apart() -> Iterator[None]:
         yield
     finally:
         CURRENT.reset(token)
+
+
+def ended() -> bool:
+    """Whether the job this runs in is being ended by a person."""
+    commands = CURRENT.get()
+    return commands is not None and commands.stop
+
+
+async def to_the_end[T](way: Coroutine[Any, Any, T]) -> T:
+    """Put back what a change stopped or took away. It runs apart from the job, so that
+    the job being ended does not cut it off: not the end that led here and not one asked
+    meanwhile. That one takes hold once the way back is done."""
+    with apart():
+        task = asyncio.ensure_future(way)  # which keeps this context: no job
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.wait([task])  # does not cancel what it waits for
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        if (failed := task.exception()) is not None:
+            log.warning("putting back failed: %s", failed)
+        raise asyncio.CancelledError
+    return task.result()
+
+
+async def past_return(way: Coroutine[Any, Any, object]) -> None:
+    """The rest of a change that cannot be taken back any more: it is done, and an end of
+    the job asked from here on comes too late."""
+    try:
+        await to_the_end(way)
+    except asyncio.CancelledError:
+        if not ended():
+            raise  # the service stops
 
 
 @contextlib.contextmanager

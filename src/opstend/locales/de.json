@@ -1160,6 +1160,7 @@
  "End job …": "Auftrag beenden …",
  "End this job": "Diesen Auftrag beenden",
  "Ended before the copy was finished. Copies made before stay.": "Beendet, bevor die Kopie fertig war. Früher angelegte Kopien bleiben.",
+ "The job was ended.": "Der Auftrag wurde beendet.",
  "Ended before the move was finished.": "Beendet, bevor der Umzug fertig war.",
  "Ended by {name}, before everything was taken back. Check the target.": "Von {name} beendet, bevor alles zurückgenommen war. Prüfe das Ziel.",
  "Ended by {name}.": "Von {name} beendet.",

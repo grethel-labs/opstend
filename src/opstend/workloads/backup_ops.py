@@ -16,6 +16,7 @@ from typing import Any
 from opstend import i18n
 from opstend.builder import causes
 from opstend.builder import trial as trials
+from opstend.core import inflight
 from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
@@ -1403,31 +1404,15 @@ class BackupOps:
         await self._state(current.id, WorkloadState.RESTORING)
         try:
             await self._replace(current, target, record, storage)
-        except Exception as exc:
-            if safety is None:
-                # Nothing was there before. Half-filled volumes must not stay: they
-                # would pass for the application's data (see backups.data_is_gone).
-                await backend_for(target).remove(target, side.runner, purge=True)
-                message = tr("Restoring failed: {error}", error=i18n.said(exc, 300))
-                await self._state(current.id, WorkloadState.FAILED, message)
-                raise RuntimeError(message) from exc
-            log.warning("restore of %s failed, going back: %s", current.id, exc)
-            try:
-                await self._replace(target, current, safety, self.storage(safety))
-            except Exception as again:
-                message = tr(
-                    "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
-                    when=safety.created_at,
-                )
-                await self._state(current.id, WorkloadState.FAILED, message)
-                raise RuntimeError(message) from again
-            await self._state(current.id, current.state)
-            raise RuntimeError(
-                tr(
-                    "Restoring failed; the application runs as before: {error}",
-                    error=i18n.said(exc, 300),
-                )
-            ) from exc
+        except BaseException as exc:
+            if not isinstance(exc, Exception) and not inflight.ended():
+                raise  # the service stops: `recover` finds it
+            message = await inflight.to_the_end(
+                self._undo_restore(current, target, safety, side, exc)
+            )
+            if isinstance(exc, asyncio.CancelledError):
+                raise  # the job was ended: it says so
+            raise RuntimeError(message) from exc
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
         target.has_data = True
@@ -1442,6 +1427,40 @@ class BackupOps:
             }
         )
         return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+
+    async def _undo_restore(
+        self,
+        current: Workload,
+        target: Workload,
+        safety: Backup | None,
+        side: Side,
+        exc: BaseException,
+    ) -> str:
+        """Take back a restore that did not finish; returns what to say of it."""
+        why = (
+            tr("The job was ended.")
+            if isinstance(exc, asyncio.CancelledError)
+            else i18n.said(exc, 300)
+        )
+        if safety is None:
+            # Nothing was there before. Half-filled volumes must not stay: they would
+            # pass for the application's data (see backups.data_is_gone).
+            await backend_for(target).remove(target, side.runner, purge=True)
+            message = tr("Restoring failed: {error}", error=why)
+            await self._state(current.id, WorkloadState.FAILED, message)
+            return message
+        log.warning("restore of %s failed, going back: %s", current.id, why)
+        try:
+            await self._replace(target, current, safety, self.storage(safety))
+        except Exception as again:
+            message = tr(
+                "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
+                when=safety.created_at,
+            )
+            await self._state(current.id, WorkloadState.FAILED, message)
+            raise RuntimeError(message) from again
+        await self._state(current.id, current.state)
+        return tr("Restoring failed; the application runs as before: {error}", error=why)
 
     async def recover(self, busy: set[str]) -> None:
         """End what no job works on any more. `busy` names what running jobs touch."""

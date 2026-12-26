@@ -37,6 +37,7 @@ from pydantic import Field
 from opstend import i18n
 from opstend.adapters.runner import Result, Runner
 from opstend.builder import trial
+from opstend.core import inflight
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
@@ -368,12 +369,12 @@ async def create(
         copies[volume].bytes = transfer.data_size(result["manifest"])
         copies[volume].files = len(result["manifest"].get("files", {}))
 
+    copied = False  # all of it, with the application stopped
     try:
         with copying.patiently():
             for volume in volumes:
                 await copy(volume, None)
         stopped_at = time.monotonic()
-        copied = False
         try:
             if was_running:
                 await _stop(source.runner, names)
@@ -383,7 +384,7 @@ async def create(
             copied = True
         finally:
             if was_running and not (copied and leave_stopped):
-                await _start(source.runner, w, check=False)
+                await inflight.to_the_end(_start(source.runner, w, check=False))
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
         if was_running and not leave_stopped:
             await asyncio.sleep(3)
@@ -406,8 +407,11 @@ async def create(
             if found is not None:
                 found += [dict(o) for o in done.get("orphans") or [] if isinstance(o, dict)]
     except BaseException:
+        if was_running and leave_stopped and copied:
+            # It waited for a change that will not happen now.
+            await inflight.to_the_end(_start(source.runner, w, check=False))
         try:
-            await delete(record, storage.runner, key if mirror else "")
+            await inflight.to_the_end(delete(record, storage.runner, key if mirror else ""))
         except Exception as exc:  # the cause of the failure matters more
             log.warning("the half backup %s stays for now: %s", record.id, exc)
         raise

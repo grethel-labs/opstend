@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import agent_rules
 from opstend.adapters.runner import CommandError
+from opstend.core import inflight
 from opstend.core.jobs import TookBack, Untouched
 from opstend.i18n import tr
 from opstend.workloads import volume_owner
@@ -244,7 +245,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
         if committed:
             raise
         try:
-            await _back(machine, members, old, owner)
+            await inflight.to_the_end(_back(machine, members, old, owner))
         except Exception:
             raise RuntimeError(
                 tr(

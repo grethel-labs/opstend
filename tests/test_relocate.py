@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from opstend.adapters.runner import CommandError, Result
+from opstend.core import inflight
 from opstend.workloads import relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
@@ -413,3 +414,63 @@ async def test_an_ended_move_does_not_leave_the_application_moving(monkeypatch):
     with pytest.raises(asyncio.CancelledError):
         await job.run({"runtime": "libvirt-vm"}, SimpleNamespace(log=None))
     assert saved == ["moving", "running"]
+
+
+async def test_a_move_ended_during_the_last_copy_starts_the_application_again():
+    """Ended, and once more while it goes back: the old copy runs, the new place is gone."""
+    log: list[str] = []
+    passes: list[int] = []
+    commands = inflight.Commands()
+    again: list[asyncio.Task] = []
+
+    class Counted(Host):
+        @inflight.counted
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if again:
+                asyncio.get_running_loop().call_soon(again.pop().cancel)
+                await asyncio.sleep(0)
+            return await super().run(
+                argv, check=check, input_data=input_data, timeout=timeout, env=env
+            )
+
+    old = Side("linux:a", "node-a", "10.0.0.1", Counted(log, "a"))
+    new = Side("linux:b", "node-b", "10.0.0.2", Counted(log, "b"))
+
+    async def pull(*args):
+        passes.append(1)
+        if len(passes) == 2:  # the application is stopped: a person ends the job
+            commands.stop = True
+            again.append(job)
+            raise asyncio.CancelledError
+        return {"manifest": {}, "bytes": 0}
+
+    async def moving():
+        inflight.CURRENT.set(commands)
+        w = workload()
+        await relocate.relocate(w, old, target_for(w, new), None, pull, hold_days=7, settle=0)
+
+    job = asyncio.create_task(moving())
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    assert position(log, "b: podman rm") < position(log, "a: podman start mqtt-broker")
+
+
+async def test_a_way_back_ended_during_the_copy_leaves_the_new_place_running():
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    record = await relocate.relocate(
+        w, old, target_for(w, new), None, Pulls(log), hold_days=7, settle=0
+    )
+    log.clear()
+
+    async def pull(*args):
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await relocate.go_back(
+            record, target_for(w, new).workload, old, target_for(w, new), None, pull
+        )
+    assert position(log, "b: podman stop") < position(log, "b: podman start mqtt-broker")
+    assert not any(line.startswith(("b: podman rm", "a: podman start")) for line in log)
+    assert record.state == relocate.State.HELD
