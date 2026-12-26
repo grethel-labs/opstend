@@ -616,7 +616,11 @@ def routes(
         their address. A private address that a node reaches can be published as well
         (kind `address`); `nodes` are the nodes that can reach one.
         """
-        hosts = {d["id"]: d for d in rt.store.list("host")}
+        names = node_names(rt.store.list("node"))
+        hosts = {
+            d["id"]: {**d, "name": names.get(d["id"]) or d.get("name", d["id"])}
+            for d in rt.store.list("host")
+        }
         vpn = rt.store.get("vpn", "site") or {}
         workloads = []
         for d in rt.store.list("workload"):

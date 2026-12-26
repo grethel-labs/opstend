@@ -45,6 +45,7 @@ from opstend.proxmox import (
     firewall_access,
     firewall_confirm,
     firewall_left,
+    firewall_named,
     firewall_reach,
     firewall_watch,
 )
@@ -63,6 +64,7 @@ from opstend.proxmox.firewall_write import (
     ChangeError,
     Plan,
     apply,
+    bare,
     effective,
     elsewhere,
     make_plan,
@@ -230,6 +232,9 @@ class Resolved:
     lost: list[str] = field(default_factory=list)
     still: dict[str, str] = field(default_factory=dict)  # taken out, but gets in through this
     on: bool = False  # the datacenter's firewall, after the change
+    # What is kept about who named a network (`firewall_named`), and the sign-ins of the job.
+    records: dict[str, dict[str, Any]] = field(default_factory=dict)
+    signed: dict[str, str] = field(default_factory=dict)
 
 
 async def resources_of(pve: Proxmox) -> list[dict[str, Any]]:
@@ -431,6 +436,29 @@ async def _prove(
     return prove(needs, rules, datacenter, only=None if every else on)
 
 
+def _why(resolved: Resolved) -> dict[str, str]:
+    """Why each network of the list, and each the change touches, is there."""
+    needs = resolved.needs
+    if needs is None:
+        return {}
+    named = {bare(n) for n in needs.named}
+    # What the list held as the job found it: only that "was there already".
+    before = (
+        firewall_access.members(resolved.current)
+        if resolved.place.kind == "cluster"
+        else resolved.kept
+    )
+    was = {bare(n) for n in before}
+    out = {}
+    for net in dict.fromkeys([*needs.people, *resolved.kept, *resolved.lost, *resolved.gained]):
+        now = needs.why.get(net, "")
+        if bare(net) in was:
+            record = resolved.records.get(bare(net))
+            signed = resolved.signed.get(net)
+            out[net] = firewall_named.reason(net, now, record, signed, bare(net) in named)
+    return out
+
+
 def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> str:
     """The preview: where, what changes line by line, and what keeps it safe."""
     place, plan = resolved.place, resolved.plan
@@ -445,12 +473,12 @@ def describe(resolved: Resolved, cluster: str, deadline: int, guarded: bool) -> 
         return tr("{where} holds this already; nothing changes.", where=where)
     lines = [f"{where}:", *plan.lines]
     if resolved.needs is not None and plan.enabling:
-        lines += firewall_access.describe_enabling(resolved.needs, resolved.kept)
+        lines += firewall_access.describe_enabling(resolved.needs, resolved.kept, _why(resolved))
         if place.kind == "node" and resolved.on:
             lines += firewall_access.describe_node(resolved.kept)
     elif resolved.needs is not None and (resolved.gained or resolved.lost):
         lines += firewall_access.describe_change(
-            resolved.needs, resolved.gained, resolved.lost, resolved.still
+            resolved.needs, resolved.gained, resolved.lost, resolved.still, _why(resolved)
         )
         if not resolved.on:
             lines.append(tr("The datacenter firewall is off: this counts once it is on."))
@@ -635,7 +663,10 @@ class FirewallWrite:
             change = Change.model_validate(params["change"])
             if params.get("needs") and change.scope != "guest" and "enable" in change.options:
                 served, unread = await self._served(params, pve, change)
-            return await resolve(pve, params, served, unread)
+            found = await resolve(pve, params, served, unread)
+            found.records = firewall_named.records(self.rt.store, str(params["cluster"]))
+            found.signed = dict(params.get("signed") or {})
+            return found
         except ChangeError as exc:
             raise JobError(str(exc)) from exc
         except (ProxmoxError, OSError) as exc:
@@ -704,8 +735,9 @@ class FirewallWrite:
                 "came from every network people use."
             )
         return title, tr(
-            "It drops packets as the change wanted. While it was watched, no new connection "
-            "came from {networks}. Please open SSH and the web interface from there once.",
+            "It drops packets as the change wanted. While it was watched, OpsTend saw no new "
+            "connection from {networks}. Please open SSH and the web interface from there "
+            "once.",
             networks=", ".join(watch["unseen"]),
         )
 
@@ -744,6 +776,8 @@ class FirewallWrite:
             {kind: store.list(kind) for kind in ("network", "tunnel")},
             {str(d.get("id")): str(d.get("name") or "") for d in store.list("network_source")},
             seen,
+            _why(resolved),
+            {n: str(r.get("job") or "") for n, r in resolved.records.items() if r.get("at")},
         )
         return {
             **found,
@@ -1188,7 +1222,7 @@ class FirewallWrite:
 
     async def _connections(self, runner: Any) -> str:
         try:
-            answer = await runner.run(firewall_reach.CONNECTIONS, check=False, timeout=20)
+            answer = await runner.run(firewall_watch.CONNECTIONS, check=False, timeout=20)
         except (OSError, TimeoutError) as exc:
             log.info("could not list the connections: %s", exc)
             return ""
@@ -1242,7 +1276,11 @@ class FirewallWrite:
             "dropped": len(drops),
             "cut_off": [],
             "came_from": sorted(came),
-            "unseen": [net for net in people if net not in reached],
+            "unseen": [
+                net
+                for net in people
+                if net not in reached and not firewall_watch.only_hosts(net, needs)
+            ],
             "note": note,
         }
 
@@ -1347,7 +1385,24 @@ class FirewallWrite:
         """Read the level back: nothing is left to do for what was made."""
         made = {"cluster": params["cluster"], "change": result["change"]}
         resolved = await resolve(self._pve(params), made)
+        if resolved.plan.empty:
+            await self._keep_reasons(params, ctx)
         return resolved.plan.empty
+
+    async def _keep_reasons(self, params: dict[str, Any], ctx: Context) -> None:
+        """Who named what, once the job worked. The change stands either way."""
+        named = list((params.get("needs") or {}).get("named") or [])
+        try:
+            await firewall_named.settle(
+                self.rt,
+                str(params["cluster"]),
+                ctx.job.id,
+                named,
+                str(params.get("named_by") or ""),
+                dict(params.get("signed") or {}),
+            )
+        except Exception as exc:
+            log.warning("could not keep who named the networks: %s", exc)
 
     async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
         before = result.get("before")
@@ -1358,6 +1413,12 @@ class FirewallWrite:
         now = await firewall.read_level(pve, place)
         back = make_plan(place, now, self._before(now, place, before))
         await apply(pve, [*back.ops, *back.enable])
+        # Proxmox first: a note that cannot be dropped keeps nothing from being taken back. The
+        # sweep drops it once its network is gone.
+        try:
+            await firewall_named.forget(self.rt, ctx.job.id)
+        except Exception as exc:
+            log.warning("could not drop who named the networks: %s", exc)
 
     @staticmethod
     def _before(now: Level, place: Place, before: dict[str, Any]) -> Level:
@@ -1433,6 +1494,7 @@ def build(
     reach: dict[str, str] | None = None,
     person: str = "",
     unheard: list[str] | None = None,
+    signed: dict[str, str] | None = None,
 ) -> Job:
     """The job for `change`, to be previewed. `people`: the addresses and networks of
     the person (what must stay open when the firewall comes on); `reach`: who else
@@ -1458,6 +1520,10 @@ def build(
     choices = [c.model_dump(mode="json", exclude_defaults=True) for c in change.services]
     change = change.model_copy(update={"management": [], "management_remove": [], "services": []})
     params = params_of(cluster, change, needs)
+    if needs is not None and needs.named and person:
+        params["named_by"] = person
+    if needs is not None and signed:
+        params["signed"] = signed
     if choices:
         params["services"] = choices
     params[PERSON] = True

@@ -299,7 +299,11 @@ card that says what is missing before you can turn it on:
 **Systems → Proxmox clusters → Firewall → Turn on safely** first shows **Who keeps access**: the
 networks that still reach SSH and the web interface of the Proxmox hosts afterwards, each
 with the reason (somebody signed in to OpsTend or over SSH from there in the last 30 days,
-is connected now, or the hosts are in it). Every other network is closed. Before the preview
+is connected now, or the hosts are in it). For a network somebody named, the list and the preview
+say who and when, with a link to the job, also months later; for a public address they also say
+that somebody signed in from there. OpsTend keeps this itself, once the job has worked, and
+drops it when the network leaves the list, also when you take it out in Proxmox. A network
+OpsTend knows no reason for says **reason not known, was there already**. Every other network is closed. Before the preview
 you can add networks:
 
 - what your [network sources](network-sources.md) know and is not in the list yet, with its
@@ -319,7 +323,13 @@ hosts serve besides OpsTend and from where it stays reachable.
 
 **Who confirms that the firewall stays on** is chosen in the same step. In both cases OpsTend
 turns it on, checks for about two minutes that everything is still reached, and the host
-itself turns the firewall off again when nobody confirms in time:
+itself turns the firewall off again when nobody confirms in time.
+
+While it checks, OpsTend looks every ten seconds at the connections of the host. A short
+visit that your program closed again between two looks leaves no trace there, so the message
+names the networks it saw no new connection from, not the networks that cannot get in.
+
+Who confirms:
 
 - **You** (set when you ask for it in the web app, 10 minutes, 3 to 30 possible): OpsTend then
   waits for you. The page and the job show until when. Open SSH and the web interface of the

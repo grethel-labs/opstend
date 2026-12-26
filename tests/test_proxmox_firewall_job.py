@@ -616,7 +616,7 @@ async def test_the_watch_says_which_of_the_people_s_networks_it_saw_nobody_from(
     real, asked = agent.run, []
 
     async def run(argv, **kw):
-        if argv[:2] == ["ss", "-Htn"]:
+        if argv[:2] == ["ss", "-Htna"]:
             asked.append(argv)
             if len(asked) > 1:  # opened while the firewall was watched
                 return Result(argv, 0, f"ESTAB 0 0 192.0.2.2:22 {peer}:5000\n", "")

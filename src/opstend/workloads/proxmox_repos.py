@@ -32,6 +32,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Context, FunctionAction, Job, JobState, Step
 from opstend.i18n import tr
 from opstend.selfmanage.attempts import FIX_PREFIX
@@ -292,7 +293,7 @@ def register(rt: Runtime) -> None:
     """The job step that runs the switch on the host, with its way back."""
 
     def describe(p: dict[str, Any]) -> str:
-        name = str((rt.store.get("host", p["host"]) or {}).get("name") or p["host"])
+        name = name_of(rt.store, p["host"])
         return tr(
             "On {host}: turn off Proxmox's enterprise repositories and use Proxmox's "
             "no-subscription repositories (download.proxmox.com) instead; the previous "

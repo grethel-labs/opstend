@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from opstend.core.host_names import name_of
 from opstend.i18n import tr
 
 if TYPE_CHECKING:
@@ -330,19 +331,20 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
         h = store.get("host", endpoint.host or "")
         if h is None:
             return _gone(str(endpoint.host))
+        name = name_of(store, str(endpoint.host))
         try:
             ip = ipaddress.IPv4Address(str(h.get("address") or ""))
         except ValueError:
             ip = None
         if ip is None or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
             return Problem(
-                str(tr("{target} has no IPv4 address the entry can reach.", target=h.get("name")))
+                str(tr("{target} has no IPv4 address the entry can reach.", target=name))
             )
         return Resolved(
             address=str(ip),
             port=port,
             node_host=str(h["id"]),
-            name=str(tr("{name}, port {port}", name=h.get("name"), port=port)),
+            name=str(tr("{name}, port {port}", name=name, port=port)),
         )
     address = str(endpoint.address)
     if problem := address_problem(store, address):

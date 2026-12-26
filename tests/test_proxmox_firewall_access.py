@@ -7,6 +7,7 @@ a router hands out to phones that dial in (#713)."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -118,7 +119,8 @@ async def test_turning_it_on_again_says_who_is_in_the_list_from_before(tmp_path)
     await make(rt, action, enable(management=[DIAL_IN]))
     await make(rt, action, Change(scope="cluster", options={"enable": 0}))
     step, _ = await prepare(rt, action, enable())
-    assert f"  {DIAL_IN}: in the list already" in step.effect.splitlines()
+    today = datetime.now(UTC).date().isoformat()
+    assert f"  {DIAL_IN}: named by anna on {today}" in step.effect.splitlines()
 
 
 # -- while it is on -------------------------------------------------------------------------
