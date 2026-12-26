@@ -3235,7 +3235,9 @@ class LiveBackend:
             await machine.remove_copy(name)
             return {}
         if action == "container.adopt":
-            moved = await machine.adopt_copy(name, str(p.get("members", "")).split())
+            moved = await machine.adopt_copy(
+                name, str(p.get("members", "")).split(), str(p.get("volumes", "")).split()
+            )
             return {NOTE: tr("{name} has its protection and its data.", name=name), **moved}
         taken = await machine.protect_copy(name)
         left = taken.get("left") or []

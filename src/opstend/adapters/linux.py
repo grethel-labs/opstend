@@ -1616,7 +1616,9 @@ class Linux:
         await self.runner.run(["podman", "rm", aside])
         return taken
 
-    async def adopt_copy(self, name: str, approved: list[str]) -> dict[str, Any]:
+    async def adopt_copy(
+        self, name: str, approved: list[str], volumes: list[str] | None = None
+    ) -> dict[str, Any]:
         """Create a copy anew whose original is gone, or finish doing so."""
         from opstend.workloads import protect_orphan
 
@@ -1624,7 +1626,7 @@ class Linux:
         names = {i.name for i in await self.unprotected_containers() if not i.original_stands}
         if not names & {first, first + agent_rules.SET_ASIDE}:
             await self._unprotected(first)  # says that there is nothing to do
-        return await protect_orphan.run(self, first, approved)
+        return await protect_orphan.run(self, first, approved, volumes or [])
 
     async def remove_copy(self, name: str) -> None:
         """Remove a copy without protection; its volumes stay."""

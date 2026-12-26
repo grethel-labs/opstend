@@ -141,13 +141,17 @@ async def check(machine: Linux, name: str) -> dict[str, Any]:
     return found
 
 
-async def run(machine: Linux, name: str, approved: list[str]) -> dict[str, Any]:
+async def run(
+    machine: Linux, name: str, approved: list[str], volumes: list[str]
+) -> dict[str, Any]:
     found = await check(machine, name)
     owner = name.removesuffix(ASIDE)
     members = [owner, *(m for m in found["members"] if m != owner)]
     old = {m: m + ASIDE for m in members}
     begun = [m for m in members if await _look(machine, old[m])]
-    if approved and sorted(members) != sorted(approved):
+    if (approved and sorted(members) != sorted(approved)) or (
+        volumes and sorted(found["volumes"]) != sorted(volumes)
+    ):
         raise RuntimeError(
             tr(
                 "Other containers use this data now than when the job was approved. "
