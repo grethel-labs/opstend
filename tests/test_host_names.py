@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from opstend import actions, directory_hosts
+from opstend import actions, directory_hosts, settings_index
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.host_names import display_name
@@ -93,3 +93,11 @@ def test_the_choice_of_what_to_publish_names_the_host_as_opstend_does():
         targets = c.get("/api/publications/targets").json()
         by = {h["id"]: h["name"] for h in targets["hosts"]}
         assert by["linux:ext"] == "ext"
+
+
+def test_the_settings_of_a_host_name_it_as_opstend_does():
+    store = Store()
+    joined(store)
+    rt = SimpleNamespace(store=store, machines={"linux:ext": object()})
+    names = [s.name for s in settings_index.GROUPS["hosts"].settings(rt, "linux:ext", {})]
+    assert names and all(n.startswith("ext: ") for n in names), names

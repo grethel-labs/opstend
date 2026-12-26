@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from opstend import approval_links, first_steps, notify
 from opstend.api.auth import RANK, Role
 from opstend.builder import published
+from opstend.core.host_names import name_of
 from opstend.core.models import utcnow
 from opstend.core.policy import Autonomy, Policy
 from opstend.core.windows import DAYS
@@ -708,7 +709,7 @@ class Machine(Group):
 
     def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
         host = rt.store.get("host", subject) or {}
-        name = str(host.get("name") or subject)
+        name = name_of(rt.store, subject)
         modes = [
             ("auto", tr("Automatic")),
             ("security", tr("Security updates by themselves")),
