@@ -801,7 +801,8 @@ class Reconciler:
             obs.legacy_target,
         )
         out += system_services.propose(obs.system_services)
-        out += resume.propose(obs.workloads, self.engine.list(), obs.nodes, now, obs.name)
+        if any(w.get("cut_off") for w in obs.workloads):
+            out += resume.propose(obs.workloads, self.engine.list(), obs.nodes, now, obs.name)
         if obs.vulnerability_gap:
             out = self._without_data(out, obs.vulnerability_gap)
         return out
