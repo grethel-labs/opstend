@@ -37,7 +37,7 @@ from opstend.core import machines
 from opstend.core.host_names import name_of
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.onboarding.proxmox import ROLE, TOKEN_NAME, own_token
 
 if TYPE_CHECKING:
@@ -372,7 +372,7 @@ class AdoptOnNode:
                     "The Proxmox system was added, but {reason}. Remove the tokens of "
                     "opstend@pve other than {token} under Datacenter → Permissions → API "
                     "Tokens.",
-                    reason=str(exc),
+                    reason=said(exc),
                     token=token_name(found["token_id"]),
                 )
             ) from exc
@@ -428,7 +428,7 @@ class AdoptOnNode:
             await rt.write({"op": "meta", "key": role_key(str(doc["cluster"])),
                             "value": json.dumps({"missing": absent})})  # fmt: skip
         except Exception as exc:
-            reason = str(exc) if isinstance(exc, JobError) else problem_text(exc)
+            reason = said(exc) if isinstance(exc, JobError) else problem_text(exc)
             raise JobError(
                 tr(
                     "OpsTend's Proxmox token was replaced, but the job did not finish: "

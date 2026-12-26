@@ -14,7 +14,7 @@ from opstend.adapters.proxmox import Proxmox, ProxmoxError
 from opstend.core.jobs import Job, JobError, Step
 from opstend.core.models import Guest
 from opstend.demo import proxmox as demo
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.onboarding.proxmox import Admin, Facts, ProxmoxAdminError
 from opstend.onboarding.tasks import Progress
 from opstend.proxmox import cluster, firewall, firewall_confirm, firewall_job, firewall_named
@@ -277,7 +277,7 @@ def routes(
             view = await firewall.read(pve)
         except (ProxmoxError, OSError) as exc:
             raise HTTPException(
-                502, tr("The Proxmox firewall could not be read: {reason}", reason=str(exc)[:200])
+                502, tr("The Proxmox firewall could not be read: {reason}", reason=said(exc, 200))
             ) from exc
         names = {g.id: g.name for g in rt.fleet().guests()}
         return dump(

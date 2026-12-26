@@ -147,6 +147,9 @@ fleet; rights per site do not exist yet.
 | Administrator | also manage accounts, the cluster, settings and consoles |
 
 - Adding, changing or removing an account needs the administrator's own password.
+- Everyone reads OpsTend in the language chosen in their account. An account without one
+  is signed in in the language of the browser, or in English if OpsTend does not speak it.
+  Jobs and notifications are told in the reader's language, whoever caused them.
 - Every request reads the account again: a new role, a new password or a removal ends
   that person's sessions on every node, as soon as the node has the change. Turning on a
   second factor ends their other sessions the same way.

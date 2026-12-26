@@ -39,6 +39,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from opstend import openbao
+from opstend.i18n import said
 
 # The socket's path inside the container is /openbao/data/<SOCKET>.
 SOCKET = "opstend-root.sock"
@@ -162,7 +163,7 @@ def _give_up(bao: openbao.Client, state: dict[str, Any]) -> str | None:
                 root.revoke_self()
                 return None
             except (openbao.Unavailable, KeyError) as exc:
-                reason = str(exc)
+                reason = said(exc)
         return reason or "OpenBao did not revoke it"
     if state.get("started"):
         with contextlib.suppress(openbao.Unavailable, KeyError):
@@ -186,9 +187,9 @@ def handle(
             bao = openbao.Client(ADDRESS, "", transport=transport)
             answer = give(bao, req.shares, req.restart)
     except (Refused, OSError, ValueError, subprocess.CalledProcessError) as exc:
-        return 1, {"done": [], "problem": "socket", "detail": str(exc)[:300]}
+        return 1, {"done": [], "problem": "socket", "detail": said(exc, 300)}
     except openbao.Unavailable as exc:
-        return 1, {"done": [], "problem": "refused", "detail": str(exc)[:300]}
+        return 1, {"done": [], "problem": "refused", "detail": said(exc, 300)}
     finally:
         req.shares.clear()
     return (1 if answer["problem"] else 0), answer

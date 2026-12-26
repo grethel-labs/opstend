@@ -471,7 +471,7 @@ async def deliver(
 def _in(lang: str, text: str, **values: Any) -> str:
     token = i18n.current.set(lang)
     try:
-        return str(tr(text, **values))
+        return tr(text, **values)
     finally:
         i18n.current.reset(token)
 

@@ -20,7 +20,7 @@ import re
 import unicodedata
 from typing import TYPE_CHECKING, Any
 
-from opstend import directory
+from opstend import directory, i18n
 from opstend.adapters import freeipa
 from opstend.core.jobs import TERMINAL, Context, Job, JobError, Step
 from opstend.core.store import Store
@@ -200,9 +200,7 @@ def describe(put: dict[str, str], drop: dict[str, str], zone_name: str) -> str:
                 names=", ".join(sorted(drop)),
             )
         )
-    return " ".join(str(p) for p in parts) or str(
-        tr("Nothing to change in {zone}.", zone=zone_name)
-    )
+    return i18n.joined(parts, " ") or tr("Nothing to change in {zone}.", zone=zone_name)
 
 
 def _ipa(rt: Runtime) -> freeipa.FreeIPA:

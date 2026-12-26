@@ -65,7 +65,7 @@ def sentence(code: str) -> str:
             "on Podman)."
         ),
     }  # fmt: skip
-    return str(said.get(code, said["unreachable"]))
+    return said.get(code, said["unreachable"])
 
 
 async def request(rt: Runtime, user: str, body: Connection) -> Job:

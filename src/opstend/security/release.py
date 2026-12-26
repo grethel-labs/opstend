@@ -35,7 +35,7 @@ from typing import Any
 import httpx
 
 from opstend.core.models import Finding
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.security import advisories, scanner
 from opstend.updates import selfupdate
 
@@ -171,7 +171,7 @@ async def check(
             try:
                 boms = await asyncio.to_thread(verified_sboms, version, fetch)
             except Missing as exc:
-                row.reason = str(exc)
+                row.reason = said(exc)
                 out.unknown.add(tgt)
                 out.findings.append(
                     scanner.coverage_gap(

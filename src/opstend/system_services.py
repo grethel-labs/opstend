@@ -24,6 +24,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.core.host_names import node_names
 from opstend.i18n import tr
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -127,6 +128,9 @@ class _Fleet:
             and d.get("environment", "production") == "production"
         ]
         self.hosts = {d["id"]: d for d in rt.store.list("host")}
+        # As people know them (`core.host_names`); the hosts themselves keep their own.
+        self.names = {d["id"]: d.get("name") for d in rt.store.list("host")}
+        self.names.update(node_names(rt.store.list("node")))
         self.nodes = [n for n in rt.store.list("node") if n.get("state") != "left"]
         from opstend.entry import service as entry
 
@@ -137,7 +141,7 @@ class _Fleet:
         }
 
     def host_name(self, w: Workload) -> str:
-        return str(self.hosts.get(w.host_id or "", {}).get("name") or w.host_id or "")
+        return str(self.names.get(w.host_id or "") or w.host_id or "")
 
     def workload(self, workload_id: str) -> Workload | None:
         return next((w for w in self.workloads if w.id == workload_id), None)

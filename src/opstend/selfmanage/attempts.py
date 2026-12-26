@@ -139,8 +139,8 @@ def summary(service: str, tries: Attempts) -> str:
         by="count",
         count=tries.count,
         service=service,
-        step=str(step).rstrip("."),
-        error=str(error).rstrip("."),
+        step=step,
+        error=error,
     )
 
 

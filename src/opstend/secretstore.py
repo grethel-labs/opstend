@@ -38,8 +38,9 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from opstend import i18n, openbao, webtls
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, JobState, StepState
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.secrets import HELD_OUTSIDE, NotReady, access_purpose, outside_path
 from opstend.selfmanage import attempts
 from opstend.workloads.models import Workload
@@ -167,9 +168,11 @@ def left_over(host: str, volume: str) -> str:
 def _left_over_here(rt: Runtime, settings: Settings) -> str:
     """`left_over` with the host and volume of the OpenBao OpsTend is setting up."""
     doc = rt.store.get("workload", settings.workload) or {}
-    host = rt.store.get("host", str(doc.get("host_id") or "")) or {}
     volume = next(v["name"] for s in doc["services"] for v in s["volumes"])
-    return left_over(str(host.get("name") or "?"), f"opstend-{settings.workload}-{volume}")
+    return left_over(
+        name_of(rt.store, str(doc.get("host_id") or "")) or "?",
+        f"opstend-{settings.workload}-{volume}",
+    )
 
 
 def not_ready(rt: Runtime, settings: Settings | None = None, *, full: bool = False) -> str:
@@ -258,7 +261,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
     host = ""
     if settings.provider == "managed" and settings.workload:
         doc = rt.store.get("workload", settings.workload) or {}
-        host = str((rt.store.get("host", str(doc.get("host_id") or "")) or {}).get("name", ""))
+        host = name_of(rt.store, str(doc.get("host_id") or ""))
     state: dict[str, Any] = {
         **settings.model_dump(exclude={"ca_pem"}),
         "host": host,
@@ -283,7 +286,7 @@ def overview(rt: Runtime) -> dict[str, Any]:
             status = bao.status()
             state["status"] = status.__dict__
         except openbao.Unavailable as exc:
-            state["problem"] = str(exc)
+            state["problem"] = said(exc)
     return state
 
 
@@ -558,7 +561,7 @@ async def setup(
     if note:
         reason = tr("{what}. {then}", what=note, then=reason)
     job = Job(
-        title=str(tr("Set up OpenBao for the secrets")),
+        title=tr("Set up OpenBao for the secrets"),
         category="deploy",
         target=TARGET,
         steps=steps,
@@ -576,7 +579,7 @@ async def offer_move(rt: Runtime) -> Job:
     """A job, for a person to approve, that moves into OpenBao what is still built in."""
     from opstend.core.jobs import Step
 
-    job = Job(title=str(tr("Move the remaining secrets into OpenBao")), category="deploy",
+    job = Job(title=tr("Move the remaining secrets into OpenBao"), category="deploy",
               target=TARGET, steps=[Step(action="secrets.move", params={"to": "openbao"})],
               requested_by="opstend")  # fmt: skip
     created = await rt.engine.preview(job)
@@ -669,7 +672,7 @@ def trouble(rt: Runtime) -> tuple[str, Literal["opstend", "stopped", "yours"]] |
     except openbao.Unavailable as exc:
         # The message itself, not str(exc): it keeps its template, so the incident is
         # read in each person's language.
-        reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+        reason = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)
         if settings.provider != "managed":
             return reason, "yours"
         doc = rt.store.get("workload", settings.workload) or {}
@@ -691,7 +694,7 @@ def slot_state(rt: Runtime) -> tuple[str, str, str]:
         return ("none", why, link)
     if settings.provider == "managed":
         doc = rt.store.get("workload", settings.workload) or {}
-        host = (rt.store.get("host", str(doc.get("host_id") or "")) or {}).get("name", "")
+        host = name_of(rt.store, str(doc.get("host_id") or ""))
         return ("managed", tr("OpenBao, run by OpsTend on {host}, holds the secrets of "
                               "applications and services.", host=host or "?"), link)  # fmt: skip
     return ("external", tr("Your own OpenBao or Vault holds the secrets of applications and "

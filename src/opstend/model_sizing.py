@@ -239,7 +239,7 @@ def size(model: dict[str, Any], hw: Hardware, where: str) -> Sized:
     reasons: list[str] = []
     context = least
     if room is None:
-        reasons.append(str(tr("This host has no GPU that OpsTend can use.")))
+        reasons.append(tr("This host has no GPU that OpsTend can use."))
         need = need_mb(model, least, where)
     else:
         fitting = [c for c in contexts(model, WANTED[where]) if need_mb(model, c, where) <= room]
@@ -247,31 +247,26 @@ def size(model: dict[str, Any], hw: Hardware, where: str) -> Sized:
         need = need_mb(model, context, where)
         if not fitting:
             reasons.append(
-                str(
-                    tr(
-                        "It needs {need} MB of memory on the GPU; 85 % of what is free there "
-                        "is {room} MB.",
-                        need=need,
-                        room=room,
-                    )
-                    if where == "gpu"
-                    else tr(
-                        "It needs {need} MB of memory; 85 % of what is free on the host is "
-                        "{room} MB.",
-                        need=need,
-                        room=room,
-                    )
+                tr(
+                    "It needs {need} MB of memory on the GPU; 85 % of what is free there "
+                    "is {room} MB.",
+                    need=need,
+                    room=room,
+                )
+                if where == "gpu"
+                else tr(
+                    "It needs {need} MB of memory; 85 % of what is free on the host is {room} MB.",
+                    need=need,
+                    room=room,
                 )
             )
     download = math.ceil(files_bytes(model) / 1e9) + 2
     if hw.disk_free_gb is not None and hw.disk_free_gb < download:
         reasons.append(
-            str(
-                tr(
-                    "It needs {need} GB on the disk for its files; {free} GB are free.",
-                    need=download,
-                    free=hw.disk_free_gb,
-                )
+            tr(
+                "It needs {need} GB on the disk for its files; {free} GB are free.",
+                need=download,
+                free=hw.disk_free_gb,
             )
         )
     return Sized(

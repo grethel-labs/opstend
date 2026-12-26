@@ -29,7 +29,7 @@ from pydantic import Field, field_validator
 
 from opstend.api.auth import RANK, Role
 from opstend.core.models import Model
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 
 META = "identity.oidc"
 SECRET = "identity-oidc-client"  # noqa: S105 - the vault id of the client secret
@@ -294,7 +294,7 @@ class Client:
             )
         except jwt.PyJWTError as exc:
             raise OidcError(
-                tr("The ID token is not valid: {reason}", reason=str(exc)[:200])
+                tr("The ID token is not valid: {reason}", reason=said(exc, 200))
             ) from exc
         if not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
             raise OidcError(tr("The ID token belongs to another sign-in."))

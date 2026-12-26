@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from opstend.i18n import said
 from opstend.zorec.providers import ModelInfo, Provider, ProviderConfig, ProviderError
 from opstend.zorec.settings import AISettings, Prefer, Reach
 
@@ -260,7 +261,7 @@ async def evaluate(
                     SYSTEM, [{"role": "user", "content": case.prompt}], case.max_tokens
                 )
             except ProviderError as exc:
-                result.error = str(exc)
+                result.error = said(exc)
                 result.failed.append(case.id)
                 break
             result.seconds += reply.seconds
@@ -289,7 +290,7 @@ async def search(
         try:
             listed = await listing(provider, cfg, settings.reach())
         except ProviderError as exc:
-            results.append(Result(cfg.id, cfg.model or "–", cfg.local, error=str(exc)))
+            results.append(Result(cfg.id, cfg.model or "–", cfg.local, error=said(exc)))
             continue
         known = {i.id: i for i in listed}
         classes[cfg.id] = {i.id: i.cls for i in listed if i.cls}

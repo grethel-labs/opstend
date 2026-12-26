@@ -24,7 +24,7 @@ from opstend import directory_resolver, hostpower, i18n, ssh_keys
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
-from opstend.core.host_names import name_of
+from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import (
     NOTE,
     PERSON,
@@ -764,8 +764,8 @@ def _access_effect(store: Store, p: dict[str, Any]) -> str:
 
     def who(ranges: list[str]) -> str:
         if not ranges:
-            return str(tr("everyone"))
-        return str(tr("only {ranges}", ranges=", ".join(ranges)))
+            return tr("everyone")
+        return tr("only {ranges}", ranges=", ".join(ranges))
 
     return tr(
         "Change who may open {hostname}: before {before}, after {after}",
@@ -2051,7 +2051,7 @@ def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
     from opstend.workloads import emergency
 
     try:
-        return str(emergency.describe_grant(store, p))
+        return emergency.describe_grant(store, p)
     except emergency.Failed as exc:
         raise JobError(exc.args[0]) from exc
 
@@ -2335,9 +2335,8 @@ def not_live_because(action: str) -> str:
             "your firewall's own interface; OpsTend sees the change."
         ),
     }
-    return str(
-        reasons.get(action)
-        or tr("OpsTend cannot do this on real systems yet ({action}).", action=action)
+    return reasons.get(action) or tr(
+        "OpsTend cannot do this on real systems yet ({action}).", action=action
     )
 
 
@@ -2410,7 +2409,7 @@ def _names_jobs_in_the_way(
     def say(params: dict[str, Any]) -> str:
         text = describe(params)
         if titles := params.get("interrupt_titles"):
-            return str(trn(
+            return trn(
                 "{text}. OpsTend first ends these running jobs and takes back what it can: "
                 "{jobs}. If one has not ended after {minutes} minute, the update restarts "
                 "anyway and that job ends as stopped with its node",
@@ -2421,7 +2420,7 @@ def _names_jobs_in_the_way(
                 jobs=", ".join(titles),
                 minutes=END_WAIT // 60,
                 by="minutes",
-            ))  # fmt: skip
+            )  # fmt: skip
         if backend.in_the_way is None:
             return text
         running, approved = backend.in_the_way(params["node"])
@@ -2992,7 +2991,7 @@ class LiveBackend:
                         tr(
                             "The secrets of this application cannot be read, so nothing was "
                             "changed and it keeps running: {reason}",
-                            reason=str(exc),
+                            reason=i18n.said(exc),
                         )
                     ) from exc
                 if job_id and self.progress is not None:
@@ -3001,7 +3000,7 @@ class LiveBackend:
                         tr(
                             "Waiting for OpenBao, which keeps the secrets of this "
                             "application; it keeps running meanwhile: {reason}",
-                            reason=str(exc),
+                            reason=i18n.said(exc),
                         ),
                     )
                 await asyncio.sleep(self.secrets_poll)
@@ -3193,7 +3192,7 @@ class LiveBackend:
             done = await machine.runner.run([OPSTEND, "ssh-keys-only"], timeout=120)
         except PermissionError as exc:
             # The command is fixed, so only an agent that does not know it refuses it.
-            name = (self.store.get("host", host_id) or {}).get("name", host_id)
+            name = name_of(self.store, host_id)
             raise JobError(
                 tr(
                     "Nothing was changed: OpsTend on {name} has to be updated first. The "
@@ -3323,7 +3322,7 @@ class LiveBackend:
                         tr(
                             "{name} did not answer the request to update: {reason}",
                             name=name,
-                            reason=str(exc)[:200],
+                            reason=i18n.said(exc, 200),
                         )
                     ) from exc
             await asyncio.sleep(self.update_every)
@@ -3520,7 +3519,7 @@ class LiveBackend:
                 runner = self.linux[host_id].runner
             elif wl.guest and self.guests is not None:
                 await self.guests("boot", {"workload": wl.id})  # kept stopped by a removal
-            host = Host.model_validate(self.store.get("host", host_id))
+            host = shown(self.store, Host.model_validate(self.store.get("host", host_id)))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
                 raise RuntimeError("; ".join(missing))
@@ -3581,7 +3580,9 @@ class LiveBackend:
                 if not later and all(t.get("ok") for t in doc["tests"]):
                     await apply_settings.apply_all(wl, runner, self.vault)
             except Exception as exc:
-                message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+                message = (
+                    exc.args[0] if isinstance(exc, manager.IngressError) else i18n.said(exc, 500)
+                )
                 seen = await self._what_stopped(wl, runner)
                 if seen is not None:
                     # "Cannot reach its service" says little when the service died.
@@ -3639,7 +3640,7 @@ class LiveBackend:
                 try:
                     await apply_settings.apply_all(wl, runner, self.vault)
                 except apply_settings.ApplyFailed as exc:
-                    await self._save_workload(i18n.with_text(doc, "message", str(exc)))
+                    await self._save_workload(i18n.with_text(doc, "message", i18n.said(exc)))
                     raise
         elif action == "workload.test":
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
@@ -3712,7 +3713,7 @@ class LiveBackend:
 
         async def say(text: Any, _share: float | None) -> None:
             if job_id and self.progress is not None:
-                await self.progress(job_id, str(text))
+                await self.progress(job_id, text)
 
         try:
             seconds = await first_start.follow(wl, runner, seen_by, say)
@@ -3721,7 +3722,7 @@ class LiveBackend:
             if all(t.get("ok") for t in doc["tests"]):
                 await apply_settings.apply_all(wl, runner, self.vault)
         except Exception as exc:
-            message = exc.args[0] if isinstance(exc, manager.IngressError) else str(exc)[:500]
+            message = exc.args[0] if isinstance(exc, manager.IngressError) else i18n.said(exc, 500)
             doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
             await self._save_workload(doc)
             raise
@@ -3817,7 +3818,7 @@ class LiveBackend:
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
 
-        host = Host.model_validate(self.store.get("host", wl.host_id))
+        host = shown(self.store, Host.model_validate(self.store.get("host", wl.host_id)))
         devices, missing = match_devices(wl.devices, host.devices, wl.id)
         if missing:
             raise RuntimeError("; ".join(missing))
@@ -3867,7 +3868,7 @@ class LiveBackend:
             raise RuntimeError(
                 tr("This needs hosts that run OpsTend themselves (add them as hosts).")
             )
-        host = Host.model_validate(self.store.get("host", host_id))
+        host = shown(self.store, Host.model_validate(self.store.get("host", host_id)))
         dns = tuple(directory_resolver.container_dns(self.store, host_id))
         return Side(host_id, node["id"], host.address, self.linux[host_id].runner, dns), host
 
@@ -3879,7 +3880,7 @@ class LiveBackend:
 
         async def say(text: Any, _share: float | None) -> None:
             if job_id and self.progress is not None:
-                await self.progress(job_id, str(text))
+                await self.progress(job_id, text)
 
         ops = UpdateOps(
             store=self.store,
@@ -4081,7 +4082,9 @@ class LiveBackend:
             )
         except Exception as exc:
             failed = Workload.model_validate({**doc, "state": before})
-            failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc)
+            failed.message = (
+                exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+            )
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
             raise

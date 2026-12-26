@@ -98,9 +98,9 @@ def routes(
         token = i18n.current.set(channel.language)
         try:
             message = {
-                "title": str(tr("OpsTend can reach you")),
-                "message": str(
-                    tr("This is a test message. You will hear from OpsTend when it needs you.")
+                "title": tr("OpsTend can reach you"),
+                "message": tr(
+                    "This is a test message. You will hear from OpsTend when it needs you."
                 ),
                 "urgent": False,
                 "link": f"{channel.app_url}/#/" if channel.app_url else "",
@@ -199,10 +199,8 @@ def routes(
         for d in mine(s.user):
             sub = webpush.Subscription.of(d)
             message = {
-                "title": str(tr("OpsTend can reach you")),
-                "body": str(
-                    tr("This is a test message. You will hear from OpsTend when it needs you.")
-                ),
+                "title": tr("OpsTend can reach you"),
+                "body": tr("This is a test message. You will hear from OpsTend when it needs you."),
                 "url": f"{sub.origin}/#/",
             }
             if rt.demo:
@@ -293,9 +291,7 @@ def routes(
             if body.decision == "approve":
                 done = await rt.engine.approve(job.id, link.user, link.fingerprint)
             else:
-                done = await rt.engine.reject(
-                    job.id, link.user, str(tr("Rejected from a notification"))
-                )
+                done = await rt.engine.reject(job.id, link.user, tr("Rejected from a notification"))
         except JobError as exc:
             raise HTTPException(409, str(exc)) from exc
         rt.audit.record(

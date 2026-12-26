@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import httpx
 
 from opstend.client import ApiError, Client, pinned_certificate
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.onboarding.tasks import Progress
 
 if TYPE_CHECKING:
@@ -91,5 +91,5 @@ async def connect_fresh_node(rt: Runtime, req: Request, progress: Progress) -> d
     try:
         await progress.step(2, wait)
     except httpx.HTTPError as exc:
-        raise RuntimeError(str(exc)) from exc
+        raise RuntimeError(said(exc)) from exc
     return {"node_id": f"node-{state['name']}", "name": state["name"]}

@@ -235,20 +235,16 @@ def entry_addresses(store: Store) -> set[str]:
 def address_problem(store: Store, address: str) -> str | None:
     """Why a publication may not lead to this address, or None."""
     if not private(address):
-        return str(
-            tr(
-                "{address} is not a private address. A publication leads into your networks "
-                "only: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10.",
-                address=address,
-            )
+        return tr(
+            "{address} is not a private address. A publication leads into your networks "
+            "only: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10.",
+            address=address,
         )
     if address in entry_addresses(store):
-        return str(
-            tr(
-                "{address} is the public entry's own address; publish an application "
-                "or a port behind it instead.",
-                address=address,
-            )
+        return tr(
+            "{address} is the public entry's own address; publish an application "
+            "or a port behind it instead.",
+            address=address,
         )
     return None
 
@@ -261,12 +257,10 @@ def _hub_host(store: Store) -> str | None:
 
 def _gone(target: str) -> Problem:
     return Problem(
-        str(
-            tr(
-                "The target of this publication is gone: {target}. Remove this public "
-                "entry, or publish what took its place.",
-                target=target,
-            )
+        tr(
+            "The target of this publication is gone: {target}. Remove this public "
+            "entry, or publish what took its place.",
+            target=target,
         )
     )
 
@@ -289,12 +283,12 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
             for p in s.ports
         )
         if w is None or host is None or not offered or w.state in GONE:
-            return Problem(str(tr("The application or its port no longer exists.")))
+            return Problem(tr("The application or its port no longer exists."))
         return Resolved(
             address=w.bind(str(host.get("address") or "")),
             port=w.host_port(port, protocol),  # beside the entry, not always its own port
             node_host=w.host_id,
-            name=str(tr("{name}, port {port}", name=w.name, port=port)),
+            name=tr("{name}, port {port}", name=w.name, port=port),
         )
     if endpoint.kind == "guest":
         g = store.get("guest", endpoint.guest or "")
@@ -306,26 +300,22 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
             else tr("{name} (container {id})", name=g.get("name"), id=g.get("native_id"))
         )
         if g.get("state") in ("stopped", "paused"):
-            return Problem(
-                str(tr("{target} is not running, so it has no address now.", target=label))
-            )
+            return Problem(tr("{target} is not running, so it has no address now.", target=label))
         vpn = store.get("vpn", "site") or {}
         address = guest_address(g.get("nics") or [], vpn.get("networks") or [])
         if address is None:
             return Problem(
-                str(
-                    tr(
-                        "{target} has no address that OpsTend knows. Start it, or install "
-                        "its guest agent so that its address can be seen.",
-                        target=label,
-                    )
+                tr(
+                    "{target} has no address that OpsTend knows. Start it, or install "
+                    "its guest agent so that its address can be seen.",
+                    target=label,
                 )
             )
         return Resolved(
             address=address,
             port=port,
             node_host=g.get("host_id"),
-            name=str(tr("{name}, port {port}", name=label, port=port)),
+            name=tr("{name}, port {port}", name=label, port=port),
         )
     if endpoint.kind == "host":
         h = store.get("host", endpoint.host or "")
@@ -337,14 +327,12 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
         except ValueError:
             ip = None
         if ip is None or ip.is_loopback or ip.is_link_local or ip.is_unspecified:
-            return Problem(
-                str(tr("{target} has no IPv4 address the entry can reach.", target=name))
-            )
+            return Problem(tr("{target} has no IPv4 address the entry can reach.", target=name))
         return Resolved(
             address=str(ip),
             port=port,
             node_host=str(h["id"]),
-            name=str(tr("{name}, port {port}", name=name, port=port)),
+            name=tr("{name}, port {port}", name=name, port=port),
         )
     address = str(endpoint.address)
     if problem := address_problem(store, address):

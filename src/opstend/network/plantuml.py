@@ -173,9 +173,7 @@ def render(
                 words = i18n.translate("VMs and containers", lang)
                 subtitle += f" · {count} {words}"
         if vid in (roles or {}):  # said in words too, not by colour alone
-            subtitle = str(
-                tr("System service") if (roles or {})[vid] == "system" else tr("Application")
-            )
+            subtitle = tr("System service") if (roles or {})[vid] == "system" else tr("Application")
         label = _q(f"{v.name}\n{subtitle}" if subtitle else v.name)
         shape = SHAPE.get(v.kind, "rectangle")
         if v.kind == "host" and guests_of.get(vid):
@@ -204,7 +202,7 @@ def render(
             slow = (e.speed_mbps or 1000) <= 100
             parts = [f"P{e.a_port}" if e.a_port else "", _speed(e.speed_mbps)]
             if slow:  # said in words too, not by the dashed line alone
-                parts.append(str(tr("slow")))
+                parts.append(tr("slow"))
             if "network" in layers and (e.vlans or e.native_vlan):
                 vl = ",".join(str(x) for x in e.vlans[:6])
                 parts.append(f"VLAN {e.native_vlan or 1}" + (f"+{vl}" if vl else ""))

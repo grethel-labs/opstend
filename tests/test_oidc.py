@@ -348,3 +348,28 @@ def test_identity_handoff_prefills_one_exact_callback_without_changing_sign_in(s
         ).status_code
         == 422
     )
+
+
+@pytest.mark.parametrize(
+    ("kept", "browser", "spoken"),
+    [
+        (None, "de-DE,de;q=0.9", "de"),
+        (None, None, "en"),
+        (None, "nl-NL", "en"),
+        ("de", "en-GB", "de"),
+    ],
+)
+def test_an_account_without_a_language_is_signed_in_in_the_browsers(setup, kept, browser, spoken):
+    client, provider, rt = setup
+    sign_in(client, provider)
+    uid = client.get("/api/session").json()["user"]
+    account = {k: v for k, v in rt.store.get("user", uid).items() if k != "lang"}
+    if kept:
+        account["lang"] = kept
+    rt.store.put("user", uid, account)
+    client.cookies.clear()
+    if browser:
+        client.headers["accept-language"] = browser
+    sign_in(client, provider)
+    assert client.get("/api/session").json()["lang"] == spoken
+    assert rt.store.get("user", uid).get("lang") == kept, "no language is written into it"

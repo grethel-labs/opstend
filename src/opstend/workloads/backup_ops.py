@@ -13,8 +13,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+from opstend import i18n
 from opstend.builder import causes
 from opstend.builder import trial as trials
+from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, SKIP
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.store import Store
@@ -346,7 +348,7 @@ class BackupOps:
         the application, say so and why. {} otherwise."""
         if record is None or record.stored_on != record.host_id:
             return {}
-        host = str((self.store.get("host", record.host_id) or {}).get("name") or record.host_id)
+        host = name_of(self.store, record.host_id)
         if second_host(self.store, self.workload(record.workload_id)):
             note = tr(
                 "The backup of {name} stayed on {host}, the machine it runs on, because no other host can take it right now. It does not survive the loss of that machine.",
@@ -1391,7 +1393,7 @@ class BackupOps:
                 # Nothing was there before. Half-filled volumes must not stay: they
                 # would pass for the application's data (see backups.data_is_gone).
                 await backend_for(target).remove(target, side.runner, purge=True)
-                message = tr("Restoring failed: {error}", error=str(exc)[:300])
+                message = tr("Restoring failed: {error}", error=i18n.said(exc, 300))
                 await self._state(current.id, WorkloadState.FAILED, message)
                 raise RuntimeError(message) from exc
             log.warning("restore of %s failed, going back: %s", current.id, exc)
@@ -1408,7 +1410,7 @@ class BackupOps:
             raise RuntimeError(
                 tr(
                     "Restoring failed; the application runs as before: {error}",
-                    error=str(exc)[:300],
+                    error=i18n.said(exc, 300),
                 )
             ) from exc
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
@@ -1549,7 +1551,7 @@ class BackupOps:
             message = tr(
                 "Its host is gone, and starting it on {host} did not work: {error}",
                 host=host.name,
-                error=str(exc)[:300],
+                error=i18n.said(exc, 300),
             )
             await self._state(current.id, WorkloadState.FAILED, message)
             failed = self.workload(current.id)

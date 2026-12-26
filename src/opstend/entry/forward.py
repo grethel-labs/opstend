@@ -155,20 +155,16 @@ def problem(
     """Why the entry's host cannot forward this public port, or None."""
     protocol, public_port = new if isinstance(new, tuple) else new.key()
     if public_port in reserved:
-        return str(
-            tr(
-                "Port {port} of the entry's host is taken by the entry, OpsTend or its VPN. "
-                "Choose another public port.",
-                port=public_port,
-            )
+        return tr(
+            "Port {port} of the entry's host is taken by the entry, OpsTend or its VPN. "
+            "Choose another public port.",
+            port=public_port,
         )
     if any((t if isinstance(t, tuple) else t.key()) == (protocol, public_port) for t in taken):
-        return str(
-            tr(
-                "{protocol} port {port} of the entry is forwarded for another public entry "
-                "already. Choose another public port.",
-                protocol=protocol.upper(),
-                port=public_port,
-            )
+        return tr(
+            "{protocol} port {port} of the entry is forwarded for another public entry "
+            "already. Choose another public port.",
+            protocol=protocol.upper(),
+            port=public_port,
         )
     return None

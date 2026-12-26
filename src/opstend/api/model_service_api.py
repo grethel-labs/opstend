@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from opstend import i18n
 from opstend import model_service as ms
+from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Job, Step
 from opstend.i18n import tr, trn
 from opstend.workloads import manager
@@ -175,7 +176,7 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator: Calla
             raise HTTPException(
                 409,
                 tr("{model} does not fit on {host}: {reasons}.", model=known.get("name") or body.model,
-                   host=host.get("name", body.host), reasons="; ".join(chosen["reasons"])),
+                   host=name_of(rt.store, body.host), reasons="; ".join(chosen["reasons"])),
             )  # fmt: skip
         found = rt.adapters().get(chosen["adapter"])
         if found is None:
@@ -299,7 +300,7 @@ def routes(app: FastAPI, rt: Runtime, admin: Callable[..., Any], operator: Calla
             raise HTTPException(
                 409,
                 tr("{model} does not fit on {host}: {reasons}.", model=shown,
-                   host=host.get("name", body.host), reasons="; ".join(reasons)),
+                   host=name_of(rt.store, body.host), reasons="; ".join(reasons)),
             )  # fmt: skip
         settings = ms.settings_for(fit, model_value, ",".join(names), body.context)
         install = manager.InstallRequest(

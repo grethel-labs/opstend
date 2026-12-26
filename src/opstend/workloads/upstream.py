@@ -1010,13 +1010,11 @@ async def advisories(
 
 def _why(exc: vulnerability_service.Unavailable) -> str:
     if exc.status in (404, 501):
-        return str(
-            tr(
-                "the vulnerability data service does not answer questions about source "
-                "repositories; update its application"
-            )
+        return tr(
+            "the vulnerability data service does not answer questions about source "
+            "repositories; update its application"
         )
-    return str(tr("the vulnerability data service: {reason}", reason=exc.reason))
+    return tr("the vulnerability data service: {reason}", reason=exc.reason)
 
 
 def _release_tag(version: str, found: list[Release]) -> str:

@@ -16,7 +16,7 @@ from opstend.core.jobs import ActionRegistry, Context, FunctionAction, JobError,
 from opstend.core.models import Host, Model, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads import manager
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.models import Workload
@@ -108,7 +108,7 @@ class CatalogTrials:
         try:
             workload, secrets = trial.trial_workload(found, trial_id)
         except ValueError as exc:
-            raise JobError(str(exc)) from exc
+            raise JobError(said(exc)) from exc
         # Connected dependencies, devices and external network remain absent in a trial.
         for part in workload.needs.parts if workload.needs else []:
             part.requires.reach = None

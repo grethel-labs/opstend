@@ -47,7 +47,7 @@ from opstend.adapters.runner import Runner
 from opstend.core.jobs import JobState
 from opstend.core.models import DOWN_AFTER
 from opstend.core.policy import Autonomy, Category, Governor, Policy, Verdict
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads.models import Workload
@@ -548,7 +548,7 @@ class Island:
                 redeployed = await self.host.repair(w.id)
             except Exception as exc:
                 self.journal.add(
-                    Kind.RESTART, workload=w.id, name=w.name, ok=False, detail=str(exc), by=by
+                    Kind.RESTART, workload=w.id, name=w.name, ok=False, detail=said(exc), by=by
                 )
                 return {"done": False, "detail": str(exc)[:MAX_DETAIL]}
             kind = Kind.REDEPLOY if redeployed else Kind.RESTART
@@ -630,7 +630,7 @@ class Island:
                 made = await self.host.backup(w, ident)
             except Exception as exc:
                 self.journal.add(
-                    Kind.BACKUP, workload=w.id, name=w.name, ok=False, detail=str(exc), by=by
+                    Kind.BACKUP, workload=w.id, name=w.name, ok=False, detail=said(exc), by=by
                 )
                 return {"done": False, "detail": str(exc)[:MAX_DETAIL]}
             size = int(made.get("bytes") or 0)

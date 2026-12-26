@@ -34,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from opstend import directory, directory_backup, directory_realm
 from opstend.core.jobs import Context, Job, JobError, Step
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.proxmox import directory_vm as hostside
 
 if TYPE_CHECKING:
@@ -146,7 +146,7 @@ async def _on_server(
         runner = rt.runner_for(server)
     except ConnectionError as exc:
         raise JobError(
-            tr("{node} cannot be reached: {reason}", node=server, reason=str(exc))
+            tr("{node} cannot be reached: {reason}", node=server, reason=said(exc))
         ) from exc
     res = await runner.run(
         [OPSTEND, command], input_data=json.dumps(request).encode(), check=False, timeout=timeout
@@ -283,7 +283,7 @@ class MakeVm:
                 raise
             if isinstance(exc, Exception):
                 raise JobError(
-                    tr("The Directory's VM could not be made: {reason}", reason=str(exc)[:300])
+                    tr("The Directory's VM could not be made: {reason}", reason=said(exc, 300))
                 ) from exc
             raise
         doc = {

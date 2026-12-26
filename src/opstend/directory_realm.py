@@ -32,7 +32,7 @@ from opstend import directory
 from opstend.adapters import freeipa
 from opstend.core.jobs import Context, JobError, Step
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -115,7 +115,7 @@ async def serve(rt: Runtime, doc: dict[str, Any], request: dict[str, Any]) -> di
         runner = rt.runner_for(doc["node"])
     except ConnectionError as exc:
         raise JobError(
-            tr("{node} cannot be reached: {reason}", node=doc["node"], reason=str(exc))
+            tr("{node} cannot be reached: {reason}", node=doc["node"], reason=said(exc))
         ) from exc
     res = await runner.run(
         [OPSTEND, COMMAND],
@@ -191,7 +191,7 @@ class MakeRealm:
                 observed = await freeipa.FreeIPA(connection.config(), ca_pem=pem).observe()
         except (TimeoutError, httpx.HTTPError, OSError, ValueError, freeipa.Unavailable) as exc:
             raise JobError(
-                tr("The Directory in the VM did not answer over HTTPS: {reason}", reason=str(exc))
+                tr("The Directory in the VM did not answer over HTTPS: {reason}", reason=said(exc))
             ) from exc
         realm = doc["fqdn"].split(".", 1)[1].upper()
         target = {"hostname": doc["fqdn"], "realm": realm, "node": doc["node"],

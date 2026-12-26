@@ -179,7 +179,7 @@ def _describe(entry: dict[str, Any]) -> None:
 
     detail = entry["detail"]
     count = detail["count"]
-    detail["title"] = str(
+    detail["title"] = (
         trn("Zorec used {count} tool", "Zorec used {count} tools", count=count)
         if str(entry["actor"]).startswith("zorec:")
         else trn("An AI program used {count} tool", "An AI program used {count} tools", count=count)

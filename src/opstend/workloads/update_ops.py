@@ -26,11 +26,12 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend import i18n
 from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core.jobs import NOTE, StepFailed, Untouched
-from opstend.i18n import joined, said, tr
+from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
     apply_settings,
@@ -212,7 +213,7 @@ class UpdateOps(BackupOps):
         try:
             target = updates.updated(built, pulled)
         except ValueError as exc:
-            raise RuntimeError(str(exc)) from exc
+            raise RuntimeError(i18n.said(exc)) from exc
         # The preview named exact images; a tag that moved since means another version.
         if moved := await updates.moved(images, self.registry or Registry()):
             raise RuntimeError(
@@ -597,8 +598,8 @@ class UpdateOps(BackupOps):
             # The copy took the new value of a setting passed on through an action: not.
             if proof is not None and not only_try:
                 await self.delete(proof.id)
-            await failed(str(exc), False)
-            raise StepFailed(not_on_copy(str(exc)), {}) from None
+            await failed(i18n.said(exc), False)
+            raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
         no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
@@ -637,7 +638,7 @@ class UpdateOps(BackupOps):
         except Exception as exc:
             log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
-            reason = str(exc)[:300]
+            reason = i18n.said(exc, 300)
             await failed(reason, False)
             raise RuntimeError(not_for_real(reason)) from exc
         target.pins = {**target.pins, **await updates.pins(target, side.runner)}
@@ -674,7 +675,7 @@ class UpdateOps(BackupOps):
                 workload_id, BackupKind.BEFORE_UPDATE, leave_stopped=leave_stopped
             )
         except copying.Interrupted as exc:
-            raise NotTried(said(exc)) from exc
+            raise NotTried(i18n.said(exc)) from exc
 
     async def _switch_stopped(
         self,
@@ -691,7 +692,7 @@ class UpdateOps(BackupOps):
             await self._create_stopped(current, target)
         except Exception as exc:
             log.warning("changing the stopped %s failed, going back: %s", current.id, exc)
-            reason = str(exc)[:300]
+            reason = i18n.said(exc, 300)
             await failed(reason, False)
             try:
                 await self._create_stopped(target, current)
@@ -804,7 +805,7 @@ class UpdateOps(BackupOps):
             )
         except CommandError as exc:
             if time.monotonic() - started >= timeout:
-                raise TimeoutError(str(exc)) from None
+                raise TimeoutError(i18n.said(exc)) from None
             raise
         finally:
             await backend.discard(side.runner, [name], force=True)
@@ -907,7 +908,7 @@ class UpdateOps(BackupOps):
                     "The change failed, and going back could not pass the values before it "
                     "on to the application: it may still use the value of the change. Set "
                     "the value again under Settings and secrets. {reason}",
-                    reason=str(again),
+                    reason=i18n.said(again),
                 )
             await self._state(current.id, WorkloadState.FAILED, message)
             raise RuntimeError(message) from again

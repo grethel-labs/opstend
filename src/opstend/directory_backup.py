@@ -33,7 +33,7 @@ from opstend.core.jobs import Context, JobError, JobState, Step
 from opstend.core.models import Node, NodeState, Platform
 from opstend.core.store import Store
 from opstend.directory_serve import BACKUP_VOLUME
-from opstend.i18n import tr
+from opstend.i18n import said, tr
 from opstend.workloads import backups
 
 if TYPE_CHECKING:
@@ -140,7 +140,7 @@ async def _on_vm(rt: Runtime, node: str) -> dict[str, Any]:
         runner = rt.runner_for(node)
     except ConnectionError as exc:
         raise JobError(
-            tr("{node} cannot be reached: {reason}", node=node, reason=str(exc))
+            tr("{node} cannot be reached: {reason}", node=node, reason=said(exc))
         ) from exc
     res = await runner.run(
         [OPSTEND, "directory-serve"],
