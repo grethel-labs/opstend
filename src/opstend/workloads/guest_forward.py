@@ -94,7 +94,6 @@ def forward_plan(
     configuration and its forwarder. Safe to run again (it replaces what is there)."""
     if not ways:
         return []
-    net = network_name(w)
     steps = [
         Command(
             ["podman", "pull", "--quiet", ingress.IMAGE],
