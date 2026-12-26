@@ -253,11 +253,20 @@ async def test_the_agent_carries_out_every_command_for_libvirt(monkeypatch):
 
 
 @pytest.mark.parametrize(("address", "public"), [("192.168.1.10", False), ("8.8.4.4", True)])
-async def test_a_server_with_a_public_address_is_said_to_open_the_port_to_everyone(
-    address, public
-):
+async def test_a_server_with_a_public_address_is_said_to_open_the_port_to_everyone(address, public):
     store = Store(":memory:")
     store.put("host", "linux:a", {"id": "linux:a", "name": "alpha", "address": address})
     w = moved("libvirt-vm")
     said = " ".join(await guest_reach.notes(SimpleNamespace(store=store), w, "linux:a"))
     assert "1883" in said and ("internet" in said) is public
+
+
+async def test_a_server_of_an_earlier_version_does_not_stop_a_removal_without_ports(monkeypatch):
+    host = Libvirt([])
+    host.fail = "guest-forward"
+
+    async def refused(argv, **kw):
+        raise RuntimeError("refused")
+
+    host.run = refused
+    await guest_reach.unreach(server(monkeypatch, host), moved("libvirt-vm"))

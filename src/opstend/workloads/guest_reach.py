@@ -10,6 +10,7 @@ application installed into such a machine directly (#926)."""
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import logging
@@ -295,10 +296,13 @@ async def unreach(rt: Runtime, w: Workload) -> None:
     host = str(kept.get("host") or "") or (guests.server_host(rt, guest) if ports else "")
     if not ports or not host:
         return
-    side, _host = side_of(rt, host)
-    for gone in sorted(ports):
-        await _close(side, w, gone)
-    if not through_host(w):
-        await side.runner.run(guest_forward.drop_network(w), check=False)
+    # Without a record there may be nothing at all: then a server that cannot do it (an
+    # earlier version) holds nothing back.
+    with contextlib.suppress(Exception) if not kept else contextlib.nullcontext():
+        side, _host = side_of(rt, host)
+        for gone in sorted(ports):
+            await _close(side, w, gone)
+        if not through_host(w):
+            await side.runner.run(guest_forward.drop_network(w), check=False)
     if "forwarded" in guest:
         w.guest = {k: v for k, v in guest.items() if k != "forwarded"}

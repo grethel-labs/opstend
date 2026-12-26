@@ -813,7 +813,9 @@ class Network(Virsh):
             self.autostart = True
         if argv[:2] == ["virsh", "net-dumpxml"]:
             entries = "".join(f"<host mac='{m}' ip='{i}'/>" for m, i in self.hosts.items())
-            return f"<network><ip><dhcp>{entries}</dhcp></ip></network>" if self.dhcp else "<network/>"
+            return (
+                f"<network><ip><dhcp>{entries}</dhcp></ip></network>" if self.dhcp else "<network/>"
+            )
         if argv[:2] == ["virsh", "net-update"]:
             mac = argv[5].split("mac='")[1].split("'")[0]
             if argv[3] == "delete":
