@@ -1,0 +1,94 @@
+"""An update whose download fails, or that is cut off, does not leave the application
+down (#953)."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from opstend.adapters.runner import Result
+from opstend.core import inflight
+from opstend.workloads import comeback
+from test_app_updates import NEW, Updating, setup
+
+NAME = "notes-web"
+
+
+class Registry(Updating):
+    """Gives out the new image `times` times, then is away."""
+
+    times = 0
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "pull"] and argv[-1] == NEW:
+            if not self.times:
+                self.log.append(f"{self.name}: registry away")
+                return Result(argv, 125, "", "no such host")
+            self.times -= 1
+        return await super().run(argv, **kw)
+
+
+def ran(log, *words):
+    return [x for x in log if x.startswith("a: podman") and all(w in x for w in words)]
+
+
+def with_runner(monkeypatch, cls, **kw):
+    log, store, ops = setup(monkeypatch)
+    side, _host = ops.side("linux:a")
+    runner = cls(log, "a")
+    for name, value in kw.items():
+        setattr(runner, name, value)
+    object.__setattr__(side, "runner", runner)
+    return log, store, ops
+
+
+async def test_the_new_image_is_there_before_the_application_is_stopped(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    await ops.update("notes", {"web": NEW})
+    downloads = [i for i, x in enumerate(log) if x.startswith("a: podman pull") and NEW in x]
+    stops = [i for i, x in enumerate(log) if x.startswith("a: podman stop") and NAME in x]
+    assert downloads[-1] < stops[-1], "there before it is stopped for the switch"
+    assert store.list(comeback.KIND) == []
+
+
+async def test_a_registry_gone_after_the_trial_leaves_the_application_running(monkeypatch):
+    log, store, ops = with_runner(monkeypatch, Registry, times=1)  # the trial gets it
+    with pytest.raises(RuntimeError, match="download|Download|no such host"):
+        await ops.update("notes", {"web": NEW})
+    assert "a: registry away" in log
+    assert not [x for x in ran(log, "podman rm") if x.split()[-1] == NAME]
+    assert store.get("workload", "notes")["state"] == "running"
+    assert store.list(comeback.KIND) == []
+
+
+class CutOff(Updating):
+    """The job's task is cancelled while the new version starts: the service stops."""
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "create"] and NAME in argv and argv[-1].startswith(NEW) and not argv[argv.index("--network") + 1].startswith(("opstend-wl-vfy-", "opstend-wl-upd-")):
+            raise asyncio.CancelledError
+        return await super().run(argv, **kw)
+
+
+async def test_an_update_cut_off_leaves_a_mark_that_brings_the_old_version_back(monkeypatch):
+    log, store, ops = with_runner(monkeypatch, CutOff)
+    with inflight.tagged("job-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.update("notes", {"web": NEW})
+    [left] = store.list(comeback.KIND)
+    assert (left["key"], left["phase"], left["was_running"]) == ("job-key", "started", True)
+    assert left["backup"], "the copy taken before the new version ran"
+
+    async def quiet(mark):
+        return True
+
+    async def tell(mark, why):
+        raise AssertionError(why)
+
+    del log[:]
+    await comeback.settle(store, ops.write, set(), quiet, ops.come_back, tell)
+    assert store.list(comeback.KIND) == []
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "running"
+    assert all(s["image"] != NEW for s in doc["services"])
+    assert [x for x in log if "copy " in x], "its data is put back from that copy"

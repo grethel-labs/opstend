@@ -35,6 +35,7 @@ from opstend.core.jobs import NOTE, StepFailed, Untouched
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
+    comeback,
     apply_settings,
     backups,
     copying,
@@ -632,11 +633,14 @@ class UpdateOps(BackupOps):
             }
         final: Backup | None = None
         switching = False
+        # While it still runs: what cannot be downloaded changes nothing.
+        await self._prepared(target, missing=False)
         try:
             if has_data:
                 final = await self._copied(current.id, leave_stopped=True)
-            switching = True
             await self._state(current.id, WorkloadState.UPDATING)
+            await self._mark(current, target, running=True, backup=final)
+            switching = True
             await self._switch(current, target)
         except asyncio.CancelledError:
             if inflight.ended():  # not when the service stops: the next one sees to that
@@ -653,6 +657,8 @@ class UpdateOps(BackupOps):
             reason = i18n.said(exc, 300)
             await failed(reason, False)
             raise RuntimeError(not_for_real(reason)) from exc
+
+        await comeback.clear(self.write, current.id)
 
         async def keep() -> None:  # it runs: what is left to say of it
             target.pins = {**target.pins, **await updates.pins(target, side.runner)}
@@ -711,7 +717,9 @@ class UpdateOps(BackupOps):
         """Create the containers of `target` in place of those of `current`, without
         starting any. Nothing of the new version touched the data, so going back is
         creating the old containers again."""
+        await self._prepared(target, missing=False, start=False, restart="no")
         await self._state(current.id, WorkloadState.UPDATING)
+        await self._mark(current, target, running=False, backup=None)
         try:
             await self._create_stopped(current, target)
         except asyncio.CancelledError:
@@ -720,6 +728,7 @@ class UpdateOps(BackupOps):
                 async def as_before() -> None:
                     await self._create_stopped(target, current)
                     await self._put(current)
+                    await comeback.clear(self.write, current.id)
 
                 await inflight.to_the_end(as_before())
             raise
@@ -732,8 +741,10 @@ class UpdateOps(BackupOps):
             except Exception as again:
                 message = tr("The update failed, and so did going back.")
                 await self._state(current.id, WorkloadState.FAILED, message)
+                await comeback.left_to_a_person(self.write, self.store, current.id)
                 raise RuntimeError(message) from again
             await self._put(current)
+            await comeback.clear(self.write, current.id)
             raise RuntimeError(
                 tr(
                     "The new version could not be set up; the application keeps the old one "
@@ -741,6 +752,7 @@ class UpdateOps(BackupOps):
                     error=reason,
                 )
             ) from exc
+        await comeback.clear(self.write, current.id)
         target.state = WorkloadState.STOPPED
         target.keep_stopped = current.keep_stopped
         # What its checks said of the new version on the copy is on the job; its own run
@@ -751,19 +763,44 @@ class UpdateOps(BackupOps):
         await self._put(target)
 
     async def _create_stopped(self, current: Workload, target: Workload) -> None:
-        side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
-        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        backend = backend_for(target)
+        backend, plan, side = await self._prepared(
+            target, missing=True, start=False, restart="no"
+        )  # as after a stop: a restart of the machine does not start it either
         await backend.remove(current, side.runner, purge=False)
-        # As after a stop: a restart of the machine does not start it either.
-        plan = backend.create_plan(
-            target, target.bind(host.address), devices, peers, start=False, restart="no",
-            dns=side.dns,
-        )  # fmt: skip
         await backend.execute(plan, side.runner, self.vault)
+
+    async def _mark(
+        self, current: Workload, target: Workload, *, running: bool, backup: Backup | None
+    ) -> None:
+        """What a job about to replace `current` leaves, so that it can be brought back."""
+        await comeback.put(
+            self.write,
+            comeback.Mark(
+                id=current.id,
+                key=inflight.key(),
+                host_id=target.host_id or "",
+                before=current.model_dump(mode="json"),
+                after=target.model_dump(mode="json"),
+                was_running=running,
+                # Containers made without being started write nothing into the data.
+                has_data=running and bool(data_volumes(current)),
+                backup=backup.id if backup else None,
+            ),
+        )
+
+    async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
+        """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        before = Workload.model_validate(mark.before)
+        after = Workload.model_validate(mark.after)
+        if action == comeback.Action.RESTORE_BACKUP:
+            record = self.record(mark.backup or "")
+            await self._replace(after, before, record, self.storage(record), back=True)
+        elif mark.was_running:
+            await self._switch(after, before)
+        else:
+            await self._create_stopped(after, before)
+        before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+        await self._put(before)
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what
@@ -897,14 +934,10 @@ class UpdateOps(BackupOps):
         return applied
 
     async def _switch(self, current: Workload, target: Workload) -> None:
-        side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
-        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        backend = backend_for(target)
+        backend, plan, side = await self._prepared(target, missing=True)
+        host = self.side(target.host_id or "")[1]
         await backend.remove(current, side.runner, purge=False)
-        plan = backend.create_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
+        await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
         await backend.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
@@ -923,7 +956,7 @@ class UpdateOps(BackupOps):
     async def _go_back(self, target: Workload, current: Workload, final: Backup | None) -> None:
         try:
             if final is not None:
-                await self._replace(target, current, final, self.storage(final))
+                await self._replace(target, current, final, self.storage(final), back=True)
             else:
                 await self._switch(target, current)
         except Exception as again:
@@ -944,9 +977,11 @@ class UpdateOps(BackupOps):
                     reason=i18n.said(again),
                 )
             await self._state(current.id, WorkloadState.FAILED, message)
+            await comeback.left_to_a_person(self.write, self.store, current.id)
             raise RuntimeError(message) from again
         current.state = WorkloadState.RUNNING
         await self._put(current)
+        await comeback.clear(self.write, current.id)
 
 
 def _said_error(stdout: str) -> str:

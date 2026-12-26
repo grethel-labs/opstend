@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import contextlib
 import contextvars
 import json
@@ -26,6 +27,7 @@ from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
+    comeback,
     backups,
     first_start,
     locations,
@@ -1527,7 +1529,7 @@ class BackupOps:
             return message
         log.warning("restore of %s failed, going back: %s", current.id, why)
         try:
-            await self._replace(target, current, safety, self.storage(safety))
+            await self._replace(target, current, safety, self.storage(safety), back=True)
         except Exception as again:
             message = tr(
                 "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
@@ -1738,29 +1740,48 @@ class BackupOps:
         )
         return {"from": old, "to": host_id}
 
-    async def _replace(
-        self, current: Workload, target: Workload, record: Backup, storage: Side
-    ) -> None:
-        """Swap the containers for those of `target` and fill their volumes from `record`."""
+    async def _prepared(
+        self, target: Workload, *, missing: bool, **how: Any
+    ) -> tuple[Any, list[Any], Side]:
+        """Plan the containers of `target` and download their images, before anything is
+        taken down (`comeback.fetch`): the backend, the rest of the plan, the host."""
         side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
+        devices, missing_devices = match_devices(target.devices, host.devices, target.id)
+        if missing_devices:
+            raise RuntimeError("; ".join(missing_devices))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        if self.built is not None:  # images built from source come along first
-            await self.built.ensure_workload(target, side.host_id)
-        await backend_for(current).remove(current, side.runner, purge=False)
         backend = backend_for(target)
         plan = backend.create_plan(
-            target, target.bind(host.address), devices, peers, start=False, dns=side.dns
+            target, target.bind(host.address), devices, peers, dns=side.dns, **how
         )
+        run = functools.partial(backend.execute, runner=side.runner, vault=self.vault)
+        rest = await comeback.fetch(plan, side.runner, run, missing=missing)
+        return backend, rest, side
+
+    async def _replace(
+        self,
+        current: Workload,
+        target: Workload,
+        record: Backup,
+        storage: Side,
+        *,
+        back: bool = False,
+    ) -> None:
+        """Swap the containers for those of `target` and fill their volumes from `record`.
+        `back`: the way back, which needs no newer image than the one that is there."""
+        if self.built is not None:  # images built from source come along first
+            await self.built.ensure_workload(target, self.side(target.host_id or "")[0].host_id)
+        backend, plan, side = await self._prepared(target, missing=back, start=False)
+        await backend_for(current).remove(current, side.runner, purge=False)
         await backend.execute(plan, side.runner, self.vault)
         if target.address:
             from opstend.workloads.move import _address
 
             await _address(side.runner, "add", target.address)
         key = await self.key(record.workload_id)
+        await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
         await backups.restore(record, target, side, storage, self.pull, key=key)
+        await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
 
 
 def restored(current: Workload, record: Backup) -> Workload:
