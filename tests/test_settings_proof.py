@@ -251,7 +251,8 @@ def test_zorec_prepares_and_it_asks_like_a_program(api: Any) -> None:
     made = api.post("/api/zorec/prepare", json=offer)
     assert made.status_code == 200, made.text
     jobs = [j for j in api.get("/api/jobs").json() if j["state"] == "awaiting_approval"]
-    assert [j["steps"][0]["params"]["asks"] for j in jobs] == ["password"]
+    asked = [s["params"].get("asks") for j in jobs for s in j["steps"]]
+    assert [a for a in asked if a] == ["password"]
 
 
 def test_asking_again_does_not_make_it_ask_less(api: Any) -> None:
