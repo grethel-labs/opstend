@@ -45,7 +45,12 @@ for administrator-only jobs; a person signed in, not a token or an AI). You firs
 it leaves behind: the step under way, what is taken back, what stays.
 
 A command that may be cut off halfway is stopped at once: the download of a container
-image. It is asked to end, and killed ten seconds later if it has not. Every other command
+image, the copy of a backup outside the fleet and the vulnerability scan of an image. It is
+asked to end, and killed ten seconds later if it has not. The copy then removes its own
+temporary access data and hands back a renewed storage sign-in; the backup says at that
+storage that this copy was ended, and earlier copies stay. A copy that does not react at all
+is killed with its access data removed, and a sign-in renewed just then is lost: sign in to
+that storage again. The scan's container is removed. Every other command
 is waited for - packages, disks, data, a restore, and anything not marked - each within its
 own time limit, so no other job works on its target meanwhile. A machine reached over SSH,
 or one that runs an earlier version of OpsTend, cannot stop a command; it is waited for too.
