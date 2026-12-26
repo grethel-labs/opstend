@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from opstend import i18n
+from opstend import i18n, secrets_carry
 from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core import inflight
@@ -1440,8 +1440,11 @@ class BackupOps:
         await self.save(record)
         return {"backup": record.id}
 
-    async def restore(self, backup_id: str) -> dict[str, Any]:
-        """Put the application back to the backup: its data, and the version it had then."""
+    async def restore(
+        self, backup_id: str, replacing: Callable[[], Awaitable[None]] | None = None
+    ) -> dict[str, Any]:
+        """Put the application back to the backup: its data, and the version it had then.
+        `replacing` is told before the data there now is touched."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
@@ -1460,6 +1463,8 @@ class BackupOps:
         target = restored(current, record)
         # Readable before anything of the application is touched.
         async with backups.opened(record, storage, await self.key(record.workload_id)):
+            if replacing is not None:
+                await replacing()
             return await self._restore_to(current, target, record, storage, safety, side)
 
     async def _restore_to(
@@ -1592,6 +1597,40 @@ class BackupOps:
                     WorkloadState.FAILED,
                     tr("Restoring was interrupted. Restore a backup again."),
                 )
+
+    async def say_what_was_not_written_back(self) -> tuple[str, str] | None:
+        """OpsTend stopped between a restore of OpenBao and the writing back of the
+        younger entries: its values were in memory only. The application says their names
+        and where they are; returns the job and the same words for it."""
+        kept = json.loads(self.store.meta(secrets_carry.CARRY) or "null")
+        if not kept or secrets_carry.pending(self.store):
+            return None
+        workload = str(kept.get("workload"))
+        job = self.store.get("job", str(kept.get("job"))) or {}
+        since = datetime.fromisoformat(str(job.get("created_at") or utcnow().isoformat()))
+        # The backup this job took.
+        before = [
+            b
+            for b in self.records(workload)
+            if b.kind == BackupKind.BEFORE_RESTORE
+            and b.state == "complete"
+            and b.created_at >= since
+        ]
+        doc = self.store.get("workload", workload)
+        said = None
+        message = ""
+        if doc and not kept.get("replacing"):
+            message = tr(
+                "The restore of OpenBao was cut off before anything was put back: OpenBao is as it was. Unseal it if it is sealed."
+            )
+        elif doc and before:
+            names = secrets_carry.listed(self.store, list(kept.get("paths") or []))
+            message = secrets_carry.cut_off(names, before[0].created_at)
+        if doc and message:
+            await self._state(workload, WorkloadState(doc["state"]), message)
+            said = (str(kept.get("job")), message)
+        await self.write({"op": "meta", "key": secrets_carry.CARRY, "value": "null"})
+        return said
 
     async def recover_elsewhere(
         self, workload_id: str, backup_id: str, host_id: str

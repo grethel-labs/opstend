@@ -271,6 +271,11 @@ class Client:
         data = self.request("POST", f"{MOUNT}/data/{path}", {"data": {"value": value}})
         return int(data.get("data", {}).get("version", 0))
 
+    def metadata(self, path: str) -> dict[str, Any]:
+        """Times and versions of an entry, without its value; KeyError when there is none."""
+        data: dict[str, Any] = self.request("GET", f"{MOUNT}/metadata/{path}")["data"]
+        return data
+
     def delete(self, path: str) -> None:
         """Every version, and the metadata: the secret is gone."""
         with contextlib.suppress(KeyError):

@@ -151,6 +151,23 @@ OpsTend non ricrea mai volumi di dati mancanti: una riparazione o una nuova dist
 si ferma e ti chiede di ripristinare, perché un'applicazione con dati vuoti sembrerebbe
 sana e verrebbe salvata sopra i backup buoni.
 
+**Ripristinare l'OpenBao di OpsTend stesso.** I dati di accesso salvati dopo il backup
+andrebbero persi mentre OpsTend continua a puntare a essi. Accanto all'elenco dei backup
+scegli che cosa ne è, e la domanda che approvi nomina le voci:
+
+- **riscrivi le voci nuove e modificate** (predefinito): restano come sono ora.
+- **riscrivi solo le voci nuove**: ciò che il backup contiene riceve il valore del backup.
+  Sceglilo quando un valore è stato sovrascritto per errore.
+- **come al momento del backup**: non viene riscritto nulla.
+
+OpsTend legge queste voci prima del ripristino, le tiene solo in memoria e scrive ciò che
+differisce appena OpenBao è di nuovo aperto; fino ad allora non ne viene preso alcun
+segreto. Le voci eliminate dopo il backup ritornano. Vengono confrontate solo le voci gestite da OpsTend. I programmi esterni a OpsTend il cui
+accesso è stato creato o rinnovato dopo il backup non possono più accedere; la domanda li
+nomina, dagliene uno nuovo. Se OpenBao viene sbloccato a mano, qualcuno deve farlo entro
+mezz'ora. Se non è stato possibile riscrivere nulla, la pagina dell'applicazione nomina le
+voci: ripristina il backup fatto prima di questo ripristino per riaverle.
+
 Questi sono i backup delle tue applicazioni. Lo stato di OpsTend stesso ha [copie
 proprie](ripristino-dopo-disastro.md); con uno storage fuori dalla flotta configurato, la
 sua copia più recente – cifrata per il codice di ripristino – va anch'essa lì, con

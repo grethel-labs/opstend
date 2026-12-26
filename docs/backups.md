@@ -142,6 +142,23 @@ OpsTend never creates missing data volumes anew: a repair or redeploy stops and 
 to restore, because an application with empty data would look healthy and would be
 backed up over the good backups.
 
+**Restoring OpsTend's own OpenBao.** Access data stored after the backup would be lost
+while OpsTend keeps pointing at it. Next to the backup list you choose what becomes of it,
+and the question you approve names the entries:
+
+- **write back new and changed entries** (preset): they stay as they are now.
+- **write back new entries only**: what the backup has gets the value of the backup. Choose
+  this when a value was overwritten by mistake.
+- **as they were at the backup**: nothing is written back.
+
+OpsTend reads these entries before the restore, keeps them only in memory, and writes what
+differs once OpenBao is open again; until then no secret is taken from it. Entries deleted
+since the backup come back. Only the entries OpsTend manages are compared. Programs outside OpsTend whose access was made or
+renewed since the backup cannot sign in any more - the question names them; give them a new
+one. If OpenBao is unsealed by hand, somebody has to do that within 30 minutes. If nothing
+could be written back, the application's page names the entries: restore the backup taken
+before this restore to get them.
+
 These are backups of your applications. OpsTend's own state has [its own
 copies](disaster-recovery.md); with storage outside the fleet set up, its newest copy -
 encrypted for the recovery code - goes there too, tagged `opstend-state`.

@@ -161,6 +161,26 @@ sans cela. OpsTend ne recrée jamais des volumes de données manquants : une ré
 un redéploiement s'arrête et vous demande de restaurer, car une application aux données
 vides aurait l'air en bonne santé et serait sauvegardée par-dessus les bonnes sauvegardes.
 
+**Restaurer l'OpenBao d'OpsTend lui-même.** Les données d'accès enregistrées après la
+sauvegarde seraient perdues alors qu'OpsTend continue de pointer vers elles. À côté de la
+liste des sauvegardes, vous choisissez ce qu'elles deviennent, et la question que vous
+approuvez nomme les entrées :
+
+- **réécrire les entrées nouvelles et modifiées** (par défaut) : elles restent telles
+  qu'elles sont maintenant.
+- **réécrire seulement les nouvelles entrées** : ce que la sauvegarde contient reprend la
+  valeur de la sauvegarde. Choisissez ceci quand une valeur a été écrasée par erreur.
+- **comme au moment de la sauvegarde** : rien n'est réécrit.
+
+OpsTend lit ces entrées avant la restauration, ne les garde qu'en mémoire et écrit ce qui
+diffère dès qu'OpenBao est de nouveau ouvert ; d'ici là aucun secret n'y est pris. Les
+entrées supprimées depuis la sauvegarde reviennent. Seules les entrées gérées par OpsTend sont comparées. Les programmes extérieurs à OpsTend
+dont l'accès a été créé ou renouvelé depuis la sauvegarde ne peuvent plus se connecter ; la
+question les nomme, donnez-leur-en un nouveau. Si OpenBao est descellé à la main, quelqu'un
+doit le faire dans la demi-heure. Si rien n'a pu être réécrit, la page de l'application
+nomme les entrées : restaurez la sauvegarde faite avant cette restauration pour les
+récupérer.
+
 Ce sont les sauvegardes de vos applications. L'état d'OpsTend lui-même a [ses propres
 copies](reprise-apres-sinistre.md) ; avec un stockage hors du parc configuré, sa copie la
 plus récente – chiffrée pour le code de récupération – y part aussi, marquée

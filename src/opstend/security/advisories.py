@@ -244,7 +244,9 @@ class Client:
         return httpx.AsyncClient(
             base_url=self.address,
             headers={
-                "authorization": f"Bearer {self._key}",
+                # No header without a key: httpx refuses "Bearer " itself, in words
+                # nobody understands.
+                **({"authorization": f"Bearer {self._key}"} if self._key else {}),
                 "accept": "application/json",
                 "user-agent": scanner.AGENT,
             },
@@ -283,7 +285,12 @@ class Client:
                 ) from None
             raise Unavailable(tr("no connection ({error})", error=detail[:200])) from None
         if resp.status_code in (401, 403):
-            raise Unavailable(tr("it refused the key"), resp.status_code)
+            said_why = (
+                tr("it refused the key")
+                if self._key
+                else tr("OpsTend has no key for it: none is stored, or it cannot be read now")
+            )
+            raise Unavailable(said_why, resp.status_code)
         if resp.status_code == 413:
             raise TooLarge(tr("the request was too large for it"), 413)
         if resp.status_code == 429:
