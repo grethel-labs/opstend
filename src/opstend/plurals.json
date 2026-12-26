@@ -54,6 +54,9 @@
  "It publishes {count} ports to your network; OpsTend cannot tell which one is the API.": [
   "It publishes {count} port to your network; OpsTend cannot tell whether it is the API."
  ],
+ "Its update stopped halfway, and OpsTend tried {count} times to start it without success. See its latest job under Jobs, then start it.": [
+  "Its update stopped halfway, and OpsTend tried {count} time to start it without success. See its latest job under Jobs, then start it."
+ ],
  "Join {n} nodes into the cluster {name}": [
   "Join {n} node into the cluster {name}",
   "n"
@@ -131,6 +134,9 @@
  ],
  "Start the outbound proxy for {count} allowed hosts": [
   "Start the outbound proxy for {count} allowed host"
+ ],
+ "Starting it after the cut-off update failed {count} times in a row. The last error: {error}": [
+  "Starting it after the cut-off update failed {count} time. The last error: {error}"
  ],
  "The Directory did not answer within {seconds} seconds. Check that it is running, then try again.": [
   "The Directory did not answer within {seconds} second. Check that it is running, then try again.",
