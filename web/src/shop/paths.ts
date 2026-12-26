@@ -12,7 +12,8 @@ export function paths(t: ReturnType<typeof useT>, w: Workload) {
       : w.network.egress === "allowlist" ? `${hosts.slice(0, 3).join(", ")}${hosts.length > 3 ? " …" : ""}` || t("Selected hosts") : t("No internet"),
     ...w.connections.map((c) => `${c.to_workload}/${c.to_service}:${c.port}`),
   ];
-  const by = ports.map((p) => `${p.container}/${p.protocol}`).join(", ");
+  // The port people come in on: the host's, where it is not the application's own.
+  const by = ports.map((p) => `${w.host_ports?.[`${p.container}/${p.protocol}`] ?? p.container}/${p.protocol}`).join(", ");
   // Read aloud in place of the drawing: nothing open is a sentence of its own.
   const closedOut = w.network.egress === "none" && w.connections.length === 0;
   const label = [
