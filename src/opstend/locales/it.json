@@ -5031,6 +5031,7 @@
  "This secret is in OpenBao, and OpsTend has no way into it right now.": "Questo segreto è in OpenBao e al momento OpsTend non ha modo di accedervi.",
  "This secret is in OpenBao, which cannot give it now: {reason}": "Questo segreto è in OpenBao, che ora non può fornirlo: {reason}",
  "This secret is missing in OpenBao.": "Questo segreto manca in OpenBao.",
+ "This secret is still being moved from the sandbox to the application. Try again in a few minutes.": "Questo segreto è ancora in corso di spostamento dalla sandbox all'applicazione. Riprova tra qualche minuto.",
  "This server has no bridge to put the VM on.": "Questo server non ha alcun bridge a cui collegare la VM.",
  "This service cannot be added: {problem}": "Questo servizio non può essere aggiunto: {problem}",
  "This sheet is no longer offered at the start. You find it in the navigation under Help.": "Questo foglio non viene più proposto all'avvio. Lo trovi nella navigazione, sotto Aiuto.",

@@ -527,6 +527,8 @@ class Vault:
                 tr("This secret is in OpenBao, and OpsTend has no way into it right now.")
             )
         client.delete(doc["path"])
+        if doc.get("was"):  # moved from a sandbox: its earlier place (`workloads.refile`)
+            client.delete(doc["was"])
 
     def describe(self) -> list[dict[str, Any]]:
         """Metadata only, never values."""

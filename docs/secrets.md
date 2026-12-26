@@ -45,6 +45,13 @@ secrets) or `complete`; those that need a person first.
 every secret and every value of a subscription is only named in `left_out`. Given back
 to `POST /api/workloads/{id}/settings` it changes nothing but what differs.
 
+**Taken over from a sandbox.** When a sandbox is taken into operation, its secrets are
+moved under the application (`apps/<application>/`), so that its machine may read them.
+This happens shortly after the take-over succeeded; values and ids stay and nothing
+restarts. A take-over that fails leaves them where they are. The old place is deleted a
+few minutes later; OpsTend remembers it and moves a value back over if OpenBao is restored
+from a backup made before. Until a node has been updated, nothing is moved.
+
 ## A new OpsTend
 
 Right after the first account is created, OpsTend sets OpenBao up by itself - there is

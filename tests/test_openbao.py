@@ -155,6 +155,8 @@ class FakeBao:
             if request.method == "DELETE":
                 self.kv.pop(key, None)
                 return ok(status=204)
+            if request.method == "GET" and key not in self.kv:
+                return ok(status=404)  # as OpenBao: no such entry
             return ok({"data": {"keys": [k for k in self.kv if k.startswith(key)]}})
         return ok({"errors": [f"unknown {path}"]}, 404)
 

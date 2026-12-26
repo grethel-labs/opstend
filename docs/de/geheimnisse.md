@@ -49,6 +49,14 @@ brauchen, zuerst.
 Datei; jedes Secret und jeder Wert eines Abos wird nur in `left_out` genannt. An
 `POST /api/workloads/{id}/settings` zurückgegeben ändert sie nur, was abweicht.
 
+**Aus einer Sandbox übernommen.** Wird eine Sandbox in Betrieb genommen, legt OpsTend
+ihre Secrets unter der Anwendung ab (`apps/<application>/`), damit deren Maschine sie
+lesen darf. Das geschieht kurz nach der gelungenen Übernahme; Werte und IDs bleiben, und
+nichts startet neu. Scheitert die Übernahme, bleiben sie, wo sie sind. Der alte Ort wird
+einige Minuten später gelöscht; OpsTend merkt ihn sich und holt einen Wert herüber, wenn
+OpenBao aus einer Sicherung von davor wiederhergestellt wird. Solange ein Knoten noch
+nicht aktualisiert ist, wird nichts umgelegt.
+
 ## Ein neues OpsTend
 
 Gleich nachdem das erste Konto angelegt ist, richtet OpsTend OpenBao selbst ein - du

@@ -348,6 +348,22 @@ def node_reads(held: dict[str, Any], runner: Runner, vault: Vault) -> bool:
     )
 
 
+def _still_moving(store: Any, held: dict[str, Any]) -> str:
+    """Why a node cannot read a secret right after a take-over, in words; "" otherwise.
+    It is still filed under the sandbox that is gone, until the next round moves it
+    (`workloads.refile`)."""
+    owner = str(held.get("owner", "")).removeprefix("workload/")
+    if not owner.endswith("-sbx"):
+        return ""
+    sandbox = store.get("workload", owner)
+    if sandbox is not None and sandbox.get("state") != "removed":
+        return ""
+    return tr(
+        "This secret is still being moved from the sandbox to the application. Try again "
+        "in a few minutes."
+    )
+
+
 async def _undo(done: list[Command], runner: Runner) -> None:
     for prev in reversed(done):
         if prev.undo:
@@ -401,10 +417,16 @@ async def execute(
                 # That node cannot reach OpenBao (another site); a refusal is never
                 # worked around, only this.
                 res = None
+            except Exception as exc:
+                if why := _still_moving(store, held):
+                    await _undo(done, runner)
+                    raise RuntimeError(f"{cmd.describe}: {why}") from exc
+                raise
             if res is not None:
                 if res.code != 0 and cmd.check:
                     await _undo(done, runner)
-                    raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
+                    why = _still_moving(store, held) or res.stderr.strip()[:300] or res.code
+                    raise RuntimeError(f"{cmd.describe}: {why}")
                 done.append(cmd)
                 continue
         if cmd.stdin_secret:

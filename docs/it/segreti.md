@@ -50,6 +50,14 @@ quelle che hanno bisogno di una persona.
 file; ogni segreto e ogni valore di un abbonamento è solo nominato in `left_out`.
 Restituito a `POST /api/workloads/{id}/settings` cambia solo ciò che differisce.
 
+**Presi da una sandbox.** Quando una sandbox entra in funzione, OpsTend mette i suoi
+segreti sotto l'applicazione (`apps/<application>/`), così la sua macchina può leggerli.
+Avviene poco dopo una presa in carico riuscita; valori e identificativi restano e nulla si
+riavvia. Se la presa in carico fallisce, restano dove sono. Il vecchio posto viene
+cancellato qualche minuto dopo; OpsTend lo ricorda e riporta un valore se OpenBao viene
+ripristinato da un backup precedente. Finché un nodo non è aggiornato, non si sposta
+nulla.
+
 ## Un nuovo OpsTend
 
 Subito dopo la creazione del primo account, OpsTend configura OpenBao da solo - non devi
