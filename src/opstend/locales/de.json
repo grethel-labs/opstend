@@ -1250,6 +1250,7 @@
  "Fields": "Felder",
  "Fields: {fields}": "Felder: {fields}",
  "Files": "Dateien",
+ "Files in the volumes of {name} belong to a user range that neither a record nor the volume names, so nothing can say whose they were. Nothing was changed.": "In den Volumes von {name} gehören Dateien zu einem Benutzerbereich, den weder ein Vermerk noch das Volume nennt, deshalb lässt sich nicht sagen, wessen sie waren. Nichts wurde geändert.",
  "Fill from an identity plan": "Aus einem Identitätsplan ausfüllen",
  "Fill in the fields marked * to go on.": "Fülle die mit * markierten Felder aus, um weiterzugehen.",
  "Fill in what to publish and the host name first.": "Gib zuerst an, was veröffentlicht wird, und den Hostnamen.",

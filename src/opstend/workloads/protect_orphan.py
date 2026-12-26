@@ -90,6 +90,15 @@ async def _owner(machine: Linux, action: str, container: str) -> dict[str, Any]:
     if done.code != 0:
         if '"request"' in done.stderr:
             raise RuntimeError(machine._update_first())
+        if '"refused": "unknown"' in done.stderr:
+            raise RuntimeError(
+                tr(
+                    "Files in the volumes of {name} belong to a user range that neither a "
+                    "record nor the volume names, so nothing can say whose they were. Nothing "
+                    "was changed.",
+                    name=container.removesuffix(ASIDE),
+                )
+            )
         raise RuntimeError(volume_owner.explain(done.stderr, container))
     return dict(json.loads(done.stdout.strip().splitlines()[-1]))
 
@@ -103,6 +112,12 @@ async def _look(machine: Linux, container: str) -> dict[str, Any] | None:
     if seen.code != 0:
         return None
     return dict(json.loads(seen.stdout))
+
+
+def _why(exc: BaseException) -> str:
+    """The reason as it was said, still translatable where it was a sentence of OpsTend."""
+    said = exc.args[0] if len(exc.args) == 1 and isinstance(exc.args[0], str) else str(exc)
+    return said if len(said) <= 600 else said[:600]
 
 
 def _unreadable(name: str) -> str:
@@ -134,7 +149,7 @@ async def check(machine: Linux, name: str) -> dict[str, Any]:
         except PermissionError as exc:
             raise RuntimeError(
                 tr("{name} cannot be created anew. {why} Nothing was changed.",
-                   name=member, why=str(exc))
+                   name=member, why=_why(exc))
             ) from None  # fmt: skip
     return found
 
@@ -192,7 +207,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
                 tr(
                     "{name} is not created anew yet, and not everything could be put back. "
                     "Its data is closed to every container. Finish it from the finding. {why}",
-                    name=owner, why=str(exc)[:600],
+                    name=owner, why=_why(exc),
                 )
             ) from exc  # fmt: skip
         if not isinstance(exc, Exception):
@@ -200,7 +215,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
         raise RuntimeError(
             tr(
                 "{name} was not created anew; the old copy is back as it was. {why}",
-                name=name.removesuffix(ASIDE), why=str(exc)[:600],
+                name=name.removesuffix(ASIDE), why=_why(exc),
             )
         ) from None  # fmt: skip
     # From here on only forward: a new container may write its data.
@@ -212,7 +227,7 @@ async def run(machine: Linux, name: str, approved: list[str], volumes: list[str]
             tr(
                 "{name} has its protection and its data, but did not keep running. The "
                 "old copy stays stopped; do not start it. {why}",
-                name=name.removesuffix(ASIDE), why=str(exc)[:600],
+                name=name.removesuffix(ASIDE), why=_why(exc),
             )
         ) from None  # fmt: skip
     return await _finish(machine, members, old, moved)

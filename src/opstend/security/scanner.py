@@ -23,7 +23,7 @@ from typing import Any
 
 from opstend import __version__, agent_rules
 from opstend.core.models import Finding, FindingKind, Severity
-from opstend.i18n import I18nStr, tr, trn
+from opstend.i18n import I18nStr, joined, tr, trn
 from opstend.updates import versions
 
 # Who asks: the public services can tell OpsTend apart and limit it on its own.
@@ -391,12 +391,10 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
             elif item.unfinished:
                 name = item.name.removesuffix(agent_rules.SET_ASIDE)
                 title = tr("{name} is not created anew yet", name=name)
-                detail = " ".join(
-                    x for x in (
-                        tr("Creating it anew has begun and is not finished; the application stands."),
-                        item.blocked,
-                    ) if x
-                )  # fmt: skip
+                begun = tr(
+                    "Creating it anew has begun and is not finished; the application stands."
+                )
+                detail = joined([begun, item.blocked] if item.blocked else [begun], " ")
                 action = "container.adopt"
                 params = {"host": target, "name": name, **_moving(item)}
                 fix = tr("Finish it.")
@@ -410,7 +408,7 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
                 )
             else:
                 action = "container.remove_unprotected"
-                detail = f"{detail} {item.blocked}"
+                detail = joined([detail, item.blocked], " ")
                 fix = tr(
                     "Its original is gone, so it cannot be created anew. Remove it: its "
                     "volumes stay on the host with their data (podman volume ls) and can "

@@ -1519,7 +1519,8 @@ class Linux:
         try:
             found = await protect_orphan.check(self, item.name)
         except (RuntimeError, PermissionError) as exc:
-            return replace(item, blocked=str(exc), unfinished=begun)
+            # `args[0]` keeps the sentence translatable (`str` would fix its language).
+            return replace(item, blocked=exc.args[0] if exc.args else str(exc), unfinished=begun)
         return replace(
             item,
             members=tuple(found["members"]),

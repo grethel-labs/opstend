@@ -1250,6 +1250,7 @@
  "Fields": "Champs",
  "Fields: {fields}": "Champs : {fields}",
  "Files": "Fichiers",
+ "Files in the volumes of {name} belong to a user range that neither a record nor the volume names, so nothing can say whose they were. Nothing was changed.": "Dans les volumes de {name}, des fichiers appartiennent à une plage d'utilisateurs que ni une note ni le volume n'indiquent ; rien ne permet donc de dire à qui ils étaient. Rien n'a été modifié.",
  "Fill from an identity plan": "Remplir depuis un plan d’identité",
  "Fill in the fields marked * to go on.": "Remplissez les champs marqués * pour continuer.",
  "Fill in what to publish and the host name first.": "Indiquez d'abord ce qu'il faut publier et le nom d'hôte.",
