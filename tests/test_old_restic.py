@@ -4,6 +4,7 @@
 import os
 import re
 import shlex
+import shutil
 import subprocess
 
 import pytest
@@ -94,6 +95,9 @@ def as_014(argv, **options):
     return done
 
 
+real = pytest.mark.skipif(shutil.which("restic") is None, reason="restic is not installed")
+
+
 @pytest.fixture
 def stored(tmp_path, monkeypatch):
     """One snapshot of a folder whose name would mean something as a pattern."""
@@ -126,6 +130,7 @@ def tree(root):
     return out
 
 
+@real
 def test_an_old_restic_brings_a_folder_back_exactly_as_a_new_one_does(stored, tmp_path):
     new, old, item, folder = stored
     for restic, target in ((new, tmp_path / "new"), (old, tmp_path / "old")):
@@ -136,6 +141,7 @@ def test_an_old_restic_brings_a_folder_back_exactly_as_a_new_one_does(stored, tm
     assert "sub/empty" in tree(tmp_path / "old")
 
 
+@real
 def test_an_old_restic_says_when_the_folder_is_not_in_the_copy(stored, tmp_path):
     _, old, item, folder = stored
     (tmp_path / "old").mkdir()
@@ -145,6 +151,7 @@ def test_an_old_restic_says_when_the_folder_is_not_in_the_copy(stored, tmp_path)
     assert list((tmp_path / "old").iterdir()) == []
 
 
+@real
 def test_the_mark_is_followed_when_an_old_restic_does_not_say_the_new_name(stored):
     new, old, item, _ = stored
     marked = offsite._mark_verified(old, item["snapshot"], "app=x")

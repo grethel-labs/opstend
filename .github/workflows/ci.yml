@@ -134,11 +134,10 @@ jobs:
           echo "${SHA256}  /tmp/prometheus.tar.gz" | sha256sum --check -
           tar -xzf /tmp/prometheus.tar.gz -C /tmp
           echo "PROMTOOL=/tmp/prometheus-${PROMETHEUS}.linux-amd64/promtool" >> "$GITHUB_ENV"
-      - run: uv run pytest --ci-half ${{ matrix.half }} --durations=10
       - name: restic, pinned
-        if: matrix.half == 1
         env:
           # The oldest restic a supported host installs (Debian 12) and the newest release.
+          # On the PATH: the tests that need restic run with it instead of being skipped.
           RESTIC_VERSION: ${{ matrix.python == '3.12' && '0.14.0' || '0.20.0' }}
           SHA256: >-
             ${{ matrix.python == '3.12'
@@ -149,7 +148,10 @@ jobs:
           echo "${SHA256}  /tmp/restic.bz2" | sha256sum --check -
           bunzip2 /tmp/restic.bz2
           chmod +x /tmp/restic
-          echo "RESTIC=/tmp/restic" >> "$GITHUB_ENV"
+          mkdir /tmp/restic-bin && mv /tmp/restic /tmp/restic-bin/restic
+          echo /tmp/restic-bin >> "$GITHUB_PATH"
+          echo "RESTIC=/tmp/restic-bin/restic" >> "$GITHUB_ENV"
+      - run: uv run pytest --ci-half ${{ matrix.half }} --durations=10
       - name: Application backups in a real restic repository
         if: matrix.half == 1
         run: uv run pytest -m restic -n 0 -v -s tests/test_backup_store.py
