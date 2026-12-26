@@ -485,6 +485,25 @@ Sicherheits-Patches für Hosts werden im Wartungsfenster installiert, oder sofor
 die Einstellung für Sicherheitsupdates sagt (siehe unten). Alles andere (OpsTend, Proxmox,
 Firmware) läuft als ein abgestimmter Rollout, den du unter **Updates** startest.
 
+### Das eigene Update von OpsTend
+
+OpsTend schlägt sein eigenes Update vor: einen Rollout über alle Knoten auf die neueste
+Fassung, die seit einem Tag veröffentlicht ist (**Einstellungen**, **Automatik**, 0 bis 14
+Tage). Eine Person gibt ihn frei; unter **OpsTend selbst aktualisieren** kannst du ihn im
+Wartungsfenster von selbst laufen lassen. Eine neuere Fassung ersetzt einen Vorschlag, der
+noch wartet; ein freigegebener oder laufender Rollout wird nie ersetzt oder verdoppelt.
+Lehnst du eine Fassung ab oder scheitert ihr Rollout, kommt sie nicht wieder, erst eine
+neuere. **Betrieb** sagt, wie weit die Flotte zurückliegt.
+
+### Zurück auf eine ältere Fassung
+
+`sudo sh install.sh --version <älter>` fragt zuerst das laufende OpsTend, welche
+gespeicherten Einstellungen diese Fassung nicht behalten würde, etwa gesperrte Pfade eines
+veröffentlichten Namens, und nennt sie. Zurück geht es nur mit `--lose-newer-settings`, auch
+wenn es nicht prüfen kann (OpsTend läuft auf dem Rechner nicht). Ein Update, das von selbst
+zurückgeht, wird nie aufgehalten; was dabei nicht behalten wurde, steht auf **Betrieb** und
+im Auftrag.
+
 ### Updates von Linux-Rechnern
 
 OpsTend holt alle sechs Stunden die Paketlisten jedes Rechners (nach einem Fehler jede

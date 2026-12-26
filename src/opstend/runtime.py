@@ -110,6 +110,7 @@ from opstend.core.policy import (
     APART,
     DISRUPTIVE,
     ISLAND_BACKUPS,
+    OWN_UPDATE_WAIT,
     SECURITY_UPDATES,
     Autonomy,
     Category,
@@ -139,9 +140,10 @@ from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
-from opstend.selfmanage import resume
+from opstend.selfmanage import own_update, resume
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
+from opstend.selfmanage.proposal import Proposal
 from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
 from opstend.state import Fleet
 from opstend.subscriptions import changes
@@ -587,7 +589,7 @@ class Runtime:
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
             self.backend.progress = self.engine.progress
-        self._policy_raw: tuple[str | None, str | None, str | None] | None = None
+        self._policy_raw: tuple[str | None, str | None, str | None, str | None] | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
         self.probes: dict[str, list[ProbeResult]] = {}
@@ -1130,11 +1132,12 @@ class Runtime:
             self.governor.policy = stored_policy(*raw)
         return self.governor.policy
 
-    def _stored_policy(self) -> tuple[str | None, str | None, str | None]:
+    def _stored_policy(self) -> tuple[str | None, str | None, str | None, str | None]:
         return (
             self.store.meta("policy"),
             self.store.meta(SECURITY_UPDATES),
             self.store.meta(ISLAND_BACKUPS),
+            self.store.meta(OWN_UPDATE_WAIT),
         )
 
     async def save_policy(self, policy: Policy) -> None:
@@ -1146,6 +1149,8 @@ class Runtime:
         await self.write({"op": "meta", "key": SECURITY_UPDATES, "value": timing})
         backups = "true" if policy.island_backups else "false"
         await self.write({"op": "meta", "key": ISLAND_BACKUPS, "value": backups})
+        wait = repr(policy.own_update_wait_days)
+        await self.write({"op": "meta", "key": OWN_UPDATE_WAIT, "value": wait})
         self.governor.policy = policy
         self._policy_raw = self._stored_policy()
 
@@ -2700,9 +2705,39 @@ class Runtime:
                     log.warning("push to a browser of %s not delivered: %s", sub.user, exc)
                     break
 
+    async def _own_update(self, nodes: list[Node]) -> list[Proposal]:
+        """The proposal to update OpsTend itself, and the note of what is not proposed
+        again (see selfmanage.own_update)."""
+        if self.demo or not self.config.updates.check:
+            return []
+        jobs = self.engine.list()
+        was = self.store.meta(own_update.SKIP_META) or ""
+        skip = own_update.declined(jobs, was)
+        if skip != was:
+            await self.write({"op": "meta", "key": own_update.SKIP_META, "value": skip})
+        weak = self.raft.weak
+        host = (self.store.get("node", weak) or {}).get("host_id") if weak else None
+        return own_update.propose(
+            note=releases.known(self.store.meta(releases.META)),
+            nodes=nodes,
+            jobs=jobs,
+            wait=self.policy.own_update_wait_days,
+            skip=skip,
+            voters=list(self.raft.voters),
+            weak=weak,
+            weak_host=host if isinstance(host, str) else None,
+            leader=self.raft.leader_id,
+            now=datetime.now(UTC),
+        )
+
     async def check_releases(self) -> dict[str, Any]:
         """Ask now which OpsTend release is the newest."""
-        record = await asyncio.to_thread(releases.look, self.config.updates.channel)
+        record = await asyncio.to_thread(
+            releases.look,
+            self.config.updates.channel,
+            since=releases.oldest(n.version for n in self.fleet().nodes()),
+            before=releases.known(self.store.meta(releases.META)),
+        )
         value = json.dumps(record, sort_keys=True)
         await self.write({"op": "meta", "key": releases.META, "value": value})
         return record
@@ -3264,6 +3299,7 @@ class Runtime:
             + directory_backup.wanted(self)
             if configured
             else [],
+            own_update=await self._own_update(fleet.nodes()),
             vulnerability_gap=str(vulndata.gap_sentence(self)),
             names={
                 **{h.id: h.name for h in fleet.hosts()},

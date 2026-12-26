@@ -185,6 +185,9 @@ def should_move(info: Any) -> bool:
     )
 
 
+LIST_PAGES = 5  # pages of 100 releases read to see how far a node lags
+
+
 @dataclass
 class Release:
     version: str
@@ -192,6 +195,7 @@ class Release:
     sums_url: str
     sums_bundle_url: str
     prerelease: bool
+    published: str = ""  # ISO time, "" where the answer named none
 
     @property
     def wheel_name(self) -> str:
@@ -226,6 +230,7 @@ def pick_release(releases: list[dict[str, Any]], channel: str = "stable") -> Rel
             assets["SHA256SUMS"],
             assets["SHA256SUMS.sigstore.json"],
             bool(rel.get("prerelease")),
+            str(rel.get("published_at") or ""),
         )
         if best is None or newer(cand.version, best.version):
             best = cand
@@ -417,16 +422,40 @@ def read_result(root: Path = Path("/opt/opstend")) -> dict[str, Any] | None:
     return found if isinstance(found, dict) else None
 
 
+def lost_by_going_back(release: Path, version: str, run: Any = subprocess.run) -> list[list[str]]:
+    """What the release in `release` stored that `version` will not keep, as it says
+    itself (`opstend newer-settings`); empty where it cannot tell. Never raises: the way
+    back is taken whatever this says."""
+    try:
+        done = run(
+            [str(release / "bin" / "opstend"), "newer-settings", "--than", version, "--json"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return [[str(n)[:200], str(c)[:40]] for n, c in json.loads(done.stdout)][:50]
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return []
+
+
 def write_result(
-    root: Path, version: str, ok: bool, message: str = "", jobs: list[str] | None = None
+    root: Path,
+    version: str,
+    ok: bool,
+    message: str = "",
+    jobs: list[str] | None = None,
+    lost: list[list[str]] | None = None,
 ) -> None:
-    """`jobs`: what still ran, so that OpsTend was not restarted (see `JobsStillRun`)."""
+    """`jobs`: what still ran, so that OpsTend was not restarted (see `JobsStillRun`).
+    `lost`: what the earlier version no longer keeps after going back to it."""
     record = {
         "version": version,
         "ok": ok,
         "message": message[:500],
         "at": datetime.now(UTC).isoformat(),
         **({"jobs": jobs[:20]} if jobs else {}),
+        **({"lost": lost} if lost else {}),
     }
     path = root / RESULT
     part = path.with_suffix(".part")
@@ -585,6 +614,33 @@ class SelfUpdater:
             resp.raise_for_status()
             rel = pick_release(resp.json(), channel)
         return rel if rel and newer(rel.version, self.current) else None
+
+    def listed(self, since: str, channel: str = "stable") -> list[Release] | None:
+        """Every release newer than `since`, with when it was published, newest first;
+        None where GitHub's API refuses the question (too many from this address), whose
+        other pages name no dates. At most `LIST_PAGES` pages of 100 are read."""
+        found: list[Release] = []
+        for page in range(1, LIST_PAGES + 1):
+            resp = self.client.get(
+                f"https://api.github.com/repos/{REPO}/releases",
+                params={"per_page": 100, "page": page},
+            )
+            if limited(resp):
+                return None
+            resp.raise_for_status()
+            batch = resp.json()
+            older = False
+            for entry in batch:
+                rel = pick_release([entry], channel)
+                if rel is None:
+                    continue
+                if newer(rel.version, since):
+                    found.append(rel)
+                else:
+                    older = True
+            if older or len(batch) < 100:
+                break
+        return found
 
     def _newest_without_api(self, channel: str) -> Release | None:
         """GitHub's API allows 60 questions an hour per address without an account -
@@ -816,6 +872,7 @@ class SelfUpdater:
         os.umask(0o022)  # the unprivileged service must be able to read the release
         installed = self.layout.root == Path("/opt/opstend")
         healthy_now = False
+        lost: list[list[str]] = []
         try:
             dest = self.stage(rel)
             # Installed and ready: say so, let running jobs finish, then restart.
@@ -828,6 +885,7 @@ class SelfUpdater:
             restart_service()
             if not healthy(health_url, version=rel.version):
                 if previous:
+                    lost = lost_by_going_back(dest, previous)
                     self.layout.switch(previous)
                     if installed:
                         install_units(self.layout.releases / previous)
@@ -839,7 +897,7 @@ class SelfUpdater:
             healthy_now = True
         except Exception as exc:
             jobs = exc.jobs if isinstance(exc, JobsStillRun) else None
-            write_result(self.layout.root, rel.version, False, str(exc), jobs)
+            write_result(self.layout.root, rel.version, False, str(exc), jobs, lost)
             raise
         finally:
             if not healthy_now:

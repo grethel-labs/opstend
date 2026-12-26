@@ -47,6 +47,7 @@ from opstend.selfmanage import (
     app_updates,
     backups,
     known_causes,
+    own_update,
     recovery,
     resume,
     security_timing,
@@ -153,6 +154,8 @@ class Observations:
     way_backs: dict[str, Way] = field(default_factory=dict)
     # What OpsTend's own system services need (see selfmanage.system_services).
     system_services: list[dict[str, Any]] = field(default_factory=list)
+    # OpsTend's own update (see selfmanage.own_update): none or one.
+    own_update: list[Proposal] = field(default_factory=list)
     # While there is no usable vulnerability data: since when and why, in one sentence
     # (vulndata.gap_sentence). Decisions that rest on the data say it.
     vulnerability_gap: str = ""
@@ -801,6 +804,7 @@ class Reconciler:
             obs.legacy_target,
         )
         out += system_services.propose(obs.system_services)
+        out += obs.own_update
         if any(w.get("cut_off") for w in obs.workloads):
             out += resume.propose(obs.workloads, self.engine.list(), obs.nodes, now, obs.name)
         if obs.vulnerability_gap:
@@ -962,6 +966,11 @@ class Reconciler:
                 continue  # a person prepared it (with the key, so that it is not made twice)
             if job.idempotency_key.startswith(FOLLOWED):
                 continue  # a subscription's follow-up: made by its sync, not offered here
+            if job.idempotency_key.startswith(own_update.KEY):
+                # An approved or planned rollout of OpsTend is never taken back.
+                if job.state == JobState.AWAITING_APPROVAL:
+                    await self.engine.withdraw(job.id, tr("No longer needed."))
+                continue
             waiting = job.state == JobState.AWAITING_APPROVAL or (
                 job.state == JobState.SCHEDULED
                 and job.not_before is not None

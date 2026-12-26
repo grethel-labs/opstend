@@ -422,6 +422,24 @@ enseguida, según diga el ajuste de las actualizaciones de seguridad (ver abajo)
 demás (OpsTend, Proxmox, firmware) se hace en un despliegue coordinado que inicias en
 **Actualizaciones**.
 
+### La actualización de OpsTend
+
+OpsTend propone su propia actualización: un despliegue en todos los nodos hasta la versión
+más reciente publicada hace al menos un día (**Ajustes**, **Automatización**, de 0 a 14
+días). La aprueba una persona; en **Actualizar OpsTend** puedes dejar que se ejecute sola en
+la ventana de mantenimiento. Una versión más reciente sustituye una propuesta que aún espera;
+un despliegue aprobado o en curso nunca se sustituye ni se duplica. Una versión que rechazas,
+o cuyo despliegue falla, no se vuelve a proponer, solo una más reciente. **Operaciones** dice
+cuánto se ha quedado atrás la flota.
+
+### Volver a una versión anterior
+
+`sudo sh install.sh --version <anterior>` pregunta primero al OpsTend en marcha qué ajustes
+guardados no conservaría esa versión, como las rutas bloqueadas de un nombre publicado, y los
+nombra. Solo vuelve con `--lose-newer-settings`, también cuando no puede comprobarlo (OpsTend
+no está en marcha en esa máquina). Una actualización que vuelve atrás por sí sola nunca se
+detiene; lo que ya no se conservó se dice en **Operaciones** y en su tarea.
+
 ### Actualizaciones de máquinas Linux
 
 OpsTend descarga las listas de paquetes de cada máquina cada seis horas (tras un fallo,

@@ -425,6 +425,25 @@ Le patch di sicurezza per gli host si installano nella finestra di manutenzione,
 come dice l'impostazione per gli aggiornamenti di sicurezza (vedi sotto). Tutto il resto
 (OpsTend, Proxmox, firmware) passa per un rollout coordinato che avvii in **Aggiornamenti**.
 
+### L’aggiornamento di OpsTend
+
+OpsTend propone il proprio aggiornamento: un rollout su tutti i nodi alla versione più recente
+pubblicata da almeno un giorno (**Impostazioni**, **Automazione**, da 0 a 14 giorni). Lo
+approva una persona; sotto **Aggiornare OpsTend** puoi lasciarlo eseguire da solo nella
+finestra di manutenzione. Una versione più recente sostituisce una proposta che aspetta
+ancora; un rollout approvato o in corso non viene mai sostituito né raddoppiato. Una versione
+che rifiuti, o il cui rollout fallisce, non viene più proposta, solo una più recente.
+**Operazioni** dice di quanto la flotta è rimasta indietro.
+
+### Tornare a una versione precedente
+
+`sudo sh install.sh --version <precedente>` chiede prima all’OpsTend in esecuzione quali
+impostazioni salvate quella versione non conserverebbe, come i percorsi bloccati di un nome
+pubblicato, e le nomina. Torna indietro solo con `--lose-newer-settings`, anche quando non può
+verificarlo (OpsTend non è in esecuzione sulla macchina). Un aggiornamento che torna indietro
+da solo non viene mai fermato; ciò che non è stato conservato è detto in **Operazioni** e nel
+suo lavoro.
+
 ### Aggiornamenti delle macchine Linux
 
 OpsTend scarica gli elenchi dei pacchetti di ogni macchina ogni sei ore (dopo un

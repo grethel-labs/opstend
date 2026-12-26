@@ -4,6 +4,7 @@
 #   curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 #   sudo sh install.sh --version 0.3.0 --join opstend1.<fingerprint>.<secret>
 #   sudo sh install.sh --apply setup.yaml     # set up (or join) as described in a file
+#   sudo sh install.sh --version 0.3.0 --lose-newer-settings   # go back, see below
 #
 # What it does, in order:
 #   1. detects architecture (amd64, arm64, armv7, ppc64le, s390x, riscv64, 386), distribution
@@ -15,6 +16,8 @@
 #   5. installs and starts the services: `opstend` (web app, API, automation; unprivileged)
 #      and `opstend-agent` (root, Unix socket only).
 # Re-running the script upgrades in place and keeps the previous release for rollback.
+# An earlier version does not keep settings that only a newer one knows. The installer
+# names them and goes back only with --lose-newer-settings.
 set -eu
 
 REPO="grethel-labs/opstend"
@@ -33,6 +36,7 @@ SERVICE="yes"
 APPLY=""
 STAGE="no"
 CORE=""
+LOSE="no"
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31mopstend\033[0m %s\n' "$*" >&2; exit 1; }
@@ -50,8 +54,9 @@ while [ $# -gt 0 ]; do
     --wheel) WHEEL_FILE="$2"; shift 2 ;;        # install a local wheel (CI, air-gapped)
     --no-service) SERVICE="no"; shift ;;        # install only; do not set up services
     --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
+    --lose-newer-settings) LOSE="yes"; shift ;;
     --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
-    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
 done
@@ -183,6 +188,29 @@ else
   fi
   (cd "$TMP" && grep " $WHEEL\$" SHA256SUMS | sha256sum -c - >/dev/null) || die "checksum mismatch for $WHEEL"
   say "checksum verified"
+fi
+
+# Going back to an earlier version: what would that version not keep of what is stored here?
+# The running OpsTend says so, by name. It stays as it is when it cannot tell, too.
+running() {
+  if [ "$INIT" = "systemd" ]; then systemctl is-active -q opstend.service
+  else rc-service opstend status >/dev/null 2>&1; fi
+}
+NOW="$(basename "$(readlink "$PREFIX/current" 2>/dev/null || true)")"
+if [ -n "$NOW" ] && [ -x "$PREFIX/current/bin/python" ] && "$PREFIX/current/bin/python" -I -c '
+import sys
+from opstend.updates.selfupdate import newer
+sys.exit(not newer(sys.argv[1], sys.argv[2]))' "$NOW" "$VERSION" 2>/dev/null; then
+  if running && LOST="$("$PREFIX/current/bin/opstend" newer-settings --than "$VERSION" 2>/dev/null)"; then
+    if [ -n "$LOST" ]; then
+      say "going back from $NOW to $VERSION: the earlier version would no longer keep this:"
+      printf '%s\n' "$LOST" | sed 's/^/    /'
+      [ "$LOSE" = "yes" ] || die "nothing was changed. To go back anyway, add --lose-newer-settings"
+    fi
+  else
+    say "going back from $NOW to $VERSION: it could not be checked what the earlier version would no longer keep (OpsTend is not running here, or too old to say)"
+    [ "$LOSE" = "yes" ] || die "nothing was changed. To go back anyway, add --lose-newer-settings"
+  fi
 fi
 
 # uv and a standalone Python: identical behaviour on every distribution and architecture.

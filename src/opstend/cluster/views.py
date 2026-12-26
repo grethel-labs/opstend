@@ -17,7 +17,7 @@ import json
 from typing import Any
 
 from opstend.core.models import Trust, trust_of
-from opstend.core.policy import APART, ISLAND_BACKUPS, Policy
+from opstend.core.policy import APART, ISLAND_BACKUPS, OWN_UPDATE_WAIT, Policy
 from opstend.core.store import Store
 
 FEATURE = "view"  # a node whose version can live from a view
@@ -73,6 +73,8 @@ def view_for(store: Store, node_id: str) -> dict[str, Any]:
     meta["policy"] = store.meta("policy") or Policy().model_dump_json(exclude=set(APART))
     if (backups := store.meta(ISLAND_BACKUPS)) is not None:
         meta[ISLAND_BACKUPS] = backups
+    if (wait := store.meta(OWN_UPDATE_WAIT)) is not None:
+        meta[OWN_UPDATE_WAIT] = wait
     return {"docs": {k: v for k, v in docs.items() if v}, "meta": meta}
 
 

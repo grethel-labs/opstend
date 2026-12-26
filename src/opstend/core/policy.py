@@ -41,6 +41,10 @@ class Category(StrEnum):
     # Settings of the containers OpsTend runs beside applications (such as the port
     # forwarders) that cannot change in place: made anew, in the maintenance window.
     MAINTENANCE = "maintenance"
+    # The update of OpsTend itself to a newer release. Its own area, so that a fleet
+    # which installs feature updates by itself is not asked nothing about its own
+    # controllers.
+    OPSTEND = "opstend"
 
 
 DISRUPTIVE = {
@@ -50,6 +54,7 @@ DISRUPTIVE = {
     Category.NETWORK,
     Category.HARDENING,
     Category.MAINTENANCE,
+    Category.OPSTEND,
 }
 
 
@@ -65,7 +70,8 @@ SECURITY_UPDATES = "security_updates"
 ISLAND_BACKUPS = "island_backups"
 # Settings kept apart from the stored policy: a node of an earlier version reads the
 # policy strictly and, during a rollout, must still read the one it knows.
-APART = frozenset({SECURITY_UPDATES, ISLAND_BACKUPS})
+OWN_UPDATE_WAIT = "own_update_wait_days"
+APART = frozenset({SECURITY_UPDATES, ISLAND_BACKUPS, OWN_UPDATE_WAIT})
 
 
 class SecurityTiming(StrEnum):
@@ -121,6 +127,7 @@ class Policy(Model):
             Category.SANDBOX: Autonomy.AUTO,
             Category.SYSTEM: Autonomy.AUTO,
             Category.MAINTENANCE: Autonomy.AUTO,
+            Category.OPSTEND: Autonomy.PROPOSE,
         }
     )
     budget: Budget = Field(default_factory=Budget)
@@ -151,6 +158,10 @@ class Policy(Model):
                 **autonomy,
                 Category.HARDENING.value: autonomy.get(Category.NETWORK.value, Autonomy.PROPOSE),
             }
+        # One stored before `opstend` existed: a person approves, whatever the rule for
+        # feature updates says. An update of OpsTend never turns that on by itself.
+        if Category.OPSTEND.value not in autonomy and autonomy:
+            autonomy = {**autonomy, Category.OPSTEND.value: Autonomy.PROPOSE}
         return autonomy
 
     require_backup_before_disruptive: bool = True
@@ -158,6 +169,13 @@ class Policy(Model):
     # machine at their usual schedule (see selfmanage.island). Off by default: such a
     # copy does not survive the loss of the machine, and it takes room on it.
     island_backups: bool = False
+    own_update_wait_days: float = Field(
+        default=1,
+        ge=0,
+        le=14,
+        description="How long a release of OpsTend has been published before OpsTend "
+        "proposes it (days; 0: at once). The button on Updates always takes the newest.",
+    )
     # Absent in policies saved before it existed: today's rule (known exploited at once).
     security_updates: SecurityUpdates = Field(
         default_factory=SecurityUpdates,
@@ -167,7 +185,10 @@ class Policy(Model):
 
 
 def stored(
-    policy: str | None, security_updates: str | None, island_backups: str | None = None
+    policy: str | None,
+    security_updates: str | None,
+    island_backups: str | None = None,
+    own_update_wait: str | None = None,
 ) -> Policy:
     """The policy as the replicated store keeps it: the policy, and apart from it the
     settings for security updates (`SECURITY_UPDATES`) and for backups while cut off
@@ -177,6 +198,8 @@ def stored(
         found.security_updates = SecurityUpdates.model_validate_json(security_updates)
     if island_backups:
         found.island_backups = island_backups == "true"
+    if own_update_wait:
+        found.own_update_wait_days = float(own_update_wait)
     return found
 
 

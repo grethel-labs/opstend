@@ -185,6 +185,13 @@ def _areas() -> list[tuple[str, str, str]]:
         ("reschedule", tr("Move roles and workloads"), ""),
         ("patch", tr("Security updates"), ""),
         ("upgrade", tr("Feature updates and firmware"), ""),
+        (
+            "opstend",
+            tr("Update OpsTend itself"),
+            tr(
+                "A newer release of OpsTend, one rollout across all nodes. With “propose” you approve it; with “do it” it runs in the maintenance window."
+            ),
+        ),
         ("quarantine", tr("Take exposed services offline"), ""),
         ("network", tr("Network changes"), ""),
         (
@@ -245,6 +252,10 @@ class Automation(Group):
                     tr("A node cut off from the cluster backs up its applications to its own machine"),
                     Kind.YES_NO, ("island_backups",),
                     tr("Off by default: a copy on the same machine does not protect against losing the machine, it takes room there, and the application stops for a moment as with every backup. It helps when a node can be cut off for days.")),
+            Setting("automation/own-update-wait", tr("Wait before proposing a new OpsTend release (days)"),
+                    Kind.NUMBER, ("own_update_wait_days",),
+                    tr("How long a release has been published before OpsTend proposes it. 0: at once. The button on Updates always takes the newest."),
+                    {"min": 0, "max": 14}),
             Setting("automation/backup-first", tr("Back up before changes that interrupt something"),
                     Kind.YES_NO, ("require_backup_before_disruptive",)),
             *(Setting(f"automation/areas/{area}", _in(own, name), Kind.CHOICE,

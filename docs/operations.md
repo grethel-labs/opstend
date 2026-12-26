@@ -471,6 +471,23 @@ Security patches for hosts install in the maintenance window, or at once as the 
 for security updates says (see below). Everything else (OpsTend, Proxmox, firmware) runs
 as one coordinated rollout that you start under **Updates**.
 
+### OpsTend's own update
+
+OpsTend proposes the update of itself: one rollout across all nodes to the newest release
+that has been out for a day (**Settings**, **Automation**, 0 to 14 days). A person approves
+it; under **Update OpsTend itself** you can let it run by itself in the maintenance window.
+A newer release replaces a proposal that still waits; an approved or running rollout is
+never replaced or doubled. A release you turn down, or whose rollout fails, is not proposed
+again, only a newer one. **Operations** says how far the fleet is behind.
+
+### Going back to an earlier version
+
+`sudo sh install.sh --version <earlier>` first asks the running OpsTend which stored
+settings that version would not keep, such as blocked paths of a published name, and names
+them. It goes back only with `--lose-newer-settings`, also when it cannot check (OpsTend is
+not running on this machine). An update that goes back by itself is never stopped; what was
+no longer kept is said on **Operations** and on its job.
+
 ### Updates of Linux machines
 
 OpsTend fetches each machine's package lists every six hours (after a failure, every

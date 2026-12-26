@@ -18,6 +18,7 @@ import { OnGround } from "../look/zorec/Figure";
 import { MachineBox } from "./systems/box";
 import { byUrgency, hostState } from "./systems/words";
 import type { OwnBackupState } from "./OwnBackup";
+import { OwnLag, type Lag } from "../components/OwnLag";
 import "./operations.css";
 
 export type Incident = { id: string; target: string; title: string; detail: string; severity: string; state: string; job_id: string | null };
@@ -27,6 +28,8 @@ export type Overview = Omit<FleetState, "incidents" | "unhealthy" | "decisions" 
   capacity: { cpu_cores: number; memory_mb: number; memory_used_mb: number; disk_gb: number; disk_used_gb: number; measured: number };
   sites: { name: string; hosts: number; ok: number; workloads: number; stale: number }[];
   insights: Insight[]; activity: AuditEntry[];
+  /** How far OpsTend lags behind its releases; null before the first look. */
+  own_update?: Lag | null;
   /** Applications to look at without hurry: a restore test that restored the data but did not start the application. */
   app_insights?: { id: string; workload: string; title: string; detail: string; severity: string }[];
   cluster: { role: string; term: number; leader: string | null; voters: string[]; nodes: number; quorum?: boolean };
@@ -74,6 +77,7 @@ export function Operations() {
         </div>
       )}
       <FirstStepsHint />
+      <OwnLag lag={data.own_update} />
 
       {data.working.length > 0 && <Working jobs={data.working} />}
       <Attention data={data} flow={flow} />

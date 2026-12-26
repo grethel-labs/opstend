@@ -30,16 +30,45 @@ META = "releases"  # {"latest": "1.2.3" | "", "checked_at": iso, "error": str, "
 FEATURE = "self-update"
 
 
-def look(channel: str = "stable", client: httpx.Client | None = None) -> dict[str, Any]:
-    """Ask for the newest release. Never raises: a failed look is a fact to show."""
-    record = {"latest": "", "error": "", "channel": channel,
-              "checked_at": datetime.now(UTC).isoformat()}  # fmt: skip
+def look(
+    channel: str = "stable",
+    client: httpx.Client | None = None,
+    since: str = "",
+    before: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Ask for the newest release, and with `since` (the oldest version a node runs) for
+    every release after it with its date. Never raises: a failed look is a fact to show.
+    What the last look (`before`) listed stays while this one cannot say."""
+    record: dict[str, Any] = {"latest": "", "error": "", "channel": channel,
+                              "checked_at": datetime.now(UTC).isoformat()}  # fmt: skip
+    kept = (before or {}).get("releases") if (before or {}).get("channel") == channel else None
     try:
-        found = SelfUpdater(Layout(), "0.0.0", client=client).check(channel)
-        record["latest"] = found.version if found else ""
+        updater = SelfUpdater(Layout(), "0.0.0", client=client)
+        found = updater.listed(since, channel) if since else None
+        if found is not None:
+            kept = [[r.version, r.published] for r in found]
+        if found:
+            record["latest"] = found[0].version
+        else:
+            newest = updater.check(channel)
+            record["latest"] = newest.version if newest else ""
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
         record["error"] = f"{type(exc).__name__}: {exc}"[:300]
+    if kept is not None:
+        record["releases"] = kept
     return record
+
+
+def oldest(versions: Iterable[str]) -> str:
+    """The oldest of these versions; "" without one that can be compared."""
+    best = ""
+    for v in versions:
+        try:
+            if v and (not best or newer(best, v)):
+                best = v
+        except ValueError:
+            continue
+    return best
 
 
 def known(meta: str | None) -> dict[str, Any]:
