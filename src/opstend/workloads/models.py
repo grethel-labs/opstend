@@ -568,6 +568,7 @@ def promote(sandbox: Workload) -> Workload:
         state=WorkloadState.DRAFT,
         has_data=False,
         guest=None,  # the sandbox's machine goes with the sandbox (#900)
+        host_ports={},  # the port it gave way to is the application's again
         expires_at=None,
         sandbox_of=None,
         production_network=None,

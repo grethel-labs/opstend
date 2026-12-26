@@ -31,6 +31,7 @@ from opstend.workloads.models import (
     DeviceKind,
     DeviceRequest,
     Egress,
+    Environment,
     Workload,
     WorkloadState,
     scope_text,
@@ -226,11 +227,25 @@ def host_ports_on(
     `MOVED_PORTS`: the one it was given before while no other application or OpsTend uses
     it (its own container may hold it now), else the first one nothing uses, including
     what the host reports as listening. Elsewhere, and for the entry itself: none.
+
+    A sandbox runs beside the application it is a copy of, so it gives way to every
+    application on the host, not only to the entry: to its original even while that one
+    holds no room (removed, to be installed again), and to OpsTend and SSH.
     """
     if w.listen_all:
         return {}
     peers = [o for o in others if o.id != w.id]
     held = entry_ports(host.id, peers)
+    if w.environment == Environment.SANDBOX:
+        here = w.bind(host.address)
+        held |= set(TAKEN_PORTS)
+        for o in peers:
+            if (
+                o.host_id == host.id
+                and (holds_room(o) or o.id == w.sandbox_of)
+                and (o.bind(host.address) == here or EVERY_ADDRESS in (o.bind(host.address), here))
+            ):
+                held.update(published(o))
     wanted = [(port, protocol) for port, protocol in own_ports(w) if (port, protocol) in held]
     if not wanted:
         return {}

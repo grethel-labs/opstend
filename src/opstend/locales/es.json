@@ -6818,7 +6818,7 @@
  "{speed} tokens/s in the last answer": "{speed} tokens/s en la última respuesta",
  "{src_name} can reach {dst_name}": "{src_name} puede llegar a {dst_name}",
  "{step}: a port is already used by another program on this host. Choose another host, or let that program use another port or one address only, then try again.": "{step}: un puerto ya lo usa otro programa en este host. Elige otro host o haz que ese programa use otro puerto o una sola dirección y vuelve a intentarlo.",
- "{step}: port {port} on {address} is already used by {program}. Choose another host, or let {program} use another port or one address only, then try again.": "{step}: el puerto {port} en {address} ya lo usa {program}. Elige otro host o haz que {program} use otro puerto o una sola dirección y vuelve a intentarlo.",
+ "{step}: port {port} on {address} is not free. Already listening there: {program}. Choose another host, or give what listens there another port or one address only, then try again.": "{step}: el puerto {port} en {address} no está libre. Ahí ya escucha: {program}. Elige otro host o configura ahí otro puerto o una sola dirección, y vuelve a intentarlo.",
  "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if you can, then approve it to try again.": "{summary}. OpsTend dejó de intentarlo por sí mismo. Mira la tarea, corrige la causa si puedes y luego apruébala para volver a intentarlo.",
  "{summary}. OpsTend stopped trying by itself. {reason}": "{summary}. OpsTend dejó de intentarlo por sí mismo. {reason}",
  "{system} gets no security updates any more": "{system} ya no recibe actualizaciones de seguridad",

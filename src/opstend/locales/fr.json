@@ -6818,7 +6818,7 @@
  "{speed} tokens/s in the last answer": "{speed} jetons/s dans la dernière réponse",
  "{src_name} can reach {dst_name}": "{src_name} peut atteindre {dst_name}",
  "{step}: a port is already used by another program on this host. Choose another host, or let that program use another port or one address only, then try again.": "{step} : un port est déjà utilisé par un autre programme sur cet hôte. Choisissez un autre hôte, ou faites utiliser à ce programme un autre port ou une seule adresse, puis réessayez.",
- "{step}: port {port} on {address} is already used by {program}. Choose another host, or let {program} use another port or one address only, then try again.": "{step} : le port {port} sur {address} est déjà utilisé par {program}. Choisissez un autre hôte, ou faites utiliser à {program} un autre port ou une seule adresse, puis réessayez.",
+ "{step}: port {port} on {address} is not free. Already listening there: {program}. Choose another host, or give what listens there another port or one address only, then try again.": "{step} : le port {port} sur {address} n'est pas libre. Il est déjà écouté par : {program}. Choisissez un autre hôte, ou réglez là un autre port ou une seule adresse, puis réessayez.",
  "{summary}. OpsTend stopped trying by itself. Look at the job, fix the cause if you can, then approve it to try again.": "{summary}. OpsTend a cessé de réessayer de lui-même. Consultez la tâche, corrigez la cause si vous le pouvez, puis approuvez-la pour réessayer.",
  "{summary}. OpsTend stopped trying by itself. {reason}": "{summary}. OpsTend a cessé de réessayer de lui-même. {reason}",
  "{system} gets no security updates any more": "{system} ne reçoit plus de mises à jour de sécurité",
