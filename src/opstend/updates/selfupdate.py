@@ -375,6 +375,39 @@ def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> N
         subprocess.run(["systemctl", "daemon-reload"], check=True)  # noqa: S607
 
 
+def install_scripts(release: Path, scripts: Path = Path("/etc/init.d")) -> None:
+    """The same for OpenRC, whose scripts the agent brings up to date when it starts: the
+    updater that switches to a release is the one of the release before.
+    """
+    if SYSTEMD.is_dir():
+        return
+    for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/openrc")):
+        for name in ("opstend", "opstend-agent"):
+            target = scripts / name
+            if not (source / name).is_file() or not target.is_file():
+                continue
+            text = (source / name).read_text()
+            if "serve --demo --config" in target.read_text():
+                text = text.replace("serve --config", "serve --demo --config")
+            if text != target.read_text():
+                _replace(target, text)
+
+
+def _replace(target: Path, text: str) -> None:
+    """Write beside it and rename: a cut-off write leaves the script as it was, never
+    half a script. Mode and owner stay."""
+    was = target.stat()
+    part = target.with_name(f".{target.name}.new")
+    try:
+        part.write_text(text)
+        os.chmod(part, was.st_mode & 0o7777)
+        if os.geteuid() == 0:
+            os.chown(part, was.st_uid, was.st_gid)
+        os.replace(part, target)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def read_result(root: Path = Path("/opt/opstend")) -> dict[str, Any] | None:
     """How the last update on this machine went."""
     try:

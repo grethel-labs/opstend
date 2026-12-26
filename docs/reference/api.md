@@ -2243,7 +2243,9 @@ Body (`Trial`):
 Use a vulnerability data service that runs elsewhere. It is tested at once
 (status and a real query, `tested`); only for a service that answers a job is
 prepared (`202`), and it is tested again before it is saved. The key is stored
-encrypted and never shown again; a new address needs the key again.
+encrypted and never shown again; a new address needs the key again. While
+OpsTend sets up its own service (`pending`), your choice stays: that setup
+does not switch to the new service.
 
 Role: **admin**.
 

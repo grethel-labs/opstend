@@ -781,7 +781,8 @@ def test_an_update_stopped_by_a_reboot_leaves_the_application_failed_not_updatin
     rt, job, other = asyncio.run(run())
     assert job.state == JobState.FAILED
     after = rt.store.get("workload", "kuma")
-    assert after["state"] == "failed" and "Start it" in after["message"]
+    assert after["state"] == "failed" and "OpsTend starts it" in after["message"]
+    assert after["cut_off"]["job"] == job.id
     assert rt.store.get("workload", "entry") == other, "other applications stay as they are"
 
 

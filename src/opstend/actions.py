@@ -28,6 +28,7 @@ from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import (
     NOTE,
     PERSON,
+    SKIP,
     ActionRegistry,
     Context,
     FunctionAction,
@@ -846,6 +847,18 @@ def _who_stopped_it(store: Store, p: dict[str, Any], text: str) -> str:
         "reason. Ask before you start it, if it may still be needed stopped",
         **known,
     )
+
+
+def _no_longer_waits(doc: dict[str, Any], p: dict[str, Any]) -> str:
+    """Right before a start self-management makes after a cut-off update (`cut_off` names
+    the job): why it is not made after all, or "". A person may have stopped, changed or
+    removed the application since the job was proposed."""
+    if "cut_off" not in p:
+        return ""
+    waits = (doc.get("cut_off") or {}).get("job") == p["cut_off"]
+    if waits and doc.get("state") == "failed" and not doc.get("keep_stopped"):
+        return ""
+    return tr("The application does not wait to be started any more; nothing was started.")
 
 
 def _is_stopped(store: Store, p: dict[str, Any]) -> bool:
@@ -2821,8 +2834,11 @@ class DemoBackend:
             s.put("workload", doc["id"], doc)
             return {}
         if action == "workload.power":
+            if reason := _no_longer_waits(doc, p):
+                return {SKIP: reason}
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
+            doc["cut_off"] = {}
             s.put("workload", doc["id"], doc)
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
@@ -3658,9 +3674,12 @@ class LiveBackend:
         if action == "workload.move":
             return await self._move(wl, doc, p)
         if action == "workload.power":
+            if reason := _no_longer_waits(doc, p):
+                return {SKIP: reason}
             await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
+            doc["cut_off"] = {}
             if p["action"] != "stop":
                 # What runs is recorded first; then settings with `apply` are passed on, at
                 # every start, as their help says. If that fails, the application still
@@ -3860,6 +3879,8 @@ class LiveBackend:
         created again from the application's definition, with the same volumes: stopped
         ones only created, with `always` started."""
 
+        from opstend.workloads.backups import data_is_gone, missing_data
+
         backend = backend_for(wl)
         for name in names:
             try:
@@ -3867,6 +3888,10 @@ class LiveBackend:
             except PermissionError:
                 done = False
             if not done:
+                # Made again for a start, it must find its data: an empty volume made in
+                # its place would pass for it.
+                if policy == "always" and (gone := await missing_data(wl, runner)):
+                    raise RuntimeError(data_is_gone(gone))
                 await self._recreate(
                     wl, runner, start=policy == "always", restart=policy, keep_secrets=True
                 )
