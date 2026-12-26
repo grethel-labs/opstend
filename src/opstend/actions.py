@@ -692,7 +692,14 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     """What publishing opens, and what of it stays closed."""
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
     said = _published_as(store, doc)
-    if (dns := p.get("dns")) and dns.get("points") and not dns.get("new"):
+    if (dns := p.get("dns")) and "stays" in dns:
+        said = tr(
+            "{said}. The record {name} in the Directory stays as it is and leads to {addresses}",
+            said=said,
+            name=dns["name"],
+            addresses=", ".join(dns["stays"]) or tr("not an address"),
+        )
+    elif dns and dns.get("points") and not dns.get("new"):
         said = tr(
             "{said}. The record of {name} in the Directory stays; it belongs to the "
             "publication now",

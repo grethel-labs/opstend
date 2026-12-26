@@ -95,7 +95,7 @@ async def test_a_record_of_somebody_else_is_named_and_never_changed(public):
         await names.hold(NAME)
     await names.let_go(NAME)
     assert ipa.records["media"] == ["10.9.9.9"]
-    assert await names.planned(NAME) is None
+    assert (await names.planned(NAME))["stays"] == ["10.9.9.9"]  # the preview says so
 
 
 async def test_the_preview_says_whether_the_name_leads_to_the_entry_yet(public):
@@ -351,9 +351,9 @@ async def test_a_forwarded_port_does_not_depend_on_its_record(public, monkeypatc
     )
     assert "Directory" in out["note"]
     assert rt.store.get("publication", doc["id"])["state"] == "live"
-    kept = preflight.Kept(ENTRY, error="away") if away else preflight.Kept(ENTRY, ["10.9.9.9"])
-    found = await check(kept, optional=True)
-    assert not found["dns"].ok and not found["dns"].blocking
+    if not away:
+        found = await check(preflight.Kept(ENTRY, ["10.9.9.9"]))
+        assert not found["dns"].ok and not found["dns"].blocking
 
 
 async def test_a_name_two_publications_use_stays(public):
@@ -366,7 +366,7 @@ async def test_a_name_two_publications_use_stays(public):
     assert (await names.leaving(NAME, web["id"]))["after"] == "shared"
 
 
-async def check(kept, certificate="internal", resolved=(), optional=False):
+async def check(kept, certificate="internal", resolved=()):
     async def resolver(_name):
         return list(resolved), []
 
@@ -375,7 +375,7 @@ async def check(kept, certificate="internal", resolved=(), optional=False):
 
     door = preflight.Entry(name="cn-0001", address=ENTRY)
     found = await preflight.run(NAME, certificate=certificate, entry=door, taken={}, kept=kept,
-                                resolver=resolver, prober=prober, optional=optional)  # fmt: skip
+                                resolver=resolver, prober=prober)  # fmt: skip
     return {c.id: c for c in found}
 
 
@@ -384,13 +384,69 @@ async def test_the_check_says_what_happens_to_the_name():
     assert new["dns"].ok and "enters" in new["dns"].text
     assert not new["dns-public"].blocking and not new["dns-public"].ok
     theirs = await check(preflight.Kept(ENTRY, ["10.9.9.9"]))
-    assert not theirs["dns"].ok and theirs["dns"].blocking and "10.9.9.9" in theirs["dns"].text
+    assert not theirs["dns"].ok and not theirs["dns"].blocking and "10.9.9.9" in theirs["dns"].text
+    public = await check(preflight.Kept(ENTRY, ["10.9.9.9"]), certificate="acme")
+    assert public["dns"].blocking
+    # In front of the network: a router or a shared address. Nobody can tell, so it warns.
+    router = await check(preflight.Kept(ENTRY, ["93.184.216.34"]), certificate="acme")
+    assert not router["dns"].ok and not router["dns"].blocking
     assert (await check(preflight.Kept(ENTRY, [ENTRY])))["dns"].ok
     assert not (await check(preflight.Kept(ENTRY, [])))["dns"].ok
-    assert not (await check(preflight.Kept(ENTRY, reserved=True)))["dns"].ok
+    taken = (await check(preflight.Kept(ENTRY, ["10.9.9.9"], reserved=True)))["dns"]
+    assert not taken.ok and not taken.blocking
     away = preflight.Kept(ENTRY, error="It did not answer.")
-    assert not (await check(away))["dns"].ok
+    silent = await check(away)
+    assert not silent["dns"].ok and not silent["dns"].blocking
+    assert not silent["dns-directory"].blocking
+    assert (await check(away, certificate="acme"))["dns"].blocking
     assert (await check(away, resolved=[ENTRY]))["dns"].ok  # right already: as before
+
+
+@pytest.mark.parametrize("certificate", ["internal", "acme"])
+async def test_a_publication_beside_a_record_of_somebody_else(public, monkeypatch, certificate):
+    """With the entry's own certificate it goes live as before the update, and the record
+    stays. A public certificate needs the name to lead to the entry: refused."""
+    rt, ipa, _ = public
+    ctx = rt.entry_ctx()
+    ctx.live = False
+    ipa.records["media"] = ["10.9.9.9"]
+    doc = publication(rt) | {"certificate": certificate}
+    params = {"publication": doc["id"], "document": doc}
+
+    async def synced(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(entry_service, "sync", synced)
+    if certificate == "acme":
+        with pytest.raises(JobError, match=r"10\.9\.9\.9"):
+            await entry_service.run(ctx, "publication.publish", params)
+        assert rt.store.get("publication", doc["id"]) is None
+    else:
+        out = await entry_service.run(ctx, "publication.publish", params)
+        assert "10.9.9.9" in out["note"]
+        assert rt.store.get("publication", doc["id"])["state"] == "live"
+    assert ipa.records["media"] == ["10.9.9.9"]
+
+
+async def test_the_round_enters_a_name_published_while_the_directory_was_away(public, monkeypatch):
+    rt, ipa, _ = public
+    await round_of(rt)
+    ctx = rt.entry_ctx()
+    ctx.live = False
+    doc = publication(rt)
+
+    async def synced(*_a, **_k):
+        return {}
+
+    monkeypatch.setattr(entry_service, "sync", synced)
+    ipa.fail = lambda: TimeoutError()
+    out = await entry_service.run(
+        ctx, "publication.publish", {"publication": doc["id"], "document": doc}
+    )
+    assert out["note"] and "media" not in ipa.records
+    ipa.fail = None
+    await round_of(rt)
+    assert ipa.records["media"] == [ENTRY]
 
 
 async def test_an_entry_known_only_by_its_public_address(public):

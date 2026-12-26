@@ -261,13 +261,13 @@ async def checks(
     }
     if layer4:
         certificate = "internal"
-        found_checks = await _checks(ctx, hostname, certificate, taken, optional=True)
+        found_checks = await _checks(ctx, hostname, certificate, taken)
         return [c for c in found_checks if c.id != "ports"]
     return await _checks(ctx, hostname, certificate, taken)
 
 
 async def _checks(
-    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str], optional: bool = False
+    ctx: Ctx, hostname: str, certificate: str, taken: dict[str, str]
 ) -> list[preflight.Check]:
     adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
@@ -313,7 +313,6 @@ async def _checks(
             taken=taken,
             resolver=ctx.resolver,
             kept=await ctx.names.look(hostname) if ctx.names else None,
-            optional=optional,
         )
 
     async def resolver(_name: str) -> tuple[list[str], list[str]]:
@@ -329,6 +328,7 @@ async def _checks(
         taken=taken,
         resolver=resolver,
         prober=prober,
+        kept=await ctx.names.look(hostname) if ctx.names else None,
     )
 
 
@@ -2323,12 +2323,19 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         doc = dict(p.get("document") or ctx.store.get("publication", p["publication"]) or {})
         hostname = str(doc.get("hostname") or "")
         # The name first, so that it leads to the entry when the certificate is asked for.
-        # A forwarded port works without it, as its check says.
+        # Where the check would not block without it, the publication does without.
         back, unnamed = None, ""
         try:
             back = await ctx.names.hold(hostname)
         except JobError as exc:
-            if str(doc.get("protocol") or "http") == "http":
+            found = await checks(
+                ctx,
+                hostname,
+                str(doc.get("certificate") or "acme"),
+                exclude=str(p["publication"]),
+                protocol=str(doc.get("protocol") or "http"),
+            )
+            if any(c.id.startswith("dns") for c in preflight.blocking(found)):
                 raise
             log.warning("%s is published without a record in the Directory: %s", hostname, exc)
             unnamed = str(exc)

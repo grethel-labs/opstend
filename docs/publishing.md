@@ -120,17 +120,17 @@ job enters it, the preview says so, and withdrawing or removing takes it back. I
 the entry node's address in the local network, or to the entry's public address when the
 node has none. OpsTend asks the Directory about such a name, not a resolver.
 
-- A record OpsTend did not make is never changed. If it points elsewhere, the publication
-  is refused and names it; if it already points to the entry, it stays yours.
-- A forwarded TCP or UDP port works without the record: where OpsTend cannot set it, the job
-  goes on and says why.
+- A record OpsTend did not make is never changed, and neither is the record of a node or of
+  the Directory itself. The preview says where it leads. It blocks a publication only where
+  such an address would block without a Directory too: with a public certificate, when the
+  certificate authority would not find the entry there. Otherwise the publication goes live
+  and the job says why the name was left.
 - A name an application or host of the fleet has goes to the publication while it is
   published. The preview says what stops working under that name, and it returns afterwards.
-  The names of nodes and of the Directory itself cannot be published.
 - A certificate from a public authority needs the name in public DNS too, which OpsTend
   does not touch.
-- If the Directory does not answer, withdrawing still works, and the record is removed
-  later.
+- If the Directory does not answer, publishing with the entry's own certificate and
+  withdrawing still work, and the next names round enters or removes the record.
 
 ## Certificates
 

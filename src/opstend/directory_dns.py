@@ -462,16 +462,16 @@ class Published:
         if found is None:
             return None
         z, name, address, _ = found
-        if name in _reserved(self.rt):
-            return preflight.Kept(address, reserved=True)
+        reserved = name in _reserved(self.rt)
         try:
             with directory.explained(20):
                 async with asyncio.timeout(20), _ipa(self.rt).signed_in() as call:
                     present = await _held(call, z, name)
         except JobError as exc:
-            return preflight.Kept(address, error=str(exc))
+            return preflight.Kept(address, error=str(exc), reserved=reserved)
         mine = self._mine(z)
-        return preflight.Kept(address, present, own=_is_mine(mine, name, present))
+        own = _is_mine(mine, name, present) and not reserved
+        return preflight.Kept(address, present, own=own, reserved=reserved)
 
     def _applications(self, name: str) -> list[tuple[Workload, dict[str, Any], list[int]]]:
         """The applications the fleet names `name`, each with its host and the ports it
@@ -494,11 +494,20 @@ class Published:
         preview."""
         found = self._concerns(hostname)
         kept = await self.look(hostname)
-        if found is None or kept is None or kept.error or kept.reserved:
+        if found is None or kept is None or kept.error:
             return None
-        if kept.records is not None and not kept.own:
-            return None  # somebody's record stays as it is
         z, name, address, accepted = found
+        if kept.reserved or (kept.records is not None and not kept.own):
+            if kept.records is None:
+                return None
+            # Somebody's record: it stays, and the preview says so.
+            return {
+                "name": f"{name}.{z}",
+                "address": address,
+                "stays": kept.records,
+                "new": False,
+                "points": True,
+            }
         hosts = {d["id"]: d for d in self.rt.store.list("host")}
         before, ports = None, []
         for w, host, shared in self._applications(name):
