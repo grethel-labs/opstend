@@ -592,13 +592,13 @@ class UpdateOps(BackupOps):
                     )
                 finally:
                     if only_try:
-                        await self.delete(proof.id)
+                        await self.discard(proof.id)
             else:
                 outcome = await self._try_without_data(current, target, side, way_out, inspect)
         except apply_settings.ApplyFailed as exc:
             # The copy took the new value of a setting passed on through an action: not.
             if proof is not None and not only_try:
-                await self.delete(proof.id)
+                await self.discard(proof.id)
             await failed(i18n.said(exc), False)
             raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
         if outcome.interrupted:
@@ -667,7 +667,7 @@ class UpdateOps(BackupOps):
         await inflight.past_return(keep())
         if proof is not None:
             # The one made right before switching is newer; one copy of before is enough.
-            await self.delete(proof.id)
+            await self.discard(proof.id)
         await self.prune(target)
         result: dict[str, Any] = {
             "backup": final.id if final else None,
