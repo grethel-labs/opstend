@@ -572,6 +572,8 @@ antes de que cambie nada en el disco; hasta que arranque el primero, un fallo re
 propietarios. La tarea indica las órdenes para hacer antes una copia de los volúmenes. Una copia que
 accede a carpetas o a la red del host, comparte sus datos con un contenedor que OpsTend no creó, o
 tiene archivos cuyo rango nada permite saber, solo se puede eliminar; sus volúmenes permanecen.
+Con Podman 4 solo se puede volver a crear una única copia: no puede mostrar un volumen a contenedores
+con rangos de usuarios distintos.
 
 ## SSH solo con claves
 

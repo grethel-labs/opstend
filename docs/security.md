@@ -609,3 +609,5 @@ created before anything on disk changes; until the first of them has started, a 
 containers and owners back. The job names the commands that back the volumes up first. A copy
 that reaches folders or the network of the host, shares its data with a container OpsTend did
 not make, or has files whose range nothing tells, can only be removed; its volumes stay.
+With Podman 4, only a single copy can be created anew: it cannot show one volume to containers
+with different user ranges.

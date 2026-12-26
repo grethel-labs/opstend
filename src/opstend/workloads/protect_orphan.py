@@ -140,12 +140,33 @@ def _unreadable(name: str) -> str:
     return tr("{name} was not copied: the way it was made cannot be read.", name=name)
 
 
+async def _can_share(machine: Linux, name: str, members: list[str]) -> None:
+    """A further copy sees the volumes through the first one's user range. Podman 4
+    refuses such a mount ("could not find a user namespace mapping"), so there several
+    copies cannot be created anew."""
+    said = await machine.podman("--version", check=False)
+    version = said.stdout.split()[-1] if said.code == 0 and said.stdout.split() else ""
+    major = version.split(".")[0]
+    if major.isdigit() and int(major) < 5:
+        raise RuntimeError(
+            tr(
+                "{name} shares its data with {others}, and Podman {version} on this host "
+                "cannot show one volume to containers with different user ranges. Remove "
+                "all copies but one (their volumes stay), then create that one anew. "
+                "Nothing was changed.",
+                name=name, others=", ".join(m for m in members if m != name), version=version,
+            )
+        )  # fmt: skip
+
+
 async def check(machine: Linux, name: str) -> dict[str, Any]:
     """Who moves together and what they are made with; changes nothing. Raises with the
     reason when it cannot be done."""
     found = await _owner(machine, "adopt_look", name)
     if not found.get("members"):
         raise RuntimeError(machine._update_first())
+    if len(found["members"]) > 1:
+        await _can_share(machine, name.removesuffix(ASIDE), found["members"])
     owner = name.removesuffix(ASIDE)
     for member in found["members"]:
         old = member + ASIDE if await _look(machine, member + ASIDE) else member

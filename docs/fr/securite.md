@@ -594,6 +594,8 @@ que le premier n'a pas démarré, un échec remet en place conteneurs et propri�
 les commandes pour sauvegarder d'abord les volumes. Une copie qui accède à des dossiers ou au réseau
 de l'hôte, partage ses données avec un conteneur qu'OpsTend n'a pas créé, ou contient des fichiers
 dont rien n'indique la plage, peut seulement être supprimée ; ses volumes restent.
+Avec Podman 4, seule une copie unique peut être recréée : il ne peut pas montrer un volume à des
+conteneurs aux plages d'utilisateurs différentes.
 
 ## SSH avec des clés seulement
 

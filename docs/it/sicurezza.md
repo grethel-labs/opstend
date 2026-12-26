@@ -576,6 +576,8 @@ partito, un errore ripristina contenitori e proprietari. Il lavoro indica i coma
 i volumi. Una copia che accede a cartelle o alla rete dell'host, condivide i suoi dati con un
 contenitore non creato da OpsTend, o ha file di cui nulla dice l'intervallo, può solo essere rimossa;
 i suoi volumi restano.
+Con Podman 4 si può ricreare solo una singola copia: non può mostrare un volume a contenitori con
+intervalli di utenti diversi.
 
 ## SSH solo con chiavi
 

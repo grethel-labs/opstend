@@ -589,6 +589,8 @@ keiner von ihnen gestartet ist, stellt ein Fehler Container und Besitzer wieder 
 nennt die Befehle, mit denen du die Volumes vorher sicherst. Eine Kopie, die Ordner oder das Netz des
 Hosts erreicht, ihre Daten mit einem Container teilt, den OpsTend nicht angelegt hat, oder Dateien
 hat, deren Bereich nichts verrät, kann nur entfernt werden; ihre Volumes bleiben.
+Mit Podman 4 lässt sich nur eine einzelne Kopie neu anlegen: Es kann ein Volume nicht Containern mit
+verschiedenen Benutzerbereichen zeigen.
 
 ## SSH nur mit Schlüsseln
 

@@ -121,6 +121,10 @@ class World:
                 return Result(argv, 3, "", json.dumps({"refused": exc.reason, **exc.details}))
             return Result(argv, 0, json.dumps(said), "")
         verb = argv[1]
+        if verb == "--version":
+            return Result(
+                argv, 0, f"podman version {'4.9.3' if self.old_podman else '5.4.2'}\n", ""
+            )
         if verb == "ps":
             names = [n for n in self.containers]
             return Result(argv, 0, "\n".join(names), "")
@@ -311,12 +315,24 @@ async def test_an_interrupted_move_is_offered_to_be_finished_and_finishes(world)
     moved_as_expected(world)
 
 
-async def test_a_podman_that_cannot_change_a_restart_policy_still_does_it(world):
+async def test_podman_4_creates_a_single_copy_anew(world):
+    """No `podman update --restart` there: the new container gets its policy at once."""
     world.old_podman = True
+    del world.containers["notes-b"]
     await machine(world).adopt_copy("notes-a", [])
-    for c in world.containers.values():
-        assert c["running"] and c["restart"] == "always" and c["ids"]
+    [copy] = world.containers.values()
+    assert copy["running"] and copy["restart"] == "always" and copy["ids"]
     moved_as_expected(world)
+
+
+async def test_podman_4_leaves_several_copies_alone(world):
+    world.old_podman = True
+    before = world.state()
+    items = await found(world)
+    assert "4.9.3" in items[0].blocked
+    with pytest.raises(RuntimeError, match="different user ranges"):
+        await machine(world).adopt_copy("notes-a", [])
+    assert world.state() == before and sorted(world.containers) == ["notes-a", "notes-b"]
 
 
 async def test_a_new_copy_that_does_not_start_keeps_the_old_ones(world):

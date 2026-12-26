@@ -6628,6 +6628,7 @@
  "{name} runs without a service it uses": "{name} läuft ohne einen Dienst, den es nutzt",
  "{name} runs without protection": "{name} läuft ohne Schutz",
  "{name} runs. Stop it, then finish the job; nothing was changed.": "{name} läuft. Halte es an und bringe dann den Auftrag zu Ende; nichts wurde geändert.",
+ "{name} shares its data with {others}, and Podman {version} on this host cannot show one volume to containers with different user ranges. Remove all copies but one (their volumes stay), then create that one anew. Nothing was changed.": "{name} teilt seine Daten mit {others}, und Podman {version} auf diesem Host kann ein Volume nicht Containern mit verschiedenen Benutzerbereichen zeigen. Entferne alle Kopien bis auf eine (ihre Volumes bleiben) und lege diese dann neu an. Nichts wurde geändert.",
  "{name} signed in, but none of their groups has a role in OpsTend.": "{name} hat sich angemeldet, aber keine der Gruppen hat eine Rolle in OpsTend.",
  "{name} still answers at {address} as this controller. Restore it only when that machine is switched off for good: stop OpsTend there or switch it off, then try again.": "{name} antwortet noch unter {address} als dieser Controller. Stelle ihn erst wieder her, wenn diese Maschine endgültig aus ist: Beende OpsTend dort oder schalte sie aus, dann versuche es erneut.",
  "{name} still answers through the entry.": "{name} antwortet weiterhin über den Eingang.",
