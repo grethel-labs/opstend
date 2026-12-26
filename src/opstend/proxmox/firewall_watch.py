@@ -90,7 +90,8 @@ def _connections(text: str) -> set[tuple[str, int, str, int]]:
     out = set()
     for line in text.splitlines():
         cols = line.split()
-        if len(cols) < 5:
+        # SYN-RECV: half open, the answer may never have reached the other end.
+        if len(cols) < 5 or cols[0] == "SYN-RECV":
             continue
         local, peer = endpoint(cols[3]), endpoint(cols[4])
         if local is None or peer is None:

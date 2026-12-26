@@ -54,3 +54,13 @@ async def test_a_connection_that_closed_again_is_seen(tmp_path):
 async def test_the_message_says_only_what_opstend_saw(tmp_path):
     _watch, (_title, detail) = await watched(tmp_path, lambda _flags: "")
     assert "OpsTend saw no new connection from 10.80.0.0/16" in detail
+
+
+async def test_a_half_open_connection_is_nobody_who_got_in(tmp_path):
+    """SYN-RECV: the answer may never have reached them."""
+
+    def listed(flags: str) -> str:
+        return f"SYN-RECV 0 0 192.0.2.2:8006 {PERSON[:-3]}:5000\n"
+
+    watch, _notice = await watched(tmp_path, listed)
+    assert PERSON in watch["unseen"]

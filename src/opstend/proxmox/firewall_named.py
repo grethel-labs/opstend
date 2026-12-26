@@ -4,7 +4,7 @@ The list itself is in Proxmox (`firewall_access`). Why a network is in it is kep
 own state, so it goes to every node and into the copy for emergencies: the person, the time and
 the job, and for an address of the internet that somebody signed in from there. It is written
 once the job worked, and goes when the network leaves the list - also when somebody takes it
-out in Proxmox.
+out in Proxmox, or the Proxmox system leaves OpsTend.
 """
 
 from __future__ import annotations
@@ -99,6 +99,14 @@ async def _drop_gone(rt: Any, cluster: str) -> set[str] | None:
     return listed
 
 
+def _removed(rt: Any, cluster: str) -> bool:
+    """The system is no longer part of OpsTend. One that only does not answer keeps its hosts
+    in the inventory; removing it takes them out."""
+    if rt.proxmox_adapter(cluster) is not None:
+        return False
+    return not any(str(h["id"]).startswith(f"pve:{cluster}:") for h in rt.store.list("host"))
+
+
 async def settle(
     rt: Any,
     cluster: str,
@@ -149,6 +157,10 @@ class Keeper:
         try:
             async with asyncio.timeout(SWEEP_SECONDS):
                 for cluster in sorted(clusters):
-                    await _drop_gone(self.rt, cluster)
+                    if not _removed(self.rt, cluster):
+                        await _drop_gone(self.rt, cluster)
+                        continue
+                    for record in records(self.rt.store, cluster).values():
+                        await self.rt.write({"op": "delete", "kind": KIND, "id": record["id"]})
         except Exception as exc:
             log.info("could not look after the reasons of the networks: %s", exc)

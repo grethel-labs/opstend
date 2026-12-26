@@ -15,6 +15,7 @@ from test_proxmox_firewall_access import (
     check,
     client,
     enable,
+    holds,
     listed,
     make,
     prepare,
@@ -141,3 +142,38 @@ async def test_opstends_own_addresses_are_not_said_to_have_no_reason(tmp_path, m
     _fake, _agent, rt, action = world(tmp_path)
     await make(rt, action, enable())
     assert why_of(rt, monkeypatch, "192.0.2.9/32")["why"] == ""
+
+
+async def test_a_note_that_cannot_be_dropped_does_not_stop_taking_the_change_back(tmp_path):
+    fake, _agent, rt, action = world(tmp_path)
+    await make(rt, action, enable())
+    before = await holds(fake)
+    step, ctx = await prepare(rt, action, listed(DIAL_IN))
+    result = await action.run(step.params, ctx)
+    assert await action.verify(step.params, ctx, result)
+
+    async def no_majority(_op):
+        raise TimeoutError("no majority")
+
+    rt.write = no_majority
+    await action.rollback(step.params, ctx, result)
+    assert await holds(fake) == before
+
+
+async def test_a_network_nobody_named_links_no_job(tmp_path, monkeypatch):
+    _fake, _agent, rt, action = world(tmp_path)
+    reach = [firewall_reach.Reach(PUBLIC, "signed in to OpsTend", "2026-12-20", signed=True)]
+    await make(rt, action, enable(management=[PUBLIC]))
+    await rt.write({"op": "delete", "kind": firewall_named.KIND, "id": f"{CLUSTER}:8.8.4.4"})
+    await firewall_named.settle(rt, CLUSTER, "j2", [], "", firewall_named.sign_ins_of(reach))
+    entry = why_of(rt, monkeypatch, PUBLIC)
+    assert "somebody signed in from there" in entry["why"] and entry["job"] == ""
+
+
+async def test_what_was_kept_about_a_proxmox_system_that_is_gone_goes_with_it(tmp_path):
+    _fake, _agent, rt, action = world(tmp_path)
+    await make(rt, action, enable(management=[DIAL_IN]))
+    rt.proxmox_adapter = lambda _c: None
+    rt.store.hosts.clear()  # removed: its inventory goes with its integration
+    await firewall_named.Keeper(rt, clock=lambda: 0.0).sweep()
+    assert not rt.store.list(firewall_named.KIND)

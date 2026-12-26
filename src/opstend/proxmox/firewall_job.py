@@ -777,7 +777,7 @@ class FirewallWrite:
             {str(d.get("id")): str(d.get("name") or "") for d in store.list("network_source")},
             seen,
             _why(resolved),
-            {n: str(r.get("job") or "") for n, r in resolved.records.items()},
+            {n: str(r.get("job") or "") for n, r in resolved.records.items() if r.get("at")},
         )
         return {
             **found,
@@ -1408,12 +1408,17 @@ class FirewallWrite:
         before = result.get("before")
         if not before:
             return
-        await firewall_named.forget(self.rt, ctx.job.id)
         pve = self._pve(params)
         place = Place(**result["where"])
         now = await firewall.read_level(pve, place)
         back = make_plan(place, now, self._before(now, place, before))
         await apply(pve, [*back.ops, *back.enable])
+        # Proxmox first: a note that cannot be dropped keeps nothing from being taken back. The
+        # sweep drops it once its network is gone.
+        try:
+            await firewall_named.forget(self.rt, ctx.job.id)
+        except Exception as exc:
+            log.warning("could not drop who named the networks: %s", exc)
 
     @staticmethod
     def _before(now: Level, place: Place, before: dict[str, Any]) -> Level:
