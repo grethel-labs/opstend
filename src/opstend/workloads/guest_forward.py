@@ -80,6 +80,13 @@ def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (
     ]  # fmt: skip
 
 
+def _network_create(w: Workload, dns: tuple[str, ...]) -> list[str]:
+    """The entry network, marked as the application's."""
+    servers = [x for s in dns for x in ("--dns", s)]
+    label = f"opstend.workload={w.id}"
+    return ["podman", "network", "create", "--label", label, *servers, network_name(w)]
+
+
 def forward_plan(
     w: Workload, bind: str, ways: list[Way], dns: tuple[str, ...] = ()
 ) -> list[Command]:
@@ -94,13 +101,8 @@ def forward_plan(
             tr("Download {image}", image=ingress.IMAGE),
             stoppable=True,
         ),
-        Command(
-            ["podman", "network", "create", "--label", f"opstend.workload={w.id}",
-             *(x for s in dns for x in ("--dns", s)), net],
-            tr("Create the entry network"),
-            check=False,
-        )
-    ]  # fmt: skip
+        Command(_network_create(w, dns), tr("Create the entry network"), check=False),
+    ]
     for way in ways:
         cfg = ingress.config_name(w.id, way.port)
         steps.append(
@@ -153,11 +155,11 @@ def removal_plan(w: Workload) -> list[Command]:
     return steps
 
 
-def knock_plan(w: Workload, address: str, port: int) -> list[list[str]]:
+def knock_plan(w: Workload, address: str, port: int, dns: tuple[str, ...] = ()) -> list[list[str]]:
     """The host talks to `address` once, so that its neighbour table says who answered."""
     net = network_name(w)
     return [
-        ["podman", "network", "create", net],
+        _network_create(w, dns),
         ["podman", "pull", "--quiet", ingress.IMAGE],
         ["podman", "run", "--rm", "--network", net, "--cap-drop=ALL",
          "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
