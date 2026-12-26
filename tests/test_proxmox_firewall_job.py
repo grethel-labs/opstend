@@ -34,6 +34,7 @@ class Store:
         self.hosts = hosts
 
         self.docs: dict[tuple[str, str], dict[str, Any]] = {}
+        self.kept: dict[str, str] = {}
 
     def list(self, kind: str) -> list[dict[str, Any]]:
         if kind == "host":
@@ -45,7 +46,16 @@ class Store:
             return next((h for h in self.hosts if h["id"] == id_), None)
         return self.docs.get((kind, id_))
 
+    def meta(self, key: str, default: str | None = None) -> str | None:
+        return self.kept.get(key, default)
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.kept[key] = value
+
     async def write(self, op: dict[str, Any]) -> None:
+        if op["op"] == "meta":
+            self.set_meta(op["key"], op["value"])
+            return
         key = (op["kind"], op["id"])
         if op["op"] == "delete":
             self.docs.pop(key, None)

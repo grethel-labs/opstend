@@ -89,7 +89,11 @@ def forward_plan(
         return []
     net = network_name(w)
     steps = [
-        Command(["podman", "pull", "--quiet", ingress.IMAGE], tr("Download {image}", image=ingress.IMAGE)),
+        Command(
+            ["podman", "pull", "--quiet", ingress.IMAGE],
+            tr("Download {image}", image=ingress.IMAGE),
+            stoppable=True,
+        ),
         Command(
             ["podman", "network", "create", "--label", f"opstend.workload={w.id}",
              *(x for s in dns for x in ("--dns", s)), net],

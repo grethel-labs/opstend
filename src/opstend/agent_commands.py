@@ -193,6 +193,8 @@ class TrackedRunner(Runner):
     key: str = ""
     stoppable: bool = False
     _ident: str = ""
+    # Kept here too: the registry drops an entry as soon as its command is gone.
+    _entry: Entry | None = None
 
     def _own_group(self) -> bool:
         return self.stoppable
@@ -200,6 +202,7 @@ class TrackedRunner(Runner):
     def _started(self, proc: asyncio.subprocess.Process, limit: float) -> None:
         if self.registry is not None:
             self._ident = self.registry.add(self.key, proc.pid, self.stoppable, limit)
+            self._entry = self.registry.entries[self._ident]
 
     def _kill(self, proc: asyncio.subprocess.Process) -> None:
         if not self.stoppable:
@@ -212,9 +215,8 @@ class TrackedRunner(Runner):
         """Whether the command was stopped on request; then nothing of it runs any more."""
         if self.registry is None:
             return False
-        entry = self.registry.entries.get(self._ident)
-        stopped = entry is not None and entry.stopped
+        entry = self._entry
         while entry is not None and entry.stopped and self.registry.alive(entry):
             await asyncio.sleep(0.1)
         self.registry.remove(self._ident)
-        return stopped
+        return entry is not None and entry.stopped

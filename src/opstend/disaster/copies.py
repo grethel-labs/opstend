@@ -20,6 +20,7 @@ import httpx
 
 from opstend.cluster.consensus import Role
 from opstend.cluster.enrollment import ClusterCA
+from opstend.core.jobs import COMMANDS
 from opstend.core.models import utcnow
 from opstend.core.store import Store
 from opstend.disaster import archive
@@ -135,6 +136,9 @@ async def make(rt: Runtime) -> dict[str, Any]:
         raise RuntimeError("create a recovery kit first")
     dump = rt.store.dump()
     dump["meta"].pop(LATEST, None)
+    # The keys by which running jobs' commands can be stopped are no part of a copy.
+    for name in [n for n in dump["meta"] if n.startswith(COMMANDS)]:
+        del dump["meta"][name]
     certificate, ca_key = _authority(rt)
     found = archive.payload(
         dump,

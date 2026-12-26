@@ -47,7 +47,7 @@ test("ending a running job: first what stays, then the person says so", async ({
     if (route.request().method() === "POST") said.push(route.request().postDataJSON());
     return route.fulfill({ json: route.request().method() === "POST" ? running : {
       running: ["Copy the data"], takes_back: ["Stop the application"], stays: ["Delete the old copy"], not_started: [],
-      wait_seconds: 170, ended_by: "", fingerprint: "abc",
+      wait_seconds: 170, ended_by: "", fingerprint: "abc", how: "protected",
     } });
   });
   await settled(page, "/jobs/lines-1");
@@ -73,3 +73,20 @@ test("an update that jobs held up offers to end them and update", async ({ page 
   await expect(page).toHaveURL(/jobs\/lines-2/);
   expect(asked).toEqual(["POST"]);
 });
+
+test("a job held by a command from before a restart is freed only after a warning", async ({ page }) => {
+  const running = { ...job, state: "running", ended_by: "anna", steps: [{ ...job.steps[0], state: "running" }] };
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: running, events: [] } }));
+  await page.route("**/api/jobs/lines-1/end", (route) => route.fulfill({ json: {
+    running: ["Copy the data"], takes_back: [], stays: [], not_started: [],
+    wait_seconds: 170, ended_by: "anna", fingerprint: "abc", how: "leftover",
+  } }));
+  await settled(page, "/jobs/lines-1");
+  await page.getByRole("button", { name: "End job …" }).click();
+  const preview = page.getByTestId("end-preview");
+  await expect(preview).toContainText("may still be running on a machine");
+  await expect(preview).toContainText("Ending it again frees the target now.");
+  await expect(preview).not.toContainText("stops the taking back");
+  await expect(page.getByRole("button", { name: "Free the target anyway" })).toBeVisible();
+});
+

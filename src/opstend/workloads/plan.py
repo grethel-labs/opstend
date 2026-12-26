@@ -488,6 +488,10 @@ class Command:
     # (`secret create --replace` fails on Podman 4.9.3, the one of Ubuntu 24.04, when
     # nothing is there yet.)
     creates: str | None = None
+    # May be cut off halfway when its job is ended (`core.inflight.stoppable`): it
+    # leaves nothing half done and starts nothing that lives on. Unsaid means it is
+    # waited for.
+    stoppable: bool = False
 
 
 def _squid_config(
@@ -1016,7 +1020,11 @@ def podman_plan(
     for s in startup_order(w.services):
         if (image := image_of(w, s)) and not s.image_id:
             plan.append(
-                Command(["podman", "pull", "--quiet", image], tr("Download {image}", image=image))
+                Command(
+                    ["podman", "pull", "--quiet", image],
+                    tr("Download {image}", image=image),
+                    stoppable=True,
+                )
             )
         plan.append(
             Command(

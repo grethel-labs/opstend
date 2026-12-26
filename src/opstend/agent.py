@@ -20,13 +20,13 @@ import re
 import shutil
 import socket
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from opstend import agent_rules, distro_profiles
-from opstend.agent_commands import Registry, TrackedRunner
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
+from opstend.agent_commands import Registry, TrackedRunner
 from opstend.core import inflight
 from opstend.core.inflight import counted
 
@@ -172,7 +172,14 @@ class Agent:
     # Interactive root consoles for administrators. Set `agent: {consoles: false}` in
     # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
     consoles: bool = True
-    registry: Registry = field(default_factory=Registry)
+    _registry: Registry | None = None
+
+    @property
+    def registry(self) -> Registry:
+        """Beside the socket, in a folder only root writes to."""
+        if self._registry is None:
+            self._registry = Registry(self.path.parent / "commands.json")
+        return self._registry
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
@@ -218,8 +225,8 @@ class Agent:
                     left = await self.registry.stop(wanted)
                 else:
                     left = self.registry.running(wanted)
-                out = {"commands": [e.stoppable for e in left]}
-                writer.write(json.dumps(out).encode() + b"\n")
+                found = {"commands": [e.stoppable for e in left]}
+                writer.write(json.dumps(found).encode() + b"\n")
                 await writer.drain()
                 writer.close()
                 return

@@ -42,6 +42,7 @@ function TrialContainers({ output }: { output?: Record<string, unknown> }) {
 type EndPreview = {
   running: string[]; takes_back: string[]; stays: string[]; not_started: string[];
   wait_seconds: number; ended_by: string; fingerprint: string;
+  how: "none" | "stops" | "protected" | "unable" | "leftover";
 };
 
 /** End a running job: first what it leaves behind, then a person says so (#839). */
@@ -69,6 +70,7 @@ function EndJob({ job, blocked, done }: { job: Job; blocked: string | null; done
       return { ok: false, reason: String((e as Error).message) };
     }
   }
+  const minutes = Math.max(1, Math.ceil((said?.wait_seconds ?? 0) / 60));
   const lists: [string, string[]][] = said ? [
     [t("Under way now"), said.running],
     [t("Will be taken back"), said.takes_back],
@@ -85,11 +87,17 @@ function EndJob({ job, blocked, done }: { job: Job; blocked: string | null; done
           {lists.filter(([, items]) => items.length > 0).map(([name, items]) => (
             <div key={name}><b>{name}</b><ul>{items.map((item, i) => <li key={i} className="job-end-step">{item}</li>)}</ul></div>
           ))}
-          {said.wait_seconds > 0 && (
-            <p>{tn("A command is under way on a machine. The job ends once it is done, at the latest in {minutes} minute, and its target stays taken until then.", "A command is under way on a machine. The job ends once it is done, at the latest in {minutes} minutes, and its target stays taken until then.", Math.ceil(said.wait_seconds / 60), { minutes: Math.ceil(said.wait_seconds / 60) })}</p>
+          {said.how === "stops" && <p>{t("The command under way on a machine is stopped, and the job ends shortly.")}</p>}
+          {said.how === "protected" && (
+            <p>{tn("This step must not be cut off halfway. The job ends once it is done, at the latest in {minutes} minute, and its target stays taken until then.", "This step must not be cut off halfway. The job ends once it is done, at the latest in {minutes} minutes, and its target stays taken until then.", minutes, { minutes })}</p>
           )}
+          {said.how === "unable" && (
+            <p>{tn("The machine cannot stop the command under way. The job ends once it is done, at the latest in {minutes} minute, and its target stays taken until then.", "The machine cannot stop the command under way. The job ends once it is done, at the latest in {minutes} minutes, and its target stays taken until then.", minutes, { minutes })}</p>
+          )}
+          {said.how === "leftover" && <p>{t("A command from before the restart may still be running on a machine. The target stays taken until it is gone.")}</p>}
           <p className="small muted">{t("What another system is doing by itself (a task on Proxmox, an update on another node) is not stopped.")}</p>
-          {said.ended_by && <p>{t("Ending it again stops the taking back.")}</p>}
+          {said.ended_by && said.how !== "leftover" && <p>{t("Ending it again stops the taking back.")}</p>}
+          {said.ended_by && said.how === "leftover" && <p><b>{t("Ending it again frees the target now. The old command may still be running, and a new one may get in its way.")}</b></p>}
         </div>
       )}
       <div className="row">
@@ -98,7 +106,7 @@ function EndJob({ job, blocked, done }: { job: Job; blocked: string | null; done
         ) : (
           <>
             <Button id="end/keep" name={t("Let it run")} effect="look" onPress={async () => { setSaid(null); return { ok: true }; }} />
-            <Button id="end/confirm" name={said.ended_by ? t("Stop taking back") : t("End it now")} look="primary" effect="change" by="person" call="POST /api/jobs/{}/end" disabled={blocked ?? false} onPress={end} />
+            <Button id="end/confirm" name={!said.ended_by ? t("End it now") : said.how === "leftover" ? t("Free the target anyway") : t("Stop taking back")} look="primary" effect="change" by="person" call="POST /api/jobs/{}/end" disabled={blocked ?? false} onPress={end} />
           </>
         )}
       </div>
