@@ -64,6 +64,8 @@ exchange stays `X25519MLKEM768`.
   is served again. After `opstend web-certificate --renew`, or after the controller moved, the
   computer takes a certificate of the authority again by itself.
 - A computer that joins afterwards takes a certificate by itself.
+- Its names may not be covered: the page names them, the place where computers are added says it,
+  and a person can make a new authority that covers them, which every device trusts once.
 - Turning it on again keeps the authority people trust, as long as it may vouch for every
   computer's address. Otherwise the job says that everybody has to trust a new one.
 - A lost or stolen key: *Replace the authority*. Everybody trusts the new one again and removes

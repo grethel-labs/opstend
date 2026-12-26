@@ -337,3 +337,13 @@ async def test_nothing_is_renewed_before_the_web_app_listens(tmp_path):
         rt.config.listen.web = "127.0.0.1:1"  # nothing answers there
         assert await webauthority.renew_if_due(rt, within_days=90) is False
         assert rt.web_certificate.read_bytes() == served
+
+
+async def test_a_later_computers_name_is_named_as_uncovered_and_a_new_authority_covers_it(tmp_path):
+    async with _web_node(tmp_path) as rt:
+        await _turn_on(rt)
+        rt.docs["node", "n2"] = _node("n2", "127.0.0.2", ["b-2", "127.0.0.2"])
+        assert webauthority.overview(rt, "fleet")["uncovered"] == ["b-2"]
+        step = webauthority.step(rt, "fleet", [], True)
+        assert "b-2" in step.params["permitted"] and step.params["new"] is True
+        assert "If more computers will join later" in webauthority.describe(rt, step.params)

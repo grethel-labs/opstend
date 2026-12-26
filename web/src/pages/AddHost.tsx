@@ -496,6 +496,14 @@ function ProxmoxLogin({ target, identity, onStart, onBack }: {
   );
 }
 
+/** With an authority for the web certificates: what a computer that joins gets from it. */
+function AuthorityNote() {
+  const t = useT();
+  const { data } = useData<{ authority: unknown }>("/api/web-certificate/authority");
+  if (!data?.authority) return null;
+  return <p className="small muted" data-testid="join-authority">{t("The new computer gets its certificate from your authority by itself, for its address. Under a name the authority does not cover, browsers warn until you make a new one (API access).")}</p>;
+}
+
 function CommandCard({ onBack }: { onBack: () => void }) {
   const t = useT();
   const [command, setCommand] = useState<string | null>(null);
@@ -510,6 +518,7 @@ function CommandCard({ onBack }: { onBack: () => void }) {
       {command && (
         <div className="stack">
           <pre className="cmdout" data-testid="join-command">{command}</pre>
+          <AuthorityNote />
           <div className="row"><Button id="systems/add/command/copy" name={copied ? t("Copied") : t("Copy")} look="primary" icon="copy" effect="look" onPress={() => navigator.clipboard?.writeText(command).then(() => setCopied(true), () => undefined)} /></div>
         </div>
       )}

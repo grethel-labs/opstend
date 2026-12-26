@@ -34,11 +34,19 @@ export function WebAuthority() {
     private: t("It may vouch for every private network. That is convenient when you grow, but whoever steals its key can pose as any device in any private network you are in."),
     exact: t("It may vouch for your computers as they are now. Every new computer or address needs a new authority, which everybody has to trust again."),
   };
-  const prepare = (replace: boolean) => flow.start(() => api.post<Job>("/api/web-certificate/authority", { scope, extra, replace }));
+  const prepare = (replace: boolean) => flow.start(() => api.post<Job>("/api/web-certificate/authority", { scope: authority?.scope ?? scope, extra, replace }));
   const save = () => {
     if (!authority) return;
     Object.assign(document.createElement("a"), { download: "opstend-authority.crt", href: `data:application/x-pem-file;charset=utf-8,${encodeURIComponent(authority.pem)}` }).click();
   };
+  // A short name of letters only could be the ending of web addresses: only a person says yes.
+  const switches = (names: string[]) => names.map((name) => (
+    <div key={name}>
+      <Switch id={`api/web-certificate/name/${name}`} name={t("Also vouch for {name}", { name })} on={extra.includes(name)}
+        onChange={(on) => setExtra(on ? [...extra, name] : extra.filter((x) => x !== name))} />
+      <p className="muted">{t("A short name of letters only: the authority could then also vouch for every web address ending in .{name}, if such addresses exist. Without it, open OpsTend by another of its names or its address.", { name })}</p>
+    </div>
+  ));
   const waiting = data.nodes.filter((n) => !data.using.includes(n));
   return (
     <Section id="api/web-certificate" name={t("Certificate of the web app")} sub={t("Browsers and programs can trust one certificate authority of OpsTend once, instead of the certificate of every computer again and again.")}>
@@ -67,20 +75,21 @@ export function WebAuthority() {
             options={[{ value: "fleet", name: t("What my computers use") }, { value: "private", name: t("All private networks") }, { value: "exact", name: t("Only these computers") }]} />}
           {!authority && <Text id="api/web-certificate/scope-what" name={t("What the authority may vouch for")} value={scopes[scope as keyof typeof scopes]}><p className="muted">{scopes[scope as keyof typeof scopes]}</p></Text>}
           {!authority && <p className="muted">{t("It may vouch for: {names}", { names: data.permitted.join(", ") })}</p>}
-          {!authority && data.uncovered.map((name) => (
-            <div key={name}>
-              <Switch id={`api/web-certificate/name/${name}`} name={t("Also vouch for {name}", { name })} on={extra.includes(name)}
-                onChange={(on) => setExtra(on ? [...extra, name] : extra.filter((x) => x !== name))} />
-              <p className="muted">{t("A short name of letters only: the authority could then also vouch for every web address ending in .{name}, if such addresses exist. Without it, open OpsTend by another of its names or its address.", { name })}</p>
-            </div>
-          ))}
+          {!authority && <p className="muted">{t("If more computers will join later: choose all private networks, or give them names ending in .internal. A new computer's short name is never covered without a new authority.")}</p>}
+          {!authority && switches(data.uncovered)}
           <p>{t("Turning it on changes the certificate of these computers: {nodes}. Browsers warn once more, and programs such as AI clients stop connecting until they are given the authority's certificate.", { nodes: waiting.join(", ") })}</p>
           <div className="settings-more">
             <Button id="api/web-certificate/turn-on" name={t("One certificate authority for all computers")} look={authority ? "plain" : "primary"} effect="change" by="person" call="POST /api/web-certificate/authority" disabled={!data.nodes.length && t("No computer can take such a certificate.")} onPress={() => prepare(false)} />
           </div>
         </>}
         {data.left.map((n) => <p className="muted" key={n.node}>{n.node}: {why[n.why]}</p>)}
-        {authority && data.uncovered.length > 0 && <p className="muted">{t("The authority does not cover these names, so open OpsTend there by another name or address: {names}", { names: data.uncovered.join(", ") })}</p>}
+        {authority && data.uncovered.length > 0 && <div className="banner warn" data-testid="web-authority-uncovered">
+          <div>
+            <p>{t("The authority does not cover these names, so browsers warn there: {names}. Open OpsTend by another name or the address, or make a new authority that covers them. Every device then has to trust the new one once.", { names: data.uncovered.join(", ") })}</p>
+            {switches(data.uncovered.filter((name) => /^[a-z]+$/i.test(name)))}
+            <Button id="api/web-certificate/cover" name={t("Make a new authority that covers them")} small effect="change" by="person" call="POST /api/web-certificate/authority" onPress={() => prepare(true)} />
+          </div>
+        </div>}
         {authority && <>
           <p className="muted">{t("To go back to the certificate a computer had before, run this on it:")}</p>
           <Copy value="sudo opstend web-certificate --own && sudo systemctl restart opstend" label={t("Command")} />

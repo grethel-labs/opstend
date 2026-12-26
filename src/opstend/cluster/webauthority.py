@@ -223,6 +223,9 @@ def plan(
 
 
 def step(rt: Runtime, scope: str, extra: list[str], replace: bool) -> jobs.Step:
+    if replace and (doc := current(rt.store)):
+        # What somebody asked for before stays asked for.
+        extra = sorted({*extra, *doc.get("extra", [])})
     found = plan(rt, scope, extra, replace)
     return jobs.Step(
         action=ACTION,
@@ -281,6 +284,14 @@ def describe(rt: Runtime, params: dict[str, Any]) -> str:
             tr(
                 "This needs a new authority. Everybody who trusted the present one has to "
                 "trust the new one and removes the old one by hand."
+            )
+        )
+    if params["new"]:
+        parts.append(
+            tr(
+                "If more computers will join later: choose all private networks, or give them "
+                "names ending in .internal. A new computer's short name is never covered "
+                "without a new authority."
             )
         )
     found = plan(rt, params["scope"], params["extra"], params["replace"])
@@ -376,6 +387,7 @@ async def _ensure(rt: Runtime, params: dict[str, Any]) -> bytes:
                 "ca": ca.decode(),
                 "permitted": params["permitted"],
                 "scope": params["scope"],
+                "extra": params["extra"],
                 "nodes": params["nodes"],
                 # Every node there is now; one that joins later takes a certificate by itself.
                 "known": sorted(n["id"] for n in rt.store.list("node")),
