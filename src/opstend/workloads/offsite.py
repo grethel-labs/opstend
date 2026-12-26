@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import ctypes
 import hashlib
 import json
 import os
@@ -1222,6 +1223,13 @@ def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[st
 END_WITHIN = 5.0
 
 
+def _alone() -> None:
+    """In the started program, before it begins: it ends with this command also when that
+    is killed, and hears the interrupt."""
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 class Ending:
     """An operation that SIGTERM ends: the job that wanted it was ended. Nothing new
     starts, what runs is given `END_WITHIN` seconds, and the operation then fails as any
@@ -1239,7 +1247,7 @@ class Ending:
         for process in self.running:
             # Noted now: once its parent is gone, a process no longer says whose it was.
             self.under += _descendants(process.pid)
-            process.terminate()
+            process.send_signal(signal.SIGINT)
         signal.setitimer(signal.ITIMER_REAL, END_WITHIN)
 
     def kill(self, *_: Any) -> None:
@@ -1269,11 +1277,14 @@ class Ending:
             kw |= {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
         if input is not None:
             kw["stdin"] = subprocess.PIPE
-        with subprocess.Popen(argv, **kw) as process:
+        # A group of its own: what the agent sends the command's group would end the ssh
+        # under restic too, and restic could not remove its lock. Only restic is told,
+        # with SIGINT: restic 0.16 takes its lock away on that one alone.
+        with subprocess.Popen(argv, process_group=0, preexec_fn=_alone, **kw) as process:
             self.running.append(process)
             try:
                 if self.asked:  # asked while it started
-                    process.terminate()
+                    process.send_signal(signal.SIGINT)
                 out, err = process.communicate(input, timeout=timeout)
             except BaseException:
                 process.kill()

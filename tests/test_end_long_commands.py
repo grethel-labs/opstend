@@ -23,7 +23,7 @@ def test_an_ended_copy_starts_nothing_new(tmp_path):
 @pytest.mark.parametrize("stubborn", [False, True])
 def test_a_program_of_an_ended_copy_ends_also_when_it_ignores_it(tmp_path, stubborn):
     """A process of its own: the signals and the alarm must not touch this one."""
-    ignore = "trap '' TERM; " if stubborn else ""
+    ignore = "trap '' INT TERM; " if stubborn else ""
     script = f"""
 import os, signal, sys, threading, time
 from opstend.workloads import offsite
@@ -182,3 +182,69 @@ def test_the_agent_takes_the_named_scan():
     agent_rules.check(argv[0], argv[1:])
     with pytest.raises(PermissionError):
         agent_rules.check(argv[0], [a.replace(SCAN, "notes-app") for a in argv[1:]])
+
+
+# restic in miniature, as measured with 0.16.4: it takes its lock away on SIGINT only,
+# and only while the program that carries it to the storage still runs.
+_LOCKING = """
+import pathlib, signal, subprocess, sys, time
+here = pathlib.Path(sys.argv[1])
+transport = subprocess.Popen(["sleep", "60"])
+def interrupted(*_):
+    time.sleep(0.3)
+    if transport.poll() is None:
+        (here / "lock").unlink()
+        transport.kill()
+    sys.exit(130)
+signal.signal(signal.SIGINT, interrupted)
+(here / "lock").touch()
+time.sleep(60)
+"""
+
+
+def test_an_ended_copy_leaves_no_lock_at_the_storage(tmp_path):
+    """The agent ends the whole group of the command (`agent_commands.Registry.signal`)."""
+    script = """
+import os, signal, sys, threading
+from opstend.workloads import offsite
+ending = offsite.Ending()
+signal.signal(signal.SIGTERM, ending.ask)
+signal.signal(signal.SIGALRM, ending.kill)
+threading.Timer(1.5, os.killpg, (os.getpgrp(), signal.SIGTERM)).start()
+print(ending.run([sys.executable, "-c", sys.argv[2], sys.argv[1]], capture_output=True,
+                 text=True, timeout=30).returncode)
+"""
+    said = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path), _LOCKING],
+        capture_output=True, text=True, timeout=60, check=False, start_new_session=True,
+    )  # fmt: skip
+    assert said.stdout.split() == ["130"], said.stderr
+    assert not (tmp_path / "lock").exists()
+
+
+def test_a_program_of_the_copy_does_not_outlive_a_killed_command(tmp_path):
+    """A time limit kills the command's group; restic is in one of its own."""
+    script = """
+import sys
+from opstend.workloads import offsite
+offsite.Ending().run(["sh", "-c", "echo $$ > " + sys.argv[1] + "; exec sleep 60"])
+"""
+    command = subprocess.Popen(
+        [sys.executable, "-c", script, str(tmp_path / "pid")], start_new_session=True
+    )
+    for _ in range(100):
+        if (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip():
+            break
+        time.sleep(0.1)
+    pid = int((tmp_path / "pid").read_text())
+    os.killpg(command.pid, signal.SIGKILL)
+    command.wait()
+    for _ in range(50):
+        try:
+            if open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0] == "Z":
+                return
+        except FileNotFoundError:
+            return
+        time.sleep(0.1)
+    os.kill(pid, signal.SIGKILL)
+    pytest.fail("the program it started runs on")
