@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
+from opstend.proxmox import on_node
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
@@ -88,11 +89,12 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
         if adapter is None:
             raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
         await check_role(adapter)
+        own = on_node.node_of(rt.store, host_id)  # the Linux host itself may be the node
         pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
         guest = await pve.provision(
             w,
             server=server,
-            pve_node=str(host.get("name") or ""),
+            pve_node=str(host.get("name") or "") if own is None else own[1],
             bridge=_bridge(rt, host_id),
             log=log,
         )
@@ -164,7 +166,12 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
     doc = rt.store.get("workload", params["workload"])
     if doc is None:
         raise JobError(tr("There is no application {id}.", id=params["workload"]))
-    w = Workload.model_validate(doc)
+    w = Workload.model_validate(params.get("definition") or doc)
+    if op == "forward":  # the host passes its ports on to the machine as they are now
+        from opstend.workloads import guest_reach
+
+        await guest_reach.reach(rt, w)
+        return {"guest": w.guest}
     if op == "make":
         return await make(rt, w, str(params["host"]))
     if op == "boot":
@@ -195,6 +202,9 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         return {"shared": [name for name in found if name in sandboxes]}
     if op == "unmake":
         if w.guest:
+            from opstend.workloads import guest_reach
+
+            await guest_reach.unreach(rt, w)
             return {"shared": await unmake(rt, w, w.guest, purge=bool(params.get("purge")))}
         return {}
     raise JobError(f"unknown guest operation {op}")

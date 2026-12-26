@@ -88,19 +88,28 @@ def _app(**port):
     )
 
 
-@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
 @pytest.mark.parametrize(
-    ("port", "published", "refused"),
+    ("runtime", "port", "published", "egress", "refused"),
     [
-        ({"exposure": "lan"}, False, True),
-        ({"exposure": "public"}, False, True),
-        ({"exposure": "internal"}, True, True),
-        ({"exposure": "internal"}, False, False),
-        ({}, False, False),
+        # The host of a Proxmox VE VM passes these on (#921).
+        ("proxmox-vm", {"exposure": "lan"}, False, "none", False),
+        ("proxmox-vm", {"exposure": "public"}, False, "none", False),
+        # What it does not pass on, and what has not been seen to work, stays refused.
+        ("proxmox-vm", {"exposure": "lan"}, False, "internet", True),
+        ("proxmox-vm", {"exposure": "lan", "protocol": "udp"}, False, "none", True),
+        ("proxmox-vm", {"exposure": "internal"}, True, "none", True),
+        ("proxmox-vm", {"exposure": "lan"}, True, "none", True),
+        ("libvirt-vm", {"exposure": "lan"}, False, "none", True),
+        ("libvirt-vm", {"exposure": "internal"}, True, "none", True),
+        ("libvirt-vm", {"exposure": "internal"}, False, "none", False),
+        ("proxmox-vm", {}, False, "none", False),
     ],
 )
-def test_a_move_into_a_vm_is_refused_while_others_use_a_port(runtime, port, published, refused):
+def test_a_move_into_a_vm_is_refused_while_a_port_would_stop_answering(
+    runtime, port, published, egress, refused
+):
     w = _app(**port)
+    w.network.egress = egress
     store = Store(":memory:")
     if published:
         store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
@@ -133,7 +142,7 @@ def test_the_offer_and_the_request_say_so_before_anybody_approves(client):
     doc = next(
         d for d in rt.store.list("workload") if d["state"] == "running" and not d.get("guest")
     )
-    doc["services"][0]["ports"] = [{"container": 80, "exposure": "lan"}]
+    doc["services"][0]["ports"] = [{"container": 80, "exposure": "lan", "protocol": "udp"}]
     rt.store.put("workload", doc["id"], doc)
     host = rt.store.get("host", doc["host_id"])
     host["facts"] = {**(host.get("facts") or {}), "libvirt": True, "kvm": True}
