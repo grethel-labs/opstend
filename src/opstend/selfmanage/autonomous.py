@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from opstend import model_release
 from opstend.core.jobs import Step
 from opstend.core.models import Finding
 from opstend.core.policy import Category
@@ -75,6 +76,18 @@ def not_tried(target: str, name: str, held: Interruption) -> Proposal:
         ),
         [],
         key=f"app-update-interrupted:{target.removeprefix('workload/')}",
+    )
+
+
+def table_wait(workload_id: str, name: str, version: str, why: str) -> Proposal:
+    """An engine update that waits for its model table: nothing is prepared (#655)."""
+    return Proposal(
+        Category.UPGRADE,
+        f"workload/{workload_id}",
+        tr("The update of {name} waits for its model table", name=name),
+        why,
+        [],
+        key=f"model-table:{workload_id}:{version}",
     )
 
 
@@ -170,6 +183,8 @@ def _propose(
             )
         ]  # fmt: skip
     if review.state == ReviewState.PASSED:
+        if why := model_release.held(images.values()):
+            return [table_wait(w.id, name(w.id), model_release.newest(images.values()) or "", why)]
         # An adapter update may keep the images: then its versions say what changes.
         versions = _versions(images) or f"{before} → {after}"
         for step in takeover:

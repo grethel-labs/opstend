@@ -5,11 +5,13 @@ import json
 import pytest
 
 from opstend.cluster import datakey
+from opstend.cluster.consensus import Role
 from opstend.config import Config
+from opstend.core.jobs import Job, Step
 from opstend.core.models import Node, NodeState
 from opstend.core.store import StaleKey, Store
 from opstend.disaster import archive, rebuild
-from opstend.runtime import Runtime
+from opstend.runtime import FEATURES, Runtime
 from opstend.secrets import WAITING_KINDS, DataKey, MissingKey, Vault
 
 
@@ -229,3 +231,67 @@ def test_copies_and_recovery_carry_every_key_in_use(tmp_path):
     (tmp_path / "cluster" / "keys" / old.id).unlink()
     with pytest.raises(rebuild.RebuildError, match="does not hold the key for 1"):
         rebuild.recover_quorum(tmp_path, "node-a")
+
+
+async def mixed_fleet(features):
+    """A leader whose one other node has `features`, and a job that waits for approval."""
+    rt = await demo_runtime()
+    rt.demo = False
+    rt.raft.voters = ["node-a"]
+    rt.raft.role = Role.LEADER
+    rt.config.node.id = "node-a"
+    rt.store.replace_kind("node", {})
+    for name, found in (("a", ["rekey", datakey.RESEAL_FEATURE]), ("b", features)):
+        node = Node(id=f"node-{name}", name=name, address="x", features=found)
+        rt.store.put("node", node.id, node)
+    return rt
+
+
+async def typed_for_a_job(rt, job=True):
+    doc = rt.vault.inside("w1", "typed", "waits", WAITING_KINDS[0])
+    await rt.write({"op": "put", "kind": WAITING_KINDS[0], "id": "w1", "data": doc})
+    if job:
+        step = Step(action="settings.change", params={"secrets": {"password": "w1"}})
+        waiting = Job(
+            title="Change the sign-in", target="settings/x", category="deploy", steps=[step]
+        )
+        rt.store.put("job", waiting.id, waiting)
+
+
+async def test_the_key_stays_while_a_job_waits_and_a_node_cannot_seal_it_anew():
+    rt = await mixed_fleet(["rekey"])
+    assert datakey.blockers(rt) == [], "nothing waits: as before"
+    await typed_for_a_job(rt)
+    [why] = datakey.blockers(rt)
+    assert "b" in why and "Change the sign-in" in why
+    with pytest.raises(RuntimeError, match="Change the sign-in"):
+        await datakey.start(rt, "anna")
+    rt.store.put("node", "node-b", Node(id="node-b", name="b", address="x",
+                 features=["rekey", datakey.RESEAL_FEATURE]))  # fmt: skip
+    assert datakey.blockers(rt) == []
+
+
+async def test_a_job_that_appears_after_the_start_holds_the_switch():
+    rt = await mixed_fleet(["rekey"])
+    before = rt.vault.key.id
+    await datakey.start(rt, "anna")
+    await typed_for_a_job(rt)
+    await datakey.advance(rt)
+    assert rt.vault.key.id == before and datakey.overview(rt)["rotating"]
+    [why] = datakey.overview(rt)["blockers"]
+    assert "Change the sign-in" in why
+    rt.store.replace_kind("job", {})
+    rt.store.replace_kind(WAITING_KINDS[0], {})
+    await datakey.advance(rt)
+    assert rt.vault.key.id != before
+
+
+async def test_what_waits_without_its_job_yet_holds_the_key_too():
+    rt = await mixed_fleet(["rekey"])
+    await typed_for_a_job(rt, job=False)
+    [why] = datakey.blockers(rt)
+    assert "b" in why
+
+
+def test_every_node_of_this_version_can_seal_what_waits():
+    assert datakey.RESEAL_FEATURE in FEATURES

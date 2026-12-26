@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 KIND = "model_table"
 IMPORTED = "model-table.imported"  # store meta: sha256 of the release table last imported
+IMPORTED_VERSION = "model-table.version"  # store meta: its engine release, "" for OpsTend's
 RELEASE = Path(__file__).parent / "catalog" / "inference-models.json"
 FAST, LONG = "fast", "long"
 PROFILES: dict[str, dict[str, Any]] = {
@@ -63,9 +64,20 @@ def release() -> list[dict[str, Any]]:
     return list(json.loads(RELEASE.read_text())["models"])
 
 
+def bound() -> Any:
+    return _store
+
+
+def published() -> list[dict[str, Any]]:
+    """Every entry a release named: OpsTend's own table and the engine releases' ones."""
+    from opstend import model_release
+
+    return release() + [m for models in model_release.kept(_store).values() for m in models]
+
+
 def templates() -> frozenset[str]:
-    """The reviewed chat templates: those the release's entries use."""
-    return frozenset(str(m["template"]) for m in release())
+    """The reviewed chat templates: those the releases' entries use."""
+    return frozenset(str(m["template"]) for m in published())
 
 
 def entries(store: Any = None) -> list[dict[str, Any]]:
@@ -121,11 +133,13 @@ def _same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     }
 
 
-def suggested(store: Any, version: str) -> list[dict[str, Any]]:
+def suggested(
+    store: Any, version: str, models: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
     """The documents an import writes: release entries that are new, or suggested ones the
     release changed. An entry added by hand is never overwritten."""
     out = []
-    for raw in release():
+    for raw in release() if models is None else models:
         have = store.get(KIND, raw["id"])
         if have is not None and (
             (have.get("origin") or {}).get("kind") != "suggested" or _same(have, raw)
@@ -143,17 +157,46 @@ def suggested(store: Any, version: str) -> list[dict[str, Any]]:
     return out
 
 
+def effective(store: Any) -> tuple[str, list[dict[str, Any]]]:
+    """The table that belongs into the live one, and the engine release it is of ("" for
+    OpsTend's own): that of the newest engine that runs, where OpsTend fetched it and it
+    is newer than what OpsTend ships, over OpsTend's own entries."""
+    from opstend import model_release
+
+    kept = model_release.kept(store)
+    found = [v for v in model_release.running(store) if v in kept]
+    if not found:
+        return "", release()
+    version = max(found, key=model_release.number)
+    return version, list({m["id"]: m for m in [*release(), *kept[version]]}.values())
+
+
+def table_version(store: Any) -> str:
+    """The engine release the live table's options are of."""
+    from opstend import model_release
+
+    return (store.meta(IMPORTED_VERSION) or "") or model_release.shipped()
+
+
 async def import_suggested(rt: Runtime) -> int:
-    """Bring the release's entries into the live table, once per release table."""
+    """Bring the releases' entries into the live table, once per table."""
+    from opstend import model_release
+
+    if not rt.demo:
+        await model_release.sync(rt)
+    version, models = effective(rt.store)
     digest = _sha(RELEASE)
+    if version:
+        digest = hashlib.sha256(json.dumps(models, sort_keys=True).encode()).hexdigest()
     if rt.store.meta(IMPORTED) == digest:
         return 0
     from opstend.model_service import DEFAULT_ADAPTER, adapter
 
     found = adapter(rt, DEFAULT_ADAPTER)
-    docs = suggested(rt.store, found.version if found else "")
+    docs = suggested(rt.store, version or (found.version if found else ""), models)
     for doc in docs:
         await rt.write({"op": "put", "kind": KIND, "id": doc["id"], "data": doc})
+    await rt.write({"op": "meta", "key": IMPORTED_VERSION, "value": version})
     await rt.write({"op": "meta", "key": IMPORTED, "value": digest})
     return len(docs)
 
@@ -185,9 +228,10 @@ def _file(item: Any, what: str) -> dict[str, Any]:
     return item
 
 
-def check_entry(raw: dict[str, Any]) -> dict[str, Any]:
+def check_entry(raw: dict[str, Any], *, from_release: bool = False) -> dict[str, Any]:
     """An entry as the store keeps it, or why not. The engine checks the files again
-    (pins against the Hub, structure, template) before it offers the model."""
+    (pins against the Hub, structure, template) before it offers the model. A release's own
+    entry (`from_release`) may name a chat template that is new with that release."""
     entry = copy.deepcopy(raw)
     if not ID.fullmatch(str(entry.get("id") or "")):
         raise ValueError(
@@ -203,7 +247,7 @@ def check_entry(raw: dict[str, Any]) -> dict[str, Any]:
         _file(entry["draft"], tr("The draft head"))
     for artifact in entry.get("artifacts") or []:
         _file(artifact, tr("A file the model needs"))
-    if str(entry.get("template") or "") not in templates():
+    if not from_release and str(entry.get("template") or "") not in templates():
         raise ValueError(
             tr(
                 "The chat template must be one of the reviewed ones: {names}.",

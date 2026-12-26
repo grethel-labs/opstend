@@ -474,6 +474,15 @@ tokens cannot), for example after removing a machine you no longer trust.
    old key once nothing in its copy needs it. A node that was away fetches the new key
    when it returns.
 
+What somebody typed for a job that waits for approval is sealed with the data key too.
+While something like that waits, the key is only replaced once every node that keeps the
+data runs a version that seals it anew; the page names the nodes to update and the jobs,
+which you can also approve or cancel first. This holds for a job made while the key is
+being replaced, and for a new leader. **One limit remains:** a node of an earlier version
+that leads, or on which the replacement is started, does not know this rule and replaces
+the key at once; what waits may then have to be typed again. It ends when every node is
+updated.
+
 Your applications keep running; nothing needs to be restarted. A new [copy of OpsTend's
 state](disaster-recovery.md) is made right away. Older copies still open with the
 recovery code and hold the old key.

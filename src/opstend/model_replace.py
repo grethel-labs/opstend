@@ -85,7 +85,7 @@ def engine_entry(entry: dict[str, Any]) -> dict[str, Any]:
     than it has, a draft head it lacks), so the default ones are capped here. It knows the
     memory profiles its release's table names and refuses others: those stay here, for
     OpsTend's own estimate (`model_sizing.arch_of`)."""
-    known = {m["memory_profile"] for m in model_table.release() if m.get("memory_profile")}
+    known = {m["memory_profile"] for m in model_table.published() if m.get("memory_profile")}
     out = {k: v for k, v in entry.items() if k not in ("origin", "checks")}
     if out.get("memory_profile") not in known:
         out.pop("memory_profile", None)

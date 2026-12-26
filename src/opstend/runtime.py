@@ -218,6 +218,7 @@ FEATURES = [
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,
+    datakey.RESEAL_FEATURE,
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,

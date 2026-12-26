@@ -29,10 +29,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
+from opstend import i18n
 from opstend.cluster import certificates, views
 from opstend.cluster.consensus import Role
 from opstend.core.models import Node, NodeState, Trust, trust_of, utcnow
-from opstend.i18n import tr, trn
+from opstend.i18n import joined, tr, trn
 from opstend.secrets import (
     META,
     WAITING_KINDS,
@@ -50,6 +51,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.datakey")
 
 FEATURE = "rekey"  # from this version on, a node understands the switch
+# From this version on, a node seals what waits for a job's approval anew, keeps the older
+# key while it needs it, and as the leader waits with the switch for nodes that do not.
+RESEAL_FEATURE = "reseal-waiting"
 
 
 def keeps_keys(node: Node, voters: list[str]) -> bool:
@@ -59,21 +63,61 @@ def keeps_keys(node: Node, voters: list[str]) -> bool:
     )
 
 
+def _without(rt: Runtime, feature: str) -> str:
+    """The names of the nodes that keep the key and lack `feature`."""
+    voters = list(rt.raft.voters)
+    return ", ".join(
+        sorted(
+            n.name
+            for n in rt.fleet().nodes()
+            if keeps_keys(n, voters) and feature not in n.features
+        )
+    )
+
+
 def blockers(rt: Runtime) -> list[str]:
     """What stands in the way of replacing the key."""
     if rt.demo:
         return []
-    voters = list(rt.raft.voters)
-    old = [
-        n.name for n in rt.fleet().nodes() if keeps_keys(n, voters) and FEATURE not in n.features
-    ]
-    if not old:
+    if old := _without(rt, FEATURE):
+        return [
+            tr(
+                "Update OpsTend on these nodes first, or remove them: {names}. An older version "
+                "would not follow the change.",
+                names=old,
+            )
+        ]
+    return waiting_blockers(rt)
+
+
+def waiting_blockers(rt: Runtime) -> list[str]:
+    """While something typed for a job waits, every node that keeps the key has to seal
+    it anew: an older one could drop the only key that opens it (#785)."""
+    if rt.demo:
         return []
+    waiting = {d["id"] for kind in WAITING_KINDS for d in rt.store.list(kind)}
+    if not waiting or not (old := _without(rt, RESEAL_FEATURE)):
+        return []
+    titles = [
+        i18n.stored(job.title, job.i18n.get("title"))
+        for job in rt.engine.list(open_only=True)
+        if any(key in json.dumps([s.params for s in job.steps]) for key in waiting)
+    ]
+    if not titles:  # being prepared right now, or its job has just ended
+        return [
+            tr(
+                "Update OpsTend on these nodes first, or remove them: {names}. An older version "
+                "could lose what was just typed for a change. Try again in a few minutes.",
+                names=old,
+            )
+        ]
     return [
         tr(
             "Update OpsTend on these nodes first, or remove them: {names}. An older version "
-            "would not follow the change.",
-            names=", ".join(sorted(old)),
+            "could lose what was typed for these jobs that wait: {jobs}. You can also approve "
+            "or cancel the jobs under Jobs, then replace the key.",
+            names=old,
+            jobs=joined(titles),
         )
     ]
 
@@ -110,7 +154,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "rotated_at": state.get("rotated_at"),
         "rotating": bool(coming),
         "waiting_for": waiting_for(rt, coming) if coming else [],
-        "blockers": [] if coming else blockers(rt),
+        # While it is being replaced, what waits for a job can still hold the switch.
+        "blockers": waiting_blockers(rt) if coming else blockers(rt),
     }
 
 
@@ -182,7 +227,7 @@ async def advance(rt: Runtime) -> None:
                 log.warning("nobody reachable holds the announced key; announcing another")
                 await _announce(rt, str(state.get("by", "")))
             return
-        if waiting_for(rt, coming):
+        if waiting_for(rt, coming) or waiting_blockers(rt):
             return
         record = {
             "current": coming,
