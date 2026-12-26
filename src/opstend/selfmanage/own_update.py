@@ -19,10 +19,13 @@ from opstend.core.jobs import TERMINAL, Job, JobState, Step, StepState
 from opstend.core.models import Node, NodeState
 from opstend.core.policy import Category
 from opstend.i18n import tr, trn
-from opstend.selfmanage.proposal import Proposal
+from opstend.selfmanage.proposal import OWN_UPDATE_KEY, Proposal
 from opstend.updates import releases, selfupdate
 
-KEY = "opstend-update:"
+KEY = OWN_UPDATE_KEY
+# A waiting proposal is replaced by a newer release at the earliest after this: releases
+# come many a day, and each replacement voids the approval links of the one before.
+HOLD = timedelta(hours=24)
 ACTION = "opstend.self_update"
 SKIP_META = "own_update_skip"  # the newest version a person declined or that failed
 FROM_SELF = "system"
@@ -122,6 +125,30 @@ def chosen(
     return best if any(releases.behind(n.version, best) for n in nodes) else ""
 
 
+def _ids(node_ids: Iterable[str]) -> str:
+    return hashlib.sha256(" ".join(sorted(node_ids)).encode()).hexdigest()[:8]
+
+
+def version_of(job: Job) -> str:
+    return (job.idempotency_key or "").removeprefix(KEY).split(":")[0]
+
+
+def _still_fits(
+    job: Job, listed: list[list[str]], nodes: list[Node], now: datetime, wait: float, skip: str
+) -> bool:
+    """Whether the waiting proposal is younger than `HOLD` and still says what would be
+    proposed apart from the version: the same nodes behind, the same wait, a release that
+    may still be proposed."""
+    parts = (job.idempotency_key or "").removeprefix(KEY).split(":")
+    if len(parts) != 3 or now - job.created_at >= HOLD or parts[2] != f"{wait:g}":
+        return False
+    version = parts[0]
+    old = any(v == version and _old(v, p, now, wait) for v, p in listed)
+    behind = [n.id for n in nodes if releases.behind(n.version, version)]
+    declined_ = bool(skip) and _highest(version, skip) == skip
+    return old and not declined_ and _ids(behind) == parts[1]
+
+
 def _keep(job: Job) -> Proposal:
     """The waiting proposal as it is: what it was made from cannot be read right now."""
     return Proposal(
@@ -163,6 +190,8 @@ def propose(
     if listed is None or note.get("error"):
         return [_keep(j) for j in ours[:1]]
     there = [n for n in nodes if n.state != NodeState.LEFT]
+    if ours and _still_fits(ours[0], listed, there, now, wait, skip):
+        return [_keep(ours[0])]
     version = chosen(listed, there, now, wait, skip)
     if not version:
         return []
@@ -174,7 +203,6 @@ def propose(
         return []  # the Updates page says why no rollout can be planned
     names = {t.id: t.name for t in targets}
     steps = [step(tid, version, w.index, names[tid]) for w in waves for tid in w.targets]
-    ids = hashlib.sha256(" ".join(sorted(names)).encode()).hexdigest()[:8]
     reason = tr("A newer release of OpsTend is out.")
     if too_old := [n.name for n in behind if "self-update" not in n.features]:
         reason = tr(
@@ -201,7 +229,7 @@ def propose(
             title,
             reason,
             steps,
-            key=f"{KEY}{version}:{ids}",
+            key=f"{KEY}{version}:{_ids(names)}:{wait:g}",
             budget="opstend-update",
         )
     ]

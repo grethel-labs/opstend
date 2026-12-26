@@ -1766,8 +1766,15 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return {}
         skip = rt.store.meta(own_update.SKIP_META) or ""
         wait = rt.policy.own_update_wait_days
-        proposed = own_update.chosen(
-            note.get("releases") or [], nodes, datetime.now(UTC), wait, skip
+        waiting = [
+            own_update.version_of(j)
+            for j in rt.engine.list(open_only=True)
+            if (j.idempotency_key or "").startswith(own_update.KEY)
+        ]
+        proposed = (
+            waiting[0]
+            if waiting
+            else own_update.chosen(note.get("releases") or [], nodes, datetime.now(UTC), wait, skip)
         )
         return {"lag": found, "proposed": proposed, "skipped": skip}
 

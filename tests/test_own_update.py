@@ -4,13 +4,17 @@ enough, approved by a person unless the fleet says otherwise, never doubled."""
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 
+from opstend import notify
+from opstend.config import Config
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, JobState
+from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
 from opstend.core.models import Node
 from opstend.core.policy import PRESETS, Autonomy, Category, Governor, Policy, preset
 from opstend.core.store import Store
 from opstend.core.windows import Window
+from opstend.runtime import Runtime
 from opstend.selfmanage import own_update
 from opstend.selfmanage.reconciler import Reconciler
 from opstend.updates import releases
@@ -106,12 +110,85 @@ async def _act(engine: Engine, proposals, policy: Policy | None = None):
     return r
 
 
-async def test_a_newer_release_replaces_the_waiting_proposal():
+def _aged(engine: Engine, hours: float) -> None:
+    for job in engine.list():
+        job.created_at = NOW - timedelta(hours=hours)
+        engine.store.put("job", job.id, job.model_dump(mode="json"))
+
+
+NEWER = [["1.3.0", _ago(1.5)], *LISTED[1:]]  # old enough for the default wait
+
+
+async def test_a_newer_release_replaces_the_waiting_proposal_only_after_a_day():
     engine = _engine()
     await _act(engine, _propose())
-    await _act(engine, _propose(engine.list(), wait=0))
+    _aged(engine, 23)
+    await _act(engine, _propose(engine.list(), note=_note(NEWER)))
+    (job,) = engine.list()
+    assert job.idempotency_key.split(":")[1] == "1.2.0"
+    _aged(engine, 25)
+    await _act(engine, _propose(engine.list(), note=_note(NEWER)))
     waiting = [j for j in engine.list() if j.state == JobState.AWAITING_APPROVAL]
     assert [j.idempotency_key.split(":")[1] for j in waiting] == ["1.3.0"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"wait": 0},  # a person changed the wait
+        {"nodes": [_node("a"), _node("b"), _node("c")]},  # a node joined
+        {"nodes": [_node("a"), _node("b", "1.3.0")]},  # a node is further already
+    ],
+)
+async def test_a_waiting_proposal_that_no_longer_fits_is_replaced_at_once(change):
+    engine = _engine()
+    await _act(engine, _propose())
+    (before,) = engine.list()
+    await _act(engine, _propose(engine.list(), note=_note(NEWER), **change))
+    assert engine.get(before.id).state == JobState.CANCELLED
+
+
+def test_the_replacement_is_told_at_most_once_a_week():
+    def item(job: str) -> notify.Item:
+        return notify.Item(
+            "job:opstend-update", "t", "d", "/", False, about=job, settle=False,
+            renew=timedelta(days=7),
+        )  # fmt: skip
+
+    ready, state = notify.due([item("a")], {}, NOW)
+    state["job:opstend-update"]["sent"] = True
+    assert [i.about for i in ready] == ["a"]
+    for days, told in ((1, []), (6, []), (7, ["b"])):
+        ready, _ = notify.due([item("b")], state, NOW + timedelta(days=days))
+        assert [i.about for i in ready] == told
+    assert notify.due([item("a")], state, NOW + timedelta(days=30))[0] == []  # the same one
+    assert notify.due([], state, NOW)[1] == {}  # answered: the next one is new
+
+
+@pytest.mark.parametrize("level", ["propose", "observe"])
+async def test_a_rollout_the_rules_planned_asks_again_once_they_no_longer_allow_it(level):
+    rt = Runtime(Config(), demo=True)
+
+    async def write(command):  # a demo node on its own has no leader to write through
+        return rt.store.apply(command)
+
+    rt.write = write
+    rt.engine._writer = write
+    night = Window(start="03:00", duration_minutes=60, timezone="UTC")
+    auto = Policy(autonomy={**PRESETS["full"]}, window=night)
+    await rt.save_policy(auto)
+    node = rt.fleet().nodes()[0]
+    made = Job(
+        title="u", category=Category.OPSTEND, target="fleet", requested_by="system",
+        idempotency_key="opstend-update:9.0.0:x:1",
+        not_before=datetime.now(UTC) + timedelta(hours=5),
+        steps=[Step(action=own_update.ACTION, params={"node": node.id, "version": "9.0.0"})],
+    )  # fmt: skip
+    job = await rt.engine.preview(made, auto_approve=True)
+    assert job.state == JobState.SCHEDULED and job.by_policy
+    await rt.save_policy(auto.model_copy(update={"autonomy": {**auto.autonomy, "opstend": level}}))
+    await rt._follow_policy()
+    assert rt.engine.get(job.id).state == JobState.AWAITING_APPROVAL
 
 
 async def test_the_same_proposal_after_another_controller_takes_over():

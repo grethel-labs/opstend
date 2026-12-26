@@ -214,7 +214,9 @@ async def _install(
     command = f"cd {shlex.quote(work)} && "
     if join is not None:
         command += "read -r OPSTEND_JOIN && export OPSTEND_JOIN && "
-    command += f"sh install.sh --wheel {shlex.quote(work + '/' + wheel)} {options} > install.log 2>&1 || {{ tail -n 15 install.log >&2; exit 1; }}"
+    # What a machine joining or added here stored before is replaced by the fleet's, so
+    # there is nothing to ask when its own OpsTend was newer.
+    command += f"sh install.sh --lose-newer-settings --wheel {shlex.quote(work + '/' + wheel)} {options} > install.log 2>&1 || {{ tail -n 15 install.log >&2; exit 1; }}"
     await ssh.run(command, root=True, stdin=f"{join}\n" if join is not None else None, timeout=1800)
 
 

@@ -197,19 +197,32 @@ running() {
   else rc-service opstend status >/dev/null 2>&1; fi
 }
 NOW="$(basename "$(readlink "$PREFIX/current" 2>/dev/null || true)")"
-if [ -n "$NOW" ] && [ -x "$PREFIX/current/bin/python" ] && "$PREFIX/current/bin/python" -I -c '
-import sys
-from opstend.updates.selfupdate import newer
-sys.exit(not newer(sys.argv[1], sys.argv[2]))' "$NOW" "$VERSION" 2>/dev/null; then
-  if running && LOST="$("$PREFIX/current/bin/opstend" newer-settings --than "$VERSION" 2>/dev/null)"; then
+# Settings are stored where OpsTend keeps its data; without it, going back loses none.
+STORE="$(sed -n 's/^data_dir: *//p' "$CONF/opstend.yaml" 2>/dev/null | head -n1)"
+STORE="${STORE:-$DATA}/state.db"
+# 0: not an earlier version. Compared by the shell, so that a broken release can still be
+# repaired; a pre-release sorts before its release.
+earlier() {
+  [ "$1" != "$2" ] || return 1
+  key() { case "$1" in *-*) printf '%s\n' "$1" ;; *) printf '%s-zzzz\n' "$1" ;; esac; }
+  first="$( { key "$1"; key "$2"; } | sort -V 2>/dev/null | head -n1)" || first=""
+  [ -n "$first" ] || return 2
+  [ "$first" = "$(key "$1")" ] && return 0
+  return 1
+}
+BACK=1
+if [ -n "$NOW" ] && [ -f "$STORE" ]; then earlier "$VERSION" "$NOW" && BACK=0 || BACK=$?; fi
+if [ "$BACK" != 1 ]; then
+  if [ "$BACK" = 0 ] && running \
+     && LOST="$("$PREFIX/current/bin/opstend" newer-settings --than "$VERSION" 2>/dev/null)"; then
     if [ -n "$LOST" ]; then
       say "going back from $NOW to $VERSION: the earlier version would no longer keep this:"
       printf '%s\n' "$LOST" | sed 's/^/    /'
       [ "$LOSE" = "yes" ] || die "nothing was changed. To go back anyway, add --lose-newer-settings"
     fi
   else
-    say "going back from $NOW to $VERSION: it could not be checked what the earlier version would no longer keep (OpsTend is not running here, or too old to say)"
-    [ "$LOSE" = "yes" ] || die "nothing was changed. To go back anyway, add --lose-newer-settings"
+    say "going from $NOW to $VERSION: it could not be checked what that version would no longer keep (OpsTend is not running here, or too old to say)"
+    [ "$LOSE" = "yes" ] || die "nothing was changed. To go on anyway, add --lose-newer-settings"
   fi
 fi
 

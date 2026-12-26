@@ -123,24 +123,27 @@ def test_the_way_back_is_taken_when_the_question_fails(tmp_path):
     assert selfupdate.lost_by_going_back(tmp_path, "0.1.0", run=broken) == []
 
 
-def _installer(tmp_path: Path, *, told: str | None, running: bool, lose: bool = False, to="1.0.0"):
-    """Run the installer's own check before going back, with a current release 2.0.0."""
+def _installer(
+    tmp_path: Path, *, told: str | None, running: bool, lose=False, to="1.0.0", now="2.0.0",
+    stored=True,
+):  # fmt: skip
+    """Run the installer's own check before going back, with `now` the current release
+    (whose Python is broken: the comparison must not need it)."""
     text = INSTALLER.read_text()
     block = text[text.index("running() {") : text.index("# uv and a standalone Python")]
-    current = tmp_path / "releases/2.0.0/bin"
+    current = tmp_path / "releases" / now / "bin"
     current.mkdir(parents=True)
-    (tmp_path / "current").symlink_to(tmp_path / "releases/2.0.0")
-    python = current / "python"
-    newer_than = "1" if to == "1.0.0" else "0"
-    python.write_text(f"#!/bin/sh\nexit $((1 - {newer_than}))\n")
+    (tmp_path / "current").symlink_to(tmp_path / "releases" / now)
+    if stored:
+        (tmp_path / "state.db").write_text("")
     opstend = current / "opstend"
     body = "exit 2" if told is None else f"printf '%s' '{told}'"
     opstend.write_text(f"#!/bin/sh\n{body}\n")
-    python.chmod(0o755)
     opstend.chmod(0o755)
     script = (
         'set -eu\nsay() { echo "$*"; }\ndie() { echo "DIE $*"; exit 3; }\n'
-        f'PREFIX="{tmp_path}"; INIT=systemd; VERSION="{to}"; LOSE={"yes" if lose else "no"}\n'
+        f'PREFIX="{tmp_path}"; CONF="{tmp_path}"; DATA="{tmp_path}"; INIT=systemd; '
+        f'VERSION="{to}"; LOSE={"yes" if lose else "no"}\n'
         f"systemctl() {{ return {0 if running else 1}; }}\n{block}\necho went-on\n"
     )
     done = subprocess.run(
@@ -149,7 +152,10 @@ def _installer(tmp_path: Path, *, told: str | None, running: bool, lose: bool = 
     return done.stdout + done.stderr
 
 
-@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+needs_sh = pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
+
+
+@needs_sh
 @pytest.mark.parametrize(
     ("told", "running", "lose", "goes"),
     [
@@ -169,9 +175,25 @@ def test_the_installer_goes_back_only_knowingly(tmp_path, told, running, lose, g
         assert told in out
 
 
-@pytest.mark.skipif(not shutil.which("sh"), reason="needs a POSIX shell")
-def test_the_installer_asks_nothing_when_it_does_not_go_back(tmp_path):
-    assert "went-on" in _installer(tmp_path, told=None, running=False, to="3.0.0")
+@needs_sh
+@pytest.mark.parametrize(
+    ("now", "to", "asks"),
+    [
+        ("2.0.0", "3.0.0", False),
+        ("2.0.0", "2.0.0", False),  # a repair
+        ("1.10.0", "1.9.0", True),
+        ("1.2.0", "1.2.0-rc1", True),
+        ("1.2.0-rc1", "1.2.0", False),
+    ],
+)
+def test_the_installer_asks_only_on_the_way_back(tmp_path, now, to, asks):
+    out = _installer(tmp_path, told=None, running=False, now=now, to=to)
+    assert ("DIE" in out) == asks
+
+
+@needs_sh
+def test_a_machine_that_stores_nothing_is_not_asked(tmp_path):
+    assert "went-on" in _installer(tmp_path, told=None, running=False, stored=False)
 
 
 def test_the_list_of_a_node_reaches_the_cluster_bounded():
