@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, type AuditEntry, type Job } from "../api";
 import { PanelResult } from "../components/Panel";
 import { waitsAt } from "../components/firewallWaits";
+import { MovedOut } from "../components/AuditYears";
 import { Loading } from "../components/Loading";
 import { useWholeValues } from "../components/jobFlow";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
@@ -248,6 +249,7 @@ export function JobDetail({ id }: { id: string }) {
               <ul className="sr-only">{events.map((e) => <li key={e.key}>{e.when} · {e.name} · {e.note}</li>)}</ul>
             </>
           )}
+          {events.length === 0 && <MovedOut id="job/moved-out" />}
           <div className="small muted job-print">{t("Preview fingerprint")}: <span className="mono">{j.fingerprint}</span></div>
         </Section>
       </div>

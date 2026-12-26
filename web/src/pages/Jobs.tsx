@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { type AuditEntry, type IslandStatus, type Job } from "../api";
+import { MovedOut } from "../components/AuditYears";
 import { Loading } from "../components/Loading";
 import { StartJobs } from "../components/StartJobs";
 import { Button, Choice, Link, List, Section, State, Tabs, Text } from "../elements";
@@ -122,6 +123,7 @@ function Log() {
           <IslandEntries entries={island.history.slice(0, 20)} nodes />
         </Section>
       )}
+      <MovedOut id="log/moved-out" />
       <Section id="log" name={t("Log")} title={null}>
         {!log ? <Loading /> : events.length === 0 ? <Text id="log/none" name={t("Log")} quiet>{t("Nothing in the log yet.")}</Text>
           : <Timeline label={t("Log")} events={events} />}

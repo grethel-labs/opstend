@@ -2,6 +2,7 @@
 // fleet, the key for stored secrets, and what to do when something is lost.
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { AuditYears } from "../components/AuditYears";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/Loading";
 import { Button, Dialog, Link, Section, State, Table, Text, type ActionResult } from "../elements";
@@ -101,6 +102,7 @@ export function OwnBackup() {
       </Section>
 
       {data.kit && <Places data={data} />}
+      <AuditYears />
       <DataKey />
       <Lost />
 
