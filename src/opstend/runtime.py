@@ -120,7 +120,7 @@ from opstend.core.policy import (
 )
 from opstend.core.policy import stored as stored_policy
 from opstend.core.store import StaleKey, Store
-from opstend.disaster import auditlogs
+from opstend.disaster import audit_archive, auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
@@ -537,6 +537,7 @@ class Runtime:
         settings_change.register(self)
         self.registry.register(directory_realm.MakeRealm(self))
         self.registry.register(directory_backup.BackUp(self))
+        self.registry.register(audit_archive.Archive(self))
         self.registry.register(directory_hosts.Enroll(self))
         self.registry.register(directory_hosts.Unenroll(self))
         self.registry.register(panel_run.PanelAction(self))
@@ -1259,6 +1260,8 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._watch_secrets, 15.0)))
         watch_logs = partial(auditlogs.watch, self)
         self._tasks.append(asyncio.create_task(self._loop(watch_logs, auditlogs.WATCH_EVERY)))
+        watch_years = partial(audit_archive.watch, self)
+        self._tasks.append(asyncio.create_task(self._loop(watch_years, auditlogs.WATCH_EVERY)))
         self._tasks.append(asyncio.create_task(self._loop(self._advance_data_key, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(partial(changes.tick, self), 900.0)))
         left = partial(settings_change.tick, self)
@@ -3301,6 +3304,7 @@ class Runtime:
             + entry_guard.proposal(self.store, dict(self.adapters()))
             + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
+            + audit_archive.wanted(self)
             if configured
             else [],
             own_update=await self._own_update(fleet.nodes()),

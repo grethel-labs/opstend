@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.disaster")
 
 FILE = "audit.db"
+CUT = "x-opstend-audit-cut"  # a node's answer: older entries did not fit
 OTHERS = "audit-restored"  # the logs of the other controllers, after a restore
 # Uncompressed, of each log: the copy is kept seven times on every node.
 LIMIT = 50 * 1024 * 1024
@@ -59,16 +60,12 @@ async def collect(rt: Runtime) -> dict[str, Any]:
     logs: dict[str, Any] = {}
     missing: dict[str, str] = {}
 
-    def take(node_id: str, packed: bytes) -> None:
-        first = next(read_export(packed), None)
-        logs[node_id] = {
-            "gz": base64.b64encode(packed).decode(),
-            "cut": bool(first and first[0] > 1),
-        }
+    def take(node_id: str, packed: bytes, cut: bool) -> None:
+        logs[node_id] = {"gz": base64.b64encode(packed).decode(), "cut": cut}
 
     try:
         # Off the loop: a large log takes seconds, and the leader must go on leading.
-        take(rt.config.node.id, await asyncio.to_thread(rt.audit.export, LIMIT))
+        take(rt.config.node.id, *await asyncio.to_thread(rt.audit.export_cut, LIMIT))
     except (sqlite3.Error, OSError, ValueError):
         log.warning("the audit log of this node did not go into the copy", exc_info=True)
         missing[rt.config.node.id] = "unreadable"
@@ -78,7 +75,10 @@ async def collect(rt: Runtime) -> dict[str, Any]:
             if answer.status_code != 200:
                 missing[node_id] = "older version" if answer.status_code == 404 else "refused"
                 continue
-            take(node_id, answer.content)
+            said = answer.headers.get(CUT)
+            first = next(read_export(answer.content), None)
+            # A node that does not say has never moved entries out: its numbers tell.
+            take(node_id, answer.content, said == "1" if said else bool(first and first[0] > 1))
         except (httpx.HTTPError, OSError, ValueError, EOFError):
             missing[node_id] = "unreachable"
     return {"logs": logs, "missing": missing}
@@ -95,7 +95,11 @@ def status(rt: Runtime) -> dict[str, int]:
     """How large this node's log is, and what its disk still takes."""
     data = Path(rt.config.data_dir).absolute()
     disk = next(p for p in (data, *data.parents) if p.exists())
-    return {"bytes": rt.audit.size(), "free": shutil.disk_usage(disk).free}
+    return {
+        "bytes": rt.audit.size(),
+        "free": shutil.disk_usage(disk).free,
+        "finished_year": rt.audit.finished_year() or 0,
+    }
 
 
 def worrying(found: dict[str, int]) -> bool:
@@ -141,8 +145,9 @@ def notice(store: Store) -> list[dict[str, Any]]:
             "severity": "medium",
             "title": tr("The audit log on {name} is getting large", name=node.get("name", node_id)),
             "detail": tr(
-                "It takes {size} MB, and its disk has {free} GB free. OpsTend deletes none "
-                "of it. Give this machine more disk space.",
+                "It takes {size} MB, and its disk has {free} GB free. OpsTend removes "
+                "entries only when you let it move finished years to a storage location "
+                "(Settings, OpsTend backup). Or give this machine more disk space.",
                 size=said["bytes"] // 1024**2,
                 free=said["free"] // 1024**3,
             ),

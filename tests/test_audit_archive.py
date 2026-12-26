@@ -1,0 +1,289 @@
+"""Moving finished years of the audit log out of a controller (#917)."""
+
+import gzip
+import hashlib
+import json
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from opstend.config import Config
+from opstend.core import audit
+from opstend.core.audit import AuditLog, chain_holds, read_export
+from opstend.core.models import Node
+from opstend.core.store import Store
+from opstend.disaster import audit_archive
+from opstend.workloads import locations, offsite, outside
+from opstend.workloads.locations import Location
+
+NOW = datetime(2026, 3, 1, tzinfo=UTC)
+
+
+def log_of(*years, monkeypatch):
+    log = AuditLog()
+    for n, year in enumerate(years):
+
+        class Then(datetime):
+            @classmethod
+            def now(cls, tz=None, _year=year, _n=n):
+                return datetime(_year, 6, 1, 0, 0, _n, tzinfo=UTC)
+
+        monkeypatch.setattr(audit, "datetime", Then)
+        log.record("ada", "session.login", f"user/{n}")
+    monkeypatch.setattr(audit, "datetime", datetime)
+    return log
+
+
+def targets(log):
+    return sorted(e["target"] for e in log.entries())
+
+
+def test_a_finished_year_is_the_oldest_one_before_this_one(monkeypatch):
+    assert log_of(2024, 2025, 2026, monkeypatch=monkeypatch).finished_year(NOW) == 2024
+    assert log_of(2026, monkeypatch=monkeypatch).finished_year(NOW) is None
+    assert AuditLog().finished_year(NOW) is None
+
+
+def test_the_part_of_a_year_is_the_unbroken_start(monkeypatch):
+    log = log_of(2024, 2025, monkeypatch=monkeypatch)
+    rows, early = log.segment(2024)
+    assert [r[4] for r in rows] == ["user/0"] and not early
+
+
+def test_an_entry_of_a_later_year_in_between_ends_the_file_before_it(monkeypatch):
+    """The clock jumped ahead once and back again."""
+    log = log_of(2024, 2026, 2024, monkeypatch=monkeypatch)
+    rows, early = log.segment(2024)
+    assert [r[4] for r in rows] == ["user/0"] and early
+
+
+def test_cutting_leaves_a_chain_that_still_checks_out_and_says_so_itself(monkeypatch):
+    log = log_of(2024, 2024, 2025, monkeypatch=monkeypatch)
+    rows, _ = log.segment(2024)
+    log.trim(rows, "ada", {"year": 2024})
+    assert [e["action"] for e in log.entries()] == ["audit.archived", "session.login"]
+    assert log.verify()
+    log.record("ada", "session.login", "user/3")
+    assert log.verify() and chain_holds(read_export(log.export(10**6)))
+    copy = AuditLog()
+    copy.load(read_export(log.export(10**6)))
+    assert copy.verify() and copy.head() == log.head()
+
+
+def test_cutting_twice_keeps_the_link(monkeypatch):
+    log = log_of(2023, 2024, 2025, monkeypatch=monkeypatch)
+    first, _ = log.segment(2023)
+    log.trim(first, "ada", {})
+    second, _ = log.segment(2024)
+    assert second[0][8] == first[-1][9]
+    log.trim(second, "ada", {})
+    assert log.verify() and targets(log)[-1] == "user/2"
+
+
+def test_nothing_is_cut_when_the_log_is_no_longer_what_was_written_to_the_file(monkeypatch):
+    log = log_of(2024, 2025, monkeypatch=monkeypatch)
+    rows, _ = log.segment(2024)
+    other = [[*rows[-1][:9], "0" * 64]]
+    with pytest.raises(audit.Moved):
+        log.trim(other, "ada", {})
+    with pytest.raises(audit.Moved):
+        log.trim([[*rows[0][:8], "f" * 64, rows[0][9]]], "ada", {})
+    assert len(log.entries()) == 2 and log.verify()
+
+
+def test_entries_of_the_running_year_are_never_cut(monkeypatch):
+    log = log_of(2024, 2026, monkeypatch=monkeypatch)
+    rows = [r for r in log._rows()]
+    with pytest.raises(audit.Moved):
+        log.trim(rows, "ada", {}, now=NOW)
+    assert targets(log) == ["user/0", "user/1"]
+
+
+def test_the_copy_of_a_log_that_was_cut_is_not_called_cut_short(monkeypatch):
+    log = log_of(2024, 2025, monkeypatch=monkeypatch)
+    log.trim(log.segment(2024)[0], "ada", {})
+    assert log.export_cut(10**6)[1] is False
+    assert log.export_cut(1)[1] is True
+
+
+class Storage:
+    """A repository as `opstend offsite` reaches it: restic calls, files kept in memory."""
+
+    def __init__(self):
+        self.kept: list[dict] = []
+        self.broken = self.spoils = False
+        self.calls: list[tuple] = []
+
+    def __call__(self, *args, check=True):
+        self.calls.append(args)
+        out = ""
+        if args[0] == "snapshots":
+            tags = args[args.index("--tag") + 1].split(",")
+            found = [k for k in self.kept if set(tags) <= set(k["tags"])]
+            out = json.dumps([{n: v for n, v in k.items() if n != "data"} for k in found])
+        elif args[0] == "backup":
+            if self.broken:
+                raise offsite.OffsiteError("the storage is gone")
+            path = Path(args[-1])
+            tags = args[args.index("--tag") + 1].split(",")
+            data = path.read_bytes()
+            ident = hashlib.sha256(data + str(len(self.kept)).encode()).hexdigest()
+            self.kept.append({"id": ident, "tags": tags, "paths": [str(path)], "data": data})
+            out = json.dumps({"message_type": "summary", "snapshot_id": ident})
+        elif args[0] == "restore":
+            item = next(k for k in self.kept if k["id"] == args[1].split(":")[0])
+            data = b"spoilt" if self.spoils else item["data"]
+            (Path(args[-1]) / Path(item["paths"][0]).name).write_bytes(data)
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    def open(self):
+        pass
+
+    def snapshots(self, *_tags):
+        return []
+
+    def open_or_create(self):
+        return False
+
+
+async def no_wait(_):
+    return None
+
+
+def a_controller(tmp_path, monkeypatch, *years, storage):
+    log = log_of(*years, monkeypatch=monkeypatch)
+    store = Store()
+    for kind, ident, doc in (
+        ("node", "node-a", Node(id="node-a", name="alpha", address="10.0.0.1").model_dump(mode="json")),
+        (locations.KIND, "l1", Location(id="l1", name="NAS", kind="sftp", target={
+            "host": "10.0.0.2", "user": "u", "path": "/srv/x"}).model_dump(mode="json")),
+        ("job", "j1", {"state": "running", "approved_by": "ada", "steps": [
+            {"action": audit_archive.ACTION, "params": {"location": "l1"}}]}),
+    ):  # fmt: skip
+        store.put(kind, ident, doc)
+    store.set_meta(audit_archive.SETTING, "l1")
+    monkeypatch.setattr(Config, "load", lambda _path: SimpleNamespace(data_dir=str(tmp_path)))
+
+    async def storage_call(_runner, _loc, op, **more):
+        assert op == "audit"
+        private = tmp_path / f"private-{len(storage.calls)}"
+        private.mkdir()
+        try:
+            return offsite.push_audit(storage, {"name": more["name"], "create": False}, private)
+        except offsite.OffsiteError as exc:
+            raise outside.Failed(str(exc)) from exc
+
+    async def write(command):
+        if command["op"] == "put":
+            store.put(command["kind"], command["id"], command["data"])
+        else:
+            store.delete(command["kind"], command["id"])
+
+    return SimpleNamespace(
+        store=store,
+        audit=log,
+        write=write,
+        demo=False,
+        config=SimpleNamespace(node=SimpleNamespace(id="node-a"), data_dir=str(tmp_path)),
+        backend=SimpleNamespace(backup_ops=lambda: SimpleNamespace(storage_call=storage_call)),
+        runner_for=lambda _node: None,
+    )
+
+
+async def test_finished_years_are_moved_out_and_the_files_read_without_opstend(
+    tmp_path, monkeypatch
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2023, 2024, 2999, storage=storage)
+    done = await audit_archive.archive_own(rt, "j1")
+    assert [f["year"] for f in done["files"]] == [2023, 2024]
+    assert targets(rt.audit) == ["audit", "audit", "user/2"] and rt.audit.verify()
+    first, second = (audit.check_year(k["data"]) for k in storage.kept)
+    assert second["follows"] == first["ends"]
+    assert [r["year"] for r in audit_archive.records(rt.store)] == [2023, 2024]
+    assert not list((tmp_path / "audit-archive").iterdir()), "nothing is left lying here"
+    assert (await audit_archive.archive_own(rt, "j1"))["files"] == []
+
+
+@pytest.mark.parametrize("trouble", ["broken", "spoils"])
+async def test_nothing_is_lost_when_the_storage_fails_and_the_next_run_is_fine(
+    tmp_path, monkeypatch, trouble
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    setattr(storage, trouble, True)
+    with pytest.raises(audit_archive.Stopped):
+        await audit_archive.archive_own(rt, "j1")
+    assert targets(rt.audit) == ["user/0", "user/1"] and rt.audit.verify()
+    assert not audit_archive.records(rt.store)
+    setattr(storage, trouble, False)
+    assert len((await audit_archive.archive_own(rt, "j1"))["files"]) == 1
+
+
+async def test_after_a_restore_the_same_part_is_only_cut_not_stored_again(tmp_path, monkeypatch):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    before = AuditLog()
+    before.load(read_export(rt.audit.export(10**6)))
+    await audit_archive.archive_own(rt, "j1")
+    rt.audit = before
+    await audit_archive.archive_own(rt, "j1")
+    assert len(storage.kept) == 1 and targets(rt.audit) == ["audit", "user/1"]
+
+
+@pytest.mark.parametrize("why", ["no job", "waiting", "not approved", "off", "other place"])
+async def test_a_node_moves_nothing_without_an_approved_job_of_its_own_state(
+    tmp_path, monkeypatch, why
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    monkeypatch.setattr(audit_archive.asyncio, "sleep", no_wait)
+    job = rt.store.get("job", "j1")
+    if why == "waiting":
+        rt.store.put("job", "j1", {**job, "state": "awaiting_approval"})
+    if why == "not approved":
+        rt.store.put("job", "j1", {**job, "approved_by": None})
+    if why == "off":
+        rt.store.set_meta(audit_archive.SETTING, "")
+    if why == "other place":
+        rt.store.set_meta(audit_archive.SETTING, "l2")
+    with pytest.raises(audit_archive.Stopped):
+        await audit_archive.archive_own(rt, "j2" if why == "no job" else "j1")
+    assert targets(rt.audit) == ["user/0", "user/1"] and not storage.calls
+
+
+async def test_the_files_are_no_application_copies_and_thinning_out_never_takes_them(
+    tmp_path, monkeypatch
+):
+    storage = Storage()
+    rt = a_controller(tmp_path, monkeypatch, 2024, 2999, storage=storage)
+    await audit_archive.archive_own(rt, "j1")
+    listed = offsite.Restic.snapshots(
+        lambda *_a: subprocess.CompletedProcess([], 0, json.dumps(
+            [{n: v for n, v in k.items() if n != "data"} for k in storage.kept]), "")
+    )  # fmt: skip
+    assert listed == []
+    storage.calls.clear()
+    offsite.forget(storage, {"workload": "gitea", "keep": {"daily": 1}})
+    forgotten = [a for a in storage.calls if a[0] == "forget"]
+    assert all("app=gitea" in a for a in forgotten) and storage.kept
+
+
+def test_a_removed_location_that_still_holds_files_is_said():
+    store = Store()
+    store.put(audit_archive.KIND, "r", {"node": "a", "year": 2024, "first": 1,
+                                        "location": "gone", "where": "sftp: nas"})  # fmt: skip
+    (said,) = audit_archive.notice(store)
+    assert "2024" in said["detail"] and "sftp: nas" in said["detail"]
+
+
+def test_a_changed_file_does_not_check_out(monkeypatch):
+    log = log_of(2024, 2999, monkeypatch=monkeypatch)
+    packed = audit.pack_year(log.segment(2024)[0], "node-a", 2024)
+    text = gzip.decompress(packed).replace(b'"ada"', b'"eve"')
+    for bad in (gzip.compress(text), packed[:40]):
+        with pytest.raises(ValueError):
+            audit.check_year(bad)

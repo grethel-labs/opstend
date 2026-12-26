@@ -55,6 +55,7 @@ OPERATIONS = (
     "sign-in",
     "about",
     "verify",
+    "audit",
 )
 HOST_TAG = "opstend"  # restic's "host": the same everywhere, so any node continues
 AGENT = "agent.sock"
@@ -62,6 +63,8 @@ RECORD = "opstend-backup.json"  # the backup's record, travelling with its files
 STATE_TAG = "opstend-state"  # OpsTend's own encrypted state, next to the applications
 VERIFIED = "opstend-verified"  # on the newest copy that was read back and checked; pruning keeps it
 STATE_KEEP = 7
+AUDIT_TAG = "opstend-audit"  # finished years of the audit log; never thinned out
+AUDIT_FOLDER = "audit-archive"  # under the data folder: a file on its way out
 STATE_NAME = re.compile(r"opstend-state-\d{8}T\d{6}Z\.opr")
 STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
@@ -682,6 +685,55 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def push_audit(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """A finished year of this node's audit log into the storage, then read back from
+    there and compared with what was written: only then may the node remove the entries.
+    A copy that is there already (after a restore) is read back and no second one made."""
+    from opstend.config import Config
+    from opstend.core import audit
+
+    name = str(request.get("name"))
+    if not audit.YEAR_NAME.fullmatch(name):
+        raise OffsiteError("not a file of the audit log")
+    path = Path(Config.load(CONFIG).data_dir) / AUDIT_FOLDER / name
+    if not path.is_file():
+        raise OffsiteError("this file is not on this machine", kind="absent")
+    written = path.read_bytes()
+    sha256 = hashlib.sha256(written).hexdigest()
+    audit.check_year(written)
+    ready(restic, request)
+    restic("unlock", check=False)
+    tags = ["--host", HOST_TAG, "--tag", f"{AUDIT_TAG},file={name}"]
+    found = json.loads(restic("snapshots", "--json", *tags).stdout or "[]") or []
+    for number, item in enumerate(found):
+        snapshot = _need(_FULL, item.get("id"), "the copy")
+        parent = str(PurePosixPath(str((item.get("paths") or [""])[0])).parent)
+        if _read_back(restic, snapshot, parent, name, folder / f"there-{number}") == written:
+            return {"snapshot": snapshot, "sha256": sha256, "existing": True}
+    done = restic(
+        "backup", "--json", "--host", HOST_TAG, "--tag", f"{AUDIT_TAG},file={name}", str(path)
+    )
+    summary: dict[str, Any] = {}
+    for line in done.stdout.splitlines():
+        if line.startswith("{") and '"summary"' in line:
+            summary = json.loads(line)
+    if not summary.get("snapshot_id"):
+        raise OffsiteError("restic did not confirm the copy")
+    snapshot = _full_id(restic, summary["snapshot_id"])
+    if _read_back(restic, snapshot, str(path.parent), name, folder / "back") != written:
+        raise OffsiteError("the file read back from the storage is not the one written")
+    return {"snapshot": snapshot, "sha256": sha256, "existing": False}
+
+
+def _read_back(restic: Restic, snapshot: str, parent: str, name: str, into: Path) -> bytes:
+    if not parent.startswith("/") or ".." in PurePosixPath(parent).parts:
+        raise OffsiteError("the copy does not say where it was taken from")
+    into.mkdir(mode=0o700)
+    restic("restore", f"{snapshot}:{parent}", "--target", str(into))
+    found = into / name
+    return found.read_bytes() if found.is_file() and not found.is_symlink() else b""
+
+
 def _when(item: dict[str, Any]) -> datetime:
     try:
         return datetime.fromisoformat(str(item.get("time"))).astimezone(UTC)
@@ -1155,6 +1207,8 @@ def perform(
                 restic = Restic(repo, env, options, run, rclone=through_rclone, deadline=deadline)
                 if operation == "state-fetch":
                     answer = fetch_state(restic, request, private)
+                elif operation == "audit":
+                    answer = push_audit(restic, request, private)
                 elif operation == "verify":
                     answer = verify(restic, request, private)
                 elif operation == "about":

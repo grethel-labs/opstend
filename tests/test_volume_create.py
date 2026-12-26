@@ -9,10 +9,10 @@ import pytest
 from opstend import actions
 from opstend.adapters.runner import Result
 from opstend.agent_rules import check
-from opstend.workloads.catalog import load_builtin
 from opstend.core.models import Host as Machine
 from opstend.core.store import Store
 from opstend.workloads import manager, requirements
+from opstend.workloads.catalog import load_builtin
 from opstend.workloads.plan import Command
 
 VOLUME = "opstend-gitea-data"

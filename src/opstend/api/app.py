@@ -124,7 +124,7 @@ from opstend.core.policy import Category, Policy
 from opstend.core.store import StaleKey
 from opstend.deploy import analyzer
 from opstend.deploy.spec import validate
-from opstend.disaster import auditlogs
+from opstend.disaster import audit_archive, auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.entry import service as entry_service
 from opstend.i18n import tr, trn
@@ -1167,6 +1167,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 backup_plans.insights(rt.store.list("workload"), rt.store.list("backup"))
                 + state_copies.restored_notice(rt.store)
                 + auditlogs.notice(rt.store)
+                + audit_archive.notice(rt.store)
             ),
             # The tool calls of one Zorec answer as one entry; the log keeps each.
             "activity": condensed(rt.audit.entries(limit=200), 8),
@@ -2195,8 +2196,14 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def events(
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)
     ) -> Any:
-        """The audit log, newest first (at most 500), optionally for one `target`."""
+        """The audit log, newest first (at most 500), optionally for one `target`. Years
+        moved out to a storage location are not in it (`/api/audit/archive`)."""
         return i18n.localize(rt.audit.entries(limit=min(limit, 500), target=target))
+
+    @app.get("/api/audit/archive")
+    async def audit_files(_: Session = Depends(viewer)) -> Any:
+        """The finished years of the audit log that were moved out, and where they are."""
+        return audit_archive.overview(rt)
 
     @app.get("/api/stream")
     async def stream(request: Request, _: Session = Depends(viewer)) -> StreamingResponse:

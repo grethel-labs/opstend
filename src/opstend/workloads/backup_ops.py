@@ -923,7 +923,7 @@ class BackupOps:
         values, seen = await asyncio.to_thread(self._secrets_seen, loc)
         body = outside.request(op, locations.node_target(loc), values, **more)
         try:
-            answer = await outside.call(runner, body, timeout, op in ("push", "state"))
+            answer = await outside.call(runner, body, timeout, op in ("push", "state", "audit"))
         except outside.Failed as exc:
             if exc.remote:
                 # Also while the job is being ended: a renewed token is never lost.
