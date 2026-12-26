@@ -134,6 +134,9 @@ def normal_ranges(ranges: list[str]) -> list[str]:
     return sorted({str(ipaddress.ip_network(v, strict=False)) for v in ranges})
 
 
+RESOLVE_SECONDS = 8.0
+
+
 async def resolve(name: str) -> tuple[list[str], list[str]]:
     """IPv4 and IPv6 addresses of a name, as this node's resolver sees them."""
     loop = asyncio.get_running_loop()
@@ -141,8 +144,13 @@ async def resolve(name: str) -> tuple[list[str], list[str]]:
     v6: list[str] = []
     for family, found in ((socket.AF_INET, v4), (socket.AF_INET6, v6)):
         try:
-            infos = await loop.getaddrinfo(name, None, family=family, type=socket.SOCK_STREAM)
-        except (socket.gaierror, OSError):
+            # Bounded: a resolver whose server is away (the Directory's zone, when it is
+            # down) can otherwise hold a check for minutes.
+            infos = await asyncio.wait_for(
+                loop.getaddrinfo(name, None, family=family, type=socket.SOCK_STREAM),
+                RESOLVE_SECONDS,
+            )
+        except (socket.gaierror, OSError, TimeoutError):
             continue
         found.extend(sorted({str(info[4][0]) for info in infos}))
     return v4, v6

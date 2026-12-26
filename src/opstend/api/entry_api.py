@@ -940,6 +940,14 @@ def routes(
         )  # fmt: skip
         return await publish_protected_application(body, s)
 
+    async def leaving(pub: Any) -> dict[str, Any]:
+        """Parameters of a job that stops serving a name, with what becomes of its record."""
+        params: dict[str, Any] = {"publication": pub.id}
+        if pub.state == PublicationState.LIVE and (names := rt.entry_ctx().names):
+            if dns := await names.leaving(pub.hostname):
+                params["dns"] = dns
+        return params
+
     @app.post("/api/publications/{pub_id}/withdraw")
     async def withdraw(pub_id: str, s: Any = Depends(operator)) -> Any:
         """Stop serving a name without forgetting it: a job. The entry is checked
@@ -951,7 +959,7 @@ def routes(
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.withdraw", params={"publication": pub.id})],
+            [Step(action="publication.withdraw", params=await leaving(pub))],
             s.user,
         )
 
@@ -988,7 +996,7 @@ def routes(
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.remove", params={"publication": pub.id})],
+            [Step(action="publication.remove", params=await leaving(pub))],
             s.user,
         )
 

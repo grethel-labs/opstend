@@ -13,6 +13,8 @@ from opstend.entry.endpoint import Endpoint
 from test_directory_dns import ZONE, fleet, run_job, trust, workload  # noqa: F401 - fixtures
 from test_entry_service import entry
 
+# The real one: the fixture below replaces it.
+RESOLVE = preflight.resolve
 HOST = "linux:cn-0001"
 NAME = f"media.{ZONE}"
 ENTRY = "10.10.1.3"
@@ -104,6 +106,21 @@ async def test_the_preview_says_whether_the_name_leads_to_the_entry_yet(public):
     await names.hold(NAME)
     held = await names.planned(NAME)
     assert (held["new"], held["points"]) == (False, True)
+
+
+async def test_the_preview_says_what_becomes_of_the_record(public):
+    rt, ipa, names = public
+    await round_of(rt)
+    await names.hold(NAME)
+    await live(rt)
+    assert (await names.leaving(NAME))["after"] == "removed"
+    shared = f"television.{ZONE}"
+    await names.hold(shared)
+    await live(rt, shared)
+    assert await names.leaving(shared) == {"name": shared, "after": "back", "host": "cn-0001"}
+    ipa.records["media"] = ["10.9.9.9"]  # changed by a person
+    assert (await names.leaving(NAME))["after"] == "left"
+    assert await names.leaving("media.example.org") is None
 
 
 async def test_a_right_record_by_hand_stays_the_persons(public):
@@ -273,3 +290,13 @@ async def test_an_entry_known_only_by_its_public_address(public):
     host = rt.store.get("host", HOST)
     await put(rt, "host", HOST, {**host, "address": "203.0.113.20"})
     assert entry_service.record_address(rt.store, dict(rt.adapters()))[0] == "203.0.113.20"
+
+
+async def test_a_resolver_that_does_not_answer_is_given_up_on(monkeypatch):
+    async def silent(*_args, **_kwargs):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", silent)
+    monkeypatch.setattr(preflight, "RESOLVE_SECONDS", 0.05)
+    async with asyncio.timeout(2):
+        assert await RESOLVE(NAME) == ([], [])

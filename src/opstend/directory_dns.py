@@ -124,8 +124,9 @@ def _published(rt: Runtime, zone_name: str) -> set[str]:
     return set(current.get("published") or []) if current.get("zone") == zone_name else set()
 
 
-def _publication_names(rt: Runtime, zone_name: str) -> dict[str, str]:
-    """The names of live publications in the zone, each with where it is to lead."""
+def _publication_names(rt: Runtime, zone_name: str, without: str = "") -> dict[str, str]:
+    """The names of live publications in the zone, each with where it is to lead. `without`:
+    the host name of one that is about to go."""
     from opstend.entry import service as entry_service
 
     where = entry_service.record_address(rt.store, dict(rt.adapters()))
@@ -135,12 +136,17 @@ def _publication_names(rt: Runtime, zone_name: str) -> dict[str, str]:
     out = {}
     for pub in entry_service.publications(rt.store):
         name = name_in(zone_name, pub.hostname)
-        if pub.state == entry_service.PublicationState.LIVE and name and name not in reserved:
+        if (
+            pub.hostname != without
+            and pub.state == entry_service.PublicationState.LIVE
+            and name
+            and name not in reserved
+        ):
             out[name] = where[0]
     return out
 
 
-def wanted_names(rt: Runtime) -> tuple[dict[str, str], list[str]]:
+def wanted_names(rt: Runtime, without: str = "") -> tuple[dict[str, str], list[str]]:
     """The records the fleet wants (name: address), and the names two things want. A live
     publication entered by its job wins over a fleet name; an older one only gets a name
     nothing of the fleet wants."""
@@ -171,7 +177,7 @@ def wanted_names(rt: Runtime) -> tuple[dict[str, str], list[str]]:
         want(w.name, _private(bind) or _private(str(host.get("address") or "")))
     if z := zone(rt):
         entered = _published(rt, z)
-        for name, address in _publication_names(rt, z).items():
+        for name, address in _publication_names(rt, z, without).items():
             if name in entered or name not in candidates:
                 candidates[name] = {address}
     out = {name: next(iter(a)) for name, a in candidates.items() if len(a) == 1}
@@ -494,6 +500,36 @@ class Published:
             # Whether it already leads to the entry, which the job's reason says.
             "points": bool(kept.records) and set(kept.records or []) <= set(accepted),
         }
+
+    async def leaving(self, hostname: str) -> dict[str, str] | None:
+        """What becomes of the record when the entry stops serving the name, for the
+        preview of that job: `removed`, `back` (to `host`) or `left` as it is."""
+        z = zone(self.rt)
+        if z is None or directory.account(self.rt) is None:
+            return None
+        name = name_in(z, hostname)
+        if name is None:
+            return None
+        kept = await self.look(hostname)
+        if kept is not None and not kept.error and not kept.own:
+            if kept.records is None:
+                return None  # no record: nothing happens to one
+            return {"name": f"{name}.{z}", "after": "left", "host": ""}
+        if name not in self._mine(z):
+            return None
+        target = wanted_names(self.rt, without=hostname)[0].get(name)
+        if target is None:
+            return {"name": f"{name}.{z}", "after": "removed", "host": ""}
+        hosts = {d["id"]: d for d in self.rt.store.list("host")}
+        # An application may have an address of its own: it is named by the host it is on.
+        on = [
+            hosts.get(str(d.get("host_id") or ""))
+            for d in self.rt.store.list("workload")
+            if label(str(d.get("name") or "")) == name
+        ]
+        on += [h for h in hosts.values() if h.get("address") == target]
+        found = next((str(h.get("name")) for h in on if h), target)
+        return {"name": f"{name}.{z}", "after": "back", "host": found}
 
     async def hold(self, hostname: str) -> None:
         """Make the name lead to the entry, asking the Directory again right before."""
