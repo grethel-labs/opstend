@@ -100,7 +100,7 @@ export function HostRules({ hostId, mode, isAdmin, linux, onSaved }: {
         </Section>
       )}
       {waits && <div className="banner warn" role="alert">{t("Not changed yet: the job waits under Jobs.")}</div>}
-      <SaveBand id="host/rules/band" changes={changes.length} save={t("Save")} busy={flow.busy}
+      <SaveBand id="host/rules/band" changes={changes.length} values={changes} save={t("Save")} busy={flow.busy}
         onDiscard={() => { setModeDraft(null); setRouterDraft(null); setWaits(false); }} onSave={save}
         details={<ul className="small">{changes.map((c) => <li key={c}>{c}</li>)}</ul>} />
       {flow.dialog}

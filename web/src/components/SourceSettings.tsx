@@ -99,7 +99,7 @@ export function SourceSettings({ open = false }: { open?: boolean }) {
         </div>
       )}
       {message && changed === 0 && <p className="small" role="status">{message}</p>}
-      <SaveBand id="sources/band" changes={changed} save={t("Save sources")} onSave={save} onDiscard={discard}
+      <SaveBand id="sources/band" changes={changed} values={[sources, tokens, clear]} save={t("Save sources")} onSave={save} onDiscard={discard}
         status={problem && changed > 0 ? <span className="banner warn small">{problem}</span> : undefined} />
     </details>
   );

@@ -8,7 +8,7 @@ export { act, pageContext, type Did, type Wanted } from "./zorec";
 export { Dialog } from "./parts/Dialog";
 export { BigFact, Fact, Facts, Meter } from "./parts/Fact";
 export { Groups } from "./parts/Groups";
-export { LeaveGuard } from "./parts/LeaveGuard";
+export { LeaveQuestion } from "./parts/LeaveQuestion";
 export { List } from "./parts/List";
 export { Row } from "./parts/Row";
 export { SaveBand } from "./parts/SaveBand";

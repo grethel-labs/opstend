@@ -477,9 +477,10 @@ Only what follows from the register without building anything special:
   layer), instead of whatever each page did.
 - **One "changed, not saved"**: every form shows the *edited* mark on what was changed,
   counts the changes in the same bar, and offers the same "Discard" and the same
-  question before leaving. The question is `parts/LeaveGuard.tsx`, given the same count as the bar;
-  it asks on a tab, a link, back and forward, and leaves reload and close to the browser's
-  own question. So far the settings of an application have it.
+  question before leaving. Every save band signs its form in (`leave.ts`), so several forms on a
+  page make one question (`parts/LeaveQuestion.tsx`) with one count. It asks on a tab, a link,
+  back and forward, and leaves reload and close to the browser's own question. What a save put
+  into a job asks nothing, until it is changed again or the job does not take it.
 - **The same marks for validation**: *missing* and *problem* look and read the same on
   every form and every service panel, with the sentence saying what to do.
 

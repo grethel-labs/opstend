@@ -970,6 +970,8 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
   await expect(tried).toContainText("cannot be used", { timeout: 30_000 });
   await expect(tried).toContainText("Check that the service runs");
   await expect(card).toContainText("No vulnerability data service");
+  // Not saved, so it is still typed: leaving would ask.
+  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Discard" }).click();
 
   // Let OpsTend run it again: one job, which waits here for approval until decided.
   await page.getByRole("button", { name: "Prepare" }).click();

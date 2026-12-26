@@ -11,7 +11,7 @@ export function Band({ id, draft, save }: { id: string; draft: Draft; save: () =
   return (
     <>
       {draft.done && <State tone="ok">{t("Saved")}</State>}
-      <SaveBand id={id} changes={draft.count} save={t("Save")} onSave={save} onDiscard={draft.discard}
+      <SaveBand id={id} changes={draft.count} values={draft.typed} save={t("Save")} onSave={save} onDiscard={draft.discard}
         status={draft.problem ? (
           <Text id={`${id}/why`} name={t("Why nothing changed")} value={draft.problem}><span className="banner warn small" role="alert">{draft.problem}</span></Text>
         ) : undefined}

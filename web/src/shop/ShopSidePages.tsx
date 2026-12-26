@@ -59,7 +59,7 @@ function LookSchedule() {
       <Switch id="schedule/manual" name={t("Only when I ask")} on={onlyOnAsk} onChange={(yes) => { setState(""); setManual(yes); }} />
       <Field id="schedule/hours" name={t("Look every")} help={t("hours (1 to 24)")} type="number" min={1} max={24} step={1} value={shown} disabled={onlyOnAsk && t("Only when I ask")} problem={valid ? undefined : t("hours (1 to 24)")} onChange={(v) => { setState(""); setHours(v); }} />
       {state === "saved" && changed === 0 && <span className="small" role="status">{t("Saved.")}</span>}
-      <SaveBand id="schedule/band" changes={changed} save={t("Save")} onSave={valid ? save : undefined} onDiscard={() => { setHours(null); setManual(null); setState(""); }}
+      <SaveBand id="schedule/band" changes={changed} values={[hours, manual]} save={t("Save")} onSave={valid ? save : undefined} onDiscard={() => { setHours(null); setManual(null); setState(""); }}
         status={state && state !== "saved" && changed > 0 ? <span className="banner warn small">{state}</span> : undefined} />
     </div>
   );
