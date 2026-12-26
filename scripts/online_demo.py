@@ -34,6 +34,7 @@ LISTS = (
     "/api/apps/overview", "/api/apps/update-default",
     "/api/policy", "/api/integrations", "/api/notifications", "/api/users", "/api/identity/oidc",
     "/api/tokens", "/api/web-certificate", "/api/account/security", "/api/system-services",
+    "/api/web-certificate/authority", "/api/web-certificate/authority?scope=fleet",
     "/api/directory", "/api/directory/vm",
     "/api/disaster", "/api/offsite", "/api/storage", "/api/data-key", "/api/onboarding",
     "/api/tokens/settings",

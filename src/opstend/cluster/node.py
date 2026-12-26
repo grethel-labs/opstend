@@ -32,7 +32,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from opstend import i18n, tlsgroups
-from opstend.cluster import certificates, datakey, reports, views
+from opstend.cluster import certificates, datakey, reports, views, webauthority
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -575,6 +575,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         rt.audit.record("cluster", "node.ca_key", f"node/{peer.node_id}")
         return {"sealed": sealed}
 
+    webauthority.routes(app, rt, caller)
+
     def speaks_for_itself(request: Request, named: str) -> None:
         if caller(request).node_id != named:
             raise HTTPException(403, "a node speaks only for itself")
@@ -962,6 +964,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         node["update_result"] = _update_result(body.get("update_result"))
         node["restart_waits"] = _restart_waits(body.get("restart_waits"))
         node["python"] = _python_of(body.get("python"))
+        node["web"] = webauthority.reported(body.get("web"))
         held = body.get("data_keys")
         node["data_keys"] = (
             [k for k in held[:16] if isinstance(k, str) and KEY_ID.fullmatch(k)]

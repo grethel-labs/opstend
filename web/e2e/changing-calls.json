@@ -12,6 +12,7 @@
     ],
     "job": [
       "POST /api/subscriptions/follow/{}",
+      "POST /api/web-certificate/authority",
       "DELETE /api/model-service",
       "DELETE /api/public-entry/{}",
       "DELETE /api/publications/{}",

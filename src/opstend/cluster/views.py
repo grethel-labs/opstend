@@ -51,6 +51,9 @@ def view_for(store: Store, node_id: str) -> dict[str, Any]:
             for key, doc in nodes.items()
         }
     }
+    # Public: the authority's certificate and which names each node may have.
+    if authority := store.get("web_authority", "current"):
+        docs["web_authority"] = {"current": authority}
     if host:
         own = store.get("host", host)
         if own is not None:

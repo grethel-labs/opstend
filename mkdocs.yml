@@ -178,6 +178,7 @@ nav:
       - "Design: discovered model candidates": design-model-candidates.md
       - "Design: Zorec as an infrastructure agent": design-zorec-agent.md
       - "Design: Zorec agent tests": design-zorec-agent-tests.md
+      - "Design: one certificate authority for the web app": design-web-authority.md
       - "Design: settings and secrets of an application in one place": design-app-config.md
       - "Design: subscription credentials": design-subscriptions.md
       - "Design: one element system for every page": design-element-system.md

@@ -165,6 +165,9 @@ class Node(Stored):
     features: list[str] = Field(default_factory=list)
     # The Python it runs on: {"version": "3.15.2", "own": True} where OpsTend brought it.
     python: dict[str, Any] | None = None
+    # What its web app serves: names, network, whether OpsTend may replace the
+    # certificate (see `cluster.webauthority`).
+    web: dict[str, Any] | None = None
 
 
 # --- Compute ---------------------------------------------------------------

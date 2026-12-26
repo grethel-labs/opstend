@@ -36,10 +36,10 @@ async def fetch_certificate(url: str) -> tuple[str, str]:
     return await certificate_fingerprint(parts.hostname or "", parts.port or 443)
 
 
-async def pinned_certificate(url: str, fingerprint: str) -> str:
-    """The server's certificate, if it is the one with this fingerprint."""
+async def pinned_certificate(url: str, *fingerprints: str) -> str:
+    """The server's certificate, if it is the one with one of these fingerprints."""
     seen, pem = await fetch_certificate(url)
-    if normalize_fingerprint(seen) != normalize_fingerprint(fingerprint):
+    if normalize_fingerprint(seen) not in map(normalize_fingerprint, fingerprints):
         raise ApiError(495, f"the certificate fingerprint is {seen}, not the confirmed one")
     return pem
 

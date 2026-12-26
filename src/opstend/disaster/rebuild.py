@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from opstend.cluster import webauthority
 from opstend.cluster.consensus import RaftStorage
 from opstend.cluster.enrollment import ClusterCA, key_pem, make_csr, new_key
 from opstend.cluster.node import Identity
@@ -160,6 +161,8 @@ def restore(
     identity.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     identity._write("ca.crt", ca.cert_pem)
     identity._write("ca.key", ca.key_pem(), secret=True)
+    if web := payload.get("web_ca_key"):
+        identity._write(webauthority.KEY, web.encode(), secret=True)
     identity._write("node.key", key_pem(key), secret=True)
     DataKey(base64.b64decode(payload["data_key"])).save(identity.path("data.key"))
     for text in payload.get("more_keys", []):

@@ -101,7 +101,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import controllers, rollout, vote_notes
+from opstend.cluster import controllers, rollout, vote_notes, webauthority
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -292,6 +292,13 @@ class Analyze(BaseModel):
     repo: str | None = None
     name: str | None = None
     files: dict[str, str] | None = None
+
+
+class WebAuthority(BaseModel):
+    scope: Literal["fleet", "private", "exact"] = "fleet"
+    # Short names of letters only, permitted only when a person asks for them.
+    extra: list[str] = Field(default_factory=list, max_length=32)
+    replace: bool = False  # a new authority, after its key was lost or taken
 
 
 class RouterChoice(BaseModel):
@@ -971,6 +978,14 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     person.required_role = "signed-in person (web app only)"  # type: ignore[attr-defined]
 
+    @app.post("/api/web-certificate/authority", tags=["API tokens"], status_code=202)
+    async def prepare_web_authority(body: WebAuthority, s: Session = Depends(interactive)) -> Any:
+        """Prepare the job that gives the web app of every computer a certificate of one
+        authority. A person has to approve it.
+        """
+        job = webauthority.job(rt, body.scope, body.extra, body.replace, s.user)
+        return dump(await rt.engine.preview(job))
+
     tokens_allowed = token_settings.routes(app, rt, admin, interactive)
     account_api.routes(app, rt, sessions, person)
     ai_keys_api.routes(app, rt, person)
@@ -993,7 +1008,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:
         """This node's web certificate (it is public), and whether a program using the
-        address of this request will accept its names.
+        address of this request will accept its names. `pem` and `fingerprint` are what
+        to trust: the certificate itself, or that of OpsTend's web authority.
         """
         found = rt.web_certificate
         try:
@@ -1003,13 +1019,24 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         if not pem:
             raise HTTPException(404, tr("This node does not serve its own certificate."))
         address = urlsplit(f"//{request.headers.get('host', '')}").hostname or ""
+        trusted = webauthority.shown_certificate(rt, pem)
         return {
-            "pem": pem.decode(),
-            "fingerprint": webtls.fingerprint(pem),
+            "pem": trusted.decode(),
+            "fingerprint": webtls.fingerprint(trusted),
             "names": webtls.names(pem),
             "address": address,
             "covers": webtls.covers(pem, address),
+            "authority": trusted != pem,
         }
+
+    @app.get("/api/web-certificate/authority", tags=["API tokens"])
+    async def web_authority(
+        scope: Literal["fleet", "private", "exact"] = "fleet", _: Session = Depends(viewer)
+    ) -> dict[str, Any]:
+        """OpsTend's authority for the web certificates of all computers, if there is
+        one, and what turning it on would do.
+        """
+        return webauthority.overview(rt, scope)
 
     @app.get("/api/tokens", tags=["API tokens"])
     async def list_tokens(_: Session = Depends(admin)) -> list[dict[str, Any]]:

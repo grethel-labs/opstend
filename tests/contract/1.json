@@ -623,6 +623,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/web-certificate/authority": {
+   "required": [],
+   "body": []
+  },
   "GET /api/workloads": {
    "required": [],
    "body": []
@@ -2745,6 +2749,14 @@
     "address",
     "ca_pem",
     "key"
+   ]
+  },
+  "POST /api/web-certificate/authority": {
+   "required": [],
+   "body": [
+    "extra",
+    "replace",
+    "scope"
    ]
   },
   "POST /api/workloads": {

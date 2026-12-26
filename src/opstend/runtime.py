@@ -53,6 +53,7 @@ from opstend import (
     vulndata,
     web_apps,
     webpush,
+    webtls,
 )
 from opstend.adapters.runner import Result, Runner
 from opstend.builder import built, forges, published, sources, webdocs
@@ -68,6 +69,7 @@ from opstend.cluster import (
     quorum,
     retire,
     views,
+    webauthority,
     wire,
 )
 from opstend.cluster.consensus import (
@@ -226,6 +228,7 @@ FEATURES = [
     views.FEATURE,
     datakey.FEATURE,
     datakey.RESEAL_FEATURE,
+    webauthority.FEATURE,
     PSK_FEATURE,
     REACH_FEATURE,
     directory_resolver.FEATURE,
@@ -529,6 +532,7 @@ class Runtime:
         self.firewall_cleanup = pve_firewall_left.FirewallCleanup(self)
         self.registry.register(self.firewall_cleanup)
         self.registry.register(directory_reach.Reachable(self))
+        self.registry.register(webauthority.Enable(self))
         self.registry.register(directory_dns.Names(self))
         self.registry.register(directory_groups.Groups(self))
         self.registry.register(directory_groups.AddGroup(self))
@@ -641,6 +645,14 @@ class Runtime:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._views_under_way: dict[str, asyncio.Task[None]] = {}
         self.web_certificate: Path | None = None  # set when the web app serves TLS
+        # The file the service was started with; `web_certificate` is what is served,
+        # which may be one of OpsTend's web authority instead (`cluster.webauthority`).
+        self.web_certificate_file: Path | None = None
+        self.web_context: Any = None  # the web port's TLS context, to renew without a restart
+        # The web authority's last switch of this node, to take back; when to try again.
+        self.web_before: list[tuple[Path, bytes | None]] = []
+        self.web_retry_at = 0.0
+        self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
         self.started_at = datetime.now(UTC)
         self.engine.on_change(
@@ -1441,6 +1453,7 @@ class Runtime:
                             "usage": local_resources()[1].model_dump(),
                             "host_id": next(iter(self.own_hosts()), None),
                             "features": FEATURES,
+                            "web": await webauthority.report(self),
                             "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
                             "restart_waits": self._restart_waits(self.config.node.id),
@@ -2512,9 +2525,21 @@ class Runtime:
             if context is not None:
                 context.load_cert_chain(*chain)
 
+    def reload_web(self) -> None:
+        """Serve the web certificate that is chosen now to new connections."""
+        own = self.web_certificate_file
+        if own is None:
+            return
+        cert = webtls.served(Path(self.config.data_dir), own)
+        self.web_certificate = cert or own
+        if self.web_context is not None:
+            key = cert.with_name("tls.key") if cert else self.web_key
+            self.web_context.load_cert_chain(str(self.web_certificate), str(key))
+
     async def _certificates(self) -> None:
         await certificates.fetch_ca_key(self)
         await certificates.renew_if_due(self, self.config.cluster.renew_within_days)
+        await webauthority.renew_if_due(self, self.config.cluster.renew_within_days)
 
     async def _save_state(self) -> None:
         """On the leader: a new encrypted copy of OpsTend's state when one is due."""
@@ -3328,6 +3353,7 @@ class Runtime:
             + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
             + audit_archive.wanted(self)
+            + webauthority.wanted(self)
             if configured
             else [],
             own_update=await self._own_update(fleet.nodes()),
@@ -3462,6 +3488,7 @@ class Runtime:
             if node.id == self.config.node.id:
                 node.last_seen, node.version = now, __version__
                 node.features = FEATURES
+                node.web = await webauthority.report(self)
                 node.python = selfupdate.runtime()
                 node.update_result = selfupdate.read_result()
                 node.data_keys = sorted(self.vault.ring)

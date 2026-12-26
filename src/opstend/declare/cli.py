@@ -16,6 +16,7 @@ from pathlib import Path
 import httpx
 from pydantic import ValidationError
 
+from opstend import webtls
 from opstend.client import ApiError, Client, pinned_certificate
 from opstend.declare import apply as engine
 from opstend.declare.schema import File, load
@@ -58,9 +59,13 @@ async def _certificate(args: argparse.Namespace) -> str | None:
     if args.fingerprint:
         return await pinned_certificate(args.url, args.fingerprint)
     if args.url == LOCAL_URL and LOCAL_CERT.exists():
-        # On the node itself: trust exactly the certificate the installer created.
-        expected = ssl.PEM_cert_to_DER_cert(LOCAL_CERT.read_text())
-        return await pinned_certificate(args.url, hashlib.sha256(expected).hexdigest())
+        # On the node itself: trust exactly the certificates the web app may present.
+        found = [
+            hashlib.sha256(ssl.PEM_cert_to_DER_cert(file.read_text())).hexdigest()
+            for file in webtls.presented(LOCAL_CERT)
+        ]
+        if found:
+            return await pinned_certificate(args.url, *found)
     return None  # the system's trust store
 
 

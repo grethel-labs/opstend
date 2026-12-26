@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/Loading";
+import { WebAuthority } from "../components/WebAuthority";
 import { Button, Choice, Dialog, Field, Link, List, Section, Setting, State, Switch, Text, type ActionResult, useHold } from "../elements";
 import { useCan, useData, useLang, useSession, useT, when, useTn } from "../lib";
 import { useSettings } from "./settings/draft";
@@ -10,7 +11,7 @@ type HostGrant = { operation: "add" | "edit" | "remove"; target: string };
 type AppGrant = { operation: "start" | "stop" | "restart" | "backup" | "configure"; application: string; host?: string; fields?: string[] };
 type InstalledApp = { id: string; name: string; environment: string; state: string };
 type Token = { only?: string; host_grants?: HostGrant[]; application_grants?: AppGrant[]; id: string; name: string; role: string; kind?: "api" | "ai"; created_by: string; created_at: number; expires: number | null; expired: boolean };
-type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean };
+type Certificate = { pem: string; fingerprint: string; names: string[]; address: string; covers: boolean; authority: boolean };
 type Made = { token: string; kind: "api" | "ai"; hermes?: boolean; paperclip?: boolean };
 
 /** What Hermes Agent's ~/.hermes/config.yaml needs: OpsTend over MCP and Zorec over A2A.
@@ -197,6 +198,7 @@ export function ApiAccess() {
         </form>
         {error && <Text id="api/why" name={t("Why nothing changed")} value={error}><div className="banner warn small" role="alert">{error}</div></Text>}
       </Section>
+      <WebAuthority />
       <McpCard origin={origin} />
       <AgentsCard taken={data.map((x) => x.name)} onCreated={(token, system) => { setCreated({ token, kind: "ai", hermes: system === "hermes", paperclip: system === "paperclip" }); reload(); }} />
       <TokenReach />
@@ -377,7 +379,9 @@ function McpCard({ origin }: { origin: string }) {
         <Copy value={`${origin}/mcp`} label={t("MCP address")} />
         {cert && (
           <>
-            <p>{t("OpsTend's certificate is self-signed, so the program must be told to trust it. Programs based on Node, such as Claude Code, read it from the variable NODE_EXTRA_CA_CERTS.")}</p>
+            <p>{cert.authority
+              ? t("OpsTend's certificate comes from its own authority, so the program must be told to trust that authority. Programs based on Node, such as Claude Code, read it from the variable NODE_EXTRA_CA_CERTS.")
+              : t("OpsTend's certificate is self-signed, so the program must be told to trust it. Programs based on Node, such as Claude Code, read it from the variable NODE_EXTRA_CA_CERTS.")}</p>
             <CertificateButton pem={cert.pem} at="api/mcp/certificate" />
             {!cert.covers && (
               <div className="banner warn">

@@ -381,6 +381,7 @@ OWN_ENDPOINT = frozenset(
         "secrets.move",
         "vpn.access",
         "vpn.move",
+        "web.authority",  # POST /api/web-certificate/authority
         "vulnerability_data.connect",
         "vulnerability_data.https",
         "vulnerability_data.install",
@@ -451,6 +452,7 @@ ADMIN_ONLY = frozenset(
         "secrets.move",
         "vpn.access",
         "vpn.move",
+        "web.authority",  # POST /api/web-certificate/authority
         "vulnerability_data.connect",
         "vulnerability_data.https",
         "vulnerability_data.install",

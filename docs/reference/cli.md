@@ -591,12 +591,13 @@ options:
 ## `opstend web-certificate`
 
 ```text
-usage: opstend web-certificate [-h] [--renew] [--address ADDRESS] [--folder FOLDER]
-                               [--config CONFIG]
+usage: opstend web-certificate [-h] [--renew] [--own] [--address ADDRESS]
+                               [--folder FOLDER] [--config CONFIG]
 
 options:
   -h, --help         show this help message and exit
   --renew            replace it (root)
+  --own              stop using OpsTend's web authority here (root)
   --address ADDRESS  a further name or address
   --folder FOLDER
   --config CONFIG
