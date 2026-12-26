@@ -31,6 +31,7 @@ what to do) and keeps what it knew. See `opstend.security.fleet` for the scan it
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -1494,14 +1495,11 @@ async def use(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
             return {SKIP: reason}
         before = load(rt)
         former = rt.store.get("secret", KEY)
-        if key:
-            await put_key(rt, key)
-        await save(rt, wanted)
+        await switch(rt, wanted, key or None)
     # The former key, sealed, for the way back: in this node's memory only, so that it
-    # does not stay in the log of the cluster.
+    # does not stay in the log of the cluster. Only the latest switch's is held.
     token = secrets.token_hex(8)
-    if former is not None:
-        rt.former_keys[token] = former
+    rt.former_key = (token, former) if former is not None else None
     if (wanted.provider, wanted.address) != (before.provider, before.address):
         await scan_soon(rt)
     return {
@@ -1521,18 +1519,22 @@ async def back_from_use(rt: Runtime, result: dict[str, Any]) -> None:
         now = load(rt)
         if "after" in result and now != Settings.model_validate(result["after"]):
             return
-        former = rt.former_keys.pop(str(result.get("key") or ""), None)
-        same = (before.provider, before.address) == (now.provider, now.address)
-        if same or (before.provider == "managed" and before.workload == now.workload):
+        held, former = rt.former_key or ("", None)
+        if held != result.get("key"):
+            former = None
+        else:
+            rt.former_key = None
+        if before.provider == "managed" and before.workload == now.workload:
+            await save(rt, before)  # the same application: its key stays
+            return
+        if before.provider == "none":
+            await forget_key(rt)
             await save(rt, before)
             return
-        # Without a service first: neither address ever sees the other's key.
-        await save(rt, without_service(legacy=before.legacy, chosen=before.chosen))
-        if former is None or before.provider == "none":
-            await forget_key(rt)
-        else:
-            await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": former})
-        await save(rt, before)
+        if (before.provider, before.address) == (now.provider, now.address):
+            await save(rt, before)
+            return
+        await switch(rt, before, former)
     if before.provider == "external" and former is None:
         raise RuntimeError(
             tr(
@@ -1780,11 +1782,38 @@ async def follow(rt: Runtime, p: dict[str, Any]) -> dict[str, Any]:
     return {"authority": fingerprint(ca_pem), "changed": changed}
 
 
-async def put_key(rt: Runtime, key: str) -> None:
-    doc = await asyncio.to_thread(
+async def _sealed(rt: Runtime, key: str) -> dict[str, Any]:
+    return await asyncio.to_thread(
         rt.vault.seal, KEY, key, label="Vulnerability data: OpsTend's key", owner=SLOT
     )
+
+
+async def put_key(rt: Runtime, key: str) -> None:
+    doc = await _sealed(rt, key)
     await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": doc})
+
+
+async def switch(rt: Runtime, settings: Settings, key: str | dict[str, Any] | None) -> None:
+    """Write the slot and its key (a new one, or one sealed before; None: none is new).
+    The store writes them one after the other, so for another recipient the key in place
+    is forgotten first: a scan in between sees no key, never one of another service. Cut
+    off in between, the service refuses: the one OpsTend runs gets its key again from
+    `tidy`, a person's own says to enter it."""
+    # Sealed before anything is touched: what cannot be sealed changes nothing.
+    doc = await _sealed(rt, key) if isinstance(key, str) else key
+    now = load(rt)
+    elsewhere = (now.provider, now.workload, now.address) != (
+        settings.provider,
+        settings.workload,
+        settings.address,
+    )
+    if elsewhere:
+        await forget_key(rt)
+        await save(rt, settings)
+    if doc is not None:
+        await rt.write({"op": "put", "kind": "secret", "id": KEY, "data": doc})
+    if not elsewhere:
+        await save(rt, settings)
 
 
 async def forget_key(rt: Runtime) -> None:
@@ -1843,6 +1872,8 @@ async def tidy(rt: Runtime) -> None:
     unless a job of the slot is still under way. What the action
     `connection` of a removed application said is forgotten.
     """
+    from opstend.secrets import MissingKey
+
     every = json.loads(rt.store.meta(CONNECTION) or "{}")
     gone = [
         wid
@@ -1852,12 +1883,20 @@ async def tidy(rt: Runtime) -> None:
     if gone:
         await rt.write({"op": "meta", "key": CONNECTION,
                         "value": json.dumps({k: v for k, v in every.items() if k not in gone})})  # fmt: skip
-    if load(rt).provider != "none" or rt.store.get("secret", KEY) is None:
+    settings = load(rt)
+    held = rt.store.get("secret", KEY) is not None
+    lost = settings.provider == "managed" and settings.workload and not held
+    if not lost and (settings.provider != "none" or not held):
         return
     busy = any(
         step.action.startswith("vulnerability_data.")
         for job in rt.engine.list(open_only=True)
         for step in job.steps
     )
-    if not busy:
+    if busy:
+        return
+    if not lost:
         await forget_key(rt)
+        return
+    with contextlib.suppress(KeyError, MissingKey, RuntimeError):
+        await put_key(rt, _workload_key(rt, settings.workload))

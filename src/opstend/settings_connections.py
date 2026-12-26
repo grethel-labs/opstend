@@ -282,12 +282,12 @@ class OwnService(Connection):
                 await vulndata.scan_soon(rt)
                 rt.audit.record(how.by, "vulnerability_data.none", vulndata.TARGET)
                 return
-            if key := how.secrets.get(SERVICE_KEY):
-                await vulndata.put_key(rt, key)
-            elif new["address"] != old["address"]:
-                # The way back (`fits` lets no request come here): the stored key is the other's.
+            key = how.secrets.get(SERVICE_KEY)
+            if not key and new["address"] != old["address"]:
+                # The way back (`fits` lets no request come here): the stored key is the
+                # other's.
                 await vulndata.forget_key(rt)
-            await vulndata.save(rt, vulndata.Settings(provider="external", **new))
+            await vulndata.switch(rt, vulndata.Settings(provider="external", **new), key or None)
             rt.audit.record(how.by, "vulnerability_data.external", vulndata.TARGET,
                             detail={"address": new["address"]})  # fmt: skip
             if new["address"] != old["address"]:

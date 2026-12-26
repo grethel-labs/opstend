@@ -242,10 +242,35 @@ def test_on_openrc_the_service_scripts_of_the_release_are_brought_along(tmp_path
     source.mkdir(parents=True)
     (source / "opstend").write_text('command_args="serve --config x"\nrespawn_max=0\n')
     (scripts / "opstend").write_text('command_args="serve --demo --config x"\n')
+    (scripts / "opstend").chmod(0o755)
     monkeypatch.setattr(selfupdate, "SYSTEMD", tmp_path / "no-systemd")
     selfupdate.install_scripts(tmp_path / "release", scripts)
-    assert (scripts / "opstend").read_text() == 'command_args="serve --demo --config x"\nrespawn_max=0\n'
+    wanted = 'command_args="serve --demo --config x"\nrespawn_max=0\n'
+    assert (scripts / "opstend").read_text() == wanted
+    assert (scripts / "opstend").stat().st_mode & 0o777 == 0o755
+    assert [f.name for f in scripts.iterdir()] == ["opstend"], "nothing left beside it"
     assert not (scripts / "opstend-agent").exists(), "only what is installed"
+
+
+def test_a_script_that_cannot_be_written_stays_as_it_was(tmp_path, monkeypatch):
+    from opstend.updates import selfupdate
+
+    scripts = tmp_path / "init.d"
+    scripts.mkdir()
+    source = tmp_path / "release/lib/python3.12/site-packages/opstend/service/openrc"
+    source.mkdir(parents=True)
+    (source / "opstend").write_text("new\n")
+    (scripts / "opstend").write_text("old\n")
+    monkeypatch.setattr(selfupdate, "SYSTEMD", tmp_path / "no-systemd")
+
+    def full(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(selfupdate.os, "replace", full)
+    with pytest.raises(OSError, match="disk full"):
+        selfupdate.install_scripts(tmp_path / "release", scripts)
+    assert (scripts / "opstend").read_text() == "old\n"
+    assert [f.name for f in scripts.iterdir()] == ["opstend"]
 
 
 def test_the_openrc_services_are_never_given_up_on():

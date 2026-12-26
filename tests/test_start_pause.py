@@ -74,7 +74,9 @@ def test_the_pause_happens_in_a_process_that_holds_nothing(tmp_path, monkeypatch
     assert "Next try in 10 seconds" in capsys.readouterr().err
 
 
-def test_an_exit_of_the_web_server_keeps_its_status_and_a_restart_never_waits(tmp_path, monkeypatch):
+def test_an_exit_of_the_web_server_keeps_its_status_and_a_restart_never_waits(
+    tmp_path, monkeypatch
+):
     ran = []
     monkeypatch.setattr(start_pause.os, "execv", lambda path, argv: ran.append(argv))
     fail(tmp_path, 10, version=start_pause.__version__)
@@ -82,14 +84,18 @@ def test_an_exit_of_the_web_server_keeps_its_status_and_a_restart_never_waits(tm
     assert not ran
 
     def startup_failed():
-        logging.getLogger("uvicorn.error").error("Traceback (most recent call last):\n  x\nOSError: in use\n")
+        logging.getLogger("uvicorn.error").error(
+            "Traceback (most recent call last):\n  x\nOSError: in use\n"
+        )
         raise SystemExit(3)
 
     assert start_pause.run(tmp_path, startup_failed) == 3
     assert ran[-1][-1] == "3"
 
 
-def test_a_restart_for_an_update_neither_waits_nor_counts_also_after_many_failures(tmp_path, monkeypatch):
+def test_a_restart_for_an_update_neither_waits_nor_counts_also_after_many_failures(
+    tmp_path, monkeypatch
+):
     ran = []
     monkeypatch.setattr(start_pause.os, "execv", lambda path, argv: ran.append(argv))
     fail(tmp_path, 40, version=start_pause.__version__)

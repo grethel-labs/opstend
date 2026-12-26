@@ -605,10 +605,10 @@ class Runtime:
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
         # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
         self._stuck: dict[str, tuple[int, Job, str]] = {}
-        # The vulnerability data slot: one change of it at a time, and the keys a
-        # switch of this node replaced, for its way back (see `vulndata.use`).
+        # The vulnerability data slot: one change of it at a time, and the key the
+        # latest switch of this node replaced, for its way back (see `vulndata.use`).
         self.slot_lock = asyncio.Lock()
-        self.former_keys: dict[str, dict[str, Any]] = {}
+        self.former_key: tuple[str, dict[str, Any]] | None = None
         # Jobs an approved update ends that would not end in time: it restarts anyway.
         self._cut_anyway: set[str] = set()
         # What `_notify` remembers and could not save: it still counts.
