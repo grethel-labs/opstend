@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
+from opstend.builder import trial
 from opstend.config import Config
+from opstend.core import inflight
 from opstend.core.jobs import NOTE, Untouched
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
@@ -429,6 +431,54 @@ async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch
     restored = [i for i, x in enumerate(log) if f"copy backup:notes/{final['id']}/" in x]
     assert restored and restored[-1] > at(log, "podman rm -f --time 10 --depend notes-web")
     assert store.get("app_update", "notes")["failed"]
+
+
+def ending(monkeypatch, ops, when):
+    """A person ends the job at the state change `when`, once."""
+    commands = inflight.Commands()
+    real = ops._state
+    done: list[bool] = []
+
+    async def state(workload_id, new, *args):
+        await real(workload_id, new, *args)
+        if str(new) == when and not done:
+            done.append(True)
+            commands.stop = True
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(ops, "_state", state)
+    return commands
+
+
+@pytest.mark.parametrize("at_switch", [False, True])
+async def test_an_ended_update_leaves_the_old_version_running(monkeypatch, at_switch):
+    """Ended with the application stopped for the last copy, or half way switched over."""
+    log, store, ops = setup(monkeypatch)
+    if at_switch:
+        commands = inflight.Commands()
+        real = trial.observe
+        done: list[bool] = []
+
+        async def observe(*args, **kwargs):
+            if store.get("workload", "notes")["state"] == "updating" and not done:
+                done.append(True)
+                commands.stop = True
+                raise asyncio.CancelledError
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(trial, "observe", observe)
+    else:
+        commands = ending(monkeypatch, ops, "updating")
+    token = inflight.CURRENT.set(commands)
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await ops.update("notes", {"web": NEW})
+    finally:
+        inflight.CURRENT.reset(token)
+    after = store.get("workload", "notes")
+    assert after["state"] == "running" and after["services"][1]["image"].endswith(":2.1")
+    final = max(i for i, x in enumerate(log) if x == "copy is the second pass")
+    assert any("podman start notes-" in x or "--name notes-web" in x for x in log[final:])
 
 
 def stop_it(store, ops):
