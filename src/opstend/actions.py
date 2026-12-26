@@ -3676,7 +3676,7 @@ class LiveBackend:
             # Before anything goes: an application whose machine a sandbox entry names too
             # would lose its data and keep the machine.
             if wl.guest and wl.environment != Environment.SANDBOX and self.guests is not None:
-                others = (await self.guests("shared", {"workload": wl.id}))["shared"]
+                others = (await self.guests("shared", {"workload": wl.id})).get("shared")
                 if others:
                     raise Untouched(
                         tr(
