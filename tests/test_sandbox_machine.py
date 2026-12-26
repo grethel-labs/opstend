@@ -52,7 +52,9 @@ DECIDED = {
     "emergency": [{"alias": "a", "chain": ["m"], "gateway": "gw"}],
     "closed_off": {"server": {"80/tcp": {"exposure": "public"}}},
     "network": {"egress": "allowlist", "egress_hosts": ["example.org"]},
-    "connections": [{"from_service": "server", "to_workload": "other", "to_service": "server", "port": 80}],
+    "connections": [
+        {"from_service": "server", "to_workload": "other", "to_service": "server", "port": 80}
+    ],
 }
 
 

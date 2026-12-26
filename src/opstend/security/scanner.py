@@ -21,7 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from opstend import __version__
+from opstend import __version__, agent_rules
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import I18nStr, tr, trn
 from opstend.updates import versions
@@ -366,7 +366,7 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
     A copy comes with the job that fixes it; nothing is changed without a person."""
     out = []
     for item in items:
-        action, params = "", {}
+        action, params, other = "", {}, ""
         if not item.original:
             title = tr("{name} runs without protection", name=item.name)
             detail = tr(
@@ -388,8 +388,29 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
                     "Create the copy anew with protection. The original keeps running; "
                     "what the copy wrote as root is given to the original's users."
                 )
+            elif item.unfinished:
+                name = item.name.removesuffix(agent_rules.SET_ASIDE)
+                title = tr("{name} is not created anew yet", name=name)
+                detail = " ".join(
+                    x for x in (
+                        tr("Creating it anew has begun and is not finished; the application stands."),
+                        item.blocked,
+                    ) if x
+                )  # fmt: skip
+                action = "container.adopt"
+                params = {"host": target, "name": name, **_moving(item)}
+                fix = tr("Finish it.")
+            elif item.members:
+                action = "container.adopt"
+                params |= _moving(item)
+                other = "container.remove_unprotected"
+                fix = tr(
+                    "Its original is gone. Create it anew with protection and a user range "
+                    "of its own; its data moves there. Or remove it and keep the volumes."
+                )
             else:
                 action = "container.remove_unprotected"
+                detail = f"{detail} {item.blocked}"
                 fix = tr(
                     "Its original is gone, so it cannot be created anew. Remove it: its "
                     "volumes stay on the host with their data (podman volume ls) and can "
@@ -406,10 +427,15 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
                 detail=detail,
                 recommendation=fix,
                 action=action,
+                other_action=other,
                 params=params,
             )
         )
     return out
+
+
+def _moving(item: Any) -> dict[str, str]:
+    return {"members": " ".join(item.members), "volumes": " ".join(item.volumes)}
 
 
 def hardening_findings(
