@@ -1,0 +1,44 @@
+{
+ "_about": "The form of address each catalog does not use, for test_form_of_address.py. 'anywhere' is wrong wherever it stands. 'imperative' is wrong where a clause begins with it; with 'if_english_orders' only where the English text orders too (the same form also describes: 'it checks'). 'exceptions' names English texts where the pattern is wrong, with the reason.",
+ "english_orders": "(?:^|[.!?:;,] |, then | and | or )(?:Add|Allow|Approve|Ask|Build|Check|Choose|Confirm|Connect|Copy|Create|Delete|Enter|Fix|Get|Give|Install|Keep|Look|Make|Open|Publish|Paste|Pick|Put|Read|Reinstall|Reject|Remove|Restart|Save|See|Set|Sign|Start|Take|Try|Turn|Type|Update|Use|Wait|add|allow|approve|build|check|choose|enter|install|open|publish|read|remove|save|set|try|type|update|use)\\b(?!s)",
+ "de": {
+  "form": "du",
+  "anywhere": "(?<![.!?:;…}]\\s)(?<!^)\\b(?:Sie|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres|Ihnen)\\b",
+  "at_start": "(?:^|[.!?:;…}]\\s)(?:Sie|Ihr|Ihre|Ihrem|Ihren|Ihrer|Ihres|Ihnen)\\b",
+  "english_you": "(?:^|[.!?:;] )(?:You|Your)\\b",
+  "exceptions": {}
+ },
+ "es": {
+  "form": "tú",
+  "anywhere": "(?i:\\busted(?:es)?\\b)|\\b(?:Elimínel|Créel|Pruébel|Póngal|Póngal|Quítel|Cámbiel|Inténtel)[aeo]s?\\b|\\bDese\\b|, ponga\\b|\\ble espera\\b|\\bsu puesto\\b|\\b(?:añádal[ao]s?|Añádal[ao]s?|Apruébel[ao]|Déjel[ao]|reemplácel[ao]|manténgal[ao]|Dígalo|inténtelo)\\b|\\bno haga\\b|¿Puede entrar\\?",
+  "imperative": "(?:^|[.!?:;] |\\by |, o |\\bo )(?:(?:Abra|Actualice|Active|Acepte|Añada|Apruebe|Apruébelo|Arranque|Asegúrese|Asigne|Busque|Cambie|Cierre|Compile|compile|Compruebe|Conecte|Confirme|Configure|Considere|Copie|Cree|Decida|Desactive|Deje|Déjelo|Descargue|Detenga|Elija|Elimine|Ejecute|Encienda|Entregue|Escriba|Espere|Guarde|Haga|Indique|Inicie|Instale|Intente|Introduzca|Mantenga|Mire|Mueva|Pegue|Pida|Ponga|Quite|Rechace|Reinicie|Reinstale|Repare|Repita|Restaure|Revise|Seleccione|Sustituya|Use|Utilice|Vacíe|Vaya|Vea|Vuelva)|(?:abra|actualice|active|acepte|añada|apruebe|apruébelo|arranque|asegúrese|asigne|busque|cambie|cierre|compile|compile|compruebe|conecte|confirme|configure|considere|copie|cree|decida|desactive|deje|déjelo|descargue|detenga|elija|elimine|ejecute|encienda|entregue|escriba|espere|guarde|haga|indique|inicie|instale|intente|introduzca|mantenga|mire|mueva|pegue|pida|ponga|quite|rechace|reinicie|reinstale|repare|repita|restaure|revise|seleccione|sustituya|use|utilice|vacíe|vaya|vea|vuelva))\\b",
+  "exceptions": {
+   "Let the gateway add and remove models": "'añada y elimine' says what the gateway may do, not what the reader should",
+   "Take the vote of {node} away until the update of {host} proved good, so that going back to the snapshot cannot make the cluster forget what it decided. Another node votes in its place where one may; if {node} leads the cluster, another controller takes over the lead and carries this job on": "'no haga olvidar' is about the snapshot"
+  }
+ },
+ "fr": {
+  "form": "vous",
+  "anywhere": "\\b(?i:tu|toi|te|ton|ta|tes|tienne?)\\b|\\b[Tt]['’]|-toi\\b|(?i:\\bajoutes-en\\b)",
+  "imperative": "(?:^|[.!?:;] |\\bet |\\bou |, puis )(?:(?:Vérifie|Ouvre|Choisis|Ajoute|Saisis|Demande|Lance|Connecte|Autorise|Crée|Mets|Garde|Fais|Attends|Essaie|Réessaie|Supprime|Retire|Installe|Configure|Active|Désactive|Relance|Redémarre|Copie|Colle|Donne|Redonne|Laisse|Regarde|Change|Modifie|Indique|Envoie|Accepte|Refuse|Approuve|Confirme|Enregistre|Télécharge|Arrête|Démarre|Utilise|Remplace|Construis|Libère|Lis|Recherche|Publie|Réinstalle|N'autorise)|(?:vérifie|ouvre|choisis|ajoute|saisis|demande|lance|connecte|autorise|crée|mets|garde|fais|attends|essaie|réessaie|supprime|retire|installe|configure|active|désactive|relance|redémarre|copie|colle|donne|redonne|laisse|regarde|change|modifie|indique|envoie|accepte|refuse|approuve|confirme|enregistre|télécharge|arrête|démarre|utilise|remplace|construis|libère|lis|recherche|publie|réinstalle|n'autorise))(?![\\w’'])",
+  "if_english_orders": true,
+  "exceptions": {
+   "Checks every repository against one house standard: linters, type checkers, tests and structure rules for each language, run sealed in after each push, with the results as commit statuses and pull request checks on GitHub, GitLab or Forgejo.": "'Vérifie' is what the application does",
+   "Choose a model that fits a host: OpsTend installs an engine for it and the AI gateway, connects them and lets Zorec use it, in one job.": "'laisse' is what OpsTend does",
+   "Keeps the dependencies of repositories on GitHub, GitLab or Forgejo current and safe: update pull requests, own tests in a sandbox, review agents, auto-merge by policy.": "'Garde' is what the application does",
+   "OpsTend on {node} was not restarted and stays on its version: these jobs still ran after {minutes} minute of waiting: {jobs}. Start the update again once they are done.": "'garde' is what OpsTend on the node does",
+   "OpsTend on {node} was not restarted and stays on its version: these jobs still ran after {minutes} minutes of waiting: {jobs}. Start the update again once they are done.": "'garde' is what OpsTend on the node does",
+   "This application is closed off: none of its ports can be reached. It keeps running and keeps its data. Update it, then open it again.": "'garde' is what the application does"
+  }
+ },
+ "it": {
+  "form": "tu",
+  "anywhere": "\\b(?:Lei|voi|[Vv]ostr[oaie])\\b|\\b(?:la|lo|li|le) sostituisca\\b",
+  "imperative": "(?:^|[.!?:;] |\\be |\\boppure |\\bpoi |, poi )(?:(?:Apra|Aggiorni|Attivi|Aggiunga|Approvi|Cambi|Chiuda|Controlli|Colleghi|Confermi|Configuri|Copi|Crei|Disattivi|Scarichi|Fermi|Scelga|Elimini|Esegua|Accenda|Scriva|Attenda|Salvi|Faccia|Indichi|Avvii|Installi|Provi|Inserisca|Mantenga|Guardi|Sposti|Incolli|Chieda|Metta|Rimuova|Rifiuti|Riavvii|Ripari|Ripeta|Ripristini|Verifichi|Selezioni|Sostituisca|Usi|Utilizzi|Vada|Veda|Torni|Legga|Pubblichi|Consideri|Fornisca|Costruisca|Reinstalli)|(?:apra|aggiorni|attivi|aggiunga|approvi|cambi|chiuda|controlli|colleghi|confermi|configuri|copi|crei|disattivi|scarichi|fermi|scelga|elimini|esegua|accenda|scriva|attenda|salvi|faccia|indichi|avvii|installi|provi|inserisca|mantenga|guardi|sposti|incolli|chieda|metta|rimuova|rifiuti|riavvii|ripari|ripeta|ripristini|verifichi|selezioni|sostituisca|usi|utilizzi|vada|veda|torni|legga|pubblichi|consideri|fornisca|costruisca|reinstalli)|[A-Z]?[a-zà-ù]+(?:ate|ete)(?:la|lo|li|le)?)\\b",
+  "if_english_orders": true,
+  "exceptions": {
+   "Checks every repository against one house standard: linters, type checkers, tests and structure rules for each language, run sealed in after each push, with the results as commit statuses and pull request checks on GitHub, GitLab or Forgejo.": "'controlli' is the noun (checks)",
+   "Shown once. Keep them apart - for example with different people or in different password managers. Without enough of them, OpenBao cannot be opened again after a restart.": "'Mostrate' is 'shown', about the keys"
+  }
+ }
+}

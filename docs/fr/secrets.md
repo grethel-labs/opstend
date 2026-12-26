@@ -51,6 +51,14 @@ forme de fichier ; chaque secret et chaque valeur d'un abonnement est seulement 
 dans `left_out`. Renvoyé à `POST /api/workloads/{id}/settings`, il ne change que ce qui
 diffère.
 
+**Repris d'un bac à sable.** Quand un bac à sable est mis en service, OpsTend range ses
+secrets sous l'application (`apps/<application>/`), pour que sa machine puisse les lire.
+Cela a lieu peu après la reprise réussie ; les valeurs et les identifiants restent et rien
+ne redémarre. Une reprise qui échoue les laisse où ils sont. L'ancien emplacement est
+supprimé quelques minutes plus tard ; OpsTend le retient et ramène une valeur si OpenBao
+est restauré depuis une sauvegarde antérieure. Tant qu'un nœud n'est pas à jour, rien
+n'est déplacé.
+
 ## Un nouvel OpsTend
 
 Juste après la création du premier compte, OpsTend configure OpenBao de lui-même - vous

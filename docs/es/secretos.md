@@ -49,6 +49,14 @@ responde y guarda secretos) o `complete`; primero las que necesitan a una person
 archivo; cada secreto y cada valor de una suscripción solo se nombra en `left_out`.
 Devuelto a `POST /api/workloads/{id}/settings`, solo cambia lo que difiere.
 
+**Tomados de un sandbox.** Cuando un sandbox entra en servicio,
+OpsTend coloca sus secretos bajo la aplicación (`apps/<application>/`), para que su
+máquina pueda leerlos. Ocurre poco después de una toma correcta; los valores y los
+identificadores no cambian y nada se reinicia. Si la toma falla, se quedan donde están. El
+lugar antiguo se borra unos minutos después; OpsTend lo recuerda y devuelve un valor si
+OpenBao se restaura desde una copia anterior. Mientras un nodo no esté actualizado, no se
+mueve nada.
+
 ## Un OpsTend nuevo
 
 Justo después de crear la primera cuenta, OpsTend configura OpenBao por sí solo - no

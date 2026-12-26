@@ -177,6 +177,7 @@ from opstend.workloads import (
     panel_run,
     proxmox_repos,
     redefine,
+    refile,
     relocate,
     relocate_job,
     requirements,
@@ -235,6 +236,7 @@ FEATURES = [
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
     subscribed.HIDDEN_NAMES_FEATURE,
+    refile.FEATURE,
     entry_forward.FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
@@ -606,6 +608,11 @@ class Runtime:
         self._jobs_since = ""
         # Why an application's account name could not move yet, said once (`seal_names`).
         self.names_held_back: dict[str, str] = {}
+        # Secrets taken over from a sandbox (`refile`): what could not be done, said once,
+        # and when the places of the moved ones were last looked at.
+        self.refile_problems: dict[str, str] = {}
+        self.refile_looked: datetime | None = None
+        self.refile_unnamed: set[str] = set()  # of a sandbox, named by nothing for now
         # The term this node leads in, and when it first saw that (see _membership).
         self._leading: tuple[int, datetime] | None = None
         # When each machine was last asked what it keeps of each application
@@ -3092,6 +3099,7 @@ class Runtime:
             await self.write(op)
         if not self.demo:
             await subscribed.seal_names(self)  # account names in the clear move (#888)
+            await refile.refile(self)  # a sandbox's secrets follow the application (#878)
         # A fresh host can still join a fleet whose provider is already running.
         configured = self.demo or not self.fresh()
         if configured:

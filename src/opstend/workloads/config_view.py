@@ -469,7 +469,8 @@ ORDER = {"needs_you": 0, "waits": 1, "complete": 2}
 def held_by(store: Any) -> dict[str, int]:
     """How many stored secrets each owner has (`secretstore.overview` counts the same),
     and for an application also those it holds that are filed under another name: a
-    sandbox taken into operation leaves its secrets under the sandbox's."""
+    sandbox taken into operation has its secrets under the sandbox's until `refile` moves
+    them."""
     out: dict[str, int] = {}
     owners: dict[str, str] = {}
     for doc in store.list("secret"):
