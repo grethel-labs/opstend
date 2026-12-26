@@ -18,7 +18,7 @@ from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, SKIP
+from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
@@ -671,13 +671,39 @@ class BackupOps:
 
     async def prune(self, w: Workload) -> None:
         for old in backups.expired(self.records(w.id), w.backup.keep):
-            try:
-                await self.delete(old.id)
-            except RuntimeError as exc:  # its node is away; the next backup tries again
-                log.info("backup %s stays for now: %s", old.id, exc)
+            await self.discard(old.id)
+
+    async def discard(self, backup_id: str) -> None:
+        """Clear a backup away by itself: one that a job reads, or whose node is away,
+        stays for now and goes with a later clearing."""
+        try:
+            await self.delete(backup_id)
+        except RuntimeError as exc:
+            log.info("backup %s stays for now: %s", backup_id, exc)
+
+    def _reader(self, backup_id: str) -> Job | None:
+        """A job not yet ended that reads from this backup. The jobs are part of the
+        replicated state, so this holds across a restart and ends with the job."""
+        for doc in self.store.list("job"):
+            if doc.get("state") not in TERMINAL and any(
+                step.get("action") != "workload.delete_backup"
+                and (step.get("params") or {}).get("backup") == backup_id
+                for step in doc.get("steps") or []
+            ):
+                return Job.model_validate(doc)
+        return None
 
     async def delete(self, backup_id: str) -> None:
+        """The one way a recorded backup is removed (its application's removal with
+        data aside): never while a job reads from it."""
         record = self.record(backup_id)
+        if job := self._reader(backup_id):
+            raise RuntimeError(
+                tr(
+                    "This backup is still needed: the job “{job}” reads from it. It can be deleted once that job has ended.",
+                    job=job.stored_text("title"),
+                )
+            )
         if record.state != "failed":
             key = await self.key(record.workload_id)
             await backups.delete(record, self.storage(record).runner, key)
@@ -1432,6 +1458,19 @@ class BackupOps:
         ) == len(kept)
         safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)
         target = restored(current, record)
+        # Readable before anything of the application is touched.
+        async with backups.opened(record, storage, await self.key(record.workload_id)):
+            return await self._restore_to(current, target, record, storage, safety, side)
+
+    async def _restore_to(
+        self,
+        current: Workload,
+        target: Workload,
+        record: Backup,
+        storage: Side,
+        safety: Backup | None,
+        side: Side,
+    ) -> dict[str, Any]:
         await self._state(current.id, WorkloadState.RESTORING)
         try:
             await self._replace(current, target, record, storage)

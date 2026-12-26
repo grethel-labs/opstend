@@ -5061,6 +5061,7 @@
  "This backup is not complete. Choose another one.": "Cette sauvegarde n'est pas complète. Choisissez-en une autre.",
  "This backup is not outside the fleet yet.": "Cette sauvegarde n'est pas encore hors de la flotte.",
  "This backup is still kept in the fleet. Restore it from there.": "Cette sauvegarde est encore gardée dans le parc. Restaurez-la depuis là.",
+ "This backup is still needed: the job “{job}” reads from it. It can be deleted once that job has ended.": "Cette sauvegarde est encore nécessaire : la tâche « {job} » la lit. Elle pourra être supprimée une fois cette tâche terminée.",
  "This backup no longer exists.": "Cette sauvegarde n'existe plus.",
  "This browser cannot receive notifications here. It needs a trusted HTTPS address; on iPhone and iPad, add OpsTend to the home screen first.": "Ce navigateur ne peut pas recevoir de notifications ici. Il faut une adresse HTTPS de confiance ; sur iPhone et iPad, ajoutez d'abord OpsTend à l'écran d'accueil.",
  "This browser could not run the model: {error}": "Ce navigateur n'a pas pu exécuter le modèle : {error}",

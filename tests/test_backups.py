@@ -401,6 +401,120 @@ async def test_restoring_saves_today_first_and_brings_back_the_old_version(monke
     assert created < at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a")
 
 
+def reading(store, record, action="workload.restore", state="running", job="j1"):
+    """A job that reads from `record`, as the engine keeps it."""
+    store.put(
+        "job",
+        job,
+        {
+            "id": job,
+            "title": "Put Notes back",
+            "category": "deploy",
+            "target": "workload/notes",
+            "state": state,
+            "steps": [{"action": action, "params": {"backup": record.id}}],
+        },
+    )
+
+
+def aged(store, record, kind, days):
+    record.kind = BackupKind(kind)
+    record.created_at = record.created_at - timedelta(days=days)
+    store.put("backup", record.id, record)
+
+
+async def test_the_backup_taken_before_a_restore_can_itself_be_restored(monkeypatch):
+    """#933: the new safety backup must not clear away the one being restored."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    aged(store, record, "before-restore", 1)
+    reading(store, record)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    result = await ops.restore(record.id)
+    assert store.get("backup", record.id) and store.get("backup", result["safety_backup"])
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_what_a_job_reads_goes_with_the_next_clearing_after_the_job(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    aged(store, record, "before-restore", 1)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    newer = await ops.backup("notes", "before-restore")
+    assert store.get("backup", record.id) is None, "without a job only the newest stays"
+    store.put("backup", record.id, record)
+    reading(store, record)
+    await ops.prune(ops.workload("notes"))
+    assert store.get("backup", record.id)
+    reading(store, record, state="failed")
+    await ops.prune(ops.workload("notes"))
+    assert [d["id"] for d in store.list("backup")] == [newer.id]
+
+
+@pytest.mark.parametrize("state", ["awaiting_approval", "scheduled", "running", "verifying"])
+async def test_a_copy_of_before_an_update_stays_while_a_job_waits_for_it(monkeypatch, state):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    aged(store, record, "before-update", 3)
+    reading(store, record, state=state)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    made = [await ops.backup("notes", "before-update") for _ in range(2)]
+    assert store.get("backup", record.id), "two newer ones exist, the job still reads this one"
+    assert all(store.get("backup", b.id) for b in made)
+
+
+async def test_a_person_cannot_delete_what_a_job_reads_and_is_told_which(monkeypatch):
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    reading(store, record)
+    reading(store, record, action="workload.delete_backup", job="j2")
+    with pytest.raises(RuntimeError, match="Put Notes back"):
+        await ops.delete(record.id)
+    assert store.get("backup", record.id) and not [x for x in log if "backup-" in x]
+    reading(store, record, state="cancelled")
+    await ops.delete(record.id)  # its own deleting job does not hold it
+    assert store.get("backup", record.id) is None
+
+
+async def test_a_backup_that_cannot_be_read_leaves_the_application_as_it_is(monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    record.format = backups.Format.RESTIC
+    store.put("backup", record.id, record)
+    source, storage = sides(log)
+    ops = operations(log, store, source, storage, puller(log))
+    asked = []
+
+    async def keeper(runner, op, key, **fields):
+        asked.append((op, fields.get("backup")))
+        if op == "open" and fields.get("backup") == record.id:
+            raise RuntimeError("this backup is not on this machine")
+        return {}
+
+    async def no_new(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(backups, "store_call", keeper)
+    monkeypatch.setattr(ops, "backup", no_new)
+    with pytest.raises(RuntimeError, match="not on this machine"):
+        await ops.restore(record.id)
+    assert store.get("workload", "notes")["state"] == "running"
+    assert not [x for x in log if "podman rm" in x or "volume rm" in x or "stop" in x]
+
+
 async def test_data_that_is_gone_can_be_restored_without_a_safety_backup(monkeypatch):
     """A replaced disk or a rebuilt host: there is nothing left to save first."""
     sleep = asyncio.sleep
