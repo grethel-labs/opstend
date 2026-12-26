@@ -11,7 +11,7 @@ import pytest
 from opstend.adapters.runner import CommandError, Result
 from opstend.core import inflight
 from opstend.core.jobs import TookBack
-from opstend.workloads import relocate
+from opstend.workloads import backends, relocate
 from opstend.workloads.backends.podman import PODMAN
 from opstend.workloads.move import Side
 from test_move import Host, position, workload
@@ -817,3 +817,32 @@ async def test_a_new_machine_that_could_not_be_removed_is_not_taken_back():
 
     error = await moved_and_failed(old, new, workload(), prepare=prepare, discard=discard)
     assert not isinstance(error, TookBack)
+
+
+# -- into a virtual machine: the forwarder is a part of the new place (#921) ---
+
+
+def vm_target(w, side, runtime):
+    moved = w.model_copy(update={"host_id": side.host_id, "runtime": runtime})
+    return relocate.Target(backends.load(runtime, {}), side, moved, runtime)
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+async def test_a_move_into_a_virtual_machine_starts_the_forwarder_and_back_stops_it(runtime):
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    target = vm_target(w, new, runtime)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    assert any(x.startswith("b: podman start") and "mqtt-in-1883" in x for x in log)
+
+    log.clear()
+    await relocate.go_back(
+        record, target.workload, old, target, None, Pulls(log), sleep=lambda _s: _nothing()
+    )
+    assert any(x.startswith("b: podman stop") and "mqtt-in-1883" in x for x in log)
+
+
+def test_a_proxmox_container_has_no_forwarder_of_its_own():
+    there = backends.load("proxmox-lxc", {})
+    assert not [n for n in relocate.names_of(there, workload()) if "-in-" in n]

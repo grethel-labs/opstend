@@ -39,7 +39,7 @@ from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import apply_settings, ingress, manager, plan, volume_owner
-from opstend.workloads.backends import Backend, Kind, runtime_of
+from opstend.workloads.backends import Backend, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import volume_owners
@@ -672,9 +672,11 @@ def backend_of(w: Workload) -> Backend:
 
 
 def names_of(backend: Backend, w: Workload) -> list[str]:
-    """The units of `w` in the order they start, with the entry forwarders left to the
-    ingress code (they are not units of a guest)."""
-    return [n for n in backend.units(w) if "-in-" not in n or backend.kind == Kind.CONTAINER]
+    """The units of `w` in the order they start. A place that publishes on its own host
+    (Podman, also in a virtual machine) has its entry forwarders among them; where each
+    unit has an address of its own, they are left to the ingress code (#921)."""
+    own = getattr(backend, "publishes_on_host", True)
+    return [n for n in backend.units(w) if own or "-in-" not in n]
 
 
 async def keep_reach(w: Workload, side: Side) -> None:
