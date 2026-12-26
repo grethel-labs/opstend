@@ -20,8 +20,8 @@ export function Vlans({ data }: { data: NetworkData }) {
       <div className="grid cols-2">
         <Section id="network/vlans" name={t("Networks")} flush>
           <Table id="network/vlans/list" name={t("Networks")} items={data.networks} idOf={(n) => n.id} nameOf={(n) => n.name} columns={[
-            { key: "name", name: t("Network"), cell: (n) => <><b>{n.name}</b><span className="sub">{[n.purpose, n.source_id ? sourceNames(sources, [n.source_id]) : n.source === "linux-router" ? t("Linux router") : ""].filter(Boolean).join(" · ")}</span></> },
-            { key: "vlan", name: "VLAN", numbers: true, cell: (n) => n.vlan ?? 1 },
+            { key: "name", name: t("Network"), cell: (n) => <><b>{n.name}</b><span className="sub">{[n.purpose === "remote-access" ? t("Remote access (VPN)") : n.purpose, n.source_id ? sourceNames(sources, [n.source_id]) : n.source === "linux-router" ? t("Linux router") : ""].filter(Boolean).join(" · ")}</span></> },
+            { key: "vlan", name: "VLAN", numbers: true, cell: (n) => (n.purpose === "remote-access" ? "–" : (n.vlan ?? 1)) },
             { key: "subnet", name: "Subnetz", cell: (n) => <span className="mono">{n.subnet}</span> },
             { key: "isolated", name: t("Isolated"), cell: (n) => (n.isolated ? <State tone="ok">{t("yes")}</State> : "–") },
           ]} />

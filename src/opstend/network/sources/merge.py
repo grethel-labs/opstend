@@ -25,6 +25,7 @@ import ipaddress
 from dataclasses import dataclass, field
 
 from opstend.core.models import (
+    REMOTE_ACCESS,
     Client,
     Device,
     DeviceKind,
@@ -186,7 +187,13 @@ def _merge_networks(reports: list[Report]) -> tuple[list[Network], dict[str, str
     out = list(kept.values())
     for site, n in later:
         same = next(
-            (k for k in out if site_of.get(k.id) == site and (k.vlan or 1) == (n.vlan or 1)),
+            (
+                k
+                for k in out
+                if site_of.get(k.id) == site
+                and (k.vlan or 1) == (n.vlan or 1)
+                and REMOTE_ACCESS not in (k.purpose, n.purpose)
+            ),
             None,
         )
         if same is not None:

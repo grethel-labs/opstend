@@ -323,9 +323,10 @@ you can add networks:
 
 - what your [network sources](network-sources.md) know and is not in the list yet, with its
   name; an isolated network is marked as such;
-- any address or network you type. OpsTend does not know the networks a router hands out to
-  people who dial in (remote access from a phone, a WireGuard server): if you want to reach
-  the hosts from there, type that network;
+- any address or network you type. OpsTend does not know every network that is handed to
+  people who dial in (remote access from a phone, a WireGuard server): a UniFi source with
+  the private features names those of its gateway, other sources do not. If yours is not in
+  the list and you want to reach the hosts from there, type that network;
 - a public address, only by typing it. People who came from one are shown, but get no access
   by themselves.
 

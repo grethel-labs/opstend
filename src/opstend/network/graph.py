@@ -17,6 +17,7 @@ from typing import Any
 
 from opstend.adapters.base import Bridge
 from opstend.core.models import (
+    REMOTE_ACCESS,
     Client,
     Device,
     DeviceKind,
@@ -85,7 +86,7 @@ class NetworkGraph:
 
     def network_for_vlan(self, vlan: int | None) -> Network | None:
         for n in self.networks:
-            if (n.vlan or 1) == (vlan or 1):
+            if n.purpose != REMOTE_ACCESS and (n.vlan or 1) == (vlan or 1):
                 return n
         return None
 
@@ -467,7 +468,9 @@ def explain(g: NetworkGraph, src: str, dst: str, port: int | None = None) -> Pat
     def vlan_and_net(vid: str) -> tuple[int | None, Network | None]:
         v = g.vertices[vid]
         if v.kind == "client":
-            net = g.network_for_vlan(v.data.get("vlan")) or g.network_for_ip(v.data.get("ip"))
+            net = g.network_for_ip(v.data.get("ip"))
+            if net is None or net.purpose != REMOTE_ACCESS:  # dialled in: its address says it
+                net = g.network_for_vlan(v.data.get("vlan")) or net
             return (net.vlan if net else v.data.get("vlan")), net
         if v.kind == "guest":
             for _, e in g.neighbors(vid):

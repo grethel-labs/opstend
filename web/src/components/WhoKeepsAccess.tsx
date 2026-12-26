@@ -146,7 +146,7 @@ export function WhoKeepsAccess({ id, cluster, change, node = false, version, bus
               </details>
             )}
             <Text id={`${id}/dial-in`} name={t("Networks of a VPN")}>
-              <p>{t("OpsTend does not know the networks your router hands out to people who dial in (remote access from a phone, a WireGuard server). If you want to reach the hosts from there, add the network here.")}</p>
+              <p>{t("OpsTend does not know every network that is handed to people who dial in (remote access from a phone, a WireGuard server). If yours is not in the list and you want to reach the hosts from there, add it here.")}</p>
             </Text>
             <form className="row" style={{ alignItems: "end" }} onSubmit={(e) => { e.preventDefault(); void addTyped(); }}>
               <Field id={`${id}/typed`} name={t("Address or network")} share="value" value={typed} onChange={(text) => { setTyped(text); setProblem(""); }} placeholder="10.50.0.0/16" autoComplete="off" spellCheck={false} />
