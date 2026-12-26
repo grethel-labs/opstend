@@ -65,13 +65,15 @@ def config(
         server = f"{service}:{port} resolvers podman init-addr none"
     if proxy:
         server += " send-proxy"  # the client's address, ahead of its bytes
+    # On the server's own network the machine is one hop away: a client is told soon.
+    connect = "3s\n  retries 1" if bind else "5s"
     return f"""global
   nbthread 1
   maxconn 1024
 
 defaults
   mode tcp
-  timeout connect 5s
+  timeout connect {connect}
   timeout client 24h
   timeout server 24h
 

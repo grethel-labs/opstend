@@ -22,7 +22,8 @@ class Machine:
     """A host with libvirt's `default` network on virbr0, and at most one firewall."""
 
     def __init__(self, firewall="", rules=(), nft=()):
-        self.firewall, self.rules, self.nft = firewall, set(rules), list(nft)
+        self.firewall, self.nft = firewall, list(nft)
+        self.rules = dict(rules) if firewall == "ufw" else set(rules)
         self.ran: list[list[str]] = []
         self.stdin: dict[str, str] = {}
 
@@ -70,16 +71,26 @@ class Machine:
         return 0, ""
 
     def _ufw(self, argv):
-        rest = [a for a in argv[1:] if a != "--dry-run"]
+        """As ufw 0.36 does it: a rule is known by where it leads, its action and comment
+        are replaced by adding it again, and `show added` writes them in its own words."""
+        if argv[1:] == ["show", "added"]:
+            said = ["Added user rules (see 'ufw status' for running firewall):"]
+            for (to, port), (action, comment) in self.rules.items():
+                where = f"{port}/tcp" if to == "any" else f"to {to} port {port} proto tcp"
+                note = f" comment '{comment}'" if comment else ""
+                said.append(f"ufw {action} {where}{note}")
+            return "\n".join(said) + "\n"
+        rest = list(argv[1:])
         delete = rest[0] == "delete"
-        rule = " ".join(rest[1:] if delete else rest)
+        rest = rest[1:] if delete else rest
+        action, spec = rest[0], rest[1:]
+        comment = spec[spec.index("comment") + 1] if "comment" in spec else ""
+        to, port = spec[spec.index("to") + 1], int(spec[spec.index("port") + 1])
         if delete:
-            self.rules.discard(rule)
+            if self.rules.get((to, port), ("",))[0] == action:
+                del self.rules[(to, port)]
             return "Rule deleted\n"
-        if rule in self.rules:
-            return "Skipping adding existing rule\n"
-        if "--dry-run" not in argv:
-            self.rules.add(rule)
+        self.rules[(to, port)] = (action, comment)
         return "Rule added\n"
 
     def lines(self, start):
@@ -152,7 +163,7 @@ def test_what_it_opened_is_closed_again(store, firewall):
 def test_a_rule_the_person_already_had_stays(store, firewall):
     first = Machine(firewall)
     hf.handle(request(), first, store)
-    theirs = set(first.rules)
+    theirs = first.rules.copy()
     store.unlink()
     machine = Machine(firewall, rules=theirs)
     assert hf.handle(request(), machine, store)["opened"] is False
@@ -222,3 +233,29 @@ def test_own_nftables_rules_that_drop_what_arrives_are_named(store, nft, blocked
 def test_a_firewall_opstend_can_open_blocks_nothing(store):
     found = hf.handle(request("look", ports=[1883]), Machine("ufw", nft=[chain()]), store)
     assert found == {"firewall": "ufw", "blocked": []}
+
+
+@pytest.mark.parametrize("theirs", [("allow", ""), ("allow", "my broker"), ("limit", "")], ids=str)
+def test_a_ufw_rule_of_the_person_keeps_its_comment_and_stays(store, theirs):
+    machine = Machine("ufw")
+    machine.rules[("10.0.0.1", 1883)] = theirs
+    assert hf.handle(request(), machine, store)["opened"] is False
+    hf.handle(request("close"), machine, store)
+    assert machine.rules == {("10.0.0.1", 1883): theirs}
+
+
+def test_what_it_adds_to_ufw_says_where_it_comes_from(store):
+    machine = Machine("ufw")
+    hf.handle(request(), machine, store)
+    assert machine.rules == {("10.0.0.1", 1883): ("allow", "opstend mqtt")}
+    hf.handle(request("close"), machine, store)
+    assert machine.rules == {}
+
+
+@pytest.mark.parametrize("action", ["deny", "reject"])
+def test_a_port_the_person_closed_in_ufw_stays_closed_and_is_said(store, action):
+    machine = Machine("ufw")
+    machine.rules[("10.0.0.1", 1883)] = (action, "no")
+    assert hf.handle(request("look", ports=[1883, 8883]), machine, store)["blocked"] == [1883]
+    assert hf.handle(request(), machine, store)["opened"] is False
+    assert machine.rules == {("10.0.0.1", 1883): (action, "no")}

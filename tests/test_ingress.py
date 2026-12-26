@@ -176,3 +176,12 @@ def test_a_port_that_asks_for_it_gets_the_clients_address_passed_on():
         in text[ingress.config_name(w.id, 8200)]
     )
     assert "send-proxy" not in text[ingress.config_name(w.id, 80)]
+
+
+def test_a_forwarder_on_the_server_gives_up_on_a_silent_machine_quickly():
+    """A client is not left waiting for a machine that drops what is sent to it: two tries
+    of three seconds. Forwarders that resolve a service by name stay as they were."""
+    on_server = ingress.config("app", 1883, "192.168.122.50", 1883, bind="10.0.0.1:1883")
+    assert "  timeout connect 3s\n" in on_server and "  retries 1\n" in on_server
+    named = ingress.config("app", 1883)
+    assert "  timeout connect 5s\n" in named and "retries" not in named

@@ -118,9 +118,26 @@ def _firewalld(run: Run, note: dict[str, Any], verb: str, kept: str) -> str | No
     return _says(run, ["firewall-cmd", *keep, f"--zone={note['zone']}", f"--{verb}-{kind}={what}"])
 
 
+_REFUSING = ("deny", "reject")
+
+
 def _ufw_rule(note: dict[str, Any]) -> list[str]:
     to = "any" if note["listen"] == "0.0.0.0" else note["listen"]  # noqa: S104
     return ["proto", "tcp", "from", "any", "to", to, "port", str(note["port"])]
+
+
+def _ufw_rules(run: Run) -> dict[tuple[str, int], str]:
+    """What a person or OpsTend added to ufw, by where it leads, with its action. ufw knows
+    a rule by that alone: adding it again replaces its action and its comment."""
+    found: dict[tuple[str, int], str] = {}
+    for line in (_says(run, ["ufw", "show", "added"]) or "").splitlines():
+        words = [w for w in line.split(" comment ")[0].split() if w not in ("log", "log-all")]
+        match words:
+            case ["ufw", action, one] if one.removesuffix("/tcp").isdigit():
+                found["any", int(one.removesuffix("/tcp"))] = action
+            case ["ufw", action, "to", to, "port", port, "proto", "tcp"] if port.isdigit():
+                found[to, int(port)] = action
+    return found
 
 
 def _read(store: Path) -> dict[str, Any]:
@@ -172,15 +189,17 @@ def _open_port(run: Run, store: Path, key: str, listen: str, port: int) -> dict[
         note["kept"] = sorted({*(old or {}).get("kept", []), *missing})
         ours = bool(note["kept"])
     else:
-        said = run(["ufw", "--dry-run", "allow", *_ufw_rule(note)])
-        missing = [] if "Skipping" in said else ["rule"]
-        ours = bool(missing) or old is not None
+        theirs = _ufw_rules(run).get((_ufw_rule(note)[-3], port))
+        missing = [] if theirs else ["rule"]
+        # One that denies was made so by a person, over ours too: it is left as it is.
+        ours = not theirs or (old is not None and theirs == "allow")
     if not ours:
         return {"firewall": found, "opened": False}
     _write(store, {**_read(store), key: note})
     for kept in missing:
         if found == "ufw":
-            run(["ufw", "allow", *_ufw_rule(note)])
+            comment = key.partition("/")[0]
+            run(["ufw", "allow", *_ufw_rule(note), "comment", f"opstend {comment}"])
         else:
             _firewalld(run, note, "add", kept)
     return {"firewall": found, "opened": True}
@@ -222,6 +241,12 @@ def _start(run: Run, req: Request) -> None:
         ingress.IMAGE,
         "-db", "-f", ingress.CONFIG_PATH,
     ])  # fmt: skip
+
+
+def _denied(run: Run, ports: list[int]) -> list[int]:
+    """The ports a person's ufw rule refuses."""
+    closed = {port for (_, port), action in _ufw_rules(run).items() if action in _REFUSING}
+    return [p for p in ports if p in closed]
 
 
 def _kept_closed(run: Run, ports: list[int]) -> list[int]:
@@ -268,7 +293,10 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
     key = f"{req.workload}/{req.port}"
     if req.action == "look":
         found = firewall(run)
-        blocked = [] if found else _kept_closed(run, req.ports)
+        if found == "ufw":
+            blocked = _denied(run, req.ports)
+        else:
+            blocked = [] if found else _kept_closed(run, req.ports)
         return {"firewall": found or ("nftables" if blocked else ""), "blocked": blocked}
     if req.action == "knock":
         _on_libvirt(run, req.target)
