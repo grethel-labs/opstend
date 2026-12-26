@@ -11,6 +11,8 @@ keeps the record of the move (`relocation`).
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.host_names import name_of, shown
@@ -32,6 +34,8 @@ CLEAN = "workload.relocate_clean"
 SETTINGS = "relocation_settings"  # store: {"hold_days": n}, id "default"
 CATEGORY = "deploy"
 STATES = ("running", "stopped")
+
+log = logging.getLogger("opstend.relocate")
 
 
 def hold_days(store: Store) -> int:
@@ -192,6 +196,16 @@ class Relocate:
                 hold_days=self._days(params),
                 say=say,
             )
+        except asyncio.CancelledError:
+            # The job was ended (or the service stops): it is not moving any more.
+            ended = Workload.model_validate(doc)
+            ended.message = tr("Ended before the move was finished.")
+            ended.remember_texts("message")
+            try:
+                await asyncio.shield(self._save(ended.model_dump(mode="json")))
+            except Exception as exc:  # the job was ended: that is what goes on
+                log.warning("the ended move of %s was not noted: %s", w.id, exc)
+            raise
         except Exception as exc:
             failed = Workload.model_validate({**doc, "state": doc["state"]})
             failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)

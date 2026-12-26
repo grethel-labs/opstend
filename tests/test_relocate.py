@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -383,3 +384,32 @@ async def test_a_new_place_that_could_not_be_made_takes_nothing_away_from_the_ol
         await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
     assert discarded == [True], "what was half made goes"
     assert not any(" rm " in line or "rm -f" in line for line in log), log
+
+
+async def test_an_ended_move_does_not_leave_the_application_moving(monkeypatch):
+    from types import SimpleNamespace
+
+    from opstend.workloads import relocate_job
+
+    w = workload()
+    saved: list[str] = []
+
+    async def ended(*_args, **_kwargs):
+        raise asyncio.CancelledError
+
+    async def save(doc):
+        saved.append(doc["state"])
+
+    job = relocate_job.Relocate.__new__(relocate_job.Relocate)
+    job.rt = SimpleNamespace(store=None, vault=None, pull_volume=None)
+    monkeypatch.setattr(relocate_job, "_workload", lambda *_: w)
+    monkeypatch.setattr(relocate_job, "refusal", lambda *_: "")
+    monkeypatch.setattr(relocate_job, "record_of", lambda *_: None)
+    monkeypatch.setattr(relocate_job, "side_of", lambda *_: (None, None))
+    monkeypatch.setattr(relocate, "relocate", ended)
+    for name, value in (("_offered", lambda _w: {}), ("_target", lambda *_: None),
+                        ("_days", lambda _p: 1), ("_save", save)):  # fmt: skip
+        monkeypatch.setattr(job, name, value)
+    with pytest.raises(asyncio.CancelledError):
+        await job.run({"runtime": "libvirt-vm"}, SimpleNamespace(log=None))
+    assert saved == ["moving", "running"]

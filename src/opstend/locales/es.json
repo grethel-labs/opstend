@@ -1160,6 +1160,7 @@
  "End job …": "Terminar trabajo …",
  "End this job": "Terminar este trabajo",
  "Ended before the copy was finished. Copies made before stay.": "Terminado antes de que la copia estuviera completa. Las copias hechas antes se conservan.",
+ "Ended before the move was finished.": "Terminado antes de que el traslado estuviera completo.",
  "Ended by {name}, before everything was taken back. Check the target.": "{name} lo terminó antes de que se deshiciera todo. Revisa el destino.",
  "Ended by {name}.": "Terminado por {name}.",
  "Ended by {name}. The command that was under way finished with an error at {time} UTC. The rest of the job was not done. What it changed may partly stay. Check the target.": "Terminado por {name}. La orden que estaba en marcha acabó con un error a las {time} UTC. El resto del trabajo no se hizo. Lo que cambió puede quedar en parte. Comprueba el destino.",
