@@ -434,7 +434,7 @@ cuánto se ha quedado atrás la flota.
 
 ### Volver a una versión anterior
 
-`sudo sh install.sh --version <anterior>` pregunta primero al OpsTend en marcha qué ajustes
+`sudo sh install.sh --version <earlier>` pregunta primero al OpsTend en marcha qué ajustes
 guardados no conservaría esa versión, como las rutas bloqueadas de un nombre publicado, y los
 nombra. Solo vuelve con `--lose-newer-settings`, también cuando no puede comprobarlo (OpsTend
 no está en marcha en esa máquina). Una actualización que vuelve atrás por sí sola nunca se

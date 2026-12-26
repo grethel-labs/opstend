@@ -497,7 +497,7 @@ neuere. **Betrieb** sagt, wie weit die Flotte zurückliegt.
 
 ### Zurück auf eine ältere Fassung
 
-`sudo sh install.sh --version <älter>` fragt zuerst das laufende OpsTend, welche
+`sudo sh install.sh --version <earlier>` fragt zuerst das laufende OpsTend, welche
 gespeicherten Einstellungen diese Fassung nicht behalten würde, etwa gesperrte Pfade eines
 veröffentlichten Namens, und nennt sie. Zurück geht es nur mit `--lose-newer-settings`, auch
 wenn es nicht prüfen kann (OpsTend läuft auf dem Rechner nicht). Ein Update, das von selbst

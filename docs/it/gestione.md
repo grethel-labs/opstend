@@ -437,7 +437,7 @@ che rifiuti, o il cui rollout fallisce, non viene più proposta, solo una più r
 
 ### Tornare a una versione precedente
 
-`sudo sh install.sh --version <precedente>` chiede prima all’OpsTend in esecuzione quali
+`sudo sh install.sh --version <earlier>` chiede prima all’OpsTend in esecuzione quali
 impostazioni salvate quella versione non conserverebbe, come i percorsi bloccati di un nome
 pubblicato, e le nomina. Torna indietro solo con `--lose-newer-settings`, anche quando non può
 verificarlo (OpsTend non è in esecuzione sulla macchina). Un aggiornamento che torna indietro
