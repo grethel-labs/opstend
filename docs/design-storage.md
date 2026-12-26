@@ -250,7 +250,8 @@ Works at 390 px; every text in all five languages.
 - `GET/POST /api/storage/locations`, `PUT/DELETE /api/storage/locations/{id}`,
   `POST /api/storage/locations/{id}/check`, `POST /api/storage/locations/{id}/sign-in`
   (Internxt), `GET/PUT /api/storage/rules`. Changes need the admin role and a confirmed
-  identity, as `PUT /api/offsite` does today. Secrets never come back.
+  identity, as `PUT /api/offsite` does today; a change of the rules prepared without it asks
+  the approver for the password. Secrets never come back.
 - `GET /api/offsite` keeps its shape (first backup target); `PUT /api/offsite` keeps
   working on that location.
 - `opstend recovery fetch` gains `--webdav URL --user U`, `--rclone-config FILE

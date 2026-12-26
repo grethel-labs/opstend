@@ -474,6 +474,13 @@ tokens cannot), for example after removing a machine you no longer trust.
    old key once nothing in its copy needs it. A node that was away fetches the new key
    when it returns.
 
+Some changes need a proof only a person has: the backup targets (the approver's password),
+an external Directory (the CA fingerprint, compared) and a new address of an own
+vulnerability data service (its key). Anybody allowed can prepare them; only a signed-in
+administrator approves them, and no other way of approving takes them: not the policy, a
+link, an API token or a collective start. Wrong entries count against the brake of the
+sign-in, and neither password nor key is written to a job, a log or an answer.
+
 What somebody typed for a job that waits for approval is sealed with the data key too.
 While something like that waits, the key is only replaced once every node that keeps the
 data runs a version that seals it anew; the page names the nodes to update and the jobs,
