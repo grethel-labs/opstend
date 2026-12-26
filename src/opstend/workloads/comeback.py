@@ -1,0 +1,133 @@
+"""An application a job takes down comes back, or stays as it was (#953).
+
+Before a job replaces what runs, it leaves a mark in the store: the definition as it was,
+how far it got (`Phase`), and the key its commands carry. The job removes the mark when it
+is done. A mark that no job works on any more (the node lost the lead, restarted, or the
+job was cut off) is settled by the leader (`settle`), and only once it is shown that no
+command of the earlier run can still act (`prove_quiet`): an application with data never
+runs twice.
+
+A kind of its own, so that a node of an earlier version leaves it alone.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable, Callable
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel
+
+from opstend.core.store import Store
+from opstend.workloads.backups import images
+
+log = logging.getLogger("opstend.comeback")
+
+KIND = "comeback"
+
+Write = Callable[[dict[str, Any]], Awaitable[Any]]
+
+
+class Phase(StrEnum):
+    DOWN = "down"  # taken down; nothing of the new state has run
+    STARTED = "started"  # the new state has run against the data
+    WRITING = "writing"  # a backup is being written into the data
+
+
+class Action(StrEnum):
+    START_OLD = "start-old"
+    RESTORE_BACKUP = "restore-backup"
+    ASK = "ask"  # a person decides
+    DROP = "drop"  # about something past
+
+
+class Mark(BaseModel):
+    id: str  # the application
+    job: str = ""
+    key: str = ""  # the key of the job's commands, to be sealed before anything is done
+    host_id: str
+    phase: Phase = Phase.DOWN
+    before: dict[str, Any]  # the application as it was
+    new_images: dict[str, str]
+    was_running: bool
+    has_data: bool = True
+    backup: str | None = None  # the copy taken before the new state ran
+    asks: bool = False  # nothing more is done by itself
+
+
+# States an application has while a job replaces it. Anything else, somebody or something
+# else gave it: that is not overwritten.
+_UNDER_WAY = frozenset({"updating", "restoring", "deploying", "failed"})
+
+
+def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
+    """What to do about a mark that no job works on, given the application as it is."""
+    if (
+        current is None
+        or current.get("state") not in _UNDER_WAY
+        or current.get("host_id") != mark.host_id
+    ):
+        return Action.DROP
+    if mark.phase == Phase.WRITING:
+        return Action.ASK  # half written data must not be started
+    if mark.phase == Phase.DOWN or not mark.has_data:
+        return Action.START_OLD
+    if mark.backup:
+        return Action.RESTORE_BACKUP  # as the job itself goes back
+    return Action.START_OLD if mark.new_images == images(mark.before) else Action.ASK
+
+
+async def put(write: Write, mark: Mark) -> None:
+    await write({"op": "put", "kind": KIND, "id": mark.id, "data": mark.model_dump(mode="json")})
+
+
+async def advance(write: Write, store: Store, workload_id: str, phase: Phase) -> None:
+    if found := store.get(KIND, workload_id):
+        await put(write, Mark.model_validate(found | {"phase": phase}))
+
+
+async def clear(write: Write, workload_id: str) -> None:
+    await write({"op": "delete", "kind": KIND, "id": workload_id})
+
+
+async def settle(
+    store: Store,
+    write: Write,
+    busy: set[str],
+    prove_quiet: Callable[[Mark], Awaitable[bool]],
+    act: Callable[[Action, Mark], Awaitable[None]],
+    tell: Callable[[Mark, str], Awaitable[None]],
+) -> None:
+    """Settle every mark no job works on. `busy` names what running jobs touch; `tell`
+    is told why nothing was done: "waiting", "ask" or "failed"."""
+    for found in store.list(KIND):
+        mark = Mark.model_validate(found)
+        if f"workload/{mark.id}" in busy or mark.asks:
+            continue
+        if decide(mark, store.get("workload", mark.id)) == Action.DROP:
+            await clear(write, mark.id)
+            continue
+        if not await prove_quiet(mark):
+            await tell(mark, "waiting")
+            continue
+        # Asking the machines took a while: looked at again.
+        if (now := store.get(KIND, mark.id)) is None:
+            continue
+        mark = Mark.model_validate(now)
+        action = decide(mark, store.get("workload", mark.id))
+        if action == Action.DROP:
+            await clear(write, mark.id)
+            continue
+        if action != Action.ASK:
+            try:
+                await act(action, mark)
+            except Exception:
+                log.warning("could not bring %s back", mark.id, exc_info=True)
+                await put(write, mark.model_copy(update={"asks": True}))
+                await tell(mark, "failed")
+                continue
+            await clear(write, mark.id)
+            continue
+        await put(write, mark.model_copy(update={"asks": True}))
+        await tell(mark, "ask")
