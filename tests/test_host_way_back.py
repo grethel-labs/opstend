@@ -510,12 +510,13 @@ async def test_the_preview_says_which_applications_stop_and_for_how_long():
         Job(title="t", category="patch", target="linux:a",
             steps=wb.steps("linux:a", False, wb.find(store, "linux:a"))),
     )  # fmt: skip
+    # The node runs on the host `a`: OpsTend shows it under the node's name (#894).
     effects = [s.effect for s in job.steps]
-    assert effects[0].startswith("Take the vote of node-1 away until the update of a proved")
+    assert effects[0].startswith("Take the vote of node-1 away until the update of node-1 proved")
     assert "another controller takes over the lead and carries this job on" in effects[0]
-    assert effects[1].startswith("Stop the applications on a (Wiki) and remove their")
+    assert effects[1].startswith("Stop the applications on node-1 (Wiki) and remove their")
     assert "expected after about 10 minutes" in effects[1]
-    assert effects[-2] == "Start the applications on a again (Wiki) and check them"
+    assert effects[-2] == "Start the applications on node-1 again (Wiki) and check them"
     assert effects[-1] == "Give node-1 its vote back once it is healthy"
     store.put(wb.KIND, "linux:a", {"id": "linux:a", "apps_minutes": 4})
     job = await engine.preview(

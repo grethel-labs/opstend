@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Context, JobError
 from opstend.core.models import Host
 from opstend.core.store import Store
@@ -133,7 +134,7 @@ class Relocate:
             w,
             runtime,
             from_runtime=runtime_of(w),
-            target_host_name=str((self.rt.store.get("host", w.host_id or "") or {}).get("name")),
+            target_host_name=name_of(self.rt.store, w.host_id or ""),
             data_bytes=None,
             stateless=relocate.is_stateless(w),
             hold_days=self._days(params),

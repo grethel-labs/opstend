@@ -321,6 +321,16 @@ async def test_a_failed_try_waits_for_a_person_and_a_declined_one_is_not_asked_a
     await rt.stop()
 
 
+async def test_the_offer_names_the_server_as_opstend_does(tmp_path, monkeypatch):
+    rt, _ = await leader(tmp_path, monkeypatch, Agent())
+    await rt.write({"op": "put", "kind": "host", "id": "linux:cn-0001", "data": linux_host()})
+    node = {"id": "node-attic", "name": "attic", "host_id": "linux:cn-0001", "address": "x"}
+    await rt.write({"op": "put", "kind": "node", "id": "node-attic", "data": node})
+    assert on_node.wanted(rt)[0]["title"] == "Add the Proxmox VE on attic"
+    assert on_node.job(rt, "linux:cn-0001", "admin").title == "Add the Proxmox VE on attic"
+    await rt.stop()
+
+
 async def test_only_proxmox_ve_servers_that_no_proxmox_system_includes_are_proposed(
     tmp_path, monkeypatch
 ):

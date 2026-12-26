@@ -46,6 +46,7 @@ from pydantic import BaseModel
 
 from opstend import i18n, model_table
 from opstend import model_sizing as sizing
+from opstend.core.host_names import name_of
 from opstend.i18n import tr, trn
 from opstend.workloads import first_start
 from opstend.workloads.catalog import (
@@ -1218,14 +1219,13 @@ def answer_text(ai: AISettings, managed: Managed | None, store: Any) -> str:
     where = active.url or active.command or ""
     if managed and active.id == managed.provider:
         doc = store.get("workload", managed.workload) or {}
-        host = store.get("host", doc.get("host_id") or "") or {}
         return str(
             tr(
                 "Zorec uses {model} from the model service OpsTend runs: {app} on {host}, "
                 "at {address}. Nothing leaves your network.",
                 model=active.model or managed.model,
                 app=doc.get("name", managed.workload),
-                host=host.get("name", doc.get("host_id") or "?"),
+                host=name_of(store, str(doc.get("host_id") or "?")),
                 address=where,
             )
         )

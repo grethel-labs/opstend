@@ -9,10 +9,12 @@ Worked out when read, so a node that is renamed later renames its host at once.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from opstend.core.models import Host
 from opstend.core.store import Store
+
+if TYPE_CHECKING:  # the models read endpoints, and endpoints name hosts
+    from opstend.core.models import Host
 
 
 def node_names(nodes: Iterable[Any]) -> dict[str, str]:
@@ -36,6 +38,12 @@ def named(hosts: list[Host], nodes: Iterable[Any]) -> list[Host]:
             h = h.model_copy(update={"name": name, "hostname": h.hostname or h.name})
         out.append(h)
     return out
+
+
+def name_of(store: Store, host_id: str) -> str:
+    """The name of a host by its id, for a title or a sentence; the id if nothing else."""
+    doc = store.get("host", host_id) or {}
+    return node_names(store.list("node")).get(host_id) or str(doc.get("name") or host_id)
 
 
 def display_name(store: Store, host: Host) -> str:

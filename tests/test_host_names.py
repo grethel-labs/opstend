@@ -4,14 +4,17 @@ machine name stays visible as a detail."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from opstend import actions, directory_hosts, settings_index
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.host_names import display_name
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.store import Store
+from opstend.entry.endpoint import Endpoint, Resolved, resolve
 from opstend.runtime import Runtime
 from opstend.state import Fleet
 
@@ -74,3 +77,27 @@ def test_entry_host_list_uses_node_names():
         offered = {h["id"]: h["name"] for h in c.get("/api/public-entry").json()["hosts"]}
         assert offered["linux:ext"] == "ext"
         assert MACHINE not in offered.values()
+
+
+def test_a_publication_and_a_job_title_name_the_host_as_opstend_does():
+    store = Store()
+    joined(store)
+    found = resolve(store, Endpoint(kind="host", host="linux:ext", port=8000))
+    assert isinstance(found, Resolved) and found.name == "ext, port 8000"
+    assert actions._name(store, "host", "linux:ext") == "ext"
+    assert directory_hosts._name(SimpleNamespace(store=store), "linux:ext") == "ext"
+
+
+def test_the_choice_of_what_to_publish_names_the_host_as_opstend_does():
+    with demo() as c:
+        targets = c.get("/api/publications/targets").json()
+        by = {h["id"]: h["name"] for h in targets["hosts"]}
+        assert by["linux:ext"] == "ext"
+
+
+def test_the_settings_of_a_host_name_it_as_opstend_does():
+    store = Store()
+    joined(store)
+    rt = SimpleNamespace(store=store, machines={"linux:ext": object()})
+    names = [s.name for s in settings_index.GROUPS["hosts"].settings(rt, "linux:ext", {})]
+    assert names and all(n.startswith("ext: ") for n in names), names

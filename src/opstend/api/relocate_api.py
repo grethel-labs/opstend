@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr
 
 from opstend.api import containers_api, settings_index_api
+from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, Step
 from opstend.i18n import tr
 from opstend.onboarding import guests as adoption
@@ -87,7 +88,6 @@ def routes(
         offered = offered_for(w)
         record = relocate_job.record_of(rt.store, w.id)
         days = relocate_job.hold_days(rt.store)
-        host = rt.store.get("host", w.host_id or "") or {}
         runtimes = []
         for name in backends.RUNTIMES:
             why = relocate_job.refusal(w, name, offered, record)
@@ -100,7 +100,7 @@ def routes(
                         w,
                         name,
                         from_runtime=backends.runtime_of(w),
-                        target_host_name=str(host.get("name", "")),
+                        target_host_name=name_of(rt.store, w.host_id or ""),
                         data_bytes=None,
                         stateless=relocate.is_stateless(w),
                         hold_days=days,

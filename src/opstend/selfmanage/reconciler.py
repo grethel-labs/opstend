@@ -55,6 +55,7 @@ from opstend.selfmanage import (
 )
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
+from opstend.updates import host_mode
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
 from opstend.workloads.locations import Location
@@ -67,6 +68,7 @@ CERT_WARNING = timedelta(days=14)
 
 # A declined or ended job that gives data back is not offered again sooner for the same data.
 OFFER_AGAIN = timedelta(days=1)
+KEYS_ONLY_KEY = "ssh-keys-only:"
 
 
 @dataclass
@@ -442,17 +444,20 @@ class Reconciler:
 
     def _keys_only(self, f: Finding, obs: Observations, now: datetime) -> Proposal | None:
         """A host the internet reaches should allow SSH keys only: offered as a job a
-        person approves. Declining it keeps the passwords for good; after a failure or a
-        success it is not offered again for a day."""
-        key = f"ssh-keys-only:{f.target}"
+        person approves. Declining it sets "keep passwords" for the host, which a person
+        can change on its page; after a failure or a success it is not offered again for a
+        day."""
+        key = KEYS_ONLY_KEY + f.target
         ended = [
             j for j in self.engine.list()
             if j.idempotency_key == key and j.state in (
                 JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
         ]  # fmt: skip
-        if any(j.state == JobState.REJECTED for j in ended) or any(
-            now - j.updated_at < OFFER_AGAIN for j in ended
-        ):
+        setting = self.engine.store.get(host_mode.KIND, f.target) or {}
+        no = next((j for j in ended if j.state == JobState.REJECTED), None)  # the newest
+        if setting.get("keep_passwords") or (no and no.id != setting.get("declined_job")):
+            return None
+        if any(j.state != JobState.REJECTED and now - j.updated_at < OFFER_AGAIN for j in ended):
             return None
         name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
         return Proposal(
@@ -865,6 +870,28 @@ class Reconciler:
                 out[f"workload/{w['id']}"] = tr("The time of the sandbox is over.")
         return out
 
+    async def _keep_declined(self) -> None:
+        """A no to "SSH keys only" becomes the host's own setting, once: it then no longer
+        depends on the job staying in the list. Also the ones declined before this."""
+        newest: dict[str, str] = {}
+        for job in self.engine.list():  # newest first
+            key = job.idempotency_key or ""
+            if job.state == JobState.REJECTED and key.startswith(KEYS_ONLY_KEY):
+                newest.setdefault(key.removeprefix(KEYS_ONLY_KEY), job.id)
+        for host_id, job_id in newest.items():
+            doc = self.engine.store.get(host_mode.KIND, host_id) or {}
+            if doc.get("declined_job") != job_id:
+                new = {**doc, "id": host_id, "keep_passwords": True, "declined_job": job_id}
+                await self._keep_setting(new)
+
+    async def _keep_setting(self, doc: dict[str, Any]) -> None:
+        """Write a host's settings the way the engine writes its jobs: replicated."""
+        writer = self.engine._writer
+        if writer is None:
+            self.engine.store.put(host_mode.KIND, doc["id"], doc)
+        else:
+            await writer({"op": "put", "kind": host_mode.KIND, "id": doc["id"], "data": doc})
+
     async def act(
         self,
         proposals: list[Proposal],
@@ -880,6 +907,7 @@ class Reconciler:
         with its data, nothing left of it) and is gone as well."""
         now = now or datetime.now(UTC)
         self.offered = {p.key for p in proposals if p.key and p.steps}
+        await self._keep_declined()
         await self._withdraw_for_gone(gone or {}, known)
         await self._withdraw_outdated(proposals, now, busy)
         incidents: list[Incident] = []
