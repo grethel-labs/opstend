@@ -233,3 +233,15 @@ def test_a_firewall_that_refuses_is_an_error_and_keeps_no_note(tmp_path):
     with pytest.raises(subprocess.CalledProcessError):
         app_rules.allow("a", ["8080/tcp"], out=False, run=refusing, store=store)
     assert app_rules.notes(store) == {}
+
+
+def test_a_refusal_as_ufw_lists_a_bare_port_is_seen_too(tmp_path):
+    """Seen live: `deny from any to any port 8080 proto tcp` is listed as `8080/tcp`."""
+    hand = ["ufw route deny 8080/tcp", "ufw route deny 9090", "ufw route deny 7000/udp"]
+    host = Host([network("opstend-wl-a", "a", "10.89.1.0/24")], hand)
+    shut = app_rules.allow(
+        "a", ["8080/tcp", "9090/tcp", "7000/tcp"], out=False, run=host, store=tmp_path / "r"
+    )
+    assert shut == ["8080/tcp", "9090/tcp"]
+    host.rules.append("ufw deny 53")
+    assert "names" in app_rules.kept_closed("a", run=host, store=tmp_path / "r")

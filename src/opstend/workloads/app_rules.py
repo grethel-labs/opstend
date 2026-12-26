@@ -30,6 +30,8 @@ MARK = "opstend-app "
 Run = Callable[..., str]
 _SHOWN = re.compile(r"ufw (route )?(allow|deny|reject|limit) (.*?)(?: comment '(.*)')?$")
 
+_BARE = re.compile(r"(\d{1,5})(?:/(tcp|udp))?")
+
 # (forwarded, the words after `allow`, as `ufw show added` says them)
 Rule = tuple[bool, tuple[str, ...]]
 
@@ -118,21 +120,33 @@ def sync(run: Run = _run, store: Path = STORE) -> int:
     return len(stale) + len(missing)
 
 
+def _said(words: tuple[str, ...]) -> tuple[str, str, str]:
+    """(port, protocol, destination) of a rule; ufw lists one that names only a port as
+    `80` or `80/tcp`. "" where it names none."""
+    if len(words) == 1 and (bare := _BARE.fullmatch(words[0])):
+        return bare[1], bare[2] or "", "any"
+    named = dict(zip(words[::2], words[1::2], strict=False))
+    return named.get("port", ""), named.get("proto", ""), named.get("to", "any")
+
+
 def _refuses(rule: Rule, present: dict[Rule, tuple[str, str]]) -> bool:
     """Whether a rule of a person keeps what `rule` would open shut: the same words, or a
-    forwarded refusal of the same port that names no other destination."""
+    refusal of the same port, of the same direction, that names no other destination."""
     refusals = [r for r, (does, _) in present.items() if does in ("deny", "reject")]
     route, words = rule
     if rule in refusals:
         return True
-    if not route or "port" not in words:
+    port, protocol, where = _said(words)
+    if not port:
         return False
-    port = words[words.index("port") + 1]
     for forwarded, said in refusals:
-        if not forwarded or "port" not in said or said[said.index("port") + 1] != port:
-            continue
-        where = said[said.index("to") + 1] if "to" in said else "any"
-        if where in ("any", words[1]) and ("proto" not in said or said[-1] == words[-1]):
+        theirs, kind, to = _said(said)
+        if (
+            forwarded == route
+            and theirs == port
+            and to in ("any", where)
+            and kind in ("", protocol)
+        ):
             return True
     return False
 
