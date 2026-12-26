@@ -26,11 +26,14 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -1108,14 +1111,14 @@ def _holds(restic: Restic, snapshot: str, name: str) -> bool:
 
 def handle(
     request: dict[str, Any],
-    run: Callable[..., Any] = subprocess.run,
+    run: Callable[..., Any] | None = None,
     agent: Callable[[Path, str], contextlib.AbstractContextManager[None]] = login_agent,
 ) -> dict[str, Any]:
     """One request as the service sends it: the secrets travel inside it."""
     rest = {k: v for k, v in request.items() if k not in ("target", "secrets")}
     target = dict(request.get("target") or {})
     secrets = dict(request.get("secrets") or {})
-    return perform(target, secrets, rest, run, agent)
+    return perform(target, secrets, rest, run or _RUN.get(), agent)
 
 
 def perform(
@@ -1213,8 +1216,119 @@ def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[st
     return forget(restic, request)
 
 
+# Seconds restic and rclone get to end by themselves (they remove their lock at the
+# storage) before they are killed. The agent kills everything after 10 seconds
+# (`agent_commands.GRACE`), which would lose a token renewed meanwhile.
+END_WITHIN = 5.0
+
+
+class Ending:
+    """An operation that SIGTERM ends: the job that wanted it was ended. Nothing new
+    starts, what runs is given `END_WITHIN` seconds, and the operation then fails as any
+    other does: the private folder goes, and a renewed remote goes back."""
+
+    def __init__(self) -> None:
+        self.asked = False
+        self.running: list[Any] = []
+        self.under: list[int] = []  # what they had started when asked
+
+    def ask(self, *_: Any) -> None:
+        if self.asked:
+            return  # a second one changes nothing: the end is under way
+        self.asked = True
+        for process in self.running:
+            # Noted now: once its parent is gone, a process no longer says whose it was.
+            self.under += _descendants(process.pid)
+            process.terminate()
+        signal.setitimer(signal.ITIMER_REAL, END_WITHIN)
+
+    def kill(self, *_: Any) -> None:
+        under = [*self.under]
+        for process in self.running:
+            under += _descendants(process.pid)
+        for pid in under:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, signal.SIGKILL)
+        for process in self.running:
+            process.kill()
+
+    def run(
+        self,
+        argv: list[str],
+        *,
+        capture_output: bool = False,
+        input: str | None = None,  # noqa: A002 - as `subprocess.run` takes it
+        timeout: float | None = None,
+        check: bool = False,
+        **kw: Any,
+    ) -> subprocess.CompletedProcess[Any]:
+        """`subprocess.run`, for a program that `ask` can end."""
+        if self.asked:
+            return subprocess.CompletedProcess(argv, 130, "", "ended")
+        if capture_output:
+            kw |= {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+        if input is not None:
+            kw["stdin"] = subprocess.PIPE
+        with subprocess.Popen(argv, **kw) as process:  # noqa: S603 - fixed programs
+            self.running.append(process)
+            try:
+                if self.asked:  # asked while it started
+                    process.terminate()
+                out, err = process.communicate(input, timeout=timeout)
+            except BaseException:
+                process.kill()
+                process.wait()
+                raise
+            finally:
+                self.running.remove(process)
+        code = process.returncode
+        if self.asked and code == 0:
+            code = 130
+        if check and code:
+            raise subprocess.CalledProcessError(code, argv, out, err)
+        return subprocess.CompletedProcess(argv, code, out, err)
+
+
+def _descendants(pid: int) -> list[int]:
+    """The processes started by `pid`, and by those: restic starts rclone."""
+    children: dict[int, list[int]] = {}
+    for entry in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            parent = int((entry / "stat").read_text().rpartition(")")[2].split()[1])
+            children.setdefault(parent, []).append(int(entry.name))
+    found: list[int] = []
+    todo = [pid]
+    while todo:
+        for child in children.get(todo.pop(), []):
+            found.append(child)
+            todo.append(child)
+    return found
+
+
+# How `handle` runs programs: the command puts `Ending.run` here.
+_RUN: ContextVar[Callable[..., Any]] = ContextVar("offsite_run", default=subprocess.run)
+
+
 def cli() -> int:
     """`opstend offsite`: one request as a line of JSON on stdin."""
+    if threading.current_thread() is not threading.main_thread():
+        return _answer()  # no signals there; the command itself runs in the main one
+    ending = Ending()
+    before = (
+        signal.signal(signal.SIGTERM, ending.ask),
+        signal.signal(signal.SIGALRM, ending.kill),
+    )
+    token = _RUN.set(ending.run)
+    try:
+        return _answer()
+    finally:
+        _RUN.reset(token)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGTERM, before[0])
+        signal.signal(signal.SIGALRM, before[1])
+
+
+def _answer() -> int:
     try:
         request = json.loads(sys.stdin.readline())
         if request.get("op") != "sign-in":  # signing in needs rclone only

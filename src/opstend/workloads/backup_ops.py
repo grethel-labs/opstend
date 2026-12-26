@@ -922,10 +922,13 @@ class BackupOps:
         values, seen = await asyncio.to_thread(self._secrets_seen, loc)
         body = outside.request(op, locations.node_target(loc), values, **more)
         try:
-            answer = await outside.call(runner, body, timeout)
+            answer = await outside.call(runner, body, timeout, stop=op in ("push", "state"))
         except outside.Failed as exc:
             if exc.remote:
-                await self._keep_remote(loc, exc.remote, seen)
+                # Also while the job is being ended: a renewed token is never lost.
+                await asyncio.shield(self._keep_remote(loc, exc.remote, seen))
+            if exc.stopped:
+                raise asyncio.CancelledError from None
             raise
         if remote := answer.pop("remote", None):
             await self._keep_remote(loc, str(remote), seen)
@@ -1140,6 +1143,15 @@ class BackupOps:
                     backup=record.id,
                     record=record.model_dump(mode="json", exclude={"sandbox", "outside"}),
                 )
+        except asyncio.CancelledError:
+            # Said on the backup: what a person finds at this storage and what not.
+            ended = tr("Ended before the copy was finished. Copies made before stay.")
+            record.outside = {
+                **copies_now,
+                loc.id: {"state": "failed", "at": utcnow().isoformat(), "error": ended},
+            }
+            await asyncio.shield(self.save(record))
+            raise
         except Exception as exc:
             failed = {"state": "failed", "at": utcnow().isoformat(), "error": _reason(exc)}
             record.outside = {**copies_now, loc.id: failed}

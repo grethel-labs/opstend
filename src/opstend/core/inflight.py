@@ -54,6 +54,7 @@ CURRENT: ContextVar[Commands | None] = ContextVar("job_commands", default=None)
 
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
+_KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
 
 
 def key() -> str:
@@ -67,14 +68,18 @@ def is_stoppable() -> bool:
 
 
 @contextlib.contextmanager
-def stoppable(flag: bool = True) -> Iterator[None]:
+def stoppable(flag: bool = True, *, keep_result: bool = False) -> Iterator[None]:
     """The commands run inside may be cut off halfway. Only for what leaves nothing
-    half done and starts nothing that lives on by itself."""
-    token = _STOPPABLE.set(flag)
+    half done and starts nothing that lives on by itself.
+
+    `keep_result`: a stopped command still answers what it did (a renewed token it must
+    not lose); the caller then ends the job itself (`asyncio.CancelledError`)."""
+    token, kept = _STOPPABLE.set(flag), _KEEP.set(keep_result)
     try:
         yield
     finally:
         _STOPPABLE.reset(token)
+        _KEEP.reset(kept)
 
 
 @contextlib.contextmanager
@@ -129,7 +134,7 @@ def counted[Run: Callable[..., Awaitable[Any]]](run: Run) -> Run:
         finally:
             del commands.until[ident]
             del commands.under_way[ident]
-        if getattr(result, "stopped", False):
+        if getattr(result, "stopped", False) and not _KEEP.get():
             raise asyncio.CancelledError
         return result
 
