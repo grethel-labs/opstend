@@ -627,7 +627,7 @@ def routes(
         # The definition it runs: its settings, commands and notes, not a newer version's.
         found = redefine.definition(w, rt.adapters().get(w.adapter or ""))
         shown["host_down"] = w.host_id in holdback.silent_hosts(rt)
-        address = next((h.address for h in hosts() if h.id == w.host_id), None)
+        address = next((h.address for h in hosts() if h.id == w.reached_on()), None)
         return {
             "workload": shown,
             "isolation": [

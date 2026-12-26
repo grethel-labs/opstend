@@ -667,6 +667,16 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     return said
 
 
+def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and what a server will pass on to a virtual machine for the first time."""
+    from opstend.workloads import guest_reach
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", p["workload"])
+    more = guest_reach.pending_text(store, Workload.model_validate(doc)) if doc else ""
+    return joined([said, more], " ") if more else said
+
+
 def _reopens(store: Store, pub_id: str, said: str) -> str:
     """`said`, and where the entry kept a port closed to everyone else: that it opens
     again when the last name for it goes."""
@@ -1819,7 +1829,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.deploy": (
             Category.DEPLOY,
-            lambda p: (
+            lambda p: _and_passed_on(
+                store,
+                p,
                 tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
                 if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
                 else tr(
@@ -1829,7 +1841,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     host=wh(p),
                 )
                 if p.get("later")
-                else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p))
+                else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
             ),
         ),
         "workload.forwarders": (

@@ -87,6 +87,8 @@ class Machine:
         comment = spec[spec.index("comment") + 1] if "comment" in spec else ""
         to, port = spec[spec.index("to") + 1], int(spec[spec.index("port") + 1])
         if delete:
+            if isinstance(self.rules, set):  # the machine switched to firewalld meanwhile
+                return "Rule deleted\n"
             if self.rules.get((to, port), ("",))[0] == action:
                 del self.rules[(to, port)]
             return "Rule deleted\n"
@@ -259,3 +261,109 @@ def test_a_port_the_person_closed_in_ufw_stays_closed_and_is_said(store, action)
     assert hf.handle(request("look", ports=[1883, 8883]), machine, store)["blocked"] == [1883]
     assert hf.handle(request(), machine, store)["opened"] is False
     assert machine.rules == {("10.0.0.1", 1883): (action, "no")}
+
+
+class Failing(Machine):
+    """Some commands fail: `failing(line)` gives the exception, or None."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.failing = lambda line: None
+
+    def __call__(self, argv, stdin=None):
+        if (error := self.failing(" ".join(argv))) is not None:
+            self.ran.append(argv)
+            raise error
+        return super().__call__(argv, stdin)
+
+
+def failed(code=1):
+    return subprocess.CalledProcessError(code, ["x"], "", "")
+
+
+def test_the_running_forwarder_stays_while_the_image_cannot_be_fetched(store):
+    machine = Failing()
+    offline = ("podman image exists", "podman pull")
+    machine.failing = lambda line: failed() if line.startswith(offline) else None
+    with pytest.raises(subprocess.CalledProcessError):
+        hf.handle(request(), machine, store)
+    assert not machine.lines("podman rm") and not machine.lines("podman secret")
+
+
+def test_an_image_that_is_there_is_not_fetched_again(store):
+    machine = Machine()
+    hf.handle(request(), machine, store)
+    assert machine.lines("podman image exists") and not machine.lines("podman pull")
+
+
+def test_a_stopped_firewalld_loses_the_lasting_rule_all_the_same(store):
+    machine = Failing("firewalld")
+    hf.handle(request(), machine, store)
+    machine.failing = lambda line: failed(252) if line.startswith("firewall-cmd") else None
+    hf.handle(request("close"), machine, store)
+    (offline,) = machine.lines("firewall-offline-cmd")
+    assert "--remove-rich-rule=" in offline and "--zone=public" in offline
+    assert hf._read(store) == {}
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+def test_a_rule_that_cannot_be_removed_stays_noted_and_is_said(store, firewall):
+    machine = Failing(firewall)
+    hf.handle(request(), machine, store)
+    stuck = ("firewall-cmd", "firewall-offline-cmd", "ufw delete")
+    machine.failing = lambda line: failed() if line.startswith(stuck) else None
+    with pytest.raises(RuntimeError, match=firewall):
+        hf.handle(request("close"), machine, store)
+    assert "mqtt/1883" in hf._read(store)
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+def test_a_firewall_that_was_uninstalled_does_not_hold_up_a_removal(store, firewall):
+    machine = Failing(firewall)
+    hf.handle(request(), machine, store)
+    gone = ("firewall-", "ufw")
+    machine.failing = lambda line: FileNotFoundError() if line.startswith(gone) else None
+    hf.handle(request("close"), machine, store)
+    assert hf._read(store) == {}
+
+
+def test_a_change_of_firewall_takes_the_old_rule_along(store):
+    machine = Machine("ufw")
+    hf.handle(request(), machine, store)
+    machine.firewall, machine.rules = "firewalld", set()
+    hf.handle(request(), machine, store)
+    assert machine.lines("ufw delete")
+    assert hf._read(store)["mqtt/1883"]["firewall"] == "firewalld"
+
+
+def general(**left):
+    """A rule that accepts without naming a port, such as `ip saddr 192.168.1.0/24 accept`."""
+    match = {"match": {"op": "==", "left": left, "right": "x"}}
+    return {"rule": {"family": "inet", "table": "filter", "chain": "input",
+                     "expr": [match, {"accept": None}]}}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [general(payload={"protocol": "ip", "field": "saddr"}), general(meta={"key": "iifname"})],
+    ids=["by sender", "by interface"],
+)
+def test_a_rule_that_accepts_without_a_port_leaves_it_open_to_doubt(store, rule):
+    found = hf.handle(request("look", ports=[1883]), Machine(nft=[chain(), rule]), store)
+    assert found == {"firewall": "nftables", "blocked": [], "unsure": [1883]}
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"rule": {"family": "inet", "table": "filter", "chain": "input", "expr": [
+            {"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": "lo"}},
+            {"accept": None}]}},
+        general(ct={"key": "state"}),
+        general(payload={"protocol": "icmp", "field": "type"}),
+    ],
+    ids=["loopback", "answers", "ping"],
+)  # fmt: skip
+def test_the_usual_rules_do_not_put_a_closed_port_in_doubt(store, rule):
+    found = hf.handle(request("look", ports=[1883]), Machine(nft=[chain(), rule]), store)
+    assert found == {"firewall": "nftables", "blocked": [1883]}

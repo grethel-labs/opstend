@@ -20,6 +20,7 @@ from opstend.core import inflight
 from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import JobError
 from opstend.core.models import Host
+from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr
 from opstend.workloads import guest_forward, guests, ingress, manager
@@ -106,11 +107,37 @@ def _public(rt: Runtime, w: Workload, server_host: str) -> bool:
         return False
 
 
-def _published(rt: Runtime, w: Workload) -> set[int]:
+def pending_text(store: Store, w: Workload) -> str:
+    """For a deployment that will pass ports on that nothing passes on yet (a machine from
+    before OpsTend did): what opens on the server, "" otherwise."""
+    guest = w.guest or {}
+    if not through_host(w) or guest.get("forwarded"):
+        return ""
+    server = store.get("node", str(guest.get("server") or "")) or {}
+    if not (host_id := str(server.get("host_id") or "")):
+        return ""
+    served = _published(store, w)
+    ports = [
+        w.host_port(port.container)
+        for _, port in passed_on(w)
+        if not (port.exposure == Exposure.PUBLIC and port.container in served)
+    ]
+    if not ports:
+        return ""
+    return tr(
+        "From now on {host} passes these TCP ports on to {name}, for everyone who reaches "
+        "{host}: {ports}. An active firewalld or ufw there is opened for them.",
+        host=name_of(store, host_id),
+        name=w.name,
+        ports=", ".join(map(str, ports)),
+    )
+
+
+def _published(store: Store, w: Workload) -> set[int]:
     """The ports of `w` that the public entry serves now: the host keeps them for it."""
     return {
         int(doc.get("port") or 0)
-        for doc in rt.store.list("publication")
+        for doc in store.list("publication")
         if doc.get("workload_id") == w.id and doc.get("state", "live") == "live"
     }
 
@@ -144,7 +171,7 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
             for _, port in passed_on(w)
             if port.exposure == Exposure.PUBLIC
         ]
-        served = _published(rt, w)
+        served = _published(rt.store, w)
         open_to_all = [
             p for p in ports if p not in {out for out, inside in meant if inside in served}
         ]
@@ -192,6 +219,15 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
                 )
             )
         found = await kept_closed(rt, w, server_host)
+        if found.get("unsure"):
+            said.append(
+                tr(
+                    "Rules of their own on {host} may drop what arrives at these TCP ports; "
+                    "OpsTend cannot tell from them and does not change them: {ports}.",
+                    host=host,
+                    ports=", ".join(map(str, found["unsure"])),
+                )
+            )
         if found.get("blocked"):
             said.append(closed_text(w, host, found["blocked"]))
         elif found.get("firewall") in ("firewalld", "ufw"):
@@ -286,8 +322,11 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     address = str(guest.get("address") or "")
     ways = _ways(w, address)
     await _confirm(side, w, address, ways[0].target_port)
-    for gone in set((guest.get("forwarded") or {}).get("ports") or []) - set(ports):
-        await _close(side, w, gone)
+    before = guest.get("forwarded") or {}
+    given_up = set(before.get("ports") or []) - set(ports)
+    if not through_host(w):
+        for gone in given_up:
+            await _close(side, w, gone)
     kept: dict[str, Any] = {"host": side.host_id, "ports": ports}
     if through_host(w):
         kept["way"] = "host"
@@ -301,23 +340,41 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
         return kept
     bind = w.bind(side.address)
     here.network = here.network.model_copy(update={"egress": "none"})  # probe every port
+    kept["ways"] = [
+        {
+            "port": way.port,
+            "listen": bind,
+            "listen_port": w.host_port(way.port),
+            "target": way.address,
+            "target_port": way.target_port,
+        }
+        for way in ways
+    ]
     try:
-        for way in ways:
-            await ask(
-                side,
-                action="open",
-                workload=w.id,
-                port=way.port,
-                listen=bind,
-                listen_port=w.host_port(way.port),
-                target=way.address,
-                target_port=way.target_port,
-            )
+        for opening in kept["ways"]:
+            await ask(side, action="open", workload=w.id, **opening)
         await manager.verify_ingress(here, side.runner, bind, backend_ready=backend_ready)
     except BaseException:
-        await inflight.to_the_end(unreach(rt, w))
+        if before:  # it answered before: a change that fails is not to become an outage
+            w.guest = {**guest, "forwarded": before}
+            await inflight.to_the_end(_as_before(side, w, before, ports))
+        else:
+            await inflight.to_the_end(unreach(rt, w))
         raise
+    for gone in given_up:
+        await _close(side, w, gone)
     return kept
+
+
+async def _as_before(side: Side, w: Workload, before: dict[str, Any], tried: list[int]) -> None:
+    """Close what a change that failed added, and open again what answered before. What
+    cannot be done now is left to the next deployment, which does it again."""
+    for added in set(tried) - set(before.get("ports") or []):
+        with contextlib.suppress(Exception):
+            await _close(side, w, added)
+    for opening in before.get("ways") or []:
+        with contextlib.suppress(Exception):
+            await ask(side, action="open", workload=w.id, **opening)
 
 
 def _ways(w: Workload, address: str) -> list[guest_forward.Way]:

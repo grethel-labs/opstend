@@ -351,8 +351,11 @@ def reach(rt: Runtime, workload_id: str) -> tuple[str, int]:
     or that of its host, and the port it publishes, as installed (not as its adapter
     says now: an application installed from an older adapter keeps its port).
     """
+    from opstend.workloads.models import Workload
+
     doc = rt.store.get("workload", workload_id) or {}
-    host = rt.store.get("host", doc.get("host_id") or "") or {}
+    at = Workload.model_validate(doc).reached_on() if doc else ""
+    host = rt.store.get("host", at or "") or {}
     own = str(doc.get("address") or "").split("/")[0]
     address = own or str(host.get("address") or "")
     for service in doc.get("services") or []:
