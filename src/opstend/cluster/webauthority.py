@@ -290,7 +290,7 @@ def describe(rt: Runtime, params: dict[str, Any]) -> str:
                 nodes=_listed(rt, skipped),
             )
         )
-    return joined(parts, "\n")
+    return joined(parts, " ")
 
 
 class Enable:
