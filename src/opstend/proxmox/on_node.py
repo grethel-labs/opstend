@@ -171,7 +171,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
     out = []
     systems: set[str] = set()
     for host in sorted(candidates(rt.store), key=lambda h: str(h["id"])):
-        name = str(host.get("name") or host["id"])
+        name = name_of(rt.store, str(host["id"]))
         if covered(rt.store, host):
             doc = own(rt.store, host)
             cluster = str((doc or {}).get("cluster") or "")
@@ -298,7 +298,7 @@ class AdoptOnNode:
                 "(missing now: {privileges}): its agent runs the same root command as when "
                 "it was added, which also makes OpsTend a new API token; OpsTend stores it "
                 "encrypted, checks the role with it, and only then removes the earlier token",
-                host=str(host.get("name") or params["host"]),
+                host=name_of(self.rt.store, str(params["host"])),
                 address=params["address"],
                 privileges=", ".join(lacking(self.rt.store, host)) or "-",
             )
@@ -307,7 +307,7 @@ class AdoptOnNode:
             "creates the role OpsTend, the user opstend@pve and its API token, and OpsTend "
             "keeps only the token, encrypted",
             version=params["version"],
-            host=str(host.get("name") or params["host"]),
+            host=name_of(self.rt.store, str(params["host"])),
             address=params["address"],
         )
 
