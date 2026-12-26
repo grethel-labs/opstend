@@ -20,7 +20,7 @@ export function AskZorec() {
   return (
     <Dialog id="asking" name={t("Zorec asks")} title={question?.name} open={question !== null} onClose={() => void answer(false)}
       footer={<>
-        <Button id="asking/cancel" name={t("Cancel")} effect="look" onPress={() => answer(false)} />
+        {question && <Button id="asking/cancel" name={t("Cancel")} effect="look" onPress={() => answer(false)} />}
         {question && <Button id="asking/yes" name={t("Yes, do it")} look="primary" effect="change" by="person" busy={busy} onPress={() => answer(true)} />}
       </>}>
       <p>{question?.sentence}</p>

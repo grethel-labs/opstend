@@ -321,6 +321,8 @@ function ProviderRow(props: {
   const catalogStates = { fresh: t("Model list up to date"), stale: t("Model list may be out of date"), unavailable: t("Model availability could not be checked") };
   const at = `ai/providers/${p.id}`;
 
+  // With a key somebody just typed, sending it is theirs alone: the address could have changed.
+  const sends = props.typed ? "person" as const : undefined;
   const asks = p.url ? t("OpsTend asks the model service at {address}.", { address: p.url }) : undefined;
 
   async function check(listOnly: boolean): Promise<ActionResult> {
@@ -380,8 +382,8 @@ function ProviderRow(props: {
           {p.kind !== "cli" && p.kind !== "anthropic" && <Field id={`${at}/ca`} name={t("Own certificate authority")} field={`${p.id}-ca`} lines={4} mono value={p.ca_pem ?? ""} placeholder="-----BEGIN CERTIFICATE-----" onChange={(v) => props.onChange({ ca_pem: v || null })} />}
           <Switch id={`${at}/local`} name={t("This model runs in my network (no data leaves it)")} on={p.local} onChange={(v) => props.onChange({ local: v })} />
           <div className="row">
-            <Button id={`${at}/test`} name={t("Test")} icon="play" small effect="change" call="POST /api/zorec/providers/test" asks={asks} busy={testing} onPress={() => check(false)} />
-            <Button id={`${at}/list`} name={t("Load model list")} small effect="change" call="POST /api/zorec/providers/test" asks={asks} busy={testing} onPress={() => check(true)} />
+            <Button id={`${at}/test`} name={t("Test")} icon="play" small effect="change" by={sends} call="POST /api/zorec/providers/test" asks={asks} busy={testing} onPress={() => check(false)} />
+            <Button id={`${at}/list`} name={t("Load model list")} small effect="change" by={sends} call="POST /api/zorec/providers/test" asks={asks} busy={testing} onPress={() => check(true)} />
             <Button id={`${at}/remove`} name={t("Remove")} look="danger" small effect="draft" onPress={props.onRemove} />
           </div>
           {found && <Text id={`${at}/tested`} name={t("Test")} value={found}><span className={test!.ok ? "ok-text small" : "warn-text small"} role="status">{found}</span></Text>}

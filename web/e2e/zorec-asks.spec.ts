@@ -76,3 +76,18 @@ test("Add reads the host's key only after a yes, and saying it is the right host
   await expect(tab.locator('[data-el="systems/add/identity/yes"]')).toBeVisible();
   expect(await press(tab, "systems/add/identity/yes")).toMatchObject({ ok: false, reason: expect.stringMatching(/^Only you can /) });
 });
+
+test("a key somebody just typed goes out by their own press alone", async ({ page: tab }) => {
+  const sent = sends(tab, "/api/vulnerability-data/test");
+  // The demo runs the service itself; the form for one's own shows otherwise.
+  await tab.route("**/api/vulnerability-data", async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, json: { ...(await res.json()), provider: "none" } });
+  });
+  await settled(tab, "/apps/system");
+  await tab.locator('input[name="vulnerability-address"]').fill("https://advisories.example.org");
+  await tab.locator('input[name="vulnerability-key"]').fill("made-up-key");
+  expect(await press(tab, "vulnerability/external/test")).toMatchObject({ ok: false, reason: expect.stringMatching(/^Only you can /) });
+  await expect(dialog(tab)).toHaveCount(0);
+  expect(sent).toEqual([]);
+});

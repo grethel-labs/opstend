@@ -66,14 +66,16 @@ test("states stand at the right edge of their card, and the reference beside the
   expect(link!.x).toBeGreaterThan(words!.x + words!.width);
 });
 
-test("Inference has one id for each part, and asking an engine is for a person", async ({ page }) => {
+test("Inference has one id for each part, and asking an engine waits for a person", async ({ page }) => {
   let asked: unknown = null;
   await page.route("**/api/model-table/refresh", (route) => { asked = route.request().postDataJSON(); return route.fulfill({ status: 202, json: {} }); });
   await open(page);
   const found = await index(page);
   expect(new Set(found.map((e) => e.id)).size).toBe(found.length);
-  const refused = await page.evaluate(() => window.page!.invoke("models/discovered/engine-a/refresh", "press"));
-  expect(refused.ok).toBe(false);
+  const waits = await page.evaluate(() => window.page!.invoke("models/discovered/engine-a/refresh", "press"));
+  expect(waits).toMatchObject({ ok: true, waits: "confirmation" });
+  expect(asked).toBeNull();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   expect(asked).toBeNull();
   await page.getByRole("button", { name: "Read the repositories again" }).click();
   await expect.poll(() => asked).toEqual({ engine: "engine-a" });
