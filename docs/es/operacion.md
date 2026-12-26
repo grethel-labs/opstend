@@ -273,16 +273,26 @@ Una máquina virtual en un host con libvirt también necesita `qemu-img` y una h
 que crea el disco de cloud-init (`genisoimage` o `xorriso`). Si falta alguna, la oferta y
 la vista previa indican el paquete que hay que instalar primero.
 
-Por ahora, a una máquina virtual de libvirt solo se llega desde el equipo que la ejecuta,
-también en el caso de una aplicación instalada directamente en ella. Una aplicación que se
-traslada a una máquina virtual de Proxmox VE conserva sus puertos en ese servidor: el servidor
-reenvía cada uno a la máquina, y solo después de haber visto que la dirección pertenece a la
-tarjeta de red de la máquina. La máquina recibe su dirección por DHCP: resérvala en tu router;
-si no, la aplicación dejará de estar accesible cuando la dirección cambie. Se rechaza por
-ahora: el traslado a una máquina de libvirt mientras un puerto esté en uso, y a cualquier
-máquina virtual de una aplicación publicada, con un puerto UDP, con acceso directo a internet y
-un puerto en su host, o a la que otras aplicaciones llegan directamente o como servicio (o que
-llega directamente a otras).
+Una máquina virtual de libvirt está detrás de la red `default` de libvirt, que traduce
+direcciones: solo su servidor llega a ella. Por eso el servidor reenvía a la máquina cada
+puerto TCP de la aplicación destinado a la red local o al público, tanto si la aplicación se
+trasladó allí como si se instaló directamente. Escucha en la misma dirección y el mismo puerto
+que para un contenedor en ese servidor. Abre ese puerto en firewalld o ufw y lo vuelve a cerrar
+cuando la aplicación se va; una regla que ya existía se queda. Las reglas propias de nftables no
+se cambian: OpsTend indica los puertos que deben aceptar. La dirección de la máquina queda
+reservada en la red de libvirt, y esa red arranca sola. A los puertos UDP, y a una aplicación
+con dirección propia, no llegan otros equipos en una máquina de libvirt; la vista previa lo
+dice.
+
+Una aplicación que se traslada a una máquina virtual de Proxmox VE conserva sus puertos en ese
+servidor del mismo modo. La máquina recibe su dirección por DHCP: resérvala en tu router; si
+no, la aplicación dejará de estar accesible cuando la dirección cambie.
+
+Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
+puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o
+que llega directamente a otras); a una máquina de libvirt también con una dirección propia, o
+donde las reglas propias de nftables mantienen cerrado su puerto; a una máquina de Proxmox VE
+también con acceso directo a internet y un puerto en su host.
 
 **Quitar y borrar los datos** se lleva también la máquina virtual creada para la aplicación,
 aunque ya no arranque ni responda, siempre que su servidor confirme que es la que OpsTend creó

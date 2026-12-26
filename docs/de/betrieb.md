@@ -280,16 +280,27 @@ Eine virtuelle Maschine auf einem Host mit libvirt braucht außerdem `qemu-img` 
 Werkzeug, das die cloud-init-Platte erstellt (`genisoimage` oder `xorriso`). Fehlt eines,
 nennen Angebot und Vorschau das Paket, das zuerst zu installieren ist.
 
-Eine virtuelle Maschine auf libvirt ist derzeit nur von dem Rechner aus erreichbar, auf dem
-sie läuft, auch bei einer Anwendung, die direkt darin installiert wurde. Eine Anwendung, die in
-eine virtuelle Maschine von Proxmox VE umzieht, behält ihre Ports auf diesem Server: Der Server
-reicht jeden an die Maschine weiter, und erst, nachdem er gesehen hat, dass die Adresse zur
-Netzwerkkarte der Maschine gehört. Die Maschine bekommt ihre Adresse per DHCP: Vergib sie in
+Eine virtuelle Maschine auf libvirt liegt hinter dem Netz `default` von libvirt, das
+Adressen übersetzt: Nur ihr Server erreicht sie. Der Server reicht deshalb jeden TCP-Port
+der Anwendung, der für das lokale Netz oder die Öffentlichkeit gedacht ist, an die Maschine
+weiter, ob die Anwendung dorthin umgezogen oder darin installiert wurde. Er lauscht auf
+derselben Adresse und demselben Port wie für einen Container auf diesem Server. Diesen Port
+öffnet er in firewalld oder ufw und schließt ihn wieder, wenn die Anwendung geht; eine Regel,
+die schon da war, bleibt. Eigene Regeln in nftables werden nicht geändert: OpsTend nennt die
+Ports, die sie annehmen müssen. Die Adresse der Maschine wird im Netz von libvirt
+reserviert, und das Netz startet von selbst. UDP-Ports und eine Anwendung mit eigener Adresse
+erreichen andere Rechner in einer libvirt-Maschine nicht; die Vorschau sagt es.
+
+Eine Anwendung, die in eine virtuelle Maschine von Proxmox VE umzieht, behält ihre Ports auf
+diesem Server auf dieselbe Weise. Die Maschine bekommt ihre Adresse per DHCP: Vergib sie in
 deinem Router fest, sonst ist die Anwendung nach einem Wechsel der Adresse nicht mehr
-erreichbar. Noch abgelehnt: ein Umzug in eine libvirt-Maschine, solange ein Port benutzt wird,
-und in jede virtuelle Maschine bei einer veröffentlichten Anwendung, einem UDP-Port, einer
-Anwendung mit direktem Internetzugang und einem Port auf ihrem Host oder einer, die andere
-Anwendungen direkt oder als Dienst erreichen (oder die selbst andere direkt erreicht).
+erreichbar.
+
+Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
+einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst
+erreichen (oder die selbst andere direkt erreicht); in eine libvirt-Maschine außerdem mit
+eigener Adresse oder wo eigene Regeln in nftables den Port geschlossen halten; in eine
+Maschine von Proxmox VE außerdem bei direktem Internetzugang und einem Port auf dem Host.
 
 **Entfernen und Daten löschen** nimmt eine für die Anwendung angelegte virtuelle Maschine mit,
 auch wenn die Maschine nicht mehr startet oder antwortet, sofern ihr Server bestätigt, dass es

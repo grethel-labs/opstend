@@ -21,7 +21,7 @@ from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import JobError
 from opstend.core.models import Host
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
-from opstend.i18n import tr, trn
+from opstend.i18n import tr
 from opstend.workloads import guest_forward, guests, ingress, manager
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
@@ -131,14 +131,18 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
     ]
     if ports := _tcp_ports(w):
         listed = ", ".join(map(str, ports))
+        one = len(ports) == 1
         said.append(
-            trn(
+            tr(
                 "Port {ports} of {host} leads to this application, for everyone who "
                 "reaches {host}.",
+                ports=listed,
+                host=host,
+            )
+            if one
+            else tr(
                 "Ports of {host} that lead to this application, for everyone who reaches "
                 "{host}: {ports}.",
-                by="count",
-                count=len(ports),
                 ports=listed,
                 host=host,
             )
@@ -155,13 +159,15 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
             said.append(closed_text(w, host, found["blocked"]))
         elif found.get("firewall") in ("firewalld", "ufw"):
             said.append(
-                trn(
+                tr(
                     "The firewall {firewall} is opened for it and closed again when the "
                     "application is removed.",
+                    firewall=found["firewall"],
+                )
+                if one
+                else tr(
                     "The firewall {firewall} is opened for them and closed again when the "
                     "application is removed.",
-                    by="count",
-                    count=len(ports),
                     firewall=found["firewall"],
                 )
             )
