@@ -3,6 +3,8 @@ import { api, ApiError, onLive, type Job } from "../api";
 import type { ModelAnswer } from "../demo/model/BrowserModel";
 import { act as actOn, Button, Choice, Link, pageContext, useElement, usePage, ZorecButton, type Did, type Wanted } from "../elements";
 import { TextBox } from "../elements/controls/native";
+import { useProof } from "./ApprovalProof";
+import { startTour } from "./Tour";
 import { go, useCan, useData, useRoute, useT, useTn } from "../lib";
 import { ONLINE_DEMO } from "../mode";
 import { Reloader } from "../reload";
@@ -239,6 +241,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const proof = useProof(`zorec/job/${id}/proof`, job);
   const loader = useRef<Reloader | null>(null);
   useEffect(() => {
     let alive = true;
@@ -268,8 +271,10 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
     setBusy(true);
     setError(null);
     try {
-      if (approve) await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint });
-      else await api.post(`/api/jobs/${id}/reject`, { reason: "Zorec chat" });
+      if (approve) {
+        await api.post(`/api/jobs/${id}/approve`, { fingerprint: job!.fingerprint, ...proof.body });
+        proof.forget();
+      } else await api.post(`/api/jobs/${id}/reject`, { reason: "Zorec chat" });
       reload();
     } catch (e) {
       setError(String((e as Error).message));
@@ -294,6 +299,7 @@ function JobCard({ id, onState, onShown }: { id: string; onState: (gesture: Gest
         ))}
       </ol>
       {error && <div className="small warn-text">{error}</div>}
+      {proof.fields}
       {job.state === "awaiting_approval" && (
         <div className="row">
           <Button id={`zorec/job/${id}/approve`} name={t("Approve and run")} action="approve" call="POST /api/jobs/{}/approve" effect="change" by="person" look="primary" small icon="play" busy={busy} onPress={() => decide(true)} />
@@ -384,6 +390,11 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     refocus.current = inside;
     setOpen(false);
   }, []);
+  /** To a page or the tour: they are seen better without his window, on a phone only so. */
+  const leaveFor = async (there: () => void) => {
+    await close();
+    there();
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -430,6 +441,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
       } else {
         const did = await actOn(page, u, setPointing);
         note(index, lineOf(did));
+        if (did.did === "waits") void did.later?.then((ended) => ended && note(index, lineOf(ended)));
         if (did.did === "prepared") setLog((l) => l.map((m) => (m.id === index ? { ...m, jobs: [...(m.jobs ?? []), did.job] } : m)));
       }
       await wait(250);
@@ -614,6 +626,8 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
             </div>
           )}
           {log.length > 0 && <Button id="zorec/new" name={t("New conversation")} effect="look" look="quiet" icon="refresh" iconOnly onPress={() => { setLog([]); setSketches([]); setSketch(null); }} />}
+          <Button id="zorec/sheet" name={t("Your fleet on one sheet")} effect="look" look="quiet" icon="map" iconOnly onPress={() => leaveFor(() => go("/sheet"))} />
+          <Button id="zorec/tour" name={t("Tour with Zorec")} effect="look" look="quiet" icon="play" iconOnly onPress={() => leaveFor(startTour)} />
           <Button id="zorec/close" name={t("Close")} effect="look" look="quiet" icon="close" iconOnly onPress={close} />
         </header>
         <div className="log" role="log" aria-live="polite" aria-label={t("Conversation")} tabIndex={0}>

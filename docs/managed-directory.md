@@ -226,5 +226,6 @@ hosts enrolled in its realm. It never sees a password.
 ## Switching providers
 
 To change providers, use **Connect external FreeIPA** and provide its independently
-verified CA. The original managed realm remains on its host. Clients and identities
+verified CA. Zorec or a program can prepare the change; whoever approves it then confirms
+that they compared the CA fingerprint. The original managed realm remains on its host. Clients and identities
 continue to belong to the realm in which they were enrolled.

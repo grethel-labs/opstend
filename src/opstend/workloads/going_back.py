@@ -18,6 +18,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from opstend.core.jobs import ASKS
 from opstend.entry import guard, paths, trust
 from opstend.i18n import tr
 from opstend.updates.selfupdate import newer
@@ -49,6 +50,7 @@ SINCE: dict[str, str] = {
     trust.FEATURE: "1.124.0",
     WEB_FEATURE: "1.142.0",
     HIDDEN_NAMES_FEATURE: "1.159.2",
+    "settings-job-proof": "1.162.0",  # `settings_change.PROOF_FEATURE`
     # Not held back by a feature: stored by the version that brought it, ignored before.
     "local-network": "0.7.1",
     "second-factor": "0.14.0",
@@ -67,6 +69,7 @@ CODES = (
     "local-network",
     "second-factor",
     "unreadable",
+    "proof",
 )
 
 
@@ -81,6 +84,7 @@ def what(code: str) -> str:
         "local-network": tr("the application could reach this machine and your local network"),
         "second-factor": tr("sign-in would no longer ask for the second factor"),
         "unreadable": tr("that version cannot read it or run it as it is meant"),
+        "proof": tr("the waiting change would be approved without the proof it asks for"),
     }[code]
 
 
@@ -151,6 +155,13 @@ def lost(store: Reader, target: str) -> list[tuple[str, str]]:
         for doc in store.list(kind):
             if _unreadable(doc, target):
                 found.append((str(doc.get("name") or doc.get("id")), "unreadable"))
+    if _lacking(target, "settings-job-proof"):
+        found += [
+            (str(doc["id"]), "proof")
+            for doc in store.list("job")
+            if doc.get("state") == "awaiting_approval"
+            and any(step.get("params", {}).get(ASKS) for step in doc.get("steps", []))
+        ]
     if _lacking(target, "second-factor"):
         found += [
             (str(doc.get("name") or doc.get("id")), "second-factor")

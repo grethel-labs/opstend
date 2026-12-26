@@ -135,7 +135,7 @@ export function AddHost() {
         <div className="add-ways">
           {ways.map((w) => (
             <Button key={w.key} id={`systems/add/way/${w.key}`} name={w.name}
-              {...(w.sends ? { effect: "change" as const, by: "person" as const, call: w.sends, onPress: async () => { setWhere(w.key); return { ok: true as const }; } } : { effect: "look" as const, onPress: () => setWhere(w.key) })}>
+              {...(w.sends ? { effect: "change" as const, call: w.sends, onPress: async () => { setWhere(w.key); return { ok: true as const }; } } : { effect: "look" as const, onPress: () => setWhere(w.key) })}>
               <span className="add-tile">
                 <span className="row"><Icon name={w.icon} /><b>{w.name}</b></span>
                 <span className="small">{w.say}</span>
@@ -220,7 +220,7 @@ function Search({ initialAddress, onPick, onBack }: { initialAddress: string; on
       action={<Back id="systems/add/search" onBack={onBack} />}>
       <form className="row add-line" onSubmit={(e) => { e.preventDefault(); void again(); }}>
         <Field id="systems/add/search/networks" name={t("Networks")} field="networks" value={networks} onChange={setNetworks} placeholder="192.168.1.0/24" />
-        <Button id="systems/add/search/again" name={t("Search again")} icon="refresh" effect="change" by="person" call="POST /api/onboarding/scan" submit busy={task?.state === "running"} onPress={again} />
+        <Button id="systems/add/search/again" name={t("Search again")} icon="refresh" effect="change" call="POST /api/onboarding/scan" asks={networks.trim() ? t("OpsTend searches these networks for hosts: {networks}", { networks }) : undefined} submit busy={task?.state === "running"} onPress={again} />
       </form>
       {error && <Warn>{error}</Warn>}
       {task?.state === "failed" && <Warn>{task.error}</Warn>}
@@ -239,7 +239,7 @@ function Search({ initialAddress, onPick, onBack }: { initialAddress: string; on
               <span className="add-who"><b>{c.name ?? c.address}</b><span className="small muted">{c.address} · {waiting ? t("OpsTend, waiting to be connected") : label(c)}</span></span>
               {c.managed ? <span className="pill ok">{t("already added")}</span>
                 : source ? <Button id={`${id}/add`} name={t("add as a network source")} effect="look" small onPress={() => go(`/network/sources?type=unifi&url=${encodeURIComponent(`https://${c.address}`)}`)} />
-                : addable ? <Button id={`${id}/add`} name={waiting ? t("Connect") : t("Add")} look="primary" small icon="plus" effect="change" by="person" call="POST /api/onboarding/fingerprint"
+                : addable ? <Button id={`${id}/add`} name={waiting ? t("Connect") : t("Add")} look="primary" small icon="plus" effect="change" call="POST /api/onboarding/fingerprint" asks={t("OpsTend asks {address} for its key.", { address: c.address })}
                   onPress={async () => { onPick({ address: c.address, kind: waiting ? "opstend" : c.kind === "proxmox" ? "proxmox" : "linux", name: c.name }); return { ok: true }; }} />
                 : c.kind === "opstend-node" ? <span className="pill plain">{t("has its own account")}</span> : null}
             </>
@@ -251,7 +251,7 @@ function Search({ initialAddress, onPick, onBack }: { initialAddress: string; on
         <form className="row add-line" onSubmit={(e) => { e.preventDefault(); void pick(); }}>
           <Field id="systems/add/search/address" name={t("Address or name")} field="manual-address" share="value" value={manual} onChange={setManual} />
           <Choice id="systems/add/search/kind" name={t("Kind")} value={kind} onChange={(v) => setKind(v as "linux" | "proxmox")} options={[{ value: "linux", name: "Linux" }, { value: "proxmox", name: "Proxmox VE" }]} />
-          <Button id="systems/add/search/next" name={t("Next")} look="primary" effect="change" by="person" call="POST /api/onboarding/fingerprint" submit disabled={!manual.trim() && t("Enter the address first.")} onPress={pick} />
+          <Button id="systems/add/search/next" name={t("Next")} look="primary" effect="change" call="POST /api/onboarding/fingerprint" asks={t("OpsTend asks {address} for its key.", { address: manual.trim() })} submit disabled={!manual.trim() && t("Enter the address first.")} onPress={pick} />
         </form>
       </details>
     </Section>
@@ -267,7 +267,7 @@ function External({ initialAddress, onPick, onBack }: { initialAddress: string; 
       action={<Back id="systems/add/external" onBack={onBack} />}>
       <form className="row add-line" onSubmit={(e) => { e.preventDefault(); void pick(); }}>
         <Field id="systems/add/external/address" name={t("Public address or name (SSH)")} field="external-address" share="value" value={address} onChange={setAddress} placeholder="vps.example.com" autoFocus />
-        <Button id="systems/add/external/next" name={t("Next")} look="primary" effect="change" by="person" call="POST /api/onboarding/fingerprint" submit disabled={!address.trim() && t("Enter the address first.")} onPress={pick} />
+        <Button id="systems/add/external/next" name={t("Next")} look="primary" effect="change" call="POST /api/onboarding/fingerprint" asks={t("OpsTend asks {address} for its key.", { address: address.trim() })} submit disabled={!address.trim() && t("Enter the address first.")} onPress={pick} />
       </form>
     </Section>
   );

@@ -4,7 +4,7 @@ section 9), and what the earlier `PUT`s share: they answer with the job they pre
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -63,6 +63,7 @@ async def answer(
     *,
     reviewed: tuple[str, ...] = (),
     read_at: str = "",
+    proven: Collection[str] = (),
 ) -> Any:
     """What an earlier `PUT` of settings answers. `202` in its old form with the values that
     still hold, `job` (the job that waits for approval) and its address in `Location`; in
@@ -79,7 +80,7 @@ async def answer(
         if reviewed:
             await first_steps.mark_reviewed(rt, *reviewed)
         return shown()
-    job = await prepared(rt, changes, s.user, in_person=person, reviewed=reviewed)
+    job = await prepared(rt, changes, s.user, in_person=person, reviewed=reviewed, proven=proven)
     body, headers = i18n.localize(shown()), {"Location": f"/api/jobs/{job.id}"}
     if isinstance(body, dict):
         body = {**body, "job": _shown(job)}
@@ -108,13 +109,16 @@ async def replace(
     secrets: dict[str, str] | None = None,
     reviewed: tuple[str, ...] = (),
     read_at: str = "",
+    proven: Collection[str] = (),
 ) -> Any:
     """An earlier `PUT` that gives all settings of a group: the ones that differ change."""
     try:
         change = settings_change.compared(rt, GROUPS[group], subject, doc, secrets)
     except Refused as exc:
         raise HTTPException(exc.status, str(exc)) from exc
-    return await answer(rt, request, s, [change], shown, reviewed=reviewed, read_at=read_at)
+    return await answer(
+        rt, request, s, [change], shown, reviewed=reviewed, read_at=read_at, proven=proven
+    )
 
 
 def routes(
@@ -125,7 +129,7 @@ def routes(
     admin: Callable[..., Any],
     automation: Callable[..., Any],
 ) -> None:
-    gates = {"operator": operator, "admin": admin, "automation": automation}
+    gates = {"operator": operator, "admin": admin, "automation": automation, "proof": admin}
 
     @app.get("/api/settings/index", tags=["Settings"])
     async def settings_index(
@@ -190,6 +194,8 @@ def routes(
         changes = wanted(body)
         for c in changes:
             gates[c.group.gate](request)
+            if person and c.group.asks(rt, c) == "key":  # typed here, not at the approval
+                raise HTTPException(422, tr("Enter the key of the service."))
         if not changes:
             raise HTTPException(409, tr("Nothing would change."))
         _permitted(rt, s, changes, person=person)

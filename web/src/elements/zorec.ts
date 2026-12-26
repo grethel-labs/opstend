@@ -23,7 +23,9 @@ export interface Wanted {
 }
 
 export type Did =
-  | { did: "showed" | "used" | "filled" | "waits"; thing: string }
+  | { did: "showed" | "used" | "filled"; thing: string }
+  /** `later`: what became of the open question, when nothing was sent. */
+  | { did: "waits"; thing: string; later?: Promise<Did | null> }
   | { did: "prepared"; thing: string; job: string }
   | { did: "refused"; thing: string; reason: string };
 
@@ -122,7 +124,8 @@ async function invoke(page: PageView, id: string, name: string, input: unknown, 
   const result = await page.invoke(id, name, typed);
   if (!result.ok) return refused(thing, result.reason);
   if (result.job) return { did: "prepared", thing, job: result.job };
-  if (action?.effect === "change") return { did: "waits", thing };
+  if (action?.effect === "change")
+    return { did: "waits", thing, later: result.later?.then((ended) => (ended.ok ? null : refused(thing, ended.reason))) };
   if (action?.effect !== "draft" || !action.input) return { did: "used", thing };
   nodeOf(id)?.scrollIntoView({ block: "center", behavior: glide() });
   // Most forms mark what differs from the saved value themselves.

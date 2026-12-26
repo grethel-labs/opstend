@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
 from opstend.api import settings_index_api
+from opstend.api.asking import in_person
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
@@ -319,17 +320,19 @@ def routes(
         return {"id": loc.id, "ok": ok}
 
     @app.put("/api/storage/rules", tags=["Backups outside the fleet"])
-    async def set_rules(
-        body: RulesBody, request: Request, s: Session = Depends(interactive)
-    ) -> Any:
+    async def set_rules(body: RulesBody, request: Request, s: Session = Depends(admin)) -> Any:
         """Say which locations every backup is copied to (in this order) and how many
         copies each keeps. An unknown location is refused. Prepares a job (`202`), which
-        only an administrator signed in to the web app approves.
+        only an administrator signed in to the web app approves. In the web app, send your
+        own password here; a job prepared with an API token asks the approver for it.
         """
-        changing(s, body)
+        proven: tuple[str, ...] = ()
+        if in_person(request, s):
+            changing(s, body)
+            proven = ("password",)
         targets = [{"id": t.location, "keep": t.keep.model_dump(mode="json")}
                    for t in body.backup_targets]  # fmt: skip
         return await settings_index_api.replace(
             rt, request, s, "backup-targets", {"targets": targets}, overview,
-            read_at="/api/storage",
+            read_at="/api/storage", proven=proven,
         )  # fmt: skip

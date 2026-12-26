@@ -207,7 +207,7 @@ function BrowserPush() {
           <div className="settings-more">
             {on ? <Button id="push/off" name={t("Turn off in this browser")} effect="change" by="person" data-testid="push-off" onPress={() => person(turnOff)} />
               : <Button id="push/on" name={t("Turn on in this browser")} look="primary" effect="change" by="person" data-testid="push-on" disabled={!state && t("Loading …")} onPress={() => person(turnOn)} />}
-            {on && <Button id="push/test" name={t("Send a test")} effect="change" by="person" data-testid="push-test" call="POST /api/push/test" onPress={() => person(test)} />}
+            {on && <Button id="push/test" name={t("Send a test")} effect="change" data-testid="push-test" call="POST /api/push/test" onPress={() => person(test)} />}
           </div>
         )}
         {count && <Text id="push/count" name={t("Browsers")} quiet>{count}</Text>}

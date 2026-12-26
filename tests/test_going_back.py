@@ -60,6 +60,16 @@ def test_only_what_the_version_asked_for_does_not_know(tmp_path):
     assert _lost(tmp_path, "1.124.0") == set()
 
 
+def test_a_waiting_change_that_asks_for_a_proof_is_named(tmp_path):
+    store = _store(tmp_path)
+    step = {"params": {"asks": "password"}}
+    store.put("job", "job-1", {"id": "job-1", "state": "awaiting_approval", "steps": [step]})
+    store.put("job", "job-2", {"id": "job-2", "state": "succeeded", "steps": [step]})
+    assert ("job-1", "proof") in _lost(tmp_path, "1.161.0")
+    assert ("job-2", "proof") not in _lost(tmp_path, "1.161.0")
+    assert ("job-1", "proof") not in _lost(tmp_path, "1.162.0")
+
+
 def test_an_application_kept_from_the_local_network_is_named(tmp_path):
     store = _store(tmp_path)
     store.put("workload", "l", {"id": "l", "name": "Home", "network": {"lan": True}})

@@ -33,7 +33,15 @@ test("what reaches a model server or hands out a key is a person's", async ({ pa
   tab.on("request", (r) => { if (r.method() !== "GET") sent.push(r.url()); });
   const source = (await index(tab)).find((e) => /^ai\/providers\/[^/]+\/edit$/.test(e.id))!.id.replace(/\/edit$/, "");
   expect(await invoke(tab, `${source}/edit`, "press")).toEqual({ ok: true });
-  for (const id of [`${source}/test`, `${source}/list`, "ai/search/now"])
+  for (const id of [`${source}/test`, `${source}/list`]) {
+    expect(await invoke(tab, id, "press"), id).toMatchObject({ ok: true, waits: "confirmation" });
+    await tab.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await expect(tab.getByRole("dialog")).toHaveCount(0);
+  }
+  expect(await invoke(tab, "ai/search/now", "press")).toMatchObject({ ok: false });
+  // A key somebody just typed goes out by their own press alone.
+  await tab.locator('input[type="password"]').first().fill("made-up-key");
+  for (const id of [`${source}/test`, `${source}/list`])
     expect(await invoke(tab, id, "press"), id).toMatchObject({ ok: false });
   expect(sent).toEqual([]);
 });
