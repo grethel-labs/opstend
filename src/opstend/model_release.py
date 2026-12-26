@@ -247,6 +247,8 @@ async def fetch(version: str) -> list[dict[str, Any]]:
         for line in sums.decode(errors="replace").splitlines()
         if len(parts := line.split()) == 2
     }
+    # The file names are what binds the signed list to this version. Should the model
+    # service rename this one, every table counts as not signed until OpsTend follows.
     if f"inference-{version}-cpu-amd64.cdx.json" not in listed:
         raise Missing("signature")
     if listed.get(TABLE) != hashlib.sha256(table).hexdigest():
@@ -289,7 +291,8 @@ def _due(failed: dict[str, Any] | None, now: datetime) -> bool:
 
 
 async def sync(rt: Runtime) -> None:
-    """Fetch the tables that are needed and not kept yet, and drop the ones that are not."""
+    """Fetch the tables that are needed and not kept yet, and drop the ones that are not:
+    also those OpsTend's own table covers by now."""
     needed = running(rt.store) | offered(rt)
     for version in sorted(needed, key=number):
         now = datetime.now(UTC)
@@ -309,7 +312,8 @@ async def sync(rt: Runtime) -> None:
         found = _meta(rt.store, key)
         # A version that is kept has not failed any more.
         done = kept(rt.store) if key == FAILED else {}
-        if stale := [v for v in found if v not in needed or v in done]:
+        own = number(shipped())
+        if stale := [v for v in found if v not in needed or v in done or number(v) <= own]:
             for version in stale:
                 del found[version]
             await rt.write({"op": "meta", "key": key, "value": json.dumps(found)})

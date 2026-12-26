@@ -223,3 +223,26 @@ async def test_a_passed_review_of_the_engine_is_not_taken_over_without_the_table
         reviews=[review.model_dump(mode="json")], reviews_ok=True,
     )  # fmt: skip
     assert waits.steps == [] and "has not fetched" in waits.reason
+
+
+@pytest.mark.parametrize("second", [False, True])
+async def test_opstends_own_newer_table_replaces_a_fetched_one(published, monkeypatch, second):
+    """OpsTend is updated and ships a newer table than the one it had fetched (#655)."""
+    old, own = "99.0.0", "99.1.0"
+    rt = await fleet(old)
+    published[old] = release(old)
+    await model_table.import_suggested(rt)
+    first = SHIPPED[0]["id"]
+    assert model_table.get(first, rt.store)["name"] == "Changed by the release"
+    monkeypatch.setattr(model_release, "shipped", lambda: own)
+    if second:
+        service = {"name": "engine", "image": IMAGE + own}
+        rt.store.put("workload", "f", {"id": "f", "services": [service]})
+    assert model_table.effective(rt.store) == ("", SHIPPED), "before anything is pruned"
+    await model_table.import_suggested(rt)
+    assert model_table.get(first, rt.store)["name"] == SHIPPED[0]["name"]
+    assert model_table.table_version(rt.store) == own
+    assert not model_release.ahead(rt.store, [IMAGE + own])
+    assert model_release.kept(rt.store) == {}
+    assert model_table.published() == SHIPPED
+    assert model_table.templates() == {m["template"] for m in SHIPPED}

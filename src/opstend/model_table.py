@@ -164,7 +164,8 @@ def effective(store: Any) -> tuple[str, list[dict[str, Any]]]:
     from opstend import model_release
 
     kept = model_release.kept(store)
-    found = [v for v in model_release.running(store) if v in kept]
+    own = model_release.number(model_release.shipped())
+    found = [v for v in model_release.running(store) if v in kept and model_release.number(v) > own]
     if not found:
         return "", release()
     version = max(found, key=model_release.number)
