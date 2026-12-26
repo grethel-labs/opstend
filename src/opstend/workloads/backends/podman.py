@@ -451,7 +451,10 @@ class PodmanBackend:
     # --- secrets -------------------------------------------------------------------
 
     async def secret_exists(self, runner: Runner, name: str) -> bool:
-        found = await runner.run(["podman", "secret", "exists", name], check=False)
+        # Not `secret exists`: Podman 4.3 (Debian 12) does not know it.
+        found = await runner.run(
+            ["podman", "secret", "inspect", "--format", "{{.ID}}", name], check=False
+        )
         return found.code == 0
 
     async def discard_secret(self, runner: Runner, name: str) -> None:

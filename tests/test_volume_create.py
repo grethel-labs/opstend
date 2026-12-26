@@ -167,3 +167,21 @@ async def test_trying_a_failed_installation_again_still_refuses_it(state, monkey
     except Exception as exc:  # the host answers nothing else, so a later step may fail
         said = str(exc)
     assert ("already has a volume named" in said) is (state == "failed")
+
+
+async def test_a_stored_secret_is_replaced_on_podman_4_3_too():
+    """`secret exists` came after 4.3: asked that way, a secret that is there looks
+    absent, and storing it again fails with "secret name in use"."""
+
+    class Host(Podman43):
+        async def run(self, argv, **_kw):
+            self.calls.append(argv)
+            if argv[:3] == ["podman", "secret", "exists"]:
+                return Result(argv, 125, "", "Error: unrecognized command `podman secret exists`")
+            check(argv[0], argv[1:])
+            return Result(argv, 0, "abc\n", "")
+
+    host = Host()
+    plan = [Command(["podman", "secret", "create", "s", "-"], "Store", stdin_text="x", creates="s")]
+    await manager.execute(plan, host, SimpleNamespace())
+    assert ["podman", "secret", "rm", "s"] in host.calls
