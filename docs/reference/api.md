@@ -242,7 +242,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/network/explain` | viewer | How `src` reaches `dst` (optionally on `port`): the path through VLANs and the firewall, and what blocks it |
 | `POST /api/network/insights/{insight_id}/fix` | operator | Preview the job that fixes a network insight, if it has an automatic fix |
 | `GET /api/security` | viewer | Findings (vulnerabilities and hardening), most severe and most likely exploited first |
-| `POST /api/security/findings/{finding_id}/fix` | operator | Prepare the job that fixes a finding which has one (`action`) |
+| `POST /api/security/findings/{finding_id}/fix` | operator | Prepare the job that fixes a finding which has one (`action`, with `other` its second way out, `other_action`) |
 | `POST /api/updates/check` | operator | Ask now whether there is a newer OpsTend release |
 | `GET /api/updates` | viewer | Available updates and the coordinated rollout plan in waves |
 | `POST /api/rollouts` | operator | Preview a rollout job for all or the given update targets |
@@ -5113,14 +5113,16 @@ Role: **viewer**.
 
 ### `POST /api/security/findings/{finding_id}/fix`
 
-Prepare the job that fixes a finding which has one (`action`). Nothing changes
-until the job is approved; the answer is its preview.
+Prepare the job that fixes a finding which has one (`action`, with `other` its
+second way out, `other_action`). Nothing changes until the job is approved; the
+answer is its preview.
 
 Role: **operator**.
 
 | Parameter | In | Type | Required |
 | --- | --- | --- | --- |
 | `finding_id` | path | string | yes |
+| `other` | query | boolean |  |
 
 ## Zorec and consoles
 
