@@ -115,9 +115,7 @@ class Runner:
         ends with it, "ssh" that nobody can ask about it."""
         return "ssh" if self.ssh else None
 
-    async def commands(
-        self, key: str, stop: bool = False, seal: bool = False
-    ) -> list[bool] | None:
+    async def commands(self, key: str, stop: bool = False, seal: bool = False) -> list[bool] | None:
         """The commands of this key under way, each saying whether it may be stopped;
         with `stop`, those are stopped first. With `seal`, no further command of this key
         starts on the machine from now on. None: this machine cannot say (or seal)."""

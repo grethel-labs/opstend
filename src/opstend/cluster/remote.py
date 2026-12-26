@@ -43,9 +43,7 @@ class ClusterRunner(Runner):
     def machine(self) -> str | None:
         return self._node_id or None
 
-    async def commands(
-        self, key: str, stop: bool = False, seal: bool = False
-    ) -> list[bool] | None:
+    async def commands(self, key: str, stop: bool = False, seal: bool = False) -> list[bool] | None:
         url = self._url()
         if not url:
             raise ConnectionError("the node is not reachable")

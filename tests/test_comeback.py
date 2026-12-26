@@ -187,9 +187,7 @@ async def test_a_change_made_while_the_machine_was_asked_is_respected() -> None:
         fleet.store.put("workload", "app", doc("removed"))
         return True
 
-    await comeback.settle(
-        fleet.store, fleet.write, set(), removed_meanwhile, fleet.act, fleet.tell
-    )
+    await comeback.settle(fleet.store, fleet.write, set(), removed_meanwhile, fleet.act, fleet.tell)
     assert fleet.done == []
 
 

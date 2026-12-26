@@ -54,7 +54,7 @@ async def test_the_new_image_is_there_before_the_application_is_stopped(monkeypa
 
 async def test_a_registry_gone_after_the_trial_leaves_the_application_running(monkeypatch):
     log, store, ops = with_runner(monkeypatch, Registry, times=1)  # the trial gets it
-    with pytest.raises(RuntimeError, match="download|Download|no such host"):
+    with pytest.raises(RuntimeError, match="no such host"):
         await ops.update("notes", {"web": NEW})
     assert "a: registry away" in log
     assert not [x for x in ran(log, "podman rm") if x.split()[-1] == NAME]
@@ -65,8 +65,18 @@ async def test_a_registry_gone_after_the_trial_leaves_the_application_running(mo
 class CutOff(Updating):
     """The job's task is cancelled while the new version starts: the service stops."""
 
+    async def commands(self, key, stop=False, seal=False):
+        return None  # a machine that cannot seal
+
     async def run(self, argv, **kw):
-        if argv[:2] == ["podman", "create"] and NAME in argv and argv[-1].startswith(NEW) and not argv[argv.index("--network") + 1].startswith(("opstend-wl-vfy-", "opstend-wl-upd-")):
+        if (
+            argv[:2] == ["podman", "create"]
+            and NAME in argv
+            and argv[-1].startswith(NEW)
+            and not argv[argv.index("--network") + 1].startswith(
+                ("opstend-wl-vfy-", "opstend-wl-upd-")
+            )
+        ):
             raise asyncio.CancelledError
         return await super().run(argv, **kw)
 
@@ -92,3 +102,28 @@ async def test_an_update_cut_off_leaves_a_mark_that_brings_the_old_version_back(
     assert doc["state"] == "running"
     assert all(s["image"] != NEW for s in doc["services"])
     assert [x for x in log if "copy " in x], "its data is put back from that copy"
+
+
+async def test_nothing_starts_while_the_host_cannot_show_that_the_job_is_gone(monkeypatch):
+    log, store, ops = with_runner(monkeypatch, CutOff)
+    with inflight.tagged("job-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.update("notes", {"web": NEW})
+    del log[:]
+    await ops.recover(set())  # this host's runner cannot seal
+    assert not [x for x in log if "podman create" in x or "podman start" in x]
+    assert store.get("workload", "notes")["state"] == "failed"
+    assert "cannot make sure" in store.get("workload", "notes")["message"]
+
+
+@pytest.mark.parametrize("state", ["updating", "moving", "deploying"])
+async def test_a_state_left_by_an_earlier_version_is_said_and_nothing_is_started(
+    monkeypatch, state
+):
+    log, store, ops = setup(monkeypatch)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": state})
+    await ops.recover({"workload/notes"})
+    assert store.get("workload", "notes")["state"] == state, "a job is at work on it"
+    await ops.recover(set())
+    assert store.get("workload", "notes")["state"] == "failed"
+    assert "cut off" in store.get("workload", "notes")["message"]
+    assert not [x for x in log if "podman create" in x or "podman start" in x]

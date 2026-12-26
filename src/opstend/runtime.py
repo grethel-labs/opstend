@@ -3191,7 +3191,8 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             ops = self.backend.backup_ops()
-            await ops.recover(self._busy())
+            # A job of the leader before that is not taken up yet keeps its target.
+            await ops.recover(self._busy() | {j.target for j in self._interrupted()})
             said = await ops.say_what_was_not_written_back()
             if said:
                 await self.engine.explain(*said)

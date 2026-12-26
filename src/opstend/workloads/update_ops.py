@@ -35,9 +35,9 @@ from opstend.core.jobs import NOTE, StepFailed, Untouched
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
-    comeback,
     apply_settings,
     backups,
+    comeback,
     copying,
     manager,
     redefine,
@@ -50,7 +50,6 @@ from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
-from opstend.workloads.plan import match_devices
 from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
@@ -99,6 +98,10 @@ class NoVerdict(Untouched):
 
 def versions(images: dict[str, str]) -> str:
     return ", ".join(f"{name} {updates.reference(image)[1]}" for name, image in images.items())
+
+
+# States only a job at work gives an application.
+_LEFT_HALF_WAY = frozenset({"updating", "moving", "deploying"})
 
 
 class UpdateOps(BackupOps):
@@ -788,6 +791,60 @@ class UpdateOps(BackupOps):
             ),
         )
 
+    async def recover(self, busy: set[str]) -> None:
+        """Also bring back what a job that is gone had taken down (`comeback`), and say
+        of one an earlier version left half way that it was cut off."""
+        marked = {str(m["id"]) for m in self.store.list(comeback.KIND)}
+        await super().recover(busy | {f"workload/{x}" for x in marked})
+        await comeback.settle(self.store, self.write, busy, self._quiet, self.come_back, self._tell)
+        for doc in self.store.list("workload"):
+            ident = str(doc["id"])
+            if (
+                doc.get("state") not in _LEFT_HALF_WAY
+                or f"workload/{ident}" in busy
+                or ident in marked
+                or doc.get("environment") == "sandbox"
+                or self.store.get("relocation", ident)  # it has its own way back
+            ):
+                continue
+            message = tr(
+                "The job that was changing this application was cut off. Check whether it "
+                "runs, then deploy it again or restore a backup."
+            )
+            await self._state(ident, WorkloadState.FAILED, message)
+
+    async def _quiet(self, mark: comeback.Mark) -> bool | None:
+        try:
+            runner = self.side(mark.host_id)[0].runner
+        except Exception:  # its host is out of reach
+            return False
+        return await comeback.quiet(runner, mark)
+
+    async def _tell(self, mark: comeback.Mark, why: str) -> None:
+        said = {
+            "waiting": tr(
+                "A job that changed this application was cut off. OpsTend brings it back "
+                "as soon as it is sure that nothing of that job runs any more."
+            ),
+            "unproven": tr(
+                "A job that changed this application was cut off, and OpsTend cannot make "
+                "sure that nothing of it still runs. Check that on its computer, then "
+                "deploy the application again."
+            ),
+            "ask": tr(
+                "A job that changed this application was cut off while its data may have "
+                "been half changed. Nothing was started. Restore a backup."
+            ),
+            "failed": tr(
+                "A job that changed this application was cut off, and bringing it back "
+                "failed. Deploy it again or restore a backup."
+            ),
+        }[why]
+        doc = self.store.get("workload", mark.id)
+        if doc and doc.get("message") != said:
+            state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)
+            await self._state(mark.id, state, said)
+
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
         before = Workload.model_validate(mark.before)
@@ -799,8 +856,15 @@ class UpdateOps(BackupOps):
             await self._switch(after, before)
         else:
             await self._create_stopped(after, before)
+        if action == comeback.Action.RESTORE_BACKUP and not mark.was_running:
+            await self._stop_all(before)  # what was stopped stays stopped
         before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
         await self._put(before)
+
+    async def _stop_all(self, w: Workload) -> None:
+        backend, runner = backend_for(w), self.side(w.host_id or "")[0].runner
+        for name in reversed(backend.units(w)):
+            await backend.stop(runner, [name], grace=30, timeout=90, check=False)
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what

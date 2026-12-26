@@ -262,7 +262,14 @@ class Agent:
                     agent_rules.check_volume_source(source, seen.code, seen.stdout)
                 if name := agent_rules.renamed(argv):
                     seen = await runner.run(
-                        [argv[0], "container", "inspect", "--format", "{{json .Config.Labels}}", name],
+                        [
+                            argv[0],
+                            "container",
+                            "inspect",
+                            "--format",
+                            "{{json .Config.Labels}}",
+                            name,
+                        ],
                         check=False,
                         timeout=30,
                     )
@@ -511,9 +518,7 @@ class AgentRunner(Runner):
     def machine(self) -> str | None:
         return "local"
 
-    async def commands(
-        self, key: str, stop: bool = False, seal: bool = False
-    ) -> list[bool] | None:
+    async def commands(self, key: str, stop: bool = False, seal: bool = False) -> list[bool] | None:
         # An agent that does not answer must not hold up who asks.
         async with asyncio.timeout(40 if stop else 5):
             reader, writer = await self._connect()

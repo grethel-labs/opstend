@@ -100,6 +100,19 @@ async def clear(write: Write, workload_id: str) -> None:
     await write({"op": "delete", "kind": KIND, "id": workload_id})
 
 
+async def quiet(runner: Runner, mark: Mark) -> bool | None:
+    """Whether no command of the earlier run can act on this machine any more: its key is
+    sealed there first, then asked what runs (`Registry.seal`). None: it cannot be shown."""
+    if not mark.key:
+        return None
+    try:
+        found = await runner.commands(mark.key, seal=True)
+    except Exception as exc:  # out of reach: asked again later
+        log.info("could not ask about the commands of %s: %s", mark.id, exc)
+        return False
+    return None if found is None else not found
+
+
 async def settle(
     store: Store,
     write: Write,
@@ -114,10 +127,12 @@ async def settle(
     told why nothing was done: "waiting", "unproven", "ask" or "failed"."""
     for found in store.list(KIND):
         mark = Mark.model_validate(found)
-        if f"workload/{mark.id}" in busy or mark.asks:
+        if f"workload/{mark.id}" in busy:
             continue
         if decide(mark, store.get("workload", mark.id)) == Action.DROP:
             await clear(write, mark.id)
+            continue
+        if mark.asks:
             continue
         quiet = await prove_quiet(mark)
         if quiet is False:

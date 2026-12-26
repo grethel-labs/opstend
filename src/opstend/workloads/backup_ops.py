@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import contextlib
 import contextvars
+import functools
 import json
 import logging
 import re
@@ -27,8 +27,8 @@ from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
-    comeback,
     backups,
+    comeback,
     first_start,
     locations,
     manager,
@@ -1478,9 +1478,26 @@ class BackupOps:
         safety: Backup | None,
         side: Side,
     ) -> dict[str, Any]:
+        # While it still runs: what cannot be downloaded changes nothing.
+        if self.built is not None:
+            await self.built.ensure_workload(target, side.host_id)
+        await self._prepared(target, missing=False, start=False)
         await self._state(current.id, WorkloadState.RESTORING)
+        if safety is not None:  # without one there is no state to come back to
+            await comeback.put(
+                self.write,
+                comeback.Mark(
+                    id=current.id,
+                    key=inflight.key(),
+                    host_id=target.host_id or "",
+                    before=current.model_dump(mode="json"),
+                    after=target.model_dump(mode="json"),
+                    was_running=current.state != WorkloadState.STOPPED,
+                    backup=safety.id,
+                ),
+            )
         try:
-            await self._replace(current, target, record, storage)
+            await self._replace(current, target, record, storage, back=True)
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
@@ -1490,6 +1507,7 @@ class BackupOps:
             if isinstance(exc, asyncio.CancelledError):
                 raise  # the job was ended: it says so
             raise RuntimeError(message) from exc
+        await comeback.clear(self.write, current.id)
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
         target.has_data = True
@@ -1536,7 +1554,9 @@ class BackupOps:
                 when=safety.created_at,
             )
             await self._state(current.id, WorkloadState.FAILED, message)
+            await comeback.left_to_a_person(self.write, self.store, current.id)
             raise RuntimeError(message) from again
+        await comeback.clear(self.write, current.id)
         await self._state(current.id, current.state)
         return tr("Restoring failed; the application runs as before: {error}", error=why)
 
