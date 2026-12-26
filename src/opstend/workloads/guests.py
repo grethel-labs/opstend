@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
+from opstend.proxmox import on_node
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
@@ -92,7 +93,9 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
         guest = await pve.provision(
             w,
             server=server,
-            pve_node=str(host.get("name") or ""),
+            pve_node=own[1]
+            if (own := on_node.node_of(rt.store, host_id))
+            else str(host.get("name") or ""),
             bridge=_bridge(rt, host_id),
             log=log,
         )
