@@ -55,8 +55,8 @@ html[data-touring] [data-mark] { scroll-margin-top: 80px; }
 
 /* on a phone a warning's button goes under its words */
 @media (max-width: 699px) {
-  .banner:has([data-el="ops/own-backup"], [data-el="ops/first-steps"]) { flex-wrap: wrap; }
-  .banner > :is([data-el="ops/own-backup"], [data-el="ops/first-steps"]) { flex-basis: 100%; justify-content: center; white-space: nowrap; }
+  .banner:has([data-el="ops/own-backup"], [data-el="ops/first-steps"], [data-el="ops/own-update/open"]) { flex-wrap: wrap; }
+  .banner > :is([data-el="ops/own-backup"], [data-el="ops/first-steps"], [data-el="ops/own-update/open"]) { flex-basis: 100%; justify-content: center; white-space: nowrap; }
   .banner:has([data-el="ops/own-backup"]) > span { flex: 1; }
 }
 .sheet-part > .btn, .sheet-part > .text-link { justify-self: start; }

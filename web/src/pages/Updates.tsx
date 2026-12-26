@@ -126,7 +126,7 @@ function OwnRuleFields({ entries, reload }: { entries: Map<string, Entry>; reloa
   const draft = useDraft(entries, reload);
   return (
     <>
-      <Described draft={draft} id={RULE} look="chips" disabled={locked} />
+      <Described draft={draft} id={RULE} under={t("What OpsTend may do on its own")} look="chips" disabled={locked} />
       <Described draft={draft} id={WAIT} disabled={locked} />
       <Band id="updates/opstend/band" draft={draft} save={() => draft.save()} />
     </>
