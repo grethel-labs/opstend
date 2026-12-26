@@ -41,7 +41,7 @@ MIN_ID = 100
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "finish", "remove"]
+    action: Literal["create", "finish", "remove", "look"]
     vmid: int | None = Field(default=None, ge=MIN_ID)
     name: str = ""
     bridge: str = Field(default="", max_length=15)
@@ -162,8 +162,8 @@ def next_id(req: Request, run: Run) -> int:
     return int(str(run(["pvesh", "get", "/cluster/nextid"])).strip().strip('"'))
 
 
-def mac_of(run: Run, vmid: int) -> str:
-    node = run(["hostname"]).strip()
+def mac_of(run: Run, vmid: int, node: str = "") -> str:
+    node = node or run(["hostname"]).strip()
     config = shared._json(run, ["pvesh", "get", f"/nodes/{node}/qemu/{vmid}/config"]) or {}
     found = re.search(r"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})", str(config.get("net0") or ""))
     return found.group(1).lower() if found else ""
@@ -227,9 +227,30 @@ def finish(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid}
 
 
+def _holder(run: Run, vmid: int) -> dict[str, Any] | None:
+    """The VM or container that has this number now."""
+    found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+    return next((r for r in found if int(r["vmid"]) == vmid), None)
+
+
+def look(req: Request, run: Run) -> dict[str, Any]:
+    """What has this number: asked before a VM is removed for good."""
+    vmid = int(req.vmid or 0)
+    held = _holder(run, vmid)
+    if held is None:
+        return {"exists": False}
+    vm_ = held.get("type") != "lxc"
+    return {
+        "exists": True,
+        "ours": TAG in str(held.get("tags") or "").split(";"),
+        "name": str(held.get("name") or ""),
+        "mac": mac_of(run, vmid, str(held.get("node") or "")) if vm_ else "",
+    }
+
+
 def remove(req: Request, run: Run) -> dict[str, Any]:
     vmid = int(req.vmid or 0)
-    if vmid in ours(run):
+    if vmid in ours(run) and (not req.name or (_holder(run, vmid) or {}).get("name") == req.name):
         shared._destroy(run, vmid)
     _, folder = shared.files_storage(run)
     snippet_path(folder, vmid).unlink(missing_ok=True)
@@ -247,6 +268,8 @@ def handle(
         return create(req, run, read_meminfo, read_resolv)
     if req.action == "finish":
         return finish(req, run)
+    if req.action == "look":
+        return look(req, run)
     return remove(req, run)
 
 

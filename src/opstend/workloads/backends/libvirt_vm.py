@@ -157,10 +157,11 @@ class LibvirtVmBackend(vm.GuestBackend):
     async def deprovision(self, guest: Guest, *, purge: bool) -> None:
         """Without `purge` the guest is stopped and kept, with its data. With it, the node
         leaves the fleet and the guest and its disks are destroyed."""
-        await self.shutdown(guest)
-        if purge:
-            await self.fleet.remove_node(guest.node)
-            await self.fleet.on_server(guest.server, {"action": "remove", "name": guest.name}, 300)
+        if not purge:
+            await self.shutdown(guest)
+            return
+        await self.fleet.remove_node(guest.node)
+        await self.fleet.on_server(guest.server, {"action": "remove", "name": guest.name}, 300)
 
     # --- power ---------------------------------------------------------------------
 

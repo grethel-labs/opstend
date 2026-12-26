@@ -205,11 +205,14 @@ class ProxmoxVmBackend(vm.GuestBackend):
 
     async def deprovision(self, guest: Guest, *, purge: bool) -> None:
         """Without `purge` the VM is stopped and kept, with its data. With it, the node
-        leaves the fleet and the VM and both disks are destroyed."""
-        await self.shutdown(guest)
-        if purge:
-            await self.fleet.remove_node(guest.node)
-            await self.fleet.on_server(guest.server, {"action": "remove", "vmid": guest.vmid}, 300)
+        leaves the fleet and the VM and both disks are destroyed. The server stops it for
+        that itself, so a VM that does not answer goes too."""
+        if not purge:
+            await self.shutdown(guest)
+            return
+        await self.fleet.remove_node(guest.node)
+        request = {"action": "remove", "vmid": guest.vmid, "name": guest.name}
+        await self.fleet.on_server(guest.server, request, 300)
 
     # --- power ---------------------------------------------------------------------
 
@@ -267,8 +270,16 @@ class RuntimeFleet:
     """`Fleet` on the running OpsTend node: the fixed command on the server, the SSH join
     and the node's removal, as the Directory's VM does them."""
 
-    def __init__(self, rt: Any, job_id: str = "", title: str = "", command: str = COMMAND) -> None:
+    def __init__(
+        self,
+        rt: Any,
+        job_id: str = "",
+        title: str = "",
+        command: str = COMMAND,
+        leaving: str = "",
+    ) -> None:
         self.rt, self.job_id, self.title, self.command = rt, job_id, title, command
+        self.leaving = leaving  # the application being removed with its machine
 
     async def on_server(
         self, server: str, request: dict[str, Any], timeout: float
@@ -301,7 +312,12 @@ class RuntimeFleet:
         await directory_vm.drop_setup_login(address, host_key, private)
 
     async def remove_node(self, node_id: str) -> None:
-        await self.rt.remove_node(node_id)
+        if self.rt.store.get("node", node_id) is None:
+            return  # an earlier job got this far
+        if self.leaving:
+            await self.rt.remove_node(node_id, leaving=self.leaving)
+        else:
+            await self.rt.remove_node(node_id)
 
 
 def backend(context: dict[str, Any]) -> ProxmoxVmBackend:

@@ -291,6 +291,12 @@ und in jede virtuelle Maschine bei einer veröffentlichten Anwendung, einem UDP-
 Anwendung mit direktem Internetzugang und einem Port auf ihrem Host oder einer, die andere
 Anwendungen direkt oder als Dienst erreichen (oder die selbst andere direkt erreicht).
 
+**Entfernen und Daten löschen** nimmt eine für die Anwendung angelegte virtuelle Maschine mit,
+auch wenn die Maschine nicht mehr startet oder antwortet, sofern ihr Server bestätigt, dass es
+die ist, die OpsTend für diese Anwendung angelegt hat, und die alte Kopie, die ein Umzug
+zurückgelassen hat. Alles, was im Weg stehen könnte, wird vor dem ersten Löschen geprüft; ein
+Auftrag, der mittendrin abgebrochen ist, lässt sich erneut starten.
+
 ## Hochverfügbarkeit mit Proxmox
 
 **Systeme → Proxmox-Cluster** zeigt Quorum, Stimmen und geschützte VMs und Container.

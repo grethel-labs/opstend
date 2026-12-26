@@ -50,7 +50,7 @@ Run = shared.Run
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "address", "finish", "backup", "restore", "remove"]
+    action: Literal["create", "address", "finish", "backup", "restore", "remove", "look"]
     name: str = ""  # the guest's host name; its domain is opstend-<name>
     network: str = "default"
     memory_mb: int = Field(default=vm.Size.memory_mb, ge=512, le=65536)
@@ -311,6 +311,22 @@ def restore(req: Request, run: Run) -> dict[str, Any]:
     return {"name": req.name}
 
 
+def look(req: Request, run: Run) -> dict[str, Any]:
+    """What has this name: asked before a guest is removed for good. `virsh list` fails
+    where libvirt does not answer, which therefore never reads as "gone"."""
+    if req.domain not in run(["virsh", "list", "--all", "--name"]).split():
+        return {"exists": False}
+    found = re.search(
+        r"([0-9a-f]{2}(?::[0-9a-f]{2}){5})", run(["virsh", "domiflist", req.domain]).lower()
+    )
+    return {
+        "exists": True,
+        "ours": is_ours(run, req.domain),
+        "name": req.name,
+        "mac": found.group(1) if found else "",
+    }
+
+
 def remove(req: Request, run: Run) -> dict[str, Any]:
     _destroy(run, req)
     return {"name": req.name, "removed": True}
@@ -326,7 +342,7 @@ def handle(
         return create(req, run, read_meminfo)
     handler = {
         "address": address, "finish": finish, "backup": backup, "restore": restore,
-        "remove": remove,
+        "remove": remove, "look": look,
     }[req.action]  # fmt: skip
     return handler(req, run)
 
