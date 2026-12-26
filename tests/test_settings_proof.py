@@ -295,3 +295,12 @@ def test_no_later_time_is_set_for_what_asks_for_a_proof(api: Any) -> None:
     refused = api.post(f"/api/jobs/{job['id']}/start", json=later)
     assert refused.status_code == 409 and "later time" in refused.json()["detail"], refused.text
     assert api.get(f"/api/jobs/{job['id']}").json()["job"]["not_before"] is None
+
+
+def test_a_job_of_this_action_cannot_be_written_by_hand(api: Any) -> None:
+    program = robot_admin(api)
+    step = {"action": "settings.change_connection", "params": {"approved_by_a_person": False}}
+    before = len(api.get("/api/jobs").json())
+    answer = program.post("/api/jobs", json={"title": "x", "target": "settings", "steps": [step]})
+    assert answer.status_code == 422, answer.text
+    assert len(api.get("/api/jobs").json()) == before
