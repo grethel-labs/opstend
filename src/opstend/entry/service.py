@@ -2649,8 +2649,11 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 status.dns_ok = True
             elif v4:
                 known = bool(public_addresses(entry)) or not (host and _private(host.address))
+                # A public address in front of the network cannot be judged; one of the
+                # local network that is not the entry's leads elsewhere.
+                elsewhere = known or all(map(_private, v4))
                 status.dns_ok = (
-                    True if all(a in accepted for a in v4) else (False if known else None)
+                    True if all(a in accepted for a in v4) else (False if elsewhere else None)
                 )
             else:
                 status.dns_ok = False
