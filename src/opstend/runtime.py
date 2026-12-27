@@ -177,6 +177,7 @@ from opstend.workloads import (
     emergency,
     engines,
     fence,
+    guest_door,
     guests,
     holdback,
     ingress,
@@ -450,6 +451,8 @@ class Runtime:
         self.vault.nodes_ready = lambda: secretstore.nodes_ready(self)  # type: ignore[attr-defined]
         self.catalog = load_builtin()
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
+        # Where the heartbeats of the other nodes arrive from (see workloads.guest_door).
+        self.seen_from: dict[str, str] = {}
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
         if joined.get("peers") and not self.store.meta("peers"):
@@ -3279,6 +3282,8 @@ class Runtime:
             await subscribed.seal_names(self)  # account names in the clear move (#888)
             await refile.refile(self)  # a sandbox's secrets follow the application (#878)
         # A fresh host can still join a fleet whose provider is already running.
+        if not self.demo:
+            await guest_door.reconcile(self)  # nodes in virtual machines on libvirt (#926)
         configured = self.demo or not self.fresh()
         if configured:
             await vulndata.settle(self)

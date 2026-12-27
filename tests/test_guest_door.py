@@ -1,0 +1,159 @@
+"""A node inside a virtual machine on libvirt is behind NAT: its server passes its cluster
+port on to it, and lets only the addresses of the fleet's nodes through (#926)."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from opstend.workloads import guest_door
+
+
+class Store:
+    def __init__(self, nodes, workloads, peers):
+        self.kinds = {"node": nodes, "workload": workloads}
+        self.metas = {"peers": json.dumps(peers)}
+
+    def list(self, kind):
+        return list(self.kinds.get(kind, []))
+
+    def get(self, kind, key):
+        return next((d for d in self.kinds.get(kind, []) if d["id"] == key), None)
+
+    def meta(self, key):
+        return self.metas.get(key)
+
+    def version(self, kind, key):
+        return 0
+
+
+def node(name, address, **more):
+    return {"id": name, "name": name, "address": address, "host_id": f"linux:{name}", **more}
+
+
+def fleet(monkeypatch, *, answer=None):
+    vm = node("opr-mqtt", "192.168.122.50", labels={"role": "guest-vm"})
+    nodes = [node("server", "10.0.0.1"), node("other", "10.0.0.2"), vm]
+    guest = {"kind": "libvirt-vm", "node": "opr-mqtt", "server": "server",
+             "address": "192.168.122.50"}  # fmt: skip
+    store = Store(
+        nodes,
+        [{"id": "mqtt", "guest": guest}],
+        {"other": "https://10.0.0.2:47471", "opr-mqtt": "https://192.168.122.50:47471"},
+    )
+    asked = []
+
+    async def ask(side, **request):
+        asked.append(request)
+        if request["action"] == "node-close":
+            return {}
+        return {"port": 47500, "firewall": "", "opened": False, **(answer or {})}
+
+    async def write(op):
+        assert op["op"] == "meta"
+        store.metas[op["key"]] = op["value"]
+
+    monkeypatch.setattr(guest_door.guest_reach, "ask", ask)
+    monkeypatch.setattr(guest_door.guest_reach, "side_of", lambda rt, host: (host, None))
+    return SimpleNamespace(store=store, write=write, seen_from={}), asked
+
+
+def peers(rt):
+    return json.loads(rt.store.meta("peers"))
+
+
+async def test_the_fleet_reaches_the_node_through_its_server(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    (request,) = asked
+    assert request["action"] == "node-open"
+    assert (request["listen"], request["target"]) == ("10.0.0.1", "192.168.122.50")
+    assert request["sources"] == ["10.0.0.1", "10.0.0.2"]
+    assert request["open_port"] is False  # nobody has approved an opening
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
+    assert peers(rt)["other"] == "https://10.0.0.2:47471"
+
+
+async def test_nothing_is_asked_again_while_nothing_changes(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    assert len(asked) == 1
+
+
+async def test_every_address_a_node_really_comes_from_is_let_through(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    rt.seen_from = {"other": "fd00::2", "opr-mqtt": "172.16.9.9", "stranger": "8.8.8.8"}
+    await guest_door.reconcile(rt)
+    # what a node says about itself is not asked, and neither is a stranger or the guest
+    assert asked[-1]["sources"] == ["10.0.0.1", "10.0.0.2", "fd00::2"]
+    assert asked[-1]["listen_port"] == 47500
+    rt.seen_from = {}  # a new leader has seen nobody yet: what was let through stays
+    await guest_door.reconcile(rt)
+    assert len(asked) == 2
+
+
+async def test_a_node_in_a_machine_on_the_same_server_comes_from_its_guest_address(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    rt.store.kinds["node"].append(node("opr-wiki", "192.168.122.51", labels={"role": "guest-vm"}))
+    rt.store.kinds["workload"].append(
+        {"id": "wiki", "guest": {"kind": "libvirt-vm", "node": "opr-wiki", "server": "server",
+                                 "address": "192.168.122.51"}}
+    )  # fmt: skip
+    await guest_door.reconcile(rt)
+    assert "192.168.122.51" in asked[0]["sources"]
+    assert "192.168.122.50" not in asked[0]["sources"]
+
+
+async def test_a_node_that_is_gone_loses_its_port(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    rt.store.kinds["node"].pop()
+    await guest_door.reconcile(rt)
+    assert asked[-1] == {"action": "node-close", "workload": "opr-mqtt"}
+    assert json.loads(rt.store.meta(guest_door.META)) == {}
+
+
+async def test_a_server_that_is_away_is_asked_again_later(monkeypatch):
+    rt, _ = fleet(monkeypatch)
+
+    async def away(side, **request):
+        raise ConnectionError("away")
+
+    working = guest_door.guest_reach.ask
+    monkeypatch.setattr(guest_door.guest_reach, "ask", away)
+    await guest_door.reconcile(rt)
+    assert peers(rt)["opr-mqtt"] == "https://192.168.122.50:47471"
+    monkeypatch.setattr(guest_door.guest_reach, "ask", working)
+    await guest_door.reconcile(rt)
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
+
+
+async def test_a_join_that_reset_the_address_is_put_right_without_asking_the_server(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    await rt.write({"op": "meta", "key": "peers", "value": json.dumps({})})
+    await guest_door.reconcile(rt)
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500" and len(asked) == 1
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_the_firewall_is_opened_only_where_it_was_approved_once(monkeypatch, approved):
+    answer = {"firewall": "ufw", "opened": approved}
+    rt, asked = fleet(monkeypatch, answer=answer)
+    await guest_door.reconcile(rt, approved=frozenset({"opr-mqtt"} if approved else ()))
+    rt.seen_from = {"other": "fd00::2"}
+    await guest_door.reconcile(rt)
+    assert [r["open_port"] for r in asked] == [approved, approved]
+    assert guest_door.kept_shut(rt.store) == ({} if approved else {"opr-mqtt": "server"})
+
+
+async def test_a_new_machine_has_its_port_before_its_application_is_recorded(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    guest = rt.store.kinds["workload"].pop()["guest"]
+    await guest_door.open_new(rt, guest["node"], guest["server"], guest["address"])
+    assert asked[-1]["open_port"] is True
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
+    await guest_door.reconcile(rt)
+    assert len(asked) == 1
