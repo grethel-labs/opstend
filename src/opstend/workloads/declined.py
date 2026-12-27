@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
 from opstend.logtext import one_line
-from opstend.proxmox import on_node
+from opstend.workloads import guests
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -97,8 +97,7 @@ async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> 
     adapter = rt.proxmox_adapter_for(host_id)
     if adapter is None:
         return 0
-    own = on_node.node_of(rt.store, host_id)
-    node = str((rt.store.get("host", host_id) or {}).get("name") or "") if own is None else own[1]
+    node = guests.proxmox_place(rt, host_id)["pve_node"]
     try:
         found = await adapter.get("/cluster/resources?type=vm")
         name = _guest_name(doc)
