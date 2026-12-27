@@ -106,6 +106,11 @@ async def _discard(reader: asyncio.StreamReader, seconds: float) -> None:
         pass
 
 
+def _left(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
+    """Whether who asked has closed the connection."""
+    return reader.at_eof() or writer.is_closing()
+
+
 def check(argv: list[str]) -> None:
     """Refuse what would let the service user do more as root than OpsTend does; the
     rules per program are in `agent_rules`.
@@ -282,13 +287,14 @@ class Agent:
                 command = list(req["command"])
                 check(command)
                 key = str(req.get("key") or "")
-                run_id = packages.find(command, key, self.runs, ended=True)
+                run_id = packages.find(command, key, self.runs)
                 if run_id is None:
                     raise _NotAttached
                 answer = await self._answer(run_id, command)
                 writer.write(json.dumps(answer).encode() + b"\n")
                 await writer.drain()
-                packages.delivered(run_id, self.runs)
+                if not _left(reader, writer):
+                    packages.delivered(run_id, self.runs)
                 writer.close()
                 return
             key = req.get("key")
@@ -339,7 +345,8 @@ class Agent:
                 out: dict[str, Any] | None = None
                 if self.runner is None and stdin is None and packages.changes_packages(argv):
                     job = key if isinstance(key, str) else ""
-                    out = await self._package_run(argv, env, limit, job, noted)
+                    gone = functools.partial(_left, reader, writer)
+                    out = await self._package_run(argv, env, limit, job, noted, gone)
                     fetched = out.pop("run", "") if out else ""
                 if out is None:
                     result = await runner.run(
@@ -367,7 +374,8 @@ class Agent:
             out = {"code": 1, "stdout": "", "stderr": f"agent error: {type(exc).__name__}"}
         writer.write(json.dumps(out).encode() + b"\n")
         await writer.drain()
-        if fetched:
+        # Whoever is gone by now asks again: the result stays for that (`attach`).
+        if fetched and not _left(reader, writer):
             packages.delivered(fetched, self.runs)
         writer.close()
 
@@ -378,22 +386,18 @@ class Agent:
         limit: float,
         key: str,
         noted: Callable[[], None] | None,
+        gone: Callable[[], bool],
     ) -> dict[str, Any] | None:
         """A command that changes packages, run so that a restart of this agent does not
         cut it off. None where that cannot be: then it runs like every other."""
-        manager = packages.changes_packages(argv) or ""
-        repaired = False
         env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"), **env}
         async with self.starting:
             run_id = await asyncio.to_thread(packages.find, argv, key, self.runs)
-            if run_id is None:
-                await packages.others_done(self.runs, min(limit, packages.WAIT_FOR_OTHERS))
-                try:
-                    repaired = await asyncio.to_thread(packages.repair, manager)
-                except packages.NotRepaired as exc:
-                    text = f"packages are half installed; run {exc}"
-                    about = {"unrepaired": str(exc)}
-                    return {"code": 1, "stdout": "", "stderr": text, "about": about}
+            if run_id is not None:
+                log.info("agent takes the run of %s that is there", argv[:3])
+            elif gone():  # nothing starts that nobody waits for
+                raise ConnectionError("who asked is gone")
+            else:
                 packages.sweep(self.runs)
                 run_id = packages.new_id()
                 start = functools.partial(
@@ -409,11 +413,7 @@ class Agent:
                 if not await asyncio.to_thread(start):
                     log.warning("no run of its own for %s: run like any command", argv[:3])
                     return None
-            else:
-                log.info("agent waits for the run of %s that is under way", argv[:3])
         out = await self._answer(run_id, argv, key=key, limit=limit, noted=noted)
-        if repaired:
-            out["about"] = {"repaired": True}
         return out | {"run": run_id}
 
     async def _answer(
@@ -437,7 +437,8 @@ class Agent:
         finally:
             if ident:
                 self.registry.remove(ident)
-        return {"code": done.code, "stdout": done.stdout, "stderr": done.stderr}
+        out: dict[str, Any] = {"code": done.code, "stdout": done.stdout, "stderr": done.stderr}
+        return out | ({"about": done.about} if done.about else {})
 
     def volume_command(self, direction: str, volume: str) -> list[str]:
         from opstend.workloads.plan import OPSTEND

@@ -2,6 +2,7 @@
 (#970). The runs here are real processes without systemd."""
 
 import asyncio
+import json
 import os
 import ssl
 import subprocess
@@ -198,32 +199,30 @@ def test_a_lock_somebody_holds_is_seen(tmp_path, take):
 
 
 def dpkg(audit: bytes, configure: int, ran: list):
-    def call(argv, **kw):
+    def run(argv):
         ran.append(argv)
-        if "--audit" in argv:
-            return subprocess.CompletedProcess(argv, 0, audit, b"")
-        return subprocess.CompletedProcess(argv, configure, b"", b"")
+        return (0, audit) if "--audit" in argv else (configure, b"")
 
-    return call
+    return run
 
 
 def test_a_half_installed_computer_is_repaired_and_says_so():
     ran: list = []
-    assert packages.repair("apt-get", call=dpkg(b"half configured", 0, ran), held=lambda: False)
+    assert packages.repair("apt-get", dpkg(b"half configured", 0, ran), held=lambda: False)
     assert ran[-1][-2:] == ["--configure", "-a"]
-    assert not packages.repair("apt-get", call=dpkg(b"", 0, ran), held=lambda: False)
+    assert not packages.repair("apt-get", dpkg(b"", 0, ran), held=lambda: False)
     assert "half installed" in str(packages.repaired_note())
 
 
 def test_a_repair_that_fails_names_the_command():
     with pytest.raises(packages.NotRepaired, match="--configure -a") as raised:
-        packages.repair("apt-get", call=dpkg(b"broken", 1, []), held=lambda: False)
+        packages.repair("apt-get", dpkg(b"broken", 1, []), held=lambda: False)
     assert str(raised.value) in str(packages.not_repaired(str(raised.value)))
 
 
 def test_nothing_is_repaired_while_somebody_else_works_on_the_packages():
     ran: list = []
-    assert not packages.repair("apt-get", call=dpkg(b"half", 0, ran), held=lambda: True)
+    assert not packages.repair("apt-get", dpkg(b"half", 0, ran), held=lambda: True)
     assert ran == []
 
 
@@ -235,11 +234,10 @@ def test_the_same_command_is_waited_for_and_not_started_twice(tmp_path):
     assert packages.find(argv, "another job", runs) == run_id
     assert packages.find([*argv, "x"], "job", runs) is None
     assert packages.wait(run_id, runs, pause=0.05).stdout.strip() == "once"
-    # Ended: only the job that lost the connection is given it.
-    assert packages.find(argv, "job", runs) is None
-    assert packages.find(argv, "job", runs, ended=True) == run_id
-    assert packages.find(argv, "another job", runs, ended=True) is None
-    assert packages.find(argv, "", runs, ended=True) is None
+    # Ended and not fetched: only its own job is given it.
+    assert packages.find(argv, "job", runs) == run_id  # its answer never arrived
+    assert packages.find(argv, "another job", runs) is None
+    assert packages.find(argv, "", runs) is None
 
 
 def test_a_run_that_vanished_has_failed(tmp_path):
@@ -383,3 +381,47 @@ async def test_a_node_that_restarts_is_asked_for_its_run_never_to_run_again(monk
     with pytest.raises(httpx.ReadError):
         await runner.run(["uname"])
     assert asked[-1] == "/cluster/exec"
+
+
+def test_repairing_and_waiting_count_against_the_runs_limit(tmp_path, monkeypatch):
+    """What comes before the command takes from the same time: past it, the command is
+    not started at all."""
+    began = tmp_path / "began"
+    monkeypatch.setattr(packages, "changes_packages", lambda argv: "apt-get")
+    monkeypatch.setattr(packages, "lock_held", lambda: True)
+    folder = tmp_path / packages.new_id()
+    folder.mkdir()
+    packages.watch([str(folder), "1", "1", "touch", str(began)])
+    assert (folder / "ended").read_text() == "timeout 124"
+    assert not began.exists()
+
+
+def test_what_the_repair_said_is_part_of_the_result(tmp_path, monkeypatch):
+    monkeypatch.setattr(packages, "changes_packages", lambda argv: "apt-get")
+    monkeypatch.setattr(packages, "lock_held", lambda: False)
+    monkeypatch.setattr(packages, "repair", lambda manager, run: True)
+    run_id = packages.new_id()
+    folder = tmp_path / run_id
+    folder.mkdir()
+    (folder / "run").write_text("{}")
+    packages.watch([str(folder), "30", "1", "true"])
+    done = packages.result(run_id, tmp_path)
+    assert done and (done.code, done.about) == (0, {"repaired": True})
+
+
+async def test_a_result_nobody_received_stays_for_attaching(tmp_path, apk, agent):
+    """The one who asked goes just before the run ends: the result is there afterwards."""
+    path = agent()
+    await until(path.exists)
+    _reader, writer = await asyncio.open_unix_connection(str(path))
+    request = {"argv": ["apk", "add", "one"], "key": "job", "timeout": 60}
+    writer.write(json.dumps(request).encode() + b"\n")
+    await writer.drain()
+    await until(lambda: lines(apk) == ["start one"])
+    writer.close()
+    await until(lambda: list((tmp_path / "runs").glob("*/ended")))
+    await asyncio.sleep(1)
+    with inflight.tagged("job", False):
+        data = await AgentRunner(path).attach(["apk", "add", "one"], ConnectionError("lost"))
+    assert data["stdout"] == "added one\n"
+    assert lines(apk) == ["start one", "end one"]

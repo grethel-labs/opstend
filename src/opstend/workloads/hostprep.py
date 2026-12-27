@@ -81,14 +81,9 @@ def _run(argv: list[str]) -> None:
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}
     if argv[0] == "apt-get":
         argv = [argv[0], *APT_LOCK, *argv[1:]]
-    if os.geteuid() == 0 and (manager := packages.changes_packages(argv)):
+    if os.geteuid() == 0 and packages.changes_packages(argv):
         # As the agent's own runs: not cut off by a restart of the agent that started
         # this command, and a computer left half installed is finished first.
-        try:
-            packages.repair(manager)
-        except packages.NotRepaired as exc:
-            text = f"packages are half installed; run {exc}".encode()
-            raise subprocess.CalledProcessError(1, argv, stderr=text) from None
         if (done := packages.run_to_end(argv, env, PACKAGE_LIMIT)) is not None:
             if done.code:
                 raise subprocess.CalledProcessError(done.code, argv, stderr=done.stderr.encode())

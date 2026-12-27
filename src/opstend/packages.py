@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -24,6 +25,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -99,6 +101,7 @@ class Done:
     code: int
     stdout: str
     stderr: str
+    about: dict[str, object] | None = None  # what the run did besides (`heard`)
 
 
 def _digest(key: str) -> str:
@@ -125,65 +128,10 @@ def environment_file(env: Mapping[str, str]) -> str:
     )
 
 
-# Watches a run: its limit, and how it ended. Not a shell: what a shell starts in the
-# background ignores SIGINT. A run past its limit is asked to stop (apt finishes the
-# package it is at); then everything it still runs is ended. apt runs dpkg in a session of
-# its own, so that is the tree of processes, not a group. A daemon a package's script
-# started has left the tree and stays, as does anything after a run in time.
-_WATCH = """
-import os, signal, subprocess, sys
-ended, limit, gentle, *argv = sys.argv[1:]
-
-def tree(root):
-    children = {}
-    for entry in os.listdir("/proc"):
-        try:
-            with open(f"/proc/{int(entry)}/stat") as f:
-                parent = int(f.read().rsplit(")", 1)[1].split()[1])
-        except (ValueError, OSError):
-            continue
-        children.setdefault(parent, []).append(int(entry))
-    found = [root]
-    for pid in found:
-        found += children.get(pid, [])
-    return found
-
-def send(pid, what):
-    try:
-        os.kill(pid, what)
-    except ProcessLookupError:
-        pass
-
-child = subprocess.Popen(argv)
-# Asked to stop from outside (the computer shuts down): the same to the run.
-for asked in (signal.SIGINT, signal.SIGTERM):
-    signal.signal(asked, lambda *_: child.send_signal(signal.SIGINT))
-late = False
-try:
-    code = child.wait(float(limit))
-except subprocess.TimeoutExpired:
-    late = True
-    child.send_signal(signal.SIGINT)
-    try:
-        code = child.wait(float(gentle))
-    except subprocess.TimeoutExpired:
-        running = tree(child.pid)
-        for pid in running:
-            send(pid, signal.SIGSTOP)
-        for pid in tree(child.pid):
-            send(pid, signal.SIGKILL)
-        code = child.wait()
-how = "timeout" if late else "exited" if code >= 0 else "killed"
-with open(ended + ".new", "w") as f:
-    f.write(f"{how} {abs(code)}")
-os.replace(ended + ".new", ended)
-"""
-
-
 def watched(argv: Sequence[str], limit: float, folder: Path) -> list[str]:
-    """`argv` under the watcher, which writes how it ended into `folder`."""
-    watch = [sys.executable, "-I", "-c", _WATCH, str(folder / "ended")]
-    return [*watch, str(limit), str(GENTLE_FOR), *argv]
+    """`argv` under the watcher (`watch`), which writes how it ended into `folder`."""
+    watcher = [sys.executable, "-I", "-m", "opstend.packages", str(folder)]
+    return [*watcher, str(limit), str(GENTLE_FOR), *argv]
 
 
 def unit_command(run_id: str, argv: Sequence[str], limit: float, folder: Path) -> list[str]:
@@ -297,7 +245,11 @@ def result(run_id: str, runs: Path = RUNS) -> Done | None:
         return None
     # Past its limit or killed: no success, whatever it said when asked to stop.
     code = int(status) if how == "exited" and status.isdigit() else 124
-    return Done(code, _tail(folder / "out"), _tail(folder / "err"))
+    try:
+        about = json.loads((folder / "about").read_text())
+    except (OSError, ValueError):
+        about = None
+    return Done(code, _tail(folder / "out"), _tail(folder / "err"), about)
 
 
 def forget(run_id: str, runs: Path = RUNS) -> None:
@@ -403,25 +355,20 @@ class NotRepaired(RuntimeError):
 
 def repair(
     manager: str,
+    run: Callable[[list[str]], tuple[int, bytes]],
     *,
-    call: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
     held: Callable[[], bool] = lock_held,
 ) -> bool:
     """Before a run: finish what an earlier one was cut off in. True when something was
     finished. Raises `NotRepaired` when it could not be. Never while somebody else works
-    on the packages."""
-    env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
-
-    def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[bytes]:
-        return call(argv, env=env, capture_output=True, timeout=timeout, check=False)
-
+    on the packages. `run` carries a command out and answers its code and output."""
     if manager not in ("apt-get", "apt", "dpkg") or held():
         return False
-    audit = run(["dpkg", "--audit"], 60)
-    if audit.returncode or not audit.stdout.strip():
+    code, broken = run(["dpkg", "--audit"])
+    if code or not broken.strip():
         return False
     argv = ["dpkg", "--force-confold", "--configure", "-a"]
-    if run(argv, 1800).returncode:
+    if run(argv)[0]:
         raise NotRepaired(shlex.join(argv))
     return True
 
@@ -455,10 +402,10 @@ WAIT_FOR_OTHERS = 300.0
 _WAITING: collections.Counter[str] = collections.Counter()
 
 
-def find(argv: Sequence[str], key: str, runs: Path = RUNS, *, ended: bool = False) -> str | None:
-    """A run of exactly this command to wait for instead of starting one beside it: one
-    that has not ended, whoever asked for it. With `ended`, for who lost the connection
-    while waiting: also one of the same job (`key`) that ended meanwhile."""
+def find(argv: Sequence[str], key: str, runs: Path = RUNS) -> str | None:
+    """A run of exactly this command to take instead of starting one beside it or again:
+    one that has not ended, whoever asked for it, or one of the same job (`key`) that
+    ended and whose answer never reached it."""
     wanted, mine = shlex.join(argv), _digest(key)
     live = {r.id for r in running(runs) if r.command == wanted}
     newest: tuple[float, str] | None = None
@@ -470,7 +417,7 @@ def find(argv: Sequence[str], key: str, runs: Path = RUNS, *, ended: bool = Fals
             since = float(said["since"])
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        done = ended and theirs and (folder / "ended").exists()
+        done = theirs and (folder / "ended").exists()
         if matches and (folder.name in live or done) and (newest is None or since > newest[0]):
             newest = (since, folder.name)
     return newest[1] if newest else None
@@ -531,15 +478,6 @@ def delivered(run_id: str, runs: Path = RUNS) -> None:
         forget(run_id, runs)
 
 
-async def others_done(runs: Path = RUNS, within: float = WAIT_FOR_OTHERS) -> None:
-    """Wait while another run, ours or not, works on the packages."""
-    until = time.monotonic() + within
-    while time.monotonic() < until:
-        if not await asyncio.to_thread(lambda: running(runs) or lock_held()):
-            return
-        await asyncio.sleep(1)
-
-
 def run_to_end(
     argv: Sequence[str], env: Mapping[str, str], limit: float, runs: Path = RUNS
 ) -> Done | None:
@@ -551,3 +489,131 @@ def run_to_end(
     done = wait(run_id, runs)
     forget(run_id, runs)
     return done
+
+
+def _tree(root: int) -> list[int]:
+    """A process and everything that came from it and still hangs on it."""
+    children: dict[int, list[int]] = {}
+    for entry in os.listdir("/proc"):
+        try:
+            fields = Path(f"/proc/{int(entry)}/stat").read_text().rsplit(")", 1)[1].split()
+        except (ValueError, OSError):
+            continue
+        children.setdefault(int(fields[1]), []).append(int(entry))
+    found = [root]
+    for pid in found:
+        found += children.get(pid, [])
+    return found
+
+
+def _send(pid: int, what: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, what)
+
+
+class _Watch:
+    """One run from inside its unit (or session): everything it does counts against one
+    limit, so nothing starts that nobody waits for any more.
+
+    A command past the limit is asked to stop (apt finishes the package it is at), and
+    then everything it still runs is ended. apt runs dpkg in a session of its own, so
+    that is the tree of processes, not a group. A daemon a package's script started has
+    left the tree and stays, as does anything after a command in time.
+    """
+
+    def __init__(self, folder: Path, limit: float, gentle: float) -> None:
+        self.folder, self.gentle = folder, gentle
+        self.deadline = time.monotonic() + limit
+        self.late = self.asked = False
+        self.child: subprocess.Popen[bytes] | None = None
+
+    def asked_to_stop(self, *_: object) -> None:
+        self.asked = True
+        if self.child is not None:
+            self.child.send_signal(signal.SIGINT)
+
+    def left(self) -> float:
+        return self.deadline - time.monotonic()
+
+    def command(self, argv: list[str], stdout: int | None = None) -> tuple[int, bytes]:
+        if self.asked or self.left() <= 0:
+            self.late = True
+            return 124, b""
+        child = self.child = subprocess.Popen(argv, stdout=stdout)
+        try:
+            out, _ = child.communicate(timeout=self.left())
+        except subprocess.TimeoutExpired:
+            self.late = True
+            child.send_signal(signal.SIGINT)
+            try:
+                out, _ = child.communicate(timeout=self.gentle)
+            except subprocess.TimeoutExpired:
+                for pid in _tree(child.pid):
+                    _send(pid, signal.SIGSTOP)
+                for pid in _tree(child.pid):
+                    _send(pid, signal.SIGKILL)
+                out, _ = child.communicate()
+        self.child = None
+        return child.returncode, out or b""
+
+    def wait_for_others(self) -> None:
+        """While somebody else works on the packages: a run of ours that was started
+        before this one, unattended-upgrades or a person."""
+        runs = self.folder.parent
+        mine = (_since(self.folder), self.folder.name)
+        until = min(time.monotonic() + WAIT_FOR_OTHERS, self.deadline)
+        while time.monotonic() < until and not self.asked:
+            earlier = [r for r in running(runs) if (r.since, r.id) < mine]
+            if not earlier and not lock_held():
+                return
+            time.sleep(1)
+
+    def say(self, name: str, text: str) -> None:
+        part = self.folder / f".{name}"
+        part.write_text(text)
+        os.replace(part, self.folder / name)
+
+    def run(self, argv: list[str]) -> None:
+        code = 0
+        if manager := changes_packages(argv):
+            self.wait_for_others()
+
+            def quietly(command: list[str]) -> tuple[int, bytes]:
+                audit = command[1:2] == ["--audit"]
+                return self.command(command, subprocess.PIPE if audit else subprocess.DEVNULL)
+
+            try:
+                if repair(manager, quietly):
+                    self.say("about", json.dumps({"repaired": True}))
+            except NotRepaired as exc:
+                self.say("about", json.dumps({"unrepaired": str(exc)}))
+                print(f"packages are half installed; run {exc}", file=sys.stderr, flush=True)
+                self.say("ended", "exited 1")
+                return
+        code, _ = self.command(argv)
+        how = "timeout" if self.late else "exited" if code >= 0 else "killed"
+        self.say("ended", f"{how} {abs(code)}")
+
+
+def _since(folder: Path) -> float:
+    try:
+        return float(json.loads((folder / "run").read_text())["since"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0.0
+
+
+def watch(args: Sequence[str]) -> None:
+    """`python -m opstend.packages <folder> <limit> <gentle> <command…>`"""
+    folder, limit, gentle, *argv = args
+    run = _Watch(Path(folder), float(limit), float(gentle))
+    # Asked to stop from outside (the computer shuts down): the same to the command.
+    before = {s: signal.signal(s, run.asked_to_stop) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        run.run(argv)
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+
+
+if __name__ == "__main__":
+    watch(sys.argv[1:])
