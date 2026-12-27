@@ -126,6 +126,25 @@ async def test_the_preview_says_what_becomes_of_the_record(public):
     assert await names.leaving("media.example.org", "x") is None
 
 
+async def test_an_application_in_a_vm_is_named_by_the_server_it_is_reached_on(public):
+    rt, _, names = public
+    await put(rt, "host", "linux:server", {"id": "linux:server", "name": "server",
+                                          "platform": "linux", "address": "10.10.1.70"})  # fmt: skip
+    app = workload("vm-app", "Notes", [{"container": 8080, "exposure": "lan"}])
+    app |= {"host_id": "libvirt:inner", "guest": {"forwarded": {"way": "host",
+                                                               "host": "linux:server"}}}  # fmt: skip
+    await put(rt, "workload", "vm-app", app)
+    await put(rt, "host", "libvirt:inner", {"id": "libvirt:inner", "name": "inner",
+                                            "platform": "linux", "address": "192.168.122.5"})  # fmt: skip
+    await round_of(rt)
+    name = f"notes.{ZONE}"
+    said = await names.planned(name)
+    assert (said["before"], said["ports"]) == ("server", [8080])
+    await names.hold(name)
+    doc = await live(rt, name)
+    assert await names.leaving(name, doc["id"]) == {"name": name, "after": "back", "host": "server"}
+
+
 async def test_a_right_record_by_hand_stays_the_persons(public):
     rt, ipa, names = public
     ipa.records["media"] = [ENTRY]

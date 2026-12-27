@@ -179,7 +179,7 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
     if op == "forward":  # the host passes its ports on to the machine as they are now
         from opstend.workloads import guest_reach
 
-        await guest_reach.reach(rt, w)
+        await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "make":
         return await make(rt, w, str(params["host"]))
@@ -200,6 +200,18 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
                 lv = libvirt_vm.LibvirtVmBackend(None, rt.runner_for)
                 await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
             await _machine_ready(rt, str(w.guest["host"]))
+            # Its record is there from before: what follows needs its agent to answer.
+            from opstend.workloads import relocate_job
+
+            if runner := rt.host_runner(str(w.guest["host"])):
+                try:  # for relocate_job.BOOT_WAIT_S at most
+                    await relocate_job._answers(runner)
+                except Exception as exc:
+                    text = tr(
+                        "The virtual machine of {name} did not answer after it was started again.",
+                        name=w.name,
+                    )
+                    raise JobError(text) from exc
         return {}
     if op == "shared":  # the sandbox entries that name this application's machine
         sandboxes = {

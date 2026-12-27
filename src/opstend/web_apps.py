@@ -77,10 +77,13 @@ def _application(
         for s in w.services
     )
     local_url = None
-    if offered and host and host.address:
-        bind = w.bind(host.address)
+    at = host  # its server, where that passes the ports of its virtual machine on
+    if w.reached_on() != w.host_id and (doc := rt.store.get("host", str(w.reached_on()))):
+        at = Host.model_validate(doc)
+    if offered and at and at.address:
+        bind = w.bind(at.address)
         if bind == "0.0.0.0":  # noqa: S104 - compared, not bound
-            bind = host.address
+            bind = at.address
         https = web.https if web else bool(pub and pub.upstream_https)
         local_url = f"{'https' if https else 'http'}://{bind}:{w.host_port(port)}"
         local_url += path if path != "/" else ""

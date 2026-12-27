@@ -506,7 +506,7 @@ async def setup(
             await rt.write({"op": "meta", "key": SETUP_PROBLEM, "value": stored})
             raise RuntimeError(why)
         w.host_id = chosen
-    host_doc = rt.store.get("host", w.host_id) or {}
+    host_doc = rt.store.get("host", w.reached_on() or w.host_id) or {}
     address = str(host_doc.get("address") or "")
     if not address:
         raise RuntimeError(tr("Host not found"))

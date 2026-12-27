@@ -171,7 +171,7 @@ def wanted_names(rt: Runtime, without: str = "") -> tuple[dict[str, str], list[s
             continue
         if not any(p.exposure != Exposure.INTERNAL for s in w.services for p in s.ports):
             continue
-        found = hosts.get(w.host_id)
+        found = hosts.get(w.reached_on() or "")
         if found is None:
             continue
         host = found
@@ -480,7 +480,7 @@ class Published:
         out = []
         for doc in self.rt.store.list("workload"):
             w = Workload.model_validate(doc)
-            host = hosts.get(w.host_id or "")
+            host = hosts.get(w.reached_on() or "")
             shared = [p.container for s in w.services for p in s.ports
                       if p.exposure != Exposure.INTERNAL]  # fmt: skip
             if label(w.name) != name or w.environment != "production" or w.state in NAMELESS:

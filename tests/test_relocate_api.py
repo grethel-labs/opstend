@@ -91,7 +91,7 @@ def _app(**port):
 @pytest.mark.parametrize(
     ("runtime", "port", "published", "egress", "refused"),
     [
-        # The host of a Proxmox VE VM passes these on (#921).
+        # The host of a virtual machine passes these on (#921, #926).
         ("proxmox-vm", {"exposure": "lan"}, False, "none", False),
         ("proxmox-vm", {"exposure": "public"}, False, "none", False),
         # What it does not pass on, and what has not been seen to work, stays refused.
@@ -99,7 +99,12 @@ def _app(**port):
         ("proxmox-vm", {"exposure": "lan", "protocol": "udp"}, False, "none", True),
         ("proxmox-vm", {"exposure": "internal"}, True, "none", True),
         ("proxmox-vm", {"exposure": "lan"}, True, "none", True),
-        ("libvirt-vm", {"exposure": "lan"}, False, "none", True),
+        ("libvirt-vm", {"exposure": "lan"}, False, "none", False),
+        ("libvirt-vm", {"exposure": "public"}, False, "none", False),
+        # A libvirt server listens itself, so internet access costs no port there.
+        ("libvirt-vm", {"exposure": "lan"}, False, "internet", False),
+        ("libvirt-vm", {"exposure": "lan", "protocol": "udp"}, False, "none", True),
+        ("libvirt-vm", {"exposure": "lan"}, True, "none", True),
         ("libvirt-vm", {"exposure": "internal"}, True, "none", True),
         ("libvirt-vm", {"exposure": "internal"}, False, "none", False),
         ("proxmox-vm", {}, False, "none", False),
@@ -154,11 +159,10 @@ def test_the_offer_and_the_request_say_so_before_anybody_approves(client):
     assert refused.status_code == 409 and NOT_YET in refused.json()["detail"]
 
 
-def test_a_libvirt_machine_is_said_to_answer_only_its_own_host():
-    why = relocate_job.refusal(
-        _app(exposure="lan"), "libvirt-vm", {"libvirt-vm": ""}, None, Store(":memory:")
-    )
-    assert "only be reached from the computer that runs it" in why
+def test_an_own_address_does_not_move_into_a_libvirt_machine():
+    w = _app(exposure="lan").model_copy(update={"address": "10.0.0.60/24"})
+    why = relocate_job.refusal(w, "libvirt-vm", {"libvirt-vm": ""}, None, Store(":memory:"))
+    assert NOT_YET in why
 
 
 @pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
@@ -183,3 +187,16 @@ def test_a_move_into_a_vm_is_refused_while_another_application_reaches_it(runtim
     store.put("workload", "user", {**_app().model_dump(mode="json"), "id": "user", **other})
     why = relocate_job.refusal(w, runtime, {runtime: ""}, None, store)
     assert "other applications" in why
+
+
+@pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
+def test_a_published_application_moves_neither_into_a_vm_nor_out_of_one(runtime):
+    """The entry's rule keeps the port of its server; no move carries it along (#945)."""
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
+    into = relocate_job.refusal(_app(exposure="public"), runtime, {runtime: ""}, None, store)
+    assert NOT_YET in into
+    inside = _app(exposure="public").model_copy(
+        update={"runtime": runtime, "guest": {"server": "node-a"}}
+    )
+    assert relocate_job.refusal(inside, "podman", {"podman": ""}, None, store)

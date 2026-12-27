@@ -7,11 +7,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from opstend import agent_rules
+from opstend import agent, agent_rules
 from opstend.adapters.runner import Result
 from opstend.core.jobs import JobError
+from opstend.core.models import Endpoint, Publication
+from opstend.core.store import Store
+from opstend.deploy.spec import Exposure
 from opstend.workloads import guest_forward, guest_reach
 from opstend.workloads.move import Side
+from opstend.workloads.plan import OPSTEND
 from test_move import Host, position, workload
 
 MAC = "52:54:00:aa:bb:cc"
@@ -32,9 +36,10 @@ class Server(Host):
         return result
 
 
-def moved(**guest):
+def moved(runtime="proxmox-vm", update=None, **guest):
     guest = {"server": "node-a", "address": "192.168.1.61", "mac": MAC.upper(), **guest}
-    return workload().model_copy(update={"runtime": "libvirt-vm", "guest": guest})
+    found = {"runtime": runtime, "guest": guest, **(update or {})}
+    return workload().model_copy(update=found)
 
 
 def server(monkeypatch, host):
@@ -142,3 +147,202 @@ def test_the_network_the_knock_makes_is_marked_as_the_applications():
     create = guest_forward.knock_plan(moved(), "10.0.0.50", 1883, ("10.0.0.1",))[0]
     assert create[:3] == ["podman", "network", "create"]
     assert "opstend.workload=mqtt" in create and create[create.index("--dns") + 1] == "10.0.0.1"
+
+
+# -- libvirt: the machine is behind NAT, the server's own forwarder reaches it (#926) ---
+
+
+class Libvirt(Server):
+    """A libvirt server: what `opstend guest-forward` is asked is written down."""
+
+    def __init__(self, log, mac=MAC, blocked=(), firewall="", unsure=()):
+        super().__init__(log, mac)
+        self.blocked, self.firewall, self.asked = list(blocked), firewall, []
+        self.unsure = list(unsure)
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if "guest-forward" not in argv:
+            return await super().run(argv, check=check, input_data=input_data)
+        asked = json.loads(input_data)
+        self.asked.append(asked)
+        self.log.append(f"forward {asked['action']} {asked.get('listen_port', '')}")
+        out = {}
+        if asked["action"] == "look":
+            out = {"firewall": self.firewall, "blocked": self.blocked, "unsure": self.unsure}
+        return Result(argv, 0, json.dumps(out), "")
+
+
+def opened(host):
+    return [a for a in host.asked if a["action"] == "open"]
+
+
+async def test_a_libvirt_server_listens_itself_on_its_one_address(monkeypatch):
+    log: list[str] = []
+    host = Libvirt(log)
+    w = moved("libvirt-vm")
+    kept = await guest_reach.reach(server(monkeypatch, host), w)
+    way = {"port": 1883, "listen": "10.0.0.1", "listen_port": 1883,
+           "target": "192.168.1.61", "target_port": 1883}  # fmt: skip
+    assert kept == {"host": "linux:a", "ports": [1883], "way": "host", "ways": [way]}
+    assert kept == w.guest["forwarded"]
+    (asked,) = opened(host)
+    assert (asked["listen"], asked["listen_port"]) == ("10.0.0.1", 1883)
+    assert (asked["target"], asked["target_port"]) == ("192.168.1.61", 1883)
+    assert position(log, "forward knock") < position(log, "neigh show")
+    assert position(log, "neigh show") < position(log, "forward open")
+    assert w.reached_on() == "linux:a"
+
+
+async def test_an_application_without_the_record_is_reached_at_its_own_host():
+    w = moved("libvirt-vm")
+    assert w.reached_on() == w.host_id
+
+
+async def test_a_libvirt_address_nobody_confirms_gets_no_port(monkeypatch):
+    log: list[str] = []
+    host = Libvirt(log, "de:ad:be:ef:00:01")
+    w = moved("libvirt-vm")
+    with pytest.raises(JobError, match=r"192\.168\.1\.61"):
+        await guest_reach.reach(server(monkeypatch, host), w)
+    assert not opened(host)
+
+
+async def test_internet_access_does_not_cost_a_libvirt_machine_its_port(monkeypatch):
+    """The application itself publishes there, so no entry forwarder stands in front."""
+    w = moved("libvirt-vm")
+    w.network.egress = "internet"
+    host = Libvirt([])
+    await guest_reach.reach(server(monkeypatch, host), w)
+    assert [a["port"] for a in opened(host)] == [1883]
+
+
+async def test_an_own_address_is_not_taken_over_by_the_server(monkeypatch):
+    w = moved("libvirt-vm", {"address": "10.0.0.60/24"})
+    host = Libvirt([])
+    assert await guest_reach.reach(server(monkeypatch, host), w) == {}
+    assert not opened(host)
+
+
+async def test_a_failure_leaves_no_port_open_and_no_record(monkeypatch):
+    log: list[str] = []
+    host = Libvirt(log)
+    host.fail = "ingress-probe"
+    w = moved("libvirt-vm")
+    with pytest.raises(Exception):  # noqa: B017 - whatever the probe says
+        await guest_reach.reach(server(monkeypatch, host), w)
+    assert host.asked[-1]["action"] == "close"
+    assert "forwarded" not in w.guest
+
+
+async def test_closing_reaches_the_ports_even_when_the_record_was_lost(monkeypatch):
+    host = Libvirt([])
+    await guest_reach.unreach(server(monkeypatch, host), moved("libvirt-vm"))
+    assert [(a["action"], a["port"]) for a in host.asked] == [("close", 1883)]
+
+
+async def test_the_agent_carries_out_every_command_for_libvirt(monkeypatch):
+    sent: list[list[str]] = []
+
+    class Agent(Libvirt):
+        async def run(self, argv, **kw):
+            sent.append(argv)
+            return await super().run(argv, **kw)
+
+    rt = server(monkeypatch, Agent([]))
+    w = moved("libvirt-vm")
+    await guest_reach.reach(rt, w)
+    await guest_reach.unreach(rt, w)
+    for argv in sent:
+        if argv[0] != OPSTEND:  # OpsTend's own commands: the agent knows them by name
+            agent_rules.check(argv[0], argv[1:])
+    assert {a[1] for a in sent if a[0] == OPSTEND} <= set(agent.OPSTEND_COMMANDS)
+
+
+@pytest.mark.parametrize(("address", "public"), [("192.168.1.10", False), ("8.8.4.4", True)])
+async def test_a_server_with_a_public_address_is_said_to_open_the_port_to_everyone(address, public):
+    store = Store(":memory:")
+    store.put("host", "linux:a", {"id": "linux:a", "name": "alpha", "address": address})
+    w = moved("libvirt-vm")
+    said = " ".join(await guest_reach.notes(SimpleNamespace(store=store), w, "linux:a"))
+    assert "1883" in said and ("internet" in said) is public
+
+
+async def test_a_server_of_an_earlier_version_does_not_stop_a_removal_without_ports(monkeypatch):
+    host = Libvirt([])
+    host.fail = "guest-forward"
+
+    async def refused(argv, **kw):
+        raise RuntimeError("refused")
+
+    host.run = refused
+    await guest_reach.unreach(server(monkeypatch, host), moved("libvirt-vm"))
+
+
+def meant_for_the_entry(w):
+    ports = [p.model_copy(update={"exposure": Exposure.PUBLIC}) for p in w.services[0].ports]
+    return w.model_copy(update={"services": [w.services[0].model_copy(update={"ports": ports})]})
+
+
+@pytest.mark.parametrize("published", [False, True])
+async def test_a_port_meant_for_the_entry_is_not_said_to_be_open_to_all_once_published(published):
+    store = Store(":memory:")
+    store.put("host", "linux:a", {"id": "linux:a", "name": "alpha", "address": "8.8.4.4"})
+    w = meant_for_the_entry(moved("libvirt-vm"))
+    if published:
+        store.put(
+            "publication",
+            "pub",
+            Publication(
+                id="pub",
+                hostname="a.example.org",
+                service_id="wl-x",
+                proxy_host="",
+                target="10.0.0.1:1883",
+                endpoint=Endpoint(kind="workload", port=1883, workload=w.id, service="broker"),
+                workload_id=w.id,
+                port=1883,
+            ).model_dump(mode="json"),
+        )
+    said = " ".join(await guest_reach.notes(SimpleNamespace(store=store), w, "linux:a"))
+    assert "1883" in said and "public entry" in said and "VPN" in said
+    assert ("for everyone who reaches alpha" in said) is not published
+    assert ("internet" in said) is not published
+
+
+async def test_a_change_that_fails_leaves_what_answered_before(monkeypatch):
+    host = Libvirt([])
+    rt = server(monkeypatch, host)
+    w = moved("libvirt-vm")
+    before = await guest_reach.reach(rt, w)
+    # A new version of the application with a second port, and the probe fails.
+    more = w.services[0].ports[0].model_copy(update={"container": 9001})
+    w.services[0].ports.append(more)
+    host.fail, host.asked = "ingress-probe", []
+    with pytest.raises(Exception):  # noqa: B017 - whatever the probe says
+        await guest_reach.reach(rt, w)
+    assert w.guest["forwarded"] == before
+    assert [a["port"] for a in host.asked if a["action"] == "close"] == [9001]
+    assert opened(host)[-1]["port"] == 1883
+
+
+async def test_a_port_that_was_given_up_is_closed_only_once_the_change_holds(monkeypatch):
+    host = Libvirt([])
+    rt = server(monkeypatch, host)
+    w = moved("libvirt-vm")
+    await guest_reach.reach(rt, w)
+    w.services[0].ports[0] = w.services[0].ports[0].model_copy(update={"container": 9001})
+    host.fail, host.asked = "ingress-probe", []
+    with pytest.raises(Exception):  # noqa: B017
+        await guest_reach.reach(rt, w)
+    assert [a["port"] for a in host.asked if a["action"] == "close"] == [9001]
+
+
+async def test_rules_that_may_drop_what_arrives_are_a_hint_not_a_refusal():
+    store = Store(":memory:")
+    store.put("host", "linux:a", {"id": "linux:a", "name": "alpha", "address": "192.168.1.10"})
+    host = Libvirt([], firewall="nftables", unsure=[1883])
+    with pytest.MonkeyPatch.context() as patch:
+        server(patch, host)
+        said = await guest_reach.notes(SimpleNamespace(store=store), moved("libvirt-vm"), "linux:a")
+    assert any("may drop" in line and "1883" in line for line in said)
+    assert not any("does not reach" in line or "do not reach" in line for line in said)

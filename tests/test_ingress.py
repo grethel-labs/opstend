@@ -76,6 +76,29 @@ def test_probe_verifies_the_published_socket_and_the_target(
         assert len(calls) == 1
 
 
+@pytest.mark.parametrize(("socket_ok", "error"), [(True, ""), (False, "does not answer")])
+def test_probe_of_a_forwarder_in_the_hosts_network_asks_the_port(monkeypatch, socket_ok, error):
+    """It publishes nothing: it listens on the address itself (#926)."""
+
+    def podman(*args):
+        out = {"port": "", "healthcheck": ""}.get(args[0], "vault true 0")
+        if "{{.HostConfig.NetworkMode}}" in args:
+            out = "host\n"
+        return subprocess.CompletedProcess(args, 0, out, "")
+
+    def connect(target, *, timeout):
+        assert target == ("10.0.0.1", 8200)
+        if not socket_ok:
+            raise ConnectionRefusedError()
+        return nullcontext()
+
+    monkeypatch.setattr(ingress, "_podman", podman)
+    monkeypatch.setattr(ingress.socket, "create_connection", connect)
+    wanted = {"workload": "vault", "address": "10.0.0.1", "port": 8200}
+    problem = ingress.probe(ingress.Probe.model_validate(wanted))
+    assert (error in problem) if error else (problem == "")
+
+
 def test_forwarders_made_before_get_their_health_checked_now_and_then(monkeypatch):
     """Forwarders made by earlier versions had no interval: after a restart of the
     container Podman showed "starting" for good. The agent gives them one when it starts."""
@@ -153,3 +176,12 @@ def test_a_port_that_asks_for_it_gets_the_clients_address_passed_on():
         in text[ingress.config_name(w.id, 8200)]
     )
     assert "send-proxy" not in text[ingress.config_name(w.id, 80)]
+
+
+def test_a_forwarder_on_the_server_gives_up_on_a_silent_machine_quickly():
+    """A client is not left waiting for a machine that drops what is sent to it: two tries
+    of three seconds. Forwarders that resolve a service by name stay as they were."""
+    on_server = ingress.config("app", 1883, "192.168.122.50", 1883, bind="10.0.0.1:1883")
+    assert "  timeout connect 3s\n" in on_server and "  retries 1\n" in on_server
+    named = ingress.config("app", 1883)
+    assert "  timeout connect 5s\n" in named and "retries" not in named

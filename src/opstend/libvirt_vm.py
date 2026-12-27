@@ -234,6 +234,11 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str,
         xml.write_text(domain_xml(req, mac, root, data, seed))
         run(["virsh", "define", str(xml)])
         run(["virsh", "autostart", req.domain])
+        # Without its network the guest does not start after the host did.
+        with contextlib.suppress(subprocess.CalledProcessError):
+            run(["virsh", "net-autostart", req.network])
+        with contextlib.suppress(subprocess.CalledProcessError):  # it may run already
+            run(["virsh", "net-start", req.network])
         run(["virsh", "start", req.domain])
     except BaseException:
         _destroy(run, req)
@@ -279,7 +284,43 @@ def finish(req: Request, run: Run) -> dict[str, Any]:
     with contextlib.suppress(subprocess.CalledProcessError):
         run(["virsh", "change-media", req.domain, "sda", "--eject", "--force", "--config"])
     seed.unlink(missing_ok=True)
+    _reserve(req, run)
     return {"name": req.name}
+
+
+def _reserved(req: Request, run: Run, mac: str) -> str | None:
+    """The address the network's DHCP keeps for this card; "" none yet, None where the
+    network gives out no addresses."""
+    text = run(["virsh", "net-dumpxml", req.network])
+    if "<dhcp>" not in text:
+        return None
+    for entry in re.findall(r"<host\b[^>]*>", text):
+        if mac in entry.lower() and (found := re.search(r"ip=['\"]([0-9.]+)['\"]", entry)):
+            return found.group(1)
+    return ""
+
+
+def _net_update(req: Request, run: Run, verb: str, mac: str, ip: str) -> None:
+    host = f"<host mac='{mac}' ip='{ip}'/>"
+    run(["virsh", "net-update", req.network, verb, "ip-dhcp-host", host, "--live", "--config"])
+
+
+def _reserve(req: Request, run: Run) -> None:
+    """Keep the guest's address for its network card: what passes its ports on, and the
+    fleet, stay right after a restart. Best effort; a network that cannot do it still
+    runs the guest."""
+    with contextlib.suppress(subprocess.CalledProcessError):
+        mac = _card(req, run)
+        ip = address(req, run)["address"]
+        if mac and ip and _reserved(req, run, mac) == "":
+            _net_update(req, run, "add-last", mac, ip)
+
+
+def _release(req: Request, run: Run, mac: str) -> None:
+    """Give back the reservation of the guest that is removed, no other one."""
+    with contextlib.suppress(subprocess.CalledProcessError):
+        if mac and (ip := _reserved(req, run, mac)):
+            _net_update(req, run, "delete", mac, ip)
 
 
 def _stopped(run: Run, req: Request) -> None:
@@ -342,6 +383,10 @@ def remove(req: Request, run: Run) -> dict[str, Any]:
     guest, where nothing may fail)."""
     if req.mac and _listed(req, run) and _card(req, run) != req.mac.lower():
         return {"name": req.name, "removed": True}
+    if is_ours(run, req.domain):
+        _release(req, run, _card(req, run))
+    elif req.mac:
+        _release(req, run, req.mac.lower())
     _destroy(run, req)
     if _listed(req, run) and is_ours(run, req.domain):
         raise RuntimeError(f"{req.domain} is still there after removing it")

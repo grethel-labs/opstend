@@ -71,6 +71,7 @@ OPSTEND_COMMANDS = (
     "core-guest",
     "guest-vm",
     "libvirt-vm",
+    "guest-forward",
     "lxc-guest",
     "directory-serve",
     "realm-apply",
