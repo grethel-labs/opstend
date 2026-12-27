@@ -3616,6 +3616,8 @@ class Runtime:
             )
         if (stopped := secretstore.attempts_incident(self)) is not None:
             found.append(stopped)
+        if (moved := secretstore.carrier_moved(self)) is not None:
+            found.append(moved)
         if (down := await asyncio.to_thread(secretstore.trouble, self)) is not None:
             reason, who = down
             texts = {

@@ -51,6 +51,7 @@ from opstend.api import (
     ai_keys_api,
     apps_api,
     build_sources_api,
+    carrier_api,
     catalog_sources_api,
     console_api,
     containers_api,
@@ -594,6 +595,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                     "/api/setup/join",
                     *setup_restore.PATHS,
                     "/api/cluster/join",
+                    carrier_api.PATH,  # proven by a key only this machine holds
                 )
                 # Proven by the signed link itself; the body is JSON, which a form on
                 # another site cannot send.
@@ -2641,6 +2643,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     containers_api.routes(app, rt, viewer, operator, admin)
     relocate_api.routes(app, rt, viewer, operator, admin, dump)
     settings_index_api.routes(app, rt, viewer, operator, admin, tokens_allowed)
+    carrier_api.routes(app, rt)
     console_api.routes(app, rt, lambda ws: live_session(ws.cookies.get(COOKIE)))
     console_api.screen_routes(
         app, rt, lambda conn: live_session(conn.cookies.get(COOKIE)), interactive

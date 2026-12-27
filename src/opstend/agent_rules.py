@@ -42,6 +42,11 @@ READABLE = {
     "/etc/pacman.conf",  # whether pacman's download sandbox is turned off (Arch Linux)
     "/proc/cpuinfo",  # the instruction sets of the processor, for placement
     "/etc/opstend/role",  # what the machine is reserved for (the Directory's own VM)
+    # Which user ids the machine has, and which of them containers may be given.
+    "/proc/self/uid_map",
+    "/proc/self/gid_map",
+    "/etc/subuid",
+    "/etc/subgid",
 }
 # Variables a caller may set for a command, with the values they may have (None: any).
 ENVIRONMENT: dict[str, frozenset[str] | None] = {

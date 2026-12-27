@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from opstend import i18n, openbao, webtls
+from opstend import carrier, i18n, openbao, webtls
 from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import said, tr, trn
@@ -377,6 +377,42 @@ def attempts_incident(rt: Runtime) -> Any:
     )
 
 
+def carrier_moved(rt: Runtime) -> Any:
+    """OpsTend's guest runs on another server now, and OpenBao is still on the old one:
+    said once, as it is. None otherwise."""
+    from opstend.core.models import Severity
+    from opstend.selfmanage.reconciler import Incident
+
+    w = next((w for w in rt.store.list("workload") if w.get("adapter") == "openbao"), None)
+    if w is None or not carrier.recorded(rt.store):
+        return None
+    fleet = rt.fleet()
+    guests = fleet.guests()
+    hosts = {h.id: h.name for h in fleet.hosts()}
+    for node in fleet.nodes():
+        if node.host_id != w.get("host_id"):
+            continue
+        if not carrier.is_carrier(rt.store, node, rt.seen_from.get(node.id)):
+            continue
+        new = carrier.moved_to(rt.store, node, guests)
+        if new is None:
+            continue
+        return Incident(
+            "carrier:moved",
+            TARGET,
+            tr("OpsTend's own container runs on another server now"),
+            tr(
+                "{new} runs it now. OpenBao stays on {old}: it keeps running and can be "
+                "managed as before. Nothing new of OpsTend's own services is placed there.",
+                new=hosts.get(new, new),
+                old=name_of(rt.store, str(node.host_id)),
+            ),
+            Severity.LOW,
+            "needs_operator",
+        )
+    return None
+
+
 def setup_problem(rt: Runtime) -> str:
     """Why OpenBao is not set up, in words: no host could take it, or what the last job
     that set it up said when it failed. "" while nothing went wrong.
@@ -401,8 +437,9 @@ def setup_problem(rt: Runtime) -> str:
 
 def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
     """The host OpenBao runs on, picked like any system service: one with room for it,
-    whose node is healthy and a full member, at home before elsewhere, a controller's
-    machine before others. Returns the host, or None and why there is none.
+    whose node is healthy and a full member (or the server that carries OpsTend's own
+    guest, see `opstend.carrier`), at home before elsewhere, a controller's machine
+    before others. Returns the host, or None and why there is none.
     """
     from opstend.core.models import NodeState, Trust, trust_of
     from opstend.workloads.plan import candidates, reservations
@@ -415,12 +452,17 @@ def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
         if n.host_id:
             nodes.setdefault(n.host_id, []).append(n)
     voters = set(rt.raft.voters)
+    guests = fleet.guests()
+
+    def usable_carrier(n: Any) -> bool:
+        return (carrier.is_carrier(rt.store, n, rt.seen_from.get(n.id))
+                and carrier.moved_to(rt.store, n, guests) is None)  # fmt: skip
 
     def fit(host_id: str) -> tuple[bool, bool, bool]:
         here = nodes.get(host_id, [])
         return (
-            not any(n.state == NodeState.HEALTHY and trust_of(n.labels) == Trust.MEMBER
-                    for n in here),
+            not any(n.state == NodeState.HEALTHY and (trust_of(n.labels) == Trust.MEMBER
+                    or usable_carrier(n)) for n in here),
             any(n.labels.get("external") == "yes" for n in here),
             not any(n.id in voters for n in here),
         )  # fmt: skip

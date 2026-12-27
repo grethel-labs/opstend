@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,boot-start,boot-containers,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,boot-start,boot-containers,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,boot-start,boot-containers,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,boot-start,boot-containers,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -96,6 +96,8 @@ positional arguments:
                         (root, on a node with a vote)
     recovery            bring OpsTend back after a disaster (root, service stopped)
     setup-code          show the code that sets up a new installation (root)
+    carrier             a join code for the Proxmox server that carries OpsTend's own
+                        guest (root)
     island              show what this node did for its own machine while cut off from
                         the cluster (root)
     web-certificate     show the web app's certificate, or make a new one for this
@@ -619,6 +621,22 @@ usage: opstend setup-code [-h] [--config CONFIG]
 options:
   -h, --help       show this help message and exit
   --config CONFIG
+```
+
+## `opstend carrier`
+
+```text
+usage: opstend carrier [-h] [--config CONFIG] [--node NODE] [--address ADDRESS]
+                       [--vmid VMID] [--guest GUEST] [--joined]
+
+options:
+  -h, --help         show this help message and exit
+  --config CONFIG
+  --node NODE        the node id the server will have
+  --address ADDRESS  and its address
+  --vmid VMID        the Proxmox number of this guest
+  --guest GUEST      and its name there
+  --joined           say whether it has joined
 ```
 
 ## `opstend island`
