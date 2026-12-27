@@ -715,6 +715,20 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
     return given
 
 
+async def holds_own_data(w: Workload, runner: Runner) -> bool:
+    """Whether every volume of the application is on this host already and is its own:
+    what an installation finds where the data was kept."""
+    backend = backend_for(w)
+    names = [f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes]
+    for name in names:
+        if not await backend.volume_exists(runner, name):
+            return False
+        owned = getattr(backend, "volume_application", None)  # else its name says it
+        if owned and await owned(runner, name) != w.id:
+            return False
+    return bool(names)
+
+
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None

@@ -465,3 +465,29 @@ async def test_a_change_that_cannot_be_taken_back_says_first_what_does_not_run(m
     assert said.startswith("Notes is not running now") and "no address left" in said
     doc = store.get("workload", "notes")
     assert doc["state"] == "failed" and doc["message"] == said and doc["network"] == before
+
+
+@pytest.mark.parametrize("owner", ["notes", "another"])
+async def test_installing_over_kept_data_that_fails_counts_it_as_data(monkeypatch, owner):
+    """Kept data is not an installation that never held any: a later try must find it,
+    and nothing may treat it as something that can go with the failed attempt. A volume
+    of the same name that is another application's is not this one's data."""
+    _log, store, backend = backend_with(monkeypatch, times=1)
+    runner = backend.linux["linux:a"].runner
+    run = runner.run
+
+    async def labelled(argv, **kw):
+        if argv[:3] == ["podman", "volume", "inspect"]:
+            return Result(argv, 0, owner, "")
+        return await run(argv, **kw)
+
+    runner.run = labelled
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", doc | {"has_data": False, "state": "draft"})
+    with pytest.raises(RuntimeError):
+        await backend.call(
+            "workload.deploy", {"workload": "notes", "host": "linux:a", "fresh": True}
+        )
+    doc = store.get("workload", "notes")
+    assert doc["has_data"] is (owner == "notes")
+    assert doc["never_held_data"] is (owner != "notes")

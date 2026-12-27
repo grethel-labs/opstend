@@ -4174,6 +4174,11 @@ class LiveBackend:
             if missing:
                 raise RuntimeError("; ".join(missing))
             peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+            if never_ran and await manager.holds_own_data(wl, runner):
+                # Kept data taken over: from here on it counts, however this try ends.
+                doc.update(host_id=host_id, has_data=True, never_held_data=False)
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
             # An application that had data here must find it again; see data_is_gone.
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):

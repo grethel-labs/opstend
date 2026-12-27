@@ -1546,16 +1546,20 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         try:
             for p, meta in zip(plans, made, strict=True):
                 if p.old:
-                    handed.append((p, meta, _handover(ctx, p, meta)))
+                    handed.append((p, meta, []))
+                    _handover(ctx, p, meta, handed[-1][2])
             if req.start:
                 start_in_order(ctx, made)
-        except BaseException:
+        except BaseException as exc:
             for p, meta, moved in reversed(handed):
                 with contextlib.suppress(Exception):
                     _take_back(ctx, p, meta, moved)
-            for m in made:
-                with contextlib.suppress(Exception):
-                    destroy_guest(ctx, int(m["vmid"]), purge=True)
+            stranded = _undo_new(ctx, plans, made)
+            if stranded and isinstance(exc, Exception):
+                raise Failed(
+                    f"{exc}; data stayed on container {', '.join(map(str, stranded))}, which "
+                    "was stopped and kept: installing again finds it"
+                ) from exc
             raise
         for p, _meta, _moved in handed:
             _drop_old(ctx, p)
@@ -1568,15 +1572,14 @@ def _mp_keys(text: str) -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r"(?m)^mp(\d+): ", text)}
 
 
-def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
+def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
     """The new guest takes the old one's place: the old stops and its data volumes go over
-    to the new one. Returns (old key, new key) of each. The old guest stays until the new
-    one runs."""
+    to the new one. `moved` gets (old key, new key) of each as it goes, and the new guest
+    names it at once: whatever stops this, it is known where each volume is."""
     old = p.old or {}
     old_vmid, new_vmid = int(old["vmid"]), int(meta["vmid"])
     stop_guest(ctx, old_vmid, 30)
     wanted = {v.name for v in p.unit.volumes}
-    moved: list[tuple[str, str]] = []
     names = {str(v["key"]): str(v["name"]) for v in meta.get("volumes", [])}
     for entry in old.get("volumes", []):
         if (
@@ -1590,10 +1593,9 @@ def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
                  "--target-volume", f"mp{n}"], timeout=3600)  # fmt: skip
         moved.append((entry["key"], f"mp{n}"))
         names[f"mp{n}"] = entry["name"]
-    _write(meta_path(ctx, new_vmid), json.dumps(
-        {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
+        _write(meta_path(ctx, new_vmid), json.dumps(
+            {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
     _write(meta_path(ctx, old_vmid), json.dumps({**old, "replaced": True, "volumes": []}, indent=1))
-    return moved
 
 
 def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
@@ -1607,6 +1609,32 @@ def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, s
     _write(meta_path(ctx, old_vmid), json.dumps(old, indent=1))
     if not old.get("kept"):
         _start(ctx, old_vmid)
+
+
+def _undo_new(ctx: Ctx, plans: list[Plan], made: list[dict[str, Any]]) -> list[int]:
+    """Remove the guests of a deploy that failed. One that carries a volume it did not get
+    empty is never removed: it stays, stopped, as the unit's guest. Returns those."""
+    stranded: list[int] = []
+    for p, m in zip(plans, made, strict=True):
+        vmid = int(m["vmid"])
+        try:
+            own = {int(str(v["key"])[2:]) for v in m.get("volumes", [])}
+            carries = bool(_mp_keys(ctx.conf(vmid).read_text()) - own)
+        except OSError:
+            carries = True  # not known: nothing is deleted
+        if not carries:
+            with contextlib.suppress(Exception):
+                destroy_guest(ctx, vmid, purge=True)
+            continue
+        stranded.append(vmid)
+        with contextlib.suppress(Exception):
+            stop_guest(ctx, vmid, 10)
+        ctx.run(["pct", "set", str(vmid), "--onboot", "0"], check=False)
+        if p.old:  # `holder` finds the guest that has the data
+            old = read_meta(ctx, int(p.old["vmid"])) or p.old
+            _write(meta_path(ctx, int(p.old["vmid"])),
+                   json.dumps({**old, "replaced": True}, indent=1))  # fmt: skip
+    return stranded
 
 
 def _drop_old(ctx: Ctx, p: Plan) -> None:

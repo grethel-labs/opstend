@@ -195,7 +195,7 @@ class Host:
             (self.tmp / "pve" / "lxc" / f"{vmid}.conf").write_text("\n".join(lines) + "\n")
             self.members.add(vmid)
             self.vms.add(vmid)
-            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True)
+            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True, exist_ok=True)
             return g.Out(0)
         if verb == "status":
             return g.Out(0, "status: running" if int(a[1]) in self.running else "status: stopped")
@@ -748,6 +748,58 @@ def test_deploying_again_replaces_the_guest_and_hands_its_volume_over(host: Host
     assert new[0]["address"] == old["address"] and new[0]["base"] == old["base"]
     assert [v["name"] for v in new[0]["volumes"]] == ["data"]
     assert 9700 not in host.members  # the replaced guest is gone
+
+
+def kept_with_data(host: Host) -> None:
+    """An application was removed and its data kept."""
+    deploy(host, unit())
+    conf = host.ctx.conf(9700)  # the data volume as Proxmox names it
+    conf.write_text(conf.read_text().replace("local-lvm:2,", "local-lvm:vm-9700-disk-1,"))
+    assert "vm-9700-disk-1" in conf.read_text()
+    g.handle(g.Request(action="destroy", workload="app"), host.ctx)
+
+
+def disks(host: Host) -> list[int]:
+    return [v for v in host.members if "vm-9700-disk-1" in host.conf(v)]
+
+
+def failing_at(host: Host, *verbs: tuple[str, int]) -> None:
+    """`(verb, n)`: the n-th and later `pct verb` fail."""
+    real, seen = host.run, dict.fromkeys(verb for verb, _ in verbs)
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        for verb, n in verbs:
+            if argv[:2] == ["pct", verb]:
+                seen[verb] = (seen[verb] or 0) + 1
+                if seen[verb] >= n:
+                    host.calls.append(argv)
+                    raise g.Failed(f"{verb} failed")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        [("start", 1)],
+        [("start", 1), ("move-volume", 2)],  # and the data cannot go back either
+    ],
+)
+def test_installing_again_over_kept_data_never_loses_it(host: Host, broken):
+    kept_with_data(host)
+    real = host.ctx.run
+    failing_at(host, *broken)
+    with pytest.raises(g.Failed, match="start failed"):
+        deploy(host, unit())
+    [holds] = disks(host)
+    found = g.holder(host.ctx, "app-server")
+    assert found and int(found["vmid"]) == holds
+    assert [v["name"] for v in found["volumes"]] == ["data"]
+    host.ctx.run = real
+    deploy(host, unit())  # once what was wrong is mended, the data is there again
+    [now] = disks(host)
+    assert not (g.read_meta(host.ctx, now) or {}).get("replaced")
 
 
 def test_destroy_keeps_the_data_unless_purged(host: Host):
