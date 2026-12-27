@@ -133,9 +133,15 @@ PERSON_WITH = {
 }
 
 
-def _waits_for_a_person(step: Step) -> bool:
+def _waits_for_a_person(step: Step, store: Store | None = None) -> bool:
+    """`store`: also what the fleet says of the step, for one that has not run yet."""
     if step.params.get(PERSON) is True:
         return True
+    if store is not None and step.action == "host.reboot":
+        from opstend import hostpower
+
+        if hostpower.needs_a_person(store, str(step.params.get("host"))):
+            return True
     name = PERSON_WITH.get(step.action)
     return name is not None and bool(step.params.get(name))
 
@@ -187,8 +193,8 @@ def asks(job: Job) -> set[str]:
     return {str(step.params[ASKS]) for step in job.steps if step.params.get(ASKS)}
 
 
-def needs_a_person(job: Job) -> bool:
-    return any(_waits_for_a_person(step) for step in job.steps)
+def needs_a_person(job: Job, store: Store | None = None) -> bool:
+    return any(_waits_for_a_person(step, store) for step in job.steps)
 
 
 def _not_by_a_person() -> str:
@@ -279,6 +285,11 @@ class Untouched(JobError):
     def __init__(self, message: str, output: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.output = output or {}
+
+
+class Explained(JobError):
+    """A step that failed with a sentence which says what happened and what to do: the
+    job says it, too."""
 
 
 class StepFailed(RuntimeError):
@@ -482,7 +493,7 @@ class Engine:
             job.reason = why(job.steps[0].params) if callable(why) else ""
         job.fingerprint = self._fingerprint(job)
         job.drafted_by = DRAFTED_BY.get()
-        auto_approve = auto_approve and not needs_a_person(job)
+        auto_approve = auto_approve and not needs_a_person(job, self.store)
         job.state = JobState.SCHEDULED if auto_approve else JobState.AWAITING_APPROVAL
         if auto_approve:
             job.approved_by = "policy"
@@ -800,6 +811,8 @@ class Engine:
             goes_on = False
         if not goes_on:
             await self._seal(job)
+        elif not job.ended_by and self._waits_for_a_restart(job):
+            return False
         if not await self.still_running(job):
             return False
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -861,6 +874,23 @@ class Engine:
             job.message = tr(
                 "The node that ran this job stopped before it finished. Check the target."
             )
+
+    def _waits_for_a_restart(self, job: Job) -> bool:
+        """Whether all the job does right now is wait for a computer it has restarted.
+        The restart was its command, it is never sent twice, and the computer that is
+        down cannot say what runs on it: the new leader waits on at once."""
+        from opstend import hostpower
+        from opstend.state import Fleet
+
+        running = [s for s in job.steps if s.state == StepState.RUNNING]
+        return bool(running) and all(
+            s.action == "host.reboot"
+            and hostpower.under_way(
+                self.store, Fleet(self.store).host_id(str(s.params.get("host"))), job.id
+            )
+            is not None
+            for s in running
+        )
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]
@@ -1118,7 +1148,8 @@ class Engine:
             made: dict[str, Any] | None = None  # what this step's run made, not yet confirmed
             told: list[str] = []  # for the record: what happened on the way
             try:
-                if _waits_for_a_person(step) and job.approved_by in (None, "policy"):
+                looked = None if again else self.store  # not once it has begun
+                if _waits_for_a_person(step, looked) and job.approved_by in (None, "policy"):
                     raise NeedsAPerson(_not_by_a_person())
                 with journal.collect() as told:
                     result = await action.run(step.params, ctx)
@@ -1191,6 +1222,9 @@ class Engine:
                     took_back=isinstance(exc, TookBack),
                     untouched=isinstance(exc, Untouched) and made is None and not again,
                 )
+                if isinstance(exc, Explained) and not job.ended_by:
+                    job.message = exc.args[0]
+                    await self._save(job)
                 return job
             step.finished_at = datetime.now(UTC)
         _settled(self._commands.get(job.id))

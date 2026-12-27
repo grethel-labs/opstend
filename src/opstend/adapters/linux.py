@@ -530,6 +530,24 @@ def parse_podman_version(text: str) -> str:
     return found.group(1) if found else ""
 
 
+# What `podman-restart.service` starts at boot.
+ALWAYS_STARTED = ["podman", "ps", "--all", "--filter", "restart-policy=always",
+                  "--format", "json"]  # fmt: skip
+
+
+def parse_always_started(text: str) -> dict[str, tuple[bool, int]]:
+    """The containers of `ALWAYS_STARTED` that are not OpsTend's own (it looks after
+    those itself), by name: whether each runs, and when it was last started."""
+    return {
+        str((c.get("Names") or [c.get("Id", "")[:12]])[0]): (
+            c.get("State") == "running",
+            int(c.get("StartedAt") or 0),
+        )
+        for c in json.loads(text or "[]")
+        if "opstend.workload" not in (c.get("Labels") or {})
+    }
+
+
 async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
     """Only the devices that have their file here: in a container udev lists those of the
     machine underneath. Unchanged when the files cannot be listed (an agent of an earlier

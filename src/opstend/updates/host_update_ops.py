@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
+from opstend.adapters.linux import ALWAYS_STARTED, parse_always_started
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
@@ -33,6 +34,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.updates")
 
 FAILED_UNITS = ["systemctl", "list-units", "--failed", "--plain", "--no-legend"]
+# What starts containers at boot, and how long one may still take once that is through.
+STARTERS = ["systemctl", "is-active", "podman-restart.service", "opstend-boot-containers.service"]
+SETTLE = 45.0
 SNAPPER_CREATE = ["--cleanup-algorithm", "number", "--print-number", "--description",
                   wb.SNAPPER_DESCRIPTION]  # fmt: skip
 
@@ -55,6 +59,52 @@ class HostUpdates:
             return None
         res = await machine.runner.run(FAILED_UNITS, check=False, timeout=60)
         return wb.parse_failed_units(res.stdout) if res.code == 0 else None
+
+    async def _containers(self, host_id: str) -> dict[str, tuple[bool, int]] | None:
+        """The containers that start with the machine and are not OpsTend's own, see
+        `adapters.linux.parse_always_started`. None where that cannot be told."""
+        machine = self.b.linux[host_id]
+        if not getattr(machine.facts, "podman", None):
+            return None
+        res = await machine.runner.run(ALWAYS_STARTED, check=False, timeout=60)
+        if res.code != 0:
+            return None
+        try:
+            return parse_always_started(res.stdout)
+        except ValueError:
+            return None
+
+    async def _starting(self, host_id: str) -> bool:
+        """Whether the containers of the machine are still being started."""
+        runner = self.b.linux[host_id].runner
+        res = await runner.run(STARTERS, check=False, timeout=60)
+        return "activating" in res.stdout.split()
+
+    async def _gone(self, host_id: str, before: dict[str, int]) -> list[str]:
+        """Which of the containers that ran before the update do not run and were not
+        started again since. One that was, and has ended in between (a task that is run
+        over and over), did start. They are started one after another after a restart:
+        it waits while that is under way and a little longer, so that a machine whose
+        container stays down goes back soon."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.b.reboot_patience
+        settled: float | None = None
+        while True:
+            now = await self._containers(host_id) or {}
+            gone = sorted(
+                name
+                for name, (runs, started) in now.items()
+                if name in before and not runs and started <= before[name]
+            )
+            if not gone or loop.time() >= until:
+                return gone
+            if await self._starting(host_id):
+                settled = None
+            elif settled is None:
+                settled = loop.time() + SETTLE
+            elif loop.time() >= settled:
+                return gone
+            await asyncio.sleep(min(self.b.poll, max(0.0, until - loop.time())))
 
     async def _wait(self, done: Any, patience: float) -> bool:
         """Look every `poll` seconds whether `done()` holds, for up to `patience`."""
@@ -240,6 +290,8 @@ class HostUpdates:
             await self._ready_for_snapshot(p)
         failed = await self._failed_units(host_id)
         found: dict[str, Any] = {"failed_before": sorted(failed) if failed is not None else None}
+        containers = await self._containers(host_id) or {}
+        found["running_before"] = {n: at for n, (runs, at) in containers.items() if runs}
         try:
             if p["way"] == wb.PROXMOX:
                 guest, adapter = self.b._guest(p["guest"])
@@ -275,7 +327,7 @@ class HostUpdates:
         return {
             "job": job,
             "way": p["way"],
-            **{k: v for k, v in found.items() if k != "failed_before"},
+            **{k: v for k, v in found.items() if k not in ("failed_before", "running_before")},
         }
 
     async def _ready_for_snapshot(self, p: dict[str, Any]) -> None:
@@ -415,6 +467,13 @@ class HostUpdates:
                 tr(
                     "After the update these services failed: {units}.",
                     units=", ".join(sorted(now - set(before))[:10]),
+                )
+            )
+        if gone := await self._gone(host_id, current.get("running_before") or {}):
+            raise RuntimeError(
+                tr(
+                    "After the update these containers did not run again: {names}.",
+                    names=", ".join(gone[:10]),
                 )
             )
         # Shown under the step, in the reader's language.

@@ -673,7 +673,9 @@ Rechner neu (außer dann blieben zu wenige Controller übrig, oder das Update li
 außerhalb des Wartungsfensters und die [Einstellung](#wann-sicherheitsupdates-installiert-werden)
 ist nicht *Sofort installieren*; dann wird der Neustart später vorgeschlagen); sein Agent muss antworten und sein OpsTend-Knoten, falls vorhanden,
 innerhalb von 15 Minuten wieder gesund sein; und kein Dienst darf fehlgeschlagen sein,
-der vorher nicht fehlschlug (auf Rechnern mit systemd). Schlägt der Paketmanager oder die
+der vorher nicht fehlschlug (auf Rechnern mit systemd), und jeder Podman-Container, der
+nicht von OpsTend ist, mit dem Rechner startet (`--restart=always`) und vorher lief, muss
+wieder laufen. Schlägt der Paketmanager oder die
 Prüfung fehl, geht OpsTend zurück. Hat sich das Update bewährt, werden die Snapshots
 früherer Updates entfernt; der neueste bleibt als Weg zurück, bis sich das nächste
 Update bewährt hat.
@@ -780,6 +782,27 @@ Rechner einen neuen Start meldet und sein OpsTend-Knoten sich seitdem wieder gem
 OpsTend lehnt schon in der Vorschau einen Neustart ab, nach dem zu wenige Controller zum
 Entscheiden übrig wären. Ein Controller darf sich selbst neu starten: Ein anderer führt
 den Auftrag weiter und wartet, ohne ihn zweimal neu zu starten.
+
+Während er wartet, sagt der Auftrag, bis wann. Ist der Rechner dann nicht zurück (15 Minuten
+nach dem Neustart, auch wenn inzwischen ein anderer Controller den Auftrag übernommen hat),
+sagt der Auftrag, was er gesehen hat: Der Rechner antwortet nicht, er läuft noch mit
+demselben Start, oder sein OpsTend-Knoten hat sich nicht wieder gemeldet, und wo du
+nachsehen kannst.
+
+Ein Proxmox-Server, auf dem OpsTend läuft, ist ein Rechner, ob du ihn unter seinem eigenen
+Namen oder als Proxmox-Knoten wählst: Das OpsTend dort startet ihn neu und lehnt ab,
+solange Pakete installiert werden. Antwortet dieses OpsTend nicht oder gibt es keines,
+startet Proxmox den Server neu, und die Vorschau sagt, dass laufende Installationen nicht
+geprüft werden können.
+
+Controller können als virtuelle Maschinen oder Container auf dem Server laufen, den du neu
+startest. Fällt damit die Mehrheit, nennt die Vorschau sie und sagt, dass OpsTend nichts
+ändern kann, bis sie wieder da sind, und der Neustart wartet immer auf eine Person, auch
+wo Neustarts automatisch freigegeben werden.
+
+Ausschalten, Neustarten, Anhalten, Zurückrollen auf einen Snapshot oder das Verschieben
+eines Containers (das ihn anhält) wird wie ein Neustart abgelehnt, wenn darin ein
+Controller läuft und zu wenige zum Entscheiden übrig wären.
 
 Ohne Weg zurück startet ein Update den Rechner nie selbst neu; der Neustart ist ein
 eigener Auftrag und wartet auf das Wartungsfenster. Mit einem Weg zurück startet die

@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import getpass
 import json
-import pathlib
 
 import pytest
 
@@ -13,6 +12,7 @@ from opstend.adapters.runner import Result, Runner
 from opstend.agent import Agent, AgentRunner
 from opstend.core import inflight
 from opstend.workloads import copying, stream
+from processes import alive
 
 VOLUME = "opstend-app-data"
 
@@ -111,13 +111,6 @@ async def test_the_same_job_asking_again_replaces_its_own_import(served):
     lines = served.written.read_text().split()
     assert lines.index("new") > max(i for i, x in enumerate(lines) if x == "old")
     assert served.imports == {}
-
-
-def alive(pid: int) -> bool:
-    try:
-        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
-    except FileNotFoundError:
-        return False
 
 
 async def test_a_replaced_import_leaves_none_of_its_processes(served, tmp_path, monkeypatch):

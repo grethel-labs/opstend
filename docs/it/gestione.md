@@ -614,7 +614,9 @@ eseguito subito fuori dalla finestra di manutenzione e
 l'[impostazione](#quando-si-installano-gli-aggiornamenti-di-sicurezza) non sia *Installa
 subito*; allora il riavvio viene proposto più tardi); il suo agente deve rispondere e il suo nodo OpsTend, se c'è, essere
 di nuovo sano entro 15 minuti; e nessun servizio deve essere fallito che prima non
-falliva (sulle macchine con systemd). Se il gestore di pacchetti o il controllo
+falliva (sulle macchine con systemd), e ogni container Podman che non è di OpsTend, si
+avvia con la macchina (`--restart=always`) e prima era in esecuzione deve esserlo di
+nuovo. Se il gestore di pacchetti o il controllo
 fallisce, OpsTend torna indietro. Quando l'aggiornamento si è dimostrato valido, gli
 snapshot degli aggiornamenti precedenti vengono rimossi; il più recente resta come via
 di ritorno finché il prossimo aggiornamento non si è dimostrato valido.
@@ -719,6 +721,25 @@ concluso quando la macchina segnala un nuovo avvio e il suo nodo OpsTend si è f
 sentire di nuovo da allora. OpsTend rifiuta, già nell'anteprima, un riavvio che
 lascerebbe troppo pochi controller per decidere. Un controller può riavviare se stesso:
 un altro porta avanti l'operazione e attende, senza riavviarlo due volte.
+
+Mentre attende, l'operazione dice fino a quando. Se a quel punto la macchina non è tornata
+(15 minuti dopo il riavvio, anche se nel frattempo un altro controller ha preso in carico
+l'operazione), l'operazione dice che cosa ha visto: la macchina non risponde, è ancora
+sullo stesso avvio, oppure il suo nodo OpsTend non si è fatto risentire, e dove guardare.
+
+Un server Proxmox su cui gira OpsTend è una sola macchina, che tu lo scelga con il suo
+nome o come nodo Proxmox: l'OpsTend che vi gira lo riavvia e rifiuta finché si installano
+pacchetti. Se quell'OpsTend non risponde, o non ce n'è uno, è Proxmox a riavviare il
+server, e l'anteprima dice che le installazioni in corso non si possono controllare.
+
+I controller possono girare come macchine virtuali o container sul server che riavvii. Se
+così viene meno la maggioranza, l'anteprima li nomina e dice che OpsTend non può cambiare
+nulla finché non sono tornati, e il riavvio attende sempre una persona, anche dove i
+riavvii sono approvati automaticamente.
+
+Spegnere, riavviare, sospendere, tornare a uno snapshot o spostare un container (cosa che
+lo ferma) viene rifiutato come un riavvio quando dentro gira un controller e ne
+resterebbero troppo pochi per decidere.
 
 Senza una via di ritorno, installare un aggiornamento non riavvia mai la macchina; il
 riavvio è un'operazione a sé e attende la finestra di manutenzione. Con una via di

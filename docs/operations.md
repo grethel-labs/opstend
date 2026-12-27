@@ -667,7 +667,9 @@ The update is followed by a check: if the update asks for a reboot, the machine 
 maintenance window and the [setting](#when-security-updates-install) is not *Install at
 once*; then the reboot is proposed later); its
 agent must answer and its OpsTend node, if any, be healthy again within 15 minutes; and
-no service may have failed that did not fail before (on systemd machines). If the
+no service may have failed that did not fail before (on systemd machines), and every
+Podman container that is not OpsTend's own, starts with the machine (`--restart=always`)
+and ran before must run again. If the
 package manager fails or the check fails, OpsTend goes back. Once the update proved
 good, the snapshots of earlier updates are removed; the newest stays as the way back
 until the next update proved good.
@@ -762,6 +764,25 @@ also be started on the machine's page. It is done when the machine reports a new
 and its OpsTend node has reported again since. OpsTend refuses, already in the preview,
 a reboot that would leave too few controllers to decide. A controller may reboot itself:
 another one carries the job on and waits, without rebooting it twice.
+
+While it waits, the job says until when. If the machine is not back by then (15 minutes
+after it was restarted, also when another controller took the job over meanwhile), the job
+says what it saw: the machine does not answer, it still runs the same start, or its OpsTend
+node has not reported again, and where to look.
+
+A Proxmox server that OpsTend runs on is one machine, whether you pick it under its own
+name or as the Proxmox node: the OpsTend there restarts it and refuses while packages are
+installed. When that OpsTend does not answer, or there is none, Proxmox restarts the
+server, and the preview says that running installations cannot be checked.
+
+Controllers can run as virtual machines or containers on the server you restart. When that
+takes away the majority, the preview names them and says that OpsTend can change nothing
+until they are back, and the restart always waits for a person, also where reboots are
+approved automatically.
+
+Shutting down, restarting, suspending, rolling back to a snapshot or moving a container
+(which stops it) is refused like a reboot when a controller runs inside it and too few
+would be left to decide.
 
 Without a way back, installing an update never reboots the machine; the reboot is a job
 of its own and waits for the maintenance window. With a way back, the check after the
