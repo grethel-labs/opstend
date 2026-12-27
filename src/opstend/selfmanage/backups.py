@@ -408,6 +408,8 @@ def _tests(
     )
     if newest is None or newest.restore_test is not None:
         return []
+    if newest.workload.get("runtime") == "proxmox-lxc":  # no sandbox for it yet
+        return []
     if tested and now - tested[0].at < timedelta(days=w.backup.test_every_days):
         return []
     return [

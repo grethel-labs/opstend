@@ -588,11 +588,19 @@ class UpdateOps(BackupOps):
         target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
+        gap = backups.no_sandbox(current)
 
         proof: Backup | None = None
+        # Refused anyway: then nothing is stopped for a copy first.
+        refused = bool(gap) and not (untried or only_try)
         try:
-            if has_data:
+            if has_data and not refused:
                 proof = await self._copied(current.id)
+            if gap:
+                outcome = trials.Outcome(ok=True)
+                if proof is not None and only_try:
+                    await self.discard(proof.id)
+            elif proof is not None:
                 try:
                     outcome = await self.rehearse(
                         proof, target, way_out, partial=True, inspect=inspect
@@ -610,7 +618,7 @@ class UpdateOps(BackupOps):
             raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
-        no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
+        no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
         if no_trial and not untried:

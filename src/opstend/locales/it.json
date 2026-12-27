@@ -173,6 +173,7 @@
  "A test must expect an answer that shows the software works, not {codes}": "Un test deve attendersi una risposta che dimostri che il software funziona, non {codes}",
  "A test names the unknown service {service}": "Un test cita il servizio sconosciuto {service}",
  "A test path must be tcp or start with /": "Un percorso di test deve essere tcp o iniziare con /",
+ "A trial on a copy is not possible for applications in Proxmox containers yet.": "Una prova su una copia non è ancora possibile per le applicazioni nei container Proxmox.",
  "A trial on this host is still running or being cleaned up.": "Su questo host è ancora in corso una prova o la sua pulizia.",
  "A ufw rule of your own on {host} keeps this closed for {name}: {what}. OpsTend leaves your rule as it is.": "Una tua regola ufw su {host} tiene chiuso per {name}: {what}. OpsTend lascia la tua regola com'è.",
  "A value is not empty and has at most 4096 characters.": "Un valore non è vuoto e ha al massimo 4096 caratteri.",

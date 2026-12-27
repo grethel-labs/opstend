@@ -26,6 +26,7 @@ from opstend.core.jobs import (
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage import backups as plans
+from opstend.workloads import backups
 from opstend.workloads.backups import Backup, RestoreTest
 from test_app_updates import NEW
 from test_backups import app
@@ -206,3 +207,19 @@ def test_a_restore_test_that_did_not_start_the_application_is_an_insight_until_o
     for later in (with_test(2), with_test(2, ok=False)):
         records = [partial.model_dump(mode="json"), later.model_dump(mode="json")]
         assert plans.insights(workloads, records) == []
+
+
+async def test_a_runtime_without_a_sandbox_is_updated_only_on_a_persons_word(monkeypatch):
+    """Proxmox containers cannot be tried on a copy: an update by itself stays where it is,
+    a person may approve it, and the backup before the switch is still the way back."""
+    monkeypatch.setattr(backups, "no_sandbox", lambda _w: "No copy can be tried here.")
+    log, _copied, _said, store, ops = updating(monkeypatch, allowlisted())
+    before = store.get("workload", "notes")["services"][1]["image"]
+    with pytest.raises(Exception, match="No copy can be tried here"):
+        await ops.update("notes", {"web": NEW})
+    assert store.get("workload", "notes")["services"][1]["image"] == before
+    assert not any("vfy-" in x for x in log) and not any("podman stop" in x for x in log)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert store.get("workload", "notes")["services"][1]["image"] == NEW
+    assert result["tried"] is False and result["backup"]
+    assert not any("vfy-" in x for x in log)

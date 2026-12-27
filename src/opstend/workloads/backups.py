@@ -519,6 +519,14 @@ async def restore(
         )
 
 
+def no_sandbox(w: Workload) -> str:
+    """Why `w` cannot be tried on a copy of its data, "" where it can. There is no sealed
+    sandbox for Proxmox containers yet: nothing of them counts as tried or tested."""
+    if w.runtime != "proxmox-lxc":
+        return ""
+    return tr("A trial on a copy is not possible for applications in Proxmox containers yet.")
+
+
 def rehearsal(
     record: Backup, snapshot: Workload, host_id: str, way_out: NetworkPolicy | None = None
 ) -> Workload:
@@ -743,6 +751,8 @@ async def try_out(
     of the data only; an update refused, or approved by a person without its trial). The application in operation is
     never given to the sandbox, not even to read.
     """
+    if gap := no_sandbox(copy):
+        raise RuntimeError(gap)
     # In a thread: a secret may be in OpenBao, across the network.
     hidden = [await asyncio.to_thread(vault.reveal, s) for s in set(copy.secrets.values())]
     try:

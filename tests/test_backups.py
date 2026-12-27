@@ -2311,3 +2311,22 @@ async def test_a_container_is_started_again_when_its_copy_breaks_off(monkeypatch
     with pytest.raises(RuntimeError, match="connection broke"):
         await backups.create(w, new_record(w), source, storage, pull)
     assert fake.up and "start" in log
+
+
+async def test_a_container_of_proxmox_is_never_tried_on_a_copy(monkeypatch):
+    """There is no sealed sandbox for them yet: nothing may count as tried or tested."""
+    log = []
+    containers(monkeypatch, log)
+    source, _storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    assert "not possible" in backups.no_sandbox(w) and backups.no_sandbox(app()) == ""
+    with pytest.raises(RuntimeError, match="not possible"):
+        await backups.try_out(w, source, None, puller(log))
+    assert not log
+
+
+def test_no_restore_test_is_proposed_for_a_container_of_proxmox():
+    w = app(runtime="proxmox-lxc", backup={"enabled": True})
+    record = new_record(w)
+    record.state = "complete"
+    assert planner._tests(w, [record], datetime.now(UTC), str) == []

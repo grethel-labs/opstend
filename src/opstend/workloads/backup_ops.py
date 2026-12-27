@@ -857,6 +857,8 @@ class BackupOps:
             raise RuntimeError(tr("This backup is not complete."))
         w = self.workload(record.workload_id)
         snapshot = record.snapshot()
+        if gap := backups.no_sandbox(snapshot):
+            raise RuntimeError(gap)
         self.restore_checks(snapshot)
         outcome = await self.rehearse(record, snapshot, partial=True)
         side = self.side(w.host_id or "")[0]
