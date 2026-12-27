@@ -43,6 +43,7 @@ from opstend.core.jobs import (
     SKIP,
     ActionRegistry,
     Context,
+    Explained,
     FunctionAction,
     JobError,
     StepFailed,
@@ -52,10 +53,12 @@ from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
+from opstend.logtext import one_line
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.selfmanage import computers
+from opstend.state import Fleet
 from opstend.workloads import (
     apply_settings,
     closeoff,
@@ -4991,14 +4994,14 @@ class LiveBackend:
     voters: Callable[[], list[str]] = staticmethod(lambda: [])  # set by the runtime
 
     async def _reboot(self, p: dict[str, Any]) -> dict[str, Any]:
-        host_id = p["host"]
+        # A Proxmox server OpsTend runs on is one machine under two identifiers.
+        host_id = Fleet(self.store).host_id(p["host"])
         under_way = hostpower.under_way(self.store, host_id, p["job"])
         if under_way is not None:  # a new leader carries the job on: wait, do not ask
             return under_way
         hostpower.check_quorum(self.store, host_id, self.voters())
-        doc = self.store.get("host", host_id) or {}
-        if doc.get("platform") == "proxmox":
-            pve, node = self._pve_node(host_id)
+        if pve_id := await self._restart_through(p["host"], host_id):
+            pve, node = self._pve_node(pve_id)
 
             async def uptime() -> str:
                 return str((await pve.get(f"/nodes/{node}/status")).get("uptime", ""))
@@ -5006,7 +5009,9 @@ class LiveBackend:
             async def command() -> Any:
                 return await pve.post(f"/nodes/{node}/status", command="reboot")
 
-            return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
+            return await hostpower.start(
+                self.store, self.write, host_id, p["job"], uptime, command, pve=pve_id
+            )
         machine = self.linux[host_id]
         facts = await machine.detect()
         argv = hostpower.reboot_command(facts.init, bool(p.get("anyway")))
@@ -5033,6 +5038,20 @@ class LiveBackend:
             said = packages.busy_note(exc.found, computers.window_zone(self.store))
             raise Untouched(said, {"refused_by_computer": True}) from exc
 
+    async def _restart_through(self, asked: str, host_id: str) -> str:
+        """The Proxmox node to send the restart to; "" where OpsTend there restarts its
+        computer, which refuses while packages are worked on."""
+        doc = self.store.get("host", asked) or {}
+        if doc.get("platform") != "proxmox":
+            return ""
+        if host_id != asked and host_id in self.linux and hostpower.answers(self.store, host_id):
+            try:
+                await self.linux[host_id].detect()
+                return ""
+            except Exception:  # it does not answer just now: Proxmox does it
+                log.info("no answer from %s, restarting it through Proxmox", one_line(host_id))
+        return asked
+
     def _pve_node(self, host_id: str) -> tuple[Any, str]:
         prefix, _, node = host_id.rpartition(":node:")
         adapter = self.compute.get(f"{prefix}:")
@@ -5042,34 +5061,54 @@ class LiveBackend:
 
     def _node_healthy(self, host_id: str, since: float) -> bool:
         """Its node, if any, is healthy and has reported since the reboot began."""
-        nodes = [n for n in self.store.list("node") if n.get("host_id") == host_id]
+        fleet = Fleet(self.store)
+        nodes = [
+            n for n in self.store.list("node") if fleet.host_id(str(n.get("host_id"))) == host_id
+        ]
         return all(
             n.get("state") == "healthy" and hostpower.seconds(n.get("last_seen")) > since
             for n in nodes
         )
 
-    async def _back(self, p: dict[str, Any], result: dict[str, Any]) -> bool:
-        host_id = p["host"]
+    async def _back(
+        self, p: dict[str, Any], result: dict[str, Any], last: list[str] | None = None
+    ) -> bool:
+        """Wait for a restarted machine, until the time counted from when it was restarted:
+        a leader that carries the job on waits for what is left of it."""
+        host_id = Fleet(self.store).host_id(p["host"])
         since = float((self.store.get(hostpower.KIND, host_id) or {}).get("at", 0))
-        doc = self.store.get("host", host_id) or {}
-        if doc.get("platform") == "proxmox":
-            pve, node = self._pve_node(host_id)
+        left = self.reboot_patience
+        if since:
+            left = max(since + self.reboot_patience - time.time(), 0.0)
+        healthy = lambda: self._node_healthy(host_id, since)  # noqa: E731
+        if pve_id := result.get("pve"):
+            pve, node = self._pve_node(pve_id)
             before = float(result["before"] or 0)
 
             async def now() -> str | None:
                 up = float((await pve.get(f"/nodes/{node}/status")).get("uptime", 0))
                 return "rebooted" if up < before else None
 
-            return await hostpower.wait_until_back(
-                now, "", lambda: self._node_healthy(host_id, since), self.reboot_patience
-            )
+            return await hostpower.wait_until_back(now, "", healthy, left, last=last)
         runner = self.linux[host_id].runner
         return await hostpower.wait_until_back(
-            lambda: hostpower.boot_id(runner),
-            result["before"],
-            lambda: self._node_healthy(host_id, since),
-            self.reboot_patience,
+            lambda: hostpower.boot_id(runner), result["before"], healthy, left, last=last
         )
+
+    async def _restarted(self, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        """`_back` for a restart that is a job of its own: it says on the job what it waits
+        for and until when, and why it is not done."""
+        host_id = Fleet(self.store).host_id(p["host"])
+        record = self.store.get(hostpower.KIND, host_id) or {}
+        at = float(record.get("at") or time.time()) + self.reboot_patience
+        until = datetime.fromtimestamp(at, computers.window_zone(self.store)).strftime("%H:%M")
+        name = name_of(self.store, host_id)
+        if record.get("job") and self.progress is not None:
+            await self.progress(record["job"], hostpower.waiting_note(name, until))
+        last: list[str] = []
+        if await self._back(p, result, last):
+            return True
+        raise Explained(hostpower.missed_note(last[-1], name, until))
 
     reboot_patience = hostpower.PATIENCE
     vote_patience = 180.0  # how long a controller may take to hand over its vote
@@ -5078,7 +5117,7 @@ class LiveBackend:
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
-            return await self._back(p, result)
+            return await self._restarted(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
         if action in ENTRY_ACTIONS:
