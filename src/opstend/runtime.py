@@ -138,6 +138,7 @@ from opstend.entry import service as entry_service
 from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
+from opstend.logtext import one_line
 from opstend.network import modules as network_modules
 from opstend.network import unifi_firewall
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
@@ -176,6 +177,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     backends,
+    bootgate,
     copying,
     declined,
     emergency,
@@ -2603,6 +2605,18 @@ class Runtime:
                 if host_id in self.machines:
                     runner = self.machines[host_id].runner
                     await fence.fence(self.store, self.write, host_id, runner)
+                    await fence.release(self.store, host_id, runner, self._left_here)
+
+    async def _left_here(self) -> list[str] | None:
+        """The leader's current word on what left this computer, None without it."""
+        if self.raft.role == Role.LEADER and self.raft.has_quorum:
+            return bootgate.moved_from(self.store, self.config.node.id)
+        try:
+            answer = await self._forward(bootgate.PATH, {})
+        except Exception as exc:  # asked again in a moment
+            log.warning("cannot ask what left this computer: %s", one_line(exc))
+            return None
+        return list(answer["apps"]) if answer.get("leader") is True else None
 
     async def _keep_ai_keys(self) -> None:
         """API keys of people live only as long as their membership (see ai_keys)."""

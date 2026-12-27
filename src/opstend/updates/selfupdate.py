@@ -363,6 +363,7 @@ def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> N
     """
     if not SYSTEMD.is_dir():
         return
+    install_dropin(release, units)
     changed = False
     for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/systemd")):
         # The boot unit too: it rebuilds the workload firewall before containers start.
@@ -380,11 +381,31 @@ def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> N
         subprocess.run(["systemctl", "daemon-reload"], check=True)  # noqa: S607
 
 
+def install_dropin(release: Path, units: Path = Path("/etc/systemd/system")) -> None:
+    """Our drop-in of the distribution's `podman-restart.service` (`workloads.bootgate`),
+    beside whatever else is there. Only reloaded, never restarted: stopping that unit
+    stops every container.
+    """
+    name = Path("podman-restart.service.d/opstend.conf")
+    for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/systemd")):
+        if not (source / name).is_file():
+            continue
+        text, target = (source / name).read_text(), units / name
+        if target.is_file() and target.read_text() == text:
+            continue
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        target.write_text(text)
+        target.chmod(0o644)
+        subprocess.run(["systemctl", "daemon-reload"], check=True)  # noqa: S607
+
+
 def install_scripts(release: Path, scripts: Path = Path("/etc/init.d")) -> None:
-    """The same for OpenRC, whose scripts the agent brings up to date when it starts: the
-    updater that switches to a release is the one of the release before.
+    """What the agent brings up to date when it starts, as the updater that switches to
+    a release is the one of the release before: OpenRC's scripts, or with systemd the
+    drop-in that release added.
     """
     if SYSTEMD.is_dir():
+        install_dropin(release)
         return
     for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/openrc")):
         for name in ("opstend", "opstend-agent"):

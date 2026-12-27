@@ -619,6 +619,29 @@ def stale_notice(settings: vulndata.Settings, updated: datetime, now: datetime) 
 # -- the run ---------------------------------------------------------------------------
 
 
+def boot_notices(nodes: list[dict[str, Any]]) -> list[Finding]:
+    """Computers whose containers started without the workload firewall."""
+    return [
+        Finding(
+            id=f"boot-rules:{node.get('host_id') or node['id']}",
+            target=str(node.get("host_id") or node["id"]),
+            kind=FindingKind.CONFIGURATION,
+            severity=Severity.HIGH,
+            title=tr(
+                "{name} started its containers without the workload firewall",
+                name=str(node.get("name") or node["id"]),
+            ),
+            detail=tr(
+                "At the last start the rules could not be loaded before the containers, so "
+                "ports of applications may have been open for a while. The computer's journal "
+                "says why (journalctl -u podman-restart)."
+            ),
+        )
+        for node in nodes
+        if (node.get("address_note") or {}).get("boot_rules")
+    ]
+
+
 def exposure(rt: Runtime) -> scanner.Exposure:
     """What the internet reaches. Facts, not labels: the public entries that are live
     now and open to addresses outside private networks, the application behind each,
@@ -693,6 +716,13 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     updated = min((c.updated for c in done.coverage if c.updated), default=None)
     if used == "service" and updated is not None and now - updated > STALE_AFTER:
         notices.append(stale_notice(settings, updated, now))
+    me = rt.config.node.id  # the leader sends no heartbeat to itself
+    notices += boot_notices(
+        [
+            {**n, "address_note": rt.own_address_note} if n["id"] == me else n
+            for n in rt.store.list("node")
+        ]
+    )
 
     if done.release:
         names = {str(n.get("host_id") or n["id"]): str(n.get("name") or n["id"])
