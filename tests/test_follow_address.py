@@ -169,3 +169,45 @@ async def test_an_address_written_by_hand_becomes_a_job_for_a_person(monkeypatch
     assert one.params[PERSON] is True and one.params["wish"] is True and not auto
     await follow.apply(rt, one.params, "labadmin")
     assert reached == ["mqtt"]
+
+
+def alone(monkeypatch, *, interfaces, level=None, old="10.0.0.5"):
+    rt, jobs, _ = fleet(monkeypatch, level=level)
+    docs = [{"id": "solo", "address": old, "name": "solo"}]
+    rt.store.list = lambda kind: docs if kind == "node" else []
+    rt.store.get = lambda kind, key: docs[0] if kind == "node" and key == "solo" else None
+    rt.config = SimpleNamespace(node=SimpleNamespace(id="solo"))
+    rt.my_address = lambda: old
+
+    async def shown():
+        return interfaces
+
+    monkeypatch.setattr(follow, "_interfaces", shown)
+    return rt, jobs
+
+
+async def test_a_single_node_follows_itself_where_only_one_address_can_be_meant(monkeypatch):
+    rt, jobs = alone(monkeypatch, interfaces=[("10.0.0.9", 24), ("10.88.0.1", 16)])
+    await follow.own(rt)
+    one, auto = step(jobs)
+    assert auto and one.params == {"node": "solo", "old": "10.0.0.5", "new": "10.0.0.9"}
+    await follow.apply(rt, one.params, "policy")
+    assert addresses.of(rt.store, "solo", "10.0.0.5") == "10.0.0.9"
+
+
+@pytest.mark.parametrize(
+    "interfaces",
+    [[("10.0.0.5", 24), ("10.0.0.9", 24)], [], [("10.0.0.9", 24), ("10.0.0.10", 24)]],
+    ids=["the old one is still there", "no network", "two it could be"],
+)
+async def test_a_single_node_that_cannot_tell_proposes_nothing_by_itself(monkeypatch, interfaces):
+    rt, jobs = alone(monkeypatch, interfaces=interfaces)
+    await follow.own(rt)
+    assert jobs == []
+
+
+async def test_a_single_node_in_another_network_asks(monkeypatch):
+    rt, jobs = alone(monkeypatch, interfaces=[("192.168.7.9", 24)])
+    await follow.own(rt)
+    one, auto = step(jobs)
+    assert one.params[PERSON] is True and one.params["new"] == "192.168.7.9" and not auto

@@ -5,6 +5,8 @@ only where every check passes and the owner's rule for recovery allows it
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import json
 import logging
 from datetime import UTC, datetime, timedelta
@@ -108,28 +110,10 @@ async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
         return
     new = answering[0]
     safe = not wish and len(usable) == 1 and not usable[new] and not _flapping(rt, node_id)
-    decision = rt.governor.decide(Category.RESCHEDULE, f"node/{node_id}", urgent=True)
-    if decision.verdict == Verdict.RECORD_ONLY:
-        log.info("%s now answers at %s", one_line(node_id), one_line(new))
-        return
-    auto = safe and decision.verdict == Verdict.RUN
     params: dict[str, Any] = {"node": node_id, "workload": workload, "old": old, "new": new}
     if wish:
         params["wish"] = True  # written by hand: meant also while the old one answers
-    if not safe:
-        params[PERSON] = True
-    await rt.engine.preview(
-        Job(
-            title="",
-            category=Category.RESCHEDULE.value,
-            target=f"node/{node_id}",
-            requested_by="opstend",
-            steps=[Step(action=ACTION, params=params)],
-        ),
-        auto_approve=auto,
-    )
-    if auto:
-        rt.governor.spend(Category.RESCHEDULE, f"node/{node_id}")
+    await _propose(rt, node_id, params, safe=safe)
 
 
 def too_old(rt: Runtime, node_id: str) -> str:
@@ -148,15 +132,94 @@ async def tick(rt: Runtime) -> None:
         node_id = str(guest["node"])
         if not (_missed(rt, node_id) or _wish(rt, node_id, str(guest["address"]))):
             continue
-        if any(
-            job.target == f"node/{node_id}" and job.steps[0].action == ACTION
-            for job in rt.engine.list(open_only=True)
-        ):
+        if _open(rt, node_id):
             continue
         try:
             await _look(rt, workload, guest)
         except Exception as exc:
             log.info("looking for %s: %s", one_line(node_id), one_line(exc))
+
+
+async def _interfaces() -> list[tuple[str, int]]:
+    """The IPv4 addresses of this machine's interfaces, with their prefix."""
+    process = await asyncio.create_subprocess_exec(
+        "ip", "-j", "-4", "addr", "show", "scope", "global", stdout=asyncio.subprocess.PIPE
+    )
+    out, _ = await process.communicate()
+    return [
+        (str(a["local"]), int(a["prefixlen"]))
+        for link in json.loads(out or "[]")
+        for a in link.get("addr_info", [])
+        if "local" in a
+    ]
+
+
+async def own(rt: Runtime) -> None:
+    """A fleet of one node: nobody else can say where it is reached now. It follows by
+    itself only where its address is on none of its interfaces and exactly one other in the
+    same network is; one in another network is asked about."""
+    nodes = rt.store.list("node")
+    node_id = rt.config.node.id
+    old = rt.my_address()
+    if len(nodes) != 1 or nodes[0]["id"] != node_id or _open(rt, node_id):
+        return
+    try:
+        ipaddress.IPv4Address(old)
+    except ValueError:
+        return  # a name: whatever it leads to is meant
+    shown = await _interfaces()
+    if not shown or any(a == old for a, _ in shown):
+        return
+    near = [a for a, n in shown if ipaddress.ip_address(old) in _network(a, n)]
+    if len(near) > 1:
+        log.warning("this node's address %s is gone; several could be meant", one_line(old))
+        return
+    if not near and len(shown) > 1:
+        log.warning("this node's address %s is gone from its network", one_line(old))
+        return
+    new = near[0] if near else shown[0][0]
+    await _propose(rt, node_id, {"node": node_id, "old": old, "new": new}, safe=bool(near))
+
+
+def _network(address: str, prefix: int) -> ipaddress.IPv4Network:
+    return ipaddress.IPv4Network(f"{address}/{prefix}", strict=False)
+
+
+def _open(rt: Runtime, node_id: str) -> bool:
+    """One open job per node."""
+    return any(
+        job.target == f"node/{node_id}" and job.steps[0].action == ACTION
+        for job in rt.engine.list(open_only=True)
+    )
+
+
+async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: bool) -> None:
+    """The one job; by itself only where it is `safe` and the owner's rule says so."""
+    decision = rt.governor.decide(Category.RESCHEDULE, f"node/{node_id}", urgent=True)
+    if decision.verdict == Verdict.RECORD_ONLY:
+        log.info("%s now answers at %s", one_line(node_id), one_line(params["new"]))
+        return
+    auto = safe and decision.verdict == Verdict.RUN
+    if not safe:
+        params[PERSON] = True
+    if not auto:  # found on the machine too, when the old address leads nowhere
+        log.warning(
+            "%s now answers at %s; approve the job to follow it",
+            one_line(node_id),
+            one_line(params["new"]),
+        )
+    await rt.engine.preview(
+        Job(
+            title="",
+            category=Category.RESCHEDULE.value,
+            target=f"node/{node_id}",
+            requested_by="opstend",
+            steps=[Step(action=ACTION, params=params)],
+        ),
+        auto_approve=auto,
+    )
+    if auto:
+        rt.governor.spend(Category.RESCHEDULE, f"node/{node_id}")
 
 
 async def _reach(rt: Runtime, workload: str) -> None:
@@ -169,8 +232,35 @@ async def _reach(rt: Runtime, workload: str) -> None:
     await rt.write({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
 
 
+async def _record(rt: Runtime, node_id: str, new: str) -> None:
+    """The cluster's word on where the node is reached."""
+    found = json.loads(rt.store.meta(addresses.META) or "{}") | {node_id: new}
+    await rt.write({"op": "meta", "key": addresses.META, "value": json.dumps(found)})
+    if node := rt.store.get("node", node_id):
+        await rt.write(
+            {"op": "put", "kind": "node", "id": node_id, "data": {**node, "address": new}}
+        )
+
+
+async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
+    node_id, old, new = str(params["node"]), str(params["old"]), str(params["new"])
+    if rt.my_address() == old:
+        shown = await _interfaces()
+        here = {a for a, _ in shown}
+        if old in here or new not in here:
+            raise JobError(tr("The machine changed since this was proposed."))
+        await _remember(rt, node_id, old, new)
+    await _record(rt, node_id, new)
+    rt.audit.record(
+        approved_by, "cluster.address_followed", f"node/{node_id}", detail={"old": old, "new": new}
+    )
+
+
 async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     """The job's one step; safe to run again, so that the next leader finishes it."""
+    if not params.get("workload"):
+        await _apply_own(rt, params, approved_by)
+        return
     node_id, workload = str(params["node"]), str(params["workload"])
     old, new = str(params["old"]), str(params["new"])
     doc = rt.store.get("workload", workload) or {}
@@ -191,12 +281,7 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
         if not await guest_probe.ask(rt, server, node_id, new):
             raise JobError(tr("The node does not answer at the new address; nothing changed."))
         await _remember(rt, node_id, old, new)
-    found = json.loads(rt.store.meta(addresses.META) or "{}") | {node_id: new}
-    await rt.write({"op": "meta", "key": addresses.META, "value": json.dumps(found)})
-    if node := rt.store.get("node", node_id):
-        await rt.write(
-            {"op": "put", "kind": "node", "id": node_id, "data": {**node, "address": new}}
-        )
+    await _record(rt, node_id, new)
     doc = rt.store.get("workload", workload) or doc
     moved = {**(doc.get("guest") or {}), "address": new}
     await rt.write(

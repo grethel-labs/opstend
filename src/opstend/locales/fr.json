@@ -7011,6 +7011,7 @@
  "{name} needs the {service} service and cannot be installed yet: {reason}": "{name} a besoin du service {service} et ne peut pas encore être installée : {reason}",
  "{name} needs the {service} service and was not started: {reason}": "{name} a besoin du service {service} et n'a pas été démarrée : {reason}",
  "{name} now answers at {new} instead of {old}: point the fleet, the passed on ports and the application at the new address": "{name} répond désormais à {new} au lieu de {old} : diriger la flotte, les ports transmis et l’application vers la nouvelle adresse",
+ "{name} now has the address {new} instead of {old}: use the new one": "{name} a maintenant l’adresse {new} au lieu de {old} : utiliser la nouvelle",
  "{name} points to the entry ({addresses}).": "{name} pointe vers l'entrée ({addresses}).",
  "{name} points to {addresses}, not to the entry.": "{name} pointe vers {addresses}, pas vers l'entrée.",
  "{name} points to {addresses}. OpsTend cannot tell whether that is the public address of the network {node} is in.": "{name} pointe vers {addresses}. OpsTend ne peut pas savoir si c'est l'adresse publique du réseau où se trouve {node}.",

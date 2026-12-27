@@ -1343,6 +1343,7 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(partial(follow.own, self), 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )

@@ -1961,13 +1961,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "cluster.follow_address": (
             Category.RESCHEDULE,
-            lambda p: tr(
-                "{name} now answers at {new} instead of {old}: point the fleet, the passed "
-                "on ports and the application at the new address",
-                name=_name(store, "node", p["node"]),
-                new=p["new"],
-                old=p["old"],
-            ),
+            lambda p: _follow_effect(store, p),
         ),
         "cluster.open_node_port": (
             Category.NETWORK,
@@ -2319,6 +2313,17 @@ def _guards_facts(s: Store) -> Any:
     from opstend.entry import guard
 
     return [guard.seen(s).get("provider"), guard.wanted(s, {})]
+
+
+def _follow_effect(store: Store, p: dict[str, Any]) -> str:
+    values = {"name": _name(store, "node", p["node"]), "new": p["new"], "old": p["old"]}
+    if not p.get("workload"):
+        return tr("{name} now has the address {new} instead of {old}: use the new one", **values)
+    return tr(
+        "{name} now answers at {new} instead of {old}: point the fleet, the passed on ports "
+        "and the application at the new address",
+        **values,
+    )
 
 
 def _node_port_facts(p: dict[str, Any], s: Store) -> Any:
