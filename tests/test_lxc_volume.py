@@ -18,10 +18,16 @@ def fake(tmp_path, monkeypatch, running):
     conf = tmp_path / "9751.conf"
     conf.write_text("hostname: x\nmp0: local-lvm:vm-9751-disk-1,mp=/data,size=2G\n")
     (tmp_path / "lxc" / "9751" / "rootfs" / "data").mkdir(parents=True)
+
+    def run(argv, **_kw):
+        calls.append(argv)
+        if argv[:2] == ["pct", "unmount"]:
+            conf.write_text(conf.read_text().replace("lock: mounted\n", ""))
+
     ctx = SimpleNamespace(
         lxc_dir=tmp_path / "lxc",
         conf=lambda _vmid: conf,
-        run=lambda argv, **_kw: calls.append(argv),
+        run=run,
         state=tmp_path / "state",
     )
     monkeypatch.setattr(
@@ -151,3 +157,84 @@ def test_an_owner_found_halfway_reaches_the_receiver(tmp_path, monkeypatch, caps
     (tmp_path / "into").mkdir()
     with pytest.raises(ValueError, match="does not know"):
         transfer.receive(str(tmp_path / "into"), io.BytesIO(capsysbinary.readouterr().out), [])
+
+
+@pytest.mark.parametrize("name", ["a b; touch x", "a\nrm -rf y", "a`id`b"])
+def test_the_command_that_mends_an_owner_never_carries_the_files_name(tmp_path, name):
+    """The application chooses its file names; the command is one a person runs as root."""
+    root = tmp_path / "9751" / "rootfs" / "my data"
+    root.mkdir(parents=True)
+    (root / name).write_text("x")
+    theirs = transfer.parse_idmap([f"0:{os.getuid() + 100000}:65536"])
+    with pytest.raises(ValueError, match="belongs to user") as why:
+        transfer.export(str(root), io.BytesIO(), theirs, strict=True)
+    said = str(why.value)
+    assert "\n" not in said
+    commands = said.split("`")[1::2]
+    assert "pct mount 9751" in commands and "pct unmount 9751" in commands
+    assert not any("touch" in c or "rm -rf" in c for c in commands)
+    assert not any(c == "id" for c in commands)
+    assert f"'{root}'" in " ".join(commands)
+
+
+def two_files(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("one", "two", "three"):
+        (source / name).write_bytes(name.encode() * 5000)
+    into = tmp_path / "into"
+    into.mkdir()
+    (into / "kept").write_text("stays")
+    return source, into
+
+
+@pytest.mark.parametrize("when", ["between files", "within a file"])
+def test_a_copy_that_breaks_off_midway_is_never_taken_as_whole(
+    tmp_path, monkeypatch, capsysbinary, when
+):
+    source, into = two_files(tmp_path)
+    own = transfer.parse_idmap([f"0:{os.getuid()}:65536"])
+    monkeypatch.setattr(transfer, "parse_idmap", lambda _e: own)
+    monkeypatch.setattr(transfer, "_options", lambda _s: {})
+    monkeypatch.setattr(
+        transfer, "volume_folder", lambda _n, **_k: contextlib.nullcontext(str(source))
+    )
+    read, signature, seen = transfer._Exact.read, transfer._signature, []
+
+    files: list[object] = []
+
+    def broken_read(self, size=-1):
+        if self not in files:
+            files.append(self)
+        elif files.index(self) == 2:
+            raise OSError("the disk broke")
+        return read(self, min(size, 4096))
+
+    def broken_signature(info):
+        seen.append(info)
+        if len(seen) == 4:  # the folder and two files are sent
+            raise OSError("the disk broke")
+        return signature(info)
+
+    if when == "within a file":
+        monkeypatch.setattr(transfer._Exact, "read", broken_read)
+    else:
+        monkeypatch.setattr(transfer, "_signature", broken_signature)
+    assert transfer.cli_export("lxc:a-db/data") == 1
+    with pytest.raises(Exception) as why:
+        transfer.receive(str(into), io.BytesIO(capsysbinary.readouterr().out), own, chown=False)
+    assert (into / "kept").read_text() == "stays"
+    if when == "between files":
+        assert "the disk broke" in str(why.value)
+
+
+def test_a_mount_that_cannot_be_let_go_is_said_to_stay(tmp_path, monkeypatch):
+    ctx, calls = fake(tmp_path, monkeypatch, running=False)
+    conf = ctx.conf(9751)
+    conf.write_text("lock: mounted\n" + conf.read_text())
+    ctx.run = lambda argv, **_kw: calls.append(argv)  # unmounting changes nothing
+    monkeypatch.setattr(g, "all_meta", lambda _c: [{"vmid": 9751}])
+    assert g.release_mounts(ctx) == []
+    with pytest.raises(g.Refused, match="stays"), g.volume_dir(ctx, "p5mq-broker", "data"):
+        pass
+    assert ["pct", "mount", "9751"] not in calls

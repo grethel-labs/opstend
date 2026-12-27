@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -48,6 +49,7 @@ MANIFEST = ".opstend-manifest.json"
 # What stopped the source, as the last entry of a copy. Its name leaves the folder, so a
 # receiver of an earlier release refuses the copy instead of writing it.
 ERROR = "../.opstend-error"
+ERROR_SIZE = 2000  # room for the longest reason: an owner and how to mend it
 # In an application's backup folder, names that are never a backup's id: the working copy
 # of its newest backup, what that copy holds, and the restic repository of its backups.
 MIRROR = ".current"
@@ -265,20 +267,36 @@ class _Exact(io.RawIOBase):
 
 def send_error(out: IO[bytes], text: str) -> None:
     """Tell the receiver of a copy why there is none."""
-    body = text[:500].encode()
+    body = text[:ERROR_SIZE].encode()
     with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
         end = tarfile.TarInfo(ERROR)
         end.size = len(body)
         tar.addfile(end, io.BytesIO(body))
 
 
-def _unknown_owner(full: str, info: os.stat_result, idmap: IdMap) -> str:
+def _unknown_owner(root: str, full: str, info: os.stat_result, idmap: IdMap) -> str:
+    """What stands in the way, and the command that mends it. A person runs it as root
+    and the application chose the file's name: the command never carries that name, only
+    the folder of the volume and numbers, and it follows no link inside it."""
     base = idmap[0][1]
-    return (
-        f"{full} belongs to user {info.st_uid} and group {info.st_gid} of the server, which "
-        "its container does not know, so it cannot be copied. On that server: `pct mount` the "
-        f"container, `chown -h {base}:{base} {full}`, `pct unmount`."
+    shown = full[:200] if full.isprintable() else ascii(full)[:200]
+    found = re.search(r"/(\d+)/rootfs(?:/|$)", root)
+    vmid = found[1] if found else "<ID>"
+    mend = " ".join(
+        f"`find {shlex.quote(root)} -xdev -{test} {ident} -execdir {tool} -h {base} {{}} +`"
+        for test, tool, ident in (("uid", "chown", info.st_uid), ("gid", "chgrp", info.st_gid))
+        if not _named(ident, idmap)
     )
+    return (
+        f"{shown.replace('`', chr(39))} belongs to user {info.st_uid} and group "
+        f"{info.st_gid} of the server, which its container does not know, so it cannot be "
+        f"copied. On that server, with the application stopped: `pct mount {vmid}` {mend} "
+        f"`pct unmount {vmid}`"
+    )
+
+
+def _named(ident: int, idmap: IdMap) -> bool:
+    return any(host <= ident < host + size for _, host, size in idmap)
 
 
 def export(
@@ -301,13 +319,10 @@ def export(
             kind = info.st_mode
             if stat.S_ISSOCK(kind) or stat.S_ISCHR(kind) or stat.S_ISBLK(kind):
                 continue  # recreated by the service itself
-            if strict and not all(
-                any(host <= ident < host + size for _, host, size in idmap)
-                for ident in (info.st_uid, info.st_gid)
-            ):
+            if strict and not (_named(info.st_uid, idmap) and _named(info.st_gid, idmap)):
                 if path == "lost+found" and not os.listdir(os.path.join(root, path)):
                     continue  # the file system's own, made again by a check of it
-                raise ValueError(_unknown_owner(os.path.join(root, path), info, idmap))
+                raise ValueError(_unknown_owner(root, os.path.join(root, path), info, idmap))
             signature = _signature(info)
             manifest[path] = signature
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
@@ -476,7 +491,7 @@ def receive(
             for member in tar:
                 if member.name == ERROR:
                     said = tar.extractfile(member)
-                    why = said.read(500).decode(errors="replace") if said else ""
+                    why = said.read(ERROR_SIZE).decode(errors="replace") if said else ""
                     raise ValueError(f"the source could not read the data: {why}")
                 if member.name == MANIFEST:
                     handle = tar.extractfile(member)
@@ -598,7 +613,7 @@ def cli_export(volume: str) -> int:
             )
     except Exception as exc:
         log_why = str(getattr(exc, "stderr", "") or exc).strip()
-        print(log_why[-500:], file=sys.stderr)
+        print(log_why[-ERROR_SIZE:], file=sys.stderr)
         send_error(sys.stdout.buffer, log_why)
         sys.stdout.buffer.flush()
         return 1

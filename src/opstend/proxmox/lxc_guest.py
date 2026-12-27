@@ -35,6 +35,7 @@ import fcntl
 import hashlib
 import ipaddress
 import json
+import logging
 import math
 import os
 import platform
@@ -63,6 +64,8 @@ from pydantic import (
 )
 
 from opstend.proxmox import pct
+
+log = logging.getLogger(__name__)
 
 POOL = "opstend"
 TAG = "opstend"
@@ -1822,6 +1825,19 @@ def _left_mounted(ctx: Ctx, vmid: int) -> bool:
         return False
 
 
+def _unmount(ctx: Ctx, vmid: int) -> bool:
+    """Let go of a container's mount; whether its lock is gone."""
+    ctx.run(["pct", "unmount", str(vmid)], check=False)
+    return not _left_mounted(ctx, vmid)
+
+
+def _stays_locked(vmid: int) -> str:
+    return (
+        f"container {vmid} stays mounted and locked, so it does not start; on its server: "
+        f"`pct unmount {vmid}`"
+    )
+
+
 def release_mounts(ctx: Ctx) -> list[int]:
     """Let go of the containers of OpsTend that an ended copy left mounted and locked."""
     released = []
@@ -1829,8 +1845,10 @@ def release_mounts(ctx: Ctx) -> list[int]:
         vmid = int(meta["vmid"])
         with _volume_lock(ctx, vmid, wait=False) as held:
             if held and _left_mounted(ctx, vmid):
-                ctx.run(["pct", "unmount", str(vmid)], check=False)
-                released.append(vmid)
+                if _unmount(ctx, vmid):
+                    released.append(vmid)
+                else:
+                    log.warning("%s", _stays_locked(vmid))
     return released
 
 
@@ -1851,8 +1869,8 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
         if status_of(ctx, vmid) == "running":
             raise Refused(f"{unit}: stop the container first; its data is not readable while "
                           "it runs")  # fmt: skip
-        if _left_mounted(ctx, vmid):
-            ctx.run(["pct", "unmount", str(vmid)], check=False)
+        if _left_mounted(ctx, vmid) and not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
         ctx.run(["pct", "mount", str(vmid)])
         try:
             root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
@@ -1862,8 +1880,12 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
             if not place.is_dir():
                 raise Refused(f"{unit}: the folder of the data volume {volume} is not there")
             yield place
-        finally:
-            ctx.run(["pct", "unmount", str(vmid)], check=False)
+        except BaseException:
+            if not _unmount(ctx, vmid):
+                log.warning("%s", _stays_locked(vmid))
+            raise
+        if not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
 
 
 def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:

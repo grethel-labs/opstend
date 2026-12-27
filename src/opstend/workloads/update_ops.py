@@ -591,15 +591,14 @@ class UpdateOps(BackupOps):
         gap = backups.no_sandbox(current)
 
         proof: Backup | None = None
-        # Refused anyway: then nothing is stopped for a copy first.
-        refused = bool(gap) and not (untried or only_try)
+        # Without a trial a copy is only the way back of a stopped application: a running
+        # one gets that from the backup right before the switch, so it stands only once.
+        no_copy = bool(gap) and (only_try or not untried or not stopped)
         try:
-            if has_data and not refused:
+            if has_data and not no_copy:
                 proof = await self._copied(current.id)
             if gap:
-                outcome = trials.Outcome(ok=True)
-                if proof is not None and only_try:
-                    await self.discard(proof.id)
+                outcome = trials.Outcome(ok=True)  # nothing was tried: `no_trial` says so
             elif proof is not None:
                 try:
                     outcome = await self.rehearse(
