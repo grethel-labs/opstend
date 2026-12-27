@@ -120,9 +120,14 @@ def test_observations_do_not_make_a_new_copy_necessary():
 
 def test_restoring_onto_a_new_machine_takes_a_lost_controllers_place(tmp_path):
     ca = ClusterCA.create("home")
+    payload = a_payload(ca)
+    # It was followed to another address before; that says nothing about this machine.
+    followed = {"node-b": "10.0.0.50", "node-c": "10.0.0.60"}
+    payload["state"]["meta"]["followed_addresses"] = json.dumps(followed)
+    (tmp_path / "written-address").write_text("10.0.0.50", encoding="utf-8")
     done = rebuild.restore(
         tmp_path,
-        a_payload(ca),
+        payload,
         address="10.0.0.99",
         cluster_port=47471,
         take_over="b",
@@ -145,6 +150,8 @@ def test_restoring_onto_a_new_machine_takes_a_lost_controllers_place(tmp_path):
     store = Store(tmp_path / "state.db")
     mine = store.get("node", "node-b")
     assert mine["address"] == "10.0.0.99" and mine["state"] == "healthy" and not mine["labels"]
+    assert json.loads(store.meta("followed_addresses")) == {"node-c": "10.0.0.60"}
+    assert not (tmp_path / "written-address").exists()
     assert json.loads(store.meta("peers"))["node-b"] == "https://10.0.0.99:47471"
     for lost in ("node-a", "node-c", "node-vps"):
         assert store.get("node", lost)["labels"][rebuild.LOST] == "yes", lost

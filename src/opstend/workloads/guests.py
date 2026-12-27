@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlencode
 
+from opstend.cluster import follow
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
@@ -170,6 +171,9 @@ def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
 
 
 async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]:
+    if op == "follow":
+        await follow.apply(rt, params, params["by"])
+        return {}
     if op == "port":  # about a node, not an application: its server's firewall is opened
         from opstend.workloads import guest_door
 

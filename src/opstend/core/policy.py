@@ -45,6 +45,8 @@ class Category(StrEnum):
     # which installs feature updates by itself is not asked nothing about its own
     # controllers.
     OPSTEND = "opstend"
+    # Following a machine of the fleet to its new address (see cluster.follow).
+    ADDRESS = "address"
 
 
 DISRUPTIVE = {
@@ -128,6 +130,7 @@ class Policy(Model):
             Category.SYSTEM: Autonomy.AUTO,
             Category.MAINTENANCE: Autonomy.AUTO,
             Category.OPSTEND: Autonomy.PROPOSE,
+            Category.ADDRESS: Autonomy.AUTO,
         }
     )
     budget: Budget = Field(default_factory=Budget)
@@ -162,6 +165,12 @@ class Policy(Model):
         # feature updates says. An update of OpsTend never turns that on by itself.
         if Category.OPSTEND.value not in autonomy and autonomy:
             autonomy = {**autonomy, Category.OPSTEND.value: Autonomy.PROPOSE}
+        # One stored before `address` existed: as free as recovery was there.
+        if Category.ADDRESS.value not in autonomy and autonomy:
+            autonomy = {
+                **autonomy,
+                Category.ADDRESS.value: autonomy.get(Category.RESCHEDULE.value, Autonomy.PROPOSE),
+            }
         return autonomy
 
     require_backup_before_disruptive: bool = True

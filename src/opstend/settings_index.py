@@ -194,6 +194,15 @@ def _areas() -> list[tuple[str, str, str]]:
     return [
         ("restart", tr("Restart services"), ""),
         ("reschedule", tr("Move roles and workloads"), ""),
+        (
+            "address",
+            tr("Follow a machine's new address"),
+            tr(
+                "A virtual machine of the fleet that got another address in the same network is "
+                "reached there again, once its certificate is checked. Doubtful cases always "
+                "wait for your approval."
+            ),
+        ),
         ("patch", tr("Security updates"), ""),
         ("upgrade", tr("Feature updates and firmware"), ""),
         (

@@ -546,3 +546,59 @@ def test_a_rule_of_the_person_that_lets_the_way_through_counts_as_open(store, fi
     assert found["opened"] is True and machine.rules == theirs
     hf.handle(node_request("node-close"), machine, store)
     assert machine.rules == theirs  # never closed by OpsTend
+
+
+# --- where a machine is now (#923) ------------------------------------------------------
+
+
+class Seeing(Machine):
+    """A server that has seen machines on its bridge."""
+
+    def __init__(self, neighbours=(), leases=()):
+        super().__init__()
+        self.neighbours, self.leases = list(neighbours), list(leases)
+
+    def __call__(self, argv, stdin=None):
+        line = " ".join(argv)
+        if line.startswith("ip -j neigh show dev virbr0"):
+            return json.dumps(
+                [{"dst": a, "lladdr": m, "state": [s]} for a, m, s in self.neighbours]
+            )
+        if line == "virsh net-dhcp-leases default":
+            return "".join(
+                f" 2026-12-27 10:00:00   {m}   ipv4   {a}/24   vm   -\n" for a, m in self.leases
+            )
+        if line == "ip -j addr show dev virbr0":
+            return json.dumps([{"addr_info": [{"family": "inet", "local": "192.168.122.1",
+                                               "prefixlen": 24}]}])  # fmt: skip
+        if line == "ip -j route show default":
+            return json.dumps([{"gateway": "10.0.0.254"}])
+        if argv[0] == "cat":
+            return "# comment\nnameserver 10.0.0.53\nnameserver fd00::1\n"
+        return super().__call__(argv, stdin)
+
+
+def where(machine, store):
+    request = node_request("where", mac="52:54:00:AA:BB:CC")
+    return hf.handle(request, machine, store)
+
+
+def test_the_server_says_where_it_has_seen_the_machines_network_card(store):
+    machine = Seeing(
+        neighbours=[
+            ("192.168.122.50", "52:54:00:aa:bb:cc", "FAILED"),
+            ("192.168.122.60", "52:54:00:aa:bb:cc", "REACHABLE"),
+            ("192.168.122.70", "52:54:00:00:00:01", "STALE"),
+        ],
+        leases=[("192.168.122.61", "52:54:00:aa:bb:cc"), ("192.168.122.71", "52:54:00:00:00:02")],
+    )
+    assert where(machine, store) == {
+        "addresses": ["192.168.122.60", "192.168.122.61"],
+        "network": "192.168.122.0/24",
+        "gateway": "10.0.0.254",
+        "dns": ["10.0.0.53", "fd00::1"],
+    }
+
+
+def test_a_server_that_has_not_seen_the_card_says_nothing(store):
+    assert where(Seeing(), store)["addresses"] == []

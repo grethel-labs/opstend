@@ -348,6 +348,21 @@ An application moved into a Proxmox VE virtual machine keeps its ports on that s
 same way. The machine gets its address by DHCP: reserve it in your router, otherwise the
 application can no longer be reached after the address changes.
 
+**Following a new address.** A virtual machine that OpsTend made with libvirt gets its
+address by DHCP. When the address changes, the fleet follows: the machine's server must have
+seen the new address on the machine's network card, and the node must answer there with its
+own certificate and no longer at the old one. Within the same network this runs by itself,
+under the area **Follow a machine's new address** of Settings → Automation: set it to ask and the job waits for
+you. Another network, more than one candidate, repeated changes or an address you wrote into
+the node's configuration always wait for a person, and an address the fleet knows as
+something else is never taken over. The job points the fleet and the passed on ports at the
+new address and writes it into the node's configuration file. A fleet of one node follows its
+own address only where the old one is on none of its interfaces and exactly one other in the
+same network is. Machines on Proxmox VE are not followed: reserve their address in your
+router.
+A running application in the machine is set up again by the same job where it still listens on the old address only; a stopped one has to be deployed again before it starts.
+For a fleet of one node the old address must have been gone and the new one there, on the card the default route leaves by, for three minutes; its applications’ own addresses never count. An address you write into its configuration becomes a job you approve.
+
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that
 reaches them directly); into a libvirt machine also with an address of its own, or where

@@ -62,10 +62,14 @@ from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
+    addresses,
     certificates,
     datakey,
     discovery,
+    follow,
+    guest_probe,
     lent_votes,
+    own_address,
     placement,
     quorum,
     retire,
@@ -227,6 +231,8 @@ UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 FEATURES = [
     "fence",
     guest_door.FEATURE,
+    guest_probe.FEATURE,
+    own_address.FEATURE,
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,
@@ -455,6 +461,9 @@ class Runtime:
         # Where the heartbeats of the other nodes arrive from (see workloads.guest_door).
         self.seen_from: dict[str, str] = {}
         self.doors = guest_door.Doors()
+        self.own_address_note: dict[str, str] = {}  # cluster.own_address
+        self.own_moved: tuple[str, float] = ("", 0.0)  # cluster.follow.own: what, since
+        self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
         if joined.get("peers") and not self.store.meta("peers"):
@@ -689,6 +698,10 @@ class Runtime:
     def fresh(self) -> bool:
         """Nobody has set this node up and it is not part of another cluster."""
         return not self.store.list("user") and not self.joining()
+
+    def my_address(self) -> str:
+        """Where this node is reached now (`cluster.addresses`)."""
+        return addresses.of(self.store, self.config.node.id, self.config.node.address)
 
     def node_info(self, name: str) -> dict[str, Any]:
         """What this node tells a cluster about itself when it joins."""
@@ -1292,6 +1305,9 @@ class Runtime:
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
         if not self.demo:
+            keep = partial(own_address.keep, self)
+            self._tasks.append(asyncio.create_task(self._loop(keep, 60.0, leader_only=False)))
+        if not self.demo:
             self._tasks.append(
                 asyncio.create_task(
                     self._loop(self._watch_restart, 2.0, leader_only=False, without_leader=True)
@@ -1328,6 +1344,8 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(partial(follow.own, self), 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
@@ -1463,6 +1481,7 @@ class Runtime:
                             "web": await webauthority.report(self),
                             "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
+                            "address_note": self.own_address_note,
                             "restart_waits": self._restart_waits(self.config.node.id),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(
@@ -1495,7 +1514,7 @@ class Runtime:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
-        address = f"{self.config.node.address}:{self.config.listen.web.rpartition(':')[2]}"
+        address = f"{self.my_address()}:{self.config.listen.web.rpartition(':')[2]}"
         issued = ca.issue_token(ttl_minutes=ttl_minutes, address=address)
         secret = ClusterCA.parse_token(issued.token)[1]
         await self.write(
@@ -3552,7 +3571,7 @@ class Runtime:
             me = Node(
                 id=self.config.node.id,
                 name=self.config.node.name,
-                address=self.config.node.address,
+                address=self.my_address(),
                 version=__version__,
                 state=NodeState.HEALTHY,
                 voter=True,
@@ -3573,7 +3592,7 @@ class Runtime:
         if self.identity is not None:
             peers = json.loads(self.store.meta("peers") or "{}")
             port = self.config.listen.cluster.rpartition(":")[2]
-            mine = f"https://{self.config.node.address}:{port}"
+            mine = f"https://{self.my_address()}:{port}"
             if peers.get(self.config.node.id) != mine:
                 peers[self.config.node.id] = mine
                 await self.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})

@@ -339,6 +339,10 @@ def build_parser() -> argparse.ArgumentParser:
         "(JSON on stdin, root)",
     )
     sub.add_parser(
+        "config-address",
+        help="write this node's followed address into its configuration (JSON on stdin, root)",
+    )
+    sub.add_parser(
         "directory-vm",
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
@@ -648,6 +652,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import host_forward
 
         return host_forward.cli()
+    if args.command == "config-address":
+        from opstend.cluster import own_address
+
+        return own_address.cli()
     if args.command == "directory-vm":
         from opstend.proxmox import directory_vm
 
