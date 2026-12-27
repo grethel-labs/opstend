@@ -29,7 +29,7 @@ from opstend.entry import service as entry
 from opstend.entry.endpoint import GROUP, Endpoint, PathRule, SignIn, path_of
 from opstend.i18n import joined, tr
 from opstend.refusals import Said
-from opstend.workloads import manager
+from opstend.workloads import entry_ports, manager
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
@@ -797,6 +797,17 @@ def routes(
                 pub, document["sign_in"] = required, {"mode": "required", "groups": []}
         if problem := entry.sign_in_problem(rt.store, adapters(), pub):
             raise HTTPException(422, problem)
+        if body.kind == "workload" and (
+            cannot := entry_ports.refusal(
+                rt.store,
+                adapters(),
+                str(body.workload),
+                str(body.service),
+                int(body.port or 0),
+                body.protocol,
+            )
+        ):
+            raise HTTPException(409, cannot)
         if why := entry.plan_problem(rt.store, adapters(), pub):
             # Refused now, with the reason planning knows, before a job exists.
             raise HTTPException(422, why)
@@ -977,6 +988,17 @@ def routes(
             raise HTTPException(422, " ".join(f"{c.text} {c.todo}".strip() for c in failed))
         if problem := entry.taken_problem(rt.store, pub):
             raise HTTPException(409, problem)
+        if pub.workload_id and (
+            cannot := entry_ports.refusal(
+                rt.store,
+                adapters(),
+                pub.workload_id,
+                str(pub.service),
+                int(pub.port or 0),
+                pub.protocol,
+            )
+        ):
+            raise HTTPException(409, cannot)
         params: dict[str, Any] = {"publication": pub.id}
         if (names := rt.entry_ctx().names) and (dns := await names.planned(pub.hostname)):
             params["dns"] = dns
