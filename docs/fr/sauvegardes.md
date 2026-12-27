@@ -308,6 +308,18 @@ sauvegarde peut être restaurée sur n'importe quel hôte. L'hôte de l'applicat
 sous `.sent/`, la liste des fichiers (noms, tailles, dates ; aucun contenu) qu'il a
 envoyés en dernier, pour savoir ce qui a changé à la sauvegarde suivante.
 
+## Applications dans des conteneurs Proxmox
+
+Les données d'un conteneur Proxmox ne peuvent être lues que lorsqu'il est arrêté. Une telle
+application **reste donc arrêtée pendant toute la copie** d'une sauvegarde ou d'un changement
+d'environnement d'exécution ; l'aperçu indique pour combien de temps environ. Sa première
+sauvegarde automatique attend la nuit. Si la copie s'interrompt, l'application est redémarrée.
+
+Il n'existe pas encore de bac à sable étanche pour ces applications. Aucun test de
+restauration n'est lancé ni compté pour elles, et une mise à jour ne peut pas être essayée
+d'abord sur une copie : elle attend une personne et ne s'exécute qu'avec une sauvegarde faite
+juste avant, qui est le moyen de revenir en arrière.
+
 ## Limites aujourd'hui
 
 - La sauvegarde la plus récente est aussi gardée en fichiers ordinaires (`.current/`) :
