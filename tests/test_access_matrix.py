@@ -38,6 +38,10 @@ PUBLIC = {
     ("GET", "/api/cluster/web-proof"),
     # The server asks a moved controller for its proof: the answer is an HMAC of the nonce.
     ("GET", "/api/core/move/proof"),
+    # The server that carries OpsTend's guest, on this machine only, with a key that only
+    # root and OpsTend can read (tests/test_carrier.py).
+    ("POST", "/api/local/carrier"),
+    ("GET", "/api/local/carrier"),
     # Signing in with an identity provider: the provider proves who it is.
     ("GET", "/api/auth/oidc/login"),
     ("GET", "/api/auth/oidc/callback"),

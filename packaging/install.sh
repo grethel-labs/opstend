@@ -36,6 +36,7 @@ SERVICE="yes"
 APPLY=""
 STAGE="no"
 CORE=""
+SERVER="ask"                        # Proxmox with OpsTend in a guest: this server joins too
 LOSE="no"
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
@@ -56,6 +57,7 @@ while [ $# -gt 0 ]; do
     --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
     --lose-newer-settings) LOSE="yes"; shift ;;
     --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
+    --no-server) SERVER="no"; shift ;;          # with a guest of its own: leave this server out
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
@@ -397,6 +399,21 @@ if [ -z "$JOIN" ] && [ -z "$APPLY" ] && [ "$STAGE" = "no" ] && [ "$INIT" = "syst
   esac
 fi
 
+# This server already has a new OpsTend in a guest: then no OpsTend of its own starts here.
+CARRIED="no"
+CORE_STATE="/var/lib/opstend-core-guest"
+for f in "$CORE_STATE"/*.json; do
+  [ -f "$f" ] || continue
+  grep -q '"mode": *"new"' "$f" && grep -q '"state": *"running"' "$f" && CARRIED="yes"
+done
+if [ "$CARRIED" = "yes" ] && { [ -n "$JOIN" ] || [ -n "$APPLY" ] || [ "$STAGE" = "yes" ] \
+     || [ -e "$DATA/cluster/node.crt" ]; }; then
+  CARRIED="member"   # it is or becomes a node the usual way; only the forward is in its way
+fi
+[ "$CARRIED" != "yes" ] || say "OpsTend already runs in a guest of its own on this server. This run removes a
+  forward of this server's ports left from earlier, updates OpsTend in the guest, and adds
+  this server to its fleet."
+
 if ! id opstend >/dev/null 2>&1; then
   if need useradd; then useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin opstend
   else adduser -S -D -H -h "$DATA" -s /sbin/nologin opstend; addgroup -S opstend 2>/dev/null || true; fi
@@ -468,8 +485,8 @@ if [ "$INIT" = "systemd" ]; then
   systemctl daemon-reload
   # Enabled, then started once: a new install starts each unit a single time, an update
   # restarts them on the new release.
-  if [ "$GUEST" = "yes" ]; then
-    # only the agent here; the controller is made in its container below
+  if [ "$GUEST" = "yes" ] || [ "$CARRIED" = "yes" ]; then
+    # only the agent here; the controller is in its container
     systemctl enable -q opstend-agent.service
     systemctl restart opstend-agent.service
   else
@@ -488,16 +505,64 @@ if [ "$STAGE" = "yes" ]; then
   exit 0
 fi
 
+core_guest() { printf '%s' "$1" | "$PREFIX/current/bin/opstend" core-guest; }
+field() { "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+
+# This server joins the OpsTend in its guest, unless the person says no.
+join_server() {
+  if [ "$SERVER" = "ask" ]; then
+    say "OpsTend also adds this server to its fleet: its agent runs here as root. The store"
+    say "for passwords (OpenBao) and applications need it. --no-server leaves the server out."
+    if [ -r /dev/tty ] && [ -t 2 ]; then
+      printf 'Add this server? [Y/n] ' >&2
+      ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+      case "$ans" in n|N|no|No) SERVER="no" ;; esac
+    fi
+  fi
+  if [ "$SERVER" = "no" ]; then
+    say "this server was left out. OpsTend works, but it has no place for its password store"
+    say "and cannot run applications on this server or make Proxmox guests until you add it"
+    say "(run this installer again and answer yes)."
+    return 0
+  fi
+  say "adding this server to the fleet (a minute or two)"
+  if JOINED="$(core_guest '{"action":"join-server"}')"; then
+    if [ "$(printf '%s' "$JOINED" | field joined)" = "True" ]; then
+      say "this server is part of the fleet; OpsTend adds its Proxmox VE by itself."
+    else
+      say "this server has its code, but OpsTend has not heard from it as part of the fleet yet."
+      say "Look under Hosts in a few minutes."
+    fi
+  else
+    say "this server COULD NOT JOIN. The reason is in the line above. OpsTend keeps working;"
+    say "run this installer again to try once more."
+  fi
+}
+
+if [ "$CARRIED" != "no" ]; then
+  if ANSWER="$(core_guest '{"action":"repair"}')"; then
+    say "no port of this server is forwarded to OpsTend's guest"
+    [ "$(printf '%s' "$ANSWER" | field updated)" != "True" ] || say "OpsTend in its guest is updated"
+    [ "$CARRIED" != "yes" ] || join_server
+    ADDR_OF_GUEST="$(printf '%s' "$ANSWER" | field address)"
+    [ "$CARRIED" != "yes" ] || { say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"; exit 0; }
+  else
+    say "OpsTend's guest COULD NOT BE BROUGHT UP TO DATE. The reason is in the line above;"
+    say "run this installer again once it is gone."
+    [ "$CARRIED" != "yes" ] || exit 1
+  fi
+fi
+
 if [ "$GUEST" = "yes" ]; then
   say "making OpsTend's own $GUESTKIND (a few minutes)"
   if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s"}' "$GUESTKIND" "${SITE:-default}" \
       | "$PREFIX/current/bin/opstend" core-guest)"; then
-    URL="$(printf '%s' "$ANSWER" | "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get("url", ""))')"
+    URL="$(printf '%s' "$ANSWER" | field url)"
     say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
+    join_server
     say "Open this link to set it up. OpsTend has an address of its own, the one in the link,"
     say "not the address of this server:"
     printf '\n    %s\n\n' "$URL"
-    say "This server is not part of OpsTend yet: add it under Hosts after the setup."
     exit 0
   fi
   say "the $GUESTKIND COULD NOT BE MADE. The reason is in the line above."
