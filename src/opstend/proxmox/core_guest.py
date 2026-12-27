@@ -577,8 +577,39 @@ def guest_addresses(ctx: Ctx) -> set[str]:
     return found
 
 
-def _answers(ctx: Ctx, ip: str) -> bool:
-    return "1 received" in ctx.run(["ping", "-c", "1", "-W", "1", ip], check=False)
+def _answers(ctx: Ctx, ip: str, net: dict[str, Any]) -> bool:
+    """Whether a machine has this address now. One behind a firewall answers no ping but
+    still answers ARP (#1018): what is remembered is dropped, the ping asks again, and the
+    neighbour table of the bridge says who answered."""
+    bridge = str(net.get("bridge") or "")
+    if bridge:
+        ctx.run(["ip", "neigh", "flush", "to", ip, "dev", bridge], check=False)
+    if "1 received" in ctx.run(["ping", "-c", "1", "-W", "1", ip], check=False):
+        return True
+    if not bridge:
+        return False
+    mac = _neighbour(ctx, ip, bridge)
+    # A router that answers ARP for others (proxy ARP) is nobody who has the address.
+    return bool(mac) and mac != _neighbour(ctx, str(net.get("gateway") or ""), bridge)
+
+
+def _neighbour(ctx: Ctx, ip: str, bridge: str) -> str:
+    """The hardware address that answered for `ip`; "" for none."""
+    if not ip:
+        return ""
+    said = ctx.run(["ip", "-j", "neigh", "show", "to", ip, "dev", bridge], check=False)
+    try:
+        entries = json.loads(said or "[]")
+    except ValueError:
+        return ""
+    return next(
+        (
+            str(e["lladdr"])
+            for e in entries
+            if e.get("lladdr") and not {"FAILED", "INCOMPLETE"} & set(e.get("state") or [])
+        ),
+        "",
+    )
 
 
 def check_free(ctx: Ctx, net: dict[str, Any], address: str) -> None:
@@ -595,13 +626,13 @@ def check_free(ctx: Ctx, net: dict[str, Any], address: str) -> None:
             f"{address} is the address of the whole network, not of one machine. "
             f"This server has {own}; take a free address like it"
         )
-    if ip in guest_addresses(ctx) | {net["host"], net["gateway"]} or _answers(ctx, ip):
+    if ip in guest_addresses(ctx) | {net["host"], net["gateway"]} or _answers(ctx, ip, net):
         raise Refused(f"the address {ip} is already in use; choose another one")
 
 
 def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
     """The first address after the host's own that nobody uses: not in a guest's settings
-    and not answering a ping."""
+    and not answering a ping or ARP."""
     iface = ipaddress.IPv4Interface(f"{net['host']}/{net['prefix']}")
     taken = guest_addresses(ctx) | {net["host"], net["gateway"]}
     tried = 0
@@ -611,7 +642,7 @@ def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
         tried += 1
         if tried > 60:
             break
-        if _answers(ctx, str(ip)):
+        if _answers(ctx, str(ip), net):
             continue
         return f"{ip}/{net['prefix']}"
     raise Refused("no free address was found next to this server's own; name one")
