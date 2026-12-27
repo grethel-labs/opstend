@@ -7,7 +7,9 @@ of its own) that writes what it says and how it ended into a folder, where whoev
 later finds it.
 
 The caller has checked the command (`agent_rules`) and passes the whole environment: a run
-here can do no more than one the agent runs itself.
+here can do no more than one the agent runs itself. The environment may hold a password (a
+proxy), so it reaches the unit through a file only root reads. The command itself is seen
+by everybody on the computer, as any command is: it must hold no secret.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import re
 import secrets
 import shlex
 import shutil
+import struct
 import subprocess
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -35,7 +38,14 @@ MAX_OUTPUT = 8 * 1024 * 1024
 KEPT_FOR = 24 * 3600  # seconds the result of a run nobody fetched stays
 # apt asked to stop finishes the package it is at; only after this it is killed.
 GENTLE_FOR = 300
-DPKG_LOCKS = (Path("/var/lib/dpkg/lock-frontend"), Path("/var/lib/dpkg/lock"))
+# What dpkg and apk lock while they work.
+PACKAGE_LOCKS = (
+    Path("/var/lib/dpkg/lock-frontend"),
+    Path("/var/lib/dpkg/lock"),
+    Path("/lib/apk/db/lock"),
+)
+# A unit being stopped still works: apt finishes the package it is at.
+_BUSY = frozenset({"active", "activating", "deactivating", "reloading", "refreshing"})
 
 _APT_VERBS = frozenset({"install", "upgrade", "full-upgrade", "dist-upgrade", "remove",
                         "purge", "autoremove"})  # fmt: skip
@@ -43,7 +53,9 @@ _VERBS = {
     "apt-get": _APT_VERBS,
     "apt": _APT_VERBS,
     "dnf": frozenset({"install", "upgrade", "update", "remove"}),
-    "zypper": frozenset({"install", "update", "up", "patch", "dup", "dist-upgrade", "remove"}),
+    "zypper": frozenset(
+        {"install", "in", "update", "up", "patch", "dup", "dist-upgrade", "remove"}
+    ),
     "apk": frozenset({"add", "upgrade", "del", "fix"}),
 }
 # Options whose value is a word of its own: it is not the verb.
@@ -94,12 +106,20 @@ def _private(path: Path) -> None:
     path.chmod(0o700)
 
 
-def unit_command(
-    run_id: str, argv: Sequence[str], env: Mapping[str, str], limit: float, folder: Path
-) -> list[str]:
+def environment_file(env: Mapping[str, str]) -> str:
+    """`env` as systemd reads an `EnvironmentFile=`: in quotes, nothing is expanded."""
+    return "".join(
+        f'{name}="{re.sub(r"""(["\\`$])""", r"\\\1", value)}"\n'
+        for name, value in sorted(env.items())
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
+    )
+
+
+def unit_command(run_id: str, argv: Sequence[str], limit: float, folder: Path) -> list[str]:
     """`systemd-run` for one run. The unit is not the agent's: its restart leaves it be."""
     ended = f'echo "$EXIT_CODE $EXIT_STATUS" > {shlex.quote(str(folder / "ended"))}'
     properties = (
+        f"EnvironmentFile={folder / 'env'}",
         f"StandardOutput=file:{folder / 'out'}",
         f"StandardError=file:{folder / 'err'}",
         "UMask=0022",  # what a package installs is readable as if apt ran from a shell
@@ -116,7 +136,6 @@ def unit_command(
         "--collect",
         "--quiet",
         *(f"--property={p}" for p in properties),
-        *(f"--setenv={name}={value}" for name, value in sorted(env.items())),
         "--",
         # systemd reads `$NAME` in a command as a variable: it gets every word as it is.
         *(word.replace("$", "$$") for word in argv),
@@ -143,7 +162,9 @@ def start(
         folder.mkdir(mode=0o700)
         (folder / "run").write_text(json.dumps({"argv": list(argv), "since": time.time()}))
         if systemd:
-            command = unit_command(run_id, [program, *argv[1:]], env, limit, folder)
+            with open(os.open(folder / "env", os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+                f.write(environment_file(env))
+            command = unit_command(run_id, [program, *argv[1:]], limit, folder)
             done = call(command, capture_output=True, timeout=60, check=False)
             if done.returncode:
                 shutil.rmtree(folder, ignore_errors=True)
@@ -166,7 +187,7 @@ def _session(folder: Path, argv: list[str], env: Mapping[str, str], limit: float
         'wait $pid; code=$?; kill $guard 2>/dev/null; echo "exited $code" > "$ended"'
     )
     with (folder / "out").open("wb") as out, (folder / "err").open("wb") as err:
-        subprocess.Popen(
+        child = subprocess.Popen(
             ["/bin/sh", "-c", script, "sh", str(folder / "ended"), *argv],
             env=dict(env),
             stdin=subprocess.DEVNULL,
@@ -174,6 +195,17 @@ def _session(folder: Path, argv: list[str], env: Mapping[str, str], limit: float
             stderr=err,
             start_new_session=True,
         )
+    # A process id is used again; together with when it started it names one process.
+    (folder / "pid").write_text(f"{child.pid} {_started(child.pid)}")
+
+
+def _started(pid: int) -> str | None:
+    """When a process started, as the kernel counts it; None when it runs no more."""
+    try:
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+    except (OSError, IndexError):
+        return None
+    return None if fields[0] in ("Z", "X") else fields[19]
 
 
 def _tail(path: Path) -> str:
@@ -211,29 +243,36 @@ class Running:
     since: float  # seconds since the epoch
 
 
-def _active(run_id: str) -> bool:
+def _unit_state(run_id: str) -> str:
+    systemctl = shutil.which("systemctl") or "/usr/bin/systemctl"
+    unit = f"{UNIT}{run_id}.service"
     done = subprocess.run(
-        [
-            shutil.which("systemctl") or "/usr/bin/systemctl",
-            "is-active",
-            "--quiet",
-            f"{UNIT}{run_id}.service",
-        ],
+        [systemctl, "show", "--property=ActiveState", "--value", unit],
+        capture_output=True,
         timeout=30,
         check=False,
     )
-    return done.returncode == 0
+    return done.stdout.decode(errors="replace").strip()
 
 
-def running(runs: Path = RUNS, *, active: Callable[[str], bool] = _active) -> list[Running]:
-    """The runs that have not ended. One whose unit is gone without a word is not counted."""
+def _alive(folder: Path, state: Callable[[str], str]) -> bool:
+    try:
+        pid, started = (folder / "pid").read_text().split()
+    except FileNotFoundError:
+        return state(folder.name) in _BUSY
+    return _started(int(pid)) == started
+
+
+def running(runs: Path = RUNS, *, state: Callable[[str], str] = _unit_state) -> list[Running]:
+    """The runs that have not ended. One whose process is gone without a word is not
+    counted."""
     found = []
     for folder in sorted(runs.glob("*")) if runs.is_dir() else []:
         if not ID.fullmatch(folder.name) or (folder / "ended").exists():
             continue
         try:
             said = json.loads((folder / "run").read_text())
-            if active(folder.name):
+            if _alive(folder, state):
                 argv = shlex.join(said["argv"])
                 found.append(Running(folder.name, argv, float(said["since"])))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError):
@@ -250,18 +289,42 @@ def sweep(runs: Path = RUNS, *, now: float | None = None) -> None:
             shutil.rmtree(folder, ignore_errors=True)
 
 
-def lock_held(locks: Sequence[Path] = DPKG_LOCKS) -> bool:
-    """Whether anybody works on dpkg right now: a run of ours, unattended-upgrades or a
-    person at a shell."""
-    for path in locks:
-        try:
-            with path.open("rb+") as f:
-                fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.lockf(f, fcntl.LOCK_UN)
-        except FileNotFoundError:
+def lock_held(locks: Sequence[Path] = PACKAGE_LOCKS) -> bool:
+    """Whether anybody works on the packages right now: a run of ours, unattended-upgrades
+    or a person at a shell. Only looks: taking the lock, even for a moment, would let
+    their command fail."""
+    return any(_posix_locked(path) or _listed_locked(path) for path in locks)
+
+
+def _posix_locked(path: Path) -> bool:
+    """A record lock (dpkg): the kernel says whether one of ours would be refused."""
+    asked = struct.pack("hhqqi0q", fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
+    try:
+        with path.open("rb") as f:
+            answer = fcntl.fcntl(f, fcntl.F_GETLK, asked)
+    except OSError:
+        return False
+    return struct.unpack_from("h", answer)[0] != fcntl.F_UNLCK
+
+
+def _listed_locked(path: Path) -> bool:
+    """A lock of the whole file (apk) is only listed. Some file systems list another device
+    number than `stat` says, so the holder's open files settle which file it is."""
+    try:
+        wanted = path.stat()
+        listed = Path("/proc/locks").read_text().splitlines()
+    except OSError:
+        return False
+    for line in listed:
+        fields = line.replace("->", " ").split()
+        if len(fields) < 6 or fields[5].rpartition(":")[2] != str(wanted.st_ino):
             continue
-        except OSError:
-            return True
+        for opened in Path(f"/proc/{fields[4]}/fd").glob("*"):
+            try:
+                if os.path.samestat(opened.stat(), wanted):
+                    return True
+            except OSError:
+                continue
     return False
 
 

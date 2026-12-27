@@ -22,6 +22,7 @@ ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C"}
         ("apt-get update -q", None),
         ("dnf -y upgrade", "dnf"),
         ("zypper --non-interactive install nft", "zypper"),
+        ("zypper -n in nft", "zypper"),
         ("apk add --no-cache restic", "apk"),
         ("pacman -Syu --noconfirm", "pacman"),
         ("pacman -S --needed restic", "pacman"),
@@ -50,12 +51,13 @@ def test_a_run_goes_on_and_says_how_it_ended(tmp_path):
     code = "import sys, time; print('one'); time.sleep(0.5); print('two', file=sys.stderr); sys.exit(3)"
     assert packages.start(run_id, [sys.executable, "-c", code], ENV, 60, runs, systemd=False)
     assert packages.result(run_id, runs) is None
-    assert [r.id for r in packages.running(runs, active=lambda _: True)] == [run_id]
+    # Without systemd the process itself is asked, never systemctl.
+    assert [r.id for r in packages.running(runs, state=pytest.fail)] == [run_id]
     done = ended(run_id, runs)
     assert (done.code, done.stdout.strip(), done.stderr.strip()) == (3, "one", "two")
     assert runs.stat().st_mode & 0o777 == 0o700
     assert (runs / run_id).stat().st_mode & 0o777 == 0o700
-    assert packages.running(runs, active=lambda _: True) == []
+    assert packages.running(runs, state=pytest.fail) == []
     packages.forget(run_id, runs)
     with pytest.raises(KeyError):
         packages.result(run_id, runs)
@@ -79,17 +81,44 @@ def test_an_id_is_checked(tmp_path):
             packages.result(bad, tmp_path)
 
 
-def test_the_unit_passes_the_environment_and_stops_gently(tmp_path):
+def test_the_unit_stops_gently_and_shows_no_environment(tmp_path):
     run_id = packages.new_id()
-    command = packages.unit_command(
-        run_id, ["/usr/bin/apt-get", "-y", "upgrade"], ENV, 900, tmp_path
-    )
+    command = packages.unit_command(run_id, ["sh", "-c", "echo $HOME"], 900, tmp_path)
     assert command[:2] == ["systemd-run", f"--unit=opstend-pkg-{run_id}"]
     assert "--property=KillSignal=SIGINT" in command and "--property=RuntimeMaxSec=900" in command
-    assert "--setenv=LC_ALL=C" in command
-    assert command[command.index("--") + 1 :] == ["/usr/bin/apt-get", "-y", "upgrade"]
-    command = packages.unit_command(run_id, ["sh", "-c", "echo $HOME"], ENV, 900, tmp_path)
+    assert f"--property=EnvironmentFile={tmp_path / 'env'}" in command
+    assert not [word for word in command if word.startswith("--setenv")]
     assert command[-1] == "echo $$HOME"
+
+
+def test_the_environment_reaches_the_unit_through_a_file_of_root(tmp_path):
+    run_id = packages.new_id()
+    proxy = 'http://me:pa"ss$word\\@proxy'
+
+    def started(argv, **kw):
+        assert not [word for word in argv if "pa" in word and "proxy" in word]
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    env = {"http_proxy": proxy, "bad name": "x"}
+    assert packages.start(run_id, ["true"], env, 60, tmp_path, systemd=True, call=started)
+    file = tmp_path / run_id / "env"
+    assert file.stat().st_mode & 0o777 == 0o600
+    assert file.read_text() == 'http_proxy="http://me:pa\\"ss\\$word\\\\@proxy"\n'
+
+
+@pytest.mark.parametrize(
+    ("state", "counted"),
+    [("active", True), ("activating", True), ("deactivating", True), ("inactive", False),
+     ("failed", False)],
+)  # fmt: skip
+def test_a_unit_being_stopped_still_runs(tmp_path, state, counted):
+    run_id = packages.new_id()
+
+    def done(argv, **kw):
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    assert packages.start(run_id, ["true"], ENV, 60, tmp_path, systemd=True, call=done)
+    assert bool(packages.running(tmp_path, state=lambda _: state)) is counted
 
 
 def test_without_a_working_systemd_run_the_caller_runs_it_itself(tmp_path):
@@ -101,11 +130,15 @@ def test_without_a_working_systemd_run_the_caller_runs_it_itself(tmp_path):
     assert not (tmp_path / run_id).exists()
 
 
-def test_a_lock_somebody_holds_is_seen(tmp_path):
+@pytest.mark.parametrize("take", ["lockf", "flock"])  # dpkg's kind and apk's
+def test_a_lock_somebody_holds_is_seen(tmp_path, take):
     lock = tmp_path / "lock"
     lock.touch()
     assert not packages.lock_held([lock, tmp_path / "missing"])
-    hold = f"import fcntl,time; f=open({str(lock)!r},'rb+'); fcntl.lockf(f, fcntl.LOCK_EX); print(); time.sleep(30)"
+    hold = (
+        f"import fcntl,time; f=open({str(lock)!r},'rb+'); "
+        f"fcntl.{take}(f, fcntl.LOCK_EX); print(); time.sleep(30)"
+    )
     other = subprocess.Popen([sys.executable, "-u", "-c", hold], stdout=subprocess.PIPE)
     try:
         other.stdout.readline()
