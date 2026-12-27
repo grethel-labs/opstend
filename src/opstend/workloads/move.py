@@ -72,6 +72,7 @@ async def move(
     vault: Vault,
     pull: Pull,
     settle: float = 3.0,
+    reached: Callable[[str], Awaitable[None]] | None = None,  # a `comeback.Phase`
 ) -> dict[str, Any]:
     """Move `current` (on source) to `moved` (on target). Returns what happened."""
     backend = backend_for(current)  # the source side
@@ -103,6 +104,8 @@ async def move(
             restart=policy,
             dns=target.dns,
         )
+        if reached is not None:
+            await reached("down")
         begun = True
         await there.execute(plan, target.runner, vault)
         # Load the check image now, not while the service is stopped.
@@ -186,6 +189,8 @@ async def move(
             )
         ) from exc
 
+    if reached is not None:  # the target has proven itself: no way back from here
+        await reached("started")
     # The old containers go; the data stays there until somebody deletes it.
     await inflight.past_return(backend.remove(current, source.runner, purge=False))
     return stats

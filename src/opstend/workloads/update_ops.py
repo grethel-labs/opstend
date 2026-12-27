@@ -49,7 +49,7 @@ from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Side
+from opstend.workloads.move import Side, _address
 from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
@@ -833,11 +833,17 @@ class UpdateOps(BackupOps):
             await self._state(ident, WorkloadState.FAILED, message)
 
     async def _quiet(self, mark: comeback.Mark) -> bool | None:
-        try:
-            runner = self.side(mark.host_id)[0].runner
-        except Exception:  # its host is out of reach
+        answers = []
+        # A move acts on two machines: both have to show it.
+        for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other) if h):
+            try:
+                runner = self.side(host_id)[0].runner
+            except Exception:  # out of reach
+                return False
+            answers.append(await comeback.quiet(runner, mark))
+        if False in answers:
             return False
-        return await comeback.quiet(runner, mark)
+        return None if None in answers else True
 
     async def _tell(self, mark: comeback.Mark, why: str) -> None:
         said = {
@@ -878,6 +884,13 @@ class UpdateOps(BackupOps):
                 )
         if half and why in ("ask", "failed"):
             await self._take_down(mark)
+        if mark.other and why != "waiting":
+            # Deploying or restoring could run it a second time.
+            said = tr(
+                "A move of this application was cut off, and OpsTend could not bring it "
+                "back to one place. Make sure nothing of it runs on the new host, then "
+                "start it on the old one."
+            )
         doc = self.store.get("workload", mark.id)
         if doc and doc.get("message") != said:
             state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)
@@ -894,8 +907,44 @@ class UpdateOps(BackupOps):
             except Exception:
                 log.warning("could not take %s down", mark.id, exc_info=True)
 
+    async def _come_back_from_move(self, action: comeback.Action, mark: comeback.Mark) -> None:
+        before = Workload.model_validate(mark.before)
+        after = Workload.model_validate(mark.after)
+        source = self.side(mark.host_id)[0]
+        if action == comeback.Action.MOVE_FINISH:
+            await backend_for(before).remove(before, source.runner, purge=False)
+            after.state = before.state
+            after.message = tr("Moved.") if mark.was_running else tr("Moved while stopped.")
+            after.i18n.pop("message", None)
+            after.remember_texts("message")
+            await self._put(after)
+            return
+        # The copy on the target first, and seen gone: the application never runs twice.
+        if mark.other != mark.host_id:
+            there = self.side(mark.other)[0]
+            backend = backend_for(after)
+            await backend.remove(after, there.runner, purge=True)
+            if await backend.states(there.runner, backend.units(after), timeout=60, strict=True):
+                raise RuntimeError(tr("The copy on the new host could not be removed."))
+            if after.address:
+                await _address(there.runner, "remove", after.address, check=False)
+        if before.address:
+            await _address(source.runner, "add", before.address, check=False)
+        if mark.was_running:
+            backend = backend_for(before)
+            await backend.start_all(source.runner, backend.units(before), before.network_name)
+        before.message = tr(
+            "The move was cut off. The application is on its old host, as before; move it again."
+        )
+        before.i18n.pop("message", None)
+        before.remember_texts("message")
+        await self._put(before)
+
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        if action in (comeback.Action.MOVE_BACK, comeback.Action.MOVE_FINISH):
+            await self._come_back_from_move(action, mark)
+            return
         before = Workload.model_validate(mark.before)
         after = Workload.model_validate(mark.after)
         if action == comeback.Action.RESTORE_BACKUP:

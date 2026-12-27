@@ -456,3 +456,22 @@ async def test_a_move_that_fails_before_making_anything_removes_nothing(monkeypa
     with pytest.raises(RuntimeError, match="no plan"):
         await move.move(w, w, source, target, [], {}, None, pull, settle=0)
     assert not any(" rm " in line or "rm -f" in line for line in log), log
+
+
+async def test_a_move_says_when_it_touches_the_target_and_when_it_cannot_go_back():
+    log: list[str] = []
+
+    async def pull(*args):
+        return {"manifest": {}, "bytes": 0}
+
+    async def reached(phase):
+        log.append(f"reached {phase}")
+
+    w = workload()
+    moved = w.model_copy(update={"host_id": "linux:b"})
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    await move.move(w, moved, source, target, [], {}, None, pull, settle=0, reached=reached)
+    assert position(log, "reached down") < position(log, "b: podman")
+    assert position(log, "b: podman start mqtt-broker") < position(log, "reached started")
+    assert position(log, "reached started") < position(log, "a: podman rm")

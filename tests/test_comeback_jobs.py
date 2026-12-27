@@ -4,6 +4,7 @@ down (#953)."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 
 import pytest
 
@@ -425,3 +426,111 @@ async def test_going_back_passes_the_old_ports_on_again(monkeypatch):
     with pytest.raises(RuntimeError):
         await ops.update("notes", {"web": NEW})
     assert told and told[-1] == ("forward", old)
+
+
+class NewHost(Updating):
+    """Where a move goes to: what was removed there is gone, unless it `stays`."""
+
+    removed = stays = False
+
+    async def run(self, argv, **kw):
+        result = await super().run(argv, **kw)
+        if argv[:2] == ["podman", "rm"]:
+            self.removed = not self.stays
+        if argv[:2] == ["podman", "inspect"] and self.removed and "State" in argv[3]:
+            return Result(argv, 0, "", "")
+        return result
+
+
+def moving(store, ops, phase, **there_is):
+    """A move of `notes` from a to b that the leader did not finish."""
+    source = ops.side("linux:a")
+    there = NewHost(source[0].runner.log, "b")
+    for name, value in there_is.items():
+        setattr(there, name, value)
+    side_of = ops.side
+
+    def side(host_id):
+        if host_id != "linux:b":
+            return side_of(host_id)
+        found, host = side_of("linux:a")
+        other = dataclasses.replace(found, host_id="linux:b", node_id="node-b", runner=there)
+        return other, host
+
+    ops.side = side
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes", host_id="linux:a", other="linux:b", phase=phase, was_running=True,
+        before=doc, after=doc | {"host_id": "linux:b"},
+    )  # fmt: skip
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json"))
+    store.put("workload", "notes", doc | {"state": "moving"})
+    return source[0].runner.log
+
+
+async def settled(store, ops, told=None):
+    async def quiet(mark):
+        return True
+
+    async def tell(mark, why):
+        raise AssertionError(why)
+
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, told or tell)
+
+
+def first(log, text):
+    return next(i for i, x in enumerate(log) if text in x)
+
+
+async def test_a_cut_off_move_removes_the_copy_before_the_old_host_starts(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN)
+    del log[:]
+    await settled(store, ops)
+    assert first(log, "b: podman rm") < first(log, "a: podman start")
+    doc = store.get("workload", "notes")
+    assert (doc["host_id"], doc["state"]) == ("linux:a", "running")
+    assert not [x for x in log if x.startswith("a: podman volume rm")]
+    assert store.list(comeback.KIND) == []
+
+
+async def test_a_move_cut_off_after_the_target_proved_itself_is_finished(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.STARTED)
+    del log[:]
+    await settled(store, ops)
+    assert [x for x in log if x.startswith("a: podman rm")]
+    assert not [x for x in log if "volume rm" in x or "podman start" in x]
+    doc = store.get("workload", "notes")
+    assert (doc["host_id"], doc["state"]) == ("linux:b", "running")
+
+
+async def test_the_old_host_does_not_start_while_the_copy_is_still_there(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN, stays=True)
+    del log[:]
+
+    await settled(store, ops, ops._tell)
+    assert not [x for x in log if x.startswith("a: podman start")]
+    assert store.list(comeback.KIND)[0]["asks"]
+    said = store.get("workload", "notes")["message"]
+    assert "eploy" not in said and "new host" in said
+
+
+async def test_a_move_waits_while_either_machine_cannot_show_the_job_is_gone(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    moving(store, ops, comeback.Phase.DOWN)
+    asked = []
+
+    async def commands(self, key, stop=False, seal=False):
+        asked.append(self.name)
+        return [] if self.name == "a" else None
+
+    from test_app_updates import Updating
+
+    monkeypatch.setattr(Updating, "commands", commands, raising=False)
+    mark = comeback.Mark.model_validate(store.list(comeback.KIND)[0]).model_copy(
+        update={"key": "k"}
+    )
+    assert await ops._quiet(mark) is None
+    assert asked == ["a", "b"]

@@ -306,3 +306,15 @@ async def test_a_download_that_fills_the_disk_is_taken_back() -> None:
     with pytest.raises(RuntimeError, match="left as it is"):
         await comeback.fetch(plan, host, run, missing=False)
     assert host.removed == ["b"], "what was there before stays"
+
+
+@pytest.mark.parametrize(
+    "phase,action",
+    [(comeback.Phase.DOWN, "move-back"), (comeback.Phase.STARTED, "move-finish")],
+)
+def test_a_move_goes_back_until_the_target_has_proven_itself(phase, action):
+    mark = comeback.Mark(
+        id="a", host_id="linux:a", other="linux:b", before={}, after={}, phase=phase,
+        was_running=True,
+    )  # fmt: skip
+    assert comeback.decide(mark, {"state": "moving", "host_id": "linux:a"}) == action

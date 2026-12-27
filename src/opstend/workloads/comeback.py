@@ -46,6 +46,8 @@ class Action(StrEnum):
     RESTORE_BACKUP = "restore-backup"
     ASK = "ask"  # a person decides
     DROP = "drop"  # about something past
+    MOVE_BACK = "move-back"  # the copy on the other host goes, then the old one starts
+    MOVE_FINISH = "move-finish"  # the other host has it: the old containers go
 
 
 class Mark(BaseModel):
@@ -53,6 +55,7 @@ class Mark(BaseModel):
     job: str = ""
     key: str = ""  # the key of the job's commands, to be sealed before anything is done
     host_id: str
+    other: str = ""  # the host a move takes it to
     phase: Phase = Phase.DOWN
     before: dict[str, Any]  # the application as it was
     after: dict[str, Any]  # the application as the job was making it
@@ -71,10 +74,12 @@ def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
     """What to do about a mark that no job works on, given the application as it is."""
     if (
         current is None
-        or current.get("state") not in _UNDER_WAY
+        or current.get("state") not in _UNDER_WAY | ({"moving"} if mark.other else set())
         or current.get("host_id") != mark.host_id
     ):
         return Action.DROP
+    if mark.other:
+        return Action.MOVE_FINISH if mark.phase == Phase.STARTED else Action.MOVE_BACK
     if mark.phase == Phase.WRITING:
         return Action.ASK  # half written data must not be started
     if mark.phase == Phase.DOWN or not mark.has_data:

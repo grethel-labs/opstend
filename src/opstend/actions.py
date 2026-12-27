@@ -4680,6 +4680,7 @@ class LiveBackend:
         return seen
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.workloads import comeback
         from opstend.workloads import move as moving
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
@@ -4709,11 +4710,29 @@ class LiveBackend:
         if self.images is not None:  # images built from source come along first
             await self.images.ensure_workload(moved, target.host_id)
         await self._save_workload({**doc, "state": "moving"})
+
+        async def reached(phase: str) -> None:
+            await comeback.put(
+                self.write,
+                comeback.Mark(
+                    id=wl.id,
+                    key=inflight.key(),
+                    host_id=source.host_id,
+                    other=target.host_id,
+                    phase=comeback.Phase(phase),
+                    before={**doc, "state": before},
+                    after=moved.model_dump(mode="json"),
+                    was_running=before != "stopped",
+                ),
+            )
+
         try:
             stats = await moving.move(
-                wl, moved, source, target, devices, peers, self.vault, self.pull
+                wl, moved, source, target, devices, peers, self.vault, self.pull, reached=reached
             )
         except (Exception, asyncio.CancelledError) as exc:
+            if not isinstance(exc, Exception) and not inflight.ended():
+                raise  # the service stops: the mark says what is left to do
             failed = Workload.model_validate({**doc, "state": before})
             if isinstance(exc, asyncio.CancelledError):
                 failed.message = tr("Ended before the move was finished.")
@@ -4723,6 +4742,7 @@ class LiveBackend:
                 )
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
+            await comeback.clear(self.write, wl.id)
             raise
         moved.message = (
             tr(
@@ -4735,6 +4755,7 @@ class LiveBackend:
         )
         moved.remember_texts("message")
         await self._save_workload({**moved.model_dump(mode="json"), "state": before})
+        await comeback.clear(self.write, wl.id)
         return stats
 
     voters: Callable[[], list[str]] = staticmethod(lambda: [])  # set by the runtime
