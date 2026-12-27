@@ -637,6 +637,10 @@
    "required": [],
    "body": []
   },
+  "GET /api/workloads/kept": {
+   "required": [],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}": {
    "required": [
     "path:workload_id"
@@ -2804,6 +2808,7 @@
     "environment",
     "host",
     "id",
+    "machine",
     "name",
     "network",
     "pending",
@@ -2830,6 +2835,7 @@
     "environment",
     "host",
     "id",
+    "machine",
     "name",
     "network",
     "pending",
@@ -2852,6 +2858,7 @@
     "address",
     "allow_without_trial",
     "backup",
+    "backups",
     "command",
     "host",
     "hours",

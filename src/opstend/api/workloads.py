@@ -1249,7 +1249,7 @@ def routes(
             )
             info["host"] = w.host_id
             if server is not None:
-                problems += kept.room(w, server, others)
+                problems += kept.room(rt, w, server, others)
         else:
             problems += info["problems"]
         return w, adapter_def, info, problems

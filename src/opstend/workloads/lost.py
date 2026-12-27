@@ -14,6 +14,7 @@ from typing import Any
 
 from opstend import libvirt_vm as libvirt_server
 from opstend.cluster import enrollment
+from opstend.core.host_names import name_of
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import kept
@@ -81,11 +82,10 @@ async def find(rt: Any, w: Workload, secret_names: list[str], ask: Ask, fleet: s
     there = await ask(str(server["id"]), {"action": "look", "name": name})
     if not there.get("exists"):
         return None
-    host_name = (rt.store.get("host", str(w.host_id)) or {}).get("name") or w.host_id
     found = Found(
         name=name,
         text=tr("There is already a virtual machine named {machine} on {host}.",
-                machine=name, host=str(host_name)),
+                machine=name, host=name_of(rt.store, str(w.host_id))),
     )  # fmt: skip
     if (
         not there.get("ours")

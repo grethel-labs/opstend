@@ -158,7 +158,7 @@ def missing(rt: Runtime, w: Workload) -> list[str]:
     return out
 
 
-def room(w: Workload, server: Host, others: list[Workload]) -> list[str]:
+def room(rt: Runtime, w: Workload, server: Host, others: list[Workload]) -> list[str]:
     """Whether the server of a kept virtual machine has the memory to start it again."""
     held = reservations(others).get(server.id, Reserved())
     free = int(server.capacity.memory_mb * MEMORY_SHARE) - memory_committed(server, held)
@@ -169,7 +169,7 @@ def room(w: Workload, server: Host, others: list[Workload]) -> list[str]:
         tr(
             "{host} has only {free} MB memory free, and the machine of {name} needs "
             "{needed} MB. Stop or move something there, then install again.",
-            host=server.name,
+            host=name_of(rt.store, server.id),
             free=max(free, 0),
             name=w.name,
             needed=needed,
