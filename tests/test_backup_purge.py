@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from opstend import actions
 from opstend.actions import LiveBackend
 from opstend.adapters.runner import Result
 from opstend.core.models import NodeState
@@ -128,7 +129,8 @@ async def test_removing_with_the_data_leaves_nothing_of_its_backups_on_any_machi
     assert backup_ops.storage_node(fleet.store, fleet.w).id == "node-c"
 
 
-async def test_a_machine_that_cannot_answer_yet_is_tried_again(fleet):
+async def test_a_machine_that_cannot_answer_yet_is_tried_again(fleet, monkeypatch):
+    monkeypatch.setattr(actions, "PURGE_WAIT_S", 0)  # the job waits, then says what is left
     fleet.store.put("node", "node-c", fleet.store.get("node", "node-c") | {"state": "healthy"})
     refuse = fleet.disks["c"].run
 
@@ -139,7 +141,7 @@ async def test_a_machine_that_cannot_answer_yet_is_tried_again(fleet):
 
     fleet.disks["c"].run = older
     done = await fleet.backend.call("workload.remove", {"workload": "notes", "purge": True})
-    assert done["machines_later"] == ["node-c"]
+    assert done["machines_later"] == ["node-c"] and done[actions.NOTE]
     await fleet.backend.backup_ops().survey(set(), {}, 0.0)
     assert fleet.store.get(backup_ops.PURGE, "notes")["pending"] == ["node-c"]
     fleet.disks["c"].run = refuse

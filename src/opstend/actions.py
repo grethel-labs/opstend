@@ -62,6 +62,7 @@ from opstend.workloads import (
     subscribed,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for
+from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.models import Environment, sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 from opstend.workloads.plan import OPSTEND
@@ -1050,6 +1051,9 @@ def _apps(store: Store, p: dict[str, Any]) -> str:
 # How long the applications of a machine are stopped for its update, until OpsTend has
 # measured it on that machine.
 APPS_STOP_GUESS = 10
+# How often a removal with data looks again for backups still there, and how far apart.
+PURGE_WAIT_ROUNDS = 24
+PURGE_WAIT_S = 5.0
 
 
 def _apps_stop_effect(store: Store, p: dict[str, Any], host: str) -> str:
@@ -3961,9 +3965,35 @@ class LiveBackend:
             doc["has_data"] = False
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
-            return {**await self.backup_ops().purge(wl), **note}
+            done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
+            if NOTE in done and NOTE in note:
+                done[NOTE] = joined([note[NOTE], done[NOTE]], " ")
+            return {**note, **done}
         await self._save_workload(doc)
         return note
+
+    async def _emptied(self, workload: str, done: dict[str, Any]) -> dict[str, Any]:
+        """A removal with data is not done while machines that answer still hold backups of
+        it: wait for them, for a while. What is left then is said, with who finishes it."""
+        left = list(done.get("machines_later") or [])
+        for _ in range(PURGE_WAIT_ROUNDS):
+            states = [(self.store.get("node", n) or {}).get("state") for n in left]
+            if "healthy" not in states:  # none left, or all of them are away
+                break
+            await asyncio.sleep(PURGE_WAIT_S)
+            await self.backup_ops().finish_purges(workload)
+            left = list((self.store.get(PURGE, workload) or {}).get("pending") or [])
+        if "machines_later" not in done:
+            return done
+        done = {**done, "machines_later": left}
+        if left:
+            names = [str((self.store.get("node", n) or {}).get("name") or n) for n in left]
+            done[NOTE] = tr(
+                "Its backups on these machines are not deleted yet: {names}. OpsTend keeps "
+                "trying and finishes this on its own.",
+                names=", ".join(names),
+            )
+        return done
 
     async def _deploy_from_sandbox(
         self, workload: Any, runner: Runner, params: dict[str, Any]
