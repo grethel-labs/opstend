@@ -96,8 +96,8 @@ def test_our_unit_starts_them_one_by_one_and_never_fails(tmp_path, monkeypatch):
     assert bootgate.boot_containers() == 0
 
 
-def store(*docs, nodes=()):
-    found = {"workload": list(docs), "node": list(nodes)}
+def store(*docs, nodes=(), marks=()):
+    found = {"workload": list(docs), "node": list(nodes), "comeback": list(marks)}
     return SimpleNamespace(
         list=lambda k: found.get(k, []),
         get=lambda k, i: next((d for d in found.get(k, []) if d["id"] == i), None),
@@ -114,6 +114,26 @@ def test_the_leader_names_only_what_left_the_asking_computer():
     )
     assert bootgate.moved_from(fleet, "node-a") == ["mail"]
     assert bootgate.moved_from(fleet, "node-x") == []
+
+
+@pytest.mark.parametrize(
+    ("mark", "lives_on", "named"),
+    [
+        ({}, "linux:b", True),  # open: cut off before the target had proven itself
+        ({"cleanup": True}, "linux:b", True),  # taken into operation on the source again
+        ({"phase": "started"}, "linux:b", False),  # proven there: it belongs on the target
+        ({}, "linux:a", False),  # the move is stored
+        ({"other": "linux:c"}, "linux:b", False),  # about another computer
+    ],
+    ids=["open", "copy to remove", "proven", "finished", "elsewhere"],
+)
+def test_the_copy_an_unfinished_move_left_is_not_started(mark, lives_on, named):
+    fleet = store(
+        {"id": "mail", "host_id": lives_on},
+        nodes=[{"id": "node-a", "host_id": "linux:a"}],
+        marks=[{"id": "mail", "host_id": "linux:b", "other": "linux:a", "phase": "down", **mark}],
+    )
+    assert bootgate.moved_from(fleet, "node-a") == (["mail"] if named else [])
 
 
 async def test_only_an_answer_of_the_leader_counts():

@@ -473,7 +473,11 @@ async def test_an_ended_move_does_not_leave_the_application_moving(monkeypatch):
         saved.append(doc["state"])
 
     job = relocate_job.Relocate.__new__(relocate_job.Relocate)
-    job.rt = SimpleNamespace(store=None, vault=None, pull_volume=None)
+
+    async def write(_command):
+        pass
+
+    job.rt = SimpleNamespace(store=None, vault=None, pull_volume=None, write=write)
     monkeypatch.setattr(relocate_job, "_workload", lambda *_: w)
     monkeypatch.setattr(relocate_job, "refusal", lambda *_: "")
     monkeypatch.setattr(relocate_job, "record_of", lambda *_: None)
@@ -483,7 +487,9 @@ async def test_an_ended_move_does_not_leave_the_application_moving(monkeypatch):
                         ("_days", lambda _p: 1), ("_save", save)):  # fmt: skip
         monkeypatch.setattr(job, name, value)
     with pytest.raises(asyncio.CancelledError):
-        await job.run({"runtime": "libvirt-vm"}, SimpleNamespace(log=None))
+        await job.run(
+            {"runtime": "libvirt-vm"}, SimpleNamespace(log=None, job=SimpleNamespace(id="j"))
+        )
     assert saved == ["moving", "running"]
 
 

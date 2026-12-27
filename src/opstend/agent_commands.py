@@ -13,6 +13,7 @@ signalled: the start time of the process and the boot it ran in must match.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextlib
 import hashlib
 import json
@@ -23,6 +24,7 @@ import shutil
 import signal
 import tempfile
 import time
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -37,6 +39,10 @@ GRACE = 10.0  # seconds a command has to end after being asked, before it is kil
 # On disk, not in memory: an image being downloaded can be large. Only root's.
 SCRATCH = Path("/var/cache/opstend-commands")
 PREFIX = "opstend-command-"
+# A sealed key is refused for good: longer than any command of its job may run, and than a
+# node that was cut off goes on believing that it leads.
+SEAL_KEPT = 30 * 86400.0
+SEALS_KEPT = 1000
 
 
 @dataclass
@@ -84,13 +90,90 @@ def _boot() -> str:
         return ""
 
 
+def _write_private(path: Path, data: object) -> None:
+    part = path.with_name(f".{path.name}.new")
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(part, path)
+    folder = os.open(path.parent, os.O_RDONLY)  # the new name has to last as well
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
 class Registry:
     def __init__(self, path: Path = FILE, grace: float = GRACE) -> None:
         self.path = path
         self.grace = grace
         self.boot = _boot()
         self.entries: dict[str, Entry] = {}
+        # Commands accepted and not yet noted as running, by the hash of their key.
+        self.pending: collections.Counter[str] = collections.Counter()
+        self.seals = self._load_seals()
         self._load()
+
+    def _load_seals(self) -> dict[str, float] | None:
+        """None: there is a list and it cannot be read. Which jobs were taken over is then
+        not known, so no command of a job starts (`accepting`)."""
+        path = self.path.with_name("sealed.json")
+        try:
+            found = json.loads(path.read_text())
+            return {str(k): float(v) for k, v in found.items()}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError, AttributeError, TypeError):
+            log.error("%s cannot be read: no command of a job is carried out", path)
+            return None
+
+    def sealed(self, key: str) -> bool:
+        return self.seals is not None and _digest(key) in self.seals
+
+    def seal(self, key: str) -> None:
+        """No command of this key starts here any more. Raises OSError when it cannot be
+        kept: then nothing may be taken as proven."""
+        if self.seals is None:
+            raise OSError(f"{self.path.with_name('sealed.json')} cannot be read")
+        now = time.time()
+        self.seals[_digest(key)] = now
+        kept = sorted(self.seals.items(), key=lambda item: item[1])[-SEALS_KEPT:]
+        self.seals = {k: at for k, at in kept if at > now - SEAL_KEPT}
+        _write_private(self.path.with_name("sealed.json"), self.seals)
+
+    @contextlib.contextmanager
+    def accepting(self, key: str) -> Iterator[Callable[[], None]]:
+        """Around one command of a job: refused if its key is sealed, and counted as
+        under way from here until it is noted as running (the yielded function) or given
+        up. The check and the count happen without a pause between them, and so does a
+        seal (one event loop)."""
+        if self.seals is None:
+            raise PermissionError(
+                f"{self.path.with_name('sealed.json')} cannot be read, so it is not known "
+                "which jobs were taken over. Remove it once no earlier job runs any more."
+            )
+        if self.sealed(key):
+            raise PermissionError("the job of this command was taken over: it is sealed")
+        ident = _digest(key)
+        self.pending[ident] += 1
+        counted = True
+
+        def noted() -> None:
+            nonlocal counted
+            if counted:
+                counted = False
+                self.pending[ident] -= 1
+
+        try:
+            yield noted
+        finally:
+            noted()
+
+    def starting(self, key: str) -> int:
+        """Accepted commands of this key that are not noted as running yet."""
+        return self.pending[_digest(key)]
 
     def _load(self) -> None:
         try:
@@ -123,11 +206,7 @@ class Registry:
             for ident, e in self.entries.items()
         }
         try:
-            part = self.path.with_name(f".{self.path.name}.new")
-            fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as handle:
-                json.dump(kept, handle)
-            os.replace(part, self.path)
+            _write_private(self.path, kept)
         except OSError as exc:
             log.warning("could not note the commands under way: %s", exc)
 
@@ -249,6 +328,8 @@ class TrackedRunner(Runner):
     _ident: str = ""
     _folder: str = ""
     _container: str = ""
+    # Told when the command is noted as running (`Registry.accepting`).
+    noted: Callable[[], None] | None = None
     # Kept here too: the registry drops an entry as soon as its command is gone.
     _entry: Entry | None = None
 
@@ -278,6 +359,8 @@ class TrackedRunner(Runner):
                 self.key, proc.pid, self.stoppable, limit, self._folder, self._container
             )
             self._entry = self.registry.entries[self._ident]
+            if self.noted is not None:
+                self.noted()
 
     def _kill(self, proc: asyncio.subprocess.Process) -> None:
         if not self.stoppable:

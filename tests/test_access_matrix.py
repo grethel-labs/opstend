@@ -55,18 +55,24 @@ DECISIONS = {
 RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
 
+@pytest.fixture(autouse=True)
+def no_job_runs(monkeypatch):
+    """No job starts beside the checks of this file: what runs keeps a record that goes
+    when it ends, and they compare what is stored before and after their requests. Other
+    files take `accounts` from here and do run jobs.
+    """
+
+    async def dispatch(self):
+        return None
+
+    monkeypatch.setattr(Runtime, "dispatch", dispatch)
+
+
 @pytest.fixture
 def accounts(monkeypatch):
     """A cluster whose accounts are checked like on a real system, with one
     administrator, "boss".
     """
-
-    # No job starts beside these checks: what runs keeps a record that goes when it ends,
-    # and the tests compare what is stored before and after their requests.
-    async def no_job(self):
-        return None
-
-    monkeypatch.setattr(Runtime, "dispatch", no_job)
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     app = build_app(rt)
     with TestClient(app):

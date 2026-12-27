@@ -95,7 +95,8 @@ NEEDS_THE_APPLICATION = frozenset({
     "workload.deploy", "workload.first_start", "workload.update", "workload.redefine",
     "workload.configure", "workload.rewire", "workload.power", "workload.move",
     "workload.relocate", "workload.relocate_back", "workload.test", "workload.run_action",
-    "workload.close", "workload.reopen", "workload.forwarders", "workload.backup",
+    "workload.close", "workload.reopen", "workload.network", "workload.forwarders",
+    "workload.backup",
     "workload.own_data",
     "app.update.review",
 })  # fmt: skip
@@ -137,6 +138,8 @@ class Observations:
     # Applications moved to another runtime whose old copy has been kept long enough:
     # {"workload", "from_runtime"} (see workloads.relocate).
     relocations_due: list[dict[str, Any]] = field(default_factory=list)
+    # Applications a cut-off change of the runtime left held (see workloads.comeback).
+    held: frozenset[str] = frozenset()
     # What unfinished firewall jobs left on Proxmox systems (`proxmox.firewall_left`).
     firewall_left: list[dict[str, Any]] = field(default_factory=list)
     # role -> nodes it is assigned to; None when no placement is known
@@ -749,7 +752,9 @@ class Reconciler:
                         key=f"certificate:{node.id}",
                     )
                 )
-        out += recovery.propose(obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name)
+        out += recovery.propose(
+            obs.workloads, obs.backups, obs.nodes, obs.hosts, now, obs.name, obs.held
+        )
         # What installs a new image waits until that was checked (security.candidates),
         # so that the job somebody approves says what is inside it.
         unchecked = candidates.awaited(obs.app_updates, now)

@@ -18,6 +18,7 @@ import uvicorn
 from opstend.adapters.runner import Result
 from opstend.cluster import node as cluster_node
 from opstend.config import Config
+from opstend.core import inflight
 from opstend.runtime import Runtime
 from opstend.workloads import backups, copying, stream
 
@@ -187,6 +188,32 @@ async def test_a_receiver_that_loses_the_source_is_asked_again(pair, monkeypatch
     done = await pair.a.pull_volume("node-b", "opstend-notes-db", "node-a", {"x": 1}, {"y": 2})
     assert done == {"bytes": 1}
     assert tries == [("opstend-notes-db", "node-a", {"x": 1}, {"y": 2})] * 2
+
+
+@pytest.mark.parametrize(("target", "source"), [("node-a", "node-b"), ("node-b", "node-a")])
+async def test_a_target_that_stays_busy_is_not_called_a_broken_connection(
+    pair, monkeypatch, target, source
+):
+    """Another copy still writes there: that is what people read, not that a line broke."""
+    monkeypatch.setattr(copying, "PATIENT", 0.2)
+
+    async def busy(into, options, chunks, path=None):
+        raise copying.Busy(inflight.copying_here())
+
+    if target == "node-a":
+        monkeypatch.setattr(stream, "import_stream", busy)
+    else:
+
+        async def pull_here(*args):
+            await busy("", {}, None)
+
+        monkeypatch.setattr(pair.b, "pull_volume_here", pull_here)
+    with copying.patiently(), pytest.raises(copying.Interrupted) as told:
+        await pair.a.pull_volume(target, VOLUME, source, {"idmap": []}, dict(INTO))
+    text = str(told.value)
+    name = target.replace("node", "host")
+    assert f"another copy still writes into this data on {name}" in text
+    assert "broke off" not in text
 
 
 # --- the keeping host ------------------------------------------------------------------

@@ -13,6 +13,9 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from opstend.core import inflight
+from opstend.workloads import copying
+
 CHUNK = 256 * 1024
 
 
@@ -24,6 +27,8 @@ async def _open(
     reader, writer = await asyncio.open_unix_connection(str(path or SOCKET), limit=MAX_ANSWER)
     blob = json.dumps(options).encode() + b"\n"
     request = {"op": "volume", "direction": direction, "volume": volume, "options": len(blob)}
+    if key := inflight.key():
+        request["key"] = key
     writer.write(json.dumps(request).encode() + b"\n" + blob)
     await writer.drain()
     return reader, writer
@@ -75,6 +80,8 @@ async def import_stream(
     if not line:
         raise ConnectionError("the agent closed the connection without an answer")
     data: dict[str, Any] = json.loads(line)
+    if data.get("busy"):  # another copy writes there: asked again later
+        raise copying.Busy(inflight.copying_here())
     if "error" in data:
         raise RuntimeError(data["error"])
     return data

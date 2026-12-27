@@ -29,7 +29,8 @@ Delete them yourself when you no longer need them:
 
 Before the containers start (`podman-restart.service`), OpsTend loads the
 [firewall](security.md) of the applications, so that no port listens without its rules,
-and asks the leader which applications of this computer now run elsewhere. Those stay
+and asks the leader which applications of this computer now run elsewhere, or were
+left here as the unfinished copy of a move that was cut off. Those stay
 stopped; everything else starts. If one belongs here after all (moved back, or the move
 given up), it is started as soon as the leader says so.
 

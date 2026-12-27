@@ -56,6 +56,14 @@ class BrokenOff(ConnectionError):
     """One try did not reach the other node, or lost it on the way."""
 
 
+class Busy(BrokenOff):
+    """Another copy still writes into the data on the other node: asked again later."""
+
+
+# How a node says so to the leader (`/cluster/volume/pull`).
+BUSY_HEADER = "x-opstend-busy"
+
+
 class Incomplete(RuntimeError):
     """One try ended without the whole copy; the message says what is known."""
 
@@ -90,9 +98,14 @@ def stopped() -> Iterator[None]:
         _stop.reset(token)
 
 
-async def persist[T](once: Callable[[], Awaitable[T]], gave_up: Callable[[int], str]) -> T:
+async def persist[T](
+    once: Callable[[], Awaitable[T]],
+    gave_up: Callable[[int], str],
+    busy: Callable[[int], str] | None = None,
+) -> T:
     """`once` until it works, as long as only the connection is at fault. Everything else
-    it raises is passed on at once. `gave_up`: what people read after so many minutes."""
+    it raises is passed on at once. `gave_up`: what people read after so many minutes,
+    `busy` instead where the last try found another copy at work."""
     loop = asyncio.get_running_loop()
     since: float | None = None  # when it broke off first: what people read as the wait
     until: float | None = None
@@ -130,7 +143,8 @@ async def persist[T](once: Callable[[], Awaitable[T]], gave_up: Callable[[int], 
             if now >= until or breaks > MAX_BREAKS:
                 log.warning("gave up on a node that stays away: %s", exc)
                 minutes = max(1, round((now - since) / 60))
-                raise Interrupted(gave_up(minutes)) from exc
+                told = busy if busy and isinstance(exc, Busy) else gave_up
+                raise Interrupted(told(minutes)) from exc
             log.info("a connection between nodes broke off, again: %s", exc)
         await asyncio.sleep(PAUSE)
 
@@ -142,6 +156,22 @@ def not_copied(source: str, target: str, minutes: int) -> str:
         "two broke off, and trying again for {minutes} minute did not help.",
         "The data could not be copied from {source} to {target}: the connection between the "
         "two broke off, and trying again for {minutes} minutes did not help.",
+        source=source,
+        target=target,
+        minutes=minutes,
+        by="minutes",
+    )
+
+
+def still_written(source: str, target: str, minutes: int) -> str:
+    """Like `not_copied`, where the target stayed busy with another copy."""
+    return trn(
+        "The data could not be copied from {source} to {target}: another copy still writes "
+        "into this data on {target}, and it had not finished after {minutes} minute. Try "
+        "again once that copy is done.",
+        "The data could not be copied from {source} to {target}: another copy still writes "
+        "into this data on {target}, and it had not finished after {minutes} minutes. Try "
+        "again once that copy is done.",
         source=source,
         target=target,
         minutes=minutes,

@@ -89,15 +89,27 @@ def to_start(run: Run, filters: list[str], withheld: list[str]) -> list[str] | N
 
 
 def moved_from(store: Any, node_id: str) -> list[str]:
-    """The leader's answer: applications that left the machine of node `node_id` (the
-    one its certificate names) and whose old copy there is not yet removed."""
+    """The leader's answer: applications whose containers on the machine of node
+    `node_id` (the one its certificate names) must not start, as they live elsewhere:
+    moved away with the old copy not yet removed, or left there by a move that was cut
+    off before the machine had proven itself (`workloads.comeback`)."""
+    from opstend.workloads import comeback
+
     host = (store.get("node", node_id) or {}).get("host_id")
     if not host:
         return []
+    unproven = {
+        mark["id"]
+        for mark in store.list(comeback.KIND)
+        if mark.get("other") == host
+        and mark.get("host_id") != host
+        and mark.get("phase") != comeback.Phase.STARTED
+    }
     return sorted(
         doc["id"]
         for doc in store.list("workload")
-        if host in doc.get("abandoned_on", []) and doc.get("host_id") != host
+        if doc.get("host_id") != host
+        and (host in doc.get("abandoned_on", []) or doc["id"] in unproven)
     )
 
 

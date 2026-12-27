@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from opstend import __version__
+from opstend.workloads.backups import good_record
 
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
@@ -114,7 +115,7 @@ def render(rt: Any) -> str:
     latest: dict[str, float] = {}
     for b in store.list("backup"):
         when = _seconds(b.get("created_at"))
-        if b.get("state") == "complete" and when is not None:
+        if good_record(b) and when is not None:
             latest[b["workload_id"]] = max(latest.get(b["workload_id"], 0), when)
     labels = {w["id"]: w.get("name", w["id"]) for w in workloads}
     out.family("opstend_application_last_backup_timestamp_seconds", "gauge",

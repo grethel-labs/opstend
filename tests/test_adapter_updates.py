@@ -16,6 +16,7 @@ from opstend.config import Config
 from opstend.core.jobs import Step
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
+from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage import app_updates as planner
 from opstend.workloads import backups, redefine
@@ -615,3 +616,25 @@ async def test_only_rebuilding_actions_make_the_model_service_follow():
     await actions.follow_model_service(slot, "workload.update", {"workload": "a"})
     await actions.follow_model_service(slot, "workload.test", {"workload": "a"})
     assert seen == [("model_service.follow", "a")]
+
+
+def test_the_preview_names_a_port_the_update_newly_passes_on_to_the_machine():
+    """#951: the host passes it on, so the person approving has to know."""
+    service = adapter("0.3.0").model_dump(mode="json")["services"][0]
+    service["ports"] = [
+        {"container": 9444, "exposure": "lan"},
+        {"container": 7001, "exposure": "lan"},
+    ]
+    new = adapter("0.3.0", services=[service])
+    store = Store(":memory:")
+    w = installed(guest={"forwarded": True}, host_id="linux:a")
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    store.put("adapter", new.id, new.model_dump(mode="json"))
+    w.adapter = new.id
+    store.put("workload", w.id, w.model_dump(mode="json"))
+    step = {"workload": w.id, "adapter": "0.3.0", "images": {"api": new.services[0].image}}
+    said = actions._and_new_ports(store, step, "Update.")
+    assert said.startswith("Update.") and "7001" in said and "9444" not in said
+
+    store.put("workload", w.id, w.model_dump(mode="json") | {"guest": None})
+    assert actions._and_new_ports(store, step, "Update.") == "Update."

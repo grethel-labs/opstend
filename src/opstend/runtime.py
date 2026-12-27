@@ -92,6 +92,7 @@ from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
+from opstend.core import inflight
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
     ActionRegistry,
@@ -179,6 +180,7 @@ from opstend.vpn.manager import (
 from opstend.workloads import (
     backends,
     bootgate,
+    comeback,
     copying,
     declined,
     emergency,
@@ -226,6 +228,8 @@ from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
 from opstend.zorec.providers import build as build_provider
 from opstend.zorec.settings import AISettings, Capability
+
+COPY_LIMIT = 6 * 3600.0  # seconds; the latest end of one copy between two nodes
 
 log = logging.getLogger("opstend")
 
@@ -486,11 +490,14 @@ class Runtime:
             self.registry,
             term=lambda: self.raft.term,
             is_leader=lambda: self.raft.role == Role.LEADER,
+            unrivalled=lambda: not self.raft.rival_possible,
             writer=self.write,
         )
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        # Applications being brought back after a job that is gone (`comeback`).
+        self._reviving: set[str] = set()
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -1203,6 +1210,8 @@ class Runtime:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
+        if inflight.deposed():
+            raise NotLeader(None)  # what another leader has now says nothing from here
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         command = holdback.trimmed(self, command)
         holdback.hold_back(self, command)
@@ -1605,7 +1614,12 @@ class Runtime:
                 client.stream(
                     "POST",
                     f"{peers[source]}/cluster/volume/export",
-                    json={"volume": volume, "options": export_options, "ticket": ticket},
+                    json={
+                        "volume": volume,
+                        "options": export_options,
+                        "ticket": ticket,
+                        "key": inflight.key(),
+                    },
                 ) as resp,
             ):
                 resp.raise_for_status()
@@ -1635,9 +1649,15 @@ class Runtime:
         def name(node_id: str) -> str:
             return str((self.store.get("node", node_id) or {}).get("name") or node_id)
 
+        if (commands := inflight.CURRENT.get()) and commands.note is not None:
+            # Both ends are sealed should another leader take the job over.
+            for node_id in (source, target):
+                await commands.note(node_id, COPY_LIMIT)
+
         return await copying.persist(
             lambda: self._pull_once(target, volume, source, export_options, import_options),
             lambda minutes: copying.not_copied(name(source), name(target), minutes),
+            busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
         )
 
     async def _pull_once(
@@ -1649,6 +1669,7 @@ class Runtime:
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
         """One try, with a ticket of its own: a ticket is good for one copy."""
+        await inflight.ours()  # a copy overwrites what is on the target
         try:
             return await self._pull_with_ticket(
                 target, volume, source, export_options, import_options
@@ -1681,12 +1702,14 @@ class Runtime:
                     "export": export_options,
                     "import": import_options,
                     "ticket": ticket,
+                    "key": inflight.key(),
                 },
             )
         if resp.status_code != 200:
             detail = str(resp.json().get("detail", resp.status_code))[:500]
-            if resp.status_code == 503:  # it lost the source
-                raise copying.BrokenOff(detail)
+            if resp.status_code == 503:  # it lost the source, or is busy
+                busy = copying.BUSY_HEADER in resp.headers
+                raise (copying.Busy if busy else copying.BrokenOff)(detail)
             raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result
@@ -2147,10 +2170,21 @@ class Runtime:
                 found.add(lane)
         return frozenset(found)
 
-    def _busy(self) -> set[str]:
+    def _jobs_under_way(self) -> set[str]:
         running = {item for _lane, touched, _task in self._active.values() for item in touched}
         # A review's copy and its backup are in use while it runs, job or not.
         return running | self.reviews.touching()
+
+    def _busy(self) -> set[str]:
+        """What no new job may work on now: also what is being brought back."""
+        return self._jobs_under_way() | self._reviving
+
+    def _drop_overtaken(self) -> None:
+        """Cancel what still waits for a job that another leader has had since: it can
+        do nothing any more, and while it is there nothing it touches is brought back."""
+        for job_id, (_lane, _touched, task) in self._active.items():
+            if self.engine.taken_over(job_id) and not task.done():
+                task.cancel()
 
     def _command_ends(self, job_id: str) -> str | None:
         """When the commands of a running job are over at the latest, in the time of the
@@ -2306,6 +2340,8 @@ class Runtime:
                 continue
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
+            if touched & self._reviving:  # taken up while this round waited
+                continue
             # Last, with no wait from here to the start: do the rules still want it?
             try:
                 verdict = start_check.check(self.store, job, lambda: not reviews.old_nodes(self))
@@ -3306,10 +3342,24 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             ops = self.backend.backup_ops()
-            await ops.recover(self._busy())
-            said = await ops.say_what_was_not_written_back()
-            if said:
-                await self.engine.explain(*said)
+
+            def running() -> set[str]:
+                # A job of the leader before that is not taken up yet keeps what it
+                # works on.
+                taken = {x for j in self._interrupted() for x in self._touches(j)}
+                return self._jobs_under_way() | taken
+
+            self._drop_overtaken()
+            term = self.raft.term
+
+            def leads() -> bool:
+                return self.raft.role == Role.LEADER and self.raft.term == term
+
+            with inflight.led(leads, heard=lambda: not self.raft.rival_possible):
+                await ops.recover(running(), running=running, held=self._reviving)
+                said = await ops.say_what_was_not_written_back()
+                if said:
+                    await self.engine.explain(*said)
 
     async def _survey_backups(self) -> None:
         """Find backups machines keep without a record there, also where no backup is
@@ -3445,6 +3495,7 @@ class Runtime:
             hosts=fleet.hosts(),
             rewires=rewires,
             firewall_left=left_behind,
+            held=frozenset(str(m["id"]) for m in self.store.list(comeback.RUNTIME)),
             relocations_due=[
                 {"workload": r.workload, "from_runtime": r.from_runtime}
                 for r in (
@@ -3489,8 +3540,14 @@ class Runtime:
             },
         )
         await self._say_given_up()
+        # Nothing is proposed that `comeback.refused` would turn away, night after night.
+        wanted = [
+            p
+            for p in self.reconciler.propose(obs)
+            if not any(comeback.refused(self.store, s.action, s.params) for s in p.steps)
+        ]
         found = await self.reconciler.act(
-            self.reconciler.propose(obs),
+            wanted,
             busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},
