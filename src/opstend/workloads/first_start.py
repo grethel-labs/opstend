@@ -142,9 +142,7 @@ def watch(w: Workload, adapter: Adapter | None) -> Watch | None:
     )
 
 
-async def container_log(
-    w: Workload, runner: Runner, container: str
-) -> tuple[bool | None, str]:
+async def container_log(w: Workload, runner: Runner, container: str) -> tuple[bool | None, str]:
     """(running, the last lines of its log); running is None when it does not exist."""
     backend = backend_for(w)
     state = (await backend.states(runner, [container])).get(container)

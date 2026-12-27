@@ -2359,7 +2359,7 @@ def test_the_preview_says_how_long_a_container_stands_for_its_copy():
     store.put("backup", BID, {**new_record(app()).model_dump(mode="json"), "state": "complete",
                               "volumes": [{"volume": "v", "name": "v", "bytes": 24_000_000_000}]})  # fmt: skip
     said = str(actions._pause(store, p, "Back up Notes"))
-    assert "about 10 min" in said
+    assert "about 10 minutes" in said
     store.put("workload", "notes", app())
     assert str(actions._pause(store, p, "Back up Notes")) == "Back up Notes"
 
