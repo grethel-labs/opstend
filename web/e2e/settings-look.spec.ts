@@ -87,6 +87,16 @@ test.describe("the list of settings, slow or not readable", () => {
     expect(asked).toBeGreaterThan(0);
   });
 
+  test("a page that is not ready in time says what it waited for", async ({ page: tab }) => {
+    await settled(tab, "/settings?tab=api");
+    await tab.route("**/api/settings/index", async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await route.fallback();
+    });
+    await tab.goto("/#/settings?tab=storage");
+    await expect(settingElements(tab)).rejects.toThrow(/still hold the page.*at #\/settings\?tab=storage/);
+  });
+
   test("a page becomes ready when its settings cannot be read", async ({ page: tab }) => {
     await settled(tab, "/settings?tab=api");
     await tab.route("**/api/settings/index", (route) => route.fulfill({ status: 500, json: { detail: "no list" } }));

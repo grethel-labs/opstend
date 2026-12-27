@@ -18,11 +18,15 @@ Auf der Seite **Aufträge** hat ein Auftrag, der auf eine Freigabe oder auf das 
 - Jeder Auftrag behält seine eigenen Freigaberechte: Was du nicht freigeben darfst (Änderungen nur für Administratoren oder nur für angemeldete Personen), wird mit Begründung übersprungen.
 - Deine Wahl gilt: Die Regeln, die automatische Aufträge ins Fenster legen, lassen einen von dir verschobenen Auftrag, wo du ihn hingelegt hast. Das Prüfprotokoll hält fest, wer was gewählt hat (`job.start_at`).
 - Verschieben ändert die Zeit, nicht, wer freigegeben hat. Ein Auftrag, den die Richtlinie freigegeben hat, bleibt ihrer, und die Seite zeigt, wer ihn verschoben hat („verlegt von“). Der Not-Aus hält so einen Auftrag auch an, nachdem du ihn verschoben hast. Soll er trotzdem laufen, öffne ihn und gib ihn selbst frei: Dann bist du der Freigebende (`job.approve`), und er läuft.
-- Aufträge laufen in der üblichen Reihenfolge, nacheinander, wenn sie dasselbe Ziel berühren.
+- Aufträge laufen in der üblichen Reihenfolge, nacheinander, wenn sie dasselbe Ziel berühren: Was ein Mensch freigegeben hat, kommt vor dem, was die Automatik freigegeben hat, sonst der ältere Auftrag zuerst.
 
 API: `GET /api/jobs/waiting` (die Liste mit Fingerabdrücken), `POST /api/jobs/{id}/start` und `POST /api/jobs/start` mit `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funktioniert wie bisher.
 
 Ein Auftrag, den eine Person mit einem von Zorec angebotenen Knopf vorbereitet hat, sagt auf seiner Seite und in seinem Eintrag `job.preview` im Protokoll **Von Zorec vorbereitet** (`drafted_by`); angefordert hat ihn weiterhin die Person. Was gemeldet wird, wenn er scheitert: [Benachrichtigungen](../notifications.md).
+
+## Ein Rechner wird allein neu gestartet oder aktualisiert
+
+Ein Auftrag, der einen Rechner neu startet, seine Updates installiert oder OpsTend darauf aktualisiert, beginnt nicht, solange ein anderer Auftrag an einer Anwendung darauf arbeitet, und ein solcher Auftrag beginnt nicht, solange der Rechner neu gestartet oder aktualisiert wird. Das gilt auch für virtuelle Maschinen: Wer an einer Anwendung darin arbeitet, arbeitet auch auf der Maschine darunter. Aufträge für verschiedene Anwendungen eines Rechners laufen weiter nebeneinander. Ein wartender Auftrag sagt, auf welchen Rechner und auf welchen Auftrag er wartet. Was eine Person freigegeben hat, steht nicht hinter den Aufträgen der Automatik an. Ein Auftrag, der eine Anwendung nach dem Ausfall ihres Rechners zurückholt, wartet nur auf den Rechner, auf den sie kommt. Ein „trotzdem starten“ gibt es nicht: Beende den Auftrag, der im Weg ist, wenn es jetzt sein muss. Beendest du einen Auftrag, während einer seiner Rechner nicht antwortet, hält er diesen Rechner nicht mehr belegt; die anderen bleiben belegt, bis sein Befehl vorbei ist.
 
 ## Einen laufenden Auftrag beenden
 
