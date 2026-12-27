@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sqlite3
 import subprocess
 from collections.abc import Awaitable, Callable
@@ -26,6 +27,10 @@ SKIP = 77  # the unit's condition: do not run the distribution's command
 # Waiting for a leader. After a power cut all computers start at once and none leads yet:
 # this is what each of them loses then.
 DEADLINE = 6.0
+# Seconds for everything before the first container starts here: after them the command
+# ends and the distribution starts all. No limit cuts off the starting itself, as that
+# would start what was held back.
+DECIDE_WITHIN = 120
 PATH = "/cluster/boot-question"
 # What was not started, for the fence to start again should it belong here after all.
 WITHHELD = Path("/run/opstend-boot/withheld.json")
@@ -63,7 +68,9 @@ def distro_filters(shown: str) -> list[str] | None:
     return filters if every and filters else None
 
 
-def start(run: Run, filters: list[str], withheld: list[str]) -> bool:
+def start(
+    run: Run, filters: list[str], withheld: list[str], before: Callable[[], Any] = lambda: None
+) -> bool:
     """Start what the distribution would, without the containers of `withheld`. False,
     with nothing started, where none of those is among them or Podman cannot say."""
     listing = ["podman", "ps", "--all", "--quiet", "--no-trunc"]
@@ -79,6 +86,7 @@ def start(run: Run, filters: list[str], withheld: list[str]) -> bool:
         left.update(out.split())
     if not left.intersection(wanted):
         return False
+    before()
     for container in wanted:
         if container not in left:
             # One by one: one that fails keeps none of the others from starting.
@@ -101,13 +109,29 @@ def moved_from(store: Any, node_id: str) -> list[str]:
     )
 
 
-def others(store: Any, peers: dict[str, str], node_id: str) -> list[str]:
-    """Whom to ask: the other voters. A node without a vote is never believed."""
-    return [
-        peers[node["id"]]
+def others(store: Any, peers: dict[str, str], node_id: str) -> dict[str, str]:
+    """Whom to ask, address and node: the other voters. A node without a vote is never
+    believed."""
+    return {
+        peers[node["id"]]: node["id"]
         for node in store.list("node")
         if node.get("voter") and node["id"] != node_id and node["id"] in peers
-    ]
+    }
+
+
+async def question(client: Any, url: str, node_id: str) -> dict[str, Any]:
+    """Ask `url`, and take the answer only if the certificate there names `node_id`:
+    every node has one of the cluster's authority, and one of them could sit at a
+    controller's address."""
+    from opstend.cluster.peers import peer_from_der
+
+    async with client.stream("POST", url + PATH, json={}) as response:
+        tls = response.extensions["network_stream"].get_extra_info("ssl_object")
+        found = peer_from_der(tls.getpeercert(binary_form=True)).node_id
+        if found != node_id:
+            raise PermissionError(f"{found} answered in place of {node_id}")
+        response.raise_for_status()
+        return dict(json.loads(await response.aread()))
 
 
 async def ask(
@@ -172,15 +196,16 @@ async def moved(config_path: str) -> list[str]:
     async with httpx.AsyncClient(verify=identity.client_context(), timeout=3) as client:
 
         async def post(url: str) -> dict[str, Any]:
-            response = await client.post(url + PATH, json={})
-            response.raise_for_status()
-            return dict(response.json())
+            return await question(client, url, urls[url])
 
-        return await ask(post, urls) or []
+        return await ask(post, list(urls)) or []
 
 
 def _run(argv: list[str]) -> tuple[int, str]:
-    done = subprocess.run(argv, capture_output=True, text=True)
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired as exc:
+        return 124, str(exc)
     return done.returncode, done.stdout if done.returncode == 0 else done.stderr
 
 
@@ -200,12 +225,15 @@ def boot_start(config_path: str) -> int:
         return 1
     from opstend.workloads import isolation
 
+    signal.alarm(DECIDE_WITHIN)  # unhandled: the process ends
     try:
-        print(isolation.apply())  # first of all: no port listens without its rules
+        # First of all: no port listens without its rules.
+        print(isolation.apply(install=False))
         RULES_FAILED.unlink(missing_ok=True)
     except Exception as exc:  # the containers start as before; the agent tries again
         print(f"WARNING: the workload firewall could not be loaded before the containers: {exc}")
-        _leave(RULES_FAILED, str(exc))
+        if isolation.unprotected():
+            _leave(RULES_FAILED, str(exc))
     code, shown = _run(["systemctl", "show", UNIT, "--property=ExecStart", "--value"])
     filters = distro_filters(shown) if code == 0 else None
     if filters is None:
@@ -214,7 +242,7 @@ def boot_start(config_path: str) -> int:
     if not applications:
         return 0
     _leave(WITHHELD, json.dumps(applications))
-    if not start(_run, filters, applications):
+    if not start(_run, filters, applications, lambda: signal.alarm(0)):
         return 0
     print(f"not started, as they now run elsewhere: {', '.join(applications)}")
     return SKIP

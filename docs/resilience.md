@@ -33,7 +33,8 @@ and asks the leader which applications of this computer now run elsewhere. Those
 stopped; everything else starts. If one belongs here after all (moved back, or the move
 given up), it is started as soon as the leader says so.
 
-It only asks the other controllers, believes only the one that leads with a majority,
+It only asks the other controllers, takes an answer only from the certificate of the one
+it asked, believes only the one that leads with a majority,
 and waits **at most 6 seconds**. An answer can only keep something from starting, never
 start or remove anything: a controller that was taken over could at worst delay your
 applications. A single computer asks nobody.
@@ -47,7 +48,7 @@ when:
   containers there;
 - the application is a virtual machine or a Proxmox container, which its own system
   starts;
-- OpsTend is missing, fails or does not finish within two minutes.
+- OpsTend is missing, fails or has not decided within two minutes.
 
 If the firewall could not be loaded, the containers start all the same: the computer's
 journal says why (`journalctl -u podman-restart`), and the Security page shows it.

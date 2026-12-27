@@ -4,11 +4,15 @@ the distribution's own command runs unchanged."""
 
 import asyncio
 import json
+import signal
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
-from opstend.workloads import bootgate, fence
+from opstend.cluster.enrollment import key_pem, make_csr, new_key
+from opstend.cluster.node import Identity
+from opstend.workloads import bootgate, fence, isolation
 
 UBUNTU = (
     "{ path=/usr/bin/podman ; argv[]=/usr/bin/podman $LOGGING start --all --filter "
@@ -134,7 +138,7 @@ async def test_a_computer_that_never_answers_does_not_hold_the_boot():
 
 def test_a_single_computer_asks_nobody():
     nodes = [{"id": "node-a", "voter": True}]
-    assert bootgate.others(store(nodes=nodes), {"node-a": "https://x"}, "node-a") == []
+    assert bootgate.others(store(nodes=nodes), {"node-a": "https://x"}, "node-a") == {}
 
 
 def test_only_the_other_voters_are_asked():
@@ -144,7 +148,7 @@ def test_only_the_other_voters_are_asked():
         {"id": "node-vm", "voter": False},
     ]
     peers = {"node-a": "https://a", "node-b": "https://b", "node-vm": "https://vm"}
-    assert bootgate.others(store(nodes=nodes), peers, "node-a") == ["https://b"]
+    assert bootgate.others(store(nodes=nodes), peers, "node-a") == {"https://b": "node-b"}
 
 
 def held(tmp_path, monkeypatch, *applications):
@@ -197,3 +201,90 @@ async def test_what_was_held_back_starts_once_it_belongs_here_after_all(
     assert bool([a for a in ran if a[:2] == ["podman", "start"]]) is starts
     await fence.release(here(**doc), "linux:a", runner, says(answer))
     assert len([a for a in ran if a[:2] == ["podman", "start"]]) == int(starts)  # once
+
+
+async def test_an_answer_counts_only_from_the_node_that_was_asked(tmp_path):
+    """Every node's certificate is signed by the cluster's authority: that alone would let
+    a node that took a controller's address speak for it."""
+    identity = Identity(tmp_path, False)
+    ca = identity.bootstrap("home", "node-a", ["127.0.0.1"])
+
+    async def serve(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        body = b'{"leader": true, "apps": []}'
+        writer.write(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n")
+        writer.write(b"connection: close\r\ncontent-length: %d\r\n\r\n" % len(body) + body)
+        await writer.drain()
+        writer.close()
+
+    key = new_key()
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "node.key").write_bytes(key_pem(key))
+    (other / "node.crt").write_bytes(ca.sign(make_csr(key, "node-x", ["127.0.0.1"])))
+    servers = []
+    for folder in (identity.dir, other):
+        context = identity.server_context()
+        context.load_cert_chain(folder / "node.crt", folder / "node.key")
+        servers.append(await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context))
+    urls = [f"https://127.0.0.1:{s.sockets[0].getsockname()[1]}" for s in servers]
+    async with httpx.AsyncClient(verify=identity.client_context(), timeout=3) as client:
+        assert await bootgate.question(client, urls[0], "node-a") == {"leader": True, "apps": []}
+        with pytest.raises(PermissionError):
+            await bootgate.question(client, urls[1], "node-a")
+    for server in servers:
+        server.close()
+
+
+def test_the_time_limit_is_for_deciding_and_is_gone_before_anything_starts(tmp_path, monkeypatch):
+    order = []
+    run, _ran = podman(containers={"a1": "mail", "w1": "web"})
+
+    def both(argv):
+        if argv[0] == "systemctl":
+            return 0, UBUNTU
+        order.extend(["start"] if argv[:2] == ["podman", "start"] else [])
+        return run(argv)
+
+    async def moved(config):
+        return ["mail"]
+
+    monkeypatch.setattr(bootgate.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(isolation, "apply", lambda **kw: "")
+    monkeypatch.setattr(signal, "alarm", order.append)
+    monkeypatch.setattr(bootgate, "_run", both)
+    monkeypatch.setattr(bootgate, "moved", moved)
+    monkeypatch.setattr(bootgate, "WITHHELD", tmp_path / "withheld.json")
+    assert bootgate.boot_start("unused") == bootgate.SKIP
+    assert order == [bootgate.DECIDE_WITHIN, 0, "start"]
+
+
+@pytest.mark.parametrize("something", [True, False], ids=["rules to load", "nothing to protect"])
+def test_rules_that_fail_are_remembered_only_where_ports_are_unprotected(
+    tmp_path, monkeypatch, something
+):
+    def fails(**kw):
+        assert kw == {"install": False}  # no package is installed while booting
+        raise RuntimeError("nft")
+
+    monkeypatch.setattr(bootgate.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(isolation, "apply", fails)
+    monkeypatch.setattr(isolation, "unprotected", lambda: something)
+    monkeypatch.setattr(signal, "alarm", lambda seconds: None)
+    monkeypatch.setattr(bootgate, "_run", lambda argv: (1, ""))
+    monkeypatch.setattr(bootgate, "RULES_FAILED", tmp_path / "rules-failed")
+    assert bootgate.boot_start("unused") == 0
+    assert bootgate.RULES_FAILED.exists() is something
+
+
+def test_without_nft_a_boot_installs_nothing(monkeypatch):
+    monkeypatch.setattr(isolation.shutil, "which", {"podman": "/usr/bin/podman"}.get)
+    monkeypatch.setattr(isolation, "current_networks", lambda: [object()])
+    nothing = SimpleNamespace(reach=[], guards=[])
+    monkeypatch.setattr(isolation.hostside, "stored", lambda: nothing)
+    monkeypatch.setattr(isolation.hostside, "stored_uses", lambda: nothing)
+    monkeypatch.setattr(
+        isolation.hostprep, "ensure_tools", lambda: pytest.fail("installed a package")
+    )
+    with pytest.raises(RuntimeError):
+        isolation.apply_locked(install=False)

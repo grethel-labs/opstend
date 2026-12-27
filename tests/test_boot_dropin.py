@@ -22,7 +22,7 @@ def test_the_distributions_own_start_stays_as_it_is():
     text = SHIPPED.read_text()
     assert "ExecStart=" not in text
     # 77 and nothing else skips it: a failing, missing or slow OpsTend leaves it alone.
-    assert "ExecCondition=/bin/sh -c 'timeout 120 " in text and "[ $$? -ne 77 ]'" in text
+    assert "ExecCondition=/bin/sh -c 'timeout 3600 " in text and "[ $$? -ne 77 ]'" in text
 
 
 def test_the_drop_in_is_put_beside_those_of_others_and_nothing_is_restarted(tmp_path, monkeypatch):

@@ -2611,8 +2611,14 @@ class Runtime:
         """The leader's current word on what left this computer, None without it."""
         if self.raft.role == Role.LEADER and self.raft.has_quorum:
             return bootgate.moved_from(self.store, self.config.node.id)
+        leader = self.raft.leader_id
+        peers = json.loads(self.store.meta("peers") or "{}")
+        if not leader or leader not in peers or self.identity is None:
+            return None
         try:
-            answer = await self._forward(bootgate.PATH, {})
+            context = self.identity.client_context()
+            async with httpx.AsyncClient(verify=context, timeout=10) as client:
+                answer = await bootgate.question(client, peers[leader], leader)
         except Exception as exc:  # asked again in a moment
             log.warning("cannot ask what left this computer: %s", one_line(exc))
             return None
