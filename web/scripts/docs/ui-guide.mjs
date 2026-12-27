@@ -7,6 +7,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { ROOT } from "./lib.mjs";
+import { catalog } from "../catalog.mjs";
 import { areas, framing, openView, views } from "./guide-pages.mjs";
 import { LANGUAGES, say } from "./lang.mjs";
 
@@ -15,7 +16,7 @@ const OUT = `${ROOT}docs/guide`;
 const catalogs = {};
 async function catalogOf(lang) {
   if (lang === "en") return {};
-  catalogs[lang] ??= JSON.parse(await readFile(`${ROOT}src/opstend/locales/${lang}.json`, "utf8"));
+  catalogs[lang] ??= catalog(lang);
   return catalogs[lang];
 }
 const LANGS = Object.fromEntries(LANGUAGES.map((l) => [l.code, l]));
