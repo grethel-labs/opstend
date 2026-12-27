@@ -23,6 +23,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -115,20 +116,83 @@ def environment_file(env: Mapping[str, str]) -> str:
     )
 
 
+# Watches a run: its limit, and how it ended. Not a shell: what a shell starts in the
+# background ignores SIGINT. A run past its limit is asked to stop (apt finishes the
+# package it is at); then everything it still runs is ended. apt runs dpkg in a session of
+# its own, so that is the tree of processes, not a group. A daemon a package's script
+# started has left the tree and stays, as does anything after a run in time.
+_WATCH = """
+import os, signal, subprocess, sys
+ended, limit, gentle, *argv = sys.argv[1:]
+
+def tree(root):
+    children = {}
+    for entry in os.listdir("/proc"):
+        try:
+            with open(f"/proc/{int(entry)}/stat") as f:
+                parent = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (ValueError, OSError):
+            continue
+        children.setdefault(parent, []).append(int(entry))
+    found = [root]
+    for pid in found:
+        found += children.get(pid, [])
+    return found
+
+def send(pid, what):
+    try:
+        os.kill(pid, what)
+    except ProcessLookupError:
+        pass
+
+child = subprocess.Popen(argv)
+# Asked to stop from outside (the computer shuts down): the same to the run.
+for asked in (signal.SIGINT, signal.SIGTERM):
+    signal.signal(asked, lambda *_: child.send_signal(signal.SIGINT))
+late = False
+try:
+    code = child.wait(float(limit))
+except subprocess.TimeoutExpired:
+    late = True
+    child.send_signal(signal.SIGINT)
+    try:
+        code = child.wait(float(gentle))
+    except subprocess.TimeoutExpired:
+        running = tree(child.pid)
+        for pid in running:
+            send(pid, signal.SIGSTOP)
+        for pid in tree(child.pid):
+            send(pid, signal.SIGKILL)
+        code = child.wait()
+how = "timeout" if late else "exited" if code >= 0 else "killed"
+with open(ended + ".new", "w") as f:
+    f.write(f"{how} {abs(code)}")
+os.replace(ended + ".new", ended)
+"""
+
+
+def watched(argv: Sequence[str], limit: float, folder: Path) -> list[str]:
+    """`argv` under the watcher, which writes how it ended into `folder`."""
+    watch = [sys.executable, "-I", "-c", _WATCH, str(folder / "ended")]
+    return [*watch, str(limit), str(GENTLE_FOR), *argv]
+
+
 def unit_command(run_id: str, argv: Sequence[str], limit: float, folder: Path) -> list[str]:
     """`systemd-run` for one run. The unit is not the agent's: its restart leaves it be."""
-    ended = f'echo "$EXIT_CODE $EXIT_STATUS" > {shlex.quote(str(folder / "ended"))}'
+    ended = shlex.quote(str(folder / "ended"))
+    # The watcher says how the run ended; if it was itself killed, this does.
+    stopped = f'[ -e {ended} ] || echo "$EXIT_CODE $EXIT_STATUS" > {ended}'
     properties = (
         f"EnvironmentFile={folder / 'env'}",
         f"StandardOutput=file:{folder / 'out'}",
         f"StandardError=file:{folder / 'err'}",
         "UMask=0022",  # what a package installs is readable as if apt ran from a shell
-        f"RuntimeMaxSec={int(limit)}",
-        # Past its limit: apt is asked to stop after the package at hand, not cut off.
+        # Only the watcher is signalled, and what a package's script started stays when
+        # the run ends, as it does when the agent runs it.
+        "KillMode=process",
         "KillSignal=SIGINT",
-        "KillMode=mixed",
         f"TimeoutStopSec={GENTLE_FOR}",
-        f"ExecStopPost=/bin/sh -c '{ended.replace('$', '$$')}'",
+        f"ExecStopPost=/bin/sh -c '{stopped.replace('$', '$$')}'",
     )
     return [
         "systemd-run",
@@ -138,7 +202,7 @@ def unit_command(run_id: str, argv: Sequence[str], limit: float, folder: Path) -
         *(f"--property={p}" for p in properties),
         "--",
         # systemd reads `$NAME` in a command as a variable: it gets every word as it is.
-        *(word.replace("$", "$$") for word in argv),
+        *(word.replace("$", "$$") for word in watched(argv, limit, folder)),
     ]
 
 
@@ -180,15 +244,9 @@ def start(
 def _session(folder: Path, argv: list[str], env: Mapping[str, str], limit: float) -> None:
     """Without systemd: a session of its own, so that stopping the agent does not reach it
     and nothing it writes goes through a pipe the agent holds."""
-    script = (
-        'ended="$1"; shift; "$@" & pid=$!; '
-        f"(sleep {int(limit)}; kill -INT $pid; sleep {GENTLE_FOR}; kill -KILL $pid) "
-        "> /dev/null 2>&1 & guard=$!; "
-        'wait $pid; code=$?; kill $guard 2>/dev/null; echo "exited $code" > "$ended"'
-    )
     with (folder / "out").open("wb") as out, (folder / "err").open("wb") as err:
         child = subprocess.Popen(
-            ["/bin/sh", "-c", script, "sh", str(folder / "ended"), *argv],
+            watched(argv, limit, folder),
             env=dict(env),
             stdin=subprocess.DEVNULL,
             stdout=out,
@@ -226,7 +284,7 @@ def result(run_id: str, runs: Path = RUNS) -> Done | None:
         how, status = (folder / "ended").read_text().split()
     except (OSError, ValueError):
         return None
-    # Killed by a signal: systemd names it, a shell would say 128 and more.
+    # Past its limit or killed: no success, whatever it said when asked to stop.
     code = int(status) if how == "exited" and status.isdigit() else 124
     return Done(code, _tail(folder / "out"), _tail(folder / "err"))
 

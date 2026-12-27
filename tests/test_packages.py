@@ -65,14 +65,55 @@ def test_a_run_goes_on_and_says_how_it_ended(tmp_path):
 
 def test_a_run_past_its_limit_is_asked_to_stop_first(tmp_path):
     runs, run_id = tmp_path / "runs", packages.new_id()
+    # No handler of its own: it must not have been started ignoring SIGINT.
     code = (
-        "import signal, sys, time\n"
-        "signal.signal(signal.SIGINT, lambda *_: (print('finished the package'), sys.exit(5)))\n"
-        "time.sleep(60)"
+        "import sys, time\n"
+        "try:\n"
+        "    time.sleep(60)\n"
+        "except KeyboardInterrupt:\n"
+        "    print('finished the package'); sys.exit(0)"
     )
     assert packages.start(run_id, [sys.executable, "-c", code], ENV, 1, runs, systemd=False)
     done = ended(run_id, runs)
-    assert done.code == 5 and "finished the package" in done.stdout
+    assert done.code == 124 and "finished the package" in done.stdout
+
+
+def alive(pid):
+    return packages._started(pid) is not None
+
+
+@pytest.mark.parametrize("past_limit", [False, True])
+def test_what_a_script_left_running(tmp_path, monkeypatch, past_limit):
+    """A daemon of a package's script stays. Past the limit, what the run still runs is
+    ended, also in a session of its own, as apt runs dpkg."""
+    monkeypatch.setattr(packages, "GENTLE_FOR", 1)
+    runs, run_id = tmp_path / "runs", packages.new_id()
+    pids = tmp_path / "pids"
+    code = (
+        "import os, signal, subprocess, sys, time\n"
+        "quiet = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+        # dpkg's part: a session of its own, still a child of the run.
+        "a = subprocess.Popen(['sleep', '30'], start_new_session=True, **quiet)\n"
+        # A daemon: its parent goes at once.
+        "b = subprocess.run([sys.executable, '-c', "
+        '\'import subprocess as s; print(s.Popen(["sleep", "30"], start_new_session=True, '
+        "stdout=s.DEVNULL, stderr=s.DEVNULL).pid)'], capture_output=True, text=True)\n"
+        f"open({str(pids)!r}, 'w').write(f'{{a.pid}} {{b.stdout}}')\n"
+        + ("signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(30)" if past_limit else "")
+    )
+    limit = 2 if past_limit else 60
+    assert packages.start(run_id, [sys.executable, "-c", code], ENV, limit, runs, systemd=False)
+    done = ended(run_id, runs)
+    child, daemon = (int(p) for p in pids.read_text().split())
+    try:
+        time.sleep(0.5)
+        assert (done.code, alive(child), alive(daemon)) == (
+            (124, False, True) if past_limit else (0, True, True)
+        )
+    finally:
+        for pid in (child, daemon):
+            if alive(pid):
+                os.kill(pid, 9)
 
 
 def test_an_id_is_checked(tmp_path):
@@ -85,7 +126,8 @@ def test_the_unit_stops_gently_and_shows_no_environment(tmp_path):
     run_id = packages.new_id()
     command = packages.unit_command(run_id, ["sh", "-c", "echo $HOME"], 900, tmp_path)
     assert command[:2] == ["systemd-run", f"--unit=opstend-pkg-{run_id}"]
-    assert "--property=KillSignal=SIGINT" in command and "--property=RuntimeMaxSec=900" in command
+    assert "--property=KillMode=process" in command
+    assert "--property=KillSignal=SIGINT" in command and "900" in command
     assert f"--property=EnvironmentFile={tmp_path / 'env'}" in command
     assert not [word for word in command if word.startswith("--setenv")]
     assert command[-1] == "echo $$HOME"
