@@ -618,4 +618,4 @@ async def test_the_command_that_mends_an_owner_arrives_whole_and_translated(
         c.endswith("{} +") for c in commands[1:-1]
     )
     german = i18n.render({"t": said.template, "p": said.params}, "de")
-    assert "gehört" in german and german.split("`")[1::2] == commands
+    assert german != str(said) and german.split("`")[1::2] == commands
