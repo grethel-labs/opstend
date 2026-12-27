@@ -476,6 +476,8 @@ async def test_a_move_says_when_it_touches_the_target_and_when_it_cannot_go_back
     target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
     await move.move(w, moved, source, target, [], {}, None, pull, settle=0, reached=reached)
     assert position(log, "reached down") < position(log, "b: podman")
+    # Said before the first start: from then on the copy may have data of its own.
+    assert position(log, "reached ran") < position(log, "b: podman start mqtt-broker")
     assert position(log, "b: podman start mqtt-broker") < position(log, "reached started")
     assert position(log, "reached started") < position(log, "a: podman rm")
 

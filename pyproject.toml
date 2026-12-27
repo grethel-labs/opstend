@@ -80,6 +80,7 @@ include = ["src/opstend", "docs/**/*.md", "packaging/install.sh", "README.md", "
 artifacts = ["src/opstend/api/static/**", "src/opstend/proxmox/starter/bin/**"]
 
 [tool.pytest.ini_options]
+faulthandler_timeout = 300  # a hanging test says where it hangs
 testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q -n auto -m \"not cluster and not entry and not restic\""

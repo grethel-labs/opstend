@@ -184,6 +184,8 @@ async def move(
         if moved.address:
             await _address(target.runner, "add", moved.address)
         if was_running:
+            if reached is not None:
+                await reached("ran")
             started = True
             # Before the start: an older Podman makes the containers again for this.
             await policy(moved, target.runner, names, "always")

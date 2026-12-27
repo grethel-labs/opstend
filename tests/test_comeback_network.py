@@ -4,6 +4,7 @@ leaves the application as it was (#953)."""
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -376,3 +377,50 @@ async def test_a_target_that_dies_during_the_copy_is_cleaned_when_it_is_back(mon
     doc = store.get("workload", "notes")
     assert doc["state"] == "running" and doc["host_id"] == "linux:a"
     assert "broke off" in doc["message"] and "as soon as" in doc["message"]
+
+
+class DiesAtStart(Gone):
+    """A target that stops answering as its copy is started."""
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "start"]:
+            self.away = True
+        return await super().run(argv, **kw)
+
+
+async def test_the_mark_says_that_the_copy_may_have_run(monkeypatch):
+    log, store, backend = backend_with(monkeypatch)
+    runner = DiesAtStart(log, "b")
+    backend.linux["linux:b"] = type("Linux", (), {"runner": runner})()
+
+    async def pull(*_args):
+        return {"manifest": {}, "bytes": 0}
+
+    backend.pull = pull
+    with pytest.raises(RuntimeError):
+        await backend.call("workload.move", {"workload": "notes", "host": "linux:b"})
+    [left] = store.list(comeback.KIND)
+    assert left["ran"] and left["phase"] == "down"
+
+
+@pytest.mark.parametrize("ran", [False, True])
+async def test_a_copy_that_may_have_run_keeps_its_data_when_it_goes_later(monkeypatch, ran):
+    """What was written there while it ran alone is not thrown away."""
+    log, store, ops = setup(monkeypatch)
+    side, host = ops.side("linux:a")
+    there = SimpleNamespace(runner=Fails(log, "b"))
+    ops.side = lambda host_id: (there if host_id == "linux:b" else side, host)
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes",
+        host_id="linux:a",
+        other="linux:b",
+        ran=ran,
+        before=doc,
+        after=doc | {"host_id": "linux:b"},
+        was_running=True,
+    )
+    await ops.come_back(comeback.Action.MOVE_BACK, mark)
+    assert any(line.startswith("b: podman rm") for line in log), log
+    assert any(line.startswith("b: podman volume rm") for line in log) != ran, log
+    assert ("was kept" in store.get("workload", "notes")["message"]) == ran

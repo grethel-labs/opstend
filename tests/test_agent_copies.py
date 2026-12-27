@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import getpass
 import json
+import pathlib
 
 import pytest
 
@@ -110,6 +111,46 @@ async def test_the_same_job_asking_again_replaces_its_own_import(served):
     lines = served.written.read_text().split()
     assert lines.index("new") > max(i for i, x in enumerate(lines) if x == "old")
     assert served.imports == {}
+
+
+def alive(pid: int) -> bool:
+    try:
+        return pathlib.Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+async def test_a_replaced_import_leaves_none_of_its_processes(served, tmp_path, monkeypatch):
+    """What the writer started holds its pipes and could write on: it ends with it."""
+    pids = tmp_path / "pids"
+    script = f"read options; sh -c 'echo $$ >>{pids}; exec cat >/dev/null'; echo \"{{}}\""
+    monkeypatch.setattr(Agent, "volume_command", lambda self, d, v: ["sh", "-c", script])
+    first = Copy(served.path, "job-1")
+    for _ in range(300):
+        if pids.exists() and pids.read_text().endswith("\n"):
+            break
+        await asyncio.sleep(0.01)
+    old = int(pids.read_text().split()[0])
+    assert alive(old)
+    assert await Copy(served.path, "job-1").done() == {}
+    assert not alive(old)
+    with pytest.raises(ConnectionError):
+        await first.done()
+
+
+async def test_an_import_whose_sender_is_reset_ends(agent):
+    """Its writer is told that nothing more comes, so the volume is free again."""
+
+    class Reset:
+        async def read(self, _: int) -> bytes:
+            raise ConnectionResetError
+
+    class Answer:
+        def write(self, _: bytes) -> None: ...
+
+        async def drain(self) -> None: ...
+
+    await asyncio.wait_for(agent._copy("import", VOLUME, b"{}\n", Reset(), Answer()), 5)
 
 
 async def test_another_volume_is_not_held(served):

@@ -76,6 +76,7 @@ class Mark(BaseModel):
     backup: str | None = None  # the copy taken before the new state ran
     asks: bool = False  # nothing more is done by itself
     cleanup: bool = False  # only the copy a move left on the other host is still to go
+    ran: bool = False  # the copy on the other host may have run: its data stays
     # A change of the runtime: nothing brings it back by itself yet, it is only held.
     runtime_change: bool = False
     back: bool = False  # such a change on the way back to the runtime it came from

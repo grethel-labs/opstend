@@ -5803,6 +5803,7 @@
  "What the application may reach on the internet.": "Cosa può raggiungere l'applicazione su internet.",
  "What the application may use of the {service} service has changed": "Ciò che l'applicazione può usare del servizio {service} è cambiato",
  "What the authority may vouch for": "Per cosa può garantire l'autorità",
+ "What the copy on {host} had written was kept there; moving the application there again overwrites it.": "Ciò che la copia su {host} aveva scritto è stato conservato lì; un nuovo spostamento lì lo sovrascrive.",
  "What the entry serves no longer matches the public entries": "Ciò che l'ingresso serve non corrisponde più agli ingressi pubblici",
  "What the hosts serve": "Che cosa offrono gli host",
  "What the hosts serve besides, and stays open": "Che cosa offrono inoltre gli host e resta aperto",

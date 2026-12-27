@@ -4838,7 +4838,9 @@ class LiveBackend:
                     key=inflight.key(),
                     host_id=source.host_id,
                     other=target.host_id,
-                    phase=comeback.Phase(phase),
+                    # "ran": the copy is about to start; nothing is proven yet.
+                    phase=comeback.Phase.DOWN if phase == "ran" else comeback.Phase(phase),
+                    ran=phase == "ran",
                     before={**doc, "state": before},
                     after=moved.model_dump(mode="json"),
                     was_running=before != "stopped",

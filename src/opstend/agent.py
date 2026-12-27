@@ -18,6 +18,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import socket
 import struct
 from dataclasses import dataclass, field
@@ -447,6 +448,7 @@ class Agent:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,  # so that what it starts can be ended with it
         )
         if proc.stdin is None or proc.stdout is None or proc.stderr is None:
             raise RuntimeError("no pipes to the volume process")
@@ -467,9 +469,9 @@ class Agent:
                     while chunk := await reader.read(256 * 1024):
                         proc.stdin.write(chunk)
                         await proc.stdin.drain()
-                    proc.stdin.close()
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # the import stopped; its error follows
+                    pass  # the import stopped, or its sender did; the answer says which
+                proc.stdin.close()
                 code = await proc.wait()
                 if code:
                     text = (await errors).decode(errors="replace").strip().splitlines()
@@ -484,7 +486,10 @@ class Agent:
                     await _discard(reader, IMPORT_LINGER)
         finally:
             if proc.returncode is None:
-                proc.kill()
+                # With all it started: that would write on, and holds the pipes, which
+                # Python 3.12 waits for before it says the process is gone.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
                 if direction == "export":
                     # Stopped by its reader: what the process still wrote is read to the
                     # end, or Python 3.12 waits for the pipe and never reaps it.

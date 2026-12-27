@@ -986,16 +986,24 @@ class UpdateOps(BackupOps):
         source = self.side(mark.host_id)[0]
         # The copy on the target first, and seen gone: the application never runs twice.
         if mark.other != mark.host_id:
-            await self._remove_copy(mark)
+            await self._remove_copy(mark, data=not mark.ran)
         if before.address:
             await _address(source.runner, "add", before.address, check=False)
         if mark.was_running:
             backend = backend_for(before)
             await self.policy(before, source.runner, backend.units(before), "always")
             await backend.start_all(source.runner, backend.units(before), before.network_name)
-        before.message = tr(
+        why = tr(
             "The move was cut off. The application is on its old host, as before; move it again."
         )
+        if mark.ran and mark.other != mark.host_id:
+            kept = tr(
+                "What the copy on {host} had written was kept there; moving the application "
+                "there again overwrites it.",
+                host=name_of(self.store, mark.other),
+            )
+            why = joined([why, kept], " ")
+        before.message = why
         before.i18n.pop("message", None)
         before.remember_texts("message")
         await self._put(before)
