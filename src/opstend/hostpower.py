@@ -16,6 +16,7 @@ from typing import Any
 
 from opstend.cluster import quorum
 from opstend.i18n import said, tr, trn
+from opstend.state import Fleet
 
 KIND = "host_reboot"  # store: host id -> {"job", "before", "at"}
 PATIENCE = 900.0  # seconds a machine may take to come back
@@ -37,18 +38,47 @@ class RebootRefused(RuntimeError):
     pass
 
 
-def controllers_left(store: Any, host_id: str, voters: list[str]) -> tuple[int, int] | None:
-    """(healthy voters that are not on this machine, how many are needed) when rebooting
-    it would leave too few to decide; None when it would not (see cluster.quorum)."""
+# What takes a virtual machine or container away for a while. A virtual machine moves while
+# it runs; a container restarts on the way.
+_STOPS = ("stop", "shutdown", "reboot", "suspend")
+
+
+def takes_away(store: Any, action: str, params: dict[str, Any]) -> bool:
+    if action == "guest.power":
+        return params.get("action") in _STOPS
+    if action == "guest.migrate":
+        return (store.get("guest", str(params.get("guest"))) or {}).get("kind") == "lxc"
+    return action == "guest.snapshot_rollback"
+
+
+def hosts_in(store: Any, guest_id: str) -> set[str]:
+    """The computers that are gone with this virtual machine or container: the one it is,
+    and every one that runs inside it."""
+    from opstend.selfmanage.computers import Computers
+
+    computers = Computers(store)
+    found = {h for h in computers.hosts if guest_id in computers.below(h)}
+    if guest_id in computers.host_of_guest:
+        found.add(computers.host_of_guest[guest_id])
+    return found
+
+
+def controllers_left(
+    store: Any, hosts: str | set[str], voters: list[str]
+) -> tuple[int, int] | None:
+    """(healthy voters that are not on these machines, how many are needed) when rebooting
+    them would leave too few to decide; None when it would not (see cluster.quorum)."""
+    fleet = Fleet(store)  # a Proxmox server is one machine under two identifiers
+    gone = {fleet.host_id(h) for h in ([hosts] if isinstance(hosts, str) else hosts)}
     nodes = store.list("node")
     votes = quorum.from_nodes(nodes, voters)
-    away = {n["id"] for n in nodes if n.get("host_id") == host_id}
+    away = {n["id"] for n in nodes if fleet.host_id(str(n.get("host_id"))) in gone}
     healthy = {n["id"] for n in nodes if n.get("state") == "healthy"}
     return quorum.short_without(votes, away, healthy)
 
 
-def check_quorum(store: Any, host_id: str, voters: list[str]) -> None:
-    short = controllers_left(store, host_id, voters)
+def check_quorum(store: Any, hosts: str | set[str], voters: list[str]) -> None:
+    short = controllers_left(store, hosts, voters)
     if short is None:
         return  # enough are left, nobody needs it to decide, or a single controller pauses
     left, needed = short
@@ -79,9 +109,14 @@ def reboot_command(init: str) -> list[str]:
 def describe(store: Any, host_id: str, name: str) -> str:
     """The preview: what happens, and whether it would be refused right now."""
     text = tr("Reboot {h_p}; what runs on it stops until it is back", h_p=name)
+    return or_refused(store, host_id, text)
+
+
+def or_refused(store: Any, hosts: str | set[str], text: str) -> str:
+    """The preview of what takes computers away: with why it would be refused right now."""
     voters = [n["id"] for n in store.list("node") if n.get("voter")]
     try:
-        check_quorum(store, host_id, voters)
+        check_quorum(store, hosts, voters)
     except RebootRefused as exc:
         return tr("{text}. Not possible now: {reason}", text=text, reason=said(exc))
     return text

@@ -2874,8 +2874,25 @@ def _not_restarted(node: str, jobs: list[str]) -> str:
     )
 
 
+def _keeps_quorum(
+    store: Store, action: str, describe: Callable[[dict[str, Any]], str]
+) -> Callable[[dict[str, Any]], str]:
+    """The same preview, with why it would be refused: controllers run in what it takes."""
+
+    def said_with_it(p: dict[str, Any]) -> str:
+        text = describe(p)
+        if not hostpower.takes_away(store, action, p):
+            return text
+        return hostpower.or_refused(store, hostpower.hosts_in(store, p["guest"]), text)
+
+    return said_with_it
+
+
 def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
     described = descriptions(store)
+    for real in ("guest.power", "guest.snapshot_rollback", "guest.migrate"):
+        category, describe = described[real]
+        described[real] = (category, _keeps_quorum(store, real, describe))
     names = {**{n: n for n in described}, **ALIASES}
     for name, real in names.items():
         category, describe = described[real]
@@ -2904,6 +2921,18 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
                 ends = real == "opstend.self_update" and params.get("interrupt")
                 if ends and backend.interrupt is not None:
                     await backend.interrupt(ctx.job, params["interrupt"])
+                if hostpower.takes_away(store, real, params):  # looked at again, right before
+                    voters = getattr(backend, "voters", None)
+                    try:
+                        hostpower.check_quorum(
+                            store,
+                            hostpower.hosts_in(store, params["guest"]),
+                            voters()
+                            if voters
+                            else [n["id"] for n in store.list("node") if n.get("voter")],
+                        )
+                    except hostpower.RebootRefused as exc:
+                        raise Untouched(exc.args[0]) from exc
                 return await backend.call(real, params)
 
             async def check(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
