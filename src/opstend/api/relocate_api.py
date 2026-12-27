@@ -17,8 +17,8 @@ from opstend.onboarding import guests as adoption
 from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.ssh import SSHError
 from opstend.workloads import backends, relocate, relocate_job, relocate_offers
-from opstend.workloads.plan import read_only_stopped
 from opstend.workloads.models import Workload
+from opstend.workloads.plan import read_only_stopped
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
