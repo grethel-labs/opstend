@@ -37,6 +37,7 @@ from opstend.settings_index import GROUPS
 from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
+    comeback,
     config_view,
     configure,
     declined,
@@ -1377,6 +1378,8 @@ def routes(
             reverse=True,
         )
         node = storage_node(rt.store, w)
+        # After a job cut off while it wrote the data: the copy from before it.
+        half = comeback.half_written(rt.store, w.id)
         return {
             "policy": dump(w.backup),
             "volumes": sorted(name for name, _owner in data_volumes(w).values()),
@@ -1390,6 +1393,7 @@ def routes(
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
                     "bytes": b.bytes,
                     "stored_name": names.get(b.stored_on, b.stored_on),
+                    "before_cut": bool(half and half.backup == b.id),
                     "same_host": b.stored_on == b.host_id,
                     # A backup found without a record does not know its application.
                     "versions": {s.name: s.image for s in b.snapshot().services}

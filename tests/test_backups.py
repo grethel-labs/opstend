@@ -20,7 +20,7 @@ from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
-from opstend.workloads import backups, locations, transfer
+from opstend.workloads import backups, comeback, locations, transfer
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -2215,3 +2215,28 @@ def test_a_copy_of_half_written_data_is_no_safety_backup_for_a_change():
     assert not ops.safety_backup({"workload": w.id, "operation": "restart"})
     store.put("backup", half.id, half.model_dump(mode="json") | {"partial": False})
     assert ops.safety_backup({"workload": w.id, "operation": "restart"})
+
+
+def test_the_list_marks_the_copy_to_restore_only_while_the_mark_asks_for_it():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        w = app(id="station", host_id=rt.fleet().hosts()[0].id)
+        rt.store.put("workload", w.id, w)
+        record = made("before-restore", 1)
+        record.workload_id = w.id
+        rt.store.put("backup", record.id, record.model_dump(mode="json"))
+
+        def marked():
+            listed = client.get("/api/workloads/station/backups").json()
+            return listed["backups"][0]["before_cut"]
+
+        client.get("/api/session")
+        assert not marked()
+        mark = comeback.Mark(
+            id=w.id, host_id=w.host_id, before={}, after={}, was_running=True,
+            phase=comeback.Phase.WRITING, backup=record.id, asks=True,
+        )  # fmt: skip
+        rt.store.put(comeback.KIND, w.id, mark.model_dump(mode="json"))
+        assert marked()
+        rt.store.delete(comeback.KIND, w.id)
+        assert not marked()

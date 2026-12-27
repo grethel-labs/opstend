@@ -383,7 +383,9 @@ async def test_containers_the_cut_off_job_added_are_taken_down_as_well(monkeypat
     mark = half_written(store, ops, good)
     more = mark.after["services"][-1] | {"name": "extra", "ports": []}
     after = mark.after | {"services": [*mark.after["services"], more]}
-    store.put(comeback.KIND, "notes", mark.model_dump(mode="json") | {"after": after, "asks": False})
+    store.put(
+        comeback.KIND, "notes", mark.model_dump(mode="json") | {"after": after, "asks": False}
+    )
 
     async def quiet(mark):
         return True
