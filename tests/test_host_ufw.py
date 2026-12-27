@@ -287,3 +287,14 @@ async def test_a_host_that_does_not_answer_does_not_hold_the_page(monkeypatch):
         host_ufw.notice(SimpleNamespace(), installed("web"), "server1"), 5
     )
     assert found == {"closed": "", "open": False}
+
+
+async def test_a_host_name_from_the_address_bar_cannot_add_lines_to_the_log(monkeypatch, caplog):
+    def nowhere(rt, host_id):
+        raise LookupError(f"no host {host_id}")
+
+    monkeypatch.setattr(host_ufw.guest_reach, "side_of", nowhere)
+    with caplog.at_level("INFO", "opstend.ufw"):
+        assert await host_ufw._look(None, app(), "linux:a\nforged line") is None
+    assert "forged line" in caplog.text
+    assert "\n" not in caplog.records[-1].getMessage()

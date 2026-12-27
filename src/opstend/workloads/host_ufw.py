@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import joined, tr
+from opstend.logtext import one_line
 from opstend.workloads import guest_reach
 from opstend.workloads.models import Egress, Opens, Workload, WorkloadState
 from opstend.workloads.plan import OPSTEND, own_ports
@@ -97,7 +98,7 @@ async def _look(rt: Runtime, w: Workload, host_id: str) -> dict[str, Any] | None
         side, _host = guest_reach.side_of(rt, host_id)
         found = await guest_reach.ask(side, action="look", workload=w.id, ports=[])
     except Exception as exc:  # no agent here (demo), an earlier version, or silent
-        log.info("could not read the firewall of %s: %s", host_id, exc)
+        log.info("could not read the firewall of %s: %s", one_line(host_id), one_line(exc))
         return None
     return found if found.get("firewall") == "ufw" else None
 
