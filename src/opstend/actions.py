@@ -1291,12 +1291,28 @@ def short_title(action: str, params: dict[str, Any]) -> str:
     return ""
 
 
-def _with_old_copy(store: Store, p: dict[str, Any], text: str) -> str:
-    """ "Delete data" also takes the old copy a move left behind: the question says so."""
+def _removal_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    """What the job that removes an application says: what it does, what goes with it and
+    what stays, and that "delete data" also takes the old copy a move left behind."""
     from opstend.workloads import removal
 
-    more = removal.question(store, str(p.get("workload"))) if p.get("purge") else ""
-    return joined([tr("{text}.", text=text), more], " ") if more else text
+    purge, backups = bool(p.get("purge")), bool(p.get("backups", True))
+    if purge and backups:
+        text = tr(
+            "Remove {workload} and delete its data, its secrets and its backups on your machines",
+            workload=workload,
+        )
+    elif purge:
+        text = tr(
+            "Remove {workload} and delete its data; its backups and passwords stay",
+            workload=workload,
+        )
+    else:
+        text = tr("Remove {workload}; keep its data", workload=workload)
+    ident = str(p.get("workload"))
+    old = removal.question(store, ident) if purge else ""
+    more = [*removal.goes(store, ident, purge, backups), *([old] if old else [])]
+    return joined([tr("{text}.", text=text), *more], " ") if more else text
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -2148,16 +2164,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.remove": (
             Category.DEPLOY,
-            lambda p: _with_old_copy(
-                store,
-                p,
-                tr(
-                    "Remove {workload} and delete its data, its secrets and its backups on your machines",
-                    workload=w(p),
-                )
-                if p.get("purge")
-                else tr("Remove {workload}; keep its data", workload=w(p)),
-            ),
+            lambda p: _removal_said(store, p, w(p)),
         ),
         "workload.move": (
             Category.RESCHEDULE,
@@ -4313,6 +4320,13 @@ class LiveBackend:
             # Its keys are switched off at the services and their secrets deleted,
             # whether its data stays or not: a key is made again if it comes back.
             doc.update(await self.uses("unwire", {"workload": wl.id}))
+        if purge and not p.get("backups", True):
+            doc["has_data"] = False
+            await self._save_workload(doc)
+            await kept.forget(self.write, self.store, wl.id)
+            await comeback.release(self.write, wl.id)
+            stay = tr("Its backups and passwords were left as they are.")
+            return {NOTE: joined([note[NOTE], stay], " ") if NOTE in note else stay}
         if purge:
             doc["has_data"] = False
             # Its data includes its backups on your machines, wherever they are.

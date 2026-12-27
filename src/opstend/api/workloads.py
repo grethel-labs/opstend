@@ -112,6 +112,8 @@ PRODUCTION_READY = (AdapterStatus.CURATED, AdapterStatus.APPROVED)
 class WorkloadAction(BaseModel):
     action: str
     purge: bool = False
+    # With `purge`: whether its backups on your machines go too.
+    backups: bool = True
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
     # restore of OpenBao: which access data younger than the backup is written back
@@ -603,6 +605,35 @@ def routes(
             if p.state == "live" and p.workload_id:
                 out.setdefault(p.workload_id, []).append(p.hostname)
         return out
+
+    @app.get("/api/workloads/kept")
+    async def kept_data(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Removed applications whose data was kept: where it is and since when."""
+        notes = {d["id"]: d for d in rt.store.list(kept.KIND)}
+        ids = sorted({d["id"] for d in rt.store.list("workload")} | set(notes))
+        found = []
+        for ident in ids:
+            record = kept.find(rt.store, ident)
+            if record is None or record.get("environment") == Environment.SANDBOX:
+                continue
+            w = Workload.model_validate(record)
+            copies = [x for x in rt.store.list("backup") if x.get("workload_id") == ident]
+            newest = max(copies, key=lambda x: str(x.get("created_at") or ""), default={})
+            found.append(
+                {
+                    "id": ident,
+                    "name": w.name,
+                    "adapter": w.adapter,
+                    "version": w.adapter_version,
+                    "host_name": name_of(rt.store, str(w.host_id or "")),
+                    "machine": str((w.guest or {}).get("name") or ""),
+                    "since": (notes.get(ident) or {}).get("at"),
+                    "backups": len(copies),
+                    # Its size as the newest backup found it; none is measured otherwise.
+                    "bytes": sum(v.get("bytes") or 0 for v in newest.get("volumes") or []),
+                }
+            )
+        return found
 
     @app.get("/api/workloads")
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
@@ -1904,6 +1935,10 @@ def routes(
         adapter's actions, or `recover` with `backup` and `host` when the application's host is
         gone.
         """
+        if rt.store.get("workload", workload_id) is None and (
+            record := kept.find(rt.store, workload_id)
+        ):  # an earlier version dropped the record; only the note is left
+            await rt.write({"op": "put", "kind": "workload", "id": workload_id, "data": record})
         w = get(workload_id)
         target = f"workload/{w.id}"
         if body.action in ("start", "stop", "restart"):
@@ -2095,12 +2130,19 @@ def routes(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user
             )
         if body.action == "remove":
-            return await job(
-                "",
-                target,
-                [Step(action="workload.remove", params={"workload": w.id, "purge": body.purge})],
-                s.user,
-            )
+            params = {"workload": w.id, "purge": body.purge}
+            if body.purge and not body.backups:
+                if older := holdback.old_nodes(rt, kept.FEATURE):
+                    raise HTTPException(
+                        409,
+                        tr(
+                            "Update OpsTend on these nodes first: {names}. An older one would "
+                            "delete the backups too.",
+                            names=", ".join(older),
+                        ),
+                    )
+                params["backups"] = False
+            return await job("", target, [Step(action="workload.remove", params=params)], s.user)
         if body.action == "promote":
             if w.environment != Environment.SANDBOX:
                 raise HTTPException(409, tr("Only sandboxes can be taken into operation."))

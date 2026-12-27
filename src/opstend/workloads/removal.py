@@ -10,10 +10,10 @@ from opstend.core.host_names import display_name
 from opstend.core.jobs import Untouched
 from opstend.core.models import Host
 from opstend.core.store import Store
-from opstend.i18n import said, tr
+from opstend.i18n import said, tr, trn
 from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
 from opstend.workloads.backends import VM_RUNTIMES, libvirt_vm, proxmox_vm, runtime_of
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Environment, Workload
 
 
 def old_copy(store: Store, w: Workload) -> relocate.Relocation | None:
@@ -29,6 +29,73 @@ def old_copy(store: Store, w: Workload) -> relocate.Relocation | None:
 def where(store: Store, host_id: str) -> str:
     doc = store.get("host", host_id)
     return display_name(store, Host.model_validate(doc)) if doc else host_id
+
+
+def goes(store: Store, workload_id: str, purge: bool, backups: bool) -> list[str]:
+    """What removing the application takes and what stays, from what the store says: no
+    server is asked, so the preview works with a dead one."""
+    doc = store.get("workload", workload_id)
+    if doc is None:
+        return []
+    w = Workload.model_validate(doc)
+    volumes = sorted({v.name for s in w.services for v in s.volumes})
+    copies = sum(1 for b in store.list("backup") if b.get("workload_id") == w.id)
+    keys = len(set(w.secrets.values()))
+    machine = str((w.guest or {}).get("name") or "")
+    sandbox = w.environment == Environment.SANDBOX
+    out: list[str] = []
+    if purge:
+        if volumes:
+            out.append(tr("Its data folders go: {names}.", names=", ".join(volumes)))
+        if copies and backups:
+            out.append(
+                trn(
+                    "{count} backup of it on your machines goes; copies outside the fleet stay.",
+                    "{count} backups of it on your machines go; copies outside the fleet stay.",
+                    count=copies,
+                )
+            )
+        elif copies:
+            out.append(
+                trn("{count} backup of it stays.", "{count} backups of it stay.", count=copies)
+            )
+        if keys and backups:
+            out.append(trn("{count} password or key goes.", "{count} passwords or keys go.",
+                           count=keys))  # fmt: skip
+        elif keys:
+            out.append(tr("Its passwords and keys stay, so that the backups can be used."))
+        if machine:
+            out.append(
+                tr(
+                    "Its virtual machine {machine} goes, with its entry as a node and a host.",
+                    machine=machine,
+                )
+            )
+        if w.address:
+            out.append(tr("Its address {address} is free again.", address=w.address))
+    else:
+        if volumes:
+            out.append(tr("Its data folders stay: {names}.", names=", ".join(volumes)))
+        if machine:
+            out.append(tr("Its virtual machine {machine} stays, switched off.", machine=machine))
+        if (volumes or machine) and not sandbox:
+            out.append(
+                tr(
+                    "To get back to it, open Applications, then Kept data, or install an "
+                    "application named {name} again.",
+                    name=w.name,
+                )
+            )
+    names = sorted(
+        str(p.get("hostname"))
+        for p in store.list("publication")
+        if p.get("workload_id") == w.id and p.get("hostname")
+    )
+    if names:
+        out.append(tr("These names no longer lead to it: {names}.", names=", ".join(names)))
+    if any(s.ports for s in w.services):
+        out.append(tr("The firewall rules OpsTend made for its ports are removed."))
+    return out
 
 
 def question(store: Store, workload_id: str) -> str:

@@ -187,3 +187,64 @@ async def test_a_removal_notes_what_it_keeps_and_a_purge_forgets_it(monkeypatch,
     assert note["record"]["guest"] == world.guest and note["at"]
     await world.remove(purge=True)
     assert world.store.get("kept-data", "mqtt") is None
+
+
+# -- the list of kept data, and deleting it ------------------------------------------------
+
+
+def test_kept_data_is_listed_with_where_it_is(demo):
+    removed_with_data(demo)
+    entry = next(x for x in demo.get("/api/workloads/kept").json() if x["id"] == "safe")
+    assert entry["name"] == "safe" and entry["host_name"] == "nuc-a" and entry["version"]
+    assert "safe" not in {w["id"] for w in demo.get("/api/workloads").json()}
+
+
+def test_nothing_kept_is_an_empty_list(demo):
+    assert demo.get("/api/workloads/kept").json() == []
+
+
+def test_deleting_kept_data_says_what_goes_and_leaves_the_backups_unless_asked(demo):
+    removed_with_data(demo)
+    put(demo, "backup", "b1", {"id": "b1", "workload_id": "safe", "name": "safe",
+                              "state": "complete", "host_id": "linux:nuc-a",
+                              "stored_on": "linux:nuc-a", "node_id": "n"})  # fmt: skip
+    job = demo.post("/api/workloads/safe/actions",
+                    json={"action": "remove", "purge": True, "backups": False}).json()  # fmt: skip
+    step = job["steps"][0]
+    assert step["params"] == {"workload": "safe", "purge": True, "backups": False}
+    said = step["effect"]
+    assert "data" in said and "1 backup of it stays" in said and "passwords" in said
+    assert "delete its data, its secrets and its backups" not in said
+
+
+def test_removing_with_data_names_what_goes(demo):
+    doc = removed_with_data(demo)
+    job = demo.post("/api/workloads/safe/actions", json={"action": "remove", "purge": True}).json()
+    said = job["steps"][0]["effect"]
+    assert doc["services"][0]["volumes"][0]["name"] in said
+    assert "1 password or key" in said
+
+
+def test_removing_and_keeping_the_data_says_how_to_get_back(demo):
+    removed_with_data(demo)
+    job = demo.post("/api/workloads/safe/actions", json={"action": "remove"}).json()
+    assert "Kept data" in job["steps"][0]["effect"]
+
+
+async def test_deleting_data_but_not_backups_leaves_the_backups_and_the_passwords(monkeypatch):
+    world = World(monkeypatch)
+    out = await world.backend._workload(
+        "workload.remove", {"workload": "mqtt", "purge": True, "backups": False}
+    )
+    assert "purge" not in world.log and world.vm is None
+    assert "backups" in out["note"]
+
+
+def test_data_whose_record_an_older_leader_dropped_can_still_be_deleted(demo):
+    removed_with_data(demo)
+    job = again(demo).json()
+    demo.post(f"/api/jobs/{job['id']}/reject", json={})
+    demo.portal.call(demo.rt.write, {"op": "delete", "kind": "workload", "id": "safe"})
+    assert [x["id"] for x in demo.get("/api/workloads/kept").json()] == ["safe"]
+    asked = demo.post("/api/workloads/safe/actions", json={"action": "remove", "purge": True})
+    assert asked.status_code == 200, asked.text
