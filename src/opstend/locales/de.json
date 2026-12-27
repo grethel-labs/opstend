@@ -6937,6 +6937,7 @@
  "{failures} health checks in a row failed": "{failures} Gesundheitsprüfungen in Folge fehlgeschlagen",
  "{feed} could not be downloaded ({error}): findings are ranked without it.": "{feed} konnte nicht heruntergeladen werden ({error}): Befunde werden ohne ihn eingestuft.",
  "{field} missing": "{field} fehlt",
+ "{file} belongs to user {uid} and group {gid} of the server, which its container does not know, so it cannot be copied. On that server, with the application stopped: {commands}": "{file} gehört auf dem Server Benutzer {uid} und Gruppe {gid}, die der Container nicht kennt; deshalb lässt sich die Datei nicht kopieren. Auf diesem Server, während die Anwendung steht: {commands}",
  "{first} or {second}": "{first} oder {second}",
  "{first} {rest}": "{first} {rest}",
  "{first} {second}": "{first} {second}",

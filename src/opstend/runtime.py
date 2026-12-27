@@ -1662,11 +1662,16 @@ class Runtime:
             for node_id in (source, target):
                 await commands.note(node_id, COPY_LIMIT)
 
-        return await copying.persist(
-            lambda: self._pull_once(target, volume, source, export_options, import_options),
-            lambda minutes: copying.not_copied(name(source), name(target), minutes),
-            busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
-        )
+        try:
+            return await copying.persist(
+                lambda: self._pull_once(target, volume, source, export_options, import_options),
+                lambda minutes: copying.not_copied(name(source), name(target), minutes),
+                busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
+            )
+        except RuntimeError as exc:
+            if why := transfer.explained(str(exc)):  # said in each reader's language
+                raise RuntimeError(why) from exc
+            raise
 
     async def _pull_once(
         self,
@@ -1714,7 +1719,7 @@ class Runtime:
                 },
             )
         if resp.status_code != 200:
-            detail = str(resp.json().get("detail", resp.status_code))[:500]
+            detail = str(resp.json().get("detail", resp.status_code))[: transfer.PASSED_ON]
             if resp.status_code == 503:  # it lost the source, or is busy
                 busy = copying.BUSY_HEADER in resp.headers
                 raise (copying.Busy if busy else copying.BrokenOff)(detail)

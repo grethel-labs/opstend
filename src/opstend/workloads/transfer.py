@@ -35,6 +35,8 @@ import time
 from collections.abc import Iterator
 from typing import IO, Any
 
+from opstend.i18n import tr
+
 VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
 # A data volume of an application's Proxmox container: lxc:<container>/<volume name>. Its
 # folder is on this host while the container is mounted (see `volume_folder`).
@@ -49,7 +51,13 @@ MANIFEST = ".opstend-manifest.json"
 # What stopped the source, as the last entry of a copy. Its name leaves the folder, so a
 # receiver of an earlier release refuses the copy instead of writing it.
 ERROR = "../.opstend-error"
-ERROR_SIZE = 2000  # room for the longest reason: an owner and how to mend it
+ERROR_SIZE = 3000  # room for the longest reason: an owner and how to mend it
+PASSED_ON = ERROR_SIZE + 200  # what agents and nodes hand on of an error: never a cut command
+UNKNOWN_OWNER = (
+    "{file} belongs to user {uid} and group {gid} of the server, which its container does "
+    "not know, so it cannot be copied. On that server, with the application stopped: {commands}"
+)
+_VALUES = "opstend-unknown-owner="
 # In an application's backup folder, names that are never a backup's id: the working copy
 # of its newest backup, what that copy holds, and the restic repository of its backups.
 MIRROR = ".current"
@@ -274,25 +282,58 @@ def send_error(out: IO[bytes], text: str) -> None:
         tar.addfile(end, io.BytesIO(body))
 
 
-def _unknown_owner(root: str, full: str, info: os.stat_result, idmap: IdMap) -> str:
+class OwnerUnknown(ValueError):
+    """A file whose owner the container does not know. `values` fill `UNKNOWN_OWNER`."""
+
+    def __init__(self, values: dict[str, Any]) -> None:
+        self.values = values
+        super().__init__(UNKNOWN_OWNER.format(**values))
+
+
+def _unknown_owner(root: str, full: str, info: os.stat_result, idmap: IdMap) -> OwnerUnknown:
     """What stands in the way, and the command that mends it. A person runs it as root
     and the application chose the file's name: the command never carries that name, only
     the folder of the volume and numbers, and it follows no link inside it."""
     base = idmap[0][1]
-    shown = full[:200] if full.isprintable() else ascii(full)[:200]
+    shown = full if full.isprintable() else ascii(full)
+    if len(shown) > 120:  # the end names the file; the command must fit (`PASSED_ON`)
+        shown = "…" + shown[-120:]
     found = re.search(r"/(\d+)/rootfs(?:/|$)", root)
     vmid = found[1] if found else "<ID>"
-    mend = " ".join(
+    mend = [
         f"`find {shlex.quote(root)} -xdev -{test} {ident} -execdir {tool} -h {base} {{}} +`"
         for test, tool, ident in (("uid", "chown", info.st_uid), ("gid", "chgrp", info.st_gid))
         if not _named(ident, idmap)
+    ]
+    return OwnerUnknown(
+        {
+            "file": shown.replace("`", chr(39)),
+            "uid": info.st_uid,
+            "gid": info.st_gid,
+            "commands": " ".join([f"`pct mount {vmid}`", *mend, f"`pct unmount {vmid}`"]),
+        }
     )
-    return (
-        f"{shown.replace('`', chr(39))} belongs to user {info.st_uid} and group "
-        f"{info.st_gid} of the server, which its container does not know, so it cannot be "
-        f"copied. On that server, with the application stopped: `pct mount {vmid}` {mend} "
-        f"`pct unmount {vmid}`"
-    )
+
+
+def told(exc: BaseException) -> str:
+    """What the receiver of a copy hears. Its own words travel as they are through agents
+    and nodes; values after them let the leader say it in each reader's language."""
+    text = str(getattr(exc, "stderr", "") or exc).strip()
+    if isinstance(exc, OwnerUnknown):
+        return f"{text} {_VALUES}{json.dumps(exc.values)}"
+    return text
+
+
+def explained(message: str) -> str | None:
+    """A known reason out of an error that came through the chain, to be translated."""
+    at = message.find(_VALUES)
+    if at < 0:
+        return None
+    try:
+        values, _ = json.JSONDecoder().raw_decode(message[at + len(_VALUES) :])
+        return tr(UNKNOWN_OWNER, **values)
+    except (ValueError, TypeError):
+        return None
 
 
 def _named(ident: int, idmap: IdMap) -> bool:
@@ -322,7 +363,7 @@ def export(
             if strict and not (_named(info.st_uid, idmap) and _named(info.st_gid, idmap)):
                 if path == "lost+found" and not os.listdir(os.path.join(root, path)):
                     continue  # the file system's own, made again by a check of it
-                raise ValueError(_unknown_owner(root, os.path.join(root, path), info, idmap))
+                raise _unknown_owner(root, os.path.join(root, path), info, idmap)
             signature = _signature(info)
             manifest[path] = signature
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
@@ -612,9 +653,8 @@ def cli_export(volume: str) -> int:
                 strict=LXC_VOLUME.fullmatch(volume) is not None,
             )
     except Exception as exc:
-        log_why = str(getattr(exc, "stderr", "") or exc).strip()
-        print(log_why[-ERROR_SIZE:], file=sys.stderr)
-        send_error(sys.stdout.buffer, log_why)
+        print(str(getattr(exc, "stderr", "") or exc).strip()[-ERROR_SIZE:], file=sys.stderr)
+        send_error(sys.stdout.buffer, told(exc))
         sys.stdout.buffer.flush()
         return 1
     sys.stdout.buffer.flush()

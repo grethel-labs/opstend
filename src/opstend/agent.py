@@ -576,6 +576,8 @@ class Agent:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
+        from opstend.workloads import transfer
+
         log.info("agent volume %s %s started", direction, volume)
         proc = await asyncio.create_subprocess_exec(
             *self.volume_command(direction, volume),
@@ -596,7 +598,9 @@ class Agent:
                     await writer.drain()
                 code = await proc.wait()
                 if code:  # the stream has no manifest then, so the receiver rejects it
-                    log.warning("volume export failed: %s", (await errors).decode()[-500:])
+                    log.warning(
+                        "volume export failed: %s", (await errors).decode()[-transfer.ERROR_SIZE :]
+                    )
             else:
                 answer = asyncio.create_task(proc.stdout.read())
                 try:
@@ -609,7 +613,11 @@ class Agent:
                 code = await proc.wait()
                 if code:
                     text = (await errors).decode(errors="replace").strip().splitlines()
-                    reply = {"error": (text[-1] if text else f"import exited with {code}")[:500]}
+                    reply = {
+                        "error": (text[-1] if text else f"import exited with {code}")[
+                            : transfer.PASSED_ON
+                        ]
+                    }
                 else:
                     reply = json.loads(await answer)
                 writer.write(json.dumps(reply).encode() + b"\n")

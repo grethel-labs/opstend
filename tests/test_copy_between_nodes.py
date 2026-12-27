@@ -8,6 +8,8 @@ in for.
 """
 
 import asyncio
+import io
+import os
 import socket
 from types import SimpleNamespace
 
@@ -15,12 +17,13 @@ import httpx
 import pytest
 import uvicorn
 
+from opstend import i18n
 from opstend.adapters.runner import Result
 from opstend.cluster import node as cluster_node
 from opstend.config import Config
 from opstend.core import inflight
 from opstend.runtime import Runtime
-from opstend.workloads import backups, copying, stream
+from opstend.workloads import backups, copying, stream, transfer
 
 VOLUME = "backup:notes/aaaaaaaa/opstend-notes-db"
 INTO = {"into": "opstend-vfy-db", "idmap": []}
@@ -573,3 +576,46 @@ async def test_a_ticket_the_source_forgot_is_asked_for_again_when_another_node_r
     done = await pair.a.pull_volume("node-b", "opstend-notes-db", "node-a", {}, {})
     assert done == {"bytes": 1}
     assert len(tries) == 2
+
+
+@pytest.mark.parametrize("target", ["node-a", "node-b"])
+async def test_the_command_that_mends_an_owner_arrives_whole_and_translated(
+    pair, monkeypatch, tmp_path, target
+):
+    """A person runs it as root: cut short it is broken, and the container stays mounted."""
+    root = tmp_path / "9001" / "rootfs" / ("deep-" * 20) / "data"
+    root.mkdir(parents=True)
+    (root / ("n" * 240)).write_text("x")
+    theirs = transfer.parse_idmap([f"0:{os.getuid() + 100000}:65536"])
+    buffer = io.BytesIO()
+    with pytest.raises(ValueError) as why:
+        transfer.export(str(root), io.BytesIO(), theirs, strict=True)
+    transfer.send_error(buffer, transfer.told(why.value))
+
+    async def receiving(into, options, chunks, path=None):
+        buffer.seek(0)
+        (tmp_path / "into").mkdir(exist_ok=True)
+        try:
+            transfer.receive(str(tmp_path / "into"), buffer, [])
+        except ValueError as exc:  # as `stream.import_stream` passes on the agent's line
+            raise RuntimeError(f"ValueError: {exc}"[: transfer.PASSED_ON]) from exc
+
+    if target == "node-a":
+        monkeypatch.setattr(stream, "import_stream", receiving)
+    else:  # what it raises there reaches the leader through its endpoint
+
+        async def pull_here(*args):
+            await receiving("", {}, None)
+
+        monkeypatch.setattr(pair.b, "pull_volume_here", pull_here)
+    source = "node-b" if target == "node-a" else "node-a"
+    with pytest.raises(RuntimeError) as told:
+        await pair.a.pull_volume(target, VOLUME, source, {"idmap": []}, dict(INTO))
+    said = i18n.said(told.value, 100)
+    commands = said.split("`")[1::2]
+    assert commands[0] == "pct mount 9001" and commands[-1] == "pct unmount 9001"
+    assert [c for c in commands if c.startswith("find ")] and all(
+        c.endswith("{} +") for c in commands[1:-1]
+    )
+    german = i18n.render({"t": said.template, "p": said.params}, "de")
+    assert "gehört" in german and german.split("`")[1::2] == commands
