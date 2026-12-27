@@ -58,7 +58,7 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.backups import Backup, data_volumes, no_sandbox
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -205,6 +205,16 @@ class DeployFromSpec(BaseModel):
     # As for `/api/workloads`: values of the drafted adapter's settings; secrets write-only.
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)
+
+
+def tried_reason(w: Workload, said: str) -> str:
+    """`said` of a trial on a copy, unless none is possible for this application."""
+    if not no_sandbox(w):
+        return said
+    return tr(
+        "A backup first. A trial on a copy beforehand is not possible for applications in "
+        "Proxmox containers yet. If the change fails, the application goes back to how it was."
+    )
 
 
 def untried(step: Step) -> Step:
@@ -1638,8 +1648,11 @@ def routes(
             s.user,
             reason=joined(
                 [
-                    tr(
-                        "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                    tried_reason(
+                        w,
+                        tr(
+                            "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                        ),
                     ),
                     *subscribed.bindings_said(rt, w.name, rebound),
                 ],
@@ -1765,8 +1778,11 @@ def routes(
                 )
             ],
             s.user,
-            reason=tr(
-                "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+            reason=tried_reason(
+                w,
+                tr(
+                    "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+                ),
             ),
         )
 
@@ -1919,8 +1935,11 @@ def routes(
                 reason=sentences(
                     [
                         *found.changes,
-                        tr(
-                            "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                        tried_reason(
+                            w,
+                            tr(
+                                "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                            ),
                         ),
                     ]
                 ),
@@ -1936,8 +1955,11 @@ def routes(
                 target,
                 [untried(step) if body.allow_without_trial else step],
                 s.user,
-                reason=tr(
-                    "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                reason=tried_reason(
+                    w,
+                    tr(
+                        "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                    ),
                 ),
             )
         if body.action == "backup":

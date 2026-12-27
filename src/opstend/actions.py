@@ -47,6 +47,7 @@ from opstend.core.jobs import (
     Explained,
     FunctionAction,
     JobError,
+    Step,
     StepFailed,
     Untouched,
 )
@@ -648,17 +649,19 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
 
     said = tr(
-        "Change settings of {workload}: {names}. First tried on a copy of its data",
+        "Change settings of {workload}: {names}. First tried on a copy of its data"
+        if not _trial_gap(store, p)
+        else "Change settings of {workload}: {names}",
         workload=_name(store, "workload", p["workload"]),
         names=called(changed),
     )
-    if not p.get("removed"):
-        return said
-    return tr(
-        "{said}. Taken out, because the entry does not hold it: {names}",
-        said=said,
-        names=called(p["removed"]),
-    )
+    if p.get("removed"):
+        said = tr(
+            "{said}. Taken out, because the entry does not hold it: {names}",
+            said=said,
+            names=called(p["removed"]),
+        )
+    return _without_trial_said(store, p, said)
 
 
 def _image_effect(store: Store, p: dict[str, Any]) -> str:
@@ -1053,6 +1056,37 @@ def _untried(p: dict[str, Any]) -> bool:
     return p.get("untried") is True and p.get(PERSON) is True
 
 
+# Changes of an application that are tried on a copy of its data first (`UpdateOps.change`).
+TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "workload.rewire")
+
+
+def _trial_gap(store: Store, p: dict[str, Any]) -> str:
+    """Why the change of this step cannot be tried on a copy, "" where it can."""
+    from opstend.workloads.backups import no_sandbox
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    return no_sandbox(Workload.model_validate(doc)) if doc else ""
+
+
+def with_a_yes(store: Store, step: Step) -> Step:
+    """Where no trial is possible, that is known when the job is made: the step then waits
+    for a person, whose approval is the yes to a change without one (`_untried`)."""
+    if step.action not in TRIED_FIRST or not _trial_gap(store, step.params):
+        return step
+    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
+
+
+def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
+    if not _trial_gap(store, p):
+        return said
+    return tr(
+        "{change}. A trial on a copy is not possible for applications in Proxmox containers "
+        "yet: it is changed without one, and the backup made right before stays the way back",
+        change=said,
+    )
+
+
 def power_text(action: str, workload: str) -> str:
     return {
         "start": tr("Start {workload}", workload=workload),
@@ -1160,6 +1194,8 @@ def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
     """The text of an update; of a stopped application it says that nothing starts."""
     if _is_stopped(store, p):
         text = tr("{update}. It is stopped and stays stopped", update=text)
+    if _trial_gap(store, p):
+        return _pause(store, p, _without_trial_said(store, p, text))
     return _pause(store, p, _untried_text(p, text))
 
 
@@ -1174,10 +1210,26 @@ def _untried_text(p: dict[str, Any], text: str) -> str:
     )
 
 
-def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
-    """The step of an adapter update: the version and the exact images it runs."""
+def _adapter_update_text(p: dict[str, Any], workload: str, tried: bool = True) -> str:
+    """The step of an adapter update: the version and the exact images it runs.
+    `tried`: whether a trial on a copy is possible, and so may be promised."""
     images = p.get("images") or {}
     source = p.get("source") or {}
+    if not tried and not source:
+        if not images:
+            return tr(
+                "Update {workload} to version {version} of its adapter; its images stay",
+                workload=workload,
+                version=p["adapter"],
+            )
+        return tr(
+            "Update {workload} to version {version} of its adapter: {versions}",
+            workload=workload,
+            version=p["adapter"],
+            versions=", ".join(
+                f"{name} {_version(image)}" for name, image in sorted(images.items())
+            ),
+        )
     if source:
         return tr(
             "Update {workload} to version {version} of its adapter: {versions}. The image of "
@@ -1684,7 +1736,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                         _and_new_ports(
                             store,
                             p,
-                            _adapter_update_text(p, w(p))
+                            _adapter_update_text(p, w(p), not _trial_gap(store, p))
                             if p.get("adapter")
                             else tr(
                                 "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
@@ -1699,7 +1751,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                                 for i in p["images"].values()
                             )
                             else tr(
-                                "Update {workload}: {versions}. First tried on a copy of its data",
+                                "Update {workload}: {versions}. First tried on a copy of its data"
+                                if not _trial_gap(store, p)
+                                else "Update {workload}: {versions}",
                                 workload=w(p),
                                 versions=", ".join(
                                     f"{name} {_version(image)}"
@@ -1726,15 +1780,21 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.egress": (
             Category.NETWORK,
-            lambda p: tr(
-                "Allow {workload} to reach these hosts: {hosts}",
-                workload=w(p),
-                hosts=", ".join(p["network"]["egress_hosts"]),
+            lambda p: _without_trial_said(
+                store,
+                p,
+                tr(
+                    "Allow {workload} to reach these hosts: {hosts}",
+                    workload=w(p),
+                    hosts=", ".join(p["network"]["egress_hosts"]),
+                ),
             ),
         ),
         "workload.rewire": (
             Category.DEPLOY,
-            lambda p: (
+            lambda p: _without_trial_said(
+                store,
+                p,
                 tr(
                     "Give {workload} new keys for the services it uses (short interruption)",
                     workload=w(p),
@@ -1742,9 +1802,12 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 if p.get("rotate")
                 else tr(
                     "Connect {workload} to the services it uses as they are now (short "
-                    "interruption). First tried on a copy of its data",
+                    "interruption). First tried on a copy of its data"
+                    if not _trial_gap(store, p)
+                    else "Connect {workload} to the services it uses as they are now (short "
+                    "interruption)",
                     workload=w(p),
-                )
+                ),
             ),
         ),
         "workload.recover": (
@@ -4753,7 +4816,7 @@ class LiveBackend:
             target = configure.reconfigured(
                 current, adapter, settings, secret_ids, p.get("subscriptions")
             )
-            return dict(await ops.configure(current, target))
+            return dict(await ops.configure(current, target, untried=_untried(p)))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend
             from opstend.workloads.models import NetworkPolicy
@@ -4771,7 +4834,7 @@ class LiveBackend:
                     raise
                 await self._save_workload(target.model_dump(mode="json"))
                 return {}
-            return dict(await ops.configure(current, target, way_out=network))
+            return dict(await ops.configure(current, target, way_out=network, untried=_untried(p)))
         if action == "workload.rewire":
             return await self._rewire(ops, p)
         if action == "workload.backup":
@@ -4914,7 +4977,7 @@ class LiveBackend:
         )
         target = Workload.model_validate({**current.model_dump(mode="json"), **made["fields"]})
         try:
-            result = dict(await ops.configure(current, target))
+            result = dict(await ops.configure(current, target, untried=_untried(p)))
         except Exception:
             await self.uses("undo", made)
             raise

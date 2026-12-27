@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import binascii
 import contextlib
+import functools
 import ipaddress
 import json
 import logging
@@ -500,6 +501,7 @@ class Runtime:
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        self.engine.prepare = functools.partial(actions.with_a_yes, self.store)
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
         self._forwarders = guest_reach.Patience()

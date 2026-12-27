@@ -486,7 +486,12 @@ class UpdateOps(BackupOps):
         )
 
     async def configure(
-        self, current: Workload, target: Workload, *, way_out: NetworkPolicy | None = None
+        self,
+        current: Workload,
+        target: Workload,
+        *,
+        way_out: NetworkPolicy | None = None,
+        untried: bool = False,
     ) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update."""
 
@@ -507,6 +512,7 @@ class UpdateOps(BackupOps):
             ),
             failed=failed,
             way_out=way_out,
+            untried=untried,
         )
 
     def running(self, workload_id: str) -> Workload:

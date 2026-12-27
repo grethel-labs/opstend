@@ -282,3 +282,33 @@ async def test_the_old_application_runs_again_when_the_backup_before_the_switch_
     assert after["services"][1]["image"] == before and after["state"] == "running"
     stopped = max(i for i, x in enumerate(log) if "podman stop" in x)
     assert any("podman start" in x for x in log[stopped:])
+
+
+# -- where a trial is not possible at all, that is known when the job is made (#999) --------------
+
+
+@pytest.mark.parametrize(
+    "action, params",
+    [
+        ("workload.update", {"images": {"web": "ghcr.io/acme/notes:2.2"}}),
+        ("workload.configure", {"settings": {}, "secrets": {}}),
+        ("workload.egress", {"network": {"egress_hosts": ["example.org"]}}),
+        ("workload.rewire", {}),
+    ],
+)
+def test_a_change_that_cannot_be_tried_needs_a_yes_and_says_so(action, params):
+    from opstend.actions import descriptions, with_a_yes
+
+    store = Store()
+    store.put("workload", "notes", app(runtime="proxmox-lxc"))
+    step = Step(action=action, params={"workload": "notes", **params})
+
+    asked = with_a_yes(store, step)
+    said = descriptions(store)[action][1](asked.params)
+
+    assert asked.params["untried"] is True and asked.params[PERSON] is True
+    assert "tried on a copy of its data" not in said
+    assert "A trial on a copy is not possible" in said
+
+    store.put("workload", "notes", app())
+    assert with_a_yes(store, step) == step
