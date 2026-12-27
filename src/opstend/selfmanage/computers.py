@@ -12,11 +12,14 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
+from datetime import tzinfo
+from zoneinfo import ZoneInfo
 
 from opstend import directory, i18n
 from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.models import NodeState
+from opstend.core.policy import stored as stored_policy
 from opstend.core.store import Store
 from opstend.directory_vm import DOC as DIRECTORY_VM
 from opstend.i18n import tr
@@ -217,7 +220,12 @@ def takes_alone(job: Job) -> bool:
     )
 
 
-def cut_off_by_restart(store: Store, host_id: str) -> str:
+def window_zone(store: Store) -> tzinfo:
+    """The time zone of the maintenance window, in which OpsTend names times."""
+    return ZoneInfo(stored_policy(store.meta("policy"), None).window.timezone)
+
+
+def cut_off_by_restart(store: Store, host_id: str, zone: tzinfo) -> str:
     """For the preview of a restart without waiting: the jobs that work on the computer or
     on what runs on it right now, each with since when; empty when none does."""
     computers, found = Computers(store), []
@@ -229,7 +237,7 @@ def cut_off_by_restart(store: Store, host_id: str) -> str:
         claim = computers.claim(job, [job.target])
         if host_id not in claim.alone | claim.shared:
             continue
-        since = running.started_at.strftime("%H:%M UTC") if running.started_at else "?"
+        since = f"{running.started_at.astimezone(zone):%H:%M}" if running.started_at else "?"
         found.append(tr("“{title}” (since {time})", title=job.stored_text("title"), time=since))
     return ", ".join(str(f) for f in found)
 

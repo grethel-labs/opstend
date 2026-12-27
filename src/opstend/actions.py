@@ -1413,7 +1413,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 p["host"],
                 h(p),
                 bool(p.get("anyway")),
-                computers.cut_off_by_restart(store, p["host"]) if p.get("anyway") else "",
+                computers.cut_off_by_restart(store, p["host"], computers.window_zone(store))
+                if p.get("anyway")
+                else "",
             ),
         ),
         "container.protect": (
@@ -4972,7 +4974,8 @@ class LiveBackend:
                     lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
                 )
         except packages.Busy as exc:  # said on the step, so that a person can insist
-            raise Untouched(exc.args[0], {"refused_by_computer": True}) from exc
+            said = packages.busy_note(exc.found, computers.window_zone(self.store))
+            raise Untouched(said, {"refused_by_computer": True}) from exc
 
     def _pve_node(self, host_id: str) -> tuple[Any, str]:
         prefix, _, node = host_id.rpartition(":node:")

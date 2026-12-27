@@ -77,14 +77,14 @@ test("an update that jobs held up offers to end them and update", async ({ page 
 test("a restart that waits or was refused offers to restart without waiting", async ({ page }) => {
   const reboot = { title: "Reboot box", effect: "Reboot box", action: "host.reboot", params: { host: "h" } };
   const cases = [
-    { state: "scheduled", message: "Waiting for another job", steps: [{ ...reboot, state: "pending" }], offered: true },
+    { state: "scheduled", message: "Waits for another job", waits: true, steps: [{ ...reboot, state: "pending" }], offered: true },
     { state: "failed", message: "", steps: [{ ...reboot, state: "failed", output: { refused_by_computer: true } }], offered: true },
     { state: "failed", message: "", steps: [{ ...reboot, state: "failed", output: {} }], offered: false },
-    { state: "scheduled", message: "", steps: [{ ...reboot, state: "pending" }], offered: false },
+    { state: "scheduled", message: "Waits for the maintenance window", steps: [{ ...reboot, state: "pending" }], offered: false },
   ];
   const asked: string[] = [];
   let shown = cases[0];
-  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: { ...job, ...shown }, events: [] } }));
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: { ...job, ...shown }, events: [], waits_for_computer: Boolean(shown.waits) } }));
   await page.route("**/api/jobs/lines-1/restart-anyway", (route) => {
     asked.push(route.request().method());
     return route.fulfill({ json: { ...job, id: "lines-2" } });

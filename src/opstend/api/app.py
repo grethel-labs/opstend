@@ -139,7 +139,7 @@ from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
 from opstend.security import names as security_names
 from opstend.selfmanage import backups as backup_plans
-from opstend.selfmanage import own_update
+from opstend.selfmanage import computers, own_update
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
@@ -2106,6 +2106,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         await rt.dispatch()
         return dump(j)
 
+    def waits_for_computer(job: Job) -> bool:
+        """Whether the job waits for other work on a computer, not for a time."""
+        return job.state == JobState.SCHEDULED and computers.says(job)
+
     @app.get("/api/jobs/{job_id}")
     async def job(job_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One job with its steps and audit events."""
@@ -2113,7 +2117,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             j = rt.engine.get(job_id)
         except JobError as exc:
             raise HTTPException(404, str(exc)) from exc
-        return {"job": dump(j), "events": rt.audit.entries(job_id=job_id)}
+        return {
+            "job": dump(j),
+            "events": rt.audit.entries(job_id=job_id),
+            "waits_for_computer": waits_for_computer(j),
+        }
 
     @app.post("/api/jobs/{job_id}/approve")
     async def approve(
@@ -2243,7 +2251,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         approves it, after seeing what it cuts off."""
         held = known_job(job_id)
         steps = [st for st in held.steps if st.action == "host.reboot"]
-        waits = held.state == JobState.SCHEDULED and bool(held.message)
+        waits = waits_for_computer(held)
         refused = held.state == JobState.FAILED and any(
             st.output.get("refused_by_computer") for st in steps
         )

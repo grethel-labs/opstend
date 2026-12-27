@@ -132,7 +132,7 @@ export function JobDetail({ id }: { id: string }) {
   const word = useStateWord();
   const canAct = useCan("operator");
   const blocked = useIsland();
-  const { data, reload } = useData<{ job: Job; events: AuditEntry[] }>(`/api/jobs/${encodeURIComponent(id)}`);
+  const { data, reload } = useData<{ job: Job; events: AuditEntry[]; waits_for_computer?: boolean }>(`/api/jobs/${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   const whole = useWholeValues(data?.job ?? null);
   const proof = useProof("decide/proof", data?.job ?? null);
@@ -160,7 +160,7 @@ export function JobDetail({ id }: { id: string }) {
   const heldUp = j.state === "failed" && j.steps.some((s) => Array.isArray(s.output?.in_the_way));
   // A restart that waits for other work, or that the computer refused (#972).
   const restart = j.steps.length === 1 && j.steps[0].action === "host.reboot" && !j.steps[0].params.anyway
-    && ((j.state === "scheduled" && Boolean(j.message)) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
+    && (Boolean(data.waits_for_computer) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
   async function anyway(what: "update" | "restart"): Promise<ActionResult> {
     try {
       const made = await api.post<Job>(`/api/jobs/${j.id}/${what}-anyway`, {});

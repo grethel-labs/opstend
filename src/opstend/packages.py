@@ -32,7 +32,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 
 from opstend.core import inflight
@@ -396,10 +396,15 @@ def busy(runs: Path = RUNS) -> dict[str, object] | None:
 
 
 class Busy(RuntimeError):
-    """A computer refuses to be restarted while its packages are worked on."""
+    """A computer refuses to be restarted while its packages are worked on. `found` is
+    what it found (`busy`), for a sentence in the reader's time zone (`busy_note`)."""
+
+    def __init__(self, found: Mapping[str, object]) -> None:
+        super().__init__(busy_note(found))
+        self.found = dict(found)
 
 
-def _busy_note(found: Mapping[str, object]) -> str:
+def busy_note(found: Mapping[str, object], zone: tzinfo = UTC) -> str:
     command, since = str(found.get("command") or "")[:200], found.get("since")
     if command and isinstance(since, int | float):
         return tr(
@@ -407,7 +412,7 @@ def _busy_note(found: Mapping[str, object]) -> str:
             "(“{command}”, since {time}). Restarting now could damage its package "
             "management. Try again once that is done.",
             command=command,
-            time=datetime.fromtimestamp(since, UTC).strftime("%H:%M UTC"),
+            time=datetime.fromtimestamp(since, zone).strftime("%H:%M"),
         )
     return tr(
         "Not restarted: something on this computer is installing or updating packages right "
@@ -423,7 +428,7 @@ def heard(about: Mapping[str, object] | None) -> None:
     if not about:
         return
     if isinstance(found := about.get("busy"), Mapping):
-        raise Busy(_busy_note(found))
+        raise Busy(found)
     if command := about.get("unrepaired"):
         raise RuntimeError(not_repaired(str(command)[:200]))
     if about.get("repaired"):

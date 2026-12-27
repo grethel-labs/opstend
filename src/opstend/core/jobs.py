@@ -683,7 +683,9 @@ class Engine:
                     "start": not_before.isoformat() if not_before else "now",
                 },
             )
-            return job
+        if approving:  # outside the lock: it withdraws other jobs
+            await self._replaces(job)
+        return job
 
     def waiting(self, now: datetime | None = None) -> builtins.list[Job]:
         """Jobs a person can start in one go: those that await approval and those that are
