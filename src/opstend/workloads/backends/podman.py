@@ -38,6 +38,11 @@ INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
 PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
 
 
+def is_podman(argv: list[str]) -> bool:
+    """Whether a plan's command is Podman's: what it says when it fails is its log."""
+    return argv[:1] == ["podman"]
+
+
 def is_pull(argv: list[str]) -> bool:
     """Whether a plan's command downloads an image."""
     return argv[:2] == ["podman", "pull"]

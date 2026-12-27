@@ -481,7 +481,7 @@ async def execute(
             if cmd.argv == [OPSTEND, "volume-owner"]:
                 container = json.loads(cmd.stdin_text or "{}").get("container", "")
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
-            if cmd.argv[:1] == ["podman"] and res.stderr.strip():
+            if podman_backend.is_podman(cmd.argv) and res.stderr.strip():
                 raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
