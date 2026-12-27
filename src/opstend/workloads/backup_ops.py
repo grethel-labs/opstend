@@ -1944,6 +1944,8 @@ def restored(current: Workload, record: Backup) -> Workload:
         "has_data",
     ):
         data[key] = current.model_dump()[key]
+    # Where it runs now belongs to its place too, not to the backup.
+    data.update(runtime=current.runtime, guest=current.guest)
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
     return Workload.model_validate(data)
 

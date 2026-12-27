@@ -2446,3 +2446,16 @@ async def test_a_restored_container_of_proxmox_gets_its_forwarders_before_it_is_
     log.clear()
     await backups.restore(new_record(app()), app(), source, storage, puller(log))
     assert "forward notes" not in log, "Podman publishes the ports itself"
+
+
+def test_a_restore_keeps_the_application_in_the_runtime_it_is_in_now():
+    """Seen live: a backup made in a Proxmox container, restored after the move to Podman,
+    took the application back there and over the old copy that was kept."""
+    then = app(runtime="proxmox-lxc")
+    record = new_record(then)
+    now = app()
+    assert backup_ops.restored(now, record).runtime == ""
+    guest = {"server": "node-a", "address": "10.0.0.9"}
+    moved = app(runtime="proxmox-vm", guest=guest)
+    found = backup_ops.restored(moved, new_record(app()))
+    assert (found.runtime, found.guest) == ("proxmox-vm", guest)
