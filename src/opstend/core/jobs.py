@@ -811,6 +811,8 @@ class Engine:
             goes_on = False
         if not goes_on:
             await self._seal(job)
+        elif not job.ended_by and self._waits_for_a_restart(job):
+            return False
         if not await self.still_running(job):
             return False
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -872,6 +874,23 @@ class Engine:
             job.message = tr(
                 "The node that ran this job stopped before it finished. Check the target."
             )
+
+    def _waits_for_a_restart(self, job: Job) -> bool:
+        """Whether all the job does right now is wait for a computer it has restarted.
+        The restart was its command, it is never sent twice, and the computer that is
+        down cannot say what runs on it: the new leader waits on at once."""
+        from opstend import hostpower
+        from opstend.state import Fleet
+
+        running = [s for s in job.steps if s.state == StepState.RUNNING]
+        return bool(running) and all(
+            s.action == "host.reboot"
+            and hostpower.under_way(
+                self.store, Fleet(self.store).host_id(str(s.params.get("host"))), job.id
+            )
+            is not None
+            for s in running
+        )
 
     async def _abandoned(self, job: Job) -> None:
         open_steps = [s for s in job.steps if s.state != StepState.DONE]

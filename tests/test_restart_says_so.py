@@ -9,11 +9,15 @@ import pytest
 
 from opstend import actions, hostpower, packages
 from opstend.adapters.runner import Result
+from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
     ActionRegistry,
+    Engine,
     Explained,
     Job,
+    JobState,
     Step,
+    StepState,
     Untouched,
     needs_a_person,
 )
@@ -181,3 +185,28 @@ def test_a_computer_inside_a_virtual_machine_counts_with_it():
         "name": "inner", "nics": [{"name": "net0", "mac": "bb"}],
     })  # fmt: skip
     assert hostpower.hosts_in(store, "pve:x/1") == {"linux:a", "linux:b"}
+
+
+@pytest.mark.parametrize("host", [PVE, ALIAS])
+async def test_a_new_leader_waits_on_without_asking_the_computer_that_is_down(host, monkeypatch):
+    """The computer that restarts cannot be asked what still runs on it, and need not be:
+    the restart was the command. Found live: the leader restarted itself and stayed off."""
+    s = server()
+    registry = ActionRegistry()
+    actions.register(registry, s.store, s.backend)
+    engine = Engine(s.store, AuditLog(), registry)
+
+    async def cannot_be_asked(job, **_how):
+        return True
+
+    monkeypatch.setattr(engine, "still_running", cannot_be_asked)
+    step = Step(action="host.reboot", params={"host": host}, state=StepState.RUNNING)
+    job = Job(title="t", category="host", target=f"host/{host}", steps=[step])
+    job.state = JobState.VERIFYING
+    s.store.put("job", job.id, job)
+    assert await engine.hold(job.id), "no restart was sent yet: as for every job"
+    await s.backend._reboot({"host": host, "job": job.id})
+    assert not await engine.hold(job.id)
+    job.ended_by = "admin"
+    s.store.put("job", job.id, job)
+    assert await engine.hold(job.id), "ended by a person: as for every job"
