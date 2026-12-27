@@ -527,8 +527,10 @@ class Engine:
         in_person: bool = False,
         proven: Collection[str] = (),
         keep: Callable[[], Awaitable[None]] | None = None,
+        detail: dict[str, Any] | None = None,
     ) -> Job:
-        """`in_person`: a person approves while signed in to OpsTend (see `PERSON`).
+        """`detail`: for the audit entry, where the approval was not given to this job
+        itself. `in_person`: a person approves while signed in to OpsTend (see `PERSON`).
         `proven`: the proofs that were checked for this approval (see `ASKS`). `keep`
         stores what of them the run needs, only once nothing else refuses."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -546,7 +548,7 @@ class Engine:
             job.state = JobState.SCHEDULED
             job.approved_by = actor
             await self._save(job)
-            self.audit.record(actor, "job.approve", job.target, job_id=job_id)
+            self.audit.record(actor, "job.approve", job.target, job_id=job_id, detail=detail)
         await self._replaces(job)
         return job
 

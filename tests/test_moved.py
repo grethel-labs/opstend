@@ -30,11 +30,13 @@ class Fleet:
             "node": [
                 {"id": f"node-{n}", "name": n, "address": a, "features": [follow.FEATURE]}
                 for n, a in zip("abc", (A, B, C), strict=True)
-            ]
+            ],
+            "user": [{"id": "admin", "role": "admin"}],
         }
         self.metas = {"peers": json.dumps({"node-a": url(A), "node-b": url(B), "node-c": url(C)})}
         self.at = {A: "node-a", B: "node-b", C: "node-c"}
         self.jobs, self.recorded, self.told, self.approved = [], [], [], []
+        self.details = []
         policy = Policy()
         if level:
             policy.autonomy[Category.ADDRESS] = level
@@ -97,8 +99,9 @@ class Fleet:
             rows = self.docs[op["kind"]]
             rows[:] = [op["data"] if d["id"] == op["id"] else d for d in rows]
 
-    async def approve(self, job_id, actor):
+    async def approve(self, job_id, actor, detail=None):
         self.approved.append((job_id, actor))
+        self.details.append(detail)
 
     async def preview(self, job, auto_approve=False):
         self.jobs.append((job, auto_approve))
@@ -243,9 +246,52 @@ async def test_only_what_the_approved_job_named_runs_with_its_approval(fleet):
     assert {actor for _, actor in f.approved} == {"admin"}
     assert {i for i, _ in f.approved} == {jobs[n][0].id for n in ("one", "two", "three")}
     assert jobs["one"][0].reason == f"Approved with job {job.id} by admin."
+    assert f.details == [{"follow": job.id}] * 3  # the entry says where it came from
     assert "did not name it" in jobs["later"][0].reason
     audited = [a for a, _ in f.recorded if a[1] == "cluster.set_up_again"]
     assert [a[0] for a in audited] == ["admin"] * 3
+
+
+@pytest.mark.parametrize("now", [[], [{"id": "admin", "role": "viewer"}]], ids=["gone", "viewer"])
+async def test_an_approval_ends_with_the_right_to_give_it(fleet, now):
+    f = fleet()
+    _apps(f)
+    await _followed(f, "admin")
+    f.docs["user"] = now
+    await follow.rebind(f.rt)
+    assert len(_again(f)) == 3 and f.approved == []
+    assert not any(auto for _, auto in f.jobs[1:])
+    assert not [a for a, _ in f.recorded if a[1] == "cluster.set_up_again"]
+
+
+async def test_one_that_had_failed_by_itself_stays_a_persons(fleet):
+    f = fleet()
+    _apps(f)
+    f.docs["workload"][0]["state"] = "failed"
+    await _followed(f, "policy")
+    preview, refused = f.rt.engine.preview, []
+
+    async def busy(job, auto_approve=False):
+        if job.target == "workload/one" and not refused:
+            refused.append(job)
+            raise JobError("another job works on it")
+        return await preview(job, auto_approve)
+
+    f.rt.engine.preview = busy
+    await follow.rebind(f.rt)
+    pending = json.loads(f.metas[follow.REBINDS])
+    pending["one"]["after"] = 0
+    f.metas[follow.REBINDS] = json.dumps(pending)
+    await follow.rebind(f.rt)
+    one = [(j, auto) for j, auto in f.jobs if j.target == "workload/one"]
+    assert [auto for _, auto in one] == [False]
+    one[0][0].state = JobState.FAILED  # the person's attempt
+    await follow.rebind(f.rt)
+    pending = json.loads(f.metas[follow.REBINDS])
+    pending["one"]["after"] = 0
+    f.metas[follow.REBINDS] = json.dumps(pending)
+    await follow.rebind(f.rt)
+    assert [auto for j, auto in f.jobs if j.target == "workload/one"] == [False, False]
 
 
 async def test_what_a_rule_approved_runs_by_that_rule_and_a_failed_one_waits(fleet):

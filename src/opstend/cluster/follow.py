@@ -15,7 +15,15 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.cluster import addresses, guest_probe
 from opstend.cluster.own_address import FEATURE
-from opstend.core.jobs import PERSON, Job, JobError, JobState, Step
+from opstend.core.jobs import (
+    PERSON,
+    Job,
+    JobError,
+    JobState,
+    Step,
+    asks,
+    needs_a_person,
+)
 from opstend.core.policy import Category, Verdict
 from opstend.i18n import joined, tr
 from opstend.logtext import one_line
@@ -392,6 +400,8 @@ async def moved_machines(
                 "tries": 0,
                 "after": 0.0,
                 "listed": w["id"] in named,
+                # Failed by itself, before any job of ours: a person looks, and it stays so.
+                "broken": w.get("state") == "failed",
                 "by": approved_by,
                 "follow": str(params.get("job") or ""),
                 # A job still open set it up for the address before; this one comes after.
@@ -436,13 +446,14 @@ async def _next_step(
             return False
         entry.update(job="", after=time.time() + RETRY)  # it failed
         return bool(entry["tries"] < TRIES)
+    if state == "failed" and not entry.get("ran"):
+        entry["broken"] = True
     if state in BUSY or time.time() < entry["after"]:
         return True
-    # Failed by itself, not by our own attempt: a person looks before it is built again.
-    broken = state == "failed" and not entry["tries"]
     entry["tries"] += 1
     try:
-        entry["job"] = await _set_up_again(rt, doc, entry, broken=broken)
+        entry["job"] = await _set_up_again(rt, doc, entry)
+        entry["ran"] = True
     except Exception as exc:  # another job holds it, say
         log.warning("cannot set up %s again: %s", one_line(workload), one_line(exc))
         entry["after"] = time.time() + RETRY
@@ -450,12 +461,20 @@ async def _next_step(
     return True
 
 
-async def _set_up_again(
-    rt: Runtime, doc: dict[str, Any], entry: dict[str, Any], *, broken: bool
-) -> str:
+def _may_still_approve(rt: Runtime, user_id: str, job: Job) -> bool:
+    """Whether the person who approved the following job could approve this one now."""
+    from opstend import actions
+
+    role = str((rt.store.get("user", user_id) or {}).get("role") or "")
+    allowed = ("admin",) if actions.admin_only(job.steps) else ("admin", "operator")
+    return role in allowed and not needs_a_person(job) and not asks(job)
+
+
+async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any]) -> str:
     """The job for one application. It runs with the approval of the job that followed the
     address only where that job named it; else a person decides."""
     by, follow = str(entry["by"]), str(entry["follow"])
+    broken = bool(entry.get("broken"))
     listed = bool(entry["listed"]) and not broken
     if broken:
         reason = tr("It has failed, so it waits for you.")
@@ -486,13 +505,17 @@ async def _set_up_again(
         ),
         auto_approve=listed and by == "policy",
     )
-    if listed:
-        rt.audit.record(by, "cluster.set_up_again", target, detail={"follow": follow})
-        if by != "policy":
-            try:
-                await rt.engine.approve(job.id, by)
-            except Exception as exc:  # it needs more than that: it waits for the person
-                log.warning("%s waits for a person: %s", one_line(doc["id"]), one_line(exc))
+    if not listed:
+        return str(job.id)
+    said = {"follow": follow}
+    if by == "policy":
+        rt.audit.record(by, "cluster.set_up_again", target, detail=said)
+    elif _may_still_approve(rt, by, job):
+        try:
+            await rt.engine.approve(job.id, by, detail=said)
+            rt.audit.record(by, "cluster.set_up_again", target, detail=said)
+        except Exception as exc:  # it waits for a person
+            log.warning("%s waits for a person: %s", one_line(doc["id"]), one_line(exc))
     return str(job.id)
 
 
