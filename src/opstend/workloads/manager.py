@@ -14,7 +14,7 @@ from pydantic import Field
 
 from opstend import i18n
 from opstend.adapters.runner import CommandError, Runner
-from opstend.core import inflight
+from opstend.core import inflight, journal
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
@@ -481,9 +481,28 @@ async def execute(
             if cmd.argv == [OPSTEND, "volume-owner"]:
                 container = json.loads(cmd.stdin_text or "{}").get("container", "")
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
+            if cmd.argv[:1] == ["podman"] and ENGINE_LOG.search(res.stderr):
+                raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
+
+
+# A line of Podman's own log, as opposed to a sentence it says.
+ENGINE_LOG = re.compile(r"\blevel=(?:warning|error|fatal|panic)\b")
+
+
+def _engine_failure(step: str, said: str, host: str) -> str:
+    """One sentence with the next step. Podman's own lines (timestamps, levels, escaped
+    quotes) go to the step's record, for whoever can read them."""
+    journal.note(said.strip()[-2000:])
+    return tr(
+        "{step} did not work: Podman, which runs the containers on {host}, reported an "
+        "error. Check that the host has free disk space and reaches the network, then try "
+        "again. What Podman said is listed under this step.",
+        step=step,
+        host=host or tr("this host"),
+    )
 
 
 # What Podman says when a port it should publish is held by another program.
