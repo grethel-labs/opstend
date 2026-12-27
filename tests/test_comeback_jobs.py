@@ -761,3 +761,70 @@ async def test_without_the_image_the_restore_says_why_and_changes_nothing(monkey
         await ops.restore(good)
     assert not [x for x in log if x.startswith("copy ") or "podman start" in x]
     assert store.list(comeback.KIND)[0]["asks"]
+
+
+class Gone(BaseException):
+    """The lead changes between telling and noting."""
+
+
+@pytest.mark.parametrize(
+    ("phase", "shown", "why"),
+    [
+        (comeback.Phase.WRITING, True, "ask"),
+        (comeback.Phase.STARTED, None, "unproven"),
+        (comeback.Phase.DOWN, True, "failed"),
+    ],
+)
+async def test_what_a_person_is_to_do_is_said_before_nothing_more_is_done(
+    monkeypatch, phase, shown, why
+):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    mark = half_written(store, ops, good).model_copy(update={"asks": False, "phase": phase})
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json"))
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "restoring"})
+    told: list[str] = []
+
+    async def quiet(_mark):
+        return shown
+
+    async def act(*_):
+        raise RuntimeError("cannot")
+
+    async def tell(_mark, said):
+        told.append(said)
+        if len(told) == 1:
+            raise Gone
+
+    with pytest.raises(Gone):
+        await comeback.settle(store, ops.write, set, set(), quiet, act, tell)
+    await comeback.settle(store, ops.write, set, set(), quiet, act, tell)
+    assert told == [why, why]
+    assert store.get(comeback.KIND, "notes")["asks"]
+
+
+@pytest.mark.parametrize("state", ["restoring", "updating", "deploying", "backing-up"])
+async def test_one_that_was_never_told_is_told_and_can_be_restored(monkeypatch, state):
+    """A mark of 1.168.2 that says `asks` while the application still says it is busy."""
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": state})
+
+    async def never(*_):
+        raise AssertionError("nothing is done by itself")
+
+    await comeback.settle(store, ops.write, set, set(), never, never, ops._tell)
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "failed" and "Restore the backup" in doc["message"]
+    await comeback.settle(store, ops.write, set, set(), never, never, never)  # once
+
+
+async def test_half_written_data_is_restored_while_the_application_says_it_is_busy(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "restoring"})
+    await ops.restore(good)
+    assert store.list(comeback.KIND) == []
+    assert store.get("workload", "notes")["state"] == "running"

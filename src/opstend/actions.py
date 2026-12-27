@@ -491,6 +491,7 @@ INTERNAL = frozenset(
         "directory.realm",
         "workload.forwarders",
         "workload.own_data",
+        "workload.relocate_resume",  # offered for a cut-off change of the runtime
         "host.update_apps_start",
         "host.update_apps_stop",
         "host.update_check",
@@ -827,6 +828,20 @@ def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
         ports=", ".join(map(str, new)),
     )
     return joined([said, more], " ")
+
+
+def _beside_a_cut_off_move(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and, where a move was cut off, that starting it may make a second copy."""
+    from opstend.workloads import comeback
+
+    mark = store.get(comeback.KIND, p["workload"])
+    if p["action"] == "stop" or not mark or not mark.get("other"):
+        return said
+    warned = tr(
+        "A move of it was cut off: make sure nothing of the application runs on {host}.",
+        host=name_of(store, mark["other"]),
+    )
+    return joined([tr("{text}.", text=said), warned], " ")
 
 
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
@@ -2055,7 +2070,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.power": (
             Category.POWER,
-            lambda p: _who_stopped_it(store, p, power_text(p["action"], w(p))),
+            lambda p: _beside_a_cut_off_move(
+                store, p, _who_stopped_it(store, p, power_text(p["action"], w(p)))
+            ),
         ),
         "workload.first_start": (
             Category.DEPLOY,

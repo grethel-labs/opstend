@@ -438,6 +438,7 @@ async def relocate(
     restore_old: Callable[[], Awaitable[None]] | None = None,
     say: Note | None = None,
     placed: Note | None = None,
+    starting: Callable[[], Awaitable[None]] | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     settle: float = 3.0,
 ) -> Relocation:
@@ -576,6 +577,8 @@ async def relocate(
         if moved.address:
             await _address(target.side.runner, "add", moved.address)
         if was_running:
+            if starting is not None:
+                await starting()
             await tell(tr("Starting the application in its new place"))
             await there.start_all(target.side.runner, names_of(there, moved), moved.network_name)
             await sleep(settle)
@@ -782,6 +785,9 @@ async def go_back(
     if record.state != State.HELD:
         raise RuntimeError(tr("There is no old copy to go back to."))
     before = Workload.model_validate(record.before)
+    # What was said before the move is about another time and, at worst, another place.
+    before.message = ""
+    before.i18n.pop("message", None)
     old_backend = backend_of(before)
     new_backend = new.backend
     old_names = old_backend.units(before)
