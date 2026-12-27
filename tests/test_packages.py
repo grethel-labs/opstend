@@ -8,11 +8,12 @@ import ssl
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
 
-from opstend import packages
+from opstend import hostpower, packages
 from opstend.agent import AgentRunner
 from opstend.cluster.remote import ClusterRunner
 from opstend.core import inflight
@@ -264,7 +265,7 @@ def apk(tmp_path):
     """An `apk` that writes down when it began and ended, and takes a while."""
     log = tmp_path / "apk.log"
     script = tmp_path / "bin" / "apk"
-    script.parent.mkdir()
+    script.parent.mkdir(exist_ok=True)
     script.write_text(
         f'#!/bin/sh\necho "start $2" >> {log}\nsleep 2\necho "end $2" >> {log}\necho "added $2"\n'
     )
@@ -425,3 +426,50 @@ async def test_a_result_nobody_received_stays_for_attaching(tmp_path, apk, agent
         data = await AgentRunner(path).attach(["apk", "add", "one"], ConnectionError("lost"))
     assert data["stdout"] == "added one\n"
     assert lines(apk) == ["start one", "end one"]
+
+
+# -- a computer checks itself before a restart (#981) -----------------------------------------
+
+
+@pytest.fixture
+def reboot(tmp_path):
+    """A `reboot` that only writes down that it was asked."""
+    log = tmp_path / "reboot.log"
+    script = tmp_path / "bin" / "reboot"
+    script.parent.mkdir(exist_ok=True)
+    script.write_text(f"#!/bin/sh\necho rebooted >> {log}\n")
+    script.chmod(0o755)
+    return log
+
+
+async def test_a_computer_refuses_a_restart_while_packages_run(apk, reboot, agent):
+    runner = AgentRunner(agent())
+    running = asyncio.create_task(runner.run(["apk", "add", "one"]))
+    await until(lambda: lines(apk) == ["start one"])
+    with pytest.raises(packages.Busy, match="apk add one"):
+        await runner.run(["reboot"])
+    assert not reboot.exists()
+    with inflight.anyway():  # a person said so, knowing what it cuts off
+        assert (await runner.run(["reboot"])).code == 0
+    assert lines(reboot) == ["rebooted"]
+    await running
+    await runner.run(["reboot"])  # nothing is in the way any more
+    assert lines(reboot) == ["rebooted", "rebooted"]
+
+
+async def test_a_refused_restart_is_not_taken_for_one_that_happened():
+    written = []
+
+    async def write(op):
+        written.append(op["op"])
+
+    async def before():
+        return "boot-1"
+
+    async def refused():
+        packages.heard({"busy": {"command": "", "since": 0}})
+
+    store = SimpleNamespace(get=lambda kind, ident: None)
+    with pytest.raises(packages.Busy, match="installing or updating"):
+        await hostpower.start(store, write, "host", "job", before, refused)
+    assert written == ["put", "delete"]

@@ -106,6 +106,15 @@ async def _discard(reader: asyncio.StreamReader, seconds: float) -> None:
         pass
 
 
+def _restarts(argv: object) -> bool:
+    """Whether the command restarts or turns off the computer."""
+    if not isinstance(argv, list) or not argv:
+        return False
+    if argv[0] in ("reboot", "poweroff", "halt", "shutdown"):
+        return True
+    return argv[0] == "systemctl" and bool({"reboot", "poweroff", "halt"} & set(argv[1:]))
+
+
 def _left(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
     """Whether who asked has closed the connection."""
     return reader.at_eof() or writer.is_closing()
@@ -298,6 +307,15 @@ class Agent:
                 writer.close()
                 return
             key = req.get("key")
+            if _restarts(req.get("argv")) and req.get("anyway") is not True:
+                if held := await asyncio.to_thread(packages.busy, self.runs):
+                    log.warning("agent refused a restart: packages are worked on")
+                    text = "packages are being worked on; not restarted"
+                    refused = {"code": 1, "stdout": "", "stderr": text, "about": {"busy": held}}
+                    writer.write(json.dumps(refused).encode() + b"\n")
+                    await writer.drain()
+                    writer.close()
+                    return
             accepted = (
                 self.registry.accepting(key)
                 if isinstance(key, str) and key
@@ -769,6 +787,8 @@ class AgentRunner(Runner):
         }
         if key := inflight.key():
             request |= {"key": key, "stoppable": inflight.is_stoppable()}
+        if inflight.is_anyway():
+            request["anyway"] = True
         try:
             data = await self._ask(request)
         except (ConnectionError, OSError) as exc:

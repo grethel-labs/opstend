@@ -1879,6 +1879,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 )
                 steps.append(step)
                 steps += after
+        if not steps:  # no job of nothing for a person to approve
+            raise HTTPException(409, tr("There is nothing to update right now."))
         job = await rt.engine.preview(
             Job(
                 title=trn(

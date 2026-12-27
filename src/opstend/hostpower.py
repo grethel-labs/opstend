@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend import packages
 from opstend.cluster import quorum
 from opstend.i18n import said, tr, trn
 
@@ -110,7 +111,11 @@ async def start(
     was = await before()
     record = {"id": host_id, "job": job_id, "before": was, "at": time.time()}
     await write({"op": "put", "kind": KIND, "id": host_id, "data": record})
-    await command()
+    try:
+        await command()
+    except packages.Busy:  # it did not restart, and nobody is to think it did
+        await write({"op": "delete", "kind": KIND, "id": host_id})
+        raise
     return {"host": host_id, "before": was}
 
 

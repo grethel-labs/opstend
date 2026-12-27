@@ -32,6 +32,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from opstend.core import inflight
@@ -385,11 +386,44 @@ def not_repaired(command: str) -> str:
     )
 
 
+def busy(runs: Path = RUNS) -> dict[str, object] | None:
+    """What works on the packages right now: a run of ours, with its command and since
+    when, or somebody else (unattended-upgrades, a person), of whom only that is known."""
+    if found := running(runs):
+        first = min(found, key=lambda r: r.since)
+        return {"command": first.command, "since": first.since}
+    return {"command": "", "since": 0} if lock_held() else None
+
+
+class Busy(RuntimeError):
+    """A computer refuses to be restarted while its packages are worked on."""
+
+
+def _busy_note(found: Mapping[str, object]) -> str:
+    command, since = str(found.get("command") or "")[:200], found.get("since")
+    if command and isinstance(since, int | float):
+        return tr(
+            "Not restarted: packages are still being installed or updated on this computer "
+            "(“{command}”, since {time}). Restarting now could damage its package "
+            "management. Try again once that is done.",
+            command=command,
+            time=datetime.fromtimestamp(since, UTC).strftime("%H:%M UTC"),
+        )
+    return tr(
+        "Not restarted: something on this computer is installing or updating packages right "
+        "now. Restarting now could damage its package management. Try again once that is "
+        "done."
+    )
+
+
 def heard(about: Mapping[str, object] | None) -> None:
     """What an agent said about a run, told to the job that asked: that it repaired the
-    computer first goes into the job's result; that it could not ends the step."""
+    computer first goes into the job's result; that it could not, or that it refuses to
+    be restarted, ends the step."""
     if not about:
         return
+    if isinstance(found := about.get("busy"), Mapping):
+        raise Busy(_busy_note(found))
     if command := about.get("unrepaired"):
         raise RuntimeError(not_repaired(str(command)[:200]))
     if about.get("repaired"):

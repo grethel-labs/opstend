@@ -780,7 +780,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         agent = AgentRunner(timeout=timeout)
         agent.relay = True
         try:
-            with mark, rt.copies.of(kept) if kept else contextlib.nullcontext():
+            forced = inflight.anyway(body.get("anyway") is True)
+            with mark, forced, rt.copies.of(kept) if kept else contextlib.nullcontext():
                 result = await agent.run(
                     argv,
                     check=False,

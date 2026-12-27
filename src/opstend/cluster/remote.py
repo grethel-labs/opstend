@@ -84,6 +84,8 @@ class ClusterRunner(Runner):
         }
         if key := inflight.key():
             body |= {"key": key, "stoppable": inflight.is_stoppable()}
+        if inflight.is_anyway():
+            body["anyway"] = True
         package = packages.changes_packages(argv) is not None
         try:
             async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:

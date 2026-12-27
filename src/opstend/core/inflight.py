@@ -132,6 +132,7 @@ def led(leads: Callable[[], bool], heard: Callable[[], bool]) -> Iterator[None]:
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
 _KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
+_ANYWAY: ContextVar[bool] = ContextVar("command_anyway", default=False)
 
 
 def copying_here() -> str:
@@ -184,6 +185,21 @@ def note(sentence: str) -> None:
     commands = CURRENT.get()
     if commands is not None and sentence not in commands.notes:
         commands.notes.append(sentence)
+
+
+def is_anyway() -> bool:
+    """A person said to go ahead although the computer would refuse (`anyway`)."""
+    return _ANYWAY.get()
+
+
+@contextlib.contextmanager
+def anyway(flag: bool = True) -> Iterator[None]:
+    """For a restart a person approved knowing what it cuts off."""
+    token = _ANYWAY.set(flag)
+    try:
+        yield
+    finally:
+        _ANYWAY.reset(token)
 
 
 def ended() -> bool:
