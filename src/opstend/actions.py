@@ -4714,7 +4714,9 @@ class LiveBackend:
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
+        from opstend.core.models import Host
         from opstend.workloads import manager
+        from opstend.workloads.backends import publishes_on_host
         from opstend.workloads.backups import data_is_gone, missing_data
 
         if not wl.host_id or wl.host_id not in self.linux:
@@ -4727,6 +4729,9 @@ class LiveBackend:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
+        if not publishes_on_host(wl):  # a guest made again while stopped took them along
+            host = shown(self.store, Host.model_validate(self.store.get("host", wl.host_id)))
+            await manager.forward_ports(wl, runner, wl.bind(host.address))
         failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))

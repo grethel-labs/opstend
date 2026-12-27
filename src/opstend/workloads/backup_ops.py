@@ -1834,7 +1834,9 @@ class BackupOps:
                     record, target, side, storage, self.pull, key=key, before_start=always
                 )
             else:
-                outcome = await trials.observe(target, side.runner, [])
+                outcome = await trials.observe(
+                    target, side.runner, [], bind=target.address or side.address
+                )
                 if not outcome.ok:
                     raise RuntimeError(explain(outcome))
         except Exception as exc:

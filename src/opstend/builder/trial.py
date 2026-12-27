@@ -213,10 +213,20 @@ def _unstable(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list
 
 
 async def observe(
-    w: Workload, runner: Runner, hidden: list[str], settle: float = SETTLE_SECONDS
+    w: Workload,
+    runner: Runner,
+    hidden: list[str],
+    settle: float = SETTLE_SECONDS,
+    *,
+    bind: str | None = None,
 ) -> Outcome:
-    """Check running containers, wait, and check again. `hidden` values never leave in logs."""
+    """Check running containers, wait, and check again. `hidden` values never leave in logs.
+    `bind`: the host's address, after containers or machines were replaced or started
+    again. Where the ports are passed on by forwarders, those are made first: they are
+    watched with the rest."""
     outcome = Outcome()
+    if bind is not None and not publishes_on_host(w):
+        await manager.forward_ports(w, runner, w.bind(bind))
     outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)

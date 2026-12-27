@@ -1231,7 +1231,8 @@ class UpdateOps(BackupOps):
         if not back:
             await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
         await backend.execute(plan, side.runner, self.vault)
-        outcome = await trials.observe(target, side.runner, await self._hidden(target))
+        hidden = await self._hidden(target)
+        outcome = await trials.observe(target, side.runner, hidden, bind=host.address)
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
         # Running is not enough: the data must still be the application's to write. First,

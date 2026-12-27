@@ -2449,6 +2449,68 @@ async def test_a_restored_container_of_proxmox_gets_its_forwarders_before_it_is_
     assert "forward notes" not in log, "Podman publishes the ports itself"
 
 
+async def test_a_changed_container_of_proxmox_gets_its_forwarders_before_it_is_watched(
+    monkeypatch,
+):
+    """Seen live: every update and settings change of an application reachable in the LAN
+    failed, because removing the old guest took the forwarders along."""
+    from opstend.builder import trial
+    from opstend.workloads import update_ops
+
+    there = []
+
+    class Guests(Containers):
+        async def states(self, runner, names, **_kw):
+            return {n: SimpleNamespace(running=True, status="running", restarts=0) for n in names}
+
+        async def log_tail(self, runner, name, lines=60):
+            return ""
+
+        async def remove(self, w, runner, purge):
+            there.clear()
+
+        async def execute(self, *_a, **_kw):
+            return None
+
+    class Forwarders:
+        async def run(self, argv, **_kw):
+            found = "running|0|0|false" if there and "-in-" in argv[-1] else ""
+            return SimpleNamespace(code=0 if found else 125, stdout=found, stderr="")
+
+    async def passed(*_a, **_kw):
+        return [{"ok": True}]
+
+    async def forward(*_a):
+        there.append(True)
+
+    async def nothing(*_a, **_kw):
+        return []
+
+    fake = Guests([])
+    side = SimpleNamespace(runner=Forwarders(), address="10.0.0.1")
+    w = app(runtime="proxmox-lxc")
+    monkeypatch.setattr(trial, "backend_for", lambda _w: fake)
+    monkeypatch.setattr(trial, "SETTLE_SECONDS", 0)
+    monkeypatch.setattr(trial.asyncio, "sleep", nothing)
+    monkeypatch.setattr(trial.manager, "smoke_tests", passed)
+    monkeypatch.setattr(trial.manager, "forward_ports", forward)
+    monkeypatch.setattr(trial.manager, "verify_ingress", nothing)
+    monkeypatch.setattr(update_ops.apply_settings, "apply_all", nothing)
+
+    async def prepared(*_a, **_kw):
+        return fake, [], side
+
+    ops = SimpleNamespace(
+        _prepared=prepared,
+        side=lambda _h: (None, SimpleNamespace(address="10.0.0.1")),
+        _hidden=nothing,
+        _pass_on=nothing,
+        vault=None,
+    )
+    await update_ops.UpdateOps._switch(ops, w, w, back=True)
+    assert there, "the forwarders are there when it is watched"
+
+
 def test_a_restore_keeps_the_application_in_the_runtime_it_is_in_now():
     """Seen live: a backup made in a Proxmox container, restored after the move to Podman,
     took the application back there and over the old copy that was kept."""

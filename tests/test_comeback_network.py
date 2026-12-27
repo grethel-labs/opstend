@@ -14,7 +14,8 @@ from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
-from opstend.workloads import comeback
+from opstend.workloads import apply_settings, backends, comeback, manager
+from opstend.workloads.models import Workload
 from test_app_updates import Updating, setup
 from test_backups import app
 
@@ -531,3 +532,38 @@ async def test_kept_data_of_only_some_volumes_is_still_data(monkeypatch):
     with pytest.raises(RuntimeError) as gone:
         await backend.call("workload.deploy", deploy)
     assert "not on its host" in str(gone.value)
+
+
+async def test_a_started_container_of_proxmox_gets_its_forwarders_before_it_is_checked(
+    monkeypatch,
+):
+    """A change made while it was stopped replaced the guest, and that took them along."""
+    _log, store, backend = backend_with(monkeypatch)
+    said = []
+
+    class Guest:
+        def units(self, w):
+            return [w.id]
+
+        async def restart(self, runner, units, check=True):
+            said.append("start")
+            return Result(units, 0, "", "")
+
+    async def forward(*_a):
+        said.append("forward")
+
+    async def checks(*_a, **_kw):
+        said.append("check")
+        return []
+
+    async def nothing(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(actions, "backend_for", lambda *_a: Guest())
+    monkeypatch.setattr(backends, "publishes_on_host", lambda _w: False)
+    monkeypatch.setattr(manager, "forward_ports", forward)
+    monkeypatch.setattr(manager, "smoke_tests", checks)
+    monkeypatch.setattr(apply_settings, "apply_all", nothing)
+    wl = Workload.model_validate(store.get("workload", "notes"))
+    await backend._start_app(wl)
+    assert said == ["start", "forward", "check"]
