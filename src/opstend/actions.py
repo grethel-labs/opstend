@@ -60,6 +60,7 @@ from opstend.workloads import (
     apply_settings,
     closeoff,
     going_back,
+    kept,
     locations,
     outside,
     requirements,
@@ -3189,6 +3190,7 @@ class DemoBackend:
             doc.update(state="deploying", host_id=p.get("host") or doc.get("host_id"))
             s.put("workload", doc["id"], doc)
             await self._wait(3)
+            s.delete(kept.KIND, doc["id"])
             for svc in doc["services"]:
                 gid = f"{doc['host_id']}:podman:{doc['id']}-{svc['name']}"
                 s.put(
@@ -3268,7 +3270,15 @@ class DemoBackend:
                     if b.get("workload_id") == doc["id"]:
                         s.delete("backup", b["id"])
             doc["state"] = "removed"
+            doc["has_data"] = not p.get("purge") and any(
+                x.get("volumes") for x in doc.get("services") or []
+            )
             s.put("workload", doc["id"], doc)
+            if kept.holds(doc):
+                note = {"id": doc["id"], "record": doc, "at": datetime.now(UTC).isoformat()}
+                s.put(kept.KIND, doc["id"], note)
+            else:
+                s.delete(kept.KIND, doc["id"])
         return {}
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
@@ -4032,7 +4042,7 @@ class LiveBackend:
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):
                     raise RuntimeError(data_is_gone(gone))
-            if p.get("fresh") and (
+            if (p.get("fresh") or p.get("kept")) and (
                 refusal := await manager.port_refusal(
                     wl, host, runner, [x for x in peers.values() if x.id != wl.id]
                 )
@@ -4145,6 +4155,7 @@ class LiveBackend:
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
             doc["never_held_data"] = False  # its volumes are there, and its own
+            await kept.forget(self.write, self.store, wl.id)  # the record holds it all
             if wiring:
                 await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
@@ -4306,12 +4317,14 @@ class LiveBackend:
             doc["has_data"] = False
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
+            await kept.forget(self.write, self.store, wl.id)
             await comeback.release(self.write, wl.id)  # nothing is left to hold
             done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
             if NOTE in done and NOTE in note:
                 done[NOTE] = joined([note[NOTE], done[NOTE]], " ")
             return {**note, **done}
         await self._save_workload(doc)
+        await kept.remember(self.write, self.store, doc)  # since when
         await comeback.release(self.write, wl.id)
         return note
 

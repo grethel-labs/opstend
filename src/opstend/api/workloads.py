@@ -906,6 +906,22 @@ def routes(
         found = chosen(req)
         if by_a_tool(s, request):  # before a button is offered that could never be pressed
             typed_by_a_person(found, req.settings, req.secrets)
+        if record := kept_record(req):
+            w, _, info, problems = await plan_again(record, req, found)
+            note = rt.store.get(kept.KIND, w.id) or {}
+            return {
+                **info,
+                "host": None if problems else info["host"],
+                "problems": list(dict.fromkeys(problems)),
+                "runtimes": [],
+                "runtime": w.runtime or "",
+                "kept": {
+                    "since": note.get("at"),
+                    "host": name_of(rt.store, str(w.host_id)),
+                    "version": w.adapter_version,
+                    "machine": str((w.guest or {}).get("name") or ""),
+                },
+            }
         if req.subscriptions:  # refused here as installing would refuse it; nothing is read
             checked(found, req.subscriptions, s)
             req = req.model_copy(update={"settings": {
@@ -1119,6 +1135,86 @@ def routes(
         }
         return req.model_copy(update=update), taken.sources
 
+    def kept_record(req: manager.InstallRequest) -> dict[str, Any] | None:
+        """The removed application under this name whose data is there to take up again.
+        A sandbox has a name of its own and starts empty."""
+        if req.environment == Environment.SANDBOX:
+            return None
+        return kept.find(rt.store, req.id)
+
+    async def plan_again(
+        record: dict[str, Any], req: manager.InstallRequest, found: Adapter
+    ) -> tuple[Workload, Adapter, dict[str, Any], list[str]]:
+        """What taking up the kept data would do, and what stands against it."""
+        w = kept.revived(record, req.address)
+        problems = kept.contradictions(rt, w, req, found) + kept.missing(rt, w)
+        adapter_def = redefine.definition(w, rt.adapters().get(w.adapter or "")) or found
+        others = [x for x in workloads() if x.id != w.id and x.state != WorkloadState.REMOVED]
+        machine = bool(w.guest)
+        info = manager.preview(
+            w, adapter_def, hosts(), others, None if machine else await listening(w.host_id)
+        )
+        if machine:  # it is switched off until the job starts it: its server counts
+            server = next(
+                (h for h in hosts() if h.id == vm_guests.server_host(rt, w.guest or {})), None
+            )
+            info["host"] = w.host_id
+            if server is not None:
+                problems += kept.room(w, server, others)
+        else:
+            problems += info["problems"]
+        return w, adapter_def, info, problems
+
+    async def stage_again(
+        record: dict[str, Any],
+        req: manager.InstallRequest,
+        s: Any,
+        found: Adapter,
+        *,
+        deploy: dict[str, Any] | None,
+    ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
+        """`stage` for a name whose data was kept: the application as it was."""
+        during_removal(req.id, record)
+        w, adapter_def, _, problems = await plan_again(record, req, found)
+        if problems:
+            raise HTTPException(409, joined(dict.fromkeys(problems), " "))
+        blocked, used = uses.preview(rt, w)
+        if blocked:
+            raise HTTPException(409, str(blocked))
+        w.created_by = s.user
+        note = rt.store.get(kept.KIND, w.id) or {}
+        await kept.remember(rt.write, rt.store, rt.store.get("workload", w.id))
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+        rt.audit.record(
+            s.user, "workload.create", f"workload/{w.id}",
+            detail={"adapter": w.adapter, "environment": w.environment, "kept_data": True},
+        )  # fmt: skip
+        publish, notes = await entry_service.steps_for(rt.entry_ctx(), w, s.user)
+        params = {**(deploy or {}), "workload": w.id, "host": w.host_id, "kept": True}
+        if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+            params["opens"] = opens.model_dump()
+        since = str(note.get("at") or "")[:10]
+        said = (
+            tr(
+                "{name} gets its old data back and is set up as it was when it was removed "
+                "on {date}: version {version}, the same settings and passwords. Change "
+                "settings or update it afterwards.",
+                name=w.name, date=since, version=w.adapter_version or "–",
+            )
+            if since
+            else tr(
+                "{name} gets its old data back and is set up as it was when it was removed: "
+                "version {version}, the same settings and passwords. Change settings or "
+                "update it afterwards.",
+                name=w.name, version=w.adapter_version or "–",
+            )
+        )  # fmt: skip
+        reason = sentences([said, *await guest_reach.notes(rt, w, str(w.host_id)), *notes, *used])
+        steps = [Step(action="workload.deploy", params=params)]
+        return w, (steps, [Step(action="publication.publish", params=p) for p in publish]), reason
+
     async def stage(
         req: manager.InstallRequest,
         s: Any,
@@ -1131,6 +1227,8 @@ def routes(
         """Check one installation, seal its secrets and store the application to be
         deployed: its deployment steps, the steps that publish it, and why it is safe."""
         found = chosen(req)
+        if record := kept_record(req):
+            return await stage_again(record, req, s, found, deploy=deploy)
         req, assessed = assessed_request(req, found)
         if req.assessment:
             images = assessed

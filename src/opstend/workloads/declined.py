@@ -51,7 +51,8 @@ async def after_rejection(rt: Runtime, job: Job) -> None:
     if job.state != JobState.REJECTED:
         return
     for step in job.steps:
-        if step.action != "workload.deploy" or not step.params.get("fresh"):
+        new = step.params.get("fresh") or step.params.get("kept")
+        if step.action != "workload.deploy" or not new:
             continue
         workload_id = str(step.params.get("workload", ""))
         if workload_id and not waiting_jobs(rt, workload_id, besides=job.id):

@@ -1,11 +1,14 @@
 """An application removed with its data kept finds that data again (#955). Nothing that
 happens to a new installation under its name loses the way back to it."""
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import TERMINAL
 from opstend.runtime import Runtime
 
 
@@ -28,6 +31,14 @@ def put(demo, kind, doc_id, data):
     demo.portal.call(demo.rt.write, {"op": "put", "kind": kind, "id": doc_id, "data": data})
 
 
+def wait(demo, job_id):
+    for _ in range(500):
+        if demo.rt.engine.get(job_id).state in TERMINAL:
+            return
+        time.sleep(0.02)
+    raise AssertionError(demo.rt.engine.get(job_id).state)
+
+
 def removed_with_data(demo, **more):
     """`safe` as a removal that keeps its data leaves it."""
     job = ask(demo).json()
@@ -45,7 +56,7 @@ def secrets_of(demo):
 def test_a_rejected_installation_leaves_the_removed_application_and_its_data_findable(demo):
     before = removed_with_data(demo)
     sealed = secrets_of(demo)
-    job = ask(demo).json()
+    job = again(demo).json()
     assert demo.post(f"/api/jobs/{job['id']}/reject", json={}).status_code == 200
     assert demo.rt.store.get("workload", "safe") == before
     assert secrets_of(demo) == sealed
@@ -54,7 +65,7 @@ def test_a_rejected_installation_leaves_the_removed_application_and_its_data_fin
 def test_a_discarded_installation_leaves_the_removed_application_and_its_data_findable(demo):
     before = removed_with_data(demo)
     sealed = secrets_of(demo)
-    job = ask(demo).json()
+    job = again(demo).json()
     demo.portal.call(demo.rt.engine.withdraw, job["id"], "test")
     assert demo.post("/api/workloads/safe/discard").status_code == 200
     assert demo.rt.store.get("workload", "safe") == before
@@ -64,13 +75,103 @@ def test_a_discarded_installation_leaves_the_removed_application_and_its_data_fi
 def test_a_second_refused_job_under_the_name_changes_nothing_either(demo):
     before = removed_with_data(demo)
     for _ in range(2):
-        job = ask(demo).json()
+        job = again(demo).json()
         demo.post(f"/api/jobs/{job['id']}/reject", json={})
     assert demo.rt.store.get("workload", "safe") == before
 
 
 def test_the_note_carries_no_secret_value(demo):
     removed_with_data(demo)
-    ask(demo)
+    again(demo)
     note = demo.rt.store.get("kept-data", "safe")
     assert note["record"]["secrets"] and "sealed" not in str(note) and "'x'" not in str(note)
+
+
+def again(demo, **more):
+    """What a person sends who installs under the name of a removed application."""
+    request = {"adapter": "vaultwarden", "id": "safe", "name": "safe",
+               "environment": "production", **more}  # fmt: skip
+    return demo.post("/api/workloads", json=request)
+
+
+def test_installing_again_takes_the_old_data(demo):
+    before = removed_with_data(demo)
+    sealed = secrets_of(demo)
+    job = again(demo)
+    assert job.status_code == 200, job.text
+    now = demo.rt.store.get("workload", "safe")
+    for field in ("secrets", "host_id", "guest", "adapter_version", "services", "has_data"):
+        assert now.get(field) == before.get(field), field
+    assert now["state"] == "draft" and secrets_of(demo) == sealed
+    step = next(s for s in job.json()["steps"] if s["action"] == "workload.deploy")
+    assert step["params"]["kept"] is True and "fresh" not in step["params"]
+    assert "old data" in job.json()["reason"]
+
+
+def test_the_application_runs_again_and_nothing_is_noted_apart_any_more(demo):
+    removed_with_data(demo)
+    job = again(demo).json()
+    assert demo.post(f"/api/jobs/{job['id']}/approve", json={}).status_code == 200
+    wait(demo, job["id"])
+    assert demo.rt.store.get("workload", "safe")["state"] == "running"
+    assert demo.rt.store.get("kept-data", "safe") is None
+
+
+def test_refusing_to_take_the_old_data_leaves_it(demo):
+    before = removed_with_data(demo)
+    sealed = secrets_of(demo)
+    job = again(demo).json()
+    demo.post(f"/api/jobs/{job['id']}/reject", json={})
+    assert demo.rt.store.get("workload", "safe") == before and secrets_of(demo) == sealed
+
+
+@pytest.mark.parametrize(
+    ("given", "named"),
+    [
+        ({"secrets": {"admin_token": "another"}}, "admin_token"),
+        ({"host": "host-that-is-not-its-own"}, "safe"),
+        ({"adapter": "whoami"}, "safe"),
+    ],
+)
+def test_what_does_not_fit_the_old_data_is_refused_and_changes_nothing(demo, given, named):
+    before = removed_with_data(demo)
+    refused = again(demo, **given)
+    assert refused.status_code == 409, refused.text
+    assert named in refused.json()["detail"]
+    assert demo.rt.store.get("workload", "safe") == before
+
+
+def test_old_data_without_one_of_its_passwords_is_not_started(demo):
+    removed_with_data(demo)
+    for secret_id in secrets_of(demo):
+        demo.portal.call(demo.rt.write, {"op": "delete", "kind": "secret", "id": secret_id})
+    refused = again(demo)
+    assert refused.status_code == 409 and "admin_token" in refused.json()["detail"].lower()
+
+
+def test_old_data_whose_computer_is_gone_is_refused(demo):
+    before = removed_with_data(demo)
+    demo.portal.call(
+        demo.rt.write, {"op": "delete", "kind": "host", "id": before["host_id"]}
+    )
+    assert again(demo).status_code == 409
+
+
+def test_the_preview_says_that_the_old_data_is_taken(demo):
+    removed_with_data(demo)
+    request = {"adapter": "vaultwarden", "id": "safe", "name": "safe",
+               "environment": "production"}  # fmt: skip
+    seen = demo.post("/api/workloads/preview", json=request).json()
+    assert seen["kept"]["version"] and seen["problems"] == []
+    assert seen["host"] == demo.rt.store.get("workload", "safe")["host_id"]
+
+
+def test_while_a_node_is_older_the_old_data_is_left_alone(demo, monkeypatch):
+    """An older leader that refuses such a job would delete the old passwords."""
+    from opstend.workloads import holdback
+
+    before = removed_with_data(demo)
+    monkeypatch.setattr(holdback, "old_nodes", lambda *a, **k: ["node-b"])
+    refused = again(demo)
+    assert refused.status_code == 409 and "node-b" in refused.json()["detail"]
+    assert demo.rt.store.get("workload", "safe") == before

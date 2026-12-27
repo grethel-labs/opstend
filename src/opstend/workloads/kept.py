@@ -11,10 +11,24 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from opstend.core.host_names import name_of
+from opstend.core.models import Host
 from opstend.core.store import Store
+from opstend.i18n import tr
+from opstend.workloads import guests, holdback
+from opstend.workloads.backends import vm
+from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.plan import MEMORY_SHARE, Reserved, memory_committed, reservations
 
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+    from opstend.workloads.catalog import Adapter
+    from opstend.workloads.manager import InstallRequest
+
+# In a node's feature list: it leaves kept secrets alone when such an installation is refused.
+FEATURE = "kept-data"
 KIND = "kept-data"
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
@@ -40,6 +54,21 @@ async def remember(write: Write, store: Store, doc: dict[str, Any] | None) -> No
     await write({"op": "put", "kind": KIND, "id": doc["id"], "data": data})
 
 
+def find(store: Store, workload_id: str) -> dict[str, Any] | None:
+    """The record of the removed application `workload_id` whose data is still there. A
+    leader of an earlier version may have taken the record itself away: then the note."""
+    doc = store.get("workload", workload_id)
+    if holds(doc):
+        return doc
+    note = store.get(KIND, workload_id) if doc is None else None
+    return note["record"] if note else None
+
+
+async def forget(write: Write, store: Store, workload_id: str) -> None:
+    if store.get(KIND, workload_id) is not None:
+        await write({"op": "delete", "kind": KIND, "id": workload_id})
+
+
 def secrets_of(store: Store, workload_id: str) -> set[str]:
     """The secrets the kept data was made with."""
     found = store.get(KIND, workload_id) or {}
@@ -61,3 +90,124 @@ async def drop_draft(write: Write, store: Store, workload_id: str) -> None:
     else:
         data = before["record"]
         await write({"op": "put", "kind": "workload", "id": workload_id, "data": data})
+
+
+def revived(record: dict[str, Any], address: str | None) -> Workload:
+    """The application as it was removed, ready to be deployed again: the same version,
+    settings, secrets, data, computer and machine. Only its own address may differ."""
+    w = Workload.model_validate(
+        record | ({"address": address} if address else {}) | {"message": "", "i18n": {}}
+    )
+    w.state, w.started_at, w.expires_at = WorkloadState.DRAFT, None, None
+    w.never_held_data = False
+    return w
+
+
+def _same(w: Workload, adapter: Adapter, name: str, value: Any) -> bool:
+    if isinstance(value, bool):
+        value = "true" if value else "false"
+    held = w.settings.get(name)
+    if held is None:  # it was left to the adapter's own value
+        held = next((s.default for s in adapter.settings if s.name == name), None)
+        if isinstance(held, bool):
+            held = "true" if held else "false"
+    return str(held) == str(value)
+
+
+def _host_name(rt: Runtime, host_id: str) -> str:
+    return name_of(rt.store, host_id)
+
+
+def missing(rt: Runtime, w: Workload) -> list[str]:
+    """What keeps the kept data from being taken up again, in words."""
+    out = []
+    if gone := sorted(n for n, i in w.secrets.items() if rt.store.get("secret", i) is None):
+        out.append(
+            tr(
+                "The data of {name} was made with passwords or keys that OpsTend no longer "
+                "has: {names}. Restore the data from a backup, or delete it.",
+                name=w.name,
+                names=", ".join(gone),
+            )
+        )
+    server = guests.server_host(rt, w.guest) if w.guest else str(w.host_id)
+    if rt.store.get("host", str(w.host_id)) is None or rt.store.get("host", server) is None:
+        out.append(
+            tr(
+                "The computer that holds the data of {name} is no longer part of the fleet. "
+                "Add it again, or restore from a backup under another name.",
+                name=w.name,
+            )
+        )
+    if old := holdback.old_nodes(rt, FEATURE):
+        out.append(
+            tr(
+                "Update OpsTend on these nodes first: {names}. An older one could lose the "
+                "passwords of the old data.",
+                names=", ".join(old),
+            )
+        )
+    return out
+
+
+def room(w: Workload, server: Host, others: list[Workload]) -> list[str]:
+    """Whether the server of a kept virtual machine has the memory to start it again."""
+    held = reservations(others).get(server.id, Reserved())
+    free = int(server.capacity.memory_mb * MEMORY_SHARE) - memory_committed(server, held)
+    needed = vm.size_for(w).memory_mb
+    if server.capacity.memory_mb <= 0 or free >= needed:
+        return []
+    return [
+        tr(
+            "{host} has only {free} MB memory free, and the machine of {name} needs "
+            "{needed} MB. Stop or move something there, then install again.",
+            host=server.name,
+            free=max(free, 0),
+            name=w.name,
+            needed=needed,
+        )
+    ]
+
+
+def contradictions(rt: Runtime, w: Workload, req: InstallRequest, adapter: Adapter) -> list[str]:
+    """What the request asks that the kept data does not allow, in words."""
+    if adapter.id != w.adapter:
+        return [
+            tr(
+                "The data kept under the name {name} is of another application. Choose "
+                "another name, or delete that data first.",
+                name=w.name,
+            )
+        ]
+    given = req.model_fields_set
+    differs = sorted(
+        {
+            *req.secrets,
+            *(k for k, v in req.settings.items() if v is not None and not _same(w, adapter, k, v)),
+        }
+    )
+    if "subscriptions" in given and req.subscriptions and req.subscriptions != w.subscriptions:
+        differs = sorted({*differs, *req.subscriptions})
+    if "runtime" in given and req.runtime and req.runtime != w.runtime:
+        differs.append("runtime")
+    out = []
+    if differs:
+        out.append(
+            tr(
+                "{name} is installed with its old data as it was. Leave these out, and change "
+                "them afterwards: {names}. Or choose another name to start without the data.",
+                name=w.name,
+                names=", ".join(differs),
+            )
+        )
+    server = (w.guest or {}).get("host") == w.host_id and w.guest
+    if req.host and not server and req.host != w.host_id:
+        out.append(
+            tr(
+                "The data of {name} is on {host}: it can only be installed there again. "
+                "Move it afterwards, or choose another name to start without the data.",
+                name=w.name,
+                host=_host_name(rt, str(w.host_id)),
+            )
+        )
+    return out
