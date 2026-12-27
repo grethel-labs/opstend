@@ -143,7 +143,7 @@ from opstend.selfmanage import own_update
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
-from opstend.workloads import holdback, operations, subscribed
+from opstend.workloads import guest_door, holdback, operations, subscribed
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
 from opstend.zorec.assistant import Mode
@@ -2336,6 +2336,47 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             rt, request, s, "controllers", {"may": body.may}, lambda: found, subject=node_id,
             read_at=f"{request.url.path}?may={str(body.may).lower()}",
         )  # fmt: skip
+
+    @app.get("/api/cluster/nodes/{node_id}/port")
+    async def node_port(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:
+        """For a node in a virtual machine: whether the leader gets through to it, and why
+        not. `open`: the one job opens the server's firewall."""
+        found = guest_door.state(rt.store, node_id)
+        if found is None:
+            return {"text": "", "open": False}
+        said = {
+            "leader": name_of_node(rt.raft.leader_id or ""),
+            "node": name_of_node(node_id),
+        }
+        if not found["shut"]:
+            return {"text": tr("{leader} does not get through to {node}.", **said), "open": False}
+        text = tr(
+            "{leader} does not get through to {node}: a firewall on {server} keeps the way shut.",
+            server=name_of_node(found["server"]),
+            **said,
+        )
+        return {"text": text, "open": True}
+
+    def name_of_node(node_id: str) -> str:
+        return str((rt.store.get("node", node_id) or {}).get("name") or node_id)
+
+    @app.post("/api/cluster/nodes/{node_id}/port")
+    async def open_node_port(node_id: str, s: Session = Depends(admin)) -> Any:
+        """One job that opens the server's firewall for a node in one of its machines."""
+        if not (guest_door.state(rt.store, node_id) or {}).get("shut"):
+            raise HTTPException(409, tr("No firewall keeps the way to this node shut."))
+        created = await rt.engine.preview(
+            Job(
+                title="",
+                category="network",
+                target=f"node/{node_id}",
+                requested_by=s.user,
+                steps=[Step(action="cluster.open_node_port", params={"node": node_id})],
+            )
+        )
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return dump(created)
 
     @app.get("/api/cluster/nodes/{node_id}/removal")
     async def removal(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:

@@ -211,3 +211,42 @@ async def test_a_way_that_is_not_through_without_a_firewall_is_said_without_a_jo
     monkeypatch.setattr(guest_door, "_gets_through", probe)
     await guest_door.reconcile(rt)
     assert guest_door.state(rt.store, "opr-mqtt") == {"server": "server", "shut": False}
+
+
+@pytest.mark.parametrize("approved_by", ["policy", "", "labadmin"])
+async def test_only_a_person_opens_the_firewall_for_a_node(monkeypatch, approved_by):
+    from opstend import actions
+    from opstend.core.jobs import JobError
+
+    opened = []
+
+    async def guests(op, params):
+        opened.append((op, params))
+        return {"state": None}
+
+    backend = actions.LiveBackend.__new__(actions.LiveBackend)
+    backend.guests = guests
+    backend.store = SimpleNamespace(get=lambda kind, key: {"approved_by": approved_by})
+    params = {"node": "opr-mqtt", "job": "j1"}
+    if approved_by == "labadmin":
+        await backend._open_node_port(params)
+        assert opened == [("port", {"node": "opr-mqtt"})]
+    else:
+        with pytest.raises(JobError, match="person approves"):
+            await backend._open_node_port(params)
+        assert opened == []
+
+
+async def test_the_job_names_the_server_the_port_and_who_gets_through(monkeypatch):
+    from opstend import actions
+
+    rt, _ = fleet(monkeypatch, answer={"firewall": "ufw", "opened": False})
+
+    async def probe(*a):
+        return False
+
+    monkeypatch.setattr(guest_door, "_gets_through", probe)
+    await guest_door.reconcile(rt)
+    said = str(actions._node_port_effect(rt.store, {"node": "opr-mqtt"}))
+    for part in ("47500", "server", "10.0.0.1, 10.0.0.2", "opr-mqtt"):
+        assert part in said

@@ -267,6 +267,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/cluster/host-changes` | operator | Prepare a typed add, edit or remove request |
 | `GET /api/cluster/nodes/{node_id}/controller` | admin | What allowing or excluding this node as a controller would mean |
 | `PUT /api/cluster/nodes/{node_id}/controller` | admin | Allow or exclude a node as a controller |
+| `GET /api/cluster/nodes/{node_id}/port` | admin | For a node in a virtual machine: whether the leader gets through to it, and why not |
+| `POST /api/cluster/nodes/{node_id}/port` | admin | One job that opens the server's firewall for a node in one of its machines |
 | `GET /api/cluster/nodes/{node_id}/removal` | admin | What stands in the way of removing a node, and what removing it would do |
 | `POST /api/cluster/nodes/{node_id}/remove` | admin | Previews removing a node from the cluster |
 | `POST /api/cluster/tokens` | admin (web app only unless allowed for API tokens) | A one-time connection code for a new node, valid for 30 minutes |
@@ -2994,6 +2996,27 @@ Body (`ControllerChoice`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `may` | boolean | **required** |  |
+
+### `GET /api/cluster/nodes/{node_id}/port`
+
+For a node in a virtual machine: whether the leader gets through to it, and why
+not. `open`: the one job opens the server's firewall.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
+
+### `POST /api/cluster/nodes/{node_id}/port`
+
+One job that opens the server's firewall for a node in one of its machines.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `node_id` | path | string | yes |
 
 ### `GET /api/cluster/nodes/{node_id}/removal`
 

@@ -259,6 +259,7 @@ WITH_JOB = frozenset(
     {
         "opstend.self_update",
         "host.reboot",
+        "cluster.open_node_port",
         "host.update_vote",
         "host.update_vote_back",
         "host.update_apps_stop",
@@ -351,6 +352,7 @@ OWN_ENDPOINT = frozenset(
         SCOPED_OPERATION,
         "cluster.add_node",
         "cluster.edit_node",
+        "cluster.open_node_port",  # POST /api/cluster/nodes/{node_id}/port
         "cluster.remove_node",
         "cluster.replace_node",
         "core.move_back",
@@ -428,6 +430,7 @@ ADMIN_ONLY = frozenset(
         "subscriptions.vault.disconnect",
         "cluster.add_node",
         "cluster.edit_node",
+        "cluster.open_node_port",  # POST /api/cluster/nodes/{node_id}/port
         "cluster.remove_node",
         "core.move_back",
         "core.move_cleanup",
@@ -1824,6 +1827,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 router=_name(store, "host", p["host"]),
             ),
         ),
+        "cluster.open_node_port": (
+            Category.NETWORK,
+            lambda p: _node_port_effect(store, p),
+        ),
         "cluster.remove_node": (
             Category.POWER,
             lambda p: tr(
@@ -2168,6 +2175,26 @@ def _guards_facts(s: Store) -> Any:
     return [guard.seen(s).get("provider"), guard.wanted(s, {})]
 
 
+def _node_port_facts(p: dict[str, Any], s: Store) -> Any:
+    from opstend.workloads import guest_door
+
+    record = guest_door.record(s, p["node"])
+    return [record.get(k) for k in ("server", "port", "sources")]
+
+
+def _node_port_effect(store: Store, p: dict[str, Any]) -> str:
+    """The server, the port and who gets through, before a person approves."""
+    server, port, sources = _node_port_facts(p, store)
+    return tr(
+        "Open TCP port {port} in the firewall of {server}, for these addresses only: "
+        "{sources}. Your other nodes reach {node} through it.",
+        port=port,
+        server=_name(store, "node", server),
+        sources=", ".join(sources or []),
+        node=_name(store, "node", p["node"]),
+    )
+
+
 def _removal_facts(p: dict[str, Any], s: Store) -> Any:
     """What the preview showed: the node, what runs on it and what it keeps."""
     node = s.get("node", p["node"]) or {}
@@ -2324,6 +2351,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "emergency.grant": _emergency_facts,
     "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
     SHARE_TYPED: lambda p, s: [shares_typed(s)],
+    "cluster.open_node_port": lambda p, s: _node_port_facts(p, s),
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
     "adapter.image": _image_facts,
@@ -3211,6 +3239,8 @@ class LiveBackend:
             if self.secret_access is not None:
                 # The node the application goes to may read its secrets before it starts.
                 await self.secret_access()
+        if action == "cluster.open_node_port":
+            return await self._open_node_port(p)
         if action == "cluster.remove_node":
             return dict(await self.remove_node(p["node"]))
         if action.startswith("secrets."):
@@ -3971,6 +4001,19 @@ class LiveBackend:
             return {**note, **done}
         await self._save_workload(doc)
         return note
+
+    async def _open_node_port(self, p: dict[str, Any]) -> dict[str, Any]:
+        """Open a server's firewall for a node in one of its machines (`guest_door`);
+        only where a person approved it. A policy opens nothing."""
+        job = self.store.get("job", str(p.get("job"))) or {}
+        if job.get("approved_by") in (None, "", "policy"):
+            raise JobError(
+                tr("A firewall is opened only where a person approves the job; nothing was.")
+            )
+        found = await self.guests("port", {"node": p["node"]})
+        if found.get("state"):
+            raise JobError(tr("The way to the node is still not through."))
+        return {}
 
     async def _emptied(self, workload: str, done: dict[str, Any]) -> dict[str, Any]:
         """A removal with data is not done while machines that answer still hold backups of

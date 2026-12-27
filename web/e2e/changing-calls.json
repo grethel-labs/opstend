@@ -22,6 +22,7 @@
       "POST /api/adapter-builds/{}/continue",
       "POST /api/catalog/{}/{}",
       "POST /api/cluster/host-changes",
+      "POST /api/cluster/nodes/{}/port",
       "POST /api/cluster/nodes/{}/remove",
       "POST /api/directory/setup",
       "POST /api/directory/vm",

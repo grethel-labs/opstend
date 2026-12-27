@@ -86,12 +86,17 @@ def _sources(
     return sorted(found)
 
 
+def record(store: Any, node_id: str) -> dict[str, Any]:
+    """What is known of the port that leads to this node; {} without one."""
+    return _records(store).get(node_id) or {}
+
+
 def state(store: Any, node_id: str) -> dict[str, Any] | None:
     """Why the leader does not get through to that node's port; None while it does."""
-    record = _records(store).get(node_id) or {}
-    if not record.get("unreached"):
+    found = record(store, node_id)
+    if not found.get("unreached"):
         return None
-    return {"server": record["server"], "shut": bool(record.get("shut"))}
+    return {"server": found["server"], "shut": bool(found.get("shut"))}
 
 
 def can(store: Any, server: str) -> bool:
