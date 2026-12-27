@@ -6325,7 +6325,7 @@
  "it has Podman {have}, {needed} or newer is needed": "dort läuft Podman {have}, nötig ist {needed} oder neuer",
  "it has no data for {ecosystem}": "er hat keine Daten für {ecosystem}",
  "it has several names": "sie hat mehrere Namen",
- "it is a container itself and has no user ids to give applications of their own; choose the server it runs on, or a virtual machine": "er ist selbst ein Container und hat keine Benutzer-IDs, die er Anwendungen als eigene geben könnte; wähle den Server, auf dem er läuft, oder eine virtuelle Maschine",
+ "it is a container itself and has no user ids to give applications of their own; choose the server it runs on (on Proxmox VE, add it by running OpsTend's installer there), or a virtual machine": "er ist selbst ein Container und hat keine Benutzer-IDs, die er Anwendungen als eigene geben könnte; wähle den Server, auf dem er läuft (auf Proxmox VE nimmst du ihn auf, indem du dort den Installer von OpsTend ausführst), oder eine virtuelle Maschine",
  "it is a device, socket or pipe": "sie ist ein Gerät, Socket oder eine Pipe",
  "it is not a VM or container on a Proxmox VE that OpsTend manages, and its root file system has no supported snapper or ZFSBootMenu rollback setup": "es ist keine VM und kein Container auf einem von OpsTend verwalteten Proxmox VE und sein Wurzeldateisystem unterstützt weder Snapper- noch ZFSBootMenu-Rollback",
  "it is still loading its data": "er lädt seine Daten noch",

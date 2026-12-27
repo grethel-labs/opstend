@@ -397,7 +397,8 @@ def candidates(
                 "container",
                 tr(
                     "it is a container itself and has no user ids to give applications of "
-                    "their own; choose the server it runs on, or a virtual machine"
+                    "their own; choose the server it runs on (on Proxmox VE, add it by running "
+                    "OpsTend's installer there), or a virtual machine"
                 ),
             )
         if "role=directory" in h.tags:
