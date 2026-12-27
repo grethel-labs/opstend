@@ -28,7 +28,8 @@ set time** in the time zone of the maintenance window. A time in the past is ref
   policy's, and the page shows who moved it ("moved by"). The kill switch holds such a job
   even after you moved it. To run it anyway, open it and approve it yourself: you become its
   approver (`job.approve`) and it runs.
-- Jobs run in their usual order, one after another where they touch the same target.
+- Jobs run in their usual order, one after another where they touch the same target: what a
+  person approved goes before what the automation approved, otherwise the older one first.
 
 API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/start` and
 `POST /api/jobs/start` with `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`.
@@ -37,6 +38,10 @@ API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/
 A job a person prepared with a button Zorec offered says **Prepared by Zorec** on its page
 and in its `job.preview` entry of the log (`drafted_by`); the person stays the one who asked
 for it. What the job tells when it fails: [notifications](notifications.md).
+
+## A computer is restarted or updated alone
+
+A job that restarts a computer, installs its updates or updates OpsTend on it does not start while another job works on an application there, and such a job does not start while the computer is being restarted or updated. This includes virtual machines: whoever works on an application in one also counts as working on the machine under it. Jobs on different applications of one computer still run side by side. A waiting job says which computer and which job it waits for. What a person approved does not queue behind the automation's own jobs. A job that brings an application back after its computer failed only waits for the computer it goes to. There is no "start anyway": end the job that is in the way, if it must be now. If you end a job while a computer of it does not answer, that computer is no longer held for it; the others stay held until its command is over.
 
 ## End a running job
 

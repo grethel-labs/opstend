@@ -18,8 +18,9 @@ export const LATER = "data-later";
 const PATIENCE = 3000;
 
 export class PageLoading extends Error {
-  constructor() {
-    super("The page is still loading.");
+  /** `waited`: what was still to come, so that a failed run says why. */
+  constructor(waited = "") {
+    super(waited ? `The page is still loading: ${waited}.` : "The page is still loading.");
   }
 }
 
@@ -131,15 +132,28 @@ export class PageView {
   ready = async (): Promise<void> => {
     const end = performance.now() + PATIENCE;
     let there = false;
-    for (let before = -1; performance.now() < end; ) {
+    const first = this.register.changes;
+    let frames = 0;
+    for (let before = -1; performance.now() < end; frames++) {
       const now = this.register.changes;
       there = now === before && this.settled();
       if (there && (document.hidden || !inking())) return;
       before = this.settled() ? now : -1;
       await frame();
     }
-    if (!there) throw new PageLoading();
+    if (!there) throw new PageLoading(this.waitedFor(this.register.changes - first, frames));
   };
+
+  /** What keeps `ready` from answering, in words for a failed test. */
+  private waitedFor(changes: number, frames: number) {
+    const loading = document.querySelectorAll('[data-testid="loading"]').length;
+    return [
+      this.holds && `${this.holds} part(s) still hold the page`,
+      loading && `${loading} "Loading" shown`,
+      this.address !== location.hash && `the page stands at ${this.address}, the address is ${location.hash}`,
+      `${changes} change(s) of elements in ${frames} frame(s) at ${location.hash}`,
+    ].filter(Boolean).join("; ");
+  }
 
   /** Whether the page has drawn its address and holds its first data. */
   settled() {
