@@ -138,7 +138,7 @@ fetch() {
   url="$1"; dest="$2"; shown="${url%%\?*}"
   for pause in 5 15 0; do
     rm -f "$dest.part"
-    answer="$(curl -sSL --connect-timeout 20 -o "$dest.part" -w '%{http_code} %{url_effective}' "$url" 2>/dev/null)" && rc=0 || rc=$?
+    answer="$(curl -sSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$dest.part" -w '%{http_code} %{url_effective}' "$url" 2>/dev/null)" && rc=0 || rc=$?
     code="${answer%% *}"; FETCHED="${answer#* }"
     if [ "$rc" = 0 ] && [ "$code" = 200 ]; then mv -f "$dest.part" "$dest"; return 0; fi
     rm -f "$dest.part"
@@ -563,6 +563,13 @@ fi
 
 # The address of the guest is said, and can be changed, before anything is made: it is set
 # fixed, so a router that hands it out by DHCP would give it away a second time.
+valid_address() {
+  "$REL/bin/python" -I -c 'import ipaddress, sys
+text = sys.argv[1]
+face = ipaddress.IPv4Interface(text)
+sys.exit(not ("/" in text and face.ip.is_private and face.network.prefixlen <= 30))' "$1" 2>/dev/null
+}
+
 ask_address() {
   FOUND=""; GUEST_GATEWAY=""
   if PROBE="$(core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\"}")"; then
@@ -573,11 +580,13 @@ ask_address() {
   [ -n "$FOUND" ] || return 0   # making it says what is wrong
   say "OpsTend's $GUESTKIND gets the fixed address $FOUND (free now). Pick one your router"
   say "does not hand out by itself; --guest-address sets it without this question."
-  if [ -r /dev/tty ] && [ -t 2 ]; then
+  while [ -r /dev/tty ] && [ -t 2 ]; do
     printf 'Press Enter to take it, or type another one (like 192.168.1.50/24): ' >&2
     ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
-    [ -z "$ans" ] || FOUND="$ans"
-  fi
+    [ -n "$ans" ] || break
+    if valid_address "$ans"; then FOUND="$ans"; break; fi
+    say "$ans is not a private address with its prefix; it looks like 192.168.1.50/24"
+  done
   GUEST_ADDRESS="$FOUND"
 }
 
@@ -594,7 +603,11 @@ instead_on_server() {
 
 if [ "$GUEST" = "yes" ]; then
   ask_address
-  case "$GUEST_ADDRESS" in *[!0-9./]*) die "an address looks like 192.168.1.50/24" ;; esac
+  if [ -n "$GUEST_ADDRESS" ] && ! valid_address "$GUEST_ADDRESS"; then
+    # as with a no below: nothing of this run stays, the next one offers the guest again
+    [ "$WROTE_CONF" != "yes" ] || rm -f "$CONF/opstend.yaml"
+    die "--guest-address takes a private address with its prefix, like 192.168.1.50/24"
+  fi
   say "making OpsTend's own $GUESTKIND (a few minutes)"
   if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s","address":"%s","gateway":"%s"}' \
       "$GUESTKIND" "${SITE:-default}" "${GUEST_ADDRESS:-auto}" "$GUEST_GATEWAY" \
