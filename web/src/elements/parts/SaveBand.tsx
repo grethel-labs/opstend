@@ -45,7 +45,7 @@ export function SaveBand({ values, unsent, stays, onSave, ...props }: Props) {
   const [carried, setCarried] = useState<string | null>(null);
   const typed = JSON.stringify(values ?? null);
   const lost = unsent ?? (carried === typed ? 0 : props.changes);
-  useLeaving(lost, props.summary ?? tn("{count} change, not saved", "{count} changes, not saved", lost), stays, props.onDiscard);
+  useLeaving(lost, props.summary ?? tn("{count} change, not saved", "{count} changes, not saved", lost), stays, props.onDiscard, typed);
 
   const save = onSave && (async (): Promise<ActionResult> => {
     // A job that fails or is turned down took nothing: its values are only here again.
@@ -67,20 +67,32 @@ export function SaveBand({ values, unsent, stays, onSave, ...props }: Props) {
 }
 
 /** Sign the form in while leaving would lose something of it (../leave.ts). */
-function useLeaving(count: number, summary: string, stays: Props["stays"], drop: () => void) {
+function useLeaving(count: number, summary: string, stays: Props["stays"], drop: () => void, typed: string) {
   const form = useRef<Form>({ count, summary, stays: () => true, drop });
   const home = useRef("");
   form.current.count = count;
   form.current.summary = summary;
-  form.current.drop = drop;
+  // What was typed when leaving dropped the form, which signs it out (../leave.ts).
+  const droppedAs = useRef<string | null>(null);
+  form.current.drop = () => { droppedAs.current = typed; drop(); };
   form.current.stays = stays ?? ((hash) => pageOf(hash) === home.current);
   const holds = count > 0;
   useLayoutEffect(() => {
+    droppedAs.current = null;
     if (!holds) return;
     home.current = pageOf(location.hash);
     return addForm(form.current);
   }, [holds]);
-  useLayoutEffect(() => { if (holds) formsChanged(); }, [holds, count, summary]);
+  useLayoutEffect(() => {
+    if (!holds) return;
+    // A band whose "Discard" leaves something counted stays on the page: it signs in again as
+    // soon as something else is typed there. (The effect above takes it away as before.)
+    if (droppedAs.current !== null && droppedAs.current !== typed) {
+      droppedAs.current = null;
+      home.current = pageOf(location.hash);
+      addForm(form.current);
+    } else formsChanged();
+  }, [holds, count, summary, typed]);
 }
 
 function Band({ id, changes, save, onSave, onDiscard, busy, summary, status, details, onClose, children, ...data }: Omit<Props, "values" | "unsent" | "stays">) {

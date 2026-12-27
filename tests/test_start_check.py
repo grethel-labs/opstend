@@ -174,14 +174,17 @@ async def test_an_update_of_an_application_is_held_against_its_rule(fleet, rule,
     assert said in fleet.now(job).message
 
 
-async def test_a_rule_that_cannot_be_read_holds_the_job_back(fleet):
+async def test_a_rule_that_cannot_be_read_holds_the_job_back(fleet, caplog):
     fleet.app_rule(UpdatePolicy.AUTOMATIC)
     job = await fleet.update()
     fine = fleet.rt.store.get("workload", fleet.app.id)
     fleet.rt.store.put("workload", fine["id"], {**fine, "updates": "something new"})
-    fleet.gate.set()
-    await fleet.rt.dispatch()
+    await fleet.lane_frees()
     assert fleet.now(job).state == JobState.SCHEDULED and job.id not in fleet.ran
+    assert "cannot be read" in fleet.now(job).message
+    logged = [r for r in caplog.records if "update rule of job" in r.getMessage()]
+    assert len(logged) == 1, "once, not in every round"
     fleet.rt.store.put("workload", fine["id"], fine)
     await fleet.lane_frees()
     assert fleet.now(job).state == JobState.SUCCEEDED
+    assert "cannot be read" not in fleet.now(job).message

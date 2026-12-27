@@ -31,6 +31,11 @@ class Verdict:
     ask: bool = False
 
 
+def unreadable() -> str:
+    """What a job says while its rule cannot be read."""
+    return tr("Waits: the rule for updates cannot be read right now.")
+
+
 def check(store: Store, job: Job, reviews_ok: bool) -> Verdict | None:
     """None: it may start. Only for what the rules started and nobody has touched: not what
     a person prepared, approved or moved, and not what has begun already. Raises when a

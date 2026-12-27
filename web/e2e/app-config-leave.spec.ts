@@ -216,6 +216,7 @@ async function slowArrival(page: Page) {
   await page.addInitScript(() => addEventListener("hashchange", (event) => {
     if (!event.isTrusted || !(window as { slow?: boolean }).slow) return;
     event.stopImmediatePropagation();
+    (window as { held?: boolean }).held = true;
     setTimeout(() => dispatchEvent(new HashChangeEvent("hashchange")), 1000);
   }, { capture: true }));
 }
@@ -250,7 +251,8 @@ test("typed again on the page before it has moved on, leaving asks again", async
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Jobs/ }).click();
   await page.evaluate(() => { (window as { slow?: boolean }).slow = true; });
   await leaveIt(page).click();
-  await expect(page).toHaveURL(/#\/jobs$/);
+  // The address has changed and the page has not heard of it: only now does the delay end.
+  await page.waitForFunction(() => (window as { held?: boolean }).held);
   await page.evaluate(() => { (window as { slow?: boolean }).slow = false; });
   await page.goto(TAB);
   await field(page).selectOption("debug");

@@ -5704,6 +5704,7 @@
  "Waits until “{title}” is done.": "Wartet, bis „{title}“ fertig ist.",
  "Waits until “{title}” is done: it needs OpenBao, which this job stops.": "Wartet, bis „{title}“ fertig ist: Der Auftrag braucht OpenBao, das dieser Auftrag anhält.",
  "Waits: OpsTend has stopped OpenBao, which keeps the secrets, for “{title}”.": "Wartet: OpsTend hat OpenBao, das die Geheimnisse hält, für „{title}“ angehalten.",
+ "Waits: the rule for updates cannot be read right now.": "Wartet: Die Regel für Updates lässt sich gerade nicht lesen.",
  "Warning": "Warnung",
  "Watched for {seconds} seconds: {count} packet dropped as the change wanted, none that must get through. New connections came from: {networks}. This does not prove that every network gets through, only that nobody who tried was cut off.": "{seconds} Sekunden beobachtet: {count} Paket wie gewollt verworfen, keines, das durchkommen muss. Neue Verbindungen kamen aus: {networks}. Das beweist nicht, dass jedes Netz durchkommt, nur dass niemand ausgesperrt wurde, der es versucht hat.",
  "Watched for {seconds} seconds: {count} packets dropped as the change wanted, none that must get through. New connections came from: {networks}. This does not prove that every network gets through, only that nobody who tried was cut off.": "{seconds} Sekunden beobachtet: {count} Pakete wie gewollt verworfen, keines, das durchkommen muss. Neue Verbindungen kamen aus: {networks}. Das beweist nicht, dass jedes Netz durchkommt, nur dass niemand ausgesperrt wurde, der es versucht hat.",
