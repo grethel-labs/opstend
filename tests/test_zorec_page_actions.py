@@ -27,6 +27,11 @@ RAW = page(
     ),
     entry("off", "button", "Test", disabled="Nothing is changed.",
           actions=[{"name": "press", "effect": "look"}]),
+    entry("token", "secret", "API key",
+          actions=[{"name": "set", "effect": "draft", "by": "person"}]),
+    entry("locked", "field", "Address", disabled="It is locked.",
+          actions=[{"name": "set", "effect": "draft"}]),
+    entry("zorec/input", "field", "Question", actions=[{"name": "set", "effect": "draft"}]),
 )  # fmt: skip
 
 
@@ -87,7 +92,10 @@ def test_a_button_that_was_off_may_be_pressed_after_filling_in(client):
         ("page_mark", {"id": "made-up", "kind": "important"}, "no such element"),
         ("page_mark", {"id": "level", "kind": "shiny"}, "kind"),
         ("page_describe", {"id": "made-up"}, "no such element"),
-        ("fill_field", {"field": "approve", "value": "yes"}, "Only a person"),
+        ("page_invoke", {"id": "approve", "action": "approve", "input": "yes"}, "Only a person"),
+        ("page_invoke", {"id": "token", "action": "set", "input": "x"}, "Only a person"),
+        ("page_invoke", {"id": "locked", "action": "set", "input": "x"}, "It is locked."),
+        ("page_invoke", {"id": "zorec/input", "action": "set", "input": "x"}, "no such element"),
     ],
 )
 def test_what_the_page_does_not_offer_is_refused_and_the_model_hears_why(

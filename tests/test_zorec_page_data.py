@@ -65,18 +65,15 @@ def test_closed_values_and_facts_go_out():
     assert said(seen)["s"]["value"] == "true" and said(seen)["c"]["value"] == "Debug"
 
 
-def test_fields_of_a_page_that_has_not_moved_follow_the_same_rule():
+def test_fields_and_keys_as_pages_once_sent_them_do_not_go_out():
+    """Every page is made of elements now: `fields` and `elements` are not read any more."""
     raw = page(
-        fields=[
-            {"name": "host", "label": "Host", "value": TYPED},  # what an older app sends
-            {"name": "on", "label": "On", "value": "true", "closed": True},
-        ],
+        fields=[{"name": "host", "label": "Host", "value": TYPED}],
         elements=[{"key": "ai-save", "label": "Save"}],
     )
-    text = Page.read(raw).outline()
-    assert TYPED not in text and '"filled":20' in text and '"value":"true"' in text
-    assert "ai-save" in text
-    assert TYPED in Page.read(raw, share_typed=True).outline()
+    for share_typed in (False, True):
+        text = Page.read(raw, share_typed=share_typed).outline()
+        assert TYPED not in text and "ai-save" not in text and '"fields"' not in text
 
 
 def test_what_was_typed_into_the_address_is_typed_text_too():

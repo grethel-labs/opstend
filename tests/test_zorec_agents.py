@@ -168,7 +168,8 @@ def test_a_task_becomes_jobs_that_wait_for_a_person_and_the_question_is_noted(cl
     assert "waits until a person approves" in model.chats[0]["system"]
     # It has no app and no shell here.
     names = {t.name for t in model.chats[0]["tools"]}
-    assert not names & {"open_page", "highlight", "fill_field", "show_diagram", "propose_command"}
+    app = {"open_page", "page_mark", "page_invoke", "page_describe", "show_diagram"}
+    assert not names & (app | {"propose_command"})
     (entry,) = noted(client)
     assert entry["actor"] == "ai:hermes"
     assert entry["detail"]["access"] == "hermes"

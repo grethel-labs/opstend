@@ -774,15 +774,24 @@ def check_subscriptions(adapter: Adapter, services: Mapping[str, Any]) -> None:
             )
 
 
+@functools.lru_cache(maxsize=256)
+def _read(path: Path, mtime_ns: int, size: int) -> Adapter:
+    """One file of the catalog, parsed once for as long as it stays as it is."""
+    return Adapter.model_validate(yaml.safe_load(path.read_text()))
+
+
 def load_builtin() -> dict[str, Adapter]:
+    """The adapters this OpsTend ships. Every caller gets copies of its own: parsing the
+    files takes tens of milliseconds, on the loop every request waits on (#974)."""
     from opstend.subscriptions import services
 
     listed = services.load()
     out = {}
     for path in sorted(CATALOG_DIR.glob("*.yaml")):
-        adapter = Adapter.model_validate(yaml.safe_load(path.read_text()))
+        found = path.stat()
+        adapter = _read(path, found.st_mtime_ns, found.st_size)
         check_subscriptions(adapter, listed)
-        out[adapter.id] = adapter
+        out[adapter.id] = adapter.model_copy(deep=True)
     return out
 
 
