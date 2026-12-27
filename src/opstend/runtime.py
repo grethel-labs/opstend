@@ -146,7 +146,7 @@ from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
-from opstend.selfmanage import own_update, resume
+from opstend.selfmanage import own_update, resume, start_check
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
@@ -2255,6 +2255,22 @@ class Runtime:
                 self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
+            # Last, with no wait from here to the start: do the rules still want it?
+            try:
+                verdict = start_check.check(self.store, job, lambda: not reviews.old_nodes(self))
+            except Exception:
+                if job.message != start_check.unreadable():  # said and logged once
+                    log.warning("the update rule of job %s cannot be read", job.id, exc_info=True)
+                    await self.engine.retime(job.id, job.not_before, start_check.unreadable())
+                continue
+            if verdict:
+                stop = self.engine.ask_again if verdict.ask else self.engine.withdraw
+                await stop(job.id, verdict.reason)
+                continue
+            if job.message == start_check.unreadable():
+                # Readable again. It starts in the next round: nothing may be awaited here.
+                await self.engine.retime(job.id, job.not_before, "")
+                continue
             running.append(job)
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
@@ -2300,7 +2316,7 @@ class Runtime:
                 open_now = policy.window.is_open(now)
                 not_before = None if open_now else policy.window.next_open(now)[0]
             due = not_before is None or not_before <= now
-            if due and _says_behind(job):
+            if due and (_says_behind(job) or job.message == start_check.unreadable()):
                 message = job.message  # still true or not: `dispatch` looks at it next
             if due and self._held_for_restart(job):
                 message = _after_restart()

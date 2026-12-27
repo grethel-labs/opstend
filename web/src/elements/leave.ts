@@ -14,6 +14,8 @@ export type Form = {
   summary: string;
   /** Whether what is typed is still there at this address (a hash, "#/…"). */
   stays: (hash: string) => boolean;
+  /** Puts back what was typed, as "Discard" does. */
+  drop: () => void;
 };
 
 /** The page and tab of an address: the part of it that decides what is on the screen. */
@@ -70,6 +72,16 @@ export function watchForms(listener: () => void): () => void {
   };
 }
 
+/** A person chose to leave for `to`: what would be lost there is dropped now, not only once
+ * the page hears that the address changed. Signed out first, so that nothing holds or warns
+ * for it any more; a form signs in again when something new is typed. */
+function dropAt(to: string) {
+  const lost = lostAt(to);
+  for (const form of lost) forms.delete(form);
+  formsChanged();
+  for (const form of lost) form.drop();
+}
+
 /** Who asks the person; there is one in the app. Returns how to stop. */
 export function onLeave(asker: NonNullable<typeof ask>): () => void {
   ask = asker;
@@ -100,6 +112,7 @@ addEventListener("hashchange", (event) => {
   const to = location.hash;
   const asker = ask!;
   const question = () => asker(to, () => {
+    dropAt(to);
     passing = true;
     if (steps) history.go(steps);
     else location.hash = to;
