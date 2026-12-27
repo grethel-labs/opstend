@@ -19,6 +19,7 @@ from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.proxmox import on_node
+from opstend.workloads import lost
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
@@ -83,6 +84,7 @@ async def check_role(adapter: Any) -> None:
 async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[str, Any]:
     """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`."""
     server = _server_node(rt, host_id)
+    mark = lost.mark_for(rt, server, w.id)
     host = rt.store.get("host", host_id) or {}
     guest: proxmox_vm.Guest | libvirt_vm.Guest
     if w.runtime == "proxmox-vm":
@@ -98,10 +100,11 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             pve_node=str(host.get("name") or "") if own is None else own[1],
             bridge=_bridge(rt, host_id),
             log=log,
+            mark=mark,
         )
     else:
         lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
-        guest = await lv.provision(w, server=server, log=log)
+        guest = await lv.provision(w, server=server, log=log, mark=mark)
     try:
         await _machine_ready(rt, guest.host)
     except BaseException as exc:

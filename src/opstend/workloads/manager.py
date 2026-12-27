@@ -84,6 +84,9 @@ class InstallRequest(Model):
     # What runs its units: a name of `backends.RUNTIMES`. Empty: the one offered first on the
     # host (Proxmox containers on a Proxmox host that offers them, else Podman).
     runtime: str | None = Field(default=None, max_length=32)
+    # A virtual machine of this name that no record points at, to be taken up with its data:
+    # only a person names it (`workloads.lost`).
+    machine: str | None = Field(default=None, max_length=64)
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:

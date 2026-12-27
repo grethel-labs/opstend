@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import re
 from collections.abc import Callable, Iterable
@@ -46,6 +47,7 @@ from opstend.workloads import (
     holdback,
     host_ufw,
     kept,
+    lost,
     manager,
     pending,
     redefine,
@@ -56,7 +58,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import backend_for, proxmox_lxc
+from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
 from opstend.workloads.backups import Backup, data_volumes
@@ -1000,6 +1002,15 @@ def routes(
             *({"ok": True, "text": n} for n in said),
             *({"ok": False, "text": n} for n in uses.warnings(w)),
         ]
+        with contextlib.suppress(Exception):  # a server that cannot be asked says it later
+            names = [x.name for x in adapter_def.settings if x.type == SettingType.SECRET]
+            if there := await look_lost(w, names):
+                result["lost"] = {"machine": there.name, "can_take": there.guest is not None}
+                if there.guest is None or req.machine != there.name:
+                    result["problems"] = [
+                        *result["problems"], str(joined([there.text, there.why_not], " ").strip()),
+                    ]  # fmt: skip
+                    result["host"] = None
         if requirements.asks_something(w) and (old := holdback.old_nodes(rt, requirements.FEATURE)):
             result["isolation"].append(
                 {
@@ -1173,6 +1184,53 @@ def routes(
             return None
         return kept.find(rt.store, req.id)
 
+    async def look_lost(w: Workload, names: list[str]) -> lost.Found | None:
+        """The machine of this name on the server that no record points at, if any."""
+        if w.runtime not in VM_RUNTIMES or w.environment == Environment.SANDBOX or rt.demo:
+            return None
+        return await lost.find(rt, w, names, lost.asker(rt, str(w.runtime)), lost.fleet_id(rt))
+
+    async def take_lost(
+        w: Workload, req: manager.InstallRequest, names: list[str], s: Any
+    ) -> dict[str, str]:
+        """Point `w` at the machine a person asked for by name, or refuse while one of that
+        name is in the way. Returns the old secrets by setting name."""
+        try:
+            found = await look_lost(w, names)
+        except Exception:  # the server cannot be asked: making the machine will say why
+            return {}
+        if found is None:
+            return {}
+        if found.guest is None:
+            raise HTTPException(409, joined([found.text, found.why_not], " "))
+        if req.machine != found.name or s.ai:
+            raise HTTPException(
+                409,
+                joined(
+                    [
+                        found.text,
+                        tr("A person can take it up with its data on the installation page."),
+                    ],
+                    " ",
+                ),
+            )
+        w.secrets = {
+            env: next(
+                (old for name, old in found.secrets.items() if i.startswith(f"{w.id}-{name}-")), i
+            )
+            for env, i in w.secrets.items()
+        }
+        if older := holdback.old_nodes(rt, kept.FEATURE):
+            raise HTTPException(
+                409,
+                tr("Update OpsTend on these nodes first: {names}. An older one could lose the "
+                   "passwords of the old data.", names=", ".join(older)),
+            )  # fmt: skip
+        await kept.hold(rt.write, w.id, sorted(found.secrets.values()))
+        w.guest, w.host_id = found.guest, str(found.guest["host"])
+        w.has_data, w.never_held_data = True, False
+        return found.secrets
+
     async def plan_again(
         record: dict[str, Any], req: manager.InstallRequest, found: Adapter
     ) -> tuple[Workload, Adapter, dict[str, Any], list[str]]:
@@ -1302,8 +1360,11 @@ def routes(
         w.runtime = containers_api.chosen_runtime(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
+        old_ones = await take_lost(w, req, list(values), s)
         review_rules.install_default(rt, w)
         for name, value in values.items():
+            if name in old_ones:  # the data was made with the old one: that one stays
+                continue
             doc = await asyncio.to_thread(
                 rt.vault.seal,
                 secret_ids[name],
@@ -1354,7 +1415,12 @@ def routes(
             *build_first,
             Step(
                 action="workload.deploy",
-                params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
+                params={
+                    **(deploy or {}),
+                    "workload": w.id,
+                    "host": w.host_id,
+                    **({"kept": True} if w.guest else {"fresh": True}),
+                },
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
         ]
@@ -1362,6 +1428,16 @@ def routes(
         # one a model prepared.
         reason = sentences(
             [
+                *(
+                    [
+                        tr(
+                            "The virtual machine {machine} and the data in it are taken up again.",
+                            machine=w.guest["name"],
+                        )
+                    ]
+                    if w.guest
+                    else []
+                ),
                 *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                 *await guest_reach.notes(rt, w, str(w.host_id)),
                 *notes,

@@ -60,7 +60,15 @@ def find(store: Store, workload_id: str) -> dict[str, Any] | None:
     if holds(doc):
         return doc
     note = store.get(KIND, workload_id) if doc is None else None
-    return note["record"] if note else None
+    return note.get("record") if note else None
+
+
+async def hold(write: Write, workload_id: str, secret_ids: list[str]) -> None:
+    """Old secrets a draft takes up although no record of the application is left: they
+    stay when the draft goes."""
+    data = {"id": workload_id, "record": None, "secrets": secret_ids,
+            "at": datetime.now(UTC).isoformat()}  # fmt: skip
+    await write({"op": "put", "kind": KIND, "id": workload_id, "data": data})
 
 
 async def forget(write: Write, store: Store, workload_id: str) -> None:
@@ -71,7 +79,8 @@ async def forget(write: Write, store: Store, workload_id: str) -> None:
 def secrets_of(store: Store, workload_id: str) -> set[str]:
     """The secrets the kept data was made with."""
     found = store.get(KIND, workload_id) or {}
-    return set(((found.get("record") or {}).get("secrets") or {}).values())
+    record = found.get("record") or {}
+    return {*(record.get("secrets") or {}).values(), *(found.get("secrets") or [])}
 
 
 async def drop_draft(write: Write, store: Store, workload_id: str) -> None:
@@ -83,11 +92,11 @@ async def drop_draft(write: Write, store: Store, workload_id: str) -> None:
         found = store.get("secret", secret_id)
         if found is not None and found.get("owner") == f"workload/{workload_id}":
             await write({"op": "delete", "kind": "secret", "id": secret_id})
-    before = store.get(KIND, workload_id)
-    if before is None:
+    note = store.get(KIND, workload_id) or {}
+    if (data := note.get("record")) is None:
         await write({"op": "delete", "kind": "workload", "id": workload_id})
+        await forget(write, store, workload_id)
     else:
-        data = before["record"]
         await write({"op": "put", "kind": "workload", "id": workload_id, "data": data})
 
 

@@ -196,6 +196,7 @@ class LibvirtVmBackend(vm.GuestBackend):
         network: str = "default",
         size: vm.Size | None = None,
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        mark: dict[str, str] | None = None,
     ) -> Guest:
         size = size or vm.size_for(w)
         name = vm.guest_name(w)
@@ -212,6 +213,7 @@ class LibvirtVmBackend(vm.GuestBackend):
                 "cores": size.cores,
                 "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb,
+                **(mark or {}),
             },
             find_address=find,
             log=log,

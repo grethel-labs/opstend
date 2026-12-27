@@ -81,6 +81,8 @@ class Request(BaseModel):
     setup_private: SecretStr = SecretStr("")  # the one-off key that reaches it
     join: SecretStr = SecretStr("")  # install: the one-time join token
     labels: list[str] = []  # install
+    app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
+    fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
 
     @field_validator("labels")
     @classmethod
@@ -158,6 +160,18 @@ def unavailable(run: Run, kvm: Callable[[], bool] = lambda: Path("/dev/kvm").exi
     return ""
 
 
+def description(req: Request) -> str:
+    """The mark, and which application of which fleet the machine was made for."""
+    more = [f"application {req.app}"] if req.app else []
+    return "; ".join([MARK, *more, *([f"fleet {req.fleet}"] if req.fleet else [])])
+
+
+def marks(text: str) -> tuple[str, str]:
+    """The application and the fleet a description names; "" where it names none."""
+    said = dict(part.strip().split(" ", 1) for part in text.split(";")[1:] if " " in part.strip())
+    return said.get("application", ""), said.get("fleet", "")
+
+
 def user_data(req: Request) -> str:
     return vm.user_data(
         req.name,
@@ -175,7 +189,7 @@ def domain_xml(req: Request, mac: str, root: Path, data: Path, seed: Path) -> st
     q = escape
     return f"""<domain type='kvm'>
   <name>{q(req.domain)}</name>
-  <description>{q(MARK)}</description>
+  <description>{q(description(req))}</description>
   <memory unit='MiB'>{req.memory_mb}</memory>
   <vcpu>{req.cores}</vcpu>
   <os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os>
@@ -403,11 +417,14 @@ def look(req: Request, run: Run) -> dict[str, Any]:
     """What has this name: asked before a guest is removed for good."""
     if not _listed(req, run):
         return {"exists": False}
+    said = run(["virsh", "desc", req.domain]).strip()
     return {
         "exists": True,
         "ours": is_ours(run, req.domain),
         "name": req.name,
         "mac": _card(req, run),
+        # Only a machine that names them: an older one says nothing about either.
+        **{k: v for k, v in zip(("app", "fleet"), marks(said), strict=True) if v},
     }
 
 

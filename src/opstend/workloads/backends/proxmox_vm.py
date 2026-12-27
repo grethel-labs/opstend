@@ -173,6 +173,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         nameservers: list[str] | None = None,
         id_range: tuple[int, int] = (0, 0),
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        mark: dict[str, str] | None = None,
     ) -> Guest:
         """Make the guest, wait for its address, join it to the fleet."""
         size = size or vm.size_for(w)
@@ -188,6 +189,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 "nameservers": nameservers or [], "storage": storage,
                 "memory_mb": size.memory_mb, "cores": size.cores, "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb, "id_from": id_range[0], "id_to": id_range[1],
+                **(mark or {}),
             },
             address=address,
             find_address=find,
