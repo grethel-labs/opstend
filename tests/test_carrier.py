@@ -196,7 +196,7 @@ def test_a_join_given_up_after_the_server_became_a_member_keeps_it_running(
 
 @pytest.mark.parametrize("answers", [["no", "no", "yes"], ["no"]])
 def test_a_second_run_waits_and_says_what_it_heard(tmp_path: Path, monkeypatch, answers):
-    ctx, did, _ = _server(tmp_path, monkeypatch, joins=True)
+    ctx, _, _ = _server(tmp_path, monkeypatch, joins=True)
     member = tmp_path / "var/lib/opstend/cluster/node.crt"
     member.parent.mkdir(parents=True)
     member.write_text("x")
