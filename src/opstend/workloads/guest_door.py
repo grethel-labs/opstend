@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 from opstend.cluster.consensus import Role
 from opstend.cluster.peers import peer_from_der
+from opstend.core import inflight
 from opstend.logtext import one_line
 from opstend.workloads import guest_reach
 from opstend.workloads.host_forward import NODE_PORTS
@@ -377,10 +378,13 @@ async def _keep(
 async def open_new(rt: Runtime, node_id: str, server: str, address: str) -> None:
     """The port of a machine just made, before the fleet first needs to reach it. The job
     that makes it was approved with what it opens."""
-    async with rt.doors.server(server):
-        guests = guests_behind_nat(rt.store)
-        guests[node_id] = {"server": server, "address": address}
-        await _keep(rt, guests, node_id, approved=True)
+    # Also when another leader has the job by now: without it nobody reaches the machine,
+    # and nothing is taken away but an earlier way to this same node.
+    with inflight.apart():
+        async with rt.doors.server(server):
+            guests = guests_behind_nat(rt.store)
+            guests[node_id] = {"server": server, "address": address}
+            await _keep(rt, guests, node_id, approved=True)
 
 
 async def _round(rt: Runtime, server: str, approved: frozenset[str]) -> None:
