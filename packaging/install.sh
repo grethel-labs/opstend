@@ -494,7 +494,8 @@ if [ "$GUEST" = "yes" ]; then
       | "$PREFIX/current/bin/opstend" core-guest)"; then
     URL="$(printf '%s' "$ANSWER" | "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get("url", ""))')"
     say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
-    say "Open this link to set it up (the old address of this server forwards to it too):"
+    say "Open this link to set it up. OpsTend has an address of its own, the one in the link,"
+    say "not the address of this server:"
     printf '\n    %s\n\n' "$URL"
     say "This server is not part of OpsTend yet: add it under Hosts after the setup."
     exit 0
