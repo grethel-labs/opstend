@@ -13,7 +13,8 @@ from opstend.config import Config
 from opstend.core import inflight
 from opstend.core.jobs import FunctionAction, Job, JobState, Step
 from opstend.runtime import Runtime
-from opstend.workloads import comeback
+from opstend.workloads import backups, comeback
+from opstend.workloads.backups import BackupKind
 from test_app_updates import NEW, Updating, setup
 
 NAME = "notes-web"
@@ -263,6 +264,34 @@ async def test_a_restore_that_fails_never_goes_back_to_half_written_data(monkeyp
     assert store.get("workload", "notes")["state"] == "failed"
     [left] = store.list(comeback.KIND)
     assert (left["asks"], left["backup"], left["phase"]) == (True, good, "writing")
+
+
+async def test_a_second_cut_off_restore_still_leaves_the_good_copy(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes", BackupKind.BEFORE_RESTORE)).id
+    half_written(store, ops, good)
+    pull = ops.pull
+
+    async def gone(target, volume, source, export_options, import_options):
+        if import_options["into"].startswith("opstend-notes-"):
+            raise asyncio.CancelledError  # the service stops while it writes
+        return await pull(target, volume, source, export_options, import_options)
+
+    ops.pull = gone
+    with inflight.tagged("second-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.restore(good)
+
+    async def quiet(mark):
+        return True
+
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, ops._tell)
+    [left] = store.list(comeback.KIND)
+    assert (left["asks"], left["backup"]) == (True, good)
+    assert ops.record(good).state == "complete" and not ops.record(good).partial
+    [half] = [b for b in ops.records("notes") if b.id != good]
+    assert half.partial
+    gone_ids = {b.id for b in backups.expired(ops.records("notes"), keep_scheduled=1)}
+    assert good not in gone_ids
 
 
 async def test_no_job_starts_on_an_application_that_is_being_brought_back(tmp_path, monkeypatch):
