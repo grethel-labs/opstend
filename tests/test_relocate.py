@@ -173,6 +173,20 @@ async def _nothing():
     return None
 
 
+async def test_the_way_back_does_not_say_again_what_was_said_before_the_move():
+    """A sentence from before the move, say that data is kept in the new place, is no
+    longer true once the way back took that place away."""
+    w = workload()
+    w.message = "What was written in the new place on b is kept there."
+    old, new = sides([])
+    target = target_for(w, new)
+    record = await relocate.relocate(w, old, target, None, Pulls([]), settle=0)
+    before = await relocate.go_back(
+        record, target.workload, old, target, None, Pulls([]), sleep=lambda _s: _nothing()
+    )
+    assert before.message == "" and "message" not in before.i18n
+
+
 async def test_go_back_is_refused_after_the_old_copy_is_gone():
     log: list[str] = []
     w = workload()

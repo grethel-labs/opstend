@@ -785,6 +785,9 @@ async def go_back(
     if record.state != State.HELD:
         raise RuntimeError(tr("There is no old copy to go back to."))
     before = Workload.model_validate(record.before)
+    # What was said before the move is about another time and, at worst, another place.
+    before.message = ""
+    before.i18n.pop("message", None)
     old_backend = backend_of(before)
     new_backend = new.backend
     old_names = old_backend.units(before)
