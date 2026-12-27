@@ -161,6 +161,10 @@
   "The cluster has {n} vote (3 are needed).",
   "n"
  ],
+ "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minutes. Try again once that copy is done.": [
+  "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minute. Try again once that copy is done.",
+  "minutes"
+ ],
  "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minutes did not help.": [
   "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minute did not help.",
   "minutes"
@@ -260,6 +264,10 @@
  "keeps quorum ({quorum} of {total} voters up): {names}": [
   "keeps quorum ({quorum} of {total} voter up): {names}",
   "total"
+ ],
+ "{action}. It stands still while its data is copied: for {size} up to about {minutes} minutes": [
+  "{action}. It stands still while its data is copied: for {size} up to about {minutes} minute",
+  "minutes"
  ],
  "{count} advisories matched packages of {system} by name but are about other releases. The distribution fixes flaws in its own builds without raising the upstream version, so their versions say nothing about this system: they are not counted as flaws.": [
   "{count} advisory matched packages of {system} by name but is about another release. The distribution fixes flaws in its own builds without raising the upstream version, so its versions say nothing about this system: it is not counted as a flaw."
@@ -389,9 +397,5 @@
  "{users} people": [
   "{users} person",
   "users"
- ],
- "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minutes. Try again once that copy is done.": [
-  "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minute. Try again once that copy is done.",
-  "minutes"
  ]
 }
