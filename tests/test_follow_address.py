@@ -320,3 +320,13 @@ async def test_a_single_node_asks_the_agent_for_its_addresses():
     assert await follow._interfaces(rt) == [(NEW, 24)]
     assert asked == [["ip", "-j", "-4", "addr", "show", "scope", "global"]]
     agent_rules.check("ip", asked[0][1:])
+
+
+async def test_the_next_leader_finishes_what_was_already_recorded(monkeypatch):
+    rt, jobs, reached = fleet(monkeypatch)
+    await follow.tick(rt)
+    params = jobs[0][0].steps[0].params
+    await follow.apply(rt, params, "policy")
+    await follow.apply(rt, params, "policy")  # the step runs again from the start
+    assert rt.store.get("workload", "mqtt")["guest"]["address"] == NEW
+    assert reached == ["mqtt", "mqtt"] and addresses.of(rt.store, "opr-mqtt", OLD) == NEW

@@ -27,12 +27,24 @@ FEATURE = "follow-address"  # in a node's feature list: it takes a followed addr
 CONF = Path("/etc/opstend/opstend.yaml")
 OPSTEND = "/opt/opstend/current/bin/opstend"
 WRITTEN = "written-address"  # in the data directory: what the node had written last
-# The `address:` line inside the top-level `node:` block.
-_LINE = re.compile(
-    r"^node:[ \t]*\n(?:(?:[ \t]+.*|[ \t]*#.*)?\n)*?[ \t]+address:[ \t]+"
-    r"(?P<value>[^\s#]+)",
-    re.MULTILINE,
-)
+_CHILD = re.compile(r"(?P<indent>[ \t]+)(?P<key>[^\s:#]+):(?:[ \t]+(?P<value>[^\s#]+))?")
+
+
+def _address(text: str) -> tuple[int, int] | None:
+    """Where the value of `address:` of the top-level `node:` block stands. Line by line:
+    one pattern over the whole file could be made to take very long."""
+    inside, indent, offset = False, "", 0
+    for line in text.splitlines(keepends=True):
+        if line.rstrip() == "node:":
+            inside, indent = True, ""
+        elif inside and line.strip() and not line.startswith((" ", "\t", "#")):
+            inside = False
+        elif inside and (found := _CHILD.match(line)):
+            indent = indent or found["indent"]  # the block's own keys, not nested ones
+            if found["indent"] == indent and found["key"] == "address" and found["value"]:
+                return offset + found.start("value"), offset + found.end("value")
+        offset += len(line)
+    return None
 
 
 def _ipv4(text: str) -> bool:
@@ -62,17 +74,17 @@ def handle(req: Request, path: Path = CONF) -> dict[str, str]:
     if path.is_symlink():
         raise RuntimeError("the node's configuration is a link; it is not written through")
     text = path.read_text(encoding="utf-8")
-    found = _LINE.search(text)
+    found = _address(text)
     if found is None:
         raise RuntimeError("no address line in the node's configuration")
-    value = found["value"].strip("\"'")
+    start, end = found
+    value = text[start:end].strip("\"'")
     if value == req.address:
         return {"state": "same", "file": value}
     if not _ipv4(value):
         return {"state": "name", "file": value}
     if value != req.expected:
         return {"state": "by_hand", "file": value}
-    start, end = found.span("value")
     part = path.with_name(path.name + ".part")
     old = path.stat()
     part.unlink(missing_ok=True)

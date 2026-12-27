@@ -123,3 +123,16 @@ def test_a_configuration_that_is_a_link_is_not_written_through(tmp_path):
     with pytest.raises(RuntimeError, match="link"):
         run(link)
     assert target.read_text() == CONF.format(OLD)
+
+
+def test_the_address_of_the_node_block_itself_is_meant(tmp_path):
+    path = tmp_path / "opstend.yaml"
+    path.write_text(
+        "node:\n\n  # where\n  labels:\n    address: x\n  address: 192.168.122.50\n"
+        "listen:\n  address: 0.0.0.0\n",
+        encoding="utf-8",
+    )
+    own_address.handle(own_address.Request(address=NEW, expected=OLD), path)
+    assert path.read_text().splitlines()[4:] == [
+        "    address: x", f"  address: {NEW}", "listen:", "  address: 0.0.0.0",
+    ]  # fmt: skip
