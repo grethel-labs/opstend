@@ -313,6 +313,14 @@ libvirt's network, and that network starts by itself. UDP ports, and an applicat
 address of its own, are not reached from other computers in a libvirt machine; the preview
 says so.
 
+The machine is also a node of your fleet, and behind that network only its server would reach
+it. Its server therefore passes one port from 47500 to 47599 on to the machine's cluster
+port, and the other nodes reach it there, whichever of them leads. Only the addresses of your
+nodes get through: the forwarder closes every other connection, and an active firewalld or ufw
+is opened for those addresses alone. A node that joins or leaves is added to or taken from the
+list. The first setup of a new machine runs from its server too, so no SSH port is opened on
+the network. The server needs a version of OpsTend that can do this.
+
 An application moved into a Proxmox VE virtual machine keeps its ports on that server in the
 same way. The machine gets its address by DHCP: reserve it in your router, otherwise the
 application can no longer be reached after the address changes.
