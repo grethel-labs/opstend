@@ -48,6 +48,8 @@ class Commands:
     finished: list[tuple[datetime, bool | None]] = field(default_factory=list)
     # Told before a command starts that may outlast the service: where, and how long.
     note: Callable[[str, float], Awaitable[None]] | None = None
+    # Sets what the running job says it is doing (`tell`).
+    say: Callable[[str], Awaitable[None]] | None = None
     # Whether this node still leads in the term the job runs in (`core.jobs.Engine`), and
     # whether no other node can be leading without it knowing. None: not a job's task.
     leads: Callable[[], bool] | None = None
@@ -180,6 +182,13 @@ def apart() -> Iterator[None]:
         CURRENT.reset(token)
 
 
+async def tell(sentence: str) -> None:
+    """What the running job waits for right now, on its page; "" takes it back."""
+    commands = CURRENT.get()
+    if commands is not None and commands.say is not None:
+        await commands.say(sentence)
+
+
 def note(sentence: str) -> None:
     """Something a command did on the way that the job says when it is done."""
     commands = CURRENT.get()
@@ -226,6 +235,7 @@ async def to_the_end[T](way: Coroutine[Any, Any, T]) -> T:
         commands = Commands(
             key=commands.key,
             note=commands.note,
+            say=commands.say,
             leads=commands.leads,
             heard=commands.heard,
             job=commands.job,

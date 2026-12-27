@@ -22,6 +22,9 @@
   "An adapter has 1 service.",
   "max"
  ],
+ "Another program was still installing software there after {count} minutes. Try again when it is done. If nothing is installing, a lock was left behind; the package manager on that computer says which.": [
+  "Another program was still installing software there after {count} minute. Try again when it is done. If nothing is installing, a lock was left behind; the package manager on that computer says which."
+ ],
  "At most {max} actions.": [
   "At most {max} action.",
   "max"

@@ -34,6 +34,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 from opstend.resolver import NAME
+from opstend.workloads import hostprep
 
 DEFAULT_CONF = Path("/etc/ipa/default.conf")
 INSTALL = "ipa-client-install"
@@ -130,15 +131,29 @@ def _run(argv: list[str], secret: str = "", timeout: int = 900) -> None:
         raise RuntimeError(f"{argv[0]} failed: {text[:400]}")
 
 
+CLIENT_WAIT_S = 300
+
+
 def _install_client() -> None:
     if shutil.which(INSTALL):
         return
     tool = _tool()
     if tool is None:
         raise RuntimeError("the FreeIPA client is not available for this system")
-    if tool == "apt-get":
-        _run(["apt-get", "update", "-q"])
-    _run([tool, "install", "-y", "-q", PACKAGES[tool]])
+
+    def add() -> None:
+        with hostprep.only_one():
+            if tool == "apt-get":
+                _run(["apt-get", "update", "-q"])
+            _run([tool, "install", "-y", "-q", PACKAGES[tool]])
+
+    try:
+        # within the time the caller gives the whole join, with the install still to come
+        hostprep.patiently(add, limit=CLIENT_WAIT_S)
+    except hostprep.PackagePreparationError:
+        raise RuntimeError(
+            "another program is installing software on this computer; try again when it is done"
+        ) from None
 
 
 def keytab_works(name: str, realm: str) -> bool:

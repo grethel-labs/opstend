@@ -1445,9 +1445,10 @@ def public_address(address: str) -> bool:
         return False  # a name: where it points is not known here
 
 
-def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
+def _reachable(w: Workload, published: list[str], beside: bool = False) -> tuple[bool, str]:
     """Who reaches the application, as a fact: `published` are the host names the
-    public entry serves for it now.
+    public entry serves for it now; `beside`: its port is open beside the entry although it
+    should not be.
     """
     level = w.exposure()
     if w.listen_all:
@@ -1457,7 +1458,7 @@ def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
         )
     if published:
         names = ", ".join(published)
-        if level == Exposure.PUBLIC:
+        if level == Exposure.PUBLIC and not beside:
             return False, tr(
                 "Reachable through the public entry under {names}. Its port is open to the "
                 "entry only.",
@@ -1484,10 +1485,13 @@ def _allowed_only(hosts: list[str]) -> str:
 
 
 def isolation_summary(
-    w: Workload, host_address: str | None = None, published: list[str] | None = None
+    w: Workload,
+    host_address: str | None = None,
+    published: list[str] | None = None,
+    beside: bool = False,
 ) -> list[dict[str, Any]]:
-    """Plain statements the UI shows before deployment."""
-    reach_ok, reach_text = _reachable(w, published or [])
+    """Plain statements the UI shows before deployment (`_reachable`)."""
+    reach_ok, reach_text = _reachable(w, published or [], beside)
     egress = Egress(w.network.egress)
     lan = w.network.lan and egress == Egress.INTERNET
     lines = [
