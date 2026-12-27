@@ -398,6 +398,7 @@
  "An AI program used {count} tool": "Ein KI-Programm hat {count} Werkzeug benutzt",
  "An AI program used {count} tools": "Ein KI-Programm hat {count} Werkzeuge benutzt",
  "An NVIDIA card is not possible with containers yet.": "Eine NVIDIA-Karte ist mit Containern noch nicht möglich.",
+ "Backups of applications in Proxmox containers do not work yet. If you need backups, choose a virtual machine.": "Sicherungen von Anwendungen in Proxmox-Containern funktionieren noch nicht. Wenn du Sicherungen brauchst, nimm eine virtuelle Maschine.",
  "An access reads only below apps/{name}/.": "Ein Zugang liest nur unterhalb von apps/{name}/.",
  "An action names the unknown service {service}": "Ein Befehl nennt den unbekannten Dienst {service}",
  "An adapter has 1 service.": "Ein Adapter hat 1 Dienst.",
