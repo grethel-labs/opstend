@@ -1758,8 +1758,11 @@ def _own_volumes(ctx: Ctx, vmid: int, text: str, base: int, uid: int, gid: int) 
     ctx.run(["pct", "mount", str(vmid)])
     try:
         for place in places:
-            ctx.chown(str(ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")), base + uid,
-                      base + gid)  # fmt: skip
+            folder = ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")
+            ctx.chown(str(folder), base + uid, base + gid)
+            # As at the first making: the new volume carries an empty `lost+found`.
+            with contextlib.suppress(OSError):
+                (folder / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
 
@@ -1783,6 +1786,8 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
         text = conf.read_text()
         text = re.sub(r"ip=[0-9.]+/", f"ip={address}/", text)
         text = re.sub(r"(?m)^hostname: .*$", f"hostname: {req.new_name}", text)
+        text = re.sub(r"(?m)^lxc\.console\.logfile: .*$",
+                      f"lxc.console.logfile: {ctx.log(vmid)}", text)  # fmt: skip
         conf.write_text(text)
         _own_volumes(ctx, vmid, text, int(source["base"]), int(source["uid"]), int(source["gid"]))
         meta = {**source, "vmid": vmid, "unit": req.new_name, "address": address, "replaced": False}

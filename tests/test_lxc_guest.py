@@ -3,7 +3,6 @@ requests, refusals, what it writes, with a stand-in for `pct`, `pvesh` and `skop
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import io
 import itertools
@@ -561,6 +560,37 @@ def test_the_debug_log_is_passed_on_without_the_passwords(host: Host):
     with pytest.raises(g.Failed) as why:
         deploy(host, unit())
     assert "TOKEN=***" in str(why.value) and "s3cret" not in str(why.value)
+
+
+def test_a_restored_guest_has_empty_new_volumes_and_its_own_log(host: Host, tmp_path: Path):
+    """pct restore makes the volumes anew, with `lost+found`, and copies the log's path."""
+    deploy(host, unit())
+    host.ctx.conf(9700).write_text(
+        host.conf(9700) + "mp0: local-lvm:vm-9700-disk-1,mp=/data,backup=1,size=2G\n"
+    )
+    original = host.conf(9700)
+    archive = tmp_path / "vzdump-lxc-9700-x.tar.zst"
+    archive.write_bytes(b"x")
+    host.ctx.chown = lambda path, uid, gid: None
+    run = host.run
+
+    def restoring(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "restore"]:
+            vmid = int(argv[2])
+            host.ctx.conf(vmid).write_text(original)
+            host.members.add(vmid)
+            return g.Out(0)
+        if argv[:2] == ["pct", "mount"]:
+            data = host.ctx.lxc_dir / argv[2] / "rootfs" / "data"
+            (data / "lost+found").mkdir(parents=True)
+        return run(argv, **kw)
+
+    host.ctx.run = restoring
+    out = g.handle(g.Request(action="restore", names=["app-server"], destination=str(archive),
+                             new_name="app-restored"), host.ctx)  # fmt: skip
+    vmid = out["vmid"]
+    assert not (host.ctx.lxc_dir / str(vmid) / "rootfs" / "data" / "lost+found").exists()
+    assert f"lxc.console.logfile: {host.ctx.log(vmid)}\n" in host.conf(vmid)
 
 
 def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
