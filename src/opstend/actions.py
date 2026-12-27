@@ -260,6 +260,7 @@ WITH_JOB = frozenset(
         "opstend.self_update",
         "host.reboot",
         "cluster.open_node_port",
+        "cluster.follow_address",
         "host.update_vote",
         "host.update_vote_back",
         "host.update_apps_stop",
@@ -354,6 +355,7 @@ OWN_ENDPOINT = frozenset(
         SCOPED_OPERATION,
         "cluster.add_node",
         "cluster.edit_node",
+        "cluster.follow_address",  # only OpsTend proposes it (cluster.follow)
         "cluster.open_node_port",  # POST /api/cluster/nodes/{node_id}/port
         "cluster.remove_node",
         "cluster.replace_node",
@@ -432,6 +434,7 @@ ADMIN_ONLY = frozenset(
         "subscriptions.vault.disconnect",
         "cluster.add_node",
         "cluster.edit_node",
+        "cluster.follow_address",
         "cluster.open_node_port",  # POST /api/cluster/nodes/{node_id}/port
         "cluster.remove_node",
         "core.move_back",
@@ -1956,6 +1959,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 router=_name(store, "host", p["host"]),
             ),
         ),
+        "cluster.follow_address": (
+            Category.RESCHEDULE,
+            lambda p: tr(
+                "{name} now answers at {new} instead of {old}: point the fleet, the passed "
+                "on ports and the application at the new address",
+                name=_name(store, "node", p["node"]),
+                new=p["new"],
+                old=p["old"],
+            ),
+        ),
         "cluster.open_node_port": (
             Category.NETWORK,
             lambda p: _node_port_effect(store, p),
@@ -2487,6 +2500,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "emergency.grant": _emergency_facts,
     "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
     SHARE_TYPED: lambda p, s: [shares_typed(s)],
+    "cluster.follow_address": lambda p, s: [p["old"], p["new"]],
     "cluster.open_node_port": lambda p, s: _node_port_facts(p, s),
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,
@@ -3377,6 +3391,9 @@ class LiveBackend:
             if self.secret_access is not None:
                 # The node the application goes to may read its secrets before it starts.
                 await self.secret_access()
+        if action == "cluster.follow_address":
+            job = self.store.get("job", str(p.get("job"))) or {}
+            return await self.guests("follow", {**p, "by": str(job.get("approved_by") or "")})
         if action == "cluster.open_node_port":
             return await self._open_node_port(p)
         if action == "cluster.remove_node":

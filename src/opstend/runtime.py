@@ -66,6 +66,7 @@ from opstend.cluster import (
     certificates,
     datakey,
     discovery,
+    follow,
     guest_probe,
     lent_votes,
     placement,
@@ -1336,6 +1337,7 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
