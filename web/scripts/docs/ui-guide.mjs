@@ -5,7 +5,7 @@
 //
 // It starts its own demo, so build the web app first (npm run build).
 import { spawn } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { ROOT } from "./lib.mjs";
 import { catalog } from "../catalog.mjs";
 import { areas, framing, openView, views } from "./guide-pages.mjs";
