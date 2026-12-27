@@ -210,3 +210,52 @@ test("on a phone of 390 px, with the keyboard alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).not.toHaveURL(/tab=config/);
 });
+
+/** The address changes a moment before the page hears of it; here that moment is one second. */
+async function slowArrival(page: Page) {
+  await page.addInitScript(() => addEventListener("hashchange", (event) => {
+    if (!event.isTrusted || !(window as { slow?: boolean }).slow) return;
+    event.stopImmediatePropagation();
+    (window as { held?: boolean }).held = true;
+    setTimeout(() => dispatchEvent(new HashChangeEvent("hashchange")), 1000);
+  }, { capture: true }));
+}
+
+test("what was left behind is dropped at once, also when the page is slow to move", async ({ page }) => {
+  await slowArrival(page);
+  await typed(page);
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Jobs/ }).click();
+  await page.evaluate(() => { (window as { slow?: boolean }).slow = true; });
+  await leaveIt(page).click();
+  await expect(page).toHaveURL(/#\/jobs$/);
+  await page.goto(TAB);
+  await expect(field(page)).toHaveValue("info");
+});
+
+test("after leaving, a reload right away asks nothing", async ({ page }) => {
+  const asks: string[] = [];
+  page.on("dialog", (d) => { asks.push(d.type()); void d.accept(); });
+  await slowArrival(page);
+  await typed(page);
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Jobs/ }).click();
+  await page.evaluate(() => { (window as { slow?: boolean }).slow = true; });
+  await leaveIt(page).click();
+  await expect(page).toHaveURL(/#\/jobs$/);
+  await page.reload();
+  expect(asks).toEqual([]);
+});
+
+test("typed again on the page before it has moved on, leaving asks again", async ({ page }) => {
+  await slowArrival(page);
+  await typed(page);
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Jobs/ }).click();
+  await page.evaluate(() => { (window as { slow?: boolean }).slow = true; });
+  await leaveIt(page).click();
+  // The address has changed and the page has not heard of it: only now does the delay end.
+  await page.waitForFunction(() => (window as { held?: boolean }).held);
+  await page.evaluate(() => { (window as { slow?: boolean }).slow = false; });
+  await page.goto(TAB);
+  await field(page).selectOption("debug");
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Jobs/ }).click();
+  await asked(page);
+});
