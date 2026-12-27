@@ -383,6 +383,7 @@ class Engine:
         term: Callable[[], int] = lambda: 1,
         is_leader: Callable[[], bool] = lambda: True,
         writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+        unrivalled: Callable[[], bool] = lambda: True,
     ) -> None:
         self.store = store
         self._writer = writer
@@ -390,6 +391,7 @@ class Engine:
         self.registry = registry
         self._term = term
         self._is_leader = is_leader
+        self._unrivalled = unrivalled
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
         self._locks: dict[str, asyncio.Lock] = {}
         self._running: dict[str, Job] = {}  # the jobs this node runs right now
@@ -742,12 +744,37 @@ class Engine:
         # All at once: one that does not answer keeps none of the others waiting.
         return any(await asyncio.gather(*(asked(node) for node in nodes)))
 
+    async def _seal(self, job: Job) -> None:
+        """No further command of this job starts on the machines it ran some on: the
+        leader that ran it may be alive, only cut off, and go on with it (#953). A machine
+        out of reach or of an earlier version is not sealed; what brings an application
+        back asks it for the proof again (`workloads.comeback`)."""
+        record = self._record(job.id)
+        if not record:
+            return
+
+        async def sealed(node: str) -> None:
+            if (runner := self.runner_of(node)) is not None:
+                try:
+                    await runner.commands(record["key"], False, seal=True)
+                except Exception as exc:
+                    log.info("could not seal the job's commands on %s: %s", node, exc)
+
+        nodes = [node for node in record["machines"] if not self.is_gone(node)]
+        await asyncio.gather(*(sealed(node) for node in nodes))
+
     async def hold(self, job_id: str) -> bool:
         """Before a job of an earlier leader is taken up: while a command of it may still
         run, it stays as it is and keeps its target."""
         job = self.get(job_id)
         if job.state not in (JobState.RUNNING, JobState.VERIFYING):
             return False
+        try:
+            goes_on = self.survives_restart(job)
+        except Exception:  # said by `adopt`, which ends such a job
+            goes_on = False
+        if not goes_on:
+            await self._seal(job)
         if not await self.still_running(job):
             return False
         async with self._locks.setdefault(job_id, asyncio.Lock()):
@@ -849,7 +876,11 @@ class Engine:
             record = self._record(job.id) or {"key": secrets.token_hex(16), "machines": {}}
             self._records[job.id] = record
             commands = self._commands[job.id] = inflight.Commands(
-                key=record["key"], note=functools.partial(self._note, job.id)
+                key=record["key"],
+                note=functools.partial(self._note, job.id),
+                leads=lambda: not self._deposed(job),
+                job=job.id,
+                heard=self._unrivalled,
             )
             token = inflight.CURRENT.set(commands)
             try:
@@ -864,6 +895,7 @@ class Engine:
                     return await self._ended(job)
             finally:
                 _settled(commands)
+                commands.leads = None  # the job's task is over, what it started is not held
                 inflight.CURRENT.reset(token)
                 self._running.pop(job.id, None)
                 self._tasks.pop(job.id, None)
@@ -1048,7 +1080,8 @@ class Engine:
                 continue
             if self._term() != job.term or not self._is_leader():
                 _settled(self._commands.get(job.id))
-                await self._abandoned(job)
+                with inflight.apart():  # the one thing still said of a job taken over
+                    await self._abandoned(job)
                 return job
             action = self.registry.get(step.action)
             again = step.started_at is not None  # it ran before, on a node that stopped
@@ -1150,6 +1183,11 @@ class Engine:
         it is not (`adopt`). Two nodes never write one job at the same time.
         """
         return self._term() != job.term or not self._is_leader()
+
+    def taken_over(self, job_id: str) -> bool:
+        """Whether a task here still runs a job that another leader has had since."""
+        job = self._running.get(job_id)
+        return job is not None and self._deposed(job)
 
     async def _rollback(
         self,

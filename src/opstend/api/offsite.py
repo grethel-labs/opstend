@@ -17,7 +17,7 @@ from opstend.core.models import Model, NodeState
 from opstend.disaster.copies import outside_copies
 from opstend.i18n import tr
 from opstend.workloads import locations, outside
-from opstend.workloads.backups import KIND, data_volumes
+from opstend.workloads.backups import KIND, data_volumes, good_record
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
@@ -70,7 +70,7 @@ def routes(
         with_data = [w for w in apps if data_volumes(w)]
         newest: dict[str, dict[str, Any]] = {}
         for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"]):
-            if d.get("state") == "complete":
+            if good_record(d):
                 newest[d["workload_id"]] = d
         # The first backup target, which the single storage became (`locations.migration`).
         first = locations.chosen(rt.store, None)
@@ -257,7 +257,7 @@ def routes(
             d
             for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"])
             if d.get("workload_id") == body.workload
-            and d.get("state") == "complete"
+            and (good_record(d) or (d.get("state") == "complete" and body.snapshot is not None))
             and (saved := locations.copy_state(d, loc)).get("state") == "copied"
             and (body.snapshot is None or saved.get("snapshot") == body.snapshot)
         ]

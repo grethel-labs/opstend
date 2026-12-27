@@ -159,7 +159,7 @@ def _state_outside(
     (`state_only`: that backup is not sent again), from a node that may copy there.
     """
     location_id, _, nodes = where
-    newest = next((b for b in mine if b.state == "complete" and b.node_id in nodes), None)
+    newest = next((b for b in mine if b.good and b.node_id in nodes), None)
     if newest is None:
         return []
     legacy_description = legacy[1] if legacy and legacy[0] == location_id else None
@@ -208,9 +208,7 @@ def _outside(
     """The newest backup belongs outside the fleet, once per storage location."""
     location_id, place, nodes = where
     old = legacy is not None and legacy[0] == location_id
-    newest = next(
-        (b for b in mine if b.state == "complete" and (not nodes or b.node_id in nodes)), None
-    )
+    newest = next((b for b in mine if b.good and (not nodes or b.node_id in nodes)), None)
     if newest is None:
         return []
     # A copy in the shape from before storage locations counts for the location it names.
@@ -337,7 +335,7 @@ def _due(
     if not w.backup.enabled:
         return []
     interval = timedelta(hours=w.backup.every_hours)
-    good = next((b for b in mine if b.state == "complete"), None)
+    good = next((b for b in mine if b.good), None)
     # Half an hour of slack, or a daily backup would drift later every night.
     # Data that is hard to make again (a certificate just obtained) is not left for the night.
     stale = changed is not None and (good is None or good.created_at < changed)
@@ -376,7 +374,7 @@ def _why(test: RestoreTest) -> str:
 def _tests(
     w: Workload, mine: list[Backup], now: datetime, name: Callable[[str], str]
 ) -> list[Proposal]:
-    complete = [b for b in mine if b.state == "complete"]
+    complete = [b for b in mine if b.good]
     tested = sorted(
         (b.restore_test for b in mine if b.restore_test), key=lambda t: t.at, reverse=True
     )
