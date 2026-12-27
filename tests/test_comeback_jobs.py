@@ -375,3 +375,21 @@ async def test_what_may_be_half_written_is_taken_down_so_no_reboot_starts_it(mon
     await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, ops._tell)
     removed = [x for x in log if "podman rm" in x and x.split()[-1] == NAME]
     assert removed and not [x for x in log if "volume rm" in x]
+
+
+async def test_containers_the_cut_off_job_added_are_taken_down_as_well(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    mark = half_written(store, ops, good)
+    more = mark.after["services"][-1] | {"name": "extra", "ports": []}
+    after = mark.after | {"services": [*mark.after["services"], more]}
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json") | {"after": after, "asks": False})
+
+    async def quiet(mark):
+        return True
+
+    del log[:]
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, ops._tell)
+    gone = {x.split()[-1] for x in log if "podman rm" in x}
+    assert {NAME, "notes-extra"} <= gone
+    assert not [x for x in log if "volume rm" in x]

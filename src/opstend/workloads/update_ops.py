@@ -884,13 +884,14 @@ class UpdateOps(BackupOps):
 
     async def _take_down(self, mark: comeback.Mark) -> None:
         """Containers of half written data go, their volumes stay: a restart of the
-        computer would start them again."""
-        before = Workload.model_validate(mark.before)
-        try:
-            runner = self.side(mark.host_id)[0].runner
-            await backend_for(before).remove(before, runner, purge=False)
-        except Exception:
-            log.warning("could not take %s down", mark.id, exc_info=True)
+        computer would start them again. Both of what the job found and what it made."""
+        for doc in (mark.before, mark.after):
+            w = Workload.model_validate(doc)
+            try:
+                runner = self.side(mark.host_id)[0].runner
+                await backend_for(w).remove(w, runner, purge=False)
+            except Exception:
+                log.warning("could not take %s down", mark.id, exc_info=True)
 
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
