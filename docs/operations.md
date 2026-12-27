@@ -311,6 +311,22 @@ The approval goes with the application. Where it is moved or restored to another
 the job says what opens there; a recovery after a host failed opens the same there, never more,
 and says so. On the host it left, the rules go when its old copy is removed there.
 
+## Remove an application and get back to its data
+
+Removing an application keeps its data unless you delete it: its data folders, its backups,
+its passwords and, for one in a virtual machine of its own, that machine, switched off and not
+started with its server. The job that removes it names what goes and what stays.
+
+Under **Applications**, **Kept data** lists what is still there, with the computer, the machine
+and since when. **Install again**, or installing an application under the same name, takes that
+data up as it was: the same version, settings and passwords, on the same computer. Change them
+afterwards. Only its fixed address may be given anew. To start without the data, choose another
+name. **Delete data** removes it for good; whether its backups go too is asked separately.
+
+A virtual machine OpsTend made that no application points at any more is named when you install
+under its name. It is taken up again only if this fleet made it and at most one set of old
+passwords can belong to it, and only when a person asks for it.
+
 ## Move applications
 
 On an application's page choose **Move to another host**. OpsTend prepares the new host

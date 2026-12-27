@@ -271,6 +271,22 @@ Ciò che è approvato sono l'applicazione e le sue porte, non un indirizzo: le r
 
 L'approvazione segue l'applicazione. Quando viene spostata o ripristinata su un altro host con ufw, il job dice che cosa viene aperto lì; un ripristino dopo il guasto di un host apre lì le stesse cose, mai di più, e lo dice. Sull'host lasciato le regole spariscono quando vi viene rimossa la vecchia copia.
 
+## Rimuovere un'applicazione e ritrovare i suoi dati
+
+Rimuovendo un'applicazione i suoi dati restano se non li elimini: le cartelle dei dati, i backup,
+le password e, se ha una macchina virtuale propria, quella macchina, spenta e che non si avvia
+con il suo server. Il lavoro di rimozione dice che cosa va via e che cosa resta.
+
+In **Applicazioni**, **Dati conservati** mostra che cosa c'è ancora, con il computer, la macchina
+e da quando. **Installa di nuovo**, o installare un'applicazione con lo stesso nome, riprende quei
+dati com'erano: la stessa versione, le stesse impostazioni e password, sullo stesso computer.
+Cambiale dopo. Solo l'indirizzo fisso può essere nuovo. Per iniziare senza i dati scegli un altro
+nome. **Elimina dati** li cancella per sempre; se vanno via anche i backup viene chiesto a parte.
+
+Una macchina virtuale creata da OpsTend a cui nessuna applicazione punta più viene nominata
+quando installi con il suo nome. Viene ripresa solo se l'ha creata questa flotta e al massimo un
+gruppo di vecchie password può appartenerle, e solo quando lo chiede una persona.
+
 ## Spostare applicazioni
 
 Nella pagina di un'applicazione scegli **Sposta su un altro host**. OpsTend prepara il

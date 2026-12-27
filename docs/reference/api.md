@@ -305,6 +305,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/catalog/{adapter_id}/yaml` | viewer | An adapter as the file it can be written as, to start your own from |
 | `POST /api/catalog/import` | operator | Take an adapter you wrote |
 | `POST /api/catalog/{adapter_id}/approve` | admin | Approve a drafted adapter that passed its sandbox, so it can run in production |
+| `GET /api/workloads/kept` | viewer | Removed applications whose data was kept: where it is and since when |
 | `GET /api/workloads` | viewer | Installed applications with their host and what isolates them |
 | `POST /api/workloads` | operator | Install an application |
 | `GET /api/workloads/{workload_id}` | viewer | One application with its containers, checks, jobs and isolation |
@@ -3910,6 +3911,12 @@ Role: **admin**.
 | --- | --- | --- | --- |
 | `adapter_id` | path | string | yes |
 
+### `GET /api/workloads/kept`
+
+Removed applications whose data was kept: where it is and since when.
+
+Role: **viewer**.
+
 ### `GET /api/workloads`
 
 Installed applications with their host and what isolates them.
@@ -3945,6 +3952,7 @@ Body (`InstallRequest`):
 | `pending` | boolean | `false` |  |
 | `subscriptions` | map to string |  |  |
 | `runtime` | string |  |  |
+| `machine` | string |  |  |
 
 ### `GET /api/workloads/{workload_id}`
 
@@ -4043,6 +4051,7 @@ Body (`InstallRequest`):
 | `pending` | boolean | `false` |  |
 | `subscriptions` | map to string |  |  |
 | `runtime` | string |  |  |
+| `machine` | string |  |  |
 
 ### `POST /api/deploy`
 
@@ -4282,6 +4291,7 @@ Body (`WorkloadAction`):
 | --- | --- | --- | --- |
 | `action` | string | **required** |  |
 | `purge` | boolean | `false` |  |
+| `backups` | boolean | `true` |  |
 | `hours` | integer | `4` |  |
 | `backup` | string |  |  |
 | `newer` | `all` \\| `new` \\| `none` | `"all"` |  |

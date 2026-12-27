@@ -44,6 +44,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   // Data kept of a removed application: installing under its name takes it up again (`?kept=`).
   const { data: keptData } = useData<Kept[]>("/api/workloads/kept", ["workload"]);
   const [address, setAddress] = useState("");
+  // A virtual machine no record points at, which a person asked to take up with its data.
+  const [machine, setMachine] = useState("");
   // Settings taken from a subscription: which entry each service uses (`subscriptions` of the request).
   const services = useMemo(() => subscribedServices(adapter?.settings ?? []), [adapter]);
   const { data: subs, error: subsError } = useData<Subscriptions>(services.size ? "/api/subscriptions" : null, []);
@@ -100,8 +102,9 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
     return {
       adapter: adapterId, id, name, settings: keep(settings), secrets: keep(secrets), resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime,
       ...(services.size && subs ? { subscriptions: bound } : {}),
+      ...(machine ? { machine } : {}),
     };
-  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, old, address]);
+  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, old, address, machine]);
 
   useEffect(() => {
     if (step < ids.indexOf("where")) return;
@@ -230,6 +233,13 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
           {!preview ? (error ? <div className="banner warn small" role="alert" data-testid="preview-refused">{error}</div> : <Loading />)
             : preview.problems.map((p) => <div key={p} className="banner warn small" role="alert">{p}</div>)}
         </Section>
+      )}
+      {cur === "where" && !old && preview?.lost?.can_take && !machine && (
+        <div className="banner" data-testid="install-lost">
+          <p>{t("A virtual machine named {machine} is already there, with data in it.", { machine: preview.lost.machine })}</p>
+          <Button id="install/lost/take" name={t("Take up this machine with its data")} small effect="draft"
+            onPress={async () => { setMachine(preview.lost!.machine); setEnvironment("production"); return { ok: true }; }} />
+        </div>
       )}
       {cur === "where" && !old && <Where preview={preview} error={error} host={host} setHost={setHost} assessedHost={assessedHost} onRead={() => setRead((n) => n + 1)}
         name={name} environment={environment} setEnvironment={setEnvironment} ready={ready} taken={sandboxTaken ? taken : null} runtime={runtime} setRuntime={setRuntime} existing={existing ?? []} />}
