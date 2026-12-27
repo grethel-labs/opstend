@@ -7,6 +7,7 @@ import contextlib
 import math
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1293,13 +1294,13 @@ def routes(
         params = {**(deploy or {}), "workload": w.id, "host": w.host_id, "kept": True}
         if opens := await host_ufw.needed(rt, w, str(w.host_id)):
             params["opens"] = opens.model_dump()
-        since = str(note.get("at") or "")[:10]
+        since = datetime.fromisoformat(note["at"]) if note.get("at") else None
         said = (
             tr(
                 "{name} gets its old data back and is set up as it was when it was removed "
-                "on {date}: version {version}, the same settings and passwords. Change "
+                "on {when:%Y-%m-%d}: version {version}, the same settings and passwords. Change "
                 "settings or update it afterwards.",
-                name=w.name, date=since, version=w.adapter_version or "–",
+                name=w.name, when=since, version=w.adapter_version or "–",
             )
             if since
             else tr(

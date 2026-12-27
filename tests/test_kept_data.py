@@ -311,3 +311,14 @@ async def test_a_deployment_with_old_data_that_fails_clears_nothing_away(monkeyp
         )
     assert log == ["guests boot"]  # nothing was removed, stopped or unmade
     assert store.get("kept-data", "adminer") and store.get("workload", "adminer")["guest"]
+
+
+@pytest.mark.parametrize("lang,shown", [("de", "27.12.2026"), ("en", "2026-12-27")])
+def test_the_day_of_the_removal_is_written_as_the_language_writes_days(demo, lang, shown):
+    removed_with_data(demo)
+    put(demo, "kept-data", "safe", {"id": "safe", "at": "2026-12-27T14:43:01+00:00",
+                                    "record": demo.rt.store.get("workload", "safe")})  # fmt: skip
+    request = {"adapter": "vaultwarden", "id": "safe", "name": "safe", "environment": "production"}
+    assert demo.put("/api/session/lang", json={"lang": lang}).status_code == 200
+    job = demo.post("/api/workloads", json=request).json()
+    assert shown in demo.get(f"/api/jobs/{job['id']}").json()["job"]["reason"]
