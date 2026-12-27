@@ -123,6 +123,11 @@ want, such as a host and an application of the same name. Renaming or removing a
 moves or removes its name with the next job. After switching to another Directory, the
 names are made in the new zone and removed from the old one.
 
+A live public entry whose name lies in the zone is kept by the same job and the same list
+([publishing](publishing.md#a-name-in-the-directorys-zone)). For an entry published before
+OpsTend did this, the job adds the record only where nothing answers for the name yet: no
+record of any kind, no `*` record above it, and nothing of the fleet with that name.
+
 ## Nodes resolve the Directory's zone
 
 The job **Let the nodes resolve the Directory's names** makes every node ask the
