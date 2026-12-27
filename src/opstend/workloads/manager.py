@@ -14,7 +14,7 @@ from pydantic import Field
 
 from opstend import i18n
 from opstend.adapters.runner import CommandError, Result, Runner
-from opstend.core import inflight
+from opstend.core import inflight, journal
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
@@ -484,9 +484,72 @@ async def execute(
             if cmd.argv == [OPSTEND, "volume-owner"]:
                 container = json.loads(cmd.stdin_text or "{}").get("container", "")
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
+            if podman_backend.is_podman(cmd.argv) and res.stderr.strip():
+                raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
+
+
+# The message inside a line of Podman's own log: time="…" level=error msg="…"
+LOGGED = re.compile(r'\bmsg="((?:[^"\\]|\\.)*)"')
+
+
+def _reason(said: str) -> str:
+    """What went wrong, without the log's timestamps, levels and escaped quotes."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    errors = [line.removeprefix("Error:").strip() for line in lines if line.startswith("Error:")]
+    if errors:
+        text = errors[-1]
+    else:
+        found = LOGGED.search(lines[-1])
+        text = found.group(1).replace('\\"', '"') if found else lines[-1]
+    return text[:160].rstrip(" .")
+
+
+# Causes OpsTend knows, by what Podman says. Anything else gets no advice: a wrong one
+# sends a person the wrong way.
+NO_IDS = re.compile(r"enough (?:available )?IDs|subuid|subgid|insufficient UIDs", re.IGNORECASE)
+DISK_FULL = re.compile(r"no space left on device", re.IGNORECASE)
+NO_REGISTRY = re.compile(r"initializing source|pinging container registry", re.IGNORECASE)
+
+
+def _advice(said: str, host: str) -> str:
+    if NO_IDS.search(said):
+        # Never "remove the line": the files of applications belong to ids of that range.
+        return tr(
+            "The range of user ids for application containers on {host} is too small. In "
+            "/etc/subuid and /etc/subgid there, raise only the last number of the line that "
+            "starts with \u201ccontainers:\u201d to at least 65536, without reaching into "
+            "another user's range, then try again. Leave the number before it: the files of "
+            "applications belong to ids of this range.",
+            host=host,
+        )
+    if DISK_FULL.search(said):
+        return tr("The disk of {host} is full. Free space there, then try again.", host=host)
+    if NO_REGISTRY.search(said):
+        return tr(
+            "{host} could not fetch the image. Check that it reaches the image registry, "
+            "then try again.",
+            host=host,
+        )
+    return ""
+
+
+def _engine_failure(step: str, said: str, host: str) -> str:
+    """One sentence with the cause, the next step where it is known, and everything Podman
+    said in the step's record."""
+    journal.note(said.strip()[-2000:])
+    host = host or tr("this host")
+    what = tr(
+        "{step} did not work: Podman, which runs the containers on {host}, reported "
+        "\u201c{reason}\u201d.",
+        step=step,
+        host=host,
+        reason=_reason(said),
+    )
+    more = tr("Everything Podman said is listed under this step.")
+    return i18n.joined([t for t in (what, _advice(said, host), more) if t], " ")
 
 
 # The commands that may install packages, and so meet another installation.
