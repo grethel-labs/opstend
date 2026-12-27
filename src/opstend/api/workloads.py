@@ -41,6 +41,7 @@ from opstend.workloads import (
     config_view,
     configure,
     declined,
+    entry_ports,
     first_start,
     guest_reach,
     holdback,
@@ -639,12 +640,14 @@ def routes(
         found = redefine.definition(w, rt.adapters().get(w.adapter or ""))
         shown["host_down"] = w.host_id in holdback.silent_hosts(rt)
         address = next((h.address for h in hosts() if h.id == w.reached_on()), None)
+        not_kept = dump(entry_ports.notes(rt.store, w.id))
         return {
             "workload": shown,
             "isolation": [
-                *isolation_summary(w, address, published_names().get(w.id)),
+                *isolation_summary(w, address, published_names().get(w.id), bool(not_kept)),
                 # A service it uses that it has not, or cannot reach as it is now.
                 *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
+                *({"ok": False, "text": n} for n in not_kept),
             ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),

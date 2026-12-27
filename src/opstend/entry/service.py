@@ -100,6 +100,9 @@ class Ctx:
     own_certificate: Path | None = None  # the web app's certificate on this node
     # Names in the Directory's zone, which OpsTend enters itself (`directory_dns.Published`).
     names: Any = None
+    # application -> (why its published ports are not kept to the entry, what else to say);
+    # fits the rules of its containers to what is published (`workloads.entry_ports`).
+    guest_ports: Callable[[str], Awaitable[tuple[list[str], list[str]]]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -2413,23 +2416,48 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
         await ctx.write({"op": "delete", "kind": "publication", "id": pub_id})
     else:
         raise RuntimeError(f"unknown action {action}")
+    target = str((ctx.store.get("publication", pub_id) or before or {}).get("workload_id") or "")
+    said: list[str] = []
     if managed:
         try:
             await sync(ctx, strict=action == "publication.publish")
+            # Published only once the containers keep the port to the entry, read back.
+            if action == "publication.publish" and target and ctx.guest_ports:
+                off, said = await ctx.guest_ports(target)
+                if off:
+                    from opstend.workloads import entry_ports  # it imports this module
+
+                    raise EntryError(entry_ports.cannot_keep(" ".join(off)))
         except Exception:
             # Nothing half done: what was stored before counts again.
             await _restore(ctx, pub_id, before)
             if added:
                 await guard_remove(ctx, str(doc["hostname"]))
+            if ctx.guest_ports and target:
+                with contextlib.suppress(Exception):
+                    await ctx.guest_ports(target)
             raise
+        # Withdrawn or removed: the entry let go first, then the port opens again.
+        if action != "publication.publish" and target and ctx.guest_ports:
+            try:
+                await ctx.guest_ports(target)
+            except Exception as exc:  # the round in the background tries again
+                log.warning("the rules of %s are not yet as before: %s", target, exc)
     after = ctx.store.get("publication", pub_id)
     out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
+    if said:
+        out["note"] = " ".join(said)
     if note := await _guards_after(ctx, before, after):
-        out["note"] = tr(
-            "The sign-in service still protects {name}; OpsTend removes that later: {reason}",
-            name=out["hostname"],
-            reason=note,
-        )
+        out["note"] = " ".join(
+            [
+                str(out.get("note") or ""),
+                tr(
+                    "The sign-in service still protects {name}; OpsTend removes that later: {reason}",
+                    name=out["hostname"],
+                    reason=note,
+                ),
+            ]
+        ).strip()
     return out
 
 

@@ -185,6 +185,7 @@ from opstend.workloads import (
     declined,
     emergency,
     engines,
+    entry_ports,
     fence,
     guest_door,
     guests,
@@ -550,6 +551,9 @@ class Runtime:
                 self.machines,  # type: ignore[arg-type]
             )
         backends.CONTEXT["proxmox"] = self.proxmox_clients
+        backends.CONTEXT["entry_only"] = lambda workload: entry_ports.entry_only(
+            self.store, self.adapters(), workload
+        )
         actions.register(self.registry, self.store, self.backend)
         self.registry.register(directory_setup.Setup(self))
         self.registry.register(pve_on_node.AdoptOnNode(self))
@@ -685,6 +689,8 @@ class Runtime:
         self.web_retry_at = 0.0
         self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
+        # application -> (what was wanted, when to look again, failures in a row)
+        self._guest_fit: dict[str, tuple[set[tuple[str, str, int]] | None, float, int]] = {}
         self.started_at = datetime.now(UTC)
         self.engine.on_change(
             lambda job: self.publish({"type": "job", "id": job.id, "state": job.state})
@@ -1331,6 +1337,7 @@ class Runtime:
                 )
             )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_ports, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
@@ -3252,6 +3259,7 @@ class Runtime:
             vpn=self.vpn if self.load_vpn() is not None else None,
             live=not self.demo,
             use_image=use_image,
+            guest_ports=self.guest_ports,
             ask=lambda action, args: entry_guard.ask(self, action, args),
             own_certificate=self.web_certificate,
             names=directory_dns.Published(self),
@@ -3279,6 +3287,51 @@ class Runtime:
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
             await entry_service.observe(self.entry_ctx())
+
+    async def guest_ports(self, workload_id: str) -> tuple[list[str], list[str]]:
+        """The rules of an application's Proxmox containers, fit to what is published
+        (`workloads.entry_ports`); what a person should know is kept for its page."""
+        if self.demo:
+            return [], []
+        runner = self.entry_ctx().runner
+        try:
+            off, said = await entry_ports.apply(self.store, self.adapters(), runner, workload_id)
+        except Exception as exc:
+            text = tr("The rules of its published ports could not be set: {reason}", reason=exc)
+            await entry_ports.keep_note(self.store, self.write, workload_id, [text])
+            raise
+        hint = [
+            tr(
+                "Its published ports are not kept to the public entry: {reason} Switch it on "
+                "(Security, Proxmox firewall).",
+                reason=reason,
+            )
+            for reason in off
+        ]
+        await entry_ports.keep_note(self.store, self.write, workload_id, [*hint, *said])
+        return off, said
+
+    async def _fit_guest_ports(self) -> None:
+        """The net below publishing: containers from before an update, or changed by hand.
+        A failure waits longer each time, up to a quarter of an hour."""
+        if self.demo:
+            return
+        for doc in self.store.list("workload"):
+            if doc.get("runtime") != "proxmox-lxc" or doc.get("state") in entry_service.GONE:
+                continue
+            wid = str(doc["id"])
+            wanted = entry_ports.entry_only(self.store, self.adapters(), wid)
+            now = time.monotonic()
+            last, again, failed = self._guest_fit.get(wid, (None, 0.0, 0))
+            if wanted == last and now < again:
+                continue
+            try:
+                off, _ = await self.guest_ports(wid)
+                # Switched off: look again soon, so that the warning goes once it is on.
+                self._guest_fit[wid] = (wanted, now + (60 if off else 600), 0)
+            except Exception as exc:
+                log.warning("the rules of the containers of %s are not as published: %s", wid, exc)
+                self._guest_fit[wid] = (wanted, now + min(60 * 2**failed, 900), failed + 1)
 
     async def _watch_guards(self) -> None:
         """What the sign-in service protects, for the reconciler (`entry.guard`)."""
