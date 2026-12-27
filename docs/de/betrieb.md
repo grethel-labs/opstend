@@ -286,7 +286,11 @@ wann. **Wieder installieren**, oder eine Anwendung unter demselben Namen install
 Daten so auf, wie sie waren: dieselbe Version, Einstellungen und Passwörter auf demselben
 Rechner. Ändern kannst du sie danach. Nur die feste Adresse darf neu sein. Ohne die Daten
 beginnst du unter einem anderen Namen. **Daten löschen** entfernt sie endgültig; ob auch die
-Sicherungen gehen, wird getrennt gefragt.
+Sicherungen gehen, wird getrennt gefragt. Bleiben sie, steht die Anwendung weiter
+mit ihnen in der Liste: Installiere wieder eine mit demselben Namen und spiele auf ihrer Seite
+eine Sicherung zurück. Die von OpsTend erzeugten Passwörter bekommt sie wieder; ein selbst
+getipptes tippst du erneut, und das Zurückspielen warnt, wenn es abweicht. Keine
+Aufbewahrungsregel räumt diese Sicherungen weg, nur du.
 
 Eine von OpsTend angelegte virtuelle Maschine, auf die keine Anwendung mehr zeigt, wird genannt,
 wenn du unter ihrem Namen installierst. Wieder aufgenommen wird sie nur, wenn diese Flotte sie

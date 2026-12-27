@@ -321,7 +321,10 @@ Under **Applications**, **Kept data** lists what is still there, with the comput
 and since when. **Install again**, or installing an application under the same name, takes that
 data up as it was: the same version, settings and passwords, on the same computer. Change them
 afterwards. Only its fixed address may be given anew. To start without the data, choose another
-name. **Delete data** removes it for good; whether its backups go too is asked separately.
+name. **Delete data** removes it for good; whether its backups go too is asked separately. Where they stay, the application stays listed
+with them: install one of the same name again, then restore a backup on its page. It gets the
+passwords OpsTend made back; a password you typed you type again, and a restore warns where it
+differs. No retention rule takes these backups away, only you.
 
 A virtual machine OpsTend made that no application points at any more is named when you install
 under its name. It is taken up again only if this fleet made it and at most one set of old

@@ -277,7 +277,10 @@ En **Aplicaciones**, **Datos conservados** muestra lo que sigue ahí, con el equ
 desde cuándo. **Instalar de nuevo**, o instalar una aplicación con el mismo nombre, toma esos
 datos tal como estaban: la misma versión, ajustes y contraseñas, en el mismo equipo. Cámbialos
 después. Solo la dirección fija puede ser nueva. Para empezar sin los datos, elige otro nombre.
-**Borrar datos** los elimina para siempre; si también se van las copias se pregunta aparte.
+**Borrar datos** los elimina para siempre; si también se van las copias se pregunta aparte. Si se quedan, la aplicación
+sigue en la lista con ellas: instala otra con el mismo nombre y restaura una copia en su página.
+Recupera las contraseñas que creó OpsTend; la que escribiste la escribes de nuevo, y la
+restauración avisa si es distinta. Ninguna regla de conservación elimina estas copias, solo tú.
 
 Una máquina virtual creada por OpsTend a la que ya no apunta ninguna aplicación se nombra al
 instalar con su nombre. Solo se vuelve a usar si la creó esta flota y como mucho un juego de
