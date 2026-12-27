@@ -42,10 +42,10 @@ from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import copying, first_start, transfer
-from opstend.workloads.backends import Unknown, backend_for, proxmox_lxc
+from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
-from opstend.workloads.plan import OPSTEND, Command, volume_owners
+from opstend.workloads.plan import OPSTEND, Command, volume_owners, volume_ref
 
 log = logging.getLogger("opstend.backups")
 
@@ -284,19 +284,20 @@ def data_is_gone(names: list[str]) -> str:
     )
 
 
-async def _stop(runner: Runner, names: list[str]) -> None:
+async def _stop(runner: Runner, w: Workload, names: list[str]) -> None:
     # Entry points first, so nothing new arrives while the services stop.
     for name in reversed(names):
-        await backend_for().stop(runner, [name], grace=30, timeout=90)
-    if await _still_running(runner, names):
+        await backend_for(w).stop(runner, [name], grace=30, timeout=90)
+    if await _still_running(runner, w, names):
         raise RuntimeError(tr("The application did not stop."))
 
 
-async def _still_running(runner: Runner, names: list[str]) -> bool:
+async def _still_running(runner: Runner, w: Workload, names: list[str]) -> bool:
     """Whether any of them still runs. Unknown counts as running: copying volumes an
     application still writes would give a broken backup."""
     try:
-        return len(await _running(runner, names, strict=True)) < len(names)
+        running = await _running(runner, names, strict=True, backend=backend_for(w))
+        return len(running) < len(names)
     except Unknown:
         return True
 
@@ -347,13 +348,13 @@ async def create(
     volumes = data_volumes(w)
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
-    if w.runtime == "proxmox-lxc" and (gap := proxmox_lxc.backup_gap(w)):
-        raise RuntimeError(gap)
-    names = backend_for(w).units(w)
+    backend = backend_for(w)
+    # A Proxmox container's volumes are on its server only while it is stopped.
+    at_once = backend.name == "proxmox-lxc"
+    refs = {v: volume_ref(backend, w, v, owner) for v, (_, owner) in volumes.items()}
+    names = backend.units(w)
     was_running = w.state != WorkloadState.STOPPED
-    maps = {
-        v: await backend_for(w).id_map(source.runner, owner) for v, (_, owner) in volumes.items()
-    }
+    maps = {v: await backend.id_map(source.runner, owner) for v, (_, owner) in volumes.items()}
     passes: dict[str, dict[str, Any]] = {}
     copies = {v: VolumeCopy(volume=v, name=name) for v, (name, _) in volumes.items()}
     with copying.patiently():  # nothing is stopped yet
@@ -362,17 +363,19 @@ async def create(
 
     async def copy(volume: str, previous: dict[str, Any] | None) -> None:
         options: dict[str, Any] = {"idmap": maps[volume]}
+        if at_once:
+            options["sent_as"] = volume
         if previous is not None:
             options["previous"] = previous
-            if mirror:  # the last pass: the source keeps what it sent, for the next one
-                options["keep_as"] = record.id
         elif base:
             options["base"] = base
+        if mirror and (previous is not None or at_once):
+            options["keep_as"] = record.id  # the last pass: kept for the next backup
         # No mapping on the way in: the backup keeps the container's own user IDs.
         into: dict[str, Any] = {"into": record.reference(volume), "idmap": []}
         if mirror:
             into["mirror"] = True
-        result = await pull(storage.node_id, volume, source.node_id, options, into)
+        result = await pull(storage.node_id, refs[volume], source.node_id, options, into)
         passes[volume] = result["manifest"]
         copies[volume].sent += int(result["bytes"])
         copies[volume].bytes = transfer.data_size(result["manifest"])
@@ -381,15 +384,15 @@ async def create(
     copied = False  # all of it, with the application stopped
     try:
         with copying.patiently():
-            for volume in volumes:
+            for volume in [] if at_once else volumes:
                 await copy(volume, None)
         stopped_at = time.monotonic()
         try:
             if was_running:
-                await _stop(source.runner, names)
+                await _stop(source.runner, w, names)
             with copying.stopped():
                 for volume in volumes:
-                    await copy(volume, passes[volume])
+                    await copy(volume, passes.get(volume))
             copied = True
         finally:
             if was_running and not (copied and leave_stopped):
@@ -397,7 +400,7 @@ async def create(
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
         if was_running and not leave_stopped:
             await asyncio.sleep(3)
-            down = await _running(source.runner, names)
+            down = await _running(source.runner, names, backend=backend)
             if down:
                 raise RuntimeError(
                     tr("Not running after the backup: {names}", names=", ".join(down))
@@ -470,14 +473,15 @@ async def _fill(
     async with opened(record, storage, key):
         for copy in record.volumes:
             volume = f"opstend-{target.id}-{copy.name}"
+            backend = backend_for(target)
             done = await pull(
                 side.node_id,
                 record.reference(copy.volume),
                 storage.node_id,
                 {"idmap": []},
                 {
-                    "into": volume,
-                    "idmap": await backend_for(target).id_map(side.runner, owners[volume]),
+                    "into": volume_ref(backend, target, volume, owners[volume]),
+                    "idmap": await backend.id_map(side.runner, owners[volume]),
                 },
             )
             restored.append(
@@ -503,7 +507,7 @@ async def restore(
     """Put the backup's data back into a deployed application and start it.
     `before_start`: what is to be done once the data is there."""
     names = backend_for(w).units(w)
-    await _stop(side.runner, names)
+    await _stop(side.runner, w, names)
     await _fill(record, w, side, storage, pull, key)
     if before_start is not None:
         await before_start()
@@ -594,6 +598,15 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
         if source not in theirs or target not in ours:
             continue
         if not await backend.volume_exists(side.runner, source):
+            continue
+        if backend.name == "proxmox-lxc":  # not readable while the application runs
+            staging.left.append(
+                {
+                    "volume": name,
+                    "bytes": None,
+                    "reason": tr("What a Proxmox container holds cannot be copied while it runs."),
+                }
+            )
             continue
         try:
             source_map = await backend.id_map(side.runner, theirs[source])

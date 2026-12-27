@@ -844,6 +844,25 @@ def volume_owners(w: Workload) -> dict[str, str]:
     return out
 
 
+# How a Podman volume is named on the host and where a guest's data is read and written:
+# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
+LXC_PREFIX = "lxc:"
+
+
+def bare_volume(w: Workload, volume: str) -> str:
+    """`opstend-<id>-<name>` -> `<name>`."""
+    prefix = f"opstend-{w.id}-"
+    return volume[len(prefix) :] if volume.startswith(prefix) else volume
+
+
+def volume_ref(backend: Any, w: Workload, volume: str, owner: str) -> str:
+    """What the host agent reads or writes for one volume: its Podman name, or for a
+    Proxmox container the container and the volume's own name."""
+    if backend.name == "proxmox-lxc":
+        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
+    return volume
+
+
 def _isolate_first(plan: list[Command]) -> list[Command]:
     """Create every network and close it off before the first container starts."""
     start = 1  # after preparing the host

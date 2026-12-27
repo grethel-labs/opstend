@@ -42,7 +42,7 @@ from opstend.workloads import apply_settings, ingress, manager, plan, volume_own
 from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
-from opstend.workloads.plan import volume_owners
+from opstend.workloads.plan import volume_owners, volume_ref
 
 log = logging.getLogger("opstend.relocate")
 
@@ -51,10 +51,6 @@ DEFAULT_HOLD_DAYS = 14
 MAX_HOLD_DAYS = 365
 # Rough copy speed for the preview (bytes per second): a LAN or a local disk.
 COPY_RATE = 40_000_000
-
-# How a Podman volume is named on the host and where a guest's data is read and written:
-# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
-LXC_PREFIX = "lxc:"
 
 Note = Callable[[str], Awaitable[None]]
 
@@ -113,20 +109,6 @@ def due(record: Relocation, at: datetime | None = None) -> bool:
 
 
 # --- volumes on either side ------------------------------------------------------------
-
-
-def bare_volume(w: Workload, volume: str) -> str:
-    """`opstend-<id>-<name>` -> `<name>`."""
-    prefix = f"opstend-{w.id}-"
-    return volume[len(prefix) :] if volume.startswith(prefix) else volume
-
-
-def volume_ref(backend: Backend, w: Workload, volume: str, owner: str) -> str:
-    """What the host agent reads or writes for one volume: its Podman name, or for a
-    Proxmox container the container and the volume's own name."""
-    if backend.name == "proxmox-lxc":
-        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
-    return volume
 
 
 # --- what the two sides are ------------------------------------------------------------

@@ -45,6 +45,9 @@ BACKUP = re.compile(
 )
 BACKUP_ROOT = "/var/lib/opstend-backups"
 MANIFEST = ".opstend-manifest.json"
+# What stopped the source, as the last entry of a copy. Its name leaves the folder, so a
+# receiver of an earlier release refuses the copy instead of writing it.
+ERROR = "../.opstend-error"
 # In an application's backup folder, names that are never a backup's id: the working copy
 # of its newest backup, what that copy holds, and the restic repository of its backups.
 MIRROR = ".current"
@@ -260,10 +263,33 @@ class _Exact(io.RawIOBase):
         return data
 
 
+def send_error(out: IO[bytes], text: str) -> None:
+    """Tell the receiver of a copy why there is none."""
+    body = text[:500].encode()
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+        end = tarfile.TarInfo(ERROR)
+        end.size = len(body)
+        tar.addfile(end, io.BytesIO(body))
+
+
+def _unknown_owner(full: str, info: os.stat_result, idmap: IdMap) -> str:
+    base = idmap[0][1]
+    return (
+        f"{full} belongs to user {info.st_uid} and group {info.st_gid} of the server, which "
+        "its container does not know, so it cannot be copied. On that server: `pct mount` the "
+        f"container, `chown -h {base}:{base} {full}`, `pct unmount`."
+    )
+
+
 def export(
-    root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | None = None
+    root: str,
+    out: IO[bytes],
+    idmap: IdMap,
+    previous: dict[str, Any] | None = None,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Write the tar stream of `root`; returns the manifest that ends it."""
+    """Write the tar stream of `root`; returns the manifest that ends it. With `strict`, a
+    file of a user that `idmap` does not name ends the copy (else it becomes root's)."""
     started = time.time_ns()
     known: dict[str, list[int]] = (previous or {}).get("files", {})
     recent = int((previous or {}).get("started", 0)) - RECENT_NS
@@ -275,6 +301,13 @@ def export(
             kind = info.st_mode
             if stat.S_ISSOCK(kind) or stat.S_ISCHR(kind) or stat.S_ISBLK(kind):
                 continue  # recreated by the service itself
+            if strict and not all(
+                any(host <= ident < host + size for _, host, size in idmap)
+                for ident in (info.st_uid, info.st_gid)
+            ):
+                if path == "lost+found" and not os.listdir(os.path.join(root, path)):
+                    continue  # the file system's own, made again by a check of it
+                raise ValueError(_unknown_owner(os.path.join(root, path), info, idmap))
             signature = _signature(info)
             manifest[path] = signature
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
@@ -441,6 +474,10 @@ def receive(
     try:
         with tarfile.open(fileobj=source, mode="r|") as tar:
             for member in tar:
+                if member.name == ERROR:
+                    said = tar.extractfile(member)
+                    why = said.read(500).decode(errors="replace") if said else ""
+                    raise ValueError(f"the source could not read the data: {why}")
                 if member.name == MANIFEST:
                     handle = tar.extractfile(member)
                     manifest = json.load(handle) if handle else None
@@ -543,16 +580,31 @@ def cli_export(volume: str) -> int:
 
     if hostside.image_id(volume):  # an image built from source, not a volume
         return hostside.export(volume, sys.stdout.buffer)
+    # A container's volume is remembered by the application's name for it.
+    sent_as = str(options.get("sent_as") or volume)
     previous = options.get("previous")
     if previous is None and isinstance(options.get("base"), str):
         # The first pass of a backup into a working copy that holds backup `base`: what
         # was sent for it is there already, unless this host no longer knows what that was.
-        previous = sent_manifest(volume, options["base"])
-    with volume_folder(volume) as root:
-        manifest = export(root, sys.stdout.buffer, parse_idmap(options.get("idmap", [])), previous)
+        previous = sent_manifest(sent_as, options["base"])
+    try:
+        with volume_folder(volume) as root:
+            manifest = export(
+                root,
+                sys.stdout.buffer,
+                parse_idmap(options.get("idmap", [])),
+                previous,
+                strict=LXC_VOLUME.fullmatch(volume) is not None,
+            )
+    except Exception as exc:
+        log_why = str(getattr(exc, "stderr", "") or exc).strip()
+        print(log_why[-500:], file=sys.stderr)
+        send_error(sys.stdout.buffer, log_why)
+        sys.stdout.buffer.flush()
+        return 1
     sys.stdout.buffer.flush()
     if isinstance(options.get("keep_as"), str):
-        remember_sent(volume, options["keep_as"], manifest)
+        remember_sent(sent_as, options["keep_as"], manifest)
     return 0
 
 

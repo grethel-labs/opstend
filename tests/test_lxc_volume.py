@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -83,3 +86,68 @@ def test_a_mount_in_use_is_not_let_go(tmp_path, monkeypatch):
         calls.clear()
         assert g.release_mounts(ctx) == []
         assert calls == []
+
+
+def test_an_owner_outside_the_containers_range_is_named_with_the_way_to_mend_it(tmp_path):
+    (tmp_path / "f").write_text("x")
+    mine = transfer.parse_idmap([f"0:{os.getuid() + 100000}:65536"])
+    out = io.BytesIO()
+    with pytest.raises(ValueError, match="belongs to user") as why:
+        transfer.export(str(tmp_path), out, mine, strict=True)
+    assert str(os.getuid()) in str(why.value) and "chown " in str(why.value)
+
+
+def test_the_receiver_hears_what_stopped_the_source(tmp_path):
+    out = io.BytesIO()
+    transfer.send_error(out, "volume lxc:a/data: stop the container first")
+    (tmp_path / "into").mkdir()
+    out.seek(0)
+    with pytest.raises(ValueError, match="stop the container first"):
+        transfer.receive(str(tmp_path / "into"), out, [])
+
+
+def test_an_export_that_fails_tells_the_receiver(tmp_path, monkeypatch, capsysbinary):
+    monkeypatch.setattr(transfer, "_options", lambda _s: {})
+
+    @contextlib.contextmanager
+    def broken(name, **_kw):
+        raise ValueError("there is no data volume data")
+        yield
+
+    monkeypatch.setattr(transfer, "volume_folder", broken)
+    assert transfer.cli_export("lxc:a-db/data") == 1
+    stream = io.BytesIO(capsysbinary.readouterr().out)
+    with pytest.raises(ValueError, match="no data volume"):
+        transfer.receive(str(tmp_path), stream, [])
+
+
+def test_what_was_sent_is_remembered_by_the_applications_name(tmp_path, monkeypatch):
+    """So that deleting the application removes it too (`backup_store.purge`)."""
+    monkeypatch.setattr(transfer, "BACKUP_ROOT", str(tmp_path / "backups"))
+    (tmp_path / "f").write_text("x")
+    monkeypatch.setattr(
+        transfer, "_options", lambda _s: {"keep_as": "a" * 16, "sent_as": "opstend-a-data"}
+    )
+    monkeypatch.setattr(
+        transfer, "volume_folder", lambda _n, **_k: contextlib.nullcontext(str(tmp_path))
+    )
+    own = transfer.parse_idmap([f"0:{os.getuid()}:65536"])
+    monkeypatch.setattr(transfer, "parse_idmap", lambda _e: own)
+    assert transfer.cli_export("lxc:a-db/data") == 0
+    assert transfer.sent_manifest("opstend-a-data", "a" * 16)
+
+
+def test_an_owner_found_halfway_reaches_the_receiver(tmp_path, monkeypatch, capsysbinary):
+    source = tmp_path / "source"
+    (source / "lost+found").mkdir(parents=True)
+    (source / "f").write_text("x")
+    monkeypatch.setattr(
+        transfer, "_options", lambda _s: {"idmap": [f"0:{os.getuid() + 100000}:65536"]}
+    )
+    monkeypatch.setattr(
+        transfer, "volume_folder", lambda _n, **_k: contextlib.nullcontext(str(source))
+    )
+    assert transfer.cli_export("lxc:a-db/data") == 1
+    (tmp_path / "into").mkdir()
+    with pytest.raises(ValueError, match="does not know"):
+        transfer.receive(str(tmp_path / "into"), io.BytesIO(capsysbinary.readouterr().out), [])

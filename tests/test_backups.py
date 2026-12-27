@@ -21,7 +21,6 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backups, comeback, locations, transfer
-from opstend.workloads.backends import proxmox_lxc
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -2030,7 +2029,7 @@ async def test_stop_order_kept(monkeypatch):
     monkeypatch.setattr(PodmanBackend, "stop", stop)
     log: list[str] = []
     machine = Machine(log, "a")
-    await backups._stop(machine, ["x-egress", "x-db", "x-web"])
+    await backups._stop(machine, app(), ["x-egress", "x-db", "x-web"])
     assert stopped == [(["x-web"], 30), (["x-db"], 30), (["x-egress"], 30)]
     assert log[:3] == [
         "a: podman stop --time 30 x-web",
@@ -2052,7 +2051,7 @@ async def test_an_unknown_state_is_not_stopped():
 
     log: list[str] = []
     with pytest.raises(RuntimeError):
-        await backups._stop(Busy(log, "a"), ["x-egress", "x-web"])
+        await backups._stop(Busy(log, "a"), app(), ["x-egress", "x-web"])
     assert "a: inspect timeout=120" in log, "as long as before the runtime interface"
 
 
@@ -2244,15 +2243,71 @@ def test_the_list_marks_the_copy_to_restore_only_while_the_mark_asks_for_it():
         assert not marked()
 
 
-async def test_a_backup_of_a_proxmox_container_says_that_it_does_not_work_yet():
-    """Better one clear sentence than a broken stream, and nothing is stopped for it."""
-    with pytest.raises(RuntimeError) as why:
-        await backups.create(app(runtime="proxmox-lxc"), None, None, None, None)
-    assert "do not work yet" in str(why.value) and "virtual machine" in str(why.value)
+class Containers:
+    """Stands for the Proxmox container runtime: what it was asked to do."""
+
+    name = "proxmox-lxc"
+
+    def __init__(self, log, running=True):
+        self.log, self.up = log, running
+
+    def units(self, w):
+        return [w.container(s.name) for s in w.services]
+
+    async def id_map(self, runner, name):
+        return ["0:500000:65536"]
+
+    async def stop(self, runner, names, **_kw):
+        self.log.append(f"stop {names[0]}")
+        self.up = False
+
+    async def states(self, runner, names, **_kw):
+        return {n: SimpleNamespace(running=self.up) for n in names}
+
+    async def start_all(self, runner, names, network="", check=True):
+        self.log.append("start")
+        self.up = True
 
 
-def test_the_installation_says_before_that_a_proxmox_container_cannot_be_backed_up():
-    said = [str(n) for n in proxmox_lxc.isolation_notes(app(runtime="proxmox-lxc"))]
-    assert any("do not work yet" in n for n in said)
-    nothing = app(runtime="proxmox-lxc", services=[{"name": "web", "image": "nginx:1"}], tests=[])
-    assert not any("do not work yet" in str(n) for n in proxmox_lxc.isolation_notes(nothing))
+def containers(monkeypatch, log):
+    fake = Containers(log)
+    monkeypatch.setattr(backups, "backend_for", lambda w=None, *a: fake if w else None)
+    return fake
+
+
+async def test_a_container_of_proxmox_is_copied_only_while_it_is_stopped(monkeypatch):
+    """Its volumes are not on the server while it runs; the backup keeps the same names as
+    with Podman, so that it fits either runtime."""
+    log, asked = [], []
+    fake = containers(monkeypatch, log)
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+
+    async def pull(target, volume, source, out, into):
+        log.append(f"copy {volume} into {into['into']}")
+        assert not fake.up
+        asked.append(out)
+        return {"manifest": {"files": {".": [0o40755, 1, 0, 0, 0, 0]}}, "bytes": 1}
+
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    record = await backups.create(w, new_record(w), source, storage, pull)
+    assert record.state == "complete" and fake.up
+    assert [v.volume for v in record.volumes] == ["opstend-notes-db"]
+    copies = [x for x in log if x.startswith("copy")]
+    assert copies == [f"copy lxc:notes-db/db into backup:notes/{BID}/opstend-notes-db"]
+    assert asked[0]["sent_as"] == "opstend-notes-db" and asked[0]["idmap"] == ["0:500000:65536"]
+
+
+async def test_a_container_is_started_again_when_its_copy_breaks_off(monkeypatch):
+    log = []
+    fake = containers(monkeypatch, log)
+
+    async def pull(*_a):
+        raise RuntimeError("the connection broke")
+
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    with pytest.raises(RuntimeError, match="connection broke"):
+        await backups.create(w, new_record(w), source, storage, pull)
+    assert fake.up and "start" in log

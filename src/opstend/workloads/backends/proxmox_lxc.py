@@ -139,21 +139,9 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
     return out
 
 
-def backup_gap(w: Workload) -> str:
-    """Why this application's data cannot be backed up as a Proxmox container; "" where
-    there is nothing to back up. The copy of its volumes is not written for them yet."""
-    if not any(v.backup for s in w.services for v in s.volumes):
-        return ""
-    return tr(
-        "Backups of applications in Proxmox containers do not work yet. If you need "
-        "backups, choose a virtual machine."
-    )
-
-
 def isolation_notes(w: Workload) -> list[str]:
     """What is weaker than with Podman, for the preview."""
     return [
-        *filter(None, [backup_gap(w)]),
         tr(
             "A container cannot be stopped from gaining rights through programs with special "
             "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "

@@ -73,10 +73,12 @@ async def _address(runner: Runner, action: str, address: str, check: bool = True
     )
 
 
-async def _running(runner: Runner, names: list[str], *, strict: bool = False) -> list[str]:
+async def _running(
+    runner: Runner, names: list[str], *, strict: bool = False, backend: Any = None
+) -> list[str]:
     """Containers that are not running (a few seconds after the start). With `strict`,
     `backends.Unknown` when the host could not say. The runner's own timeout, as before."""
-    found = await backend_for().states(runner, names, timeout=120, strict=strict)
+    found = await (backend or backend_for()).states(runner, names, timeout=120, strict=strict)
     return [n for n in names if not (n in found and found[n].running)]
 
 
