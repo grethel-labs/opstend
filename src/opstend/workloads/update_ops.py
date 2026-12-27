@@ -908,7 +908,8 @@ class UpdateOps(BackupOps):
             else:
                 await self._state(mark.id, WorkloadState.FAILED, joined([held, offer], " "))
             return
-        half = comeback.half_written(self.store, mark.id)
+        # From the mark at hand: it is noted as asking only after this was said.
+        half = mark if mark.phase == comeback.Phase.WRITING and not mark.runtime_change else None
         if half and why != "waiting" and self.store.get("backup", half.backup or ""):
             when = self.record(half.backup or "").created_at
             said = tr(

@@ -77,6 +77,7 @@ class Mark(BaseModel):
     has_data: bool = True
     backup: str | None = None  # the copy taken before the new state ran
     asks: bool = False  # nothing more is done by itself
+    told: bool = False  # and the person was told so
     cleanup: bool = False  # only the copy a move left on the other host is still to go
     ran: bool = False  # the new copy may have run: its data stays
     ran_at: str = ""  # since when, for a change of the runtime
@@ -90,6 +91,10 @@ class Mark(BaseModel):
 # States an application has while a job replaces it. Anything else, somebody or something
 # else gave it: that is not overwritten.
 _UNDER_WAY = frozenset({"backing-up", "updating", "restoring", "deploying", "failed"})
+
+
+# States that say a job works on it.
+_BUSY_SAYING = frozenset({"backing-up", "updating", "restoring", "deploying", "moving"})
 
 
 def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
@@ -209,9 +214,11 @@ async def started(write: Write, store: Store, workload_id: str) -> None:
         await put(write, Mark.model_validate(found | {"ran": True, "ran_at": at}))
 
 
-async def left_to_a_person(write: Write, store: Store, workload_id: str) -> None:
+async def left_to_a_person(
+    write: Write, store: Store, workload_id: str, *, told: bool = False
+) -> None:
     if found := store.get(KIND, workload_id) or store.get(RUNTIME, workload_id):
-        await put(write, Mark.model_validate(found | {"asks": True}))
+        await put(write, Mark.model_validate(found | {"asks": True, "told": told}))
 
 
 async def clear(write: Write, workload_id: str) -> None:
@@ -280,6 +287,12 @@ async def _settle_one(
         await _clean(store, write, mark, prove_quiet, act)
         return
     if mark.asks:
+        busy_saying = (store.get("workload", mark.id) or {}).get("state") in _BUSY_SAYING
+        if not mark.told and busy_saying:
+            # Nobody was told (1.168.2 noted `asks` first): the application still says
+            # that something works on it, and nothing may be done while it does.
+            await tell(mark, "ask" if mark.phase == Phase.WRITING else "failed")
+            await put(write, mark.model_copy(update={"told": True}))
         return
     quiet = await prove_quiet(mark)
     if quiet is False:
@@ -294,8 +307,10 @@ async def _settle_one(
         await drop(write, mark.id)
         return
     if quiet is None or action == Action.ASK:
-        await put(write, mark.model_copy(update={"asks": True}))
-        await tell(mark, "unproven" if quiet is None else "ask")
+        # Told first: cut in between, the next leader tells it again rather than never.
+        asking = mark.model_copy(update={"asks": True, "told": True})
+        await tell(asking, "unproven" if quiet is None else "ask")
+        await put(write, asking)
         return
     # A key of its own, so that a further change of leader can seal this run too.
     mark = mark.model_copy(update={"key": secrets.token_hex(16)})
@@ -305,8 +320,8 @@ async def _settle_one(
             await act(action, mark)
     except Exception:
         log.warning("could not bring %s back", mark.id, exc_info=True)
-        await left_to_a_person(write, store, mark.id)
-        await tell(mark, "failed")
+        await tell(mark.model_copy(update={"asks": True}), "failed")
+        await left_to_a_person(write, store, mark.id, told=True)
         return
     await drop(write, mark.id)
 

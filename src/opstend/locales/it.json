@@ -5859,6 +5859,7 @@
  "What was written in the new place is copied back first.": "Ciò che è stato scritto nel nuovo posto viene prima ricopiato.",
  "What was written in the new place on {host} is kept there. “Clean up” removes it with its data.": "Ciò che è stato scritto nel nuovo posto su {host} resta lì. «Ripulisci» lo rimuove con i suoi dati.",
  "What {host} may reach": "Cosa può raggiungere {host}",
+ "What {name} wrote in the new place on {host} is deleted with it and cannot be brought back.": "Ciò che {name} ha scritto nel nuovo posto su {host} viene eliminato insieme e non si può recuperare.",
  "Whatever else was deleted since the backup comes back too.": "Anche il resto di ciò che è stato eliminato dal backup ritorna.",
  "Whatever was deleted since the backup comes back.": "Ciò che è stato eliminato dal backup ritorna.",
  "When a node hears no leader for 90 seconds, it looks after its own machine only, within your automation rules, and records what it does. Once it reaches the cluster again, it hands this journal to the cluster's history.": "Quando un nodo non sente nessun leader per 90 secondi, si occupa solo della propria macchina, entro le tue regole di automazione, e annota ciò che fa. Appena raggiunge di nuovo il cluster, consegna questo diario alla cronologia del cluster.",

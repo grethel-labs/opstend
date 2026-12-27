@@ -11,7 +11,7 @@ from opstend.core.jobs import PERSON, ActionRegistry, Engine, JobError, JobState
 from opstend.core.policy import Governor, Policy
 from opstend.selfmanage import system_services
 from opstend.selfmanage.reconciler import Reconciler
-from opstend.workloads import comeback, relocate, runtime_resume
+from opstend.workloads import comeback, relocate, relocate_job, runtime_resume
 from test_comeback_jobs import setup
 
 VM = "libvirt-vm"
@@ -374,3 +374,13 @@ def test_only_a_new_place_that_exists_is_said_to_keep_data(monkeypatch, made):
     [offer] = runtime_resume.wanted(SimpleNamespace(store=store))
     assert ("kept in the new place" in offer["reason"]) == made
     assert ("half made" in offer["reason"]) != made
+
+
+async def test_cleaning_up_says_that_what_is_only_there_is_lost(monkeypatch):
+    store, world, found = change(monkeypatch, running={"linux:vm"}, ran=True)
+    await runtime_resume.settle(world, found)
+    doc = store.get("workload", "notes")
+    assert doc["services"][0]["volumes"]
+    job = relocate_job.Clean(SimpleNamespace(store=store))
+    said = await job.preview({"workload": "notes"}, None)
+    assert "cannot be brought back" in said

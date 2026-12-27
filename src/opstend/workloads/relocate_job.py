@@ -589,7 +589,17 @@ class Clean:
         record = self._record(params)
         w = _workload(self.rt.store, params)
         if record.state == relocate.State.LEFT:
-            return tr("Remove what is left of the last move of {name}.", name=w.name)
+            said = tr("Remove what is left of the last move of {name}.", name=w.name)
+            if not volume_owners(w):
+                return said
+            # After a cut-off change of the runtime this may be data that is nowhere else.
+            lost = tr(
+                "What {name} wrote in the new place on {host} is deleted with it and cannot "
+                "be brought back.",
+                name=w.name,
+                host=name_of(self.rt.store, record.to_host),
+            )
+            return joined([said, lost], " ")
         return tr(
             "Delete the old copy of {name} ({old}) with its data. After this there is no way back.",
             name=w.name,

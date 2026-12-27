@@ -329,7 +329,13 @@ class BackupOps:
     ) -> Backup:
         """`then`: the state it has after a backup that worked, instead of the one before."""
         w = self.workload(workload_id)
-        if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.FAILED):
+        # Half written data is copied whatever the application says of itself: the restore
+        # that is asked for saves it first, and must not be shut out by that.
+        if w.state not in (
+            WorkloadState.RUNNING,
+            WorkloadState.STOPPED,
+            WorkloadState.FAILED,
+        ) and not comeback.half_written(self.store, w.id):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
         source = self.side(w.host_id or "")[0]
         node = storage_node(self.store, w)
