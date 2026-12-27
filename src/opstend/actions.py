@@ -1620,7 +1620,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: secrets_carry.question(
                 p,
                 tr(
-                    "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
+                    "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
                     workload=w(p),
                     when=_backup_time(store, p),
                 ),
