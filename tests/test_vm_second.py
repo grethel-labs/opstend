@@ -166,10 +166,14 @@ def test_the_left_over_machine_goes_before_the_address_is_looked_at():
 ROW = {"vmid": 105, "name": NAME, "node": "pve1", "tags": "opstend-vm"}
 
 
-def offered(rows: list[dict[str, Any]], config: dict[str, Any]) -> int:
+def offered(
+    rows: list[dict[str, Any]], config: dict[str, Any], finished: tuple[int, ...] = ()
+) -> int:
     class Api:
         async def get(self, path: str) -> Any:
-            return config if path.endswith("/config") else rows
+            if not path.endswith("/config"):
+                return rows
+            return {} if int(path.split("/")[-2]) in finished else config
 
     store = Store(":memory:")
     store.apply({"op": "put", "kind": "host", "id": "h", "data": {"id": "h", "name": "pve1"}})
@@ -184,7 +188,10 @@ def test_only_the_one_unfinished_machine_of_opstend_here_is_offered():
     assert offered([ROW], {}) == 0  # through its first start: it may hold data
     assert offered([{**ROW, "tags": ""}], half) == 0
     assert offered([{**ROW, "node": "pve2"}], half) == 0
-    assert offered([ROW, {**ROW, "vmid": 106}], half) == 0
+    assert offered([ROW, {**ROW, "vmid": 106}], half) == 0  # two of them: none is picked
+    others = [{**ROW, "vmid": 106, "tags": ""}, {**ROW, "vmid": 107, "name": "vm-other"}]
+    assert offered([ROW, *others], half) == 105  # they stay and are no obstacle
+    assert offered([ROW, {**ROW, "vmid": 108}], half, finished=(108,)) == 105
 
 
 def test_a_job_that_deletes_a_machine_waits_for_a_person():

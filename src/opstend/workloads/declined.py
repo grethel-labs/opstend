@@ -92,8 +92,9 @@ async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
 
 async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int:
     """The number of the VM such an installation left unfinished on the server of
-    `host_id`, which OpsTend may offer to remove: the only one of the name, made by
-    OpsTend, and never through its first start, so it never held data. 0: none."""
+    `host_id`, which OpsTend may offer to remove: made by OpsTend, of this name and never
+    through its first start, so it never held data. Other VMs of the name stay as they
+    are. 0: none, or several, or one on another server."""
     adapter = rt.proxmox_adapter_for(host_id)
     if adapter is None:
         return 0
@@ -101,16 +102,19 @@ async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> 
     try:
         found = await adapter.get("/cluster/resources?type=vm")
         name = _guest_name(doc)
-        same = [r for r in found if r.get("name") == name]
-        if len(same) != 1 or same[0].get("node") != node:
-            return 0
-        if "opstend-vm" not in str(same[0].get("tags") or "").split(";"):
-            return 0
-        config = await adapter.get(f"/nodes/{node}/qemu/{int(same[0]['vmid'])}/config")
+        half = []
+        for r in found:
+            if r.get("name") != name or "opstend-vm" not in str(r.get("tags") or "").split(";"):
+                continue
+            where = f"/nodes/{r.get('node')}/qemu/{int(r['vmid'])}/config"
+            if (await adapter.get(where) or {}).get("cicustom"):
+                half.append(r)
     except Exception as exc:
         log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
         return 0
-    return int(same[0]["vmid"]) if (config or {}).get("cicustom") else 0
+    if len(half) != 1 or half[0].get("node") != node:
+        return 0
+    return int(half[0]["vmid"])
 
 
 async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:
