@@ -202,7 +202,7 @@ async def gate(rt: Runtime) -> list[str]:
     me = rt.store.get("node", rt.config.node.id)
     if me is None:
         failed.append(tr("This controller's own record is missing."))
-    elif me.get("name") != rt.config.node.name or me.get("address") != rt.config.node.address:
+    elif me.get("name") != rt.config.node.name or me.get("address") != rt.my_address():
         try:
             await rt.write(
                 {
@@ -212,7 +212,7 @@ async def gate(rt: Runtime) -> list[str]:
                     "data": {
                         **me,
                         "name": rt.config.node.name,
-                        "address": rt.config.node.address,
+                        "address": rt.my_address(),
                     },
                 }
             )

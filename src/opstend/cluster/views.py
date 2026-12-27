@@ -22,7 +22,14 @@ from opstend.core.store import Store
 
 FEATURE = "view"  # a node whose version can live from a view
 # Facts about the cluster as a whole that every node may know.
-SHARED_META = ("peers", "revoked_nodes", "site.name", "disaster.latest")
+SHARED_META = (
+    "peers",
+    "revoked_nodes",
+    "site.name",
+    "disaster.latest",
+    "followed_addresses",  # `cluster.addresses`: the node that moved has to learn it too
+    "address_moves",
+)
 # Where the secrets are kept, so that a node can read those of its own applications with
 # its own certificate (`secretstore.read_as_node`): the address and the certificate to
 # trust, nothing that signs anybody in. OpenBao itself decides what a node may read.

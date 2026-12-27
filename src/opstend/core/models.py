@@ -159,6 +159,9 @@ class Node(Stored):
     recovery_copy: str | None = None
     # How the last update of OpsTend on this node went (see updates.selfupdate).
     update_result: dict[str, Any] | None = None
+    # Why the node's configuration file does not say its followed address, {} where it
+    # does (see cluster.own_address).
+    address_note: dict[str, str] = Field(default_factory=dict)
     # Names of the data keys this node holds (see cluster.datakey); no key itself.
     data_keys: list[str] = Field(default_factory=list)
     # What this node's version can do that others rely on, e.g. "fence".
