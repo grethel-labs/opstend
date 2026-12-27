@@ -914,8 +914,8 @@ class UpdateOps(BackupOps):
         if action == comeback.Action.MOVE_FINISH:
             await backend_for(before).remove(before, source.runner, purge=False)
             if mark.was_running:  # the job may have ended before it was given
-                there = self.side(mark.other)[0].runner
-                await self.policy(after, there, backend_for(after).units(after), "always")
+                runner = self.side(mark.other)[0].runner
+                await self.policy(after, runner, backend_for(after).units(after), "always")
             after.state = before.state
             after.message = tr("Moved.") if mark.was_running else tr("Moved while stopped.")
             after.i18n.pop("message", None)
