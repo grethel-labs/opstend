@@ -163,7 +163,9 @@ export function JobDetail({ id }: { id: string }) {
     && (Boolean(data.waits_for_computer) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
   async function anyway(what: "update" | "restart"): Promise<ActionResult> {
     try {
-      const made = await api.post<Job>(`/api/jobs/${j.id}/${what}-anyway`, {});
+      const made = what === "update"
+        ? await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {})
+        : await api.post<Job>(`/api/jobs/${j.id}/restart-anyway`, {});
       go(`/jobs/${made.id}`);
       return { ok: true, job: made.id };
     } catch (e) {
