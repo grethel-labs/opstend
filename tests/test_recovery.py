@@ -374,3 +374,18 @@ def test_a_copy_of_half_written_data_is_never_offered_elsewhere():
     half.partial = True
     nodes = [node("b")]
     assert [b.id for b in recovery.usable_backups(app(), [half, good], nodes)] == [good.id]
+
+
+def test_one_held_by_a_cut_off_change_is_not_moved_and_that_is_said():
+    nodes = [node("a", NodeState.DOWN, 30), node("b")]
+    [said] = recovery.propose(
+        [app().model_dump(mode="json")],
+        [backup(6).model_dump(mode="json")],
+        nodes,
+        [host(name) for name in "ab"],
+        NOW,
+        str,
+        frozenset({app().id}),
+    )
+    assert not said.steps and said.urgent
+    assert "cut off" in said.reason and "Bring its host back" in said.reason

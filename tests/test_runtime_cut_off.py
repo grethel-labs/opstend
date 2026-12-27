@@ -191,3 +191,33 @@ def test_what_self_management_leaves_alone_for_it(monkeypatch):
         ("host.patch", {}),
     ):
         assert not comeback.refused(store, action, params), action
+
+
+def test_a_restart_by_hand_or_by_itself_is_not_proposed_for_a_failed_one(monkeypatch):
+    _log, store, _ops = setup(monkeypatch)
+    cut_off(store, switched=False)
+    store.put("service", "svc", {"id": "svc", "workload_id": "notes"})
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "failed"})
+    for action, params in (
+        ("workload.power", {"workload": "notes", "action": "restart"}),
+        ("service.restart", {"service": "svc"}),
+    ):
+        assert SAID in comeback.refused(store, action, params), action
+    stop = {"workload": "notes", "action": "stop"}
+    assert not comeback.refused(store, "workload.power", stop)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "running"})
+    assert not comeback.refused(store, "service.restart", {"service": "svc"}), "it crashed"
+
+
+@pytest.mark.parametrize(("state", "started"), [("failed", False), ("running", True)])
+async def test_a_repair_starts_only_one_that_should_run(monkeypatch, state, started):
+    log, store, backend = backend_with(monkeypatch)
+    cut_off(store, switched=False, asks=True)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": state})
+    del log[:]
+    if started:
+        await backend.repair("notes")
+    else:
+        with pytest.raises(RuntimeError, match=SAID):
+            await backend.repair("notes")
+    assert bool([x for x in log if "podman restart" in x or "podman start" in x]) is started

@@ -148,9 +148,22 @@ def held(store: Store, workload_id: str) -> str:
 
 def refused(store: Store, action: str, params: dict[str, Any]) -> str:
     """Why this step is not carried out ("" when it is): see `held`."""
-    if action not in CHANGES:
+    if action == "service.restart":  # self-management, of one that crashed or failed
+        service = store.get("service", str(params.get("service", ""))) or {}
+        return held_down(store, str(service.get("workload_id", "")))
+    if action not in CHANGES and not (
+        action == "workload.power" and params.get("action") != "stop"
+    ):
         return ""
     return held(store, str(params.get("workload", "")))
+
+
+def held_down(store: Store, workload_id: str) -> str:
+    """Like `held`, for what brings back an application that should run: one that runs
+    and only crashed may be restarted, one that failed or was stopped may not."""
+    if (store.get("workload", workload_id) or {}).get("state") == "running":
+        return ""
+    return held(store, workload_id)
 
 
 def _kind(mark: Mark) -> str:

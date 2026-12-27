@@ -4387,12 +4387,14 @@ class LiveBackend:
         definition if containers are gone, then run its checks. Whether it was deployed
         again. Writes nothing to the cluster's data (also used while cut off, see island).
         """
-        from opstend.workloads import manager
+        from opstend.workloads import comeback, manager
         from opstend.workloads.models import Workload
 
         doc = self.store.get("workload", workload_id)
         if doc is None:
             raise RuntimeError(tr("The application no longer exists."))
+        if why := comeback.held_down(self.store, workload_id):
+            raise RuntimeError(why)
         wl = Workload.model_validate(doc)
         manager.restore_checks(wl, self._adapters())
         return await self._start_app(wl)

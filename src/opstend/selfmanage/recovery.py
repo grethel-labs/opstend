@@ -329,6 +329,7 @@ def propose(
     hosts: list[Host],
     now: datetime,
     name: Callable[[str], str],
+    held: frozenset[str] = frozenset(),  # a cut-off change of the runtime (`comeback.held`)
 ) -> list[Proposal]:
     out: list[Proposal] = []
     apps = [Workload.model_validate(d) for d in workloads]
@@ -341,6 +342,22 @@ def propose(
             or not w.host_id
             or not host_gone(w.host_id, nodes, hosts, now)
         ):
+            continue
+        if w.id in held:
+            out.append(
+                Proposal(
+                    Category.RESCHEDULE,
+                    f"workload/{w.id}",
+                    tr("{name} is down with its host", name=name(w.id)),
+                    tr(
+                        "A change of its runtime was cut off, so it is not started on another "
+                        "host: a second copy of it may exist. Bring its host back."
+                    ),
+                    [],
+                    urgent=True,
+                    key=f"recover:{w.id}",
+                )
+            )
             continue
         stateless = not data_volumes(w)
         found = [] if stateless else usable_backups(w, backups, nodes)

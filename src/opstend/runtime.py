@@ -3403,6 +3403,7 @@ class Runtime:
             hosts=fleet.hosts(),
             rewires=rewires,
             firewall_left=left_behind,
+            held=frozenset(str(m["id"]) for m in self.store.list(comeback.RUNTIME)),
             relocations_due=[
                 {"workload": r.workload, "from_runtime": r.from_runtime}
                 for r in (
