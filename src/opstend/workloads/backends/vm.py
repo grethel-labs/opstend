@@ -261,7 +261,7 @@ class GuestBackend(PodmanBackend):
                     name=name,
                 )
             )
-            made = await self.fleet.on_server(
+            answer = await self.fleet.on_server(
                 server,
                 {
                     **request,
@@ -274,6 +274,17 @@ class GuestBackend(PodmanBackend):
                 1800,
             )
             del host_private
+            if answer.get("refused"):  # nothing was made, and what is there stays
+                raise JobError(
+                    tr(
+                        "A virtual machine named {name} already exists on the server (number "
+                        "{vmid}), and OpsTend does not make a second one. Remove it there, then "
+                        "install again.",
+                        name=name,
+                        vmid=answer.get("vmid"),
+                    )
+                )
+            made = answer
             ip = address.split("/")[0] if address else await find_address(made)
             await say(tr("The VM answers at {address}", address=ip))
             await inflight.tell(

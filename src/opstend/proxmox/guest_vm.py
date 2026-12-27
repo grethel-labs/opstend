@@ -7,7 +7,10 @@ and creating the VM from it with `qm`. Starting, stopping, backing up and the ad
 done through the Proxmox API (`adapters.proxmox`). Input is JSON on stdin, `action`:
 
 - `create`: make and start a VM with a system disk and a second disk for the data.
-  Prints `{"vmid": …, "mac": …, "storage": …}`.
+  Prints `{"vmid": …, "mac": …, "storage": …}`, or `{"refused": "exists", "vmid": …}` when a
+  VM of the name is left unfinished or runs on this server (#966).
+- `remove_unfinished`: destroy such a left-over VM before installing again; never one that
+  finished its first start, so never one that held an application's data.
 - `finish`: after the first boot, take the snippet away (it holds a private key).
 - `remove`: stop and destroy a VM this command made (tag `opstend-vm`), with the snippet.
 
@@ -17,13 +20,15 @@ The snippet lives in the `snippets` storage with mode 0600, only until `finish`.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import ipaddress
 import json
+import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -36,12 +41,13 @@ TAG = "opstend-vm"
 Run = shared.Run
 # A VM id range an operator may keep these VMs in (the lab does).
 MIN_ID = 100
+LOCKS = Path("/run/opstend-guest-vm")  # one VM of a name at a time
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "finish", "remove", "look", "check_address"]
+    action: Literal["create", "finish", "remove", "remove_unfinished", "look", "check_address"]
     vmid: int | None = Field(default=None, ge=MIN_ID)
     name: str = ""
     bridge: str = Field(default="", max_length=15)
@@ -132,6 +138,8 @@ class Request(BaseModel):
         elif self.action == "check_address":
             if not (self.address and self.bridge):
                 raise ValueError("check_address needs an address and a bridge")
+        elif self.action == "remove_unfinished" and not self.name:
+            raise ValueError("remove_unfinished needs name")
         elif self.vmid is None:
             raise ValueError(f"{self.action} needs vmid")
         return self
@@ -181,12 +189,15 @@ def mac_of(run: Run, vmid: int, node: str = "") -> str:
 
 
 def create(req: Request, run: Run, read_meminfo: Callable[[], str],
-           read_resolv: Callable[[], str]) -> dict[str, Any]:  # fmt: skip
+           read_resolv: Callable[[], str],
+           refuse: Callable[[], dict[str, Any] | None] = lambda: None) -> dict[str, Any]:  # fmt: skip
     nameservers = req.nameservers or (shared.host_resolvers(read_resolv) if req.address else [])
     if req.address and not nameservers:
         raise RuntimeError("this server has no name server the VM could use; name one")
     if shared.available_mb(read_meminfo) < req.memory_mb + shared.SPARE_MB:
         raise RuntimeError(f"this server has less than {req.memory_mb + shared.SPARE_MB} MB free")
+    if refused := refuse():
+        return refused
     files, folder = shared.files_storage(run)
     disks = shared.disk_storage(run, req.storage, req.disk_gb + req.data_gb)
     image = vm.DEBIAN_13
@@ -288,6 +299,65 @@ def remove(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid, "removed": True}
 
 
+@contextlib.contextmanager
+def _one_of(name: str) -> Iterator[None]:
+    """Held while a VM of this name is made or cleared away, so that a second job waits
+    and then sees what the first one left."""
+    LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(LOCKS / f"{name}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _same_name(name: str, run: Run) -> list[dict[str, Any]]:
+    """The VMs OpsTend made that carry this name, anywhere in the Proxmox cluster."""
+    found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+    return [
+        r for r in found if r.get("name") == name and TAG in str(r.get("tags") or "").split(";")
+    ]
+
+
+def _unfinished(run: Run, held: dict[str, Any]) -> bool:
+    """`finish` takes the start file away before the machine joins the fleet and gets an
+    application, so one that still has it never held any data."""
+    return bool(_config(run, int(held["vmid"]), str(held.get("node") or "")).get("cicustom"))
+
+
+def create_one(req: Request, run: Run, read_meminfo: Callable[[], str],
+               read_resolv: Callable[[], str]) -> dict[str, Any]:  # fmt: skip
+    """`create`, unless that would be a second VM of an application (#966). One that was
+    kept stopped, or runs on another server while the application moves here, stays."""
+
+    def second() -> dict[str, Any] | None:
+        if held := _same_name(req.name, run):
+            here = run(["hostname"]).strip()
+            for r in held:
+                if (r.get("node") == here and r.get("status") == "running") or _unfinished(run, r):
+                    return {"refused": "exists", "vmid": int(r["vmid"])}
+        return None
+
+    with _one_of(req.name):
+        return create(req, run, read_meminfo, read_resolv, second)
+
+
+def remove_unfinished(req: Request, run: Run) -> dict[str, Any]:
+    vmid = int(req.vmid or 0)
+    with _one_of(req.name):
+        if _holder(run, vmid) is None:
+            return {"vmid": vmid, "removed": True}
+        held = next((r for r in _same_name(req.name, run) if int(r["vmid"]) == vmid), None)
+        if (
+            held is None
+            or held.get("node") != run(["hostname"]).strip()
+            or not _unfinished(run, held)
+        ):
+            raise RuntimeError(f"VM {vmid} is not an unfinished VM of {req.name}: not removed")
+        return remove(req.model_copy(update={"mac": ""}), run)
+
+
 class _Server:
     """This server, as `core_guest`'s checks of an address look at it."""
 
@@ -334,7 +404,9 @@ def handle(
 ) -> dict[str, Any]:
     req = req.checked()
     if req.action == "create":
-        return create(req, run, read_meminfo, read_resolv)
+        return create_one(req, run, read_meminfo, read_resolv)
+    if req.action == "remove_unfinished":
+        return remove_unfinished(req, run)
     if req.action == "check_address":
         return check_address(req, run)
     if req.action == "finish":

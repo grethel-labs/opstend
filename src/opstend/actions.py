@@ -862,6 +862,14 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if p.get("opens"):
         host = name_of(store, str(p.get("host") or w.host_id or ""))
         more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))
+    if p.get("replaces_vm"):
+        more.append(
+            tr(
+                "The virtual machine {vmid}, left unfinished by the installation that failed, "
+                "is deleted first.",
+                vmid=p["replaces_vm"],
+            )
+        )
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 
@@ -4045,8 +4053,10 @@ class LiveBackend:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.
                 made = await self.guests(
-                    "make", {"workload": wl.id, "host": host_id, "static": True}
-                )
+                    "make",
+                    {"workload": wl.id, "host": host_id, "static": True,
+                     "replaces": p.get("replaces_vm")},
+                )  # fmt: skip
                 host_id = made["host"]
                 doc.update(host_id=host_id, guest=made["guest"])
                 if wl.runtime == "proxmox-vm" and wl.address:

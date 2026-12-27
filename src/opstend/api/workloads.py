@@ -1201,8 +1201,12 @@ def routes(
         if refused := manager.address_refusal(w, server_addresses(w.host_id)):
             raise HTTPException(409, refused)
         review_rules.install_default(rt, w)
+        replaces = 0  # the unfinished VM of a failed installation, removed by the job
         if failed and old is not None and old["id"] == w.id:
-            if not await declined.machine_gone(rt, old):
+            gone = await declined.machine_gone(rt, old)
+            if not gone and w.runtime == "proxmox-vm":
+                replaces = await declined.unfinished_machine(rt, old, w.host_id)
+            if not gone and not replaces:
                 raise HTTPException(
                     409,
                     tr(
@@ -1262,7 +1266,13 @@ def routes(
             *build_first,
             Step(
                 action="workload.deploy",
-                params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
+                params={
+                    **(deploy or {}),
+                    "workload": w.id,
+                    "host": w.host_id,
+                    "fresh": True,
+                    **({"replaces_vm": replaces} if replaces else {}),
+                },
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
         ]

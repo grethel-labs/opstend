@@ -192,6 +192,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         nameservers: list[str] | None = None,
         id_range: tuple[int, int] = (0, 0),
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        replaces: int = 0,
     ) -> Guest:
         """Make the guest, wait for its address, join it to the fleet."""
         size = size or vm.size_for(w)
@@ -199,6 +200,9 @@ class ProxmoxVmBackend(vm.GuestBackend):
         async def find(made: dict[str, Any]) -> str:
             return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
 
+        if replaces:  # before the address is looked at: the left-over VM may hold it
+            request = {"action": "remove_unfinished", "vmid": replaces, "name": vm.guest_name(w)}
+            await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
         if address:  # before anything is made
             request = {"action": "check_address", "bridge": bridge, "address": address,
                        "gateway": gateway}  # fmt: skip

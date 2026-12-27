@@ -81,11 +81,18 @@ async def check_role(adapter: Any) -> None:
 
 
 async def make(
-    rt: Runtime, w: Workload, host_id: str, log: Any = None, *, static: bool = False
+    rt: Runtime,
+    w: Workload,
+    host_id: str,
+    log: Any = None,
+    *,
+    static: bool = False,
+    replaces: int = 0,
 ) -> dict[str, Any]:
     """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`.
     With `static` (a first installation) the machine gets the application's fixed address
-    as its own; a move keeps passing it on as an additional one."""
+    as its own; a move keeps passing it on as an additional one. `replaces`: the number of
+    an unfinished VM of this application that the server removes first."""
     server = _server_node(rt, host_id)
     host = rt.store.get("host", host_id) or {}
     guest: proxmox_vm.Guest | libvirt_vm.Guest
@@ -103,6 +110,7 @@ async def make(
             bridge=_bridge(rt, host_id),
             address=(w.address or "") if static else "",
             gateway=w.gateway if static else "",
+            replaces=replaces,
             log=log,
         )
     else:
@@ -196,7 +204,10 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "make":
-        return await make(rt, w, str(params["host"]), static=bool(params.get("static")))
+        return await make(
+            rt, w, str(params["host"]), static=bool(params.get("static")),
+            replaces=int(params.get("replaces") or 0),
+        )  # fmt: skip
     if op == "boot":
         if w.guest:
             if w.sandbox_of and (others := also_on(rt, w, w.guest)):

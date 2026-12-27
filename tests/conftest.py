@@ -163,3 +163,11 @@ def one_portal_per_app(monkeypatch):
     monkeypatch.setattr(TestClient, "__enter__", entering)
     monkeypatch.setattr(TestClient, "__exit__", leaving)
     monkeypatch.setattr(TestClient, "_portal_factory", portal_factory)
+
+
+@pytest.fixture(autouse=True)
+def vm_locks_of_the_test(tmp_path_factory, monkeypatch):
+    """The server's command locks under /run; a test has none."""
+    from opstend.proxmox import guest_vm
+
+    monkeypatch.setattr(guest_vm, "LOCKS", tmp_path_factory.mktemp("guest-vm"))

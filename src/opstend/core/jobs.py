@@ -130,6 +130,7 @@ PERSON = "approved_by_a_person"
 PERSON_WITH = {
     "opstend.self_update": "interrupt",  # it ends other people's jobs (#839)
     "host.reboot": "anyway",  # it cuts off what still works on the computer (#972)
+    "workload.deploy": "replaces_vm",  # it deletes a virtual machine (#966)
 }
 
 

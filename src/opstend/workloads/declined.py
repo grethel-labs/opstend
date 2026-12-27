@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
 from opstend.logtext import one_line
+from opstend.proxmox import on_node
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -87,6 +88,30 @@ async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
         return False
     name = _guest_name(doc)
     return isinstance(found, list) and not any(r.get("name") == name for r in found)
+
+
+async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int:
+    """The number of the VM such an installation left unfinished on the server of
+    `host_id`, which OpsTend may offer to remove: the only one of the name, made by
+    OpsTend, and never through its first start, so it never held data. 0: none."""
+    adapter = rt.proxmox_adapter_for(host_id)
+    if adapter is None:
+        return 0
+    own = on_node.node_of(rt.store, host_id)
+    node = str((rt.store.get("host", host_id) or {}).get("name") or "") if own is None else own[1]
+    try:
+        found = await adapter.get("/cluster/resources?type=vm")
+        name = _guest_name(doc)
+        same = [r for r in found if r.get("name") == name]
+        if len(same) != 1 or same[0].get("node") != node:
+            return 0
+        if "opstend-vm" not in str(same[0].get("tags") or "").split(";"):
+            return 0
+        config = await adapter.get(f"/nodes/{node}/qemu/{int(same[0]['vmid'])}/config")
+    except Exception as exc:
+        log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
+        return 0
+    return int(same[0]["vmid"]) if (config or {}).get("cicustom") else 0
 
 
 async def replace(rt: Runtime, doc: dict[str, Any]) -> None:
