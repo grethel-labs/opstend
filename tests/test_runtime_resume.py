@@ -353,11 +353,24 @@ def test_the_offer_reads_in_the_language_of_who_looks(monkeypatch):
 
 
 def test_the_offer_stays_good_while_the_application_says_new_things(monkeypatch):
-    store, _world, found = change(monkeypatch, running=set(), since=False)
+    store, _world, _found = change(monkeypatch, running=set(), since=False)
     job = runtime_resume.Resume(SimpleNamespace(store=store))
     params = {"workload": "notes", "keep": "old"}
     before = job.fingerprint(params, store)
-    store.put("workload", "notes", store.get("workload", "notes") | {"message": "healthy"})
-    assert job.fingerprint(params, store) == before
-    store.put("workload", "notes", store.get("workload", "notes") | {"runtime": VM})
+    for message in ("healthy", "healthy", "a status"):  # written round after round
+        store.put("workload", "notes", store.get("workload", "notes") | {"message": message})
+        store.put(comeback.RUNTIME, "notes", store.get(comeback.RUNTIME, "notes"))
+        assert job.fingerprint(params, store) == before
+    store.put("workload", "notes", store.get("workload", "notes") | {"host_id": "linux:c"})
     assert job.fingerprint(params, store) != before
+
+
+@pytest.mark.parametrize("made", [False, True])
+def test_only_a_new_place_that_exists_is_said_to_keep_data(monkeypatch, made):
+    store, _world, found = change(monkeypatch, running=set(), since=False)
+    after = found.after if made else found.after | {"guest": None}
+    asking = found.model_copy(update={"asks": True, "after": after}).model_dump(mode="json")
+    store.put(comeback.RUNTIME, "notes", asking)
+    [offer] = runtime_resume.wanted(SimpleNamespace(store=store))
+    assert ("kept in the new place" in offer["reason"]) == made
+    assert ("half made" in offer["reason"]) != made

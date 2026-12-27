@@ -311,7 +311,7 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
                 host=name_of(rt.store, after.host_id or ""),
             )
         )
-    else:
+    elif _made(mark) and (mark.ran or not mark.since):
         said.append(
             tr(
                 "It then runs on {host} again with the data it had before the change. What was "
@@ -319,6 +319,20 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
                 host=name_of(rt.store, before.host_id or ""),
             )
         )
+    else:
+        said.append(
+            tr(
+                "It then runs on {host} again with the data it had before the change.",
+                host=name_of(rt.store, before.host_id or ""),
+            )
+        )
+        if not _made(mark) and runtime_of(after) in VM_RUNTIMES:
+            said.append(
+                tr(
+                    "A half made virtual machine or system container may be left on {host}.",
+                    host=name_of(rt.store, before.host_id or ""),
+                )
+            )
     return joined(said, " ")
 
 
@@ -367,7 +381,8 @@ class Resume:
         return [
             params,
             [mark.get(x) for x in ("since", "ran", "back", "asks")],
-            [doc.get("runtime", ""), doc.get("host_id")],
+            [mark.get(x, {}).get("host_id") for x in ("before", "after")],
+            [doc.get(x, "") for x in ("runtime", "host_id", "state")],
         ]
 
     def _mark(self, params: dict[str, Any]) -> comeback.Mark:
