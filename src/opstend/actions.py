@@ -2565,6 +2565,11 @@ def _guards_facts(s: Store) -> Any:
 
 
 def _follow_effect(store: Store, p: dict[str, Any]) -> str:
+    if len(found := p.get("moves") or {}) > 1:
+        nodes = ", ".join(
+            f"{_name(store, 'node', n)} {old} → {new}" for n, (old, new) in found.items()
+        )
+        return tr("New addresses: {nodes}. Point the fleet at them", nodes=nodes)
     values = {"name": _name(store, "node", p["node"]), "new": p["new"], "old": p["old"]}
     if not p.get("workload"):
         return tr("{name} now has the address {new} instead of {old}: use the new one", **values)
@@ -2766,7 +2771,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "emergency.grant": _emergency_facts,
     "emergency.switch": lambda p, s: [s.meta("emergency.off") or ""],
     SHARE_TYPED: lambda p, s: [shares_typed(s)],
-    "cluster.follow_address": lambda p, s: [p["old"], p["new"]],
+    "cluster.follow_address": lambda p, s: p.get("moves") or [p["old"], p["new"]],
     "cluster.open_node_port": lambda p, s: _node_port_facts(p, s),
     "cluster.remove_node": _removal_facts,
     "adapter.build": _build_facts,

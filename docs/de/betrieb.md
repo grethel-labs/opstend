@@ -371,6 +371,18 @@ deinem Router fest.
 Eine laufende Anwendung in der Maschine richtet derselbe Auftrag neu ein, wenn sie noch nur unter der alten Adresse lauscht; eine gestoppte musst du neu bereitstellen, bevor sie startet.
 Bei einer Flotte aus einem Knoten muss die alte Adresse drei Minuten lang verschwunden und die neue da sein, auf der Karte, über die die Standardroute hinausgeht; eigene Adressen seiner Anwendungen zählen nie. Eine Adresse, die du in seine Konfiguration schreibst, wird ein Auftrag, den du freigibst.
 
+**Die Adresse eines Knotens hat sich geändert** (zum Beispiel durch einen neuen Router). Findet ein
+Knoten seine Adresse auf keiner Schnittstelle mehr, sagt er es den anderen. Gefolgt wird, wenn eine
+Verbindung zur neuen Adresse mit seinem eigenen Zertifikat antwortet, die alte nicht mehr, und das
+drei Minuten lang so bleibt: im selben Netz von selbst (**Neuer Adresse eines Rechners folgen**),
+sonst gibst du den Auftrag frei. Mehrere Knoten sind ein Auftrag. Sind so viele umgezogen, dass
+keiner mehr führt, sucht ein Knoten, der keinen anderen erreicht, sie auf dem Cluster-Port seines
+eigenen privaten Netzes (höchstens /22; abschalten mit `cluster.search_moved_nodes: false`). Was die
+Suche nicht findet, sagst du auf einem Rechner als root: `opstend node-address <node> <address>`.
+Eine als Name geschriebene Adresse bleibt, IPv6-Adressen wird nicht gefolgt. Firewall von Proxmox VE,
+Regeln deines Routers und das Webzertifikat prüfst du selbst: Dafür gibt es eigene Seiten und
+Aufträge.
+
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst
 erreichen (oder die selbst andere direkt erreicht); in eine libvirt-Maschine außerdem mit

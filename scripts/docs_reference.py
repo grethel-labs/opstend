@@ -827,6 +827,7 @@ CONFIG_DOCS = {
     "ClusterConfig.join_token_file": "A connection code here makes a fresh node join at start. The user of the service (`opstend`) must be able to read the file (the installer makes it that user's, mode 0600); otherwise a fresh node does not start",
     "ClusterConfig.renew_within_days": "Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once",
     "ClusterConfig.post_quantum": "Key exchange between nodes: `required` accepts only the post-quantum hybrid group X25519MLKEM768 (enforced where the node's Python can choose TLS groups, 3.15 and later); `preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one",
+    "ClusterConfig.search_moved_nodes": "A node that has no leader and reaches no other node looks for them on the cluster port of its own private network (at most a /22), after a router change for example",
     "ProxmoxIntegration.name": "Name in the app",
     "ProxmoxIntegration.url": "https://host:8006",
     "ProxmoxIntegration.token_id": "user@realm!token",

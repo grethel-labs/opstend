@@ -3809,6 +3809,7 @@
   "config:cluster.peers",
   "config:cluster.post_quantum",
   "config:cluster.renew_within_days",
+  "config:cluster.search_moved_nodes",
   "config:cluster.voters",
   "config:data_dir",
   "config:directory",

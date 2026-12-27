@@ -360,6 +360,17 @@ riserva il loro indirizzo nel router.
 Un’applicazione in esecuzione nella macchina viene reinstallata dallo stesso lavoro se è ancora in ascolto solo sul vecchio indirizzo; una ferma va distribuita di nuovo prima che si avvii.
 In una flotta di un solo nodo, il vecchio indirizzo deve essere sparito e il nuovo presente per tre minuti, sulla scheda da cui esce la rotta predefinita; gli indirizzi propri delle sue applicazioni non contano mai. Un indirizzo che scrivi nella sua configurazione diventa un lavoro che approvi tu.
 
+**L’indirizzo di un nodo è cambiato** (per esempio con un nuovo router). Un nodo che non trova il
+suo indirizzo su nessuna delle sue interfacce lo dice agli altri. Viene seguito quando una
+connessione al nuovo indirizzo risponde con il suo certificato, quello vecchio non più, e resta così
+per tre minuti: nella stessa rete da solo (**Seguire il nuovo indirizzo di una macchina**), altrimenti
+approvi tu il lavoro. Più nodi sono un solo lavoro. Se se ne sono spostati tanti che nessuno guida,
+un nodo che non ne raggiunge nessuno li cerca sulla porta del cluster della propria rete privata (al
+massimo /22; si disattiva con `cluster.search_moved_nodes: false`). Ciò che la ricerca non trova,
+dillo su una macchina come root: `opstend node-address <node> <address>`. Un indirizzo scritto come
+nome resta com’è e gli indirizzi IPv6 non vengono seguiti. Controlla tu il firewall di Proxmox VE, le
+regole del router e il certificato web: hanno le loro pagine e i loro lavori.
+
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio
 (o che ne raggiunge altre direttamente); in una macchina libvirt anche con un indirizzo proprio,

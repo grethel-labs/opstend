@@ -1,0 +1,335 @@
+"""An ordinary node that got another address says so itself, and is followed only where it
+proves it is there (#977)."""
+
+import asyncio
+import ipaddress
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from opstend.cluster import addresses, follow, moved
+from opstend.core.jobs import PERSON, JobError, JobState
+from opstend.core.policy import Autonomy, Category, Governor, Policy
+
+A, B, C = "10.1.0.11", "10.1.0.12", "10.1.0.13"
+B2, C2 = "10.1.0.22", "10.1.0.23"
+
+
+def url(address):
+    return f"https://{address}:47471"
+
+
+class Fleet:
+    """Three nodes as node-a sees them; `at` says which node answers where now."""
+
+    def __init__(self, monkeypatch, tmp_path, *, leader="node-a", level=None):
+        self.docs = {
+            "node": [
+                {"id": f"node-{n}", "name": n, "address": a, "features": [follow.FEATURE]}
+                for n, a in zip("abc", (A, B, C), strict=True)
+            ]
+        }
+        self.metas = {"peers": json.dumps({"node-a": url(A), "node-b": url(B), "node-c": url(C)})}
+        self.at = {A: "node-a", B: "node-b", C: "node-c"}
+        self.jobs, self.recorded, self.told = [], [], []
+        policy = Policy()
+        if level:
+            policy.autonomy[Category.ADDRESS] = level
+        store = SimpleNamespace(
+            list=lambda k: list(self.docs.get(k, [])),
+            get=lambda k, i: next((d for d in self.docs.get(k, []) if d["id"] == i), None),
+            meta=self.metas.get,
+        )
+        self.rt = SimpleNamespace(
+            store=store,
+            write=self.write,
+            governor=Governor(policy),
+            engine=SimpleNamespace(preview=self.preview, list=self.listed),
+            audit=SimpleNamespace(record=lambda *a, **k: self.recorded.append((a, k))),
+            identity=object(),
+            config=SimpleNamespace(
+                node=SimpleNamespace(id="node-a"),
+                data_dir=str(tmp_path),
+                cluster=SimpleNamespace(peers={}, search_moved_nodes=True),
+            ),
+            raft=SimpleNamespace(
+                has_quorum=leader == "node-a",
+                leader_id=leader,
+                voters=["node-a", "node-b", "node-c"],
+                transport=SimpleNamespace(peers={}),
+                clock=time.monotonic,
+                leader_heard_at=time.monotonic,
+            ),
+            my_address=lambda: addresses.of(store, "node-a", A),
+            moved_note={},
+            moved_reports={},
+            moved_why={},
+            moved_deciding=asyncio.Lock(),
+            moved_lost=0.0,
+            moved_searched=0.0,
+        )
+
+        async def proven(rt, node_id, address):
+            return self.at.get(address) == node_id
+
+        async def interfaces(rt):
+            return [(a, 24, "eth0") for a, n in self.at.items() if n == "node-a"]
+
+        async def ip(rt, *args):
+            return [{"dev": "eth0", "gateway": "10.1.0.1"}]
+
+        async def dns():
+            return ["10.1.0.2"]
+
+        monkeypatch.setattr(moved, "_proven", proven)
+        monkeypatch.setattr(moved, "_dns", dns)
+        monkeypatch.setattr(follow, "_interfaces", interfaces)
+        monkeypatch.setattr(follow, "_ip", ip)
+
+    async def write(self, op):
+        if op["op"] == "meta":
+            self.metas[op["key"]] = op["value"]
+        else:
+            rows = self.docs[op["kind"]]
+            rows[:] = [op["data"] if d["id"] == op["id"] else d for d in rows]
+
+    async def preview(self, job, auto_approve=False):
+        self.jobs.append((job, auto_approve))
+        return job
+
+    def listed(self, open_only=False):
+        return [j for j, _ in self.jobs if not (open_only and j.state == JobState.REJECTED)]
+
+    def move(self, node, address):
+        self.at = {a: n for a, n in self.at.items() if n != node} | {address: node}
+
+    async def report(self, node, address):
+        body = {"node": node, "addresses": [address]}
+        return (await moved.receive(self.rt, node, address, body))["state"]
+
+    def age(self, by=follow.SETTLED + 1):
+        found = self.rt.moved_reports
+        for node, (address, since, _) in list(found.items()):
+            found[node] = (address, since - by, time.monotonic())
+
+
+@pytest.fixture
+def fleet(monkeypatch, tmp_path):
+    return lambda **kw: Fleet(monkeypatch, tmp_path, **kw)
+
+
+async def test_a_moved_node_is_followed_after_it_stayed_there(fleet):
+    f = fleet()
+    f.move("node-b", B2)
+    assert await f.report("node-b", B2) == "settling"
+    assert f.jobs == []
+    assert f.rt.raft.transport.peers["node-b"] == url(B2)  # dialled there meanwhile
+    assert json.loads(f.metas["peers"])["node-b"] == url(B)  # nothing recorded yet
+    f.age()
+    assert await f.report("node-b", B2) == "proposed"
+    ((job, auto),) = f.jobs
+    assert auto and job.title == "Follow the new address of b"
+    assert job.steps[0].params == {
+        "node": "node-b",
+        "old": B,
+        "new": B2,
+        "moves": {"node-b": [B, B2]},
+    }
+    assert await f.report("node-b", B2) == "open"
+    assert len(f.jobs) == 1
+
+    await follow.apply(f.rt, job.steps[0].params, "policy")
+    assert json.loads(f.metas["peers"])["node-b"] == url(B2)
+    assert json.loads(f.metas[addresses.META]) == {"node-b": B2}
+    assert f.rt.store.get("node", "node-b")["address"] == B2
+    await follow.apply(f.rt, job.steps[0].params, "policy")  # the next leader runs it again
+
+
+async def test_nodes_that_swapped_addresses_are_one_job(fleet):
+    f = fleet()
+    f.at = {A: "node-a", C: "node-b", B: "node-c"}
+    assert await f.report("node-b", C) == "settling"
+    assert await f.report("node-c", B) == "settling"
+    f.age()
+    assert await f.report("node-b", C) == "proposed"
+    ((job, auto),) = f.jobs
+    assert auto and job.steps[0].params["moves"] == {"node-b": [B, C], "node-c": [C, B]}
+    assert job.title == "Follow the new addresses of b, c"
+    assert await f.report("node-c", B) == "open"
+
+
+async def test_one_that_just_arrived_is_waited_for_but_not_for_ever(fleet):
+    f = fleet()
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    f.move("node-c", C2)
+    await f.report("node-c", C2)
+    assert await f.report("node-b", B2) == "settling"
+    f.age()
+    assert await f.report("node-b", B2) == "proposed"
+    assert set(f.jobs[0][0].steps[0].params["moves"]) == {"node-b", "node-c"}
+
+
+@pytest.mark.parametrize(
+    "address", [C, "10.1.0.1", "10.1.0.2"], ids=["another node's", "gateway", "name server"]
+)
+async def test_an_address_that_is_something_else_is_not_taken_over(fleet, address):
+    f = fleet()
+    f.move("node-b", address)
+    await f.report("node-b", address)
+    f.age()
+    assert await f.report("node-b", address) == "taken"
+    assert f.jobs == [] and f.rt.moved_why["node-b"] == ("taken", address)
+
+
+async def test_another_network_waits_for_a_person(fleet):
+    f = fleet(level=Autonomy.AUTO)
+    f.move("node-b", "10.9.0.5")
+    await f.report("node-b", "10.9.0.5")
+    f.age()
+    await f.report("node-b", "10.9.0.5")
+    ((job, auto),) = f.jobs
+    assert job.steps[0].params[PERSON] is True and not auto
+    with pytest.raises(JobError, match="person has to approve"):
+        await follow.apply(f.rt, job.steps[0].params, "policy")
+    await follow.apply(f.rt, job.steps[0].params, "admin")
+    assert f.rt.store.get("node", "node-b")["address"] == "10.9.0.5"
+
+
+async def test_the_job_changes_nothing_once_the_node_is_back(fleet):
+    f = fleet()
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    await f.report("node-b", B2)
+    f.move("node-b", B)
+    with pytest.raises(JobError, match="old address again"):
+        await follow.apply(f.rt, f.jobs[0][0].steps[0].params, "admin")
+    assert addresses.META not in f.metas
+
+
+async def test_what_a_person_turned_down_is_not_proposed_again(fleet):
+    f = fleet()
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    await f.report("node-b", B2)
+    f.jobs[0][0].state = JobState.REJECTED
+    f.age()
+    await f.report("node-b", B2)
+    assert len(f.jobs) == 1
+
+
+async def test_a_report_counts_only_with_proof(fleet):
+    f = fleet()
+    body = {"node": "node-b", "addresses": [B2]}
+    assert await moved.receive(f.rt, "node-b", "10.1.0.99", body) == {"state": "not-a-card"}
+    assert await f.report("node-b", B2) == "unproven"  # nobody answers there
+    assert await f.report("node-b", C) == "unproven"  # another node does
+    f.at[B2] = "node-b"  # it answers at both
+    assert await f.report("node-b", B2) == "old-answers"
+    assert f.jobs == [] and f.rt.moved_reports == {}
+
+
+async def test_only_a_voter_passes_on_what_another_node_said(fleet):
+    f = fleet()
+    f.rt.raft.voters = ["node-a"]
+    with pytest.raises(PermissionError):
+        await moved.receive(f.rt, "node-c", C, {"node": "node-b", "address": B2})
+
+
+async def test_without_the_lead_a_node_takes_a_hint_and_passes_it_on(fleet, monkeypatch):
+    f = fleet(leader="node-c")
+
+    async def tell(rt, peer, to, body):
+        f.told.append((peer, to, body))
+        return {"state": "settling"}
+
+    monkeypatch.setattr(moved, "_tell", tell)
+    f.move("node-b", B2)
+    assert await f.report("node-b", B2) == "settling"
+    assert f.told == [("node-c", url(C), {"node": "node-b", "address": B2})]
+    assert moved.peers(f.rt)["node-b"] == url(B2)
+    assert json.loads(f.metas["peers"])["node-b"] == url(B)
+
+
+def test_hints_end_and_a_followed_address_counts_before_the_file(fleet, tmp_path):
+    f = fleet()
+    f.rt.config.cluster.peers = {"node-b": url(B), "node-c": url(C)}
+    f.metas["peers"] = json.dumps({"node-b": url(B2), "node-c": url(C2)})
+    f.metas[addresses.META] = json.dumps({"node-b": B2})
+    assert moved.peers(f.rt) == {"node-b": url(B2), "node-c": url(C)}
+    moved.keep_hint(tmp_path, "node-c", C2)
+    assert moved.peers(f.rt)["node-c"] == url(C2)
+    moved.keep_hint(tmp_path, "node-c", C2, lasts=-1)
+    assert moved.peers(f.rt)["node-c"] == url(C)
+
+
+def test_a_link_planted_for_the_hints_is_not_written_through(tmp_path):
+    other = tmp_path / "other"
+    other.write_text("kept")
+    (tmp_path / (moved.HINTS + ".part")).symlink_to(other)
+    moved.keep_hint(tmp_path, "node-b", B2)
+    assert other.read_text() == "kept"
+    assert moved.hints(tmp_path)["node-b"]["address"] == B2
+
+
+async def test_a_node_that_moved_tells_every_other_one(fleet, monkeypatch):
+    f = fleet(leader=None)
+    f.move("node-a", "10.1.0.50")
+    f.rt.config.cluster.search_moved_nodes = False
+
+    async def tell(rt, peer, to, body):
+        f.told.append(peer)
+        assert body == {"node": "node-a", "addresses": ["10.1.0.50"]}
+        return None
+
+    monkeypatch.setattr(moved, "_tell", tell)
+    await moved.tick(f.rt)
+    assert sorted(f.told) == ["node-b", "node-c"]
+    assert f.rt.moved_note == {"new": "10.1.0.50", "why": "unreachable"}
+    f.move("node-a", A)
+    await moved.tick(f.rt)
+    assert f.rt.moved_note == {}
+
+
+def test_only_the_own_private_network_is_searched():
+    shown = [("10.1.0.11", 16, "eth0"), ("192.0.2.7", 24, "eth0"), ("10.200.0.1", 24, "wg0")]
+    assert moved._searched(shown, "eth0") == [ipaddress.IPv4Network("10.1.0.0/22")]
+
+
+async def test_a_node_without_leader_and_peers_searches_after_a_while(fleet, monkeypatch):
+    f = fleet(leader=None)
+    f.at = {A: "node-a", "10.1.0.200": "node-b"}
+    opened = []
+
+    async def open_port(address, port, limit):
+        opened.append(address)
+        return address if address == "10.1.0.200" else ""
+
+    async def gets_through(rt, node_id, to):
+        return False
+
+    monkeypatch.setattr(moved, "_open_port", open_port)
+    monkeypatch.setattr(moved.guest_door, "_gets_through", gets_through)
+    f.rt.raft.leader_heard_at = lambda: float("-inf")
+    shown = [(A, 24, "eth0")]
+    await moved._search_when_lost(f.rt, shown)
+    assert opened == []  # not at once
+    f.rt.moved_lost -= moved.LOST
+    await moved._search_when_lost(f.rt, shown)
+    assert len(opened) == 253 and A not in opened
+    assert moved.peers(f.rt)["node-b"] == url("10.1.0.200")
+    assert json.loads(f.metas["peers"])["node-b"] == url(B)
+    opened.clear()
+    await moved._search_when_lost(f.rt, shown)
+    assert opened == []  # a pause between two searches
+
+
+def test_the_command_is_for_root(capsys, monkeypatch):
+    monkeypatch.setattr(moved.os, "geteuid", lambda: 1000)
+    assert moved.command("/nowhere", "b", B2) == 1
+    assert "root" in capsys.readouterr().err

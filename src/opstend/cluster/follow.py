@@ -229,10 +229,17 @@ def _network(address: str, prefix: int) -> ipaddress.IPv4Network:
     return ipaddress.IPv4Network(f"{address}/{prefix}", strict=False)
 
 
+def moves_of(params: dict[str, Any]) -> dict[str, str]:
+    """The nodes a job points elsewhere, each with its new address."""
+    if found := params.get("moves"):
+        return {str(n): str(m[1]) for n, m in found.items()}
+    return {str(params.get("node")): str(params.get("new"))}
+
+
 def _open(rt: Runtime, node_id: str) -> bool:
     """One open job per node."""
     return any(
-        job.target == f"node/{node_id}" and job.steps[0].action == ACTION
+        job.steps[0].action == ACTION and node_id in moves_of(job.steps[0].params)
         for job in rt.engine.list(open_only=True)
     )
 
@@ -242,9 +249,8 @@ def _turned_down(rt: Runtime, node_id: str, new: str) -> bool:
     since = datetime.now(UTC) - timedelta(days=1)
     return any(
         job.state == JobState.REJECTED
-        and job.target == f"node/{node_id}"
         and job.steps[0].action == ACTION
-        and job.steps[0].params.get("new") == new
+        and moves_of(job.steps[0].params).get(node_id) == new
         and job.updated_at > since
         for job in rt.engine.list()
     )
@@ -274,12 +280,15 @@ async def _propose(
             one_line(node_id),
             one_line(params["new"]),
         )
+    names = [(rt.store.get("node", n) or {}).get("name") or n for n in moves_of(params)]
+    title = (
+        tr("Follow the new addresses of {nodes}", nodes=", ".join(names))
+        if len(names) > 1
+        else tr("Follow the new address of {node}", node=names[0])
+    )
     await rt.engine.preview(
         Job(
-            title=tr(
-                "Follow the new address of {node}",
-                node=(rt.store.get("node", node_id) or {}).get("name") or node_id,
-            ),
+            title=title,
             category=Category.ADDRESS.value,
             target=f"node/{node_id}",
             requested_by="opstend",
@@ -328,6 +337,11 @@ async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> N
 
 async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     """The job's one step; safe to run again, so that the next leader finishes it."""
+    if params.get("moves"):
+        from opstend.cluster import moved as reported
+
+        await reported.apply(rt, params, approved_by)
+        return
     if not params.get("workload"):
         await _apply_own(rt, params, approved_by)
         return
