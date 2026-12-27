@@ -583,6 +583,7 @@ async def test_the_command_that_mends_an_owner_arrives_whole_and_translated(
     pair, monkeypatch, tmp_path, target
 ):
     """A person runs it as root: cut short it is broken, and the container stays mounted."""
+    monkeypatch.setattr(transfer, "LXC_ROOT", str(tmp_path))
     root = tmp_path / "9001" / "rootfs" / ("deep-" * 20) / "data"
     root.mkdir(parents=True)
     (root / ("n" * 240)).write_text("x")

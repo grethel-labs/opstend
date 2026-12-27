@@ -58,6 +58,8 @@ UNKNOWN_OWNER = (
     "not know, so it cannot be copied. On that server, with the application stopped: {commands}"
 )
 _VALUES = "opstend-unknown-owner="
+_HEARD = re.compile(r"(?:ValueError: )?the source could not read the data: " + re.escape(_VALUES))
+LXC_ROOT = "/var/lib/lxc"  # where Proxmox mounts a container that stands
 # In an application's backup folder, names that are never a backup's id: the working copy
 # of its newest backup, what that copy holds, and the restic repository of its backups.
 MIRROR = ".current"
@@ -282,58 +284,123 @@ def send_error(out: IO[bytes], text: str) -> None:
         tar.addfile(end, io.BytesIO(body))
 
 
+def _commands(folder: str, vmid: Any, uid: int | None, gid: int | None, base: int) -> str:
+    """What mends an owner. A person runs it as root: it carries the folder of a volume and
+    numbers, never a name the application chose, and follows no link inside the folder."""
+    mend = [
+        f"`find {shlex.quote(folder)} -xdev -{test} {ident} -execdir {tool} -h {base} {{}} +`"
+        for test, tool, ident in (("uid", "chown", uid), ("gid", "chgrp", gid))
+        if ident is not None
+    ]
+    return " ".join([f"`pct mount {vmid}`", *mend, f"`pct unmount {vmid}`"])
+
+
 class OwnerUnknown(ValueError):
-    """A file whose owner the container does not know. `values` fill `UNKNOWN_OWNER`."""
+    """A file whose owner the container does not know. `values` are what travels to the
+    leader: numbers, the folder and the file's name, never a command."""
 
     def __init__(self, values: dict[str, Any]) -> None:
         self.values = values
-        super().__init__(UNKNOWN_OWNER.format(**values))
+        super().__init__(
+            UNKNOWN_OWNER.format(
+                **values,
+                commands=_commands(
+                    values["folder"],
+                    "<ID>" if values["vmid"] is None else values["vmid"],
+                    values["uid"] if values["mend_uid"] else None,
+                    values["gid"] if values["mend_gid"] else None,
+                    values["base"],
+                ),
+            )
+        )
+
+
+def _printable(name: str) -> str:
+    shown = name if name.isprintable() else ascii(name)
+    if len(shown) > 120:  # the end names the file
+        shown = "…" + shown[-120:]
+    return shown.replace("`", "'")
 
 
 def _unknown_owner(root: str, full: str, info: os.stat_result, idmap: IdMap) -> OwnerUnknown:
-    """What stands in the way, and the command that mends it. A person runs it as root
-    and the application chose the file's name: the command never carries that name, only
-    the folder of the volume and numbers, and it follows no link inside it."""
-    base = idmap[0][1]
-    shown = full if full.isprintable() else ascii(full)
-    if len(shown) > 120:  # the end names the file; the command must fit (`PASSED_ON`)
-        shown = "…" + shown[-120:]
+    """What stands in the way of a copy of `full`."""
     found = re.search(r"/(\d+)/rootfs(?:/|$)", root)
-    vmid = found[1] if found else "<ID>"
-    mend = [
-        f"`find {shlex.quote(root)} -xdev -{test} {ident} -execdir {tool} -h {base} {{}} +`"
-        for test, tool, ident in (("uid", "chown", info.st_uid), ("gid", "chgrp", info.st_gid))
-        if not _named(ident, idmap)
-    ]
     return OwnerUnknown(
         {
-            "file": shown.replace("`", chr(39)),
+            "vmid": int(found[1]) if found else None,
+            "folder": os.path.normpath(root),
             "uid": info.st_uid,
             "gid": info.st_gid,
-            "commands": " ".join([f"`pct mount {vmid}`", *mend, f"`pct unmount {vmid}`"]),
+            "mend_uid": not _named(info.st_uid, idmap),
+            "mend_gid": not _named(info.st_gid, idmap),
+            "base": idmap[0][1],
+            "file": _printable(full),
         }
     )
 
 
 def told(exc: BaseException) -> str:
-    """What the receiver of a copy hears. Its own words travel as they are through agents
-    and nodes; values after them let the leader say it in each reader's language."""
+    """What the receiver of a copy hears. Values stand at the very start, where no name of
+    a file can put them; agents and nodes hand the line on as it is."""
     text = str(getattr(exc, "stderr", "") or exc).strip()
     if isinstance(exc, OwnerUnknown):
-        return f"{text} {_VALUES}{json.dumps(exc.values)}"
-    return text
+        return f"{_VALUES}{json.dumps(exc.values)} {text}"
+    return text.replace(_VALUES, "opstend unknown owner ")
+
+
+def _number(value: Any) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _checked_commands(values: Any) -> str | None:
+    """The command for what another node said, built here; None if anything is off."""
+    if not isinstance(values, dict):
+        return None
+    vmid, folder = values.get("vmid"), values.get("folder")
+    uid, gid, base = (values.get(key) for key in ("uid", "gid", "base"))
+    if not all(_number(x) for x in (vmid, uid, gid, base)) or not isinstance(folder, str):
+        return None
+    if not folder.isprintable() or "`" in folder or os.path.normpath(folder) != folder:
+        return None
+    if not f"{folder}/".startswith(f"{LXC_ROOT}/{vmid}/rootfs/"):
+        return None
+    return _commands(
+        folder,
+        vmid,
+        uid if values.get("mend_uid", True) else None,
+        gid if values.get("mend_gid", True) else None,
+        values["base"],
+    )
 
 
 def explained(message: str) -> str | None:
-    """A known reason out of an error that came through the chain, to be translated."""
-    at = message.find(_VALUES)
-    if at < 0:
+    """A known reason at the start of an error that came through the chain, to be
+    translated. Anywhere else the same words are only text, perhaps a file's name."""
+    heard = _HEARD.match(message)
+    if not heard:
         return None
     try:
-        values, _ = json.JSONDecoder().raw_decode(message[at + len(_VALUES) :])
-        return tr(UNKNOWN_OWNER, **values)
-    except (ValueError, TypeError):
-        return None
+        values, _ = json.JSONDecoder().raw_decode(message, heard.end())
+    except ValueError:
+        values = None
+    commands = _checked_commands(values)
+    if commands is None:
+        return tr(
+            "A file of the application belongs to a user its container does not know, so "
+            "it cannot be copied. The log of OpsTend on the server that holds it says which."
+        )
+    return tr(
+        UNKNOWN_OWNER,
+        file=_printable(str(values.get("file", ""))),
+        uid=values["uid"],
+        gid=values["gid"],
+        commands=commands,
+    )
+
+
+def from_older_node(detail: str) -> bool:
+    """Whether a node of an earlier release refused the entry that says why."""
+    return detail.removeprefix("ValueError: ") == f"unsafe path in the copy: {ERROR!r}"
 
 
 def _named(ident: int, idmap: IdMap) -> bool:

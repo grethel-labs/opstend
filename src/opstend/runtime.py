@@ -1723,7 +1723,7 @@ class Runtime:
             if resp.status_code == 503:  # it lost the source, or is busy
                 busy = copying.BUSY_HEADER in resp.headers
                 raise (copying.Busy if busy else copying.BrokenOff)(detail)
-            if transfer.ERROR in detail:  # an older node refuses the entry with the reason
+            if transfer.from_older_node(detail):
 
                 def name(node_id: str) -> str:
                     return str((self.store.get("node", node_id) or {}).get("name") or node_id)

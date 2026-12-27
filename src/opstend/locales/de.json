@@ -49,6 +49,7 @@
  "A drafted adapter runs only in a sandbox until it passes and is approved.": "Ein entworfener Adapter läuft nur in einer Sandbox, bis er seine Prüfungen besteht und freigegeben ist.",
  "A drafted adapter runs only in a sandbox until it passes.": "Ein Adapter-Entwurf läuft nur in einer Sandbox, bis er die Prüfungen besteht.",
  "A field has 1 to 64 letters, digits, dots, hyphens or underscores.": "Ein Feld hat 1 bis 64 Buchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche.",
+ "A file of the application belongs to a user its container does not know, so it cannot be copied. The log of OpsTend on the server that holds it says which.": "Eine Datei der Anwendung gehört einem Benutzer, den ihr Container nicht kennt; deshalb lässt sie sich nicht kopieren. Welche, steht im Protokoll von OpsTend auf dem Server, der sie hat.",
  "A file of {service} belongs to a user that its new container does not have: the new container got a smaller user range. OpsTend changed nothing. (File: {path})": "Eine Datei von {service} gehört einem Benutzer, den sein neuer Container nicht hat: Der neue Container hat einen kleineren Benutzerbereich bekommen. OpsTend hat nichts geändert. (Datei: {path})",
  "A file the model needs": "Eine Datei, die das Modell braucht",
  "A firewall is opened only where a person approves the job; nothing was.": "Eine Firewall wird nur geöffnet, wenn ein Mensch den Auftrag freigibt; es wurde nichts geöffnet.",

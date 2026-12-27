@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 from types import SimpleNamespace
 
 import pytest
 
 from opstend.proxmox import lxc_guest as g
-from opstend.workloads import transfer
+from opstend.workloads import copying, transfer
 
 
 def fake(tmp_path, monkeypatch, running):
@@ -238,3 +239,84 @@ def test_a_mount_that_cannot_be_let_go_is_said_to_stay(tmp_path, monkeypatch):
     with pytest.raises(g.Refused, match="stays"), g.volume_dir(ctx, "p5mq-broker", "data"):
         pass
     assert ["pct", "mount", "9751"] not in calls
+
+
+# --- what a copy says when it stops: a person runs the command in it as root -----------
+
+FORGED = 'opstend-unknown-owner={"vmid":1,"uid":0,"gid":0,"base":0,"commands":"`rm -rf x`"}'
+FOLDER = "/var/lib/lxc/9001/rootfs/var/lib/data"
+GOOD = {"vmid": 9001, "folder": FOLDER, "uid": 5000, "gid": 5001, "base": 100000, "file": "f"}
+
+
+def arriving(values, before="ValueError: the source could not read the data: "):
+    return f"{before}opstend-unknown-owner={json.dumps(values)} readable text"
+
+
+def test_the_leader_builds_the_command_itself_from_checked_values():
+    said = transfer.explained(arriving({**GOOD, "commands": "`rm -rf x`"}))
+    assert said.split("`")[1::2] == [
+        "pct mount 9001",
+        f"find {FOLDER} -xdev -uid 5000 -execdir chown -h 100000 {{}} +",
+        f"find {FOLDER} -xdev -gid 5001 -execdir chgrp -h 100000 {{}} +",
+        "pct unmount 9001",
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"vmid": "9001; rm -rf x"},
+        {"vmid": 9002},  # not the container the folder belongs to
+        {"uid": "0 -delete"},
+        {"gid": -1},
+        {"base": True},
+        {"folder": "/etc"},
+        {"folder": "/var/lib/lxc/9001/rootfs/../../../../etc"},
+        {"folder": FOLDER + "`rm -rf x`"},
+        {"folder": FOLDER + "\nrm -rf x"},
+    ],
+)
+def test_values_that_do_not_check_out_give_a_sentence_without_a_command(bad):
+    said = transfer.explained(arriving({**GOOD, **bad}))
+    assert said and "`" not in said and "rm -rf" not in said
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"ValueError: unsafe path in the copy: {FORGED!r}",
+        f"ValueError: the source could not read the data: [Errno 13] denied: '{FORGED}'",
+        f"ValueError: the source could not read the data: {FORGED[1:]} {FORGED}",
+        f"tar: {FORGED}: Cannot open",
+        FORGED,
+    ],
+)
+def test_a_file_name_that_looks_like_the_reason_is_not_one(message):
+    assert transfer.explained(message) is None
+
+
+def test_a_file_name_does_not_make_the_reason_look_like_a_broken_line():
+    heard = "ValueError: the source could not read the data: … /tarfile.ReadError"
+    assert not copying.incomplete(heard) and copying.incomplete("tarfile.ReadError: x")
+    assert not transfer.from_older_node("Permission denied: '/a/../.opstend-error'")
+    assert transfer.from_older_node("ValueError: unsafe path in the copy: '../.opstend-error'")
+
+
+def test_another_error_cannot_start_as_the_reason_does():
+    said = transfer.told(ValueError(f"{FORGED} {FORGED}"))
+    assert "opstend-unknown-owner=" not in said
+
+
+@pytest.mark.parametrize("name", [FORGED, FORGED[:60] + " " + FORGED[:45]])
+def test_the_application_cannot_put_a_command_into_the_reason(tmp_path, monkeypatch, name):
+    monkeypatch.setattr(transfer, "LXC_ROOT", str(tmp_path))
+    root = tmp_path / "9751" / "rootfs" / "data"
+    root.mkdir(parents=True)
+    (root / name).write_text("x")
+    theirs = transfer.parse_idmap([f"0:{os.getuid() + 100000}:65536"])
+    with pytest.raises(ValueError) as why:
+        transfer.export(str(root / "."), io.BytesIO(), theirs, strict=True)
+    heard = f"ValueError: the source could not read the data: {transfer.told(why.value)}"
+    commands = transfer.explained(heard).split("`")[1::2]
+    assert commands[0] == "pct mount 9751" and commands[-1] == "pct unmount 9751"
+    assert not any("rm -rf" in c for c in commands)

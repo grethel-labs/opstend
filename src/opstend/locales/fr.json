@@ -49,6 +49,7 @@
  "A drafted adapter runs only in a sandbox until it passes and is approved.": "Un adaptateur en brouillon ne s'exécute que dans un bac à sable jusqu'à ce qu'il réussisse et soit approuvé.",
  "A drafted adapter runs only in a sandbox until it passes.": "Un adaptateur en brouillon ne s'exécute que dans un bac à sable jusqu'à ce qu'il réussisse.",
  "A field has 1 to 64 letters, digits, dots, hyphens or underscores.": "Un champ comporte de 1 à 64 lettres, chiffres, points, tirets ou tirets bas.",
+ "A file of the application belongs to a user its container does not know, so it cannot be copied. The log of OpsTend on the server that holds it says which.": "Un fichier de l'application appartient à un utilisateur que son conteneur ne connaît pas ; il ne peut donc pas être copié. Le journal d'OpsTend sur le serveur qui le détient dit lequel.",
  "A file of {service} belongs to a user that its new container does not have: the new container got a smaller user range. OpsTend changed nothing. (File: {path})": "Un fichier de {service} appartient à un utilisateur que son nouveau conteneur n'a pas : le nouveau conteneur a reçu une plage d'utilisateurs plus petite. OpsTend n'a rien changé. (Fichier : {path})",
  "A file the model needs": "Un fichier dont le modèle a besoin",
  "A firewall is opened only where a person approves the job; nothing was.": "Un pare-feu n'est ouvert que si une personne approuve la tâche ; rien n'a été ouvert.",
