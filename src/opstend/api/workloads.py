@@ -22,6 +22,7 @@ from opstend.builder import discovery
 from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
+from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Job, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
@@ -42,6 +43,7 @@ from opstend.workloads import (
     first_start,
     guest_reach,
     holdback,
+    host_ufw,
     manager,
     pending,
     redefine,
@@ -75,6 +77,7 @@ from opstend.workloads.models import (
     Egress,
     Environment,
     NetworkPolicy,
+    Opens,
     RecoveryPolicy,
     UpdateOptions,
     UpdatePolicy,
@@ -643,6 +646,34 @@ def routes(
             "uses": dump(uses.status(rt, w)),
         }
 
+    @app.get("/api/workloads/{workload_id}/firewall")
+    async def firewall_notice(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """What a ufw on its host keeps from the application, asked of the host."""
+        w = get(workload_id)
+        host = name_of(rt.store, w.host_id or "")
+        return {**await host_ufw.notice(rt, w, host), "host": w.host_id}
+
+    @app.post("/api/hosts/{host_id}/app-firewall")
+    async def open_firewall(host_id: str, s: Any = Depends(operator)) -> Any:
+        """One job that opens a host's ufw for what its applications need."""
+        if rt.store.get("host", host_id) is None:
+            raise HTTPException(404, "Host not found")
+        apps = await host_ufw.pending(rt, host_id)
+        if not apps:
+            raise HTTPException(409, tr("No application on this host is kept shut in."))
+        host = name_of(rt.store, host_id)
+        said = [
+            host_ufw.text(host, get(app_id), Opens.model_validate(asked))
+            for app_id, asked in sorted(apps.items())
+        ]
+        return await job(
+            tr("Open the firewall of {host} for its applications", host=host),
+            f"host/{host_id}",
+            [Step(action="host.app_firewall", params={"host": host_id, "apps": apps})],
+            s.user,
+            reason=sentences(said),
+        )
+
     @app.get("/api/workloads/{workload_id}/access-diagnostics")
     async def access_diagnostics(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         """Current and adapter-default network rules, publication settings, the sign-in
@@ -896,6 +927,8 @@ def routes(
             ]
         if result.get("host"):
             said_there = await guest_reach.notes(rt, w, result["host"])
+            if opens := await host_ufw.needed(rt, w, result["host"]):
+                said_there.append(host_ufw.text(name_of(rt.store, result["host"]), w, opens))
             result["isolation"] += [{"ok": False, "text": n} for n in said_there]
         # What happens to ports meant for the public, with and without an entry.
         _, notes = await entry_service.steps_for(rt.entry_ctx(), w, "")
@@ -1176,6 +1209,8 @@ def routes(
             if unbuilt
             else []
         )  # fmt: skip
+        if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+            deploy = {**(deploy or {}), "opens": opens.model_dump()}
         deploying = [
             *build_first,
             Step(
@@ -2045,12 +2080,16 @@ def routes(
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
+        again: dict[str, Any] = {"workload": w.id, "host": w.host_id}
+        # The networks are made anew: what they need through a ufw is named and approved.
+        if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+            again["opens"] = opens.model_dump()
         return await job(
             tr("Apply the network rules of {name}", name=w.name),
             f"workload/{w.id}",
             [
                 Step(action="workload.remove", params={"workload": w.id, "purge": False}),
-                Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id}),
+                Step(action="workload.deploy", params=again),
             ],
             s.user,
             reason=sentences(x["text"] for x in isolation_summary(w)),

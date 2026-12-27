@@ -95,8 +95,12 @@ def test_a_linux_host_is_only_asked_what_listens(client, monkeypatch):  # noqa: 
     monkeypatch.setattr(client.rt, "host_runner", lambda _id: node)
     before = stored(client.rt)
     preview(client)
-    assert node.asked and {tuple(argv) for argv, _ in node.asked} == {("ss", "-Htulnp")}
-    assert all(data is None for _, data in node.asked)
+    # What listens, and once more whether a ufw shuts containers in (#944): both only read.
+    firewall = [data for argv, data in node.asked if argv[-1] == "guest-forward"]
+    assert [json.loads(data or b"{}")["action"] for data in firewall] == ["look"]
+    others = [(argv, data) for argv, data in node.asked if argv[-1] != "guest-forward"]
+    assert others and {tuple(argv) for argv, _ in others} == {("ss", "-Htulnp")}
+    assert all(data is None for _, data in others)
     assert stored(client.rt) == before
 
 

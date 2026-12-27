@@ -456,3 +456,9 @@ def test_a_senders_rule_the_person_had_stays(store):
     hf.handle(node_request(), machine, store)
     hf.handle(node_request("node-close"), machine, store)
     assert machine.rules == theirs
+
+
+def test_a_refusal_of_one_sender_does_not_count_as_a_closed_port(store):
+    machine = Machine("ufw")
+    machine.rules[("any<192.0.2.9", 1883)] = ("deny", "not this one")
+    assert hf.handle(request("look", ports=[1883]), machine, store)["blocked"] == []

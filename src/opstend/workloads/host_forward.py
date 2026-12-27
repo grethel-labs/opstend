@@ -10,6 +10,8 @@ noted first and is the only thing closed again.
 - `open`: start the forwarder and open its port. Safe to run again.
 - `close`: remove the forwarder and what was opened for it.
 - `knock`: talk to the machine once, so that the neighbour table says who answered.
+- `allow`, `revoke`: note what a ufw shall let through for an application, or forget it
+  (`workloads.app_rules`).
 - `look`: the firewall of this server, and the ports that rules of its own keep closed.
 - `node-open`, `node-close`: the same for the cluster port of a node in a virtual machine
   here. It listens on a port from `NODE_PORTS` and lets only the addresses through that are
@@ -27,11 +29,11 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from opstend.workloads import ingress
+from opstend.workloads import app_rules, ingress, isolation
 from opstend.workloads.models import ID
 
 STORE = Path("/etc/opstend/guest-forwards.json")
@@ -46,7 +48,7 @@ ZONE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["open", "close", "knock", "look", "node-open", "node-close"]
+    action: Literal["open", "close", "knock", "look", "allow", "revoke", "node-open", "node-close"]
     workload: str = Field(pattern=f"^{ID.pattern}$")
     port: int = Field(default=0, ge=0, le=65535)  # the service's own port
     listen: str = ""
@@ -57,6 +59,9 @@ class Request(BaseModel):
     sources: list[str] = []  # node-open: who may come through
     taken: list[int] = []  # node-open: ports that applications here publish
     open_port: bool = True  # node-open
+    # allow: the containers' own ports to let through a ufw, and the way out
+    release: list[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}/(tcp|udp)$")]] = []
+    out: bool = False
 
     @field_validator("listen", "target")
     @classmethod
@@ -406,7 +411,11 @@ def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
 
 def _denied(run: Run, ports: list[int]) -> list[int]:
     """The ports a person's ufw rule refuses."""
-    closed = {port for (_, port), action in _ufw_rules(run).items() if action in _REFUSING}
+    closed = {
+        port
+        for (to, port), action in _ufw_rules(run).items()
+        if action in _REFUSING and "<" not in to  # one sender refused is not the port closed
+    }
     return [p for p in ports if p in closed]
 
 
@@ -491,7 +500,17 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
             "firewall": found or ("nftables" if blocked or unsure else ""),
             "blocked": blocked,
         }
+        rules = store.with_name(app_rules.STORE.name)  # beside the forwarder's own note
+        if found == "ufw" and (shut := app_rules.kept_closed(req.workload, run, rules)):
+            said["kept_closed"] = shut
         return said | ({"unsure": unsure} if unsure else {})
+    if req.action in ("allow", "revoke"):
+        with isolation.locked():  # not beside a rebuild that reads the same note
+            if req.action == "revoke":
+                app_rules.revoke(req.workload)
+                return {}
+            shut = app_rules.allow(req.workload, req.release, out=req.out)
+        return {"kept_closed": shut} if shut else {}
     if req.action == "knock":
         _on_libvirt(run, req.target)
         _knock(req)

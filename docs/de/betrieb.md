@@ -258,6 +258,16 @@ auf der festen Adresse einer Anwendung; ein Programm auf einer Adresse sperrt nu
   Adresse benutzen lassen, zum Beispiel `ListenAddress` in `sshd_config`. Nichts wird
   gekappt: Eine Anwendung wird nie auf einem belegten Port gestartet.
 
+### Ein Host mit ufw
+
+ufw lehnt ab, was weitergeleitet wird und was aus einem Containernetz ankommt: Veröffentlichte Ports sind von anderen Rechnern nicht erreichbar, und Container können keine Namen auflösen und nichts außerhalb erreichen. firewalld braucht das nicht: Podman nennt ihm seine Netze.
+
+Wo ufw aktiv ist, nennt der Auftrag, der eine Anwendung installiert (oder ihre Netzregeln anwendet), was er für sie öffnet: die Namensauflösung, ihre freigegebenen Ports und, wenn sie Internetzugang hat, den Weg nach außen. Geöffnet wird nur, wenn ein Mensch den Auftrag freigibt; eine Freigaberegel öffnet nichts. Bei einer früher installierten Anwendung sagt ihre Seite, was nicht geht, und bietet einen Auftrag an, der alle solchen Anwendungen des Hosts umfasst.
+
+Freigegeben sind die Anwendung und ihre Ports, keine Adresse: Die Regeln folgen ihren Netzen, wenn diese neu angelegt werden, und verschwinden mit ihnen. Sie tragen den Kommentar `opstend-app <application>`. Eine eigene Regel von dir, die dasselbe erlaubt oder verbietet, bleibt, wie sie ist, und entfernt werden nur Regeln mit diesem Kommentar.
+
+Die Freigabe wandert mit der Anwendung. Wird sie auf einen anderen Host mit ufw verschoben oder dort wiederhergestellt, sagt der Auftrag, was dort geöffnet wird; eine Wiederherstellung nach dem Ausfall eines Hosts öffnet dort dasselbe, nie mehr, und sagt es. Auf dem verlassenen Host verschwinden die Regeln, wenn die alte Kopie dort entfernt wird.
+
 ## Anwendungen umziehen
 
 Wähle auf der Seite einer Anwendung **Auf anderen Host umziehen**. OpsTend bereitet den
