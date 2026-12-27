@@ -504,17 +504,46 @@ def _reason(said: str) -> str:
     return text[:160].rstrip(" .")
 
 
+# Causes OpsTend knows, by what Podman says. Anything else gets no advice: a wrong one
+# sends a person the wrong way.
+NO_IDS = re.compile(r"enough (?:available )?IDs|subuid|subgid|insufficient UIDs", re.IGNORECASE)
+DISK_FULL = re.compile(r"no space left on device", re.IGNORECASE)
+NO_REGISTRY = re.compile(r"initializing source|pinging container registry", re.IGNORECASE)
+
+
+def _advice(said: str, host: str) -> str:
+    if NO_IDS.search(said):
+        return tr(
+            "The range of user ids for application containers on {host} is too small or "
+            "broken. Remove the lines that start with “containers:” from /etc/subuid and "
+            "/etc/subgid there and try again: OpsTend then writes them anew.",
+            host=host,
+        )
+    if DISK_FULL.search(said):
+        return tr("The disk of {host} is full. Free space there, then try again.", host=host)
+    if NO_REGISTRY.search(said):
+        return tr(
+            "{host} could not fetch the image. Check that it reaches the image registry, "
+            "then try again.",
+            host=host,
+        )
+    return ""
+
+
 def _engine_failure(step: str, said: str, host: str) -> str:
-    """One sentence with the next step; everything Podman said goes to the step's record."""
+    """One sentence with the cause, the next step where it is known, and everything Podman
+    said in the step's record."""
     journal.note(said.strip()[-2000:])
-    return tr(
+    host = host or tr("this host")
+    what = tr(
         "{step} did not work: Podman, which runs the containers on {host}, reported "
-        "\u201c{reason}\u201d. Check that the host has free disk space and reaches the "
-        "network, then try again. Everything Podman said is listed under this step.",
+        "\u201c{reason}\u201d.",
         step=step,
-        host=host or tr("this host"),
+        host=host,
         reason=_reason(said),
     )
+    more = tr("Everything Podman said is listed under this step.")
+    return i18n.joined([t for t in (what, _advice(said, host), more) if t], " ")
 
 
 # What Podman says when a port it should publish is held by another program.

@@ -53,3 +53,25 @@ async def test_a_sentence_podman_says_stays_in_the_message():
 def test_the_reason_is_read_out_of_a_line_of_podmans_log():
     line = 'time="2026-12-27T10:00:00Z" level=error msg="cannot find \\"containers\\" in file"'
     assert manager._reason(line) == 'cannot find "containers" in file'
+
+
+@pytest.mark.parametrize(
+    ("said", "advice", "not_said"),
+    [
+        ("Error: creating container storage: could not find enough available IDs",
+         "/etc/subuid", "disk space"),
+        ("Error: writing blob: no space left on device", "disk of pve is full", "/etc/subuid"),
+        ("Error: initializing source docker://x: dial tcp: i/o timeout", "image registry", "full"),
+        ("Error: something nobody has seen", "something nobody has seen", "Check"),
+    ],
+)  # fmt: skip
+async def test_the_advice_fits_the_cause_and_none_is_made_up(said: str, advice: str, not_said: str):
+    class Failing:
+        async def run(self, argv: list[str], **_: object) -> Result:
+            return Result(argv, 125, "", said)
+
+    with pytest.raises(RuntimeError) as failed:
+        plan = [Command(["podman", "run", "x"], "Start")]
+        await manager.execute(plan, Failing(), None, host_name="pve")  # type: ignore[arg-type]
+    text = str(failed.value)
+    assert advice in text and not_said not in text, text
