@@ -337,13 +337,13 @@ async def test_a_way_once_through_is_tried_again_and_healed(monkeypatch):
     assert len(tried) == 1  # not every round
     now[0] += guest_door.RECHECK_S
     through[0] = False
+    await guest_door.reconcile(rt)  # due: the server is asked, what is gone comes back
     await guest_door.reconcile(rt)
+    assert len(asked) == 2 and guest_door.state(rt.store, "opr-mqtt") is None
+    await guest_door.reconcile(rt)  # the third miss: asked once more, and it is said
+    assert len(asked) == 3 and guest_door.state(rt.store, "opr-mqtt") is not None
     await guest_door.reconcile(rt)
-    assert len(asked) == 1 and guest_door.state(rt.store, "opr-mqtt") is None
-    await guest_door.reconcile(rt)  # the third miss: the server is asked to set it up again
-    assert len(asked) == 2 and guest_door.state(rt.store, "opr-mqtt") is not None
-    await guest_door.reconcile(rt)
-    assert len(asked) == 2  # and not every round after
+    assert len(asked) == 3  # and not every round after
     through[0] = True
     await guest_door.reconcile(rt)
     assert guest_door.state(rt.store, "opr-mqtt") is None

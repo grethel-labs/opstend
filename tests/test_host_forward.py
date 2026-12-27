@@ -24,6 +24,7 @@ class Machine:
     def __init__(self, firewall="", rules=(), nft=(), listening=()):
         self.firewall, self.nft = firewall, list(nft)
         self.listening, self.containers = list(listening), set()
+        self.labels: dict[str, str] = {}  # container -> the configuration it was started with
         self.rules = dict(rules) if firewall == "ufw" else set(rules)
         self.ran: list[list[str]] = []
         self.stdin: dict[str, str] = {}
@@ -38,6 +39,16 @@ class Machine:
             out = "default\n"
         elif argv[0] == "ss":
             out = "".join(f"LISTEN 0 128 0.0.0.0:{p} 0.0.0.0:*\n" for p in self.listening)
+        elif argv[:2] == ["podman", "run"]:
+            name = argv[argv.index("--name") + 1]
+            self.containers.add(name)
+            self.labels[name] = " ".join(a for a in argv if a.startswith("opstend.config="))
+        elif argv[:2] == ["podman", "inspect"]:
+            if argv[-1] not in self.containers:
+                code = 125
+            out = f"true {self.labels.get(argv[-1], '').partition('=')[2]}\n"
+        elif argv[:3] == ["podman", "rm", "-f"]:
+            self.containers.discard(argv[-1])
         elif argv[:3] == ["podman", "container", "exists"]:
             code = 0 if argv[3] in self.containers else 1
         elif line == "virsh net-info default":
@@ -471,3 +482,19 @@ def test_a_node_port_a_rule_of_the_person_refuses_is_said_as_refused(store, wher
     machine.rules[(key, 47500)] = ("deny", "no")
     found = hf.handle(node_request(sources=["10.0.0.2"]), machine, store)
     assert found.get("refused") is True
+
+
+def test_asking_again_restarts_nothing_and_puts_back_what_is_gone(store):
+    machine = Machine("ufw")
+    hf.handle(node_request(), machine, store)
+    before = dict(machine.rules)
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert len(machine.lines("podman run")) == 1
+    del machine.rules[next(iter(machine.rules))]
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert machine.rules == before and len(machine.lines("podman run")) == 1
+    machine.containers.clear()
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert len(machine.lines("podman run")) == 2
+    hf.handle(node_request(listen_port=47500, sources=["10.0.0.1"]), machine, store)
+    assert len(machine.lines("podman run")) == 3

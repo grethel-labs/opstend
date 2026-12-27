@@ -21,6 +21,7 @@ noted first and is the only thing closed again.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import ipaddress
 import json
 import re
@@ -302,7 +303,15 @@ def _forwarder(
     label: str,
     listen_port: int,
     target: tuple[str, int],
+    keep: bool = False,
 ) -> None:
+    """`keep`: one that runs with this very configuration stays, with its connections."""
+    made = hashlib.sha256(f"{ingress.IMAGE}\n{text}".encode()).hexdigest()
+    if keep:
+        said = '{{.State.Running}} {{index .Config.Labels "opstend.config"}}'
+        found = _says(run, ["podman", "inspect", "--format", said, name])
+        if (found or "").strip() == f"true {made}":
+            return
     # The image first: a registry that cannot be reached leaves what runs as it is.
     if _says(run, ["podman", "image", "exists", ingress.IMAGE]) is None:
         run(["podman", "pull", "--quiet", ingress.IMAGE])
@@ -317,6 +326,7 @@ def _forwarder(
         "podman", "run", "--detach", "--replace",
         "--name", name,
         "--label", label,
+        "--label", f"opstend.config={made}",
         "--network", "host",
         "--cap-drop=ALL",
         "--cap-add=NET_BIND_SERVICE" if low else "--userns=auto",
@@ -401,6 +411,7 @@ def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
         label=f"opstend.node={req.workload}",
         listen_port=port,
         target=(req.target, CLUSTER_PORT),
+        keep=True,  # the leader asks again now and then, to put back what is gone
     )
     if req.open_port:
         return {"port": port, **_node_open_ports(run, store, key, req, port)}

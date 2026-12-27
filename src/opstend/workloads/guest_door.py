@@ -292,21 +292,21 @@ async def _keep(
     if all(old.get(k) == v for k, v in wanted.items()):
         if any(old.get(k) != v for k, v in memory.items()):
             await _set(rt, node_id, **memory)
+        # Now and then, and at the third miss, the server is asked again: it puts back a
+        # forwarder or a rule that is gone, also one the leader itself does not need.
         peers = json.loads(rt.store.meta("peers") or "{}")
         works = not old.get("unreached") and peers.get(node_id) == _url(old)
-        if works and _now() - rt.doors.looked.setdefault(node_id, _now()) < RECHECK_S:
-            return
-        if await _gets_through(rt, node_id, _url(old)):
-            await _through(rt, node_id, old)
-            return
-        missed = rt.doors.missed[node_id] = rt.doors.missed.get(node_id, 0) + 1
-        if not works and not old.get("unreached"):
-            await _set(rt, node_id, unreached=True)  # it has never got through yet
-        if missed < MISSES:
-            return
-        # Ask the server to set it up again: a forwarder or a rule may be gone.
-        if missed > MISSES and _now() - rt.doors.looked.get(node_id, 0.0) < RECHECK_S:
-            return
+        if _now() - rt.doors.looked.setdefault(node_id, _now()) < RECHECK_S:
+            if works and not rt.doors.missed.get(node_id):
+                return
+            if await _gets_through(rt, node_id, _url(old)):
+                await _through(rt, node_id, old)
+                return
+            missed = rt.doors.missed[node_id] = rt.doors.missed.get(node_id, 0) + 1
+            if not works or missed > MISSES:
+                await _set(rt, node_id, unreached=True)
+            if missed != MISSES:
+                return
     found = await _ask(
         rt,
         server,
@@ -334,8 +334,10 @@ async def _keep(
     rt.doors.looked[node_id] = _now()
     if await _gets_through(rt, node_id, _url(made)):
         await _through(rt, node_id, made)
-    else:
-        rt.doors.missed.setdefault(node_id, 1)
+        return
+    missed = rt.doors.missed[node_id] = rt.doors.missed.get(node_id, 0) + 1
+    pointed = json.loads(rt.store.meta("peers") or "{}").get(node_id) == _url(made)
+    if not pointed or missed >= MISSES:  # one miss of a working way says nothing yet
         await _set(rt, node_id, unreached=True)
 
 
