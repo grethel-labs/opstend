@@ -115,6 +115,10 @@ def _restarts(argv: object) -> bool:
     return argv[0] == "systemctl" and bool({"reboot", "poweroff", "halt"} & set(argv[1:]))
 
 
+def _insists(argv: object) -> bool:
+    return isinstance(argv, list) and argv[1:] == agent_rules.RESTART_ANYWAY
+
+
 def _left(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
     """Whether who asked has closed the connection."""
     return reader.at_eof() or writer.is_closing()
@@ -307,6 +311,12 @@ class Agent:
                 writer.close()
                 return
             key = req.get("key")
+            if req.get("anyway") is not True and _insists(req.get("argv")):
+                no = {"error": "only a restart a person insists on passes inhibitor locks"}
+                writer.write(json.dumps(no).encode() + b"\n")
+                await writer.drain()
+                writer.close()
+                return
             if _restarts(req.get("argv")) and req.get("anyway") is not True:
                 if held := await asyncio.to_thread(packages.busy, self.runs):
                     log.warning("agent refused a restart: packages are worked on")

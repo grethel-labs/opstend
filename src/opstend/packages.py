@@ -405,6 +405,17 @@ class Busy(RuntimeError):
 
 
 def busy_note(found: Mapping[str, object], zone: tzinfo = UTC) -> str:
+    if "holder" in found:  # systemd refused: somebody holds a lock against restarts
+        if not (holder := str(found["holder"])):
+            return tr(
+                "Not restarted: something on this computer is holding up restarts right now. "
+                "Try again once that is done."
+            )
+        return tr(
+            "Not restarted: something on this computer is holding up restarts right now "
+            "({reason}). Try again once that is done.",
+            reason=holder,
+        )
     command, since = str(found.get("command") or "")[:200], found.get("since")
     if command and isinstance(since, int | float):
         return tr(

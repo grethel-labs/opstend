@@ -80,6 +80,28 @@ def reboot_command(init: str, anyway: bool = False) -> list[str]:
     return ["systemctl", "--no-block", *(["-i"] if anyway else []), "reboot"]
 
 
+async def holders(runner: Any) -> str:
+    """Who holds a lock of systemd's against restarts, and why, from the table of
+    `systemd-inhibit --list`; empty when that cannot be told."""
+    try:
+        done = await runner.run(
+            ["systemd-inhibit", "--list", "--no-pager"], check=False, timeout=20
+        )
+    except Exception:  # only the reason is missing from the sentence then
+        return ""
+    head, *rows = str(done.stdout).splitlines() or [""]
+    columns = [head.find(name) for name in ("WHO", "UID", "WHAT", "WHY", "MODE")]
+    if done.code or -1 in columns:
+        return ""
+    who, uid, what, why, mode = columns
+    found = [
+        f"{row[who:uid].strip()}: {row[why:mode].strip()}"
+        for row in rows
+        if "shutdown" in row[what:why] and row[mode:].startswith("block")
+    ]
+    return "; ".join(found)[:200]
+
+
 def describe(store: Any, host_id: str, name: str, anyway: bool = False, cut_off: str = "") -> str:
     """The preview: what happens, and whether it would be refused right now."""
     text = tr("Reboot {h_p}; what runs on it stops until it is back", h_p=name)

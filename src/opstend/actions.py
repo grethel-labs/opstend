@@ -33,7 +33,7 @@ from opstend import (
     ssh_keys,
 )
 from opstend.adapters.base import Compute, GuestAction
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.core import inflight
 from opstend.core.host_names import name_of, shown
@@ -4963,6 +4963,16 @@ class LiveBackend:
             return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
         machine = self.linux[host_id]
         facts = await machine.detect()
+        argv = hostpower.reboot_command(facts.init, bool(p.get("anyway")))
+
+        async def restart() -> None:
+            try:
+                await machine.runner.run(argv, timeout=60)
+            except CommandError as exc:
+                if "inhibit" not in exc.stderr.lower():
+                    raise
+                raise packages.Busy({"holder": await hostpower.holders(machine.runner)}) from exc
+
         try:
             with inflight.anyway(bool(p.get("anyway"))):
                 return await hostpower.start(
@@ -4971,9 +4981,7 @@ class LiveBackend:
                     host_id,
                     p["job"],
                     lambda: hostpower.boot_id(machine.runner),
-                    lambda: machine.runner.run(
-                        hostpower.reboot_command(facts.init, bool(p.get("anyway"))), timeout=60
-                    ),
+                    restart,
                 )
         except packages.Busy as exc:  # said on the step, so that a person can insist
             said = packages.busy_note(exc.found, computers.window_zone(self.store))

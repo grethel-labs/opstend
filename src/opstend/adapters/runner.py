@@ -47,6 +47,7 @@ ALLOWED = {
     "rc-update",
     "journalctl",
     "loginctl",
+    "systemd-inhibit",
     # workloads
     "podman",
     "docker",

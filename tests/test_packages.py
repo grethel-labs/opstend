@@ -503,3 +503,9 @@ async def test_a_node_back_under_another_boot_is_not_waited_for(monkeypatch, com
         assert not asked.done()
         released.set()
         assert (await asked).stdout == "done"
+
+
+async def test_passing_inhibitor_locks_takes_a_person_who_insists(agent):
+    runner = AgentRunner(agent())
+    with pytest.raises(PermissionError, match="insists"):
+        await runner.run(["systemctl", "--no-block", "-i", "reboot"])

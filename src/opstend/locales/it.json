@@ -2611,6 +2611,8 @@
  "Not read yet": "Non ancora letto",
  "Not readable here": "Qui non leggibile",
  "Not restarted: packages are still being installed or updated on this computer (“{command}”, since {time}). Restarting now could damage its package management. Try again once that is done.": "Non riavviato: su questo computer è ancora in corso l’installazione o l’aggiornamento di pacchetti («{command}», dalle {time}). Riavviare ora potrebbe danneggiarne la gestione dei pacchetti. Riprova al termine.",
+ "Not restarted: something on this computer is holding up restarts right now ({reason}). Try again once that is done.": "Non riavviato: qualcosa su questo computer sta impedendo il riavvio in questo momento ({reason}). Riprova quando avrà finito.",
+ "Not restarted: something on this computer is holding up restarts right now. Try again once that is done.": "Non riavviato: qualcosa su questo computer sta impedendo il riavvio in questo momento. Riprova quando avrà finito.",
  "Not restarted: something on this computer is installing or updating packages right now. Restarting now could damage its package management. Try again once that is done.": "Non riavviato: su questo computer qualcosa sta installando o aggiornando pacchetti proprio ora. Riavviare ora potrebbe danneggiarne la gestione dei pacchetti. Riprova al termine.",
  "Not run": "Non eseguito",
  "Not run by OpsTend": "Non gestito da OpsTend",
