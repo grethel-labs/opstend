@@ -709,8 +709,10 @@ def _up(ctx: Ctx, st: dict[str, Any]) -> bool:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
             return False
         return True
-    return "1 received" in gexec(
-        ctx, st, ["ping", "-c", "1", "-W", "1", str(st["gateway"])], check=False
+    # The server itself counts too: some gateways answer no ping.
+    return any(
+        "1 received" in gexec(ctx, st, ["ping", "-c", "1", "-W", "1", str(target)], check=False)
+        for target in (st["gateway"], st["host_address"])
     )
 
 

@@ -250,3 +250,15 @@ def test_no_loopback_resolver_is_handed_to_a_guest(monkeypatch: pytest.MonkeyPat
     text = "nameserver 127.0.0.53\nnameserver 127.0.0.1\nnameserver 10.0.0.1\n"
     monkeypatch.setattr(cg.Path, "read_text", lambda *_a, **_k: text)
     assert cg._resolvers() == ["10.0.0.1"]
+
+
+@pytest.mark.parametrize("answers,up", [({"10.0.0.2"}, True), ({"10.0.0.1"}, True), (set(), False)])
+def test_a_gateway_that_answers_no_ping_does_not_hold_up_a_container(
+    tmp_path: Path, answers: set[str], up: bool
+):
+    def run(argv: list[str], **_: object) -> str:
+        return "1 packets transmitted, 1 received" if argv[-1] in answers else "0 received"
+
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+    st = {"vmid": 100, "gateway": "10.0.0.1", "host_address": "10.0.0.2"}
+    assert cg._up(ctx, st) is up
