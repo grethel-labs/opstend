@@ -429,6 +429,10 @@ def test_what_the_guest_reaches_is_open_to_it_although_the_agent_keeps_files_to_
         if not d.stat().st_mode & 0o001
     ]
     assert shut == []
+    # An earlier run left the folder of the starter closed; the program is there already.
+    (host.ctx.state / "bin").chmod(0o700)
+    deploy(host, unit())
+    assert (host.ctx.state / "bin").stat().st_mode & 0o001
     assert (rootfs / "etc" / "hosts").stat().st_mode & 0o004
     assert (rootfs / "etc" / "resolv.conf").stat().st_mode & 0o004
 

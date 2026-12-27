@@ -1064,6 +1064,8 @@ def ensure_starter(ctx: Ctx) -> Path:
     that only reads a secret from its environment: the one the release ships (its checksum
     checked, and checked again on the copy that guests use), else one compiled here."""
     binary = ctx.state / "bin" / "opstend-envfile"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.parent.chmod(0o755)
     stamp = binary.with_suffix(".sha256")
     shipped = shipped_starter(ctx)
     source = (ctx.starter_dir / "envfile.c").read_text()
@@ -1071,8 +1073,6 @@ def ensure_starter(ctx: Ctx) -> Path:
     have = stamp.read_text().strip() if stamp.exists() else ""
     if binary.exists() and have == wanted and (not shipped or _sha256(binary) == wanted):
         return binary
-    binary.parent.mkdir(parents=True, exist_ok=True)
-    binary.parent.chmod(0o755)
     if shipped:
         part = binary.with_name(binary.name + ".new")
         shutil.copy(shipped, part)
