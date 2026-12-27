@@ -147,7 +147,7 @@ function ByItself() {
   const { data } = useData<Policy>("/api/policy", ["job", "tick"]);
   if (!data) return <Loading />;
   const names: Record<string, string> = {
-    restart: t("Restarts"), reschedule: t("Moving to another machine"), patch: t("Security updates"), upgrade: t("Upgrades"),
+    restart: t("Restarts"), reschedule: t("Moving to another machine"), address: t("Following a new address"), patch: t("Security updates"), upgrade: t("Upgrades"),
     quarantine: t("Quarantine"), network: t("Network changes"), hardening: t("Security fixes"), deploy: t("Installations"), backup: t("Backups"),
     power: t("Switching on and off"), sandbox: t("Sandboxes"), system: t("System services"), maintenance: t("Maintenance"), opstend: t("Updates of OpsTend"),
   };

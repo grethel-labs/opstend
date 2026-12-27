@@ -295,7 +295,7 @@ def routes(app: FastAPI, rt: Runtime, claim: Callable[[Request, str], None]) -> 
                     rt.data_dir,
                     blob,
                     body.recovery_code,
-                    address=rt.config.node.address,
+                    address=rt.my_address(),
                     cluster_port=int(rt.config.listen.cluster.rpartition(":")[2]),
                     take_over=body.take_over.strip(),
                 )

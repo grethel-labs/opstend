@@ -51,7 +51,9 @@ ZONE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["open", "close", "knock", "look", "allow", "revoke", "node-open", "node-close"]
+    action: Literal[
+        "open", "close", "knock", "look", "allow", "revoke", "node-open", "node-close", "where"
+    ]
     workload: str = Field(pattern=f"^{ID.pattern}$")
     port: int = Field(default=0, ge=0, le=65535)  # the service's own port
     listen: str = ""
@@ -62,6 +64,7 @@ class Request(BaseModel):
     sources: list[str] = []  # node-open: who may come through
     taken: list[int] = []  # node-open: ports that applications here publish
     open_port: bool = True  # node-open
+    mac: str = Field(default="", pattern=r"^([0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){5})?$")  # where
     # allow: the containers' own ports to let through a ufw, and the way out
     release: list[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}/(tcp|udp)$")]] = []
     out: bool = False
@@ -476,6 +479,45 @@ def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
     return {"port": port, **_let_through(run, req.listen, port, senders)}
 
 
+def _where(run: Run, req: Request) -> dict[str, Any]:
+    """Where this server has seen the machine's network card (#923): the addresses, the
+    network they are in, and the gateway and DNS servers no machine may be taken for.
+    `target`: the address it had, which says which of the server's networks is meant."""
+    if not (req.mac and req.target):
+        raise ValueError("where needs mac and target")
+    mac = req.mac.lower()
+    card = str(json.loads(run(["ip", "-j", "route", "get", req.target]))[0]["dev"])
+    found = {
+        str(one["dst"])
+        for one in json.loads(run(["ip", "-j", "neigh", "show", "dev", card]) or "[]")
+        if str(one.get("lladdr", "")).lower() == mac
+        and not {"FAILED", "INCOMPLETE"} & set(one.get("state") or [])
+    }
+    for line in (_says(run, ["virsh", "net-dhcp-leases", "default"]) or "").splitlines():
+        if mac in (words := line.lower().split()):
+            found.update(w.partition("/")[0] for w in words if "." in w and "/" in w)
+    network = ""
+    for shown in json.loads(run(["ip", "-j", "addr", "show", "dev", card])):
+        for one in shown.get("addr_info", []):
+            if one.get("family") == "inet":
+                whole = f"{one['local']}/{one['prefixlen']}"
+                network = network or str(ipaddress.ip_network(whole, strict=False))
+    routes = json.loads(run(["ip", "-j", "route", "show", "default"]) or "[]")
+    servers = _says(run, ["cat", "/run/systemd/resolve/resolv.conf"]) or _says(
+        run, ["cat", "/etc/resolv.conf"]
+    )
+    return {
+        "addresses": sorted(a for a in found if ":" not in a),
+        "network": network,
+        "gateway": str(next((r["gateway"] for r in routes if "gateway" in r), "")),
+        "dns": [
+            words[1]
+            for line in (servers or "").splitlines()
+            if len(words := line.split()) > 1 and words[0] == "nameserver"
+        ],
+    }
+
+
 def _denied(run: Run, ports: list[int]) -> list[int]:
     """The ports a person's ufw rule refuses."""
     closed = {
@@ -582,6 +624,8 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
         _on_libvirt(run, req.target)
         _knock(req)
         return {}
+    if req.action == "where":
+        return _where(run, req)
     if req.action == "node-open":
         _image(run)  # fetched before the lock: it may take long
         with _locked(store):

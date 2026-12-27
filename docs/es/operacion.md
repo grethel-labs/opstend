@@ -313,6 +313,21 @@ Una aplicación que se traslada a una máquina virtual de Proxmox VE conserva su
 servidor del mismo modo. La máquina recibe su dirección por DHCP: resérvala en tu router; si
 no, la aplicación dejará de estar accesible cuando la dirección cambie.
 
+**Seguir una dirección nueva.** Una máquina virtual que OpsTend creó con libvirt recibe su
+dirección por DHCP. Si cambia, la flota la sigue: el servidor de la máquina debe haber visto
+la nueva dirección en su tarjeta de red, y el nodo debe responder allí con su propio
+certificado y ya no en la anterior. Dentro de la misma red esto ocurre solo, en el área
+«Seguir la nueva dirección de un equipo» de Ajustes → Automatización: si la pones en preguntar, la tarea te espera. Otra
+red, más de un candidato, cambios repetidos o una dirección que escribiste en la
+configuración del nodo esperan siempre a una persona, y una dirección que la flota conoce
+como otra cosa nunca se adopta. La tarea dirige la flota y los puertos reenviados a la nueva
+dirección y la escribe en el archivo de configuración del nodo. Una flota de un solo nodo
+sigue su propia dirección solo si la anterior no está en ninguna de sus interfaces y hay
+exactamente otra en la misma red. Las máquinas de Proxmox VE no se siguen: reserva su
+dirección en tu router.
+Una aplicación en marcha en la máquina la vuelve a instalar la misma tarea si todavía escucha solo en la dirección anterior; una detenida hay que desplegarla de nuevo antes de que arranque.
+En una flota de un solo nodo, la dirección anterior debe haber desaparecido y la nueva estar presente durante tres minutos, en la tarjeta por la que sale la ruta predeterminada; las direcciones propias de sus aplicaciones nunca cuentan. Una dirección que escribas en su configuración se convierte en una tarea que tú apruebas.
+
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o
 que llega directamente a otras); a una máquina de libvirt también con una dirección propia, o

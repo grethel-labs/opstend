@@ -316,6 +316,21 @@ Un’applicazione spostata in una macchina virtuale di Proxmox VE mantiene le su
 server allo stesso modo. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
 altrimenti l’applicazione non sarà più raggiungibile quando l’indirizzo cambia.
 
+**Seguire un nuovo indirizzo.** Una macchina virtuale creata da OpsTend con libvirt riceve il
+suo indirizzo via DHCP. Quando cambia, la flotta la segue: il server della macchina deve aver
+visto il nuovo indirizzo sulla sua scheda di rete, e il nodo deve rispondere lì con il
+proprio certificato e non più a quello vecchio. Nella stessa rete avviene da sé, nell’area
+«Seguire il nuovo indirizzo di una macchina» di Impostazioni → Automazione: se la imposti su chiedere, il lavoro ti aspetta.
+Un’altra rete, più di un candidato, cambi ripetuti o un indirizzo che hai scritto nella
+configurazione del nodo aspettano sempre una persona, e un indirizzo che la flotta conosce
+come altro non viene mai adottato. Il lavoro punta la flotta e le porte inoltrate al nuovo
+indirizzo e lo scrive nel file di configurazione del nodo. Una flotta di un solo nodo segue
+il proprio indirizzo solo se quello vecchio non è più su nessuna interfaccia e ce n’è
+esattamente un altro nella stessa rete. Le macchine su Proxmox VE non vengono seguite:
+riserva il loro indirizzo nel router.
+Un’applicazione in esecuzione nella macchina viene reinstallata dallo stesso lavoro se è ancora in ascolto solo sul vecchio indirizzo; una ferma va distribuita di nuovo prima che si avvii.
+In una flotta di un solo nodo, il vecchio indirizzo deve essere sparito e il nuovo presente per tre minuti, sulla scheda da cui esce la rotta predefinita; gli indirizzi propri delle sue applicazioni non contano mai. Un indirizzo che scrivi nella sua configurazione diventa un lavoro che approvi tu.
+
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio
 (o che ne raggiunge altre direttamente); in una macchina libvirt anche con un indirizzo proprio,

@@ -1015,7 +1015,7 @@ def for_runtime(rt: Runtime) -> Island:
 
     def side(w: Workload) -> Side:
         host = rt.store.get("host", w.host_id or "") or {}
-        address = str(host.get("address") or rt.config.node.address)
+        address = str(host.get("address") or rt.my_address())
         dns = tuple(directory_resolver.container_dns(rt.store, w.host_id or ""))
         return Side(w.host_id or "", me, address, rt.machines[w.host_id or ""].runner, dns)
 

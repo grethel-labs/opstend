@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from opstend.cluster import webauthority
+from opstend.cluster import addresses, own_address, webauthority
 from opstend.cluster.consensus import RaftStorage
 from opstend.cluster.enrollment import ClusterCA, key_pem, make_csr, new_key
 from opstend.cluster.node import Identity
@@ -181,6 +181,10 @@ def restore(
     mine = f"https://{address}:{cluster_port}"
     peers = {**json.loads(store.meta("peers") or "{}"), me: mine}
     store.set_meta("peers", json.dumps(peers))
+    # Where it was followed to before (#923) was another machine's address.
+    for entry, value in addresses.forgotten(store, me).items():
+        store.set_meta(entry, value)
+    (data_dir / own_address.WRITTEN).unlink(missing_ok=True)
     # So that a second restore as this controller, from an older copy, sees this one.
     store.set_meta(guard.ARRIVALS, guard.arrival(store, me, "restored", address))
     # What the restored fleet must tell its people: everything decided after this copy is gone.

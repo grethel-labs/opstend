@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
+from opstend.cluster import addresses
 from opstend.core.store import Store
 
 if TYPE_CHECKING:  # the models read endpoints, and endpoints name hosts
@@ -52,5 +53,13 @@ def display_name(store: Store, host: Host) -> str:
 
 
 def shown(store: Store, host: Host) -> Host:
-    """One host as people know it (`named`), for code that works on it and tells of it."""
-    return named([host], store.list("node"))[0]
+    """One host as people know it (`named`), for code that works on it and tells of it:
+    under its node's name, and at the address that node was followed to (#923), which the
+    machine itself may not have reported yet."""
+    nodes = store.list("node")
+    found = named([host], nodes)[0]
+    for n in nodes:
+        if n.get("host_id") == host.id:
+            if new := addresses.of(store, str(n["id"]), ""):
+                return found.model_copy(update={"address": new})
+    return found

@@ -32,7 +32,15 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from opstend import i18n, tlsgroups
-from opstend.cluster import certificates, datakey, reports, views, webauthority
+from opstend.cluster import (
+    addresses,
+    certificates,
+    datakey,
+    guest_probe,
+    reports,
+    views,
+    webauthority,
+)
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -414,6 +422,9 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             raise HTTPException(422, "the description of the new node cannot be read") from exc
         await rt.write({"op": "delete", "kind": "join_token", "id": body.token_hash})
         await rt.write({"op": "put", "kind": "node", "id": node_id, "data": joining})
+        # Joined anew (#923): where a node of this id was followed to says nothing.
+        for key, value in addresses.forgotten(rt.store, node_id).items():
+            await rt.write({"op": "meta", "key": key, "value": value})
         peers = json.loads(rt.store.meta("peers") or "{}")
         peers[node_id] = f"https://{info.get('address')}:{info.get('cluster_port', 47471)}"
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
@@ -480,6 +491,13 @@ def _restart_waits(found: Any) -> list[str] | None:
     if not isinstance(found, list):
         return None
     return [_one_line(w)[:200] for w in found[:20]]
+
+
+def _address_note(found: Any) -> dict[str, str]:
+    """What a node says about its configuration file, cut to what is expected."""
+    if not isinstance(found, dict):
+        return {}
+    return {k: _one_line(found[k])[:45] for k in ("by_hand", "failed") if k in found}
 
 
 def _update_result(found: Any) -> dict[str, Any] | None:
@@ -776,6 +794,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
         return out | ({"stopped": True} if result.stopped else {})
 
+    @app.post(guest_probe.PATH)
+    async def guest_answers(body: dict[str, Any], request: Request) -> dict[str, bool]:
+        """Whether the node in a machine of this server answers at an address (#923)."""
+        if caller(request).node_id != rt.raft.leader_id:
+            raise HTTPException(403, "only the leading node asks this")
+        node_id, address = str(body.get("node") or ""), str(body.get("address") or "")
+        return {"is": await guest_probe.answers(rt, node_id, address)}
+
     @app.post("/cluster/commands")
     async def commands(body: dict[str, Any]) -> dict[str, Any]:
         """What runs on this machine for a job's key, and stopping what may be stopped.
@@ -964,6 +990,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         # A node says what it can do now; an older version says nothing.
         node["features"] = features_of(body.get("features"))
         node["update_result"] = _update_result(body.get("update_result"))
+        node["address_note"] = _address_note(body.get("address_note"))
         node["restart_waits"] = _restart_waits(body.get("restart_waits"))
         node["python"] = _python_of(body.get("python"))
         node["web"] = webauthority.reported(body.get("web"))
