@@ -13,6 +13,7 @@ import contextlib
 import copy
 import json
 import logging
+import math
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Iterable
@@ -65,6 +66,7 @@ from opstend.workloads import (
     going_back,
     locations,
     outside,
+    relocate,
     requirements,
     subscribed,
 )
@@ -1119,11 +1121,42 @@ def _is_stopped(store: Store, p: dict[str, Any]) -> bool:
     return bool((store.get("workload", p["workload"]) or {}).get("state") == "stopped")
 
 
+def _pause(store: Store, p: dict[str, Any], text: str) -> str:
+    """`text` with what a copy of the data costs where it can only be read while the
+    application stands (a Proxmox container): how long, from what the last backup held."""
+    doc = store.get("workload", str(p.get("workload"))) or {}
+    if doc.get("runtime") != "proxmox-lxc" or doc.get("state") == "stopped":
+        return text
+    mine = sorted(
+        (
+            d
+            for d in store.list("backup")
+            if d.get("workload_id") == doc.get("id") and d.get("state") == "complete"
+        ),
+        key=lambda d: str(d.get("created_at")),
+    )
+    held = sum(int(v.get("bytes") or 0) for v in mine[-1].get("volumes", [])) if mine else 0
+    if not held:
+        return tr(
+            "{action}. It stands still while its data is copied: the first time about half "
+            "a minute for each gigabyte",
+            action=text,
+        )
+    from opstend.workloads.backups import size_text
+
+    return tr(
+        "{action}. It stands still while its data is copied: for {size} up to about {minutes} min",
+        action=text,
+        size=size_text(held),
+        minutes=max(1, math.ceil(held / relocate.COPY_RATE / 60)),
+    )
+
+
 def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
     """The text of an update; of a stopped application it says that nothing starts."""
     if _is_stopped(store, p):
         text = tr("{update}. It is stopped and stays stopped", update=text)
-    return _untried_text(p, text)
+    return _pause(store, p, _untried_text(p, text))
 
 
 def _untried_text(p: dict[str, Any], text: str) -> str:
@@ -1605,7 +1638,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.backup": (
             Category.BACKUP,
-            lambda p: tr("Back up {workload} (it stops for a moment)", workload=w(p)),
+            lambda p: _pause(
+                store,
+                p,
+                tr("Back up {workload}", workload=w(p))
+                if (store.get("workload", str(p.get("workload"))) or {}).get("runtime")
+                == "proxmox-lxc"
+                else tr("Back up {workload} (it stops for a moment)", workload=w(p)),
+            ),
         ),
         "workload.verify_backup": (
             Category.BACKUP,

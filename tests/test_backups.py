@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from opstend import actions
 from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
@@ -2348,3 +2349,16 @@ async def test_a_server_of_an_earlier_release_is_updated_before_its_containers_a
     with pytest.raises(RuntimeError, match="on this node first: a"):
         await ops.backup(w.id)
     assert not any(x.startswith(("copy", "stop")) for x in log)
+
+
+def test_the_preview_says_how_long_a_container_stands_for_its_copy():
+    store = Store(":memory:")
+    store.put("workload", "notes", app(runtime="proxmox-lxc"))
+    p = {"workload": "notes"}
+    assert "half a minute for each gigabyte" in str(actions._pause(store, p, "Back up Notes"))
+    store.put("backup", BID, {**new_record(app()).model_dump(mode="json"), "state": "complete",
+                              "volumes": [{"volume": "v", "name": "v", "bytes": 24_000_000_000}]})  # fmt: skip
+    said = str(actions._pause(store, p, "Back up Notes"))
+    assert "about 10 min" in said
+    store.put("workload", "notes", app())
+    assert str(actions._pause(store, p, "Back up Notes")) == "Back up Notes"
