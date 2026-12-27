@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import uvicorn
@@ -145,8 +146,8 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
+from opstend.selfmanage import computers, own_update, resume, start_check
 from opstend.selfmanage import island as island_mode
-from opstend.selfmanage import own_update, resume, start_check
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
@@ -2126,6 +2127,16 @@ class Runtime:
         # A review's copy and its backup are in use while it runs, job or not.
         return running | self.reviews.touching()
 
+    def _command_ends(self, job_id: str) -> str | None:
+        """When the commands of a running job are over at the latest, in the time of the
+        maintenance window; None when none is under way."""
+        commands = self.engine._commands.get(job_id)
+        left = commands.longest() if commands else 0.0
+        if not left:
+            return None
+        at = utcnow() + timedelta(seconds=left)
+        return at.astimezone(ZoneInfo(self.policy.window.timezone)).strftime("%H:%M")
+
     def _interrupted(self) -> list[Job]:
         """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
         target is half made: no other job may work there."""
@@ -2146,13 +2157,22 @@ class Runtime:
         if self.raft.role != Role.LEADER or self.island.active or self.joining():
             return
         await self._follow_policy()
-        held = {item for job in self._interrupted() for item in self._touches(job)}
+        interrupted = [(job, self._touches(job)) for job in self._interrupted()]
+        held = {item for _job, items in interrupted for item in items}
         kept = secretstore.load(self)
         openbao = kept.workload if kept.active and kept.provider == "managed" else ""
         running = [self.engine.get(i) for i in self._active]
         secrets = secrets_wait.Round(self.store, openbao, running, utcnow())
-        # The oldest first, but before them what a restart interrupted: it has run (`term`).
-        for job in sorted(reversed(self.engine.due()), key=lambda j: j.term == 0):
+        round_ = computers.Round(
+            self.store,
+            [(job, self._active[job.id][1]) for job in running],
+            interrupted,
+            self.reviews.touching(),
+            self._command_ends,
+        )
+        # The oldest first, but before them what a restart interrupted (it has run, `term`),
+        # then what people approved: they do not queue behind the rules' own jobs.
+        for job in sorted(reversed(self.engine.due()), key=lambda j: (j.term == 0, j.by_policy)):
             if self.policy.kill_switch and job.approved_by == "policy":
                 continue
             if job.id in self._active:
@@ -2251,8 +2271,6 @@ class Runtime:
                 if not secrets_wait.says_waiting(job):
                     await self.engine.retime(job.id, job.not_before, why)
                 continue
-            if job.id in secrets.gave_up:  # in the log, as it starts all the same
-                self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
             # Last, with no wait from here to the start: do the rules still want it?
@@ -2271,6 +2289,25 @@ class Runtime:
                 # Readable again. It starts in the next round: nothing may be awaited here.
                 await self.engine.retime(job.id, job.not_before, "")
                 continue
+            # Is a computer it works on being restarted or updated, or the other way round?
+            # Asked last: only a job that could start keeps a computer from later ones.
+            try:
+                why = round_.waits(job, touched)
+            except Exception:
+                if job.message != computers.unknown():
+                    log.warning("the computers of job %s cannot be told", job.id, exc_info=True)
+                why = computers.unknown()
+            if why:
+                if job.message != why:
+                    await self.engine.retime(job.id, job.not_before, why)
+                continue
+            round_.started(job, touched)
+            if computers.says(job):
+                # Free now. It starts in the next round: nothing may be awaited here.
+                await self.engine.retime(job.id, job.not_before, "")
+                continue
+            if job.id in secrets.gave_up:  # in the log, as it starts all the same
+                self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             running.append(job)
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
@@ -2316,7 +2353,8 @@ class Runtime:
                 open_now = policy.window.is_open(now)
                 not_before = None if open_now else policy.window.next_open(now)[0]
             due = not_before is None or not_before <= now
-            if due and (_says_behind(job) or job.message == start_check.unreadable()):
+            waits = _says_behind(job) or computers.says(job)
+            if due and (waits or job.message == start_check.unreadable()):
                 message = job.message  # still true or not: `dispatch` looks at it next
             if due and self._held_for_restart(job):
                 message = _after_restart()

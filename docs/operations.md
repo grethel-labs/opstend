@@ -38,6 +38,10 @@ A job a person prepared with a button Zorec offered says **Prepared by Zorec** o
 and in its `job.preview` entry of the log (`drafted_by`); the person stays the one who asked
 for it. What the job tells when it fails: [notifications](notifications.md).
 
+## A computer is restarted or updated alone
+
+A job that restarts a computer, installs its updates or updates OpsTend on it does not start while another job works on an application there, and such a job does not start while the computer is being restarted or updated. This includes virtual machines: whoever works on an application in one also counts as working on the machine under it. Jobs on different applications of one computer still run side by side. A waiting job says which computer and which job it waits for. What a person approved does not queue behind the automation's own jobs. A job that brings an application back after its computer failed only waits for the computer it goes to. There is no "start anyway": end the job that is in the way, if it must be now. If you end a job while a computer of it does not answer, that computer is no longer held for it; the others stay held until its command is over.
+
 ## End a running job
 
 A job that hangs or takes very long can be ended from its page (operator; administrator
