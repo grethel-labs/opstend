@@ -351,7 +351,7 @@ class BackupOps:
         copied = w
         if record.partial:
             backend = backend_for(w)
-            found_there = await backend.states(source.runner, backend.units(w))
+            found_there = await backend.states(source.runner, backend.units(w), strict=True)
             if not any(c.running for c in found_there.values()):
                 # Half written data is not started for the sake of a copy of it.
                 copied = w.model_copy(update={"state": WorkloadState.STOPPED})
@@ -1512,10 +1512,22 @@ class BackupOps:
         since the copy of what is there now asks them whose the files are."""
         backend = backend_for(w)
         side = self.side(w.host_id or "")[0]
-        if await backend.states(side.runner, backend.units(w), strict=True):
+        units = backend.units(w)
+        if set(await backend.states(side.runner, units, strict=True)) >= set(units):
             return
-        backend, plan, side = await self._prepared(w, missing=True, start=False, restart="no")
-        await backend.execute(plan, side.runner, self.vault)
+        try:
+            backend, plan, side = await self._prepared(w, missing=True, start=False, restart="no")
+            await backend.execute(plan, side.runner, self.vault)
+        except Exception as exc:
+            raise RuntimeError(
+                tr(
+                    "The data there now is saved before it is overwritten. That needs the "
+                    "application's containers, and they could not be made, for example "
+                    "because its image could not be downloaded: {error} Nothing was "
+                    "changed. Restore again once that is solved.",
+                    error=i18n.said(exc, 300),
+                )
+            ) from exc
 
     async def _restore_to(
         self,

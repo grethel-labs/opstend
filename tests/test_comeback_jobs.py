@@ -726,3 +726,38 @@ async def test_the_recommended_restore_works_once_the_containers_were_taken_down
     # Nothing of the half written data is started for the safety copy.
     written = max(i for i, x in enumerate(log) if x.startswith("copy "))
     assert not [x for x in log[:written] if x.startswith("a: podman start")]
+
+
+async def test_one_container_that_is_missing_is_made_again(monkeypatch):
+    """Taking them down was cut off in the middle."""
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    side, _host = ops.side("linux:a")
+    runner = TakenDown(log, "a")
+    runner.made = {"notes-web", "notes-in-8080"}  # only the database is gone
+    object.__setattr__(side, "runner", runner)
+    await ops.restore(good)
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_without_the_image_the_restore_says_why_and_changes_nothing(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+
+    class NoImage(TakenDown):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "pull"]:
+                raise RuntimeError("no such host")
+            if argv[:3] == ["podman", "image", "exists"]:
+                return Result(argv, 1, "", "")
+            return await super().run(argv, **kw)
+
+    side, _host = ops.side("linux:a")
+    object.__setattr__(side, "runner", NoImage(log, "a"))
+    del log[:]
+    with pytest.raises(RuntimeError, match=r"(?s)image.*no such host.*Nothing was changed"):
+        await ops.restore(good)
+    assert not [x for x in log if x.startswith("copy ") or "podman start" in x]
+    assert store.list(comeback.KIND)[0]["asks"]
