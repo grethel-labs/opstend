@@ -10,6 +10,10 @@ Restart=on-failure
 RestartSec=5
 RuntimeDirectory=opstend
 RuntimeDirectoryMode=0710
+# What the agent notes there has to outlast its restart: the commands it has under way
+# and the jobs it was told to take no more commands from. The computer's restart empties
+# it.
+RuntimeDirectoryPreserve=yes
 # The agent runs package managers and container tools, so it needs root. It accepts
 # requests only from the opstend user over /run/opstend/agent.sock and only for the
 # commands on its allowlist; it opens no network ports. The tools it starts (apt,

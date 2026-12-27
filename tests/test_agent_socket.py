@@ -5,9 +5,11 @@ import contextlib
 import getpass
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
+from opstend import agent as agent_module
 from opstend.agent import Agent, AgentRunner
 
 
@@ -88,3 +90,10 @@ def test_a_failure_to_complete_profiles_never_stops_the_agent(monkeypatch, caplo
     monkeypatch.setattr(agent.distro_profiles, "complete_profiles", broken)
     agent.complete_distro_profiles()
     assert "could not complete the distribution's AppArmor profiles: boom" in caplog.text
+
+
+def test_what_the_agent_noted_outlasts_its_restart():
+    """systemd removes a service's folder under /run when it stops, unless told not to: the
+    commands under way and the sealed jobs are noted there (OpenRC leaves it anyway)."""
+    service = Path(agent_module.__file__).parent / "service" / "systemd" / "opstend-agent.service"
+    assert "\nRuntimeDirectoryPreserve=yes\n" in service.read_text()
