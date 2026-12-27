@@ -848,10 +848,23 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
         expected = platform_manifest(json.loads(raw_text), unit.digest, ctx.arch)
     name = "opstend-" + hashlib.sha256(f"{source}{ctx.arch}".encode()).hexdigest()[:16] + ".tar"
     archive = folder / name
+    missing = [p for p in (folder, *folder.parents) if not p.exists()]
     folder.mkdir(parents=True, exist_ok=True)
-    archive.unlink(missing_ok=True)
-    ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
-             f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+    for made in missing:
+        made.chmod(0o755)
+    # A run that was stopped half-way leaves its archive; guests are made one at a time.
+    for left in folder.glob("opstend-*.tar"):
+        left.unlink(missing_ok=True)
+    try:
+        ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
+                 f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+        # Proxmox VE reads the archive without root rights when it makes an unprivileged
+        # container, and the agent's umask would keep it to root. It holds what the registry
+        # serves and no settings or passwords, and is removed once the container is made.
+        archive.chmod(0o644)
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
     got = archive_manifest(archive)
     if expected and got != expected:
         archive.unlink(missing_ok=True)

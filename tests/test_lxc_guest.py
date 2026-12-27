@@ -7,7 +7,9 @@ import hashlib
 import io
 import itertools
 import json
+import os
 import re
+import shutil
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -345,6 +347,55 @@ def test_deploy_makes_an_unprivileged_guest_in_the_pool(host: Host):
     assert "firewall=1" in create[create.index("--net0") + 1]
     assert create[create.index("--mp0") + 1].endswith("mp=/data,backup=0")
     assert 9700 in host.running
+
+
+def test_proxmox_can_read_the_image_although_the_agent_keeps_files_to_itself(host: Host):
+    """Proxmox VE reads an image archive without root rights when it makes an unprivileged
+    container; the agent runs with umask 0077."""
+    seen: list[tuple[int, int]] = []
+    run = host.run
+
+    def watching(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "create"]:
+            archive = host.tmp / "vz" / "template" / "cache" / argv[3].split("/")[-1]
+            seen.append((archive.stat().st_mode & 0o777, archive.parent.stat().st_mode & 0o777))
+        return run(argv, **kw)
+
+    host.ctx.run = watching
+    shutil.rmtree(host.tmp / "vz", ignore_errors=True)
+    before = os.umask(0o077)
+    try:
+        deploy(host, unit())
+    finally:
+        os.umask(before)
+    assert seen == [(0o644, 0o755)]
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
+
+
+def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
+    cache = host.tmp / "vz" / "template" / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    left = cache / "opstend-0123456789abcdef.tar"
+    other = cache / "debian-13-standard_13.6-1_amd64.tar.zst"
+    left.write_bytes(b"x")
+    other.write_bytes(b"x")
+    deploy(host, unit())
+    assert not left.exists() and other.exists()
+
+
+def test_a_download_that_breaks_off_leaves_no_archive(host: Host):
+    run = host.run
+
+    def breaking(argv: list[str], **kw: Any) -> g.Out:
+        out = run(argv, **kw)
+        if argv[:2] == ["skopeo", "copy"]:
+            raise g.Failed("the connection was lost")
+        return out
+
+    host.ctx.run = breaking
+    with pytest.raises(g.Failed):
+        deploy(host, unit())
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
 
 
 def test_the_guest_gets_its_own_id_range_and_only_the_adapters_capabilities(host: Host):
