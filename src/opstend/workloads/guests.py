@@ -99,9 +99,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             log=log,
         )
     else:
-        lv = libvirt_vm.LibvirtVmBackend(
-            proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
-        )
+        lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
         guest = await lv.provision(w, server=server, log=log)
     try:
         await _machine_ready(rt, guest.host)

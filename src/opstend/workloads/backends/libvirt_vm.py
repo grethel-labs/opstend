@@ -17,11 +17,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from opstend.adapters.runner import Runner
+from opstend.cluster.enrollment import ClusterCA
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.libvirt_vm import parse_domifaddr
 from opstend.workloads.backends import vm
-from opstend.workloads.backends.proxmox_vm import remove_on_server
+from opstend.workloads.backends.proxmox_vm import RuntimeFleet, remove_on_server
 from opstend.workloads.models import Workload
 
 NAME = "libvirt-vm"
@@ -76,6 +78,58 @@ def not_offered(
             packages=", ".join(packages),
         )
     return ""
+
+
+class ServerFleet(RuntimeFleet):
+    """`Fleet` for a machine behind libvirt's NAT: whichever node leads, the server that
+    runs the machine does its first setup (`opstend libvirt-vm`), with the one-off key and
+    the join token on standard input. Once the node has joined, the server passes its
+    cluster port on to it (`guest_door`)."""
+
+    def __init__(self, rt: Any, leaving: str = "") -> None:
+        super().__init__(rt, command=COMMAND, leaving=leaving)
+        self._server = self._name = ""
+
+    async def on_server(
+        self, server: str, request: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
+        if request.get("action") == "create":
+            self._server, self._name = server, str(request.get("name") or "")
+        return await super().on_server(server, request, timeout)
+
+    async def _set_up(
+        self, action: str, address: str, host_key: str, private: str, timeout: float, **more: Any
+    ) -> None:
+        request = {
+            "action": action, "name": self._name, "address": address,
+            "host_key_public": host_key, "setup_private": private, **more,
+        }  # fmt: skip
+        await self.on_server(self._server, request, timeout)
+
+    async def first_boot(self, address: str, host_key: str, private: str) -> None:
+        await self._set_up("first-boot", address, host_key, private, 900)
+
+    async def join(self, name: str, address: str, host_key: str, private: str) -> dict[str, Any]:
+        from opstend.onboarding import linux
+        from opstend.workloads import guest_door
+
+        token = await self.rt.join_token()
+        try:
+            await self._set_up(
+                "install", address, host_key, private, 2000,
+                join=token, labels=list(vm.NODE_LABELS),
+            )  # fmt: skip
+        except BaseException:
+            # The server may have gone away with it: it must not stay usable.
+            done = {"op": "delete", "kind": "join_token", "id": ClusterCA.secret_hash(token)}
+            await inflight.to_the_end(self.rt.write(done))
+            raise
+        node = await linux._wait_for_node(self.rt, name)
+        await guest_door.open_new(self.rt, str(node["id"]), self._server, address)
+        return {"node_id": node["id"], "host_id": node["host_id"]}
+
+    async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:
+        await self._set_up("drop-login", address, host_key, private, 180)
 
 
 class LibvirtVmBackend(vm.GuestBackend):
