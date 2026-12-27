@@ -219,6 +219,7 @@ from opstend.workloads.catalog import (
     load_builtin,
 )
 from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.plan import LXC_DATA_FEATURE
 from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import demo as review_demo
 from opstend.workloads.reviews import runner as review_runner
@@ -282,6 +283,7 @@ FEATURES = [
     settings_change.FEATURE,
     settings_change.CONNECTIONS_FEATURE,
     settings_change.PROOF_FEATURE,
+    LXC_DATA_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)

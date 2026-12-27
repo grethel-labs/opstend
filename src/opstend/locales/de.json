@@ -5609,6 +5609,7 @@
  "Update OpsTend on these nodes first: {names}. An older version would open the paths this name closes.": "Aktualisiere zuerst OpsTend auf diesen Knoten: {names}. Eine ältere Version würde die Pfade öffnen, die dieser Name sperrt.",
  "Update OpsTend on these nodes first: {names}. Until then the secrets stay in the built-in store, where they read them, and everything keeps working.": "Aktualisiere zuerst OpsTend auf diesen Knoten: {names}. Bis dahin bleiben die Geheimnisse im eingebauten Speicher, wo sie sie lesen, und alles arbeitet weiter.",
  "Update OpsTend on these nodes: {names}. Until then, what this application requires of a host is not checked there.": "Aktualisiere OpsTend auf diesen Knoten: {names}. Bis dahin wird dort nicht geprüft, was diese Anwendung von einem Host verlangt.",
+ "Update OpsTend on this node first: {name}. An earlier version cannot copy the data of a Proxmox container.": "Aktualisiere zuerst OpsTend auf diesem Knoten: {name}. Eine ältere Version kann die Daten eines Proxmox-Containers nicht kopieren.",
  "Update OpsTend on {host} first.": "Aktualisiere zuerst OpsTend auf {host}.",
  "Update OpsTend on {name_store_node_p_node} to {version}": "OpsTend auf {name_store_node_p_node} auf {version} aktualisieren",
  "Update OpsTend on {node} and end the jobs in the way": "OpsTend auf {node} aktualisieren und die Aufträge im Weg beenden",

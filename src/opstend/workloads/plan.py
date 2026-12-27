@@ -849,6 +849,11 @@ def volume_owners(w: Workload) -> dict[str, str]:
 LXC_PREFIX = "lxc:"
 
 
+# In a node's feature list: it copies a container's data only while it stands, keeps IDs
+# apart and says why a copy failed.
+LXC_DATA_FEATURE = "lxc-data"
+
+
 def read_only_stopped(backend: Any) -> bool:
     """Whether the data of `backend`'s units is readable only while they are stopped: a
     Proxmox container's volumes are not on its server while it runs."""

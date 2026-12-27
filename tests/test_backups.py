@@ -20,7 +20,7 @@ from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
-from opstend.workloads import backups, comeback, locations, transfer
+from opstend.workloads import backup_ops, backups, comeback, locations, transfer
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -2330,3 +2330,21 @@ def test_no_restore_test_is_proposed_for_a_container_of_proxmox():
     record = new_record(w)
     record.state = "complete"
     assert planner._tests(w, [record], datetime.now(UTC), str) == []
+
+
+async def test_a_server_of_an_earlier_release_is_updated_before_its_containers_are_copied(
+    monkeypatch,
+):
+    log = []
+    containers(monkeypatch, log)
+    monkeypatch.setattr(backup_ops, "backend_for", backups.backend_for)
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    store = cluster(
+        ("a", "home", NodeState.HEALTHY, False), ("b", "home", NodeState.HEALTHY, False)
+    )
+    store.put("workload", w.id, w)
+    ops = operations(log, store, source, storage, puller(log))
+    with pytest.raises(RuntimeError, match="on this node first: a"):
+        await ops.backup(w.id)
+    assert not any(x.startswith(("copy", "stop")) for x in log)

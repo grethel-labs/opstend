@@ -44,7 +44,7 @@ from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import Environment, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Policy, Pull, Side, set_policy
-from opstend.workloads.plan import match_devices
+from opstend.workloads.plan import LXC_DATA_FEATURE, match_devices, read_only_stopped
 
 log = logging.getLogger("opstend.backups")
 # How often every machine is asked what it holds of each application besides its
@@ -338,6 +338,16 @@ class BackupOps:
         ) and not comeback.half_written(self.store, w.id):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
         source = self.side(w.host_id or "")[0]
+        if read_only_stopped(backend_for(w)):
+            held = self.store.get("node", source.node_id) or {}
+            if LXC_DATA_FEATURE not in (held.get("features") or []):
+                raise RuntimeError(
+                    tr(
+                        "Update OpsTend on this node first: {name}. An earlier version cannot "
+                        "copy the data of a Proxmox container.",
+                        name=held.get("name") or source.node_id,
+                    )
+                )
         node = storage_node(self.store, w)
         if node is None or not node.host_id:
             raise RuntimeError(tr("No healthy node can keep the backup."))
