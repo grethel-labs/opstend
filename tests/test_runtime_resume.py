@@ -350,3 +350,14 @@ def test_the_offer_reads_in_the_language_of_who_looks(monkeypatch):
     [offer] = runtime_resume.wanted(SimpleNamespace(store=store, write=world.write))
     said = i18n.render(offer["reason"].meta(), "de")
     assert "Laufzeit wurde abgebrochen" in said and "cut off" not in said
+
+
+def test_the_offer_stays_good_while_the_application_says_new_things(monkeypatch):
+    store, _world, found = change(monkeypatch, running=set(), since=False)
+    job = runtime_resume.Resume(SimpleNamespace(store=store))
+    params = {"workload": "notes", "keep": "old"}
+    before = job.fingerprint(params, store)
+    store.put("workload", "notes", store.get("workload", "notes") | {"message": "healthy"})
+    assert job.fingerprint(params, store) == before
+    store.put("workload", "notes", store.get("workload", "notes") | {"runtime": VM})
+    assert job.fingerprint(params, store) != before

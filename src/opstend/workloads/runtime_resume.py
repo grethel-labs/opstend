@@ -359,8 +359,16 @@ class Resume:
         self.rt = rt
 
     def fingerprint(self, params: dict[str, Any], store: Any) -> Any:
+        # What the offer says, not the versions: what the application says of itself is
+        # written again and again while it runs.
         ident = str(params.get("workload", ""))
-        return [params, store.version("workload", ident), store.version(comeback.RUNTIME, ident)]
+        mark = store.get(comeback.RUNTIME, ident) or {}
+        doc = store.get("workload", ident) or {}
+        return [
+            params,
+            [mark.get(x) for x in ("since", "ran", "back", "asks")],
+            [doc.get("runtime", ""), doc.get("host_id")],
+        ]
 
     def _mark(self, params: dict[str, Any]) -> comeback.Mark:
         found = self.rt.store.get(comeback.RUNTIME, str(params.get("workload", "")))
