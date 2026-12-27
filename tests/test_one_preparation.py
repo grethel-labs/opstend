@@ -12,7 +12,7 @@ import pytest
 
 from opstend.adapters.runner import Result
 from opstend.core import inflight
-from opstend.workloads import hostprep, manager
+from opstend.workloads import hostprep, manager, offsite
 from opstend.workloads.plan import OPSTEND, Command
 
 BUSY = hostprep.PackageFailure.BUSY
@@ -161,3 +161,24 @@ def test_a_writer_holding_the_rpm_lock_is_seen(tmp_path: Path):
         holder.kill()
         holder.wait()
     assert not hostprep.rpm_writing((lock, tmp_path / "none"))
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (hostprep.PackageFailure.BUSY, "another program is installing"),
+        (hostprep.PackageFailure.NO_MANAGER, "no known package manager"),
+        (hostprep.PackageFailure.REPOSITORY_ACCESS, "package sources"),
+    ],
+)
+def test_restic_that_is_not_added_says_the_real_reason(
+    monkeypatch: pytest.MonkeyPatch, failure: hostprep.PackageFailure, said: str
+):
+    def fails(wanted: list[str]) -> str:
+        raise hostprep.PackagePreparationError(failure)
+
+    monkeypatch.setattr(offsite.shutil, "which", lambda name: None)
+    monkeypatch.setattr(offsite.hostprep, "install", fails)
+    monkeypatch.setattr(offsite, "RESTIC_WAIT_S", 0)
+    with pytest.raises(offsite.OffsiteError, match=said):
+        offsite.ensure_restic()

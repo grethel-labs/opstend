@@ -131,6 +131,9 @@ def _run(argv: list[str], secret: str = "", timeout: int = 900) -> None:
         raise RuntimeError(f"{argv[0]} failed: {text[:400]}")
 
 
+CLIENT_WAIT_S = 300
+
+
 def _install_client() -> None:
     if shutil.which(INSTALL):
         return
@@ -144,7 +147,13 @@ def _install_client() -> None:
                 _run(["apt-get", "update", "-q"])
             _run([tool, "install", "-y", "-q", PACKAGES[tool]])
 
-    hostprep.patiently(add)
+    try:
+        # within the time the caller gives the whole join, with the install still to come
+        hostprep.patiently(add, limit=CLIENT_WAIT_S)
+    except hostprep.PackagePreparationError:
+        raise RuntimeError(
+            "another program is installing software on this computer; try again when it is done"
+        ) from None
 
 
 def keytab_works(name: str, realm: str) -> bool:
