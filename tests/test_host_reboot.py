@@ -89,6 +89,9 @@ def test_it_gives_up_when_the_machine_does_not_return():
 def test_systemd_and_openrc_get_their_own_command():
     assert hostpower.reboot_command("systemd") == ["systemctl", "--no-block", "reboot"]
     assert hostpower.reboot_command("openrc") == ["reboot"]
+    forced = ["systemctl", "--no-block", "-i", "reboot"]
+    assert hostpower.reboot_command("systemd", anyway=True) == forced
+    assert hostpower.reboot_command("openrc", anyway=True) == ["reboot"]
 
 
 def test_a_needed_reboot_is_proposed_and_waits_for_a_person():

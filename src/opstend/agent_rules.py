@@ -254,7 +254,7 @@ SYSTEMCTL = {
     "reboot", "kill",
 }  # fmt: skip
 SYSTEMCTL_OPTIONS = {
-    **FLAGS(["--no-block", "--now", "-q", "--quiet", "--no-pager", "--all", "-a", "--failed",
+    **FLAGS(["--no-block", "--now", "-i", "-q", "--quiet", "--no-pager", "--all", "-a", "--failed",
              "--plain", "--no-legend", "--value"], False),
     **FLAGS(["-p", "--property", "-t", "--type", "--state", "-o", "--output", "-n",
              "--lines"], True),

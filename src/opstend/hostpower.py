@@ -70,11 +70,14 @@ async def boot_id(runner: Any) -> str:
     return str((await runner.run(["cat", BOOT_ID], timeout=20)).stdout).strip()
 
 
-def reboot_command(init: str) -> list[str]:
+def reboot_command(init: str, anyway: bool = False) -> list[str]:
     if init == "openrc":
         return ["reboot"]
     # --no-block: the command returns before the machine goes down, so its answer arrives.
-    return ["systemctl", "--no-block", "reboot"]
+    # apt holds systemd's inhibitor lock while dpkg runs, and systemd then refuses the
+    # reboot even to root: a person who insists has to say so to systemd too (`-i`, which
+    # older systemd knows as well as newer).
+    return ["systemctl", "--no-block", *(["-i"] if anyway else []), "reboot"]
 
 
 def describe(store: Any, host_id: str, name: str, anyway: bool = False, cut_off: str = "") -> str:

@@ -84,6 +84,7 @@ OWN = [
     ["nft", "list", "ruleset"],
     ["systemctl", "is-enabled", "unattended-upgrades.service"],
     ["systemctl", "--no-block", "reboot"],
+    ["systemctl", "--no-block", "-i", "reboot"],
     *([["reboot"]] if "reboot" in ALLOWED else []),  # OpenRC
     ["systemctl", "restart", "opstend.service"],
     ["udevadm", "info", "--export-db"],

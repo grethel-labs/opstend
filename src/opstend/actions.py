@@ -4971,7 +4971,9 @@ class LiveBackend:
                     host_id,
                     p["job"],
                     lambda: hostpower.boot_id(machine.runner),
-                    lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
+                    lambda: machine.runner.run(
+                        hostpower.reboot_command(facts.init, bool(p.get("anyway"))), timeout=60
+                    ),
                 )
         except packages.Busy as exc:  # said on the step, so that a person can insist
             said = packages.busy_note(exc.found, computers.window_zone(self.store))
