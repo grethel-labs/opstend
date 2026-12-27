@@ -810,6 +810,18 @@ def routes(
         })  # fmt: skip
         return await job("", f"workload/{w.id}", [step], s.user, category="network")
 
+    def server_addresses(host_id: str | None) -> list[str]:
+        """The addresses a server itself holds, its own first."""
+        if not host_id:
+            return []
+        own = [str((rt.store.get("host", host_id) or {}).get("address") or "")]
+        own += [
+            str(b.get("address") or "").split("/")[0]
+            for b in rt.store.list("bridge")
+            if b.get("host_id") == host_id
+        ]
+        return [address for address in own if address]
+
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
         if rt.store.get(PURGE, workload_id) or (
             existing
@@ -872,7 +884,11 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         existing = rt.store.get("workload", built.id)
-        if existing and existing.get("state") != WorkloadState.REMOVED:
+        if (
+            existing
+            and existing.get("state") != WorkloadState.REMOVED
+            and not declined.failed_machine(rt, existing)  # `stage` asks its server
+        ):
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
         if built.sandbox_of:
             sandbox_id_free(built)
@@ -933,6 +949,8 @@ def routes(
             result["problems"] = [*result["problems"], str(exc.detail)]
         if result["runtime"]:
             w.runtime = result["runtime"]
+        if refused := manager.address_refusal(w, server_addresses(result.get("host"))):
+            result["problems"] = [*result["problems"], refused]
         if result["runtime"] == "proxmox-lxc":
             result["isolation"] = [
                 *result["isolation"],
@@ -1145,6 +1163,9 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
+        old = rt.store.get("workload", req.id)
+        if not (failed := declined.failed_machine(rt, old)):
+            old = None
         # Only the entry's own route ends with its configuration being loaded.
         w, adapter_def = resolve(req, secret_ids, own_route=own_route)
         for service in w.services:
@@ -1177,7 +1198,20 @@ def routes(
         w.runtime = containers_api.chosen_runtime(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
+        if refused := manager.address_refusal(w, server_addresses(w.host_id)):
+            raise HTTPException(409, refused)
         review_rules.install_default(rt, w)
+        if failed and old is not None and old["id"] == w.id:
+            if not await declined.machine_gone(rt, old):
+                raise HTTPException(
+                    409,
+                    tr(
+                        "The installation of {name} that failed may have left its virtual "
+                        "machine on the server. Remove that machine there, then install again.",
+                        name=w.name,
+                    ),
+                )
+            await declined.replace(rt, old)
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,

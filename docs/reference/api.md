@@ -3941,6 +3941,7 @@ Body (`InstallRequest`):
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `gateway` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
 | `subscriptions` | map to string |  |  |
@@ -4039,6 +4040,7 @@ Body (`InstallRequest`):
 | `sandbox_hours` | integer | `4` |  |
 | `host` | string |  |  |
 | `address` | string |  |  |
+| `gateway` | string |  |  |
 | `assessment` | string |  |  |
 | `pending` | boolean | `false` |  |
 | `subscriptions` | map to string |  |  |

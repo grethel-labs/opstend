@@ -80,8 +80,12 @@ async def check_role(adapter: Any) -> None:
         raise JobError(reason)
 
 
-async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[str, Any]:
-    """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`."""
+async def make(
+    rt: Runtime, w: Workload, host_id: str, log: Any = None, *, static: bool = False
+) -> dict[str, Any]:
+    """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`.
+    With `static` (a first installation) the machine gets the application's fixed address
+    as its own; a move keeps passing it on as an additional one."""
     server = _server_node(rt, host_id)
     host = rt.store.get("host", host_id) or {}
     guest: proxmox_vm.Guest | libvirt_vm.Guest
@@ -97,6 +101,8 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             server=server,
             pve_node=str(host.get("name") or "") if own is None else own[1],
             bridge=_bridge(rt, host_id),
+            address=(w.address or "") if static else "",
+            gateway=w.gateway if static else "",
             log=log,
         )
     else:
@@ -111,6 +117,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             log.warning("removing the guest of %s failed: %s", w.id, inner)
             exc.left_behind = True  # type: ignore[attr-defined]
         raise
+    await inflight.tell("")
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 
 
@@ -189,7 +196,7 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "make":
-        return await make(rt, w, str(params["host"]))
+        return await make(rt, w, str(params["host"]), static=bool(params.get("static")))
     if op == "boot":
         if w.guest:
             if w.sandbox_of and (others := also_on(rt, w, w.guest)):

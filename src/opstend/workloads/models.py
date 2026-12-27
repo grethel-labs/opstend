@@ -348,6 +348,7 @@ class Workload(Localized):
     guest: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: not value)
     # A fixed LAN address ("192.168.1.50/24") that moves with the workload.
     address: str | None = None
+    gateway: str = ""  # with `address`, until the VM made for it has both
     services: list[ServiceSpec] = Field(default_factory=list)
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)  # env name -> secret id
