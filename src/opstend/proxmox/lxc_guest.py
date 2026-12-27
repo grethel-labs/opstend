@@ -1378,28 +1378,40 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
             _start(ctx, int(e["vmid"]))
 
 
+def _without_passwords(ctx: Ctx, vmid: int, text: str) -> str:
+    """`text` with what the secret files of this guest hold left out."""
+    meta = read_meta(ctx, vmid)
+    if not meta:
+        return text
+    values: set[str] = set()
+    for path in secret_dir(ctx, str(meta["workload"]), str(meta["unit"])).rglob("*"):
+        if path.is_file():
+            held = path.read_text(errors="replace")
+            values.update([held.strip(), *(x.strip() for x in held.splitlines() if len(x) > 5)])
+    for value in sorted(filter(None, values), key=len, reverse=True):
+        text = text.replace(value, "***")
+    return text
+
+
 def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
     """Why a start failed, short enough to be passed on: the first causes LXC's log names,
-    else the last lines the program itself wrote, its passwords left out."""
+    else the last lines the program itself wrote, else the end of LXC's log. Passwords are
+    left out before anything is cut short."""
     said = [
         line.split(" - ", 1)[1].split(" - ", 1)[1]
         for line in log.splitlines()
         if line.startswith("ERROR ") and line.count(" - ") >= 2
     ]
     if said:
-        return "; ".join(dict.fromkeys(said[:2]))[:260]
+        return _without_passwords(ctx, vmid, "; ".join(dict.fromkeys(said[:2])))[:260]
     wrote = ""
     with contextlib.suppress(OSError), ctx.log(vmid).open("rb") as f:
         f.seek(printed)
         wrote = f.read()[-8192:].decode(errors="replace")
-    meta = read_meta(ctx, vmid) or {}
-    if wrote and meta:
-        held = secret_dir(ctx, str(meta["workload"]), str(meta["unit"]))
-        for path in sorted(held.rglob("*")):
-            if path.is_file() and (value := path.read_text(errors="replace").strip()):
-                wrote = wrote.replace(value, "***")
-    lines = " | ".join(x.strip() for x in wrote.splitlines() if x.strip())
-    return lines[-260:] or log.strip()[-260:]
+    lines = " | ".join(
+        x.strip() for x in _without_passwords(ctx, vmid, wrote).splitlines() if x.strip()
+    )
+    return lines[-260:] or _without_passwords(ctx, vmid, log).strip()[-260:]
 
 
 def _start(ctx: Ctx, vmid: int) -> None:
@@ -1718,12 +1730,19 @@ def backup(ctx: Ctx, req: Request) -> dict[str, Any]:
     folder = Path(req.destination)
     if not folder.is_absolute() or ".." in folder.parts:
         raise Refused("the backup folder must be an absolute path")
-    folder.mkdir(parents=True, exist_ok=True, mode=0o711)
-    # The archive is made by a program inside the guest's ID range: it must be able to walk
-    # to the working folder (not list the folder, and the archives are root's alone).
-    folder.chmod(0o711)
-    ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
-             "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.chmod(0o700)  # the archives hold the application's data
+    # vzdump's tar runs as the guest's root, an ordinary user to the server, and reads the
+    # configuration vzdump lays in its working folder: it must be able to walk there.
+    work = ctx.state / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    for made in (ctx.state, work):
+        made.chmod(0o711)
+    with pct.usual_umask():
+        ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
+                 "--tmpdir", str(work), "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    for written in folder.glob(f"vzdump-lxc-{entry['vmid']}-*"):
+        written.chmod(0o600)
     newest = max(
         folder.glob(f"vzdump-lxc-{entry['vmid']}-*.tar.zst"), key=lambda p: p.stat().st_mtime
     )

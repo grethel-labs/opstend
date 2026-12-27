@@ -3,6 +3,7 @@ requests, refusals, what it writes, with a stand-in for `pct`, `pvesh` and `skop
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import itertools
@@ -493,6 +494,73 @@ def test_a_program_that_ends_at_once_is_quoted_without_the_passwords(host: Host)
         deploy(host, unit())
     assert "find: /data: Permission denied for ***" in str(why.value)
     assert "s3cret" not in str(why.value)
+
+
+def test_nothing_that_holds_a_password_is_open_to_others(host: Host):
+    before = os.umask(0o022)
+    try:
+        deploy(host, unit(files=[g.File(path="/etc/key.conf", content="k3y-in-a-file",
+                                        secret=True)]))  # fmt: skip
+    finally:
+        os.umask(before)
+    held = ("s3cret-value-of-the-key", "k3y-in-a-file")
+    open_to_others = [
+        str(f.relative_to(host.tmp))
+        for f in host.tmp.rglob("*")
+        if f.is_file()
+        and f.stat().st_mode & 0o004
+        and any(v.encode() in f.read_bytes() for v in held)
+    ]
+    assert open_to_others == []
+    assert [f.stat().st_mode & 0o777 for f in (host.tmp / "state" / "meta").glob("*.json")] == [
+        0o600
+    ]
+
+
+def test_a_backup_can_be_made_and_only_root_reaches_the_archive(host: Host, tmp_path: Path):
+    """vzdump's program runs as the container's root, an ordinary user to the server: it
+    reads the configuration vzdump lays in the working folder. The archive holds the data."""
+    deploy(host, unit())
+    seen: dict[str, Any] = {}
+    run = host.run
+    out = tmp_path / "out"
+
+    def vzdump(argv: list[str], **kw: Any) -> g.Out:
+        if argv[0] != "vzdump":
+            return run(argv, **kw)
+        now = os.umask(0o077)
+        os.umask(now)
+        work = Path(argv[argv.index("--tmpdir") + 1])
+        seen.update(umask=now, work=work.stat().st_mode & 0o777, out=out.stat().st_mode & 0o777)
+        (out / "vzdump-lxc-9700-x.tar.zst").write_bytes(b"data")
+        (out / "vzdump-lxc-9700-x.log").write_text("log")
+        return g.Out(0)
+
+    host.ctx.run = vzdump
+    before = os.umask(0o077)
+    try:
+        made = g.handle(
+            g.Request(action="backup", names=["app-server"], destination=str(out)), host.ctx
+        )
+    finally:
+        os.umask(before)
+    assert seen == {"umask": 0o022, "work": 0o711, "out": 0o700}
+    assert made["file"] == "vzdump-lxc-9700-x.tar.zst"
+    assert [f.stat().st_mode & 0o777 for f in sorted(out.iterdir())] == [0o600, 0o600]
+
+
+def test_the_debug_log_is_passed_on_without_the_passwords(host: Host):
+    run = host.run
+
+    def ending(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            return g.Out(255, "", "DEBUG env TOKEN=s3cret-value-of-the-key\n")
+        return run(argv, **kw)
+
+    host.ctx.run = ending
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    assert "TOKEN=***" in str(why.value) and "s3cret" not in str(why.value)
 
 
 def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
