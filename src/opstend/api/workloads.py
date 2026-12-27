@@ -1207,8 +1207,7 @@ def routes(
                     409,
                     tr(
                         "The installation of {name} that failed may have left its virtual "
-                        "machine on the server. Remove that machine there, or remove the "
-                        "application, then install again.",
+                        "machine on the server. Remove that machine there, then install again.",
                         name=w.name,
                     ),
                 )

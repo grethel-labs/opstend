@@ -4694,7 +4694,7 @@
  "The images do not support this host's architecture.": "Le immagini non supportano l’architettura di questo host.",
  "The input is not valid ({field}): {reason}": "L'input non è valido ({field}): {reason}",
  "The input is too large.": "L'input è troppo grande.",
- "The installation of {name} that failed may have left its virtual machine on the server. Remove that machine there, or remove the application, then install again.": "L'installazione di {name} non riuscita può aver lasciato la sua macchina virtuale sul server. Rimuovi lì quella macchina, oppure rimuovi l'applicazione, poi installa di nuovo.",
+ "The installation of {name} that failed may have left its virtual machine on the server. Remove that machine there, then install again.": "L'installazione non riuscita di {name} potrebbe aver lasciato la sua macchina virtuale sul server. Rimuovi quella macchina lì, poi installa di nuovo.",
  "The internet reaches {name}, and it accepts passwords over SSH, so they can be guessed. Decline this job to keep passwords here": "{name} è raggiungibile da Internet e accetta password tramite SSH, che quindi possono essere indovinate. Rifiuta questa attività per mantenere le password qui",
  "The issuer exactly as client-key-add printed it (authentik ends it with a slash), for example https://auth.example.org/application/o/opstend-client-vault/. The container may reach it only when its host is in the allowed hosts.": "L'issuer esattamente come l'ha stampato client-key-add (authentik lo termina con una barra), ad esempio https://auth.example.org/application/o/opstend-client-vault/. Il container lo raggiunge solo se il suo host è tra gli host consentiti.",
  "The job failed.": "L'operazione non è riuscita.",

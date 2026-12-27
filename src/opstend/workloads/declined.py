@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
+from opstend.logtext import one_line
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -82,7 +83,7 @@ async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
     try:
         found = await adapter.get("/cluster/resources?type=vm")
     except Exception as exc:
-        log.info("asking for the machine of %s failed: %s", doc.get("id"), exc)
+        log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
         return False
     name = _guest_name(doc)
     return isinstance(found, list) and not any(r.get("name") == name for r in found)
