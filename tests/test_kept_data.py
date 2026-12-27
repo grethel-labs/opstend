@@ -340,20 +340,17 @@ def test_an_application_already_removed_has_no_firewall_rules_left_to_take_away(
     assert "firewall rules" not in said
 
 
-async def test_a_kept_machine_on_libvirt_is_reached_over_its_server_as_before(monkeypatch):
-    from types import SimpleNamespace
-
+async def test_a_kept_machine_on_libvirt_is_reached_over_its_server_as_before(demo, monkeypatch):
     from opstend.workloads import guest_reach
+    from opstend.workloads.models import Workload
 
-    nodes = {("node", "node-a"): {"host_id": "linux:server"}}
-    store = SimpleNamespace(get=lambda kind, ident: nodes.get((kind, ident)), list=lambda _k: [])
-    w = SimpleNamespace(guest={"server": "node-a", "kind": "libvirt-vm"}, name="Vdb",
-                        host_port=lambda p, _pr="tcp": p, services=[])  # fmt: skip
+    doc = removed_with_data(demo)
+    server = demo.rt.store.get("host", doc["host_id"])
+    node = {"id": "node-a", "name": "a", "host_id": server["id"]}
+    put(demo, "node", "node-a", node)
+    w = Workload.model_validate(doc)
+    w.runtime, w.host_id = "libvirt-vm", "linux:vm-vdb"
+    w.guest = {"server": "node-a", "kind": "libvirt-vm"}
     monkeypatch.setattr(guest_reach, "through_host", lambda _w: True)
-    monkeypatch.setattr(guest_reach, "_tcp_ports", lambda _w: [5432])
-    monkeypatch.setattr(guest_reach, "passed_on", lambda _w: [])
-    monkeypatch.setattr(guest_reach, "_published", lambda _s, _w: set())
-    monkeypatch.setattr(guest_reach, "_public", lambda *_a: False)
-    monkeypatch.setattr(guest_reach, "name_of", lambda _s, host: host.split(":")[1])
-    said = await guest_reach.notes(SimpleNamespace(store=store), w, "linux:vm-vdb")
-    assert "Port 5432 of server leads" in " ".join(said) and "vm-vdb" not in " ".join(said)
+    said = " ".join(await guest_reach.notes(demo.rt, w, w.host_id))
+    assert f"of {server['name']} leads" in said and "vm-vdb" not in said
