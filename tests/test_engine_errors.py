@@ -59,7 +59,7 @@ def test_the_reason_is_read_out_of_a_line_of_podmans_log():
     ("said", "advice", "not_said"),
     [
         ("Error: creating container storage: could not find enough available IDs",
-         "/etc/subuid", "disk space"),
+         "raise only the last number", "Remove"),
         ("Error: writing blob: no space left on device", "disk of pve is full", "/etc/subuid"),
         ("Error: initializing source docker://x: dial tcp: i/o timeout", "image registry", "full"),
         ("Error: something nobody has seen", "something nobody has seen", "Check"),

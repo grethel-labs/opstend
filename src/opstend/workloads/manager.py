@@ -513,10 +513,13 @@ NO_REGISTRY = re.compile(r"initializing source|pinging container registry", re.I
 
 def _advice(said: str, host: str) -> str:
     if NO_IDS.search(said):
+        # Never "remove the line": the files of applications belong to ids of that range.
         return tr(
-            "The range of user ids for application containers on {host} is too small or "
-            "broken. Remove the lines that start with “containers:” from /etc/subuid and "
-            "/etc/subgid there and try again: OpsTend then writes them anew.",
+            "The range of user ids for application containers on {host} is too small. In "
+            "/etc/subuid and /etc/subgid there, raise only the last number of the line that "
+            "starts with \u201ccontainers:\u201d to at least 65536, without reaching into "
+            "another user's range, then try again. Leave the number before it: the files of "
+            "applications belong to ids of this range.",
             host=host,
         )
     if DISK_FULL.search(said):
