@@ -114,10 +114,24 @@ def test_what_a_person_allowed_is_what_they_allow_today():
 def test_the_keys_of_services_are_those_of_today():
     """A key from the backup may have been switched off since: it does not come back."""
     used = [{"slot": "ai-model"}]
-    old = uses.Wired(slot="ai-model", provider="ai", url="https://old:1", secret_id="old-key",
-                     address="10.0.0.1", port=1, key_name="old")
-    new = uses.Wired(slot="ai-model", provider="ai", url="https://new:2", secret_id="new-key",
-                     address="10.0.0.2", port=2, key_name="new")
+    old = uses.Wired(
+        slot="ai-model",
+        provider="ai",
+        url="https://old:1",
+        secret_id="old-key",
+        address="10.0.0.1",
+        port=1,
+        key_name="old",
+    )
+    new = uses.Wired(
+        slot="ai-model",
+        provider="ai",
+        url="https://new:2",
+        secret_id="new-key",
+        address="10.0.0.2",
+        port=2,
+        key_name="new",
+    )
     then = uses.apply(app(uses=used), [old])
 
     back = restored(uses.apply(app(uses=used), [new]), backup_of(then))
@@ -126,3 +140,29 @@ def test_the_keys_of_services_are_those_of_today():
     assert back.secrets == {"OPSTEND_AI_MODEL_TOKEN": "new-key"} and back.wiring == [new]
     assert none.secrets == {} and none.wiring == []
     assert not [e for e in none.services[0].env if e.name.startswith("OPSTEND_")]
+
+
+def test_a_service_that_was_renamed_does_not_widen_its_port():
+    """The same port under another name has the narrowest exposure it has today."""
+    definition = {
+        "id": "notes", "name": "Notes", "version": "1.0.0", "description": "n",
+        "services": [{"name": "web", "image": "ghcr.io/acme/notes:1",
+                      "ports": [{"container": 8080, "exposure": "lan"}]}],
+    }  # fmt: skip
+    then = app(definition=definition)
+    now = app([{"container": 8080, "exposure": "internal"}])
+    now.services[0].name = "server"
+
+    back = restored(now, backup_of(then))
+
+    assert str(port(back).exposure) == "internal"
+
+
+def test_opening_again_ignores_what_the_older_version_does_not_have():
+    now = app()
+    now.services[0].name = "server"
+    doc = restored(closed(now), backup_of(app())).model_dump(mode="json")
+
+    closeoff.reopen(doc)
+
+    assert doc.get("closed_off") is None and [s["name"] for s in doc["services"]] == ["web"]

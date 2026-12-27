@@ -27,16 +27,26 @@ def keep(then: Workload, today: Workload) -> Workload:
 
 def _ports(out: Workload, today: Workload, defaults: dict[tuple[str, int, str], Any]) -> None:
     now = {(s.name, p.container, p.protocol): p for s in today.services for p in s.ports}
+    # Names of today that the earlier version does not have: where a port's service went.
+    renamed = {name for name, _, _ in now} - {s.name for s in out.services}
     for service in out.services:
         for port in service.ports:
             key = (service.name, port.container, port.protocol)
             if found := now.get(key):
                 port.exposure, port.hostname = found.exposure, found.hostname
                 continue
-            # A port that is not there today: at most as a new installation would have it.
+            # A port that is not there today: at most as a new installation would have it,
+            # and where its service was renamed, at most as the same port is today.
             widest = defaults.get(key, Exposure.INTERNAL)
+            same = [
+                p for (name, *rest), p in now.items() if name in renamed and rest == list(key[1:])
+            ]
+            if narrowest := min(same, key=lambda p: _WIDTH[p.exposure], default=None):
+                widest = narrowest.exposure
             if _WIDTH[port.exposure] > _WIDTH[widest]:
-                port.exposure = widest
+                port.exposure, port.hostname = widest, None
+            if narrowest and port.exposure == Exposure.PUBLIC:
+                port.hostname = narrowest.hostname
             if port.exposure != Exposure.PUBLIC:
                 port.hostname = None
             if out.closed_off is not None:
