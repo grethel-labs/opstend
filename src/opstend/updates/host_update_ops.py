@@ -34,6 +34,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.updates")
 
 FAILED_UNITS = ["systemctl", "list-units", "--failed", "--plain", "--no-legend"]
+# What starts containers at boot, and how long one may still take once that is through.
+STARTERS = ["systemctl", "is-active", "podman-restart.service", "opstend-boot-containers.service"]
+SETTLE = 45.0
 SNAPPER_CREATE = ["--cleanup-algorithm", "number", "--print-number", "--description",
                   wb.SNAPPER_DESCRIPTION]  # fmt: skip
 
@@ -71,13 +74,21 @@ class HostUpdates:
         except ValueError:
             return None
 
+    async def _starting(self, host_id: str) -> bool:
+        """Whether the containers of the machine are still being started."""
+        runner = self.b.linux[host_id].runner
+        res = await runner.run(STARTERS, check=False, timeout=60)
+        return "activating" in res.stdout.split()
+
     async def _gone(self, host_id: str, before: dict[str, int]) -> list[str]:
         """Which of the containers that ran before the update do not run and were not
         started again since. One that was, and has ended in between (a task that is run
         over and over), did start. They are started one after another after a restart:
-        it waits for them."""
+        it waits while that is under way and a little longer, so that a machine whose
+        container stays down goes back soon."""
         loop = asyncio.get_running_loop()
         until = loop.time() + self.b.reboot_patience
+        settled: float | None = None
         while True:
             now = await self._containers(host_id) or {}
             gone = sorted(
@@ -86,6 +97,12 @@ class HostUpdates:
                 if name in before and not runs and started <= before[name]
             )
             if not gone or loop.time() >= until:
+                return gone
+            if await self._starting(host_id):
+                settled = None
+            elif settled is None:
+                settled = loop.time() + SETTLE
+            elif loop.time() >= settled:
                 return gone
             await asyncio.sleep(min(self.b.poll, max(0.0, until - loop.time())))
 

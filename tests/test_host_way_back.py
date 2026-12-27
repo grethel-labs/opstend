@@ -5,6 +5,7 @@ in the lab (see the pull request that brought this).
 """
 
 import json
+import time
 
 import pytest
 
@@ -15,6 +16,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, StepState
 from opstend.core.models import GuestState, Snapshot
 from opstend.core.store import Store
+from opstend.updates import host_update_ops
 from opstend.updates import host_way_back as wb
 from wired import followed
 
@@ -583,6 +585,9 @@ async def test_a_new_leader_carries_the_update_on_after_the_old_one_lent_its_vot
 
 class ContainerRunner(Runner):
     async def run(self, argv, *, check=True, **kw):
+        if argv[:2] == ["systemctl", "is-active"]:
+            state = "activating" if self.m.looked < self.m.activating else "active"
+            return Result(argv, 0, f"{state}\ninactive\n", "")
         if argv[:2] == ["podman", "ps"] and "restart-policy=always" in argv:
             self.m.looked += 1
             states = self.m.after(self.m.looked) if self.m.upgraded else {"web": "running"}
@@ -602,6 +607,7 @@ class ContainerMachine(Machine):
         self.facts = HostFacts(manager="zypper", init="systemd", podman="5.4.2",
                                os={"ID": "opensuse-leap"})  # fmt: skip
         self.runner, self.after, self.looked = ContainerRunner(self), after, 0
+        self.activating = 0
 
 
 async def test_a_container_that_does_not_run_after_the_update_goes_back():
@@ -628,3 +634,16 @@ async def test_a_task_that_was_started_again_and_has_ended_is_no_failure():
     machine.started = lambda _name: 200 if machine.upgraded else 100
     _, done = await update(store, engine_for(store, machine, Proxmox(machine)))
     assert done.state == JobState.SUCCEEDED
+
+
+async def test_a_container_that_stays_down_goes_back_soon_after_the_start_is_through(monkeypatch):
+    monkeypatch.setattr(host_update_ops, "SETTLE", 0.05)
+    store, machine = fleet(), ContainerMachine(lambda _n: {"web": "exited"})
+    machine.activating = 20  # looked at this often while the unit still starts containers
+    engine = engine_for(store, machine, Proxmox(machine))
+    BACKENDS[-1].poll, BACKENDS[-1].reboot_patience = 0.01, 60
+    began = time.monotonic()
+    _, done = await update(store, engine)
+    assert done.state == JobState.ROLLED_BACK
+    assert machine.looked >= 20, "not given up while they were still being started"
+    assert time.monotonic() - began < 10, "and not waited for the whole patience"
