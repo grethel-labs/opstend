@@ -481,27 +481,39 @@ async def execute(
             if cmd.argv == [OPSTEND, "volume-owner"]:
                 container = json.loads(cmd.stdin_text or "{}").get("container", "")
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
-            if cmd.argv[:1] == ["podman"] and ENGINE_LOG.search(res.stderr):
+            if cmd.argv[:1] == ["podman"] and res.stderr.strip():
                 raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
 
 
-# A line of Podman's own log, as opposed to a sentence it says.
-ENGINE_LOG = re.compile(r"\blevel=(?:warning|error|fatal|panic)\b")
+# The message inside a line of Podman's own log: time="…" level=error msg="…"
+LOGGED = re.compile(r'\bmsg="((?:[^"\\]|\\.)*)"')
+
+
+def _reason(said: str) -> str:
+    """What went wrong, without the log's timestamps, levels and escaped quotes."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    errors = [line.removeprefix("Error:").strip() for line in lines if line.startswith("Error:")]
+    if errors:
+        text = errors[-1]
+    else:
+        found = LOGGED.search(lines[-1])
+        text = found.group(1).replace('\\"', '"') if found else lines[-1]
+    return text[:160].rstrip(" .")
 
 
 def _engine_failure(step: str, said: str, host: str) -> str:
-    """One sentence with the next step. Podman's own lines (timestamps, levels, escaped
-    quotes) go to the step's record, for whoever can read them."""
+    """One sentence with the next step; everything Podman said goes to the step's record."""
     journal.note(said.strip()[-2000:])
     return tr(
-        "{step} did not work: Podman, which runs the containers on {host}, reported an "
-        "error. Check that the host has free disk space and reaches the network, then try "
-        "again. What Podman said is listed under this step.",
+        "{step} did not work: Podman, which runs the containers on {host}, reported "
+        "\u201c{reason}\u201d. Check that the host has free disk space and reaches the "
+        "network, then try again. Everything Podman said is listed under this step.",
         step=step,
         host=host or tr("this host"),
+        reason=_reason(said),
     )
 
 
