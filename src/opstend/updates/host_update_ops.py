@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import logging
 import math
 import time
@@ -20,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import hostpower, i18n
 from opstend.adapters.base import GuestAction
+from opstend.adapters.linux import ALWAYS_STARTED, parse_always_started
 from opstend.cluster import lent_votes
 from opstend.core.jobs import Kept
 from opstend.core.models import GuestState
@@ -34,8 +34,6 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.updates")
 
 FAILED_UNITS = ["systemctl", "list-units", "--failed", "--plain", "--no-legend"]
-# What `podman-restart.service` starts at boot.
-ALWAYS = ["podman", "ps", "--all", "--filter", "restart-policy=always", "--format", "json"]
 SNAPPER_CREATE = ["--cleanup-algorithm", "number", "--print-number", "--description",
                   wb.SNAPPER_DESCRIPTION]  # fmt: skip
 
@@ -60,27 +58,18 @@ class HostUpdates:
         return wb.parse_failed_units(res.stdout) if res.code == 0 else None
 
     async def _containers(self, host_id: str) -> dict[str, tuple[bool, int]] | None:
-        """The containers that start with the machine and are not OpsTend's own (it looks
-        after those itself), by name: whether each runs, and when it was last started.
-        None where that cannot be told."""
+        """The containers that start with the machine and are not OpsTend's own, see
+        `adapters.linux.parse_always_started`. None where that cannot be told."""
         machine = self.b.linux[host_id]
         if not getattr(machine.facts, "podman", None):
             return None
-        res = await machine.runner.run(ALWAYS, check=False, timeout=60)
+        res = await machine.runner.run(ALWAYS_STARTED, check=False, timeout=60)
         if res.code != 0:
             return None
         try:
-            listed = json.loads(res.stdout or "[]")
+            return parse_always_started(res.stdout)
         except ValueError:
             return None
-        return {
-            str((c.get("Names") or [c.get("Id", "")[:12]])[0]): (
-                c.get("State") == "running",
-                int(c.get("StartedAt") or 0),
-            )
-            for c in listed
-            if "opstend.workload" not in (c.get("Labels") or {})
-        }
 
     async def _gone(self, host_id: str, before: dict[str, int]) -> list[str]:
         """Which of the containers that ran before the update do not run and were not

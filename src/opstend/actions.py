@@ -2899,7 +2899,7 @@ def _keeps_quorum(
         text = describe(p)
         if not hostpower.takes_away(store, action, p):
             return text
-        return hostpower.or_refused(store, hostpower.hosts_in(store, p["guest"]), text)
+        return hostpower.or_refused(store, hostpower.hosts_in(store, str(p.get("guest"))), text)
 
     return said_with_it
 
@@ -2942,7 +2942,7 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
                     try:
                         hostpower.check_quorum(
                             store,
-                            hostpower.hosts_in(store, params["guest"]),
+                            hostpower.hosts_in(store, str(params.get("guest"))),
                             voters()
                             if voters
                             else [n["id"] for n in store.list("node") if n.get("voter")],
