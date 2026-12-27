@@ -439,6 +439,12 @@ class Engine:
             jobs = [j for j in jobs if j.state not in TERMINAL]
         return sorted(jobs, key=lambda j: j.created_at, reverse=True)
 
+    async def _say(self, job: Job, message: str) -> None:
+        """A running step says what it waits for. Not over what a person's end says."""
+        if job.state == JobState.RUNNING and not job.ended_by and job.message != message:
+            job.message = message
+            await self._save(job)
+
     async def _save(self, job: Job) -> None:
         job.updated_at = utcnow()
         job.remember_texts("title", "reason", "message")
@@ -933,6 +939,7 @@ class Engine:
             commands = self._commands[job.id] = inflight.Commands(
                 key=record["key"],
                 note=functools.partial(self._note, job.id),
+                say=functools.partial(self._say, job),
                 leads=lambda: not self._deposed(job),
                 job=job.id,
                 heard=self._unrivalled,

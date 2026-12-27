@@ -268,7 +268,7 @@ def ca_pem(run: Run) -> str:
 def _prepare(req: Request, run: Run) -> None:
     from opstend.workloads import hostprep
 
-    hostprep.prepare()
+    hostprep.patiently(hostprep.prepare)
     if _write(SYSCTL, "net.ipv4.ip_unprivileged_port_start=53\n"):
         run(["sysctl", "-q", "-p", str(SYSCTL)], check=True)
     _write(FIREWALL, firewall(req))
