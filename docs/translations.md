@@ -1,8 +1,8 @@
 # Translations
 
 OpsTend speaks English, German, French, Italian and Spanish. English is the source: every
-text in the code is English, and `src/opstend/locales/<lang>.json` maps it to the other
-languages. The tests fail when a text is missing in a catalog or when a placeholder such
+text in the code is English, and `src/opstend/locales/<lang>.json` (with the files under
+`locales/new/`, see below) maps it to the other languages. The tests fail when a text is missing in a catalog or when a placeholder such
 as `{name}` differs (`tests/test_i18n.py`).
 
 The French, Italian and Spanish catalogs were translated with AI from English, with the
@@ -11,6 +11,25 @@ pull requests that change only the catalog. The translated pages of the document
 (operations, security, backups and the others listed in `tests/test_languages.py`) were
 translated the same way; the tests check that each keeps the headings, code and links of
 its English page.
+
+## Adding a text
+
+A new text does not go into the four catalogs: changes open at the same time collided there
+again and again. It goes into a file of your branch under `src/opstend/locales/new/`, one
+for all languages, which the app lays over the catalogs. Write it with
+
+```sh
+python3 scripts/sort_locales.py --add <<'JSON'
+{"Restart {service}": {"de": "…", "es": "…", "fr": "…", "it": "…"}}
+JSON
+```
+
+which names the file after the branch and keeps it in order. Changing or removing a text
+that is in a catalog is done in the catalog. A branch that already added to the catalogs
+and now conflicts runs `python3 scripts/sort_locales.py --move origin/main` after
+`git merge origin/main`: its additions move into its own file, the catalogs become those of
+`main`. From time to time one of the maintainers runs `python3 scripts/sort_locales.py
+--fold`, which moves all these files into the catalogs, as a small change of its own.
 
 ## How people are addressed
 

@@ -1,9 +1,9 @@
 // Every element the user guide points at must still exist (see scripts/docs/guide-pages.mjs).
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { catalog } from "../scripts/catalog.mjs";
 import { openView, views } from "../scripts/docs/guide-pages.mjs";
 
-const german = JSON.parse(readFileSync(new URL("../../src/opstend/locales/de.json", import.meta.url), "utf8"));
+const german = catalog("de");
 
 test.use({ serviceWorkers: "block" });
 

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from opstend import i18n
+
 ROOT = Path(__file__).resolve().parent.parent
 LOCALES = ROOT / "src/opstend/locales"
 GUIDE = {
@@ -27,10 +29,10 @@ WEB = ROOT / "web/src"
 
 
 def labels(lang: str) -> set[str]:
-    catalog = json.loads((LOCALES / "de.json").read_text())
+    catalog = i18n.catalog("de")
     if lang == "en":
         return set(catalog) | AS_THEY_ARE
-    return set(json.loads((LOCALES / f"{lang}.json").read_text()).values()) | AS_THEY_ARE
+    return set(i18n.catalog(lang).values()) | AS_THEY_ARE
 
 
 def quoted(page: str) -> list[str]:

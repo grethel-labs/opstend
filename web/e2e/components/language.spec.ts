@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { catalog } from "../../scripts/catalog.mjs";
 import { settled } from "../pages";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
 
-const german: Record<string, string> = JSON.parse(readFileSync(new URL("../../../src/opstend/locales/de.json", import.meta.url), "utf8"));
+const german: Record<string, string> = catalog("de");
 const de = (text: string) => german[text];
 
 // What the elements say of themselves goes through the catalogs like every text of the app.
