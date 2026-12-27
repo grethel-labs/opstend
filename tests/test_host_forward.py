@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import subprocess
+import time
 
 import pytest
 from pydantic import ValidationError
@@ -21,8 +23,10 @@ class Crash(Exception):
 class Machine:
     """A host with libvirt's `default` network on virbr0, and at most one firewall."""
 
-    def __init__(self, firewall="", rules=(), nft=()):
+    def __init__(self, firewall="", rules=(), nft=(), listening=()):
         self.firewall, self.nft = firewall, list(nft)
+        self.listening, self.containers = list(listening), set()
+        self.labels: dict[str, str] = {}  # container -> the configuration it was started with
         self.rules = dict(rules) if firewall == "ufw" else set(rules)
         self.ran: list[list[str]] = []
         self.stdin: dict[str, str] = {}
@@ -35,6 +39,20 @@ class Machine:
         out, code = "", 0
         if line == "virsh net-list --name":
             out = "default\n"
+        elif argv[0] == "ss":
+            out = "".join(f"LISTEN 0 128 0.0.0.0:{p} 0.0.0.0:*\n" for p in self.listening)
+        elif argv[:2] == ["podman", "run"]:
+            name = argv[argv.index("--name") + 1]
+            self.containers.add(name)
+            self.labels[name] = " ".join(a for a in argv if a.startswith("opstend.config="))
+        elif argv[:2] == ["podman", "inspect"]:
+            if argv[-1] not in self.containers:
+                code = 125
+            out = f"true {self.labels.get(argv[-1], '').partition('=')[2]}\n"
+        elif argv[:3] == ["podman", "rm", "-f"]:
+            self.containers.discard(argv[-1])
+        elif argv[:3] == ["podman", "container", "exists"]:
+            code = 0 if argv[3] in self.containers else 1
         elif line == "virsh net-info default":
             out = "Name: default\nBridge: virbr0\n"
         elif argv[:4] == ["ip", "-j", "route", "get"]:
@@ -76,7 +94,10 @@ class Machine:
         if argv[1:] == ["show", "added"]:
             said = ["Added user rules (see 'ufw status' for running firewall):"]
             for (to, port), (action, comment) in self.rules.items():
+                to, _, sender = to.partition("<")
                 where = f"{port}/tcp" if to == "any" else f"to {to} port {port} proto tcp"
+                if sender:
+                    where = f"from {sender} to {to} port {port} proto tcp"
                 note = f" comment '{comment}'" if comment else ""
                 said.append(f"ufw {action} {where}{note}")
             return "\n".join(said) + "\n"
@@ -86,6 +107,8 @@ class Machine:
         action, spec = rest[0], rest[1:]
         comment = spec[spec.index("comment") + 1] if "comment" in spec else ""
         to, port = spec[spec.index("to") + 1], int(spec[spec.index("port") + 1])
+        if "from" in spec and spec[spec.index("from") + 1] != "any":
+            to += "<" + spec[spec.index("from") + 1]
         if delete:
             if isinstance(self.rules, set):  # the machine switched to firewalld meanwhile
                 return "Rule deleted\n"
@@ -367,3 +390,159 @@ def test_a_rule_that_accepts_without_a_port_leaves_it_open_to_doubt(store, rule)
 def test_the_usual_rules_do_not_put_a_closed_port_in_doubt(store, rule):
     found = hf.handle(request("look", ports=[1883]), Machine(nft=[chain(), rule]), store)
     assert found == {"firewall": "nftables", "blocked": [1883]}
+
+
+# --- the cluster port of a node in a virtual machine (#926) ----------------------------
+
+
+def node_request(action="node-open", **given):
+    found = {
+        "action": action, "workload": "opr-mqtt", "listen": "10.0.0.1", "target": "192.168.122.50",
+        "sources": ["10.0.0.1", "10.0.0.2", "fd00::2"],
+    }  # fmt: skip
+    return hf.Request.model_validate({**found, **given})
+
+
+def test_a_nodes_cluster_port_lets_only_the_fleets_addresses_through(store):
+    machine = Machine()
+    found = hf.handle(node_request(), machine, store)
+    assert found["port"] == 47500
+    (config,) = machine.stdin.values()
+    assert "bind 10.0.0.1:47500" in config
+    assert "acl fleet src 10.0.0.1 10.0.0.2 fd00::2" in config
+    assert "tcp-request connection reject unless fleet" in config
+    assert "server app 192.168.122.50:47471 check" in config
+
+
+def test_a_cluster_port_something_listens_on_or_an_application_holds_is_left_alone(store):
+    machine = Machine(listening=[47500])
+    assert hf.handle(node_request(taken=[47501]), machine, store)["port"] == 47502
+
+
+def test_a_cluster_port_stays_the_same_when_it_is_opened_again(store):
+    machine = Machine(listening=[47507])  # its own forwarder, listening
+    machine.containers = {"opstend-node-opr-mqtt"}
+    assert hf.handle(node_request(listen_port=47507), machine, store)["port"] == 47507
+
+
+def test_a_port_outside_the_range_is_not_taken_over(store):
+    assert hf.handle(node_request(listen_port=8443), Machine(), store)["port"] == 47500
+
+
+@pytest.mark.parametrize("sources", [[], ["everyone"], ["0.0.0.0/0"]])
+def test_a_cluster_port_needs_addresses_and_only_addresses(store, sources):
+    machine = Machine()
+    with pytest.raises((ValueError, ValidationError)):
+        hf.handle(node_request(sources=sources), machine, store)
+    assert not machine.lines("podman run")
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+def test_the_firewall_opens_for_a_node_only_when_allowed_to(store, firewall):
+    machine = Machine(firewall)
+    found = hf.handle(node_request(open_port=False), machine, store)
+    assert found == {"port": 47500, "firewall": firewall, "opened": False}
+    assert not machine.rules
+    assert hf.handle(node_request(listen_port=47500), machine, store)["opened"] is True
+    hf.handle(node_request("node-close"), machine, store)
+    assert not machine.rules
+    assert machine.lines("podman rm")[-1].endswith("opstend-node-opr-mqtt")
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+def test_the_firewall_lets_only_the_fleets_addresses_reach_a_nodes_port(store, firewall):
+    machine = Machine(firewall)
+    hf.handle(node_request(), machine, store)
+    said = str(machine.rules)
+    # IPv6 senders cannot arrive at an IPv4 address: no rule of theirs
+    assert "10.0.0.1" in said and "10.0.0.2" in said and "fd00::2" not in said
+    hf.handle(node_request(listen_port=47500, sources=["10.0.0.1", "10.0.0.3"]), machine, store)
+    said = str(machine.rules)
+    assert "10.0.0.3" in said and "10.0.0.2" not in said
+    hf.handle(node_request("node-close"), machine, store)
+    assert not machine.rules and json.loads(store.read_text()) == {}
+
+
+def test_a_senders_rule_the_person_had_stays(store):
+    theirs = {("10.0.0.1<10.0.0.2", 47500): ("allow", "mine")}
+    machine = Machine("ufw", rules=theirs)
+    hf.handle(node_request(), machine, store)
+    hf.handle(node_request("node-close"), machine, store)
+    assert machine.rules == theirs
+
+
+def test_a_refusal_of_one_sender_does_not_count_as_a_closed_port(store):
+    machine = Machine("ufw")
+    machine.rules[("any<192.0.2.9", 1883)] = ("deny", "not this one")
+    assert hf.handle(request("look", ports=[1883]), machine, store)["blocked"] == []
+
+
+@pytest.mark.parametrize("where", ["from", "everyone"])
+def test_a_node_port_a_rule_of_the_person_refuses_is_said_as_refused(store, where):
+    machine = Machine("ufw")
+    key = "10.0.0.1<10.0.0.2" if where == "from" else "any"
+    machine.rules[(key, 47500)] = ("deny", "no")
+    found = hf.handle(node_request(sources=["10.0.0.2"]), machine, store)
+    assert found.get("refused") is True
+
+
+def test_asking_again_restarts_nothing_and_puts_back_what_is_gone(store):
+    machine = Machine("ufw")
+    hf.handle(node_request(), machine, store)
+    before = dict(machine.rules)
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert len(machine.lines("podman run")) == 1
+    del machine.rules[next(iter(machine.rules))]
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert machine.rules == before and len(machine.lines("podman run")) == 1
+    machine.containers.clear()
+    hf.handle(node_request(listen_port=47500), machine, store)
+    assert len(machine.lines("podman run")) == 2
+    hf.handle(node_request(listen_port=47500, sources=["10.0.0.1"]), machine, store)
+    assert len(machine.lines("podman run")) == 3
+
+
+def _opens_in_its_own_process(store, workload, sources, port):
+    hf.handle(node_request(workload=workload, sources=sources, taken=[port]),
+              Machine("ufw"), store)  # fmt: skip
+
+
+def test_two_processes_at_once_both_keep_their_note(store, monkeypatch):
+    read = hf._read
+
+    def slow(path):
+        found = read(path)
+        time.sleep(0.2)  # the other process comes in between reading and writing
+        return found
+
+    monkeypatch.setattr(hf, "_read", slow)
+    fork = multiprocessing.get_context("fork")
+    both = [
+        fork.Process(target=_opens_in_its_own_process, args=(store, f"opr-{n}", [f"10.0.0.{n}"], 0))
+        for n in (2, 3)
+    ]
+    for one in both:
+        one.start()
+    for one in both:
+        one.join(20)
+    assert [one.exitcode for one in both] == [0, 0]
+    assert sorted(read(store)) == ["node-opr-2/47471/10.0.0.2", "node-opr-3/47471/10.0.0.3"]
+
+
+def test_a_process_that_keeps_the_note_too_long_is_said(store, monkeypatch):
+    monkeypatch.setattr(hf, "LOCK_S", 0.3)
+    with hf._locked(store), pytest.raises(RuntimeError, match="try again"), hf._locked(store):
+        pass
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+@pytest.mark.parametrize("open_port", [True, False])
+def test_a_rule_of_the_person_that_lets_the_way_through_counts_as_open(store, firewall, open_port):
+    machine = Machine(firewall)
+    hf.handle(node_request(sources=["10.0.0.2"]), machine, store)
+    theirs = machine.rules.copy()
+    store.unlink()  # nothing of ours is noted: these rules are the person's
+    found = hf.handle(node_request(sources=["10.0.0.2"], open_port=open_port), machine, store)
+    assert found["opened"] is True and machine.rules == theirs
+    hf.handle(node_request("node-close"), machine, store)
+    assert machine.rules == theirs  # never closed by OpsTend

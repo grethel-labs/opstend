@@ -13,18 +13,24 @@ noted first and is the only thing closed again.
 - `allow`, `revoke`: note what a ufw shall let through for an application, or forget it
   (`workloads.app_rules`).
 - `look`: the firewall of this server, and the ports that rules of its own keep closed.
+- `node-open`, `node-close`: the same for the cluster port of a node in a virtual machine
+  here. It listens on a port from `NODE_PORTS` and lets only the addresses through that are
+  given; `workload` is the node's name. `open_port: false` leaves the firewall as it is.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
+import hashlib
 import ipaddress
 import json
 import re
 import socket
 import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -36,13 +42,16 @@ from opstend.workloads.models import ID
 STORE = Path("/etc/opstend/guest-forwards.json")
 # (argv, standard input) -> standard output; raises `subprocess.CalledProcessError`.
 Run = Callable[..., str]
+# Where the cluster ports of nodes in virtual machines listen on their server.
+NODE_PORTS = range(47500, 47600)
+CLUSTER_PORT = 47471
 ZONE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["open", "close", "knock", "look", "allow", "revoke"]
+    action: Literal["open", "close", "knock", "look", "allow", "revoke", "node-open", "node-close"]
     workload: str = Field(pattern=f"^{ID.pattern}$")
     port: int = Field(default=0, ge=0, le=65535)  # the service's own port
     listen: str = ""
@@ -50,6 +59,9 @@ class Request(BaseModel):
     target: str = ""
     target_port: int = Field(default=0, ge=0, le=65535)
     ports: list[int] = []  # look
+    sources: list[str] = []  # node-open: who may come through
+    taken: list[int] = []  # node-open: ports that applications here publish
+    open_port: bool = True  # node-open
     # allow: the containers' own ports to let through a ufw, and the way out
     release: list[Annotated[str, Field(pattern=r"^[1-9][0-9]{0,4}/(tcp|udp)$")]] = []
     out: bool = False
@@ -58,6 +70,11 @@ class Request(BaseModel):
     @classmethod
     def _address(cls, value: str) -> str:
         return str(ipaddress.IPv4Address(value)) if value else ""
+
+    @field_validator("sources")
+    @classmethod
+    def _sources(cls, value: list[str]) -> list[str]:
+        return [str(ipaddress.ip_address(a)) for a in value]
 
 
 def _run(argv: list[str], stdin: str | None = None) -> str:
@@ -121,17 +138,46 @@ def _firewalld(
             f'rule family="ipv4" destination address="{address}" '
             f'port port="{port}" protocol="tcp" accept'
         )
+    if source := note.get("source"):
+        kind = "rich-rule"
+        what = (
+            f'rule family="ipv4" source address="{source}" destination address="{address}" '
+            f'port port="{port}" protocol="tcp" accept'
+        )
     # firewall-offline-cmd writes the lasting rules only and knows no `--permanent`.
     keep = ["--permanent"] if kept == "permanent" and command == "firewall-cmd" else []
     return run([command, *keep, f"--zone={note['zone']}", f"--{verb}-{kind}={what}"])
 
 
 _REFUSING = ("deny", "reject")
+LOCK_S = 120.0  # how long to wait for another process that changes forwarded ports
+
+
+@contextlib.contextmanager
+def _locked(store: Path) -> Iterator[None]:
+    """Every call is a process of its own, and they share one note of what was opened: held
+    from reading the firewall until the last write."""
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with store.with_name(store.name + ".lock").open("a") as lock:
+        until = time.monotonic() + LOCK_S
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > until:
+                    raise RuntimeError(
+                        "Another OpsTend task on this server is still changing forwarded "
+                        "ports; try again."
+                    ) from None
+                time.sleep(0.1)
+        yield  # closing the file releases it
 
 
 def _ufw_rule(note: dict[str, Any]) -> list[str]:
     to = "any" if note["listen"] == "0.0.0.0" else note["listen"]  # noqa: S104
-    return ["proto", "tcp", "from", "any", "to", to, "port", str(note["port"])]
+    sender = note.get("source", "any")
+    return ["proto", "tcp", "from", sender, "to", to, "port", str(note["port"])]
 
 
 def _ufw_rules(run: Run) -> dict[tuple[str, int], str]:
@@ -145,6 +191,9 @@ def _ufw_rules(run: Run) -> dict[tuple[str, int], str]:
                 found["any", int(one.removesuffix("/tcp"))] = action
             case ["ufw", action, "to", to, "port", port, "proto", "tcp"] if port.isdigit():
                 found[to, int(port)] = action
+            case ["ufw", action, "from", sender, "to", to, "port", port, "proto", "tcp"]:
+                if port.isdigit():
+                    found[f"{to}<{sender}", int(port)] = action
     return found
 
 
@@ -201,12 +250,16 @@ def _shut(run: Run, store: Path, key: str) -> None:
     _write(store, notes)
 
 
-def _open_port(run: Run, store: Path, key: str, listen: str, port: int) -> dict[str, Any]:
+def _open_port(
+    run: Run, store: Path, key: str, listen: str, port: int, source: str = ""
+) -> dict[str, Any]:
     """Open the port in the server's firewall, noting first what is about to be added, so
     that a crash leaves nothing open that nobody knows of. A rule that is there already is
     the person's: not noted, never closed."""
     found = firewall(run)
     note: dict[str, Any] = {"firewall": found, "listen": listen, "port": port}
+    if source:
+        note["source"] = source
     if found == "firewalld":
         note["zone"] = _zone(run, listen)
     old = _read(store).get(key)
@@ -226,12 +279,16 @@ def _open_port(run: Run, store: Path, key: str, listen: str, port: int) -> dict[
         note["kept"] = sorted({*(old or {}).get("kept", []), *missing})
         ours = bool(note["kept"])
     else:
-        theirs = _ufw_rules(run).get((_ufw_rule(note)[-3], port))
+        rules, to = _ufw_rules(run), _ufw_rule(note)[-3]
+        theirs = rules.get((to, port)) or rules.get((f"{to}<{source}", port))
+        if source and rules.get(("any", port)) in _REFUSING:
+            theirs = rules["any", port]  # it comes first: a rule of ours would do nothing
         missing = [] if theirs else ["rule"]
         # One that denies was made so by a person, over ours too: it is left as it is.
         ours = not theirs or (old is not None and theirs == "allow")
     if not ours:
-        return {"firewall": found, "opened": False}
+        refused = found == "ufw" and {theirs, rules.get(("any", port))} & set(_REFUSING)
+        return {"firewall": found, "opened": False} | ({"refused": True} if refused else {})
     _write(store, {**_read(store), key: note})
     for kept in missing:
         if found == "ufw":
@@ -243,8 +300,6 @@ def _open_port(run: Run, store: Path, key: str, listen: str, port: int) -> dict[
 
 
 def _start(run: Run, req: Request) -> None:
-    name = ingress.container_name(req.workload, req.port)
-    cfg = ingress.config_name(req.workload, req.port)
     text = ingress.config(
         "app",
         req.port,
@@ -252,20 +307,54 @@ def _start(run: Run, req: Request) -> None:
         req.target_port,
         bind=ingress.endpoint(req.listen, req.listen_port),
     )
-    # The image first: a registry that cannot be reached leaves what runs as it is.
+    _forwarder(
+        run,
+        ingress.container_name(req.workload, req.port),
+        ingress.config_name(req.workload, req.port),
+        text,
+        label=f"opstend.workload={req.workload}",
+        listen_port=req.listen_port,
+        target=(req.target, req.target_port),
+    )
+
+
+def _image(run: Run) -> None:
+    """The image first: a registry that cannot be reached leaves what runs as it is."""
     if _says(run, ["podman", "image", "exists", ingress.IMAGE]) is None:
         run(["podman", "pull", "--quiet", ingress.IMAGE])
+
+
+def _forwarder(
+    run: Run,
+    name: str,
+    cfg: str,
+    text: str,
+    *,
+    label: str,
+    listen_port: int,
+    target: tuple[str, int],
+    keep: bool = False,
+) -> None:
+    """`keep`: one that runs with this very configuration stays, with its connections."""
+    made = hashlib.sha256(f"{ingress.IMAGE}\n{text}".encode()).hexdigest()
+    if keep:
+        said = '{{.State.Running}} {{index .Config.Labels "opstend.config"}}'
+        found = _says(run, ["podman", "inspect", "--format", said, name])
+        if (found or "").strip() == f"true {made}":
+            return
+    _image(run)
     _says(run, ["podman", "rm", "-f", "--time", "0", name])
     _says(run, ["podman", "secret", "rm", cfg])
     run(["podman", "secret", "create", cfg, "-"], text)
     # A port below 1024 needs the right to bind it, which only counts in the server's own
     # user namespace; above it the forwarder has a user namespace of its own.
-    low = req.listen_port < 1024
-    check = ["busybox", "nc", "-z", "-w", "2", req.target, str(req.target_port)]
+    low = listen_port < 1024
+    check = ["busybox", "nc", "-z", "-w", "2", target[0], str(target[1])]
     run([
         "podman", "run", "--detach", "--replace",
         "--name", name,
-        "--label", f"opstend.workload={req.workload}",
+        "--label", label,
+        "--label", f"opstend.config={made}",
         "--network", "host",
         "--cap-drop=ALL",
         "--cap-add=NET_BIND_SERVICE" if low else "--userns=auto",
@@ -282,9 +371,118 @@ def _start(run: Run, req: Request) -> None:
     ])  # fmt: skip
 
 
+def _node_names(node: str) -> tuple[str, str, str]:
+    """A node's forwarder, its configuration and the key of its firewall note."""
+    return f"opstend-node-{node}", f"opstend-node-{node}-config", f"node-{node}/{CLUSTER_PORT}"
+
+
+def _node_port(run: Run, req: Request, name: str) -> int:
+    """The port it has, as long as that is still free for it; else the first free one."""
+    listening = set()
+    for line in run(["ss", "-Htln"]).splitlines():
+        if len(words := line.split()) > 3:
+            listening.add(words[3].rpartition(":")[2])
+    if req.listen_port in NODE_PORTS and req.listen_port not in req.taken:
+        ours = _says(run, ["podman", "container", "exists", name]) is not None
+        if ours or str(req.listen_port) not in listening:
+            return req.listen_port
+    for port in NODE_PORTS:
+        if port not in req.taken and str(port) not in listening:
+            return port
+    raise RuntimeError(f"No port from {NODE_PORTS[0]} to {NODE_PORTS[-1]} is free here.")
+
+
+def _node_shut(run: Run, store: Path, key: str, keep: set[str] = frozenset()) -> None:  # type: ignore[assignment]
+    """Close the node's rules, one for each sender, but the ones in `keep`."""
+    for noted in [k for k in _read(store) if k.startswith(f"{key}/") and k not in keep]:
+        _shut(run, store, noted)
+
+
+def _ufw_said(rules: dict[tuple[str, int], str], listen: str, port: int, sender: str) -> set[str]:
+    """What ufw's rules say of this way, whoever added them."""
+    keys = (listen, port), ("any", port), (f"{listen}<{sender}", port), (f"any<{sender}", port)
+    return {rules[k] for k in keys if k in rules}
+
+
+def _let_through(run: Run, listen: str, port: int, senders: list[str]) -> dict[str, Any]:
+    """Whether the firewall lets every sender through, by our rules or the person's."""
+    found = firewall(run)
+    if found == "ufw":
+        rules = _ufw_rules(run)
+        said = [_ufw_said(rules, listen, port, a) for a in senders]
+        if any(one & set(_REFUSING) for one in said):
+            return {"firewall": found, "opened": False, "refused": True}
+        return {"firewall": found, "opened": bool(said) and all("allow" in o for o in said)}
+    opened = False
+    if found:
+        note = {"listen": listen, "port": port, "zone": _zone(run, listen)}
+
+        def has(one: dict[str, Any]) -> bool:
+            try:
+                _firewalld(run, one, "query", "runtime")
+            except (OSError, subprocess.CalledProcessError):
+                return False
+            return True
+
+        everyone = has(note) or has({**note, "listen": "0.0.0.0"})  # noqa: S104
+        opened = bool(senders) and (everyone or all(has({**note, "source": a}) for a in senders))
+    return {"firewall": found, "opened": opened}
+
+
+def _node_open_ports(run: Run, store: Path, key: str, req: Request, port: int) -> dict[str, Any]:
+    """The server's firewall lets each sender through by itself, and nobody else. The
+    forwarder refuses the others anyway, so this holds without a firewall too."""
+    senders = [a for a in req.sources if "." in a]  # the port is on an IPv4 address
+    _node_shut(run, store, key, {f"{key}/{a}" for a in senders})
+    for a in senders:
+        _open_port(run, store, f"{key}/{a}", req.listen, port, a)
+    return _let_through(run, req.listen, port, senders)
+
+
+def _node_close(run: Run, store: Path, node: str) -> None:
+    name, cfg, key = _node_names(node)
+    _says(run, ["podman", "rm", "-f", "--time", "0", name])
+    _says(run, ["podman", "secret", "rm", cfg])
+    _node_shut(run, store, key)
+
+
+def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
+    if not (req.listen and req.target and req.sources):
+        raise ValueError("node-open needs listen, target and sources")
+    _on_libvirt(run, req.target)
+    name, cfg, key = _node_names(req.workload)
+    port = _node_port(run, req, name)
+    text = ingress.config(
+        "node",
+        CLUSTER_PORT,
+        req.target,
+        CLUSTER_PORT,
+        bind=ingress.endpoint(req.listen, port),
+        sources=tuple(req.sources),
+    )
+    _forwarder(
+        run,
+        name,
+        cfg,
+        text,
+        label=f"opstend.node={req.workload}",
+        listen_port=port,
+        target=(req.target, CLUSTER_PORT),
+        keep=True,  # the leader asks again now and then, to put back what is gone
+    )
+    if req.open_port:
+        return {"port": port, **_node_open_ports(run, store, key, req, port)}
+    senders = [a for a in req.sources if "." in a]
+    return {"port": port, **_let_through(run, req.listen, port, senders)}
+
+
 def _denied(run: Run, ports: list[int]) -> list[int]:
     """The ports a person's ufw rule refuses."""
-    closed = {port for (_, port), action in _ufw_rules(run).items() if action in _REFUSING}
+    closed = {
+        port
+        for (to, port), action in _ufw_rules(run).items()
+        if action in _REFUSING and "<" not in to  # one sender refused is not the port closed
+    }
     return [p for p in ports if p in closed]
 
 
@@ -384,19 +582,30 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
         _on_libvirt(run, req.target)
         _knock(req)
         return {}
+    if req.action == "node-open":
+        _image(run)  # fetched before the lock: it may take long
+        with _locked(store):
+            return _node_open(run, store, req)
+    if req.action == "node-close":
+        with _locked(store):
+            _node_close(run, store, req.workload)
+        return {}
     if not req.port:
         raise ValueError(f"{req.action} needs port")
     if req.action == "close":
-        _says(run, ["podman", "rm", "-f", "--time", "0",
-                    ingress.container_name(req.workload, req.port)])  # fmt: skip
-        _says(run, ["podman", "secret", "rm", ingress.config_name(req.workload, req.port)])
-        _shut(run, store, key)
+        with _locked(store):
+            _says(run, ["podman", "rm", "-f", "--time", "0",
+                        ingress.container_name(req.workload, req.port)])  # fmt: skip
+            _says(run, ["podman", "secret", "rm", ingress.config_name(req.workload, req.port)])
+            _shut(run, store, key)
         return {}
     if not (req.listen and req.listen_port and req.target and req.target_port):
         raise ValueError("open needs listen, listen_port, target and target_port")
     _on_libvirt(run, req.target)
-    _start(run, req)
-    return _open_port(run, store, key, req.listen, req.listen_port)
+    _image(run)
+    with _locked(store):
+        _start(run, req)
+        return _open_port(run, store, key, req.listen, req.listen_port)
 
 
 def cli() -> int:

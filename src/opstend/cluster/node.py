@@ -938,6 +938,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     async def heartbeat(body: dict[str, Any], request: Request) -> dict[str, Any]:
         if str(body.get("id")) != caller(request).node_id:
             raise HTTPException(403, "a node can only report about itself")
+        if request.client:
+            rt.seen_from[str(body.get("id"))] = request.client.host
         node = rt.store.get("node", str(body.get("id")))
         if node is None:
             raise HTTPException(404, "unknown node")

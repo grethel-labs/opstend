@@ -294,6 +294,17 @@ reservada en la red de libvirt, y esa red arranca sola. A los puertos UDP, y a u
 con dirección propia, no llegan otros equipos en una máquina de libvirt; la vista previa lo
 dice.
 
+La máquina es también un nodo de tu flota, y detrás de esa red solo su servidor podría llegar
+a ella. Por eso el servidor reenvía un puerto del 47500 al 47599 al puerto de clúster de la
+máquina, y los demás nodos llegan a ella allí, sea cual sea el que dirija. Solo pasan las
+direcciones de tus nodos: el reenviador cierra cualquier otra conexión, y un firewalld o ufw
+activo se abre solo para esas direcciones. Un nodo que entra o sale se añade a la lista o se
+quita de ella. La primera configuración de una máquina nueva también se hace desde su
+servidor, así que no se abre ningún puerto SSH en la red. El servidor necesita una versión de
+OpsTend capaz de hacerlo. El líder vuelve a probar cada cinco minutos un camino que funciona;
+tras tres fallos pide al servidor que lo configure de nuevo. Mientras no consiga llegar, la
+página del nodo lo dice.
+
 Una aplicación que se traslada a una máquina virtual de Proxmox VE conserva sus puertos en ese
 servidor del mismo modo. La máquina recibe su dirección por DHCP: resérvala en tu router; si
 no, la aplicación dejará de estar accesible cuando la dirección cambie.

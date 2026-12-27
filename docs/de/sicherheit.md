@@ -570,6 +570,16 @@ Nicht abgedeckt: die Signaturen von Zertifikaten (ECDSA, Ed25519), Web Push (P-2
 von seinem Standard festgelegt) und die Verschlüsselung von OpsTends eigenen
 Zustandskopien.
 
+Ein Knoten in einer virtuellen Maschine auf libvirt wird über einen Port seines Servers
+erreicht (47500 bis 47599). Dieser Port lässt nur die Adressen der Knoten der Flotte durch,
+und wer anruft, entscheidet der Cluster-Port weiterhin allein am Client-Zertifikat. Die
+Adressliste stammt aus dem, was die Flotte über ihre Knoten weiß, nie aus dem, was der Knoten
+in der Maschine über sich selbst sagt. Der Server richtet die neue Maschine ein: Er bekommt
+den einmaligen Einrichtungsschlüssel und das einmalige Beitrittstoken über die
+Standardeingabe. Neue Macht gibt ihm das nicht, denn die Platten seiner Maschinen kann ein
+Server ohnehin lesen. Ist ein Knoten mit einem Namen eingetragen, kommen auch die letzten
+Adressen dieses Namens durch (bis zu 8); es entscheidet weiterhin das Zertifikat.
+
 ## Was die Abkapselung nicht abdeckt
 
 - **VMs und Container, die du selbst** in Proxmox oder libvirt anlegst, nutzen deine

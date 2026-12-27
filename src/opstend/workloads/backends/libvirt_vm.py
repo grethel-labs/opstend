@@ -11,17 +11,21 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from opstend.adapters.runner import Runner
+from opstend.cluster.enrollment import ClusterCA
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.libvirt_vm import parse_domifaddr
+from opstend.logtext import one_line
 from opstend.workloads.backends import vm
-from opstend.workloads.backends.proxmox_vm import remove_on_server
+from opstend.workloads.backends.proxmox_vm import RuntimeFleet, remove_on_server
 from opstend.workloads.models import Workload
 
 NAME = "libvirt-vm"
@@ -76,6 +80,80 @@ def not_offered(
             packages=", ".join(packages),
         )
     return ""
+
+
+log = logging.getLogger("opstend.guests")
+
+
+class ServerFleet(RuntimeFleet):
+    """`Fleet` for a machine behind libvirt's NAT: whichever node leads, the server that
+    runs the machine does its first setup (`opstend libvirt-vm`), with the one-off key and
+    the join token on standard input. Once the node has joined, the server passes its
+    cluster port on to it (`guest_door`)."""
+
+    def __init__(self, rt: Any, leaving: str = "") -> None:
+        super().__init__(rt, command=COMMAND, leaving=leaving)
+        self._server = self._name = ""
+
+    async def on_server(
+        self, server: str, request: dict[str, Any], timeout: float
+    ) -> dict[str, Any]:
+        if request.get("action") == "create":
+            from opstend.workloads import guest_door
+
+            if not guest_door.can(self.rt.store, server):
+                name = str((self.rt.store.get("node", server) or {}).get("name") or server)
+                raise JobError(tr("Update OpsTend on {host} first.", host=name))
+            self._server, self._name = server, str(request.get("name") or "")
+        return await super().on_server(server, request, timeout)
+
+    async def _set_up(
+        self, action: str, address: str, host_key: str, private: str, timeout: float, **more: Any
+    ) -> None:
+        request = {
+            "action": action, "name": self._name, "address": address,
+            "host_key_public": host_key, "setup_private": private, **more,
+        }  # fmt: skip
+        await self.on_server(self._server, request, timeout)
+
+    async def first_boot(self, address: str, host_key: str, private: str) -> None:
+        await self._set_up("first-boot", address, host_key, private, 900)
+
+    async def join(self, name: str, address: str, host_key: str, private: str) -> dict[str, Any]:
+        from opstend.onboarding import linux
+        from opstend.workloads import guest_door
+
+        before = (self.rt.node_by_name(name) or {}).get("id")  # an earlier node's name
+        token = await self.rt.join_token()
+        try:
+            await self._set_up(
+                "install", address, host_key, private, 2000,
+                join=token, labels=list(vm.NODE_LABELS),
+            )  # fmt: skip
+            # The fleet learns what runs there only once it can reach the machine: the
+            # port comes first, then the wait for the host to report in.
+            joined = await linux._wait_for_record(self.rt, name)
+            await guest_door.open_new(self.rt, str(joined["id"]), self._server, address)
+            node = await linux._wait_for_node(self.rt, name)
+        except BaseException:
+            await inflight.to_the_end(self._take_back(name, before, token))
+            raise
+        return {"node_id": node["id"], "host_id": node["host_id"]}
+
+    async def _take_back(self, name: str, before: str | None, token: str) -> None:
+        """A setup that broke off leaves no token that still works and no node behind."""
+        done = {"op": "delete", "kind": "join_token", "id": ClusterCA.secret_hash(token)}
+        with contextlib.suppress(Exception):  # it runs out by itself (30 minutes)
+            await self.rt.write(done)
+        node = self.rt.node_by_name(name)
+        if node and node.get("id") != before:
+            try:
+                await self.rt.remove_node(str(node["id"]))
+            except Exception as exc:
+                log.warning("removing the node %s failed: %s", one_line(node["id"]), one_line(exc))
+
+    async def drop_setup_login(self, address: str, host_key: str, private: str) -> None:
+        await self._set_up("drop-login", address, host_key, private, 180)
 
 
 class LibvirtVmBackend(vm.GuestBackend):

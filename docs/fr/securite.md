@@ -573,6 +573,16 @@ un ordinateur quantique. Voici ce qu'utilise chaque connexion d'OpsTend :
 Non couvert : les signatures des certificats (ECDSA, Ed25519), Web Push (P-256, fixé
 par sa norme) et le chiffrement des copies d'état d'OpsTend lui-même.
 
+Un nœud dans une machine virtuelle libvirt est joint par un port de son serveur (47500 à
+47599). Ce port ne laisse passer que les adresses des nœuds de la flotte, et le port de
+cluster continue de décider qui appelle d’après le seul certificat client. La liste des
+adresses vient de ce que la flotte sait de ses nœuds, jamais de ce que le nœud de la machine
+dit de lui-même. Le serveur configure la nouvelle machine : il reçoit la clé de configuration
+à usage unique et le jeton d’adhésion à usage unique sur l’entrée standard. Cela ne lui donne
+aucun pouvoir nouveau, car un serveur peut de toute façon lire les disques de ses machines.
+Si un nœud est inscrit sous un nom, les dernières adresses de ce nom passent aussi (jusqu’à
+8) ; c’est toujours le certificat qui décide.
+
 ## Ce que l'isolation ne couvre pas
 
 - **Les VM et conteneurs que vous créez vous-même** dans Proxmox ou libvirt utilisent vos
