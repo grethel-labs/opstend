@@ -627,13 +627,15 @@ options:
 
 ```text
 usage: opstend carrier [-h] [--config CONFIG] [--node NODE] [--address ADDRESS]
-                       [--joined]
+                       [--vmid VMID] [--guest GUEST] [--joined]
 
 options:
   -h, --help         show this help message and exit
   --config CONFIG
   --node NODE        the node id the server will have
   --address ADDRESS  and its address
+  --vmid VMID        the Proxmox number of this guest
+  --guest GUEST      and its name there
   --joined           say whether it has joined
 ```
 

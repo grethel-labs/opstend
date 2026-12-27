@@ -534,6 +534,8 @@ join_server() {
 
 if [ "$CARRIED" != "no" ]; then
   if ANSWER="$(core_guest '{"action":"repair"}')"; then
+    say "no port of this server is forwarded to OpsTend's guest"
+    [ "$(printf '%s' "$ANSWER" | field updated)" != "True" ] || say "OpsTend in its guest is updated"
     [ "$CARRIED" != "yes" ] || join_server
     ADDR_OF_GUEST="$(printf '%s' "$ANSWER" | field address)"
     [ "$CARRIED" != "yes" ] || { say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"; exit 0; }

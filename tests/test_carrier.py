@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from opstend import carrier, secretstore
 from opstend.api.app import build_app
 from opstend.api.carrier_api import PATH
+from opstend.core.models import Guest, GuestKind
 from opstend.proxmox import core_guest as cg
 from opstend.workloads.models import Workload
 from test_openbao import bao, live, rt  # noqa: F401 - fixtures
@@ -33,7 +34,27 @@ def test_only_the_recorded_server_may_run_openbao_as_a_managed_node(rt, bao):  #
     rt.store.set_meta(carrier.META, json.dumps({"node": node["id"], "address": "192.0.2.77"}))
     assert secretstore.choose_host(rt, w, found)[0] is None  # its name alone: no
     rt.store.set_meta(carrier.META, json.dumps({"node": node["id"], "address": node["address"]}))
+    assert secretstore.choose_host(rt, w, found)[0] is None  # never heard from there
+    rt.seen_from[node["id"]] = "192.0.2.99"  # the code used on another machine
+    assert secretstore.choose_host(rt, w, found)[0] is None
+    rt.seen_from[node["id"]] = node["address"]
     assert secretstore.choose_host(rt, w, found)[0] == wanted
+
+
+def test_when_the_guest_moves_nothing_new_goes_to_the_old_server(rt, bao):  # noqa: F811
+    live(rt)
+    node = next(n for n in rt.fleet().nodes() if n.host_id)
+    rt.store.set_meta(
+        carrier.META, json.dumps({"node": node.id, "vmid": "100", "guest": "opstend-core"})
+    )
+    here = Guest(id="g", host_id=node.host_id, kind=GuestKind.LXC, native_id="100",
+                 name="opstend-core")  # fmt: skip
+    assert carrier.moved_to(rt.store, node, []) is None  # Proxmox does not say
+    assert carrier.moved_to(rt.store, node, [here]) is None
+    away = here.model_copy(update={"host_id": "proxmox:other"})
+    assert carrier.moved_to(rt.store, node, [away]) == "proxmox:other"
+    other = away.model_copy(update={"name": "something-else"})
+    assert carrier.moved_to(rt.store, node, [other]) is None
 
 
 def test_the_join_code_is_only_given_at_the_servers_own_door(rt):  # noqa: F811
@@ -78,6 +99,7 @@ def _server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, joins: bool):
             "mode": "new",
             "state": "running",
             "vmid": 100,
+            "name": "opstend-core",
             "address": "192.0.2.6",
         },
     )
@@ -89,7 +111,8 @@ def test_the_server_joins_with_a_code_from_the_guest(tmp_path: Path, monkeypatch
     assert cg.handle(cg.Request(action="join-server"), ctx) == {"joined": True, "already": False}
     token = tmp_path / "etc/opstend/secrets/join-token"
     assert token.read_text() == "opstend1.code\n" and token.stat().st_mode & 0o077 == 0
-    assert asked[0][-4:] == ["--node", "node-pve", "--address", "192.0.2.5"]
+    assert asked[0][-8:-4] == ["--node", "node-pve", "--address", "192.0.2.5"]
+    assert asked[0][-4:] == ["--vmid", "100", "--guest", "opstend-core"]
     assert "systemctl restart opstend.service" in did
     # once it is a member, running again changes nothing
     (tmp_path / "var/lib/opstend/cluster").mkdir(parents=True)

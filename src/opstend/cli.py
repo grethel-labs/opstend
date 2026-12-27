@@ -431,6 +431,8 @@ def build_parser() -> argparse.ArgumentParser:
     carry.add_argument("--config", default="/etc/opstend/opstend.yaml")
     carry.add_argument("--node", default="", help="the node id the server will have")
     carry.add_argument("--address", default="", help="and its address")
+    carry.add_argument("--vmid", default="", help="the Proxmox number of this guest")
+    carry.add_argument("--guest", default="", help="and its name there")
     carry.add_argument("--joined", action="store_true", help="say whether it has joined")
 
     island = sub.add_parser(
@@ -852,7 +854,12 @@ def _carrier(args: argparse.Namespace) -> int:
                 answer = client.get(url).raise_for_status()
                 print("yes" if answer.json()["joined"] else "no")
             else:
-                body = {"node": args.node, "address": args.address}
+                body = {
+                    "node": args.node,
+                    "address": args.address,
+                    "vmid": args.vmid,
+                    "guest": args.guest,
+                }
                 print(client.post(url, json=body).raise_for_status().json()["token"])
     except (OSError, httpx.HTTPError) as exc:
         print(f"could not ask OpsTend: {exc}", file=sys.stderr)

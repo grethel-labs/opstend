@@ -23,6 +23,8 @@ PATH = "/api/local/carrier"
 class Carrier(BaseModel):
     node: str = Field(pattern=r"^node-[A-Za-z0-9._-]{1,64}$")
     address: str = Field(pattern=r"^[0-9a-fA-F.:]{3,45}$")
+    vmid: str = Field(default="", pattern=r"^[0-9]{0,9}$")  # of OpsTend's guest
+    guest: str = Field(default="", pattern=r"^[A-Za-z0-9._-]{0,64}$")  # and its name
 
 
 def routes(app: FastAPI, rt: Runtime) -> None:
@@ -38,7 +40,7 @@ def routes(app: FastAPI, rt: Runtime) -> None:
     async def join_code(body: Carrier, request: Request) -> dict[str, str]:
         at_the_door(request)
         try:
-            token = await rt.join_token(trust="managed")
+            token = await rt.issue_join_token(trust="managed", ttl_minutes=carrier.CODE_MINUTES)
         except RuntimeError as exc:
             raise HTTPException(409, str(exc)) from exc
         await rt.write({"op": "meta", "key": carrier.META, "value": json.dumps(body.model_dump())})
@@ -52,7 +54,7 @@ def routes(app: FastAPI, rt: Runtime) -> None:
         here = any(
             n.id == found.get("node")
             and n.state == NodeState.HEALTHY
-            and carrier.is_carrier(rt.store, n)
+            and carrier.is_carrier(rt.store, n, rt.seen_from.get(n.id))
             for n in rt.fleet().nodes()
         )
         return {"node": found.get("node", ""), "joined": here}

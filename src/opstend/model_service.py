@@ -1087,7 +1087,10 @@ def overview(rt: Runtime) -> dict[str, Any]:
             "gpu": gpu_of(h),
         }
         for h in rt.store.list("host")
-        if h.get("platform") == "linux" and "podman" in (h.get("tags") or []) and h.get("address")
+        if h.get("platform") == "linux"
+        and "podman" in (h.get("tags") or [])
+        and h.get("address")
+        and (h.get("facts") or {}).get("id_ranges") is not False
     ]
     gateway = gateway_app(rt)
     return {

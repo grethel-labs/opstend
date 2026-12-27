@@ -972,7 +972,8 @@ def join_server(ctx: Ctx, req: Request) -> dict[str, Any]:
     node = read_config(lay).get("node") or {}
     code = gexec(
         ctx, st,
-        [OWN, "carrier", "--node", str(node["id"]), "--address", str(node["address"])],
+        [OWN, "carrier", "--node", str(node["id"]), "--address", str(node["address"]),
+         "--vmid", str(st["vmid"]), "--guest", str(st["name"])],
         timeout=120,
     ).strip()  # fmt: skip
     token = lay.etc / "secrets" / "join-token"
