@@ -1343,7 +1343,10 @@ def _container(entry: Workload) -> str:
 
 
 async def _load(
-    ctx: Ctx, entry: Workload, document: dict[str, Any], sending: Callable[[], Awaitable[None]]
+    ctx: Ctx,
+    entry: Workload,
+    document: dict[str, Any],
+    sending: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
     """Caddy checks the configuration, then loads it. Its own answer decides."""
     if not entry.host_id:
@@ -1355,7 +1358,7 @@ async def _load(
         ("validate", ["caddy", "validate", "--config", "-"]),
         ("reload", ["caddy", "reload", "--config", "-", "--address", caddy.ADMIN]),
     ):
-        if step == "reload":
+        if step == "reload" and sending:
             # From here on only the answer says what the entry has.
             await sending()
         res = await runner.run(
