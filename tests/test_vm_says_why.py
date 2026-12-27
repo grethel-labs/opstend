@@ -113,12 +113,43 @@ def check(address: str, **more: Any) -> dict[str, Any]:
 
 
 def test_the_server_names_its_gateway_and_refuses_an_address_in_use():
-    assert check("10.0.0.20/24") == {"gateway": "10.0.0.1"}
-    assert check("10.0.0.20/24", gateway="10.0.0.2") == {"gateway": "10.0.0.2"}
-    with pytest.raises(RuntimeError, match="already in use"):
-        check("10.0.0.8/24")
-    with pytest.raises(RuntimeError, match="not in its network"):
-        check("10.9.0.20/24")
+    assert check("10.0.0.20/24") == {"gateway": "10.0.0.1", "own": "10.0.0.5/24"}
+    assert check("10.0.0.20/24", gateway="10.0.0.2")["gateway"] == "10.0.0.2"
+    assert check("10.0.0.8/24")["refused"] == "in_use"
+    assert check("10.9.0.20/24")["refused"] == "gateway"
+
+
+@pytest.mark.parametrize(
+    ("why", "said"),
+    [("in_use", "already in use"), ("gateway", "not in the network"), ("no_gateway", "no gateway")],
+)
+def test_the_job_says_what_the_server_refused_in_a_sentence(why, said):
+    class Refusing(Fleet):
+        async def on_server(self, server, request, timeout):
+            await super().on_server(server, request, timeout)
+            return {"refused": why, "gateway": "192.0.2.1", "own": "192.0.2.5/24"}
+
+    fleet = Refusing()
+    with pytest.raises(JobError, match=said):
+        provision(backend(fleet=fleet), address="192.0.2.50/24")
+    assert [c[2] for c in fleet.calls] == ["check_address"]  # nothing was made
+
+
+@pytest.mark.parametrize(
+    ("address", "gateway", "said"),
+    [
+        ("10.0.0.20/24", "", ""),
+        ("10.9.0.20/24", "10.9.0.1", ""),
+        ("10.0.0.20/24", "10.9.0.1", "gateway"),
+        ("10.0.0.5/24", "", "already in use"),
+        ("10.0.0.20/24", "10.0.0.20", "already in use"),
+        ("10.9.0.20/24", "", "not in the network of this server"),
+    ],
+)
+def test_what_the_numbers_alone_show_is_said_before_a_job_is_made(address, gateway, said):
+    w = Workload(id="a", name="A", runtime="proxmox-vm", address=address, gateway=gateway)
+    refused = str(manager.address_refusal(w, ["10.0.0.5"]))
+    assert said in refused if said else refused == ""
 
 
 @pytest.mark.parametrize(

@@ -124,6 +124,24 @@ def address_of(interfaces: Any, mac: str) -> str:
     return ""
 
 
+def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
+    """What the server's check of a fixed address refused, for a person."""
+    if why == "no_gateway":
+        return tr("This server has no gateway the virtual machine could use. Name one.")
+    if why == "gateway":
+        return tr(
+            "The gateway {gateway} is not in the network of the address {address}. This "
+            "server has {own}: take a free address like it.",
+            gateway=checked.get("gateway", ""),
+            address=address,
+            own=checked.get("own", ""),
+        )
+    return tr(
+        "The address {address} is already in use. Choose a free one and install again.",
+        address=address,
+    )
+
+
 class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
@@ -185,6 +203,8 @@ class ProxmoxVmBackend(vm.GuestBackend):
             request = {"action": "check_address", "bridge": bridge, "address": address,
                        "gateway": gateway}  # fmt: skip
             checked = await self.fleet.on_server(server, request, 60)
+            if why := checked.get("refused"):
+                raise JobError(address_text(str(why), address, checked))
             gateway = str(checked.get("gateway") or gateway)
 
         done = await self.make_guest(

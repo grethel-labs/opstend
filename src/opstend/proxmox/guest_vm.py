@@ -306,16 +306,24 @@ class _Server:
 def check_address(req: Request, run: Run) -> dict[str, Any]:
     """Whether a fixed address somebody typed can work here, checked as the installer
     checks its own: two machines with one address would break both. Answers with the
-    gateway that goes with it (this server's own when none was named)."""
+    gateway that goes with it (this server's own when none was named), or with `refused`,
+    which the application's job says in its reader's language."""
     from opstend.proxmox import core_guest  # which makes its VM with this module
 
     server: Any = _Server(run)
     net = core_guest.host_network(server, req.bridge)
     net["gateway"] = req.gateway or net["gateway"]
+    said = {"gateway": net["gateway"], "own": f"{net['host']}/{net['prefix']}"}
     if not net["gateway"]:
-        raise RuntimeError("this server has no gateway the VM could use; name one")
-    core_guest.check_free(server, net, req.address)
-    return {"gateway": net["gateway"]}
+        return {**said, "refused": "no_gateway"}
+    face = ipaddress.IPv4Interface(req.address)
+    if ipaddress.IPv4Address(net["gateway"]) not in face.network:
+        return {**said, "refused": "gateway"}
+    try:
+        core_guest.check_free(server, net, req.address)
+    except core_guest.Refused:  # the address itself is a machine's (the API saw to its form)
+        return {**said, "refused": "in_use"}
+    return said
 
 
 def handle(

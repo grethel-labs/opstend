@@ -8,7 +8,7 @@ import ipaddress
 import json
 import re
 import secrets as pysecrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any
 
 from pydantic import Field
@@ -129,9 +129,10 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     return w
 
 
-def address_refusal(w: Workload) -> str:
+def address_refusal(w: Workload, server: Iterable[str] = ()) -> str:
     """Why the fixed address or gateway asked for would not be used; "" when it will be.
-    What a person typed is never dropped in silence."""
+    What a person typed is never dropped in silence, and what can be told from the numbers
+    alone (with the `server`'s own addresses) is told before a job is made."""
     if w.runtime == "libvirt-vm" and w.address:
         return tr(
             "A fixed address is not possible for this virtual machine: it is behind "
@@ -144,7 +145,37 @@ def address_refusal(w: Workload) -> str:
             "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
             "Leave the gateway empty."
         )
+    if w.runtime != "proxmox-vm" or not w.address:
+        return ""
+    face = ipaddress.IPv4Interface(w.address)
+    own = [ipaddress.IPv4Address(a) for a in server if _is_ipv4(a)]
+    if w.gateway and ipaddress.IPv4Address(w.gateway) not in face.network:
+        return tr(
+            "The gateway {gateway} is not in the network of the address {address}.",
+            gateway=w.gateway,
+            address=w.address,
+        )
+    if face.ip in own or str(face.ip) == w.gateway:
+        return tr(
+            "The address {address} is already in use. Choose a free one and install again.",
+            address=w.address,
+        )
+    if not w.gateway and own and not any(a in face.network for a in own):
+        return tr(
+            "{address} is not in the network of this server. Take a free address like "
+            "{own}, or name the gateway of that network.",
+            address=w.address,
+            own=own[0],
+        )
     return ""
+
+
+def _is_ipv4(value: str) -> bool:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def secret_placeholders(adapter: Adapter) -> dict[str, str]:

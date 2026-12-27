@@ -807,6 +807,18 @@ def routes(
         })  # fmt: skip
         return await job("", f"workload/{w.id}", [step], s.user, category="network")
 
+    def server_addresses(host_id: str | None) -> list[str]:
+        """The addresses a server itself holds, its own first."""
+        if not host_id:
+            return []
+        own = [str((rt.store.get("host", host_id) or {}).get("address") or "")]
+        own += [
+            str(b.get("address") or "").split("/")[0]
+            for b in rt.store.list("bridge")
+            if b.get("host_id") == host_id
+        ]
+        return [address for address in own if address]
+
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
         if rt.store.get(PURGE, workload_id) or (
             existing
@@ -934,7 +946,7 @@ def routes(
             result["problems"] = [*result["problems"], str(exc.detail)]
         if result["runtime"]:
             w.runtime = result["runtime"]
-        if refused := manager.address_refusal(w):
+        if refused := manager.address_refusal(w, server_addresses(result.get("host"))):
             result["problems"] = [*result["problems"], refused]
         if result["runtime"] == "proxmox-lxc":
             result["isolation"] = [
@@ -1183,7 +1195,7 @@ def routes(
         w.runtime = containers_api.chosen_runtime(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
-        if refused := manager.address_refusal(w):
+        if refused := manager.address_refusal(w, server_addresses(w.host_id)):
             raise HTTPException(409, refused)
         review_rules.install_default(rt, w)
         if failed and old is not None and old["id"] == w.id:
