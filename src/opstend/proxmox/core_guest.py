@@ -977,6 +977,9 @@ def join_server(ctx: Ctx, req: Request) -> dict[str, Any]:
     if member.exists():
         # it may have got that far in a run that was given up: its service runs from now on
         old_run(ctx, ["systemctl", "enable", "--now", lay.service], timeout=120)
+        # it needs a moment to be heard; a member that is not this carrier never says yes
+        with contextlib.suppress(Refused):
+            _wait(ctx, lambda: _has_joined(ctx, st), 120, "the server joining OpsTend")
         return {"joined": _has_joined(ctx, st), "already": True}
     node = read_config(lay).get("node") or {}
     code = gexec(

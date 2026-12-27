@@ -526,8 +526,13 @@ join_server() {
     return 0
   fi
   say "adding this server to the fleet (a minute or two)"
-  if core_guest '{"action":"join-server"}' >/dev/null; then
-    say "this server is part of the fleet; OpsTend adds its Proxmox VE by itself."
+  if JOINED="$(core_guest '{"action":"join-server"}')"; then
+    if [ "$(printf '%s' "$JOINED" | field joined)" = "True" ]; then
+      say "this server is part of the fleet; OpsTend adds its Proxmox VE by itself."
+    else
+      say "this server has its code, but OpsTend has not heard from it as part of the fleet yet."
+      say "Look under Hosts in a few minutes."
+    fi
   else
     say "this server COULD NOT JOIN. The reason is in the line above. OpsTend keeps working;"
     say "run this installer again to try once more."
