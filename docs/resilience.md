@@ -34,6 +34,9 @@ left here as the unfinished copy of a move that was cut off. Those stay
 stopped; everything else starts. If one belongs here after all (moved back, or the move
 given up), it is started as soon as the leader says so.
 
+While a backup is being written into an application, its containers have no restart
+rule: a computer that loses power then does not start the application on half the data.
+
 It only asks the other controllers, takes an answer only from the certificate of the one
 it asked, believes only the one that leads with a majority,
 and waits **at most 6 seconds**. An answer can only keep something from starting, never
