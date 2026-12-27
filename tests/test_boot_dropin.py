@@ -54,3 +54,9 @@ def test_rules_that_were_not_there_in_time_are_said_on_the_computer():
     ]
     (found,) = fleet.boot_notices(nodes)
     assert found.target == "linux:a" and found.id == "boot-rules:linux:a"
+
+
+def test_what_it_started_lives_on_when_the_unit_is_skipped():
+    """Podman leaves conmon in the unit's cgroup. A skipped unit is stopped at once: by
+    default systemd then kills all of it, 90 seconds after the boot."""
+    assert "\nKillMode=process\n" in SHIPPED.read_text()
