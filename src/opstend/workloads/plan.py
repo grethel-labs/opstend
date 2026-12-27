@@ -849,6 +849,12 @@ def volume_owners(w: Workload) -> dict[str, str]:
 LXC_PREFIX = "lxc:"
 
 
+def read_only_stopped(backend: Any) -> bool:
+    """Whether the data of `backend`'s units is readable only while they are stopped: a
+    Proxmox container's volumes are not on its server while it runs."""
+    return str(backend.name) == "proxmox-lxc"
+
+
 def bare_volume(w: Workload, volume: str) -> str:
     """`opstend-<id>-<name>` -> `<name>`."""
     prefix = f"opstend-{w.id}-"

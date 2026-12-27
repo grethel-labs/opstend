@@ -1883,6 +1883,7 @@
  "It runs this way now.": "Il fonctionne maintenant ainsi.",
  "It runs {count} VM or container.": "Elle fait tourner {count} VM ou conteneur.",
  "It runs {count} VMs and containers.": "Elles font tourner {count} VM et conteneurs.",
+ "It stops while its data is copied: a Proxmox container cannot be read while it runs.": "Elle s'arrête pendant la copie de ses données : un conteneur Proxmox ne peut pas être lu pendant qu'il tourne.",
  "It takes {size} MB, and its disk has {free} GB free. OpsTend removes entries only when you let it move finished years to a storage location (Settings, OpsTend backup). Or give this machine more disk space.": "Il occupe {size} Mo et son disque a {free} Go libres. OpsTend ne retire des entrées que si vous le laissez sortir les années terminées vers un emplacement de stockage (Paramètres, Sauvegarde OpsTend). Ou donnez plus d'espace disque à cette machine.",
  "It then runs on {host} again with the data it had before the change.": "Elle tourne ensuite de nouveau sur {host} avec les données d'avant le changement.",
  "It then runs on {host} again with the data it had before the change. What was written in the new place since is missing there; it is kept in the new place.": "Elle tourne ensuite de nouveau sur {host} avec les données d'avant le changement. Ce qui a été écrit depuis au nouvel emplacement y manque ; c'est conservé au nouvel emplacement.",

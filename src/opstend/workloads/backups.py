@@ -45,7 +45,13 @@ from opstend.workloads import copying, first_start, transfer
 from opstend.workloads.backends import Unknown, backend_for
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
-from opstend.workloads.plan import OPSTEND, Command, volume_owners, volume_ref
+from opstend.workloads.plan import (
+    OPSTEND,
+    Command,
+    read_only_stopped,
+    volume_owners,
+    volume_ref,
+)
 
 log = logging.getLogger("opstend.backups")
 
@@ -349,8 +355,7 @@ async def create(
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
     backend = backend_for(w)
-    # A Proxmox container's volumes are on its server only while it is stopped.
-    at_once = backend.name == "proxmox-lxc"
+    at_once = read_only_stopped(backend)
     refs = {v: volume_ref(backend, w, v, owner) for v, (_, owner) in volumes.items()}
     names = backend.units(w)
     was_running = w.state != WorkloadState.STOPPED
@@ -607,7 +612,7 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
             continue
         if not await backend.volume_exists(side.runner, source):
             continue
-        if backend.name == "proxmox-lxc":  # not readable while the application runs
+        if read_only_stopped(backend):  # not readable while the application runs
             staging.left.append(
                 {
                     "volume": name,

@@ -42,7 +42,7 @@ from opstend.workloads import apply_settings, ingress, manager, plan, volume_own
 from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Pull, Side, _address
-from opstend.workloads.plan import volume_owners, volume_ref
+from opstend.workloads.plan import read_only_stopped, volume_owners, volume_ref
 
 log = logging.getLogger("opstend.relocate")
 
@@ -518,8 +518,12 @@ async def relocate(
         source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
         target_maps = {v: await there.id_map(target.side.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
-        await tell(tr("Copying the data while the application runs"))
-        for volume in volumes:
+        # A Proxmox container's volumes are on its server only while it is stopped: there
+        # the data is copied once, in the pause.
+        at_once = read_only_stopped(backend)
+        if not at_once:
+            await tell(tr("Copying the data while the application runs"))
+        for volume in [] if at_once else volumes:
             out = await pull(
                 target.side.node_id,
                 owners[volume][0],
@@ -549,10 +553,11 @@ async def relocate(
                 target.side.node_id,
                 owners[volume][0],
                 source.node_id,
-                {"idmap": source_maps[volume], "previous": passes[volume]},
+                {"idmap": source_maps[volume]} | ({} if at_once else {"previous": passes[volume]}),
                 {"idmap": target_maps[volume], "into": owners[volume][1]},
             )
             stats["final_bytes"] += out["bytes"]
+            stats["bytes"] += out["bytes"] if at_once else 0
         if current.address:
             await _address(source.runner, "remove", current.address)
             old_address_removed = True

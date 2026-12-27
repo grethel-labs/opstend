@@ -265,6 +265,10 @@ class Relocate:
             "down": (
                 tr("It has no data to copy.")
                 if shown["stateless"]
+                else tr(
+                    "It stops while its data is copied: a Proxmox container cannot be read while it runs."
+                )
+                if shown["from"] == "proxmox-lxc"
                 else tr("Its data is copied while it runs; it stops only for the last changes.")
             ),
             "days": shown["old_copy"]["kept_days"],

@@ -913,3 +913,14 @@ async def test_the_host_of_the_new_place_is_said_before_anything_is_made_there()
     await relocate.relocate(w, old, target, None, Pulls(log), settle=0, placed=placed)
     assert position(log, "prepare") < position(log, "placed linux:b")
     assert position(log, "placed linux:b") < position(log, "b: podman create")
+
+
+async def test_data_that_cannot_be_read_while_it_runs_is_copied_once_while_stopped(monkeypatch):
+    monkeypatch.setattr(relocate, "read_only_stopped", lambda _backend: True)
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    await relocate.relocate(w, old, target_for(w, new), None, Pulls(log), settle=0)
+    copies = [x for x in log if x.startswith("copy ")]
+    assert copies and all(x.endswith("full") for x in copies)
+    assert position(log, "a: podman stop") < position(log, "copy ")
