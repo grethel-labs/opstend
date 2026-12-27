@@ -371,6 +371,13 @@ dillo su una macchina come root: `opstend node-address <node> <address>`. Un ind
 nome resta com’è e gli indirizzi IPv6 non vengono seguiti. Controlla tu il firewall di Proxmox VE, le
 regole del router e il certificato web: hanno le loro pagine e i loro lavori.
 
+Le applicazioni in ascolto sull’indirizzo della macchina vengono poi reinstallate, ciascuna con un
+proprio lavoro, così una che fallisce non ferma le altre. Una fallita viene ritentata tre volte; poi
+distribuiscila di nuovo dalla sua pagina. Vale anche per una flotta di un solo nodo. I servizi usati
+dalle applicazioni, l’ingresso pubblico e i nomi del Directory seguono il nuovo indirizzo. Un
+indirizzo che hai scritto tu (in un’impostazione di un’applicazione o come destinazione di una
+pubblicazione) resta come l’hai scritto.
+
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio
 (o che ne raggiunge altre direttamente); in una macchina libvirt anche con un indirizzo proprio,

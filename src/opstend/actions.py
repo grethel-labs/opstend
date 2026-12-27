@@ -2565,6 +2565,18 @@ def _guards_facts(s: Store) -> Any:
 
 
 def _follow_effect(store: Store, p: dict[str, Any]) -> str:
+    from opstend.cluster import follow
+
+    said = _followed(store, p)
+    apps = [] if p.get("workload") else follow.listening(store, follow.moves_of(p))
+    if not apps:
+        return said
+    names = ", ".join(str(w.get("name") or w["id"]) for w in apps)
+    then = tr("Then set up again, each by a job of its own: {apps}.", apps=names)
+    return joined([tr("{text}.", text=said), then], " ")
+
+
+def _followed(store: Store, p: dict[str, Any]) -> str:
     if len(found := p.get("moves") or {}) > 1:
         nodes = ", ".join(
             f"{_name(store, 'node', n)} {old} → {new}" for n, (old, new) in found.items()

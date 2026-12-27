@@ -101,7 +101,8 @@ class Fleet:
         return job
 
     def listed(self, open_only=False):
-        return [j for j, _ in self.jobs if not (open_only and j.state == JobState.REJECTED)]
+        over = (JobState.SUCCEEDED, JobState.FAILED, JobState.REJECTED)
+        return [j for j, _ in self.jobs if not (open_only and j.state in over)]
 
     def move(self, node, address):
         self.at = {a: n for a, n in self.at.items() if n != node} | {address: node}
@@ -148,29 +149,85 @@ async def test_a_moved_node_is_followed_after_it_stayed_there(fleet):
     await follow.apply(f.rt, job.steps[0].params, "policy")  # the next leader runs it again
 
 
-async def test_applications_that_listen_on_the_old_address_are_set_up_again(fleet):
-    f = fleet()
+def _apps(f, host="linux:b"):
     ports = [{"ports": [{"container": 80}]}]
-    f.docs["node"][1]["host_id"] = "linux:b"
-    f.docs["host"] = [{"id": "linux:b", "address": B}]
-    running = {"host_id": "linux:b", "state": "running", "services": ports}
+    node = f.docs["node"][-1 if len(f.docs["node"]) == 1 else 1]
+    node["host_id"] = host
+    f.docs["host"] = [{"id": host, "address": node["address"]}]
+    running = {"host_id": host, "state": "running", "services": ports}
     f.docs["workload"] = [
-        {"id": "web", **running},
+        {"id": "one", "name": "one", **running},
+        {"id": "two", "name": "two", **running},
+        {"id": "three", "name": "three", **running},
         {"id": "stopped", **running, "state": "stopped"},
         {"id": "everywhere", **running, "listen_all": True},
         {"id": "own", **running, "address": "10.1.0.90"},
         {"id": "quiet", **running, "services": [{"ports": []}]},
         {"id": "other", **running, "host_id": "linux:c"},
     ]
+
+
+def _again(f):
+    return [j for j, _ in f.jobs if j.steps[0].action == "workload.deploy"]
+
+
+async def test_each_application_on_the_old_address_is_set_up_by_a_job_of_its_own(fleet):
+    f = fleet()
+    _apps(f)
     f.move("node-b", B2)
     await f.report("node-b", B2)
     f.age()
     await f.report("node-b", B2)
     job = f.jobs[0][0]
-    assert [s.action for s in job.steps] == ["cluster.follow_address", "workload.deploy"]
-    assert job.steps[1].params == {"workload": "web", "host": "linux:b"}
+    assert [s.action for s in job.steps] == ["cluster.follow_address"]
     await follow.apply(f.rt, job.steps[0].params, "policy")
     assert f.rt.store.get("host", "linux:b")["address"] == B2  # before it reports itself
+    job.state = JobState.SUCCEEDED
+
+    await follow.rebind(f.rt)
+    first = _again(f)
+    assert [j.target for j in first] == ["workload/one", "workload/two", "workload/three"]
+    assert first[0].title == "Set up one again at its machine's new address"
+    assert first[0].steps[0].params == {"workload": "one", "host": "linux:b"}
+    await follow.rebind(f.rt)
+    assert len(_again(f)) == 3  # their jobs are open
+
+    first[0].state = first[2].state = JobState.SUCCEEDED
+    first[1].state = JobState.FAILED
+    for _ in range(3):
+        await follow.rebind(f.rt)
+    assert len(_again(f)) == 3  # not at once
+    for attempt in (2, 3):
+        pending = json.loads(f.metas[follow.REBINDS])
+        assert list(pending) == ["two"]
+        pending["two"]["after"] = 0
+        f.metas[follow.REBINDS] = json.dumps(pending)
+        await follow.rebind(f.rt)
+        assert len(_again(f)) == 2 + attempt
+        _again(f)[-1].state = JobState.FAILED
+        await follow.rebind(f.rt)
+    assert json.loads(f.metas[follow.REBINDS]) == {}  # left to a person on its page
+
+
+async def test_a_single_node_sets_its_applications_up_again(fleet):
+    f = fleet()
+    f.docs["node"] = f.docs["node"][:1]
+    _apps(f, host="linux:a")
+    f.move("node-a", "10.1.0.50")
+    await follow.apply(f.rt, {"node": "node-a", "old": A, "new": "10.1.0.50"}, "policy")
+    assert f.rt.store.get("host", "linux:a")["address"] == "10.1.0.50"
+    await follow.rebind(f.rt)
+    assert [j.target for j in _again(f)] == ["workload/one", "workload/two", "workload/three"]
+
+
+async def test_an_application_stopped_meanwhile_is_left_alone(fleet):
+    f = fleet()
+    _apps(f)
+    await follow.moved_machines(f.rt, {"node-b": (B, B2)})
+    for doc in f.docs["workload"]:
+        doc["state"] = "stopped"
+    await follow.rebind(f.rt)
+    assert _again(f) == [] and json.loads(f.metas[follow.REBINDS]) == {}
 
 
 async def test_a_job_for_a_person_says_why(fleet):
@@ -432,3 +489,22 @@ def test_the_command_is_for_root(capsys, monkeypatch):
     monkeypatch.setattr(moved.os, "geteuid", lambda: 1000)
     assert moved.command("/nowhere", "b", B2) == 1
     assert "root" in capsys.readouterr().err
+
+
+async def test_the_entry_lets_the_hub_in_from_its_new_address(fleet):
+    """The one source of an entry's rules that is a node's address: the VPN hub's."""
+    from opstend.entry.service import _tunnel_sources
+
+    f = fleet()
+    f.docs["node"][1]["host_id"] = "linux:b"
+    f.docs["vpn"] = [
+        {
+            "id": "site",
+            "hub_node": "node-b",
+            "peers": [{"node_id": "node-c", "address": "10.9.0.3"}],
+        }
+    ]
+    f.docs["node"][2]["host_id"] = "linux:c"
+    assert _tunnel_sources(f.rt.store, "linux:c", "linux:a")[1] == ["10.9.0.3", B]
+    await follow._record(f.rt, "node-b", B2)
+    assert _tunnel_sources(f.rt.store, "linux:c", "linux:a")[1] == ["10.9.0.3", B2]

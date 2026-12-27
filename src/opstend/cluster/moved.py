@@ -18,7 +18,7 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Collection, Iterable
+from collections.abc import Collection
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from opstend.cluster import addresses, follow
-from opstend.core.jobs import JobError, Step
+from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads import guest_door
@@ -364,27 +364,8 @@ async def _decide(rt: Runtime, asked: str) -> str:
     for n in moves:
         rt.moved_why.pop(n, None)
     reason = follow.why_a_person(rt, flapping, elsewhere)
-    await follow._propose(rt, first, params, safe=safe, then=_deploys(rt, moves), reason=reason)
+    await follow._propose(rt, first, params, safe=safe, reason=reason)
     return refused.get(asked, "proposed")
-
-
-def _hosts(rt: Runtime, node_ids: Iterable[str]) -> set[str]:
-    return {str(h) for n in node_ids if (h := (rt.store.get("node", n) or {}).get("host_id"))}
-
-
-def _deploys(rt: Runtime, node_ids: Iterable[str]) -> list[Step]:
-    """Running applications there that listen on the machine's address and not on every
-    one: their ports stay at the old address until they are set up again."""
-    hosts = _hosts(rt, node_ids)
-    return [
-        Step(action="workload.deploy", params={"workload": w["id"], "host": w["host_id"]})
-        for w in rt.store.list("workload")
-        if w.get("host_id") in hosts
-        and w.get("state") == "running"
-        and not w.get("address")
-        and not w.get("listen_all")
-        and any(s.get("ports") for s in w.get("services") or [])
-    ]
 
 
 async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
@@ -415,13 +396,8 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
         await follow._record(rt, node_id, new)
     recorded = json.loads(rt.store.meta("peers") or "{}") | urls
     await rt.write({"op": "meta", "key": "peers", "value": json.dumps(recorded)})
+    await follow.moved_machines(rt, moves)
     for node_id, (old, new) in moves.items():
-        # The machine's record says it before its own next report, for what is set up next.
-        for host_id in _hosts(rt, [node_id]):
-            host = rt.store.get("host", host_id)
-            if host and host.get("address") == old:
-                data = {**host, "address": new}
-                await rt.write({"op": "put", "kind": "host", "id": host_id, "data": data})
         for doc in rt.store.list("workload"):  # a machine OpsTend made: its record too
             guest = doc.get("guest") or {}
             if guest.get("node") == node_id and guest.get("address") == old:

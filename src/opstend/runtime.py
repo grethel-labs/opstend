@@ -1406,6 +1406,8 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.own, self), 60.0)))
+            again = partial(follow.rebind, self)
+            self._tasks.append(asyncio.create_task(self._loop(again, 20.0)))
             look = partial(moved.tick, self)
             self._tasks.append(
                 asyncio.create_task(

@@ -383,6 +383,13 @@ Eine als Name geschriebene Adresse bleibt, IPv6-Adressen wird nicht gefolgt. Fir
 Regeln deines Routers und das Webzertifikat prüfst du selbst: Dafür gibt es eigene Seiten und
 Aufträge.
 
+Anwendungen, die auf der Adresse des Rechners lauschen, werden danach neu aufgesetzt, jede durch
+einen eigenen Auftrag, damit eine gescheiterte keine andere aufhält. Eine gescheiterte wird dreimal
+versucht; danach stellst du sie auf ihrer Seite neu bereit. Das gilt auch für eine Flotte aus einem
+Knoten. Dienste, die deine Anwendungen nutzen, der öffentliche Eingang und die Namen im Directory
+folgen der neuen Adresse. Eine Adresse, die du selbst eingetippt hast (in einer Einstellung einer
+Anwendung oder als Ziel einer Veröffentlichung), bleibt, wie du sie geschrieben hast.
+
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst
 erreichen (oder die selbst andere direkt erreicht); in eine libvirt-Maschine außerdem mit

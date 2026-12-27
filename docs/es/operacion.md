@@ -368,6 +368,13 @@ dilo en una máquina como root: `opstend node-address <node> <address>`. Una dir
 nombre no se toca, y las direcciones IPv6 no se siguen. Revisa tú el cortafuegos de Proxmox VE, las
 reglas de tu router y el certificado web: tienen sus propias páginas y tareas.
 
+Las aplicaciones que escuchan en la dirección de la máquina se vuelven a instalar después, cada
+una con su propia tarea, para que una que falle no frene a las demás. Una fallida se intenta tres
+veces; después vuelve a desplegarla en su página. Vale también para una flota de un solo nodo. Los
+servicios que usan tus aplicaciones, la entrada pública y los nombres del Directory siguen la nueva
+dirección. Una dirección que escribiste tú (en un ajuste de una aplicación o como destino de una
+publicación) se queda como la escribiste.
+
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o
 que llega directamente a otras); a una máquina de libvirt también con una dirección propia, o

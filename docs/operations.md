@@ -409,6 +409,13 @@ written as a name is left alone, and IPv6 addresses are not followed. Check the 
 Proxmox VE, your router's rules and the web certificate yourself: their own pages and jobs
 do that.
 
+Applications that listen on the machine's address are then set up again, each by a job of its
+own, so that one that fails holds up no other. A failed one is tried three times; after that,
+deploy it again on its page. The same holds for a fleet of one node. Services your applications
+use, the public entry and the Directory's names follow the new address. An address you typed
+yourself (in a setting of an application or as the target of a publication) stays as you wrote
+it.
+
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that
 reaches them directly); into a libvirt machine also with an address of its own, or where
