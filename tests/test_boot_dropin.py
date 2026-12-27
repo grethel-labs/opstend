@@ -60,8 +60,14 @@ def test_rules_that_were_not_there_in_time_are_said_on_the_computer():
     assert found.target == "linux:a" and found.id == "boot-rules:linux:a"
 
 
-def test_the_distributions_unit_keeps_its_own_way_of_stopping():
-    assert "KillMode" not in SHIPPED.read_text()
+def test_one_container_that_does_not_start_takes_no_watcher_from_the_others():
+    """#983. The distribution's own stop stays: it runs while the unit is active, which
+    it now stays; only the processes that watch the containers are no longer ended. This
+    replaces a test that allowed no KillMode here at all, as long as nobody had measured
+    what a failed unit does to those processes and to stopping."""
+    text = SHIPPED.read_text()
+    assert "ExecStop" not in text
+    assert "\nKillMode=process\n" in text and "\nSuccessExitStatus=125\n" in text
 
 
 def test_our_unit_stops_what_it_started_as_the_distributions_would():

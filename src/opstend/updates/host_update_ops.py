@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import math
 import time
@@ -33,6 +34,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.updates")
 
 FAILED_UNITS = ["systemctl", "list-units", "--failed", "--plain", "--no-legend"]
+# What `podman-restart.service` starts at boot.
+ALWAYS = ["podman", "ps", "--all", "--filter", "restart-policy=always", "--format", "json"]
 SNAPPER_CREATE = ["--cleanup-algorithm", "number", "--print-number", "--description",
                   wb.SNAPPER_DESCRIPTION]  # fmt: skip
 
@@ -55,6 +58,47 @@ class HostUpdates:
             return None
         res = await machine.runner.run(FAILED_UNITS, check=False, timeout=60)
         return wb.parse_failed_units(res.stdout) if res.code == 0 else None
+
+    async def _containers(self, host_id: str) -> dict[str, tuple[bool, int]] | None:
+        """The containers that start with the machine and are not OpsTend's own (it looks
+        after those itself), by name: whether each runs, and when it was last started.
+        None where that cannot be told."""
+        machine = self.b.linux[host_id]
+        if not getattr(machine.facts, "podman", None):
+            return None
+        res = await machine.runner.run(ALWAYS, check=False, timeout=60)
+        if res.code != 0:
+            return None
+        try:
+            listed = json.loads(res.stdout or "[]")
+        except ValueError:
+            return None
+        return {
+            str((c.get("Names") or [c.get("Id", "")[:12]])[0]): (
+                c.get("State") == "running",
+                int(c.get("StartedAt") or 0),
+            )
+            for c in listed
+            if "opstend.workload" not in (c.get("Labels") or {})
+        }
+
+    async def _gone(self, host_id: str, before: dict[str, int]) -> list[str]:
+        """Which of the containers that ran before the update do not run and were not
+        started again since. One that was, and has ended in between (a task that is run
+        over and over), did start. They are started one after another after a restart:
+        it waits for them."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.b.reboot_patience
+        while True:
+            now = await self._containers(host_id) or {}
+            gone = sorted(
+                name
+                for name, (runs, started) in now.items()
+                if name in before and not runs and started <= before[name]
+            )
+            if not gone or loop.time() >= until:
+                return gone
+            await asyncio.sleep(min(self.b.poll, max(0.0, until - loop.time())))
 
     async def _wait(self, done: Any, patience: float) -> bool:
         """Look every `poll` seconds whether `done()` holds, for up to `patience`."""
@@ -240,6 +284,8 @@ class HostUpdates:
             await self._ready_for_snapshot(p)
         failed = await self._failed_units(host_id)
         found: dict[str, Any] = {"failed_before": sorted(failed) if failed is not None else None}
+        containers = await self._containers(host_id) or {}
+        found["running_before"] = {n: at for n, (runs, at) in containers.items() if runs}
         try:
             if p["way"] == wb.PROXMOX:
                 guest, adapter = self.b._guest(p["guest"])
@@ -275,7 +321,7 @@ class HostUpdates:
         return {
             "job": job,
             "way": p["way"],
-            **{k: v for k, v in found.items() if k != "failed_before"},
+            **{k: v for k, v in found.items() if k not in ("failed_before", "running_before")},
         }
 
     async def _ready_for_snapshot(self, p: dict[str, Any]) -> None:
@@ -415,6 +461,13 @@ class HostUpdates:
                 tr(
                     "After the update these services failed: {units}.",
                     units=", ".join(sorted(now - set(before))[:10]),
+                )
+            )
+        if gone := await self._gone(host_id, current.get("running_before") or {}):
+            raise RuntimeError(
+                tr(
+                    "After the update these containers did not run again: {names}.",
+                    names=", ".join(gone[:10]),
                 )
             )
         # Shown under the step, in the reader's language.

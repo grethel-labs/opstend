@@ -4,6 +4,8 @@ preview says so. Fakes stand in for Proxmox and the machine; the real paths are 
 in the lab (see the pull request that brought this).
 """
 
+import json
+
 import pytest
 
 from opstend import actions
@@ -574,3 +576,55 @@ async def test_a_new_leader_carries_the_update_on_after_the_old_one_lent_its_vot
     assert done.steps[0].state == StepState.ROLLED_BACK, "the vote comes back"
     assert pve.rolled == pve.taken and events[-1] == ("start", "wiki")
     assert store.get(lent_votes.KIND, "n1")["state"] == lent_votes.RETURNING
+
+
+# --- containers that are not OpsTend's ---------------------------------------------------
+
+
+class ContainerRunner(Runner):
+    async def run(self, argv, *, check=True, **kw):
+        if argv[:2] == ["podman", "ps"] and "restart-policy=always" in argv:
+            self.m.looked += 1
+            states = self.m.after(self.m.looked) if self.m.upgraded else {"web": "running"}
+            listed = [
+                {"Names": [n], "State": s, "StartedAt": self.m.started(n)}
+                for n, s in {**states, "off": "exited"}.items()
+            ]
+            own = {"Names": ["mine"], "State": "exited", "Labels": {"opstend.workload": "x"}}
+            return Result(argv, 0, json.dumps([*listed, own]), "")
+        return await super().run(argv, check=check, **kw)
+
+
+class ContainerMachine(Machine):
+    def __init__(self, after, started=lambda _name: 100):
+        super().__init__()
+        self.started = started
+        self.facts = HostFacts(manager="zypper", init="systemd", podman="5.4.2",
+                               os={"ID": "opensuse-leap"})  # fmt: skip
+        self.runner, self.after, self.looked = ContainerRunner(self), after, 0
+
+
+async def test_a_container_that_does_not_run_after_the_update_goes_back():
+    """Its unit no longer fails for it (#983): the containers themselves are looked at."""
+    store, machine = fleet(), ContainerMachine(lambda _n: {"web": "exited"})
+    pve = Proxmox(machine)
+    _, done = await update(store, engine_for(store, machine, pve))
+    assert done.state == JobState.ROLLED_BACK and len(pve.rolled) == 1
+    assert "did not run again: web." in done.steps[2].error
+
+
+async def test_containers_that_are_still_being_started_are_waited_for():
+    store = fleet()
+    machine = ContainerMachine(lambda n: {"web": "created" if n < 3 else "running"})
+    engine = engine_for(store, machine, Proxmox(machine))
+    BACKENDS[-1].poll = 0.01
+    _, done = await update(store, engine)
+    assert done.state == JobState.SUCCEEDED
+
+
+async def test_a_task_that_was_started_again_and_has_ended_is_no_failure():
+    store = fleet()
+    machine = ContainerMachine(lambda _n: {"web": "exited"})
+    machine.started = lambda _name: 200 if machine.upgraded else 100
+    _, done = await update(store, engine_for(store, machine, Proxmox(machine)))
+    assert done.state == JobState.SUCCEEDED
