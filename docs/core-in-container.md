@@ -13,6 +13,23 @@ then runs in a VM with its data on a second disk). `--core host` installs the co
 the server as before.
 If the container cannot be made, the installer falls back to the server and says so.
 
+OpsTend then has an address of its own: the installer's link names it, and that is where you
+open OpsTend and where other machines join it. The server's address does not lead to it.
+
+### An installation from before this was so
+
+Versions up to 1.168.9 also forwarded the server's ports 8443, 47471 and 51820 to the new
+container. Adding the server under Hosts then stopped OpsTend: it saved nothing any more.
+On the Proxmox server, this ends the forward:
+
+```sh
+systemctl disable opstend-core-forward && nft delete table ip opstend_core
+```
+
+After that OpsTend saves again and the server appears under Hosts within two minutes. If a job
+to add the server as Proxmox VE waits under **Pending decisions**, approve it. Use the container's
+address from then on.
+
 ## Container or VM
 
 The container is the default. A VM (`kind: vm` in `POST /api/core/move`, `--core vm` in the

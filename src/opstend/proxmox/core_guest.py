@@ -15,7 +15,8 @@ forward of the old address, and removing what is left.
   host holds (below). Returns at once; the work runs on the host, not in the controller
   that is being moved.
 - `status`, `back` (go back to the old controller), `remove`, `cleanup` (delete the old
-  copy once the hold time has passed, or now), `forward` (apply the forward again).
+  copy once the hold time has passed, or now), `forward` (apply the forward again; after a
+  new installation there is none, and one left there is removed).
 
 The way back works like "commit confirmed" on a router. Before the controller is
 stopped, a timer is set on the host. The host itself asks the new controller, every few
@@ -895,7 +896,8 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         for k in ("id", "vmid", "name", "address", "state", "version", "storage", "data_gb")
     }
     if req.mode == "new":
-        apply_forward(ctx, st, ctx.layout)
+        # no forward of this server's address: nobody knows OpsTend under it, and the
+        # server itself could not join any more, as its address would lead to the guest
         code = gexec(ctx, st, [OWN, "setup-code"], check=False).strip()
         out["setup_code"] = code
         out["url"] = f"https://{ip}:{WEB_PORT}/#/setup?code={code}"
@@ -1586,7 +1588,10 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
     if req.action == "remove":
         return remove(ctx, req)
     st = load(ctx, req.id)
-    apply_forward(ctx, st, ctx.layout)
+    if st.get("mode") == "new":
+        drop_forward(ctx)
+    else:
+        apply_forward(ctx, st, ctx.layout)
     return {"state": st.get("state")}
 
 
