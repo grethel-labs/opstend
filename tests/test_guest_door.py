@@ -1,6 +1,7 @@
 """A node inside a virtual machine on libvirt is behind NAT: its server passes its cluster
 port on to it, and lets only the addresses of the fleet's nodes through (#926)."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -60,7 +61,7 @@ def fleet(monkeypatch, *, answer=None):
     monkeypatch.setattr(guest_door, "_gets_through", through_)
     monkeypatch.setattr(guest_door.guest_reach, "ask", ask)
     monkeypatch.setattr(guest_door.guest_reach, "side_of", lambda rt, host: (host, None))
-    return SimpleNamespace(store=store, write=write, seen_from={}), asked
+    return SimpleNamespace(store=store, write=write, seen_from={}, doors=guest_door.Doors()), asked
 
 
 def peers(rt):
@@ -195,7 +196,11 @@ async def test_the_fleet_is_pointed_at_the_port_only_once_the_leader_gets_throug
     await guest_door.reconcile(rt)
     # it keeps running as today: the old address stays
     assert peers(rt)["opr-mqtt"] == "https://192.168.122.50:47471"
-    assert guest_door.state(rt.store, "opr-mqtt") == {"server": "server", "shut": True}
+    assert guest_door.state(rt.store, "opr-mqtt") == {
+        "server": "server",
+        "shut": True,
+        "open": True,
+    }
     await guest_door.reconcile(rt)
     await guest_door.reconcile(rt)
     assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500" and len(asked) == 1
@@ -210,7 +215,11 @@ async def test_a_way_that_is_not_through_without_a_firewall_is_said_without_a_jo
 
     monkeypatch.setattr(guest_door, "_gets_through", probe)
     await guest_door.reconcile(rt)
-    assert guest_door.state(rt.store, "opr-mqtt") == {"server": "server", "shut": False}
+    assert guest_door.state(rt.store, "opr-mqtt") == {
+        "server": "server",
+        "shut": False,
+        "open": False,
+    }
 
 
 @pytest.mark.parametrize("approved_by", ["policy", "", "labadmin"])
@@ -250,3 +259,158 @@ async def test_the_job_names_the_server_the_port_and_who_gets_through(monkeypatc
     said = str(actions._node_port_effect(rt.store, {"node": "opr-mqtt"}))
     for part in ("47500", "server", "10.0.0.1, 10.0.0.2", "opr-mqtt"):
         assert part in said
+
+
+def names(monkeypatch, answers):
+    """DNS as `answers` says it: a list of addresses, or an error, for each question."""
+
+    async def lookup(name):
+        found = answers[0] if len(answers) == 1 else answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    monkeypatch.setattr(guest_door, "_lookup", lookup)
+
+
+async def test_a_name_that_stops_resolving_keeps_its_addresses(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    rt.store.kinds["node"][1]["address"] = "other.lan"
+    names(monkeypatch, [["10.0.0.7"], OSError("no answer")])
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    assert "10.0.0.7" in asked[0]["sources"] and len(asked) == 1
+
+
+async def test_answers_that_take_turns_do_not_remake_the_forwarder_each_round(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    rt.store.kinds["node"][1]["address"] = "other.lan"
+    names(monkeypatch, [["10.0.0.7"], ["10.0.0.8"], ["10.0.0.7"], ["10.0.0.8"], ["10.0.0.7"]])
+    for _ in range(5):
+        await guest_door.reconcile(rt)
+    assert len(asked) == 2 and {"10.0.0.7", "10.0.0.8"} <= set(asked[-1]["sources"])
+
+
+async def test_a_server_that_hangs_holds_up_neither_the_round_nor_other_servers(monkeypatch):
+    rt, _asked = fleet(monkeypatch)
+    rt.store.kinds["node"] += [
+        node("server2", "10.0.0.3", features=[guest_door.FEATURE]),
+        node("opr-wiki", "192.168.122.60", labels={"role": "guest-vm"}),
+    ]
+    rt.store.kinds["workload"].append(
+        {"id": "wiki", "guest": {"kind": "libvirt-vm", "node": "opr-wiki", "server": "server2",
+                                 "address": "192.168.122.60"}}
+    )  # fmt: skip
+    answering = guest_door.guest_reach.ask
+    hung = asyncio.Event()
+    stuck = []
+
+    async def ask(side, **request):
+        if side == "linux:server":
+            stuck.append(request)
+            await hung.wait()
+        return await answering(side, **request)
+
+    monkeypatch.setattr(guest_door.guest_reach, "ask", ask)
+    guest_door.tick(rt)
+    await asyncio.sleep(0.01)
+    guest_door.tick(rt)
+    await asyncio.sleep(0.01)
+    assert peers(rt)["opr-wiki"] == "https://10.0.0.3:47500"
+    assert len(stuck) == 1
+    hung.set()
+    await asyncio.gather(*rt.doors.tasks)
+
+
+async def test_a_way_once_through_is_tried_again_and_healed(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    now, through, tried = [1000.0], [True], []
+
+    async def probe(*a):
+        tried.append(1)
+        return through[0]
+
+    monkeypatch.setattr(guest_door, "_now", lambda: now[0])
+    monkeypatch.setattr(guest_door, "_gets_through", probe)
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    assert len(tried) == 1  # not every round
+    now[0] += guest_door.RECHECK_S
+    through[0] = False
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    assert len(asked) == 1 and guest_door.state(rt.store, "opr-mqtt") is None
+    await guest_door.reconcile(rt)  # the third miss: the server is asked to set it up again
+    assert len(asked) == 2 and guest_door.state(rt.store, "opr-mqtt") is not None
+    await guest_door.reconcile(rt)
+    assert len(asked) == 2  # and not every round after
+    through[0] = True
+    await guest_door.reconcile(rt)
+    assert guest_door.state(rt.store, "opr-mqtt") is None
+
+
+async def test_nothing_is_said_of_a_way_while_its_server_does_not_answer(monkeypatch):
+    rt, _ = fleet(monkeypatch)
+    now = [1000.0]
+    monkeypatch.setattr(guest_door, "_now", lambda: now[0])
+    await guest_door.reconcile(rt)
+
+    async def no(*a):
+        return False
+
+    async def away(side, **request):
+        raise ConnectionError("away")
+
+    monkeypatch.setattr(guest_door, "_gets_through", no)
+    monkeypatch.setattr(guest_door.guest_reach, "ask", away)
+    now[0] += guest_door.RECHECK_S
+    for _ in range(5):
+        await guest_door.reconcile(rt)
+    assert guest_door.state(rt.store, "opr-mqtt") is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "approved", "can_open"),
+    [
+        ({"opened": False}, False, True),
+        ({"opened": False, "refused": True}, False, False),
+        ({"opened": False, "refused": True}, True, False),
+        ({"opened": True}, True, False),
+    ],
+)
+async def test_why_the_way_is_shut_is_said_and_when_a_job_helps(
+    monkeypatch, answer, approved, can_open
+):
+    rt, _ = fleet(monkeypatch, answer={"firewall": "ufw", **answer})
+
+    async def no(*a):
+        return False
+
+    monkeypatch.setattr(guest_door, "_gets_through", no)
+    await guest_door.reconcile(rt, approved=frozenset({"opr-mqtt"} if approved else ()))
+    found = guest_door.state(rt.store, "opr-mqtt")
+    assert found["open"] is can_open
+    assert found["shut"] is (can_open or bool(answer.get("refused")))
+
+
+async def test_a_machine_on_another_server_loses_the_way_through_the_old_one(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    await guest_door.reconcile(rt)
+    rt.store.kinds["node"].append(node("server2", "10.0.0.3", features=[guest_door.FEATURE]))
+    rt.store.kinds["workload"][0]["guest"]["server"] = "server2"
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    closed = [r for r in asked if r["action"] == "node-close"]
+    assert closed == [{"action": "node-close", "workload": "opr-mqtt"}]
+    assert list(json.loads(rt.store.meta(guest_door.META))) == ["opr-mqtt"]
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.3:47500"
+
+
+async def test_ports_that_applications_publish_on_the_server_are_not_taken(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    rt.store.kinds["workload"].append(
+        {"id": "web", "host_id": "linux:server", "host_ports": {"80/tcp": 47501},
+         "services": [{"ports": [{"container": 80}, {"container": 47500}]}]}
+    )  # fmt: skip
+    await guest_door.reconcile(rt)
+    assert asked[0]["taken"] == [47500, 47501]

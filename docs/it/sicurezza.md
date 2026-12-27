@@ -556,6 +556,14 @@ quantistico. Ecco che cosa usa ogni connessione di OpsTend:
 Non coperto: le firme dei certificati (ECDSA, Ed25519), Web Push (P-256, fissato dal
 suo standard) e la cifratura delle copie dello stato di OpsTend stesso.
 
+Un nodo in una macchina virtuale su libvirt si raggiunge tramite una porta del suo server (da
+47500 a 47599). Quella porta lascia passare solo gli indirizzi dei nodi della flotta, e chi
+chiama lo decide ancora la porta di cluster soltanto dal certificato client. L’elenco degli
+indirizzi nasce da ciò che la flotta sa dei suoi nodi, mai da ciò che il nodo nella macchina
+dice di sé. Il server configura la macchina nuova: riceve la chiave di configurazione monouso
+e il token di adesione monouso sullo standard input. Questo non gli dà alcun potere nuovo,
+perché un server può comunque leggere i dischi delle sue macchine.
+
 ## Che cosa l'isolamento non copre
 
 - **VM e container che crei tu stesso** in Proxmox o libvirt usano le tue reti come le

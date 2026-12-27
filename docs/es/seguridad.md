@@ -554,6 +554,15 @@ Esto es lo que usa cada conexión de OpsTend:
 No cubierto: las firmas de los certificados (ECDSA, Ed25519), Web Push (P-256, fijado
 por su estándar) y el cifrado de las copias de estado del propio OpsTend.
 
+A un nodo en una máquina virtual de libvirt se llega por un puerto de su servidor (del 47500
+al 47599). Ese puerto solo deja pasar las direcciones de los nodos de la flota, y quién llama
+lo sigue decidiendo el puerto de clúster únicamente por el certificado de cliente. La lista
+de direcciones sale de lo que la flota sabe de sus nodos, nunca de lo que el nodo de la
+máquina dice de sí mismo. El servidor configura la máquina nueva: recibe la clave de
+configuración de un solo uso y el token de unión de un solo uso por la entrada estándar. Eso
+no le da ningún poder nuevo, porque un servidor puede leer de todos modos los discos de sus
+máquinas.
+
 ## Lo que el aislamiento no cubre
 
 - **Las VM y los contenedores que creas tú mismo** en Proxmox o libvirt usan tus redes tal

@@ -256,11 +256,14 @@ def _open_port(
     else:
         rules, to = _ufw_rules(run), _ufw_rule(note)[-3]
         theirs = rules.get((to, port)) or rules.get((f"{to}<{source}", port))
+        if source and rules.get(("any", port)) in _REFUSING:
+            theirs = rules["any", port]  # it comes first: a rule of ours would do nothing
         missing = [] if theirs else ["rule"]
         # One that denies was made so by a person, over ours too: it is left as it is.
         ours = not theirs or (old is not None and theirs == "allow")
     if not ours:
-        return {"firewall": found, "opened": False}
+        refused = found == "ufw" and {theirs, rules.get(("any", port))} & set(_REFUSING)
+        return {"firewall": found, "opened": False} | ({"refused": True} if refused else {})
     _write(store, {**_read(store), key: note})
     for kept in missing:
         if found == "ufw":
@@ -366,7 +369,7 @@ def _node_open_ports(run: Run, store: Path, key: str, req: Request, port: int) -
     return {
         "firewall": found[0]["firewall"] if found else firewall(run),
         "opened": bool(found) and all(one["opened"] for one in found),
-    }
+    } | ({"refused": True} if any(one.get("refused") for one in found) else {})
 
 
 def _node_close(run: Run, store: Path, node: str) -> None:

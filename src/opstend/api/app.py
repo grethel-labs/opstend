@@ -2355,7 +2355,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             server=name_of_node(found["server"]),
             **said,
         )
-        return {"text": text, "open": True}
+        return {"text": text, "open": found["open"]}
 
     def name_of_node(node_id: str) -> str:
         return str((rt.store.get("node", node_id) or {}).get("name") or node_id)
@@ -2363,7 +2363,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     @app.post("/api/cluster/nodes/{node_id}/port")
     async def open_node_port(node_id: str, s: Session = Depends(admin)) -> Any:
         """One job that opens the server's firewall for a node in one of its machines."""
-        if not (guest_door.state(rt.store, node_id) or {}).get("shut"):
+        if not (guest_door.state(rt.store, node_id) or {}).get("open"):
             raise HTTPException(409, tr("No firewall keeps the way to this node shut."))
         created = await rt.engine.preview(
             Job(

@@ -462,3 +462,12 @@ def test_a_refusal_of_one_sender_does_not_count_as_a_closed_port(store):
     machine = Machine("ufw")
     machine.rules[("any<192.0.2.9", 1883)] = ("deny", "not this one")
     assert hf.handle(request("look", ports=[1883]), machine, store)["blocked"] == []
+
+
+@pytest.mark.parametrize("where", ["from", "everyone"])
+def test_a_node_port_a_rule_of_the_person_refuses_is_said_as_refused(store, where):
+    machine = Machine("ufw")
+    key = "10.0.0.1<10.0.0.2" if where == "from" else "any"
+    machine.rules[(key, 47500)] = ("deny", "no")
+    found = hf.handle(node_request(sources=["10.0.0.2"]), machine, store)
+    assert found.get("refused") is True

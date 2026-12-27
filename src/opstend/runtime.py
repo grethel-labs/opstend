@@ -454,6 +454,7 @@ class Runtime:
         self.audit = AuditLog(":memory:" if demo else data / "audit.db")
         # Where the heartbeats of the other nodes arrive from (see workloads.guest_door).
         self.seen_from: dict[str, str] = {}
+        self.doors = guest_door.Doors()
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
         if joined.get("peers") and not self.store.meta("peers"):
@@ -3284,7 +3285,7 @@ class Runtime:
             await refile.refile(self)  # a sandbox's secrets follow the application (#878)
         # A fresh host can still join a fleet whose provider is already running.
         if not self.demo:
-            await guest_door.reconcile(self)  # nodes in virtual machines on libvirt (#926)
+            guest_door.tick(self)  # nodes in virtual machines on libvirt (#926)
         configured = self.demo or not self.fresh()
         if configured:
             await vulndata.settle(self)
