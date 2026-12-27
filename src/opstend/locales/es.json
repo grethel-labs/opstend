@@ -1935,6 +1935,7 @@
  "Its original is gone. Create it anew with protection and a user range of its own; its data moves there. Or remove it and keep the volumes.": "Su original ya no existe. Vuelve a crearla con protección y un rango de usuarios propio; sus datos pasan allí. O elimínala y conserva los volúmenes.",
  "Its own interface opens here once one of its ports is published.": "Su propia interfaz se abre aquí en cuanto se publique uno de sus puertos.",
  "Its passwords and keys stay, so that the backups can be used.": "Sus contraseñas y claves se quedan para que las copias se puedan usar.",
+ "Its passwords and keys stay.": "Sus contraseñas y claves se conservan.",
  "Its release {tag} has no adapter for OpsTend.": "Su versión {tag} no tiene adaptador para OpsTend.",
  "Its rules are not applied.": "Sus reglas no se aplican.",
  "Its second factor was turned off: set it up again after signing in.": "Su segundo factor se desactivó: vuelve a configurarlo después de iniciar sesión.",

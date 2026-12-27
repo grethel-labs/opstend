@@ -13,7 +13,7 @@ from opstend.core.store import Store
 from opstend.i18n import said, tr, trn
 from opstend.workloads import backends, guest_reach, guests, relocate, relocate_job
 from opstend.workloads.backends import VM_RUNTIMES, libvirt_vm, proxmox_vm, runtime_of
-from opstend.workloads.models import Environment, Workload
+from opstend.workloads.models import Environment, Workload, WorkloadState
 
 
 def old_copy(store: Store, w: Workload) -> relocate.Relocation | None:
@@ -78,6 +78,12 @@ def goes(store: Store, workload_id: str, purge: bool, backups: bool) -> list[str
             out.append(tr("Its data folders stay: {names}.", names=", ".join(volumes)))
         if machine:
             out.append(tr("Its virtual machine {machine} stays, switched off.", machine=machine))
+        if copies:
+            out.append(
+                trn("{count} backup of it stays.", "{count} backups of it stay.", count=copies)
+            )
+        if keys:
+            out.append(tr("Its passwords and keys stay."))
         if (volumes or machine) and not sandbox:
             out.append(
                 tr(
@@ -93,7 +99,7 @@ def goes(store: Store, workload_id: str, purge: bool, backups: bool) -> list[str
     )
     if names:
         out.append(tr("These names no longer lead to it: {names}.", names=", ".join(names)))
-    if any(s.ports for s in w.services):
+    if w.state != WorkloadState.REMOVED and any(s.ports for s in w.services):
         out.append(tr("The firewall rules OpsTend made for its ports are removed."))
     return out
 

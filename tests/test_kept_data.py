@@ -322,3 +322,19 @@ def test_the_day_of_the_removal_is_written_as_the_language_writes_days(demo, lan
     assert demo.put("/api/session/lang", json={"lang": lang}).status_code == 200
     job = demo.post("/api/workloads", json=request).json()
     assert shown in demo.get(f"/api/jobs/{job['id']}").json()["job"]["reason"]
+
+
+def test_keeping_the_data_also_says_that_backups_and_passwords_stay(demo):
+    removed_with_data(demo)
+    put(demo, "backup", "b1", {"id": "b1", "workload_id": "safe"})
+    job = demo.post("/api/workloads/safe/actions", json={"action": "remove"}).json()
+    said = job["steps"][0]["effect"]
+    assert "1 backup of it stays" in said and "Its passwords and keys stay." in said
+
+
+def test_an_application_already_removed_has_no_firewall_rules_left_to_take_away(demo):
+    removed_with_data(demo)
+    said = demo.post(
+        "/api/workloads/safe/actions", json={"action": "remove", "purge": True, "backups": False}
+    ).json()["steps"][0]["effect"]
+    assert "firewall rules" not in said
