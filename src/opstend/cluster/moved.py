@@ -151,11 +151,11 @@ async def _report(rt: Runtime, shown: list[tuple[str, int, str]]) -> None:
         return
     body = {"node": me, "addresses": cards}
     others = {n: url for n, url in peers(rt).items() if n != me}
+    # A leader that moved tells them too: they dial it at the old address until they hear.
+    told = (_tell(rt, n, url, body) for n, url in others.items())
+    replies: list[dict[str, str] | None] = list(await asyncio.gather(*told))
     if rt.raft.has_quorum and rt.raft.leader_id == me:
-        replies: list[dict[str, str] | None] = [await receive(rt, me, cards[0], body)]
-    else:
-        told = (_tell(rt, n, url, body) for n, url in others.items())
-        replies = list(await asyncio.gather(*told))
+        replies = [await receive(rt, me, cards[0], body)]
     said = [r for r in replies if r]
     # The leader's word counts; without one, whatever says most.
     order = ("open", "proposed", "settling", "taken", "never", "too-old", "leader-too-old")
