@@ -5,7 +5,6 @@ only where every check passes and the owner's rule for following addresses allow
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import json
 import logging
@@ -157,15 +156,15 @@ async def tick(rt: Runtime) -> None:
             log.info("looking for %s: %s", one_line(node_id), one_line(exc))
 
 
-async def _interfaces() -> list[tuple[str, int]]:
+async def _interfaces(rt: Runtime) -> list[tuple[str, int]]:
     """The IPv4 addresses of this machine's interfaces, with their prefix."""
-    process = await asyncio.create_subprocess_exec(
-        "ip", "-j", "-4", "addr", "show", "scope", "global", stdout=asyncio.subprocess.PIPE
+    # Through the agent: the service's own system call filter does not let `ip` run.
+    found = await rt.runner_for(rt.config.node.id).run(
+        ["ip", "-j", "-4", "addr", "show", "scope", "global"]
     )
-    out, _ = await process.communicate()
     return [
         (str(a["local"]), int(a["prefixlen"]))
-        for link in json.loads(out or "[]")
+        for link in json.loads(found.stdout or "[]")
         for a in link.get("addr_info", [])
         if "local" in a
     ]
@@ -184,7 +183,7 @@ async def own(rt: Runtime) -> None:
         ipaddress.IPv4Address(old)
     except ValueError:
         return  # a name: whatever it leads to is meant
-    shown = await _interfaces()
+    shown = await _interfaces(rt)
     if not shown or any(a == old for a, _ in shown):
         return
     near = [a for a, n in shown if ipaddress.ip_address(old) in _network(a, n)]
@@ -269,7 +268,7 @@ async def _record(rt: Runtime, node_id: str, new: str) -> None:
 async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     node_id, old, new = str(params["node"]), str(params["old"]), str(params["new"])
     if rt.my_address() == old:
-        shown = await _interfaces()
+        shown = await _interfaces(rt)
         here = {a for a, _ in shown}
         if old in here or new not in here:
             raise JobError(tr("The machine changed since this was proposed."))

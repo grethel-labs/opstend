@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from opstend import agent_rules
 from opstend.cluster import addresses, follow
 from opstend.core.jobs import PERSON, JobError
 from opstend.core.policy import Autonomy, Category, Governor, Policy
@@ -190,7 +191,7 @@ def alone(monkeypatch, *, interfaces, level=None, old="10.0.0.5"):
     rt.config = SimpleNamespace(node=SimpleNamespace(id="solo"))
     rt.my_address = lambda: old
 
-    async def shown():
+    async def shown(rt_):
         return interfaces
 
     monkeypatch.setattr(follow, "_interfaces", shown)
@@ -299,3 +300,22 @@ async def test_no_application_is_set_up_again_without_need(monkeypatch, given):
     await follow.tick(rt)
     ((job, _),) = jobs
     assert [s.action for s in job.steps] == ["cluster.follow_address"]
+
+
+async def test_a_single_node_asks_the_agent_for_its_addresses():
+    # The service's own system call filter kills `ip` (seen live): only the agent runs it.
+    asked = []
+
+    class Runner:
+        async def run(self, argv):
+            asked.append(argv)
+            links = [{"addr_info": [{"local": NEW, "prefixlen": 24}]}]
+            return SimpleNamespace(stdout=json.dumps(links))
+
+    rt = SimpleNamespace(
+        config=SimpleNamespace(node=SimpleNamespace(id="solo")),
+        runner_for=lambda node_id: Runner(),
+    )
+    assert await follow._interfaces(rt) == [(NEW, 24)]
+    assert asked == [["ip", "-j", "-4", "addr", "show", "scope", "global"]]
+    agent_rules.check("ip", asked[0][1:])
