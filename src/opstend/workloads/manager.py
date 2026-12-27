@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import Field
 
 from opstend import i18n
-from opstend.adapters.runner import CommandError, Runner
+from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.core import inflight, journal
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
@@ -21,6 +21,7 @@ from opstend.secrets import Vault
 from opstend.workloads import (
     guest_forward,
     hashed,
+    hostprep,
     ingress,
     prep_diagnostics,
     pulling,
@@ -446,6 +447,8 @@ async def execute(
         with inflight.stoppable(cmd.stoppable):
             if podman_backend.is_pull(cmd.argv):
                 res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
+            elif cmd.argv[:1] == [OPSTEND] and cmd.argv[1:] in PREPARES:
+                res = await _when_free(run, host_name or tr("this host"))
             else:
                 res = await run()
         if res.code != 0 and cmd.volume and cmd.check:
@@ -547,6 +550,37 @@ def _engine_failure(step: str, said: str, host: str) -> str:
     )
     more = tr("Everything Podman said is listed under this step.")
     return i18n.joined([t for t in (what, _advice(said, host), more) if t], " ")
+
+
+# The commands that may install packages, and so meet another installation.
+PREPARES = (["prepare-containers"], ["isolate"])
+
+
+async def _when_free(run: Callable[[], Awaitable[Result]], host: str) -> Result:
+    """`run`, again for as long as somebody else is installing on the host, and at most
+    `hostprep.LOCK_WAIT_S`. The job says what it waits for, and can be ended meanwhile:
+    nothing of it runs on the host between two attempts."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + hostprep.LOCK_WAIT_S
+    told = False
+    try:
+        while True:
+            res = await run()
+            if res.code != hostprep.PackageFailure.BUSY or loop.time() >= deadline:
+                return res
+            if not told:
+                told = True
+                await inflight.tell(
+                    tr(
+                        "Another program is installing software on {host}. The job waits "
+                        "until it is done.",
+                        host=host,
+                    )
+                )
+            await asyncio.sleep(hostprep.BUSY_PAUSE)
+    finally:
+        if told and not inflight.ended():
+            await inflight.tell("")
 
 
 # What Podman says when a port it should publish is held by another program.

@@ -407,16 +407,29 @@ def login_agent(
             agent.wait(10)
 
 
+# The shortest of those who ask for restic wait a minute for their whole answer.
+RESTIC_WAIT_S = 30
+
+
 def ensure_restic() -> None:
     if shutil.which("restic"):
         return
-    for tool, argv in hostprep.INSTALL:
-        if shutil.which(tool):
-            if tool == "apt-get":
-                hostprep._run(["apt-get", "update", "-q"])
-            hostprep._run([*argv, "restic"])
-            return
-    raise OffsiteError("restic is not installed, and no known package manager can add it")
+    try:
+        hostprep.patiently(lambda: hostprep.install(["restic"]), limit=RESTIC_WAIT_S)
+    except hostprep.PackagePreparationError as exc:
+        failed = hostprep.PackageFailure
+        why = {
+            failed.BUSY: "another program is installing software on this computer. "
+            "Try again when it is done",
+            failed.NO_MANAGER: "no known package manager can add it",
+            failed.INSTALL: "the package manager could not add it. Install restic on "
+            "this computer, then try again",
+        }.get(
+            exc.failure,
+            "the package lists could not be fetched. Check the package sources and the "
+            "network of this computer",
+        )
+        raise OffsiteError(f"restic is not installed: {why}") from None
 
 
 def _no_repository(found: Any) -> bool:

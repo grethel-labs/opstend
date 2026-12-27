@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from opstend import i18n
-from opstend.i18n import tr
-from opstend.workloads.hostprep import PackageFailure
+from opstend.i18n import tr, trn
+from opstend.workloads.hostprep import LOCK_WAIT_S, PackageFailure
 
 if TYPE_CHECKING:
     from opstend.core.jobs import Job
@@ -52,6 +52,16 @@ def message(status: int, host: str) -> str:
         problem = tr(
             "The host has no supported package manager. Install Podman and aardvark-dns on "
             "the host or choose another host, then retry setup."
+        )
+    elif status == PackageFailure.BUSY:
+        problem = trn(
+            "Another program was still installing software there after {count} minute. Try "
+            "again when it is done. If nothing is installing, a lock was left behind; the "
+            "package manager on that computer says which.",
+            "Another program was still installing software there after {count} minutes. Try "
+            "again when it is done. If nothing is installing, a lock was left behind; the "
+            "package manager on that computer says which.",
+            count=LOCK_WAIT_S // 60,
         )
     elif status == PackageFailure.SOCKETS_REFUSED:
         problem = tr(

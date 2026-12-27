@@ -58,6 +58,17 @@ def no_release_downloads(request, monkeypatch):
         monkeypatch.setattr(release, "verified_sboms", lambda version, get: [])
 
 
+@pytest.fixture(autouse=True)
+def no_package_manager_of_this_machine(monkeypatch):
+    """Preparing a computer takes its lock and looks whether it installs something; a test
+    has neither /run nor this machine's package manager (test_one_preparation.py)."""
+    from opstend.workloads import hostprep
+
+    # No tmp_path here: tests decide by whether they asked for one (test_entry_trust.py).
+    monkeypatch.setattr(hostprep, "PREPARE_LOCK", Path("/dev/null/packages.lock"))
+    monkeypatch.setattr(hostprep, "in_use", lambda: False)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--ci-half", type=int, choices=(1, 2), help="Run one half of the unit tests")
 
