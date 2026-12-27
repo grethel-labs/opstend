@@ -9,7 +9,7 @@ import hmac
 import json
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from opstend import carrier
@@ -36,9 +36,10 @@ def routes(app: FastAPI, rt: Runtime) -> None:
         ):
             raise HTTPException(403, tr("Only the server itself may ask this."))
 
-    @app.post(PATH, include_in_schema=False)
-    async def join_code(body: Carrier, request: Request) -> dict[str, str]:
-        at_the_door(request)
+    door = [Depends(at_the_door)]  # before the body is read
+
+    @app.post(PATH, include_in_schema=False, dependencies=door)
+    async def join_code(body: Carrier) -> dict[str, str]:
         try:
             token = await rt.issue_join_token(trust="managed", ttl_minutes=carrier.CODE_MINUTES)
         except RuntimeError as exc:
@@ -47,9 +48,8 @@ def routes(app: FastAPI, rt: Runtime) -> None:
         rt.audit.record("opstend", "carrier.join_code", f"node/{body.node}")
         return {"token": token}
 
-    @app.get(PATH, include_in_schema=False)
-    async def joined(request: Request) -> dict[str, Any]:
-        at_the_door(request)
+    @app.get(PATH, include_in_schema=False, dependencies=door)
+    async def joined() -> dict[str, Any]:
         found = carrier.recorded(rt.store)
         here = any(
             n.id == found.get("node")
