@@ -180,7 +180,7 @@ async def over(write: comeback.Write, workload_id: str) -> None:
     """The change ended here, one way or the other: nothing is held any more. Not by a
     task another leader has taken over."""
     if not inflight.deposed():
-        await comeback.clear(write, workload_id)
+        await comeback.release(write, workload_id)
 
 
 def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None:
@@ -326,8 +326,8 @@ class Relocate:
             ctx.log(text)
 
         async def placed(host: str) -> None:
-            new = target.workload.model_dump(mode="json")  # by now with its VM, if any
-            await comeback.made(rt.write, rt.store, w.id, new)
+            if new := getattr(target, "workload", None):  # by now with its VM, if any
+                await comeback.made(rt.write, rt.store, w.id, new.model_dump(mode="json"))
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
 
         new = "" if runtime == backends.DEFAULT_RUNTIME else runtime
@@ -415,6 +415,8 @@ class Back:
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         record = self._record(params)
+        if why := comeback.held(self.rt.store, record.workload):
+            raise JobError(why)
         w = _workload(rt.store, params)
         side, _host = side_of(rt, record.from_host)
         if w.guest:  # it may be off: what was written there is read from it
@@ -585,6 +587,8 @@ class Clean:
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         record = self._record(params)
+        if why := comeback.held(self.rt.store, record.workload):
+            raise JobError(why)
         if record.state == relocate.State.LEFT:
             await self._remove_left(record)
             record.state = relocate.State.BACK

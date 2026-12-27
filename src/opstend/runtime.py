@@ -173,6 +173,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     backends,
+    comeback,
     copying,
     declined,
     emergency,
@@ -3446,8 +3447,14 @@ class Runtime:
             },
         )
         await self._say_given_up()
+        # Nothing is proposed that `comeback.refused` would turn away, night after night.
+        wanted = [
+            p
+            for p in self.reconciler.propose(obs)
+            if not any(comeback.refused(self.store, s.action, s.params) for s in p.steps)
+        ]
         found = await self.reconciler.act(
-            self.reconciler.propose(obs),
+            wanted,
             busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},

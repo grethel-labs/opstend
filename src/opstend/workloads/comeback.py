@@ -30,6 +30,17 @@ from opstend.workloads.backups import images
 log = logging.getLogger("opstend.comeback")
 
 KIND = "comeback"
+# The mark of a change of the runtime, apart: no other job writes over it or clears it.
+RUNTIME = "comeback-runtime"
+# What would stop, make again or write into an application such a change left behind.
+CHANGES = frozenset(
+    f"workload.{name}"
+    for name in (
+        "update", "configure", "egress", "rewire", "network", "close", "reopen", "deploy",
+        "first_start", "move", "restore", "recover", "own_data", "relocate",
+        "relocate_back", "relocate_clean",
+    )
+)  # fmt: skip
 DISK_RESERVE = 1024**3  # bytes that stay free where images are kept
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
@@ -79,7 +90,11 @@ def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
     """What to do about a mark that no job works on, given the application as it is."""
     if mark.runtime_change:
         # After the switch the application is its new place, and that one is right.
-        same = current is not None and current.get("runtime", "") == mark.before.get("runtime", "")
+        same = (
+            current is not None
+            and current.get("state") != "removed"
+            and current.get("runtime", "") == mark.before.get("runtime", "")
+        )
         return Action.ASK if same else Action.DROP
     if (
         mark.other
@@ -122,7 +137,7 @@ def half_written(store: Store, workload_id: str) -> Mark | None:
 def held(store: Store, workload_id: str) -> str:
     """Why nothing of it is started by hand ("" when it may be): a change of its runtime
     was cut off, and either copy may be the wrong one to start."""
-    if not (store.get(KIND, workload_id) or {}).get("runtime_change"):
+    if not store.get(RUNTIME, workload_id):
         return ""
     return tr(
         "A change of its runtime was cut off. The data it had before is untouched. It is "
@@ -131,8 +146,20 @@ def held(store: Store, workload_id: str) -> str:
     )
 
 
+def refused(store: Store, action: str, params: dict[str, Any]) -> str:
+    """Why this step is not carried out ("" when it is): see `held`."""
+    if action not in CHANGES:
+        return ""
+    return held(store, str(params.get("workload", "")))
+
+
+def _kind(mark: Mark) -> str:
+    return RUNTIME if mark.runtime_change else KIND
+
+
 async def put(write: Write, mark: Mark) -> None:
-    await write({"op": "put", "kind": KIND, "id": mark.id, "data": mark.model_dump(mode="json")})
+    data = mark.model_dump(mode="json")
+    await write({"op": "put", "kind": _kind(mark), "id": mark.id, "data": data})
 
 
 async def advance(write: Write, store: Store, workload_id: str, phase: Phase) -> None:
@@ -142,7 +169,7 @@ async def advance(write: Write, store: Store, workload_id: str, phase: Phase) ->
 
 async def made(write: Write, store: Store, workload_id: str, after: dict[str, Any]) -> None:
     """The new place exists (a VM, with its host): what a later run needs to know of it."""
-    if found := store.get(KIND, workload_id):
+    if found := store.get(RUNTIME, workload_id):
         await put(write, Mark.model_validate(found | {"after": after}))
 
 
@@ -153,6 +180,11 @@ async def left_to_a_person(write: Write, store: Store, workload_id: str) -> None
 
 async def clear(write: Write, workload_id: str) -> None:
     await write({"op": "delete", "kind": KIND, "id": workload_id})
+
+
+async def release(write: Write, workload_id: str) -> None:
+    """The change of the runtime ended, or the application is gone."""
+    await write({"op": "delete", "kind": RUNTIME, "id": workload_id})
 
 
 async def quiet(runner: Runner, mark: Mark) -> bool | None:
@@ -182,7 +214,7 @@ async def settle(
     `prove_quiet`: True when no command of the earlier run can act any more, False when
     one still may (asked again later), None when that cannot be shown at all. `tell` is
     told why nothing was done: "waiting", "unproven", "ask" or "failed"."""
-    for found in store.list(KIND):
+    for found in [*store.list(KIND), *store.list(RUNTIME)]:
         target = f"workload/{found['id']}"
         if target in busy():
             continue
@@ -204,8 +236,9 @@ async def _settle_one(
 ) -> None:
     mark = Mark.model_validate(found)
     first = decide(mark, store.get("workload", mark.id))
+    drop = release if mark.runtime_change else clear
     if first == Action.DROP:
-        await clear(write, mark.id)
+        await drop(write, mark.id)
         return
     if first == Action.CLEAN:
         await _clean(store, write, mark, prove_quiet, act)
@@ -217,12 +250,12 @@ async def _settle_one(
         await tell(mark, "waiting")
         return
     # Asking the machines took a while: looked at again.
-    if (now := store.get(KIND, mark.id)) is None or f"workload/{mark.id}" in busy():
+    if (now := store.get(_kind(mark), mark.id)) is None or f"workload/{mark.id}" in busy():
         return
     mark = Mark.model_validate(now)
     action = decide(mark, store.get("workload", mark.id))
     if action == Action.DROP:
-        await clear(write, mark.id)
+        await drop(write, mark.id)
         return
     if quiet is None or action == Action.ASK:
         await put(write, mark.model_copy(update={"asks": True}))

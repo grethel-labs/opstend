@@ -3507,6 +3507,11 @@ class LiveBackend:
             return {"before": guest.host_id}
         if action == "storage.check":
             return await self._check_storage(p)
+        # Before anything is stopped: what a cut-off change of the runtime left behind.
+        from opstend.workloads import comeback
+
+        if why := comeback.refused(self.store, action, p):
+            raise RuntimeError(why)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -4159,7 +4164,7 @@ class LiveBackend:
     async def _remove(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         """Remove an application, with `purge` with its data: also where the machine made
         for it does not answer any more (#930), and the old copy a move left behind."""
-        from opstend.workloads import removal
+        from opstend.workloads import comeback, removal
 
         # Before anything goes: an application whose machine a sandbox entry names too
         # would lose its data and keep the machine.
@@ -4240,11 +4245,13 @@ class LiveBackend:
             doc["has_data"] = False
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
+            await comeback.release(self.write, wl.id)  # nothing is left to hold
             done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
             if NOTE in done and NOTE in note:
                 done[NOTE] = joined([note[NOTE], done[NOTE]], " ")
             return {**note, **done}
         await self._save_workload(doc)
+        await comeback.release(self.write, wl.id)
         return note
 
     async def _open_node_port(self, p: dict[str, Any]) -> dict[str, Any]:

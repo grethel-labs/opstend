@@ -7,7 +7,7 @@ from opstend.adapters.runner import Result
 from opstend.core import inflight
 from opstend.workloads import comeback, relocate_job
 from opstend.workloads.models import Workload
-from test_comeback_jobs import settled, setup
+from test_comeback_jobs import NEW, settled, setup
 from test_comeback_network import backend_with
 
 SAID = "change of its runtime was cut off"
@@ -19,7 +19,7 @@ def cut_off(store, *, switched: bool, asks: bool = False):
         id="notes", host_id=doc["host_id"], before=doc, after=doc, was_running=True,
         runtime_change=True, asks=asks,
     )  # fmt: skip
-    store.put(comeback.KIND, "notes", mark.model_dump(mode="json"))
+    store.put(comeback.RUNTIME, "notes", mark.model_dump(mode="json"))
     now = {"runtime": "libvirt-vm", "state": "running"} if switched else {"state": "moving"}
     store.put("workload", "notes", doc | now)
 
@@ -53,7 +53,7 @@ async def test_before_the_switch_it_is_said_and_stays_held(monkeypatch):
     assert doc["state"] == "failed" and SAID in doc["message"]
     assert SAID in comeback.held(store, "notes")
     await settled(store, ops)  # asked once, nothing more by itself
-    assert store.get(comeback.KIND, "notes")["asks"]
+    assert store.get(comeback.RUNTIME, "notes")["asks"]
 
 
 async def test_an_application_that_still_runs_is_not_called_failed(monkeypatch):
@@ -84,7 +84,7 @@ async def test_the_mark_knows_the_new_place_and_the_direction():
     mark = comeback.Mark.model_validate(written[-1])
     assert mark.back and mark.after["runtime"] == "libvirt-vm"
     assert not mark.before.get("runtime")
-    store = {comeback.KIND: written[-1]}
+    store = {comeback.RUNTIME: written[-1]}
 
     class Kept:
         def get(self, kind, _id):
@@ -101,7 +101,7 @@ async def test_after_the_switch_the_new_place_is_the_application(monkeypatch):
     _log, store, ops = setup(monkeypatch)
     cut_off(store, switched=True)
     await settled(store, ops)
-    assert store.get(comeback.KIND, "notes") is None
+    assert store.get(comeback.RUNTIME, "notes") is None
     assert not comeback.held(store, "notes")
     assert store.get("workload", "notes")["state"] == "running"
 
@@ -143,3 +143,51 @@ async def test_the_mark_of_a_move_is_cleared_unless_another_leader_has_it():
         finally:
             inflight.CURRENT.reset(token)
         assert (not written) is kept
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["workload.update", "workload.configure", "workload.egress", "workload.network",
+     "workload.close", "workload.deploy", "workload.rewire"],
+)  # fmt: skip
+async def test_nothing_that_remakes_it_is_carried_out(monkeypatch, action):
+    log, store, backend = backend_with(monkeypatch)
+    cut_off(store, switched=False, asks=True)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "running"})
+    del log[:]
+    with pytest.raises(RuntimeError, match=SAID):
+        await backend.call(action, {"workload": "notes"})
+    assert not [x for x in log if "podman" in x]
+    assert comeback.held(store, "notes")
+
+
+async def test_another_job_never_takes_the_mark_away(monkeypatch):
+    """The marks of an update or a restore are others: neither writes over this one."""
+    _log, store, ops = setup(monkeypatch)
+    cut_off(store, switched=False, asks=True)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "running"})
+    await ops.update("notes", {"web": NEW})
+    assert store.list(comeback.KIND) == []
+    assert comeback.held(store, "notes")
+
+
+async def test_it_can_be_removed_and_nothing_of_the_mark_stays(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch)
+    cut_off(store, switched=False, asks=True)
+    store.put("workload", "notes", store.get("workload", "notes") | {"state": "failed"})
+    await backend.call("workload.remove", {"workload": "notes", "purge": False})
+    assert not comeback.held(store, "notes")
+
+
+def test_what_self_management_leaves_alone_for_it(monkeypatch):
+    _log, store, _ops = setup(monkeypatch)
+    cut_off(store, switched=False)
+    for action in ("workload.update", "workload.relocate_clean", "workload.relocate_back"):
+        assert SAID in comeback.refused(store, action, {"workload": "notes"}), action
+    for action, params in (
+        ("workload.backup", {"workload": "notes"}),
+        ("workload.remove", {"workload": "notes"}),
+        ("workload.update", {"workload": "other"}),
+        ("host.patch", {}),
+    ):
+        assert not comeback.refused(store, action, params), action

@@ -810,7 +810,9 @@ class UpdateOps(BackupOps):
     ) -> None:
         """Also bring back what a job that is gone had taken down (`comeback`), and say
         of one an earlier version left half way that it was cut off."""
-        marked = {str(m["id"]) for m in self.store.list(comeback.KIND) if not m.get("cleanup")}
+        kinds = (comeback.KIND, comeback.RUNTIME)
+        left = [m for kind in kinds for m in self.store.list(kind)]
+        marked = {str(m["id"]) for m in left if not m.get("cleanup")}
         await super().recover(busy | {f"workload/{x}" for x in marked})
         running = running or (lambda: busy)
         held = set() if held is None else held
