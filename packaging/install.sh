@@ -460,6 +460,11 @@ if [ "$INIT" = "systemd" ]; then
     install -m 0644 "$SRC/systemd/$unit" "/etc/systemd/system/$unit"
   done
   [ "$DEMO" = "yes" ] && sed -i 's|serve --config|serve --demo --config|' /etc/systemd/system/opstend.service
+  # Rules before containers at boot. Never restart podman-restart for it: that stops them all.
+  install -D -m 0644 "$SRC/systemd/podman-restart.service.d/opstend.conf" \
+    /etc/systemd/system/podman-restart.service.d/opstend.conf
+  install -m 0644 "$SRC/systemd/opstend-boot-containers.service" \
+    /etc/systemd/system/opstend-boot-containers.service
   systemctl daemon-reload
   # Enabled, then started once: a new install starts each unit a single time, an update
   # restarts them on the new release.

@@ -90,6 +90,7 @@ RESTRICTED_MAY = (
     "/cluster/island",  # what it did for its own machine while cut off (see island)
     "/cluster/web-certificate/sign",  # only the names written down for it
     "/cluster/web-certificate/key",  # refused to anyone without a vote
+    "/cluster/boot-question",  # about its own machine only (see workloads.bootgate)
 )
 
 

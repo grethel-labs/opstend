@@ -7,18 +7,24 @@ abandoned here are touched, and their data volumes are kept for a person.
 
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.adapters.runner import Runner
 from opstend.core.store import Store
+from opstend.workloads import bootgate
 from opstend.workloads.backends import backend_for
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.fence")
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
+# What the leader says left this computer, None without its word.
+Moved = Callable[[], Awaitable[list[str] | None]]
+
+_released: set[str] = set()  # started again since this process started
 
 
 async def fence(store: Store, write: Write, host_id: str, runner: Runner) -> list[str]:
@@ -48,3 +54,36 @@ async def fence(store: Store, write: Write, host_id: str, runner: Runner) -> lis
         )
         done.append(w.id)
     return done
+
+
+async def release(store: Store, host_id: str, runner: Runner, moved: Moved) -> None:
+    """Start what was held back at boot (`bootgate`) and belongs here after all: moved
+    back meanwhile, or the move was given up. Only on the leader's current word."""
+    try:
+        held = set(json.loads(bootgate.WITHHELD.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return
+    pending = [
+        Workload.model_validate(doc)
+        for doc in store.list("workload")
+        if doc["id"] in held - _released
+        and doc.get("host_id") == host_id
+        and doc.get("state") == "running"
+        and doc.get("runtime", "") in ("", "podman")  # nothing else was held back
+    ]
+    if not pending:
+        return
+    away = await moved()
+    if away is None:
+        return
+    for w in pending:
+        if w.id in away:
+            continue
+        backend = backend_for(w)
+        try:  # in the order they depend on each other
+            await backend.start_all(runner, backend.units(w), w.network_name)
+        except Exception as exc:  # asked again in a moment
+            log.warning("%s did not start again: %s", w.id, exc)
+            continue
+        _released.add(w.id)
+        log.warning("started %s, which was held back at boot and belongs here", w.id)
