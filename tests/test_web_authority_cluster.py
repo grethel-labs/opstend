@@ -97,6 +97,9 @@ def test_short_names_of_letters_only_are_covered_only_when_asked_for():
 class _Web:
     """One node with a real web port, without a cluster around it."""
 
+    def my_address(self):
+        return self.config.node.address
+
     def __init__(self, tmp_path, port_context):
         data = tmp_path / "data"
         data.mkdir()
