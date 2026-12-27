@@ -1020,6 +1020,11 @@ def _elsewhere(rt: Runtime) -> set[str]:
     }
 
 
+def _sentence(text: str) -> str:
+    """`text` ending in a period, still told in each reader's language (not `str`)."""
+    return text if text.endswith(".") else i18n.joined([text, "."], "")
+
+
 def place(rt: Runtime, found: Adapter, workload_id: str) -> tuple[str, str]:
     """(host, "") where OpsTend runs the service, or ("", why not). A Linux host with
     room for it (processors, memory, and disk for the mirror when the host reports it),
@@ -1063,7 +1068,7 @@ def place(rt: Runtime, found: Adapter, workload_id: str) -> tuple[str, str]:
         "No host can run the vulnerability data service: {problem} It needs {cpus} processors, "
         "{memory} MB of memory and {disk} GB of disk on a Linux host with Podman.",
         by="cpus",
-        problem=str(problems[0]).rstrip(".") + ".",
+        problem=_sentence(problems[0]),
         cpus=w.resources.cpus,
         memory=w.resources.memory_mb,
         disk=need,

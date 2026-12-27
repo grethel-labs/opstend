@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -389,6 +390,49 @@ def test_a_typed_address_that_is_in_use_is_refused(
     with pytest.raises(cg.Refused, match="already in use"):
         cg.check_free(ctx, net, f"{taken}/24")
     cg.check_free(ctx, net, "10.0.0.9/24")
+
+
+def _lan(tmp_path: Path, neighbours: dict[str, str], flushed: list[str]) -> Any:
+    """A bridge whose machines answer ARP but no ping (a firewall), with `neighbours`."""
+
+    def run(argv: list[str], **_: object) -> str:
+        if argv[:3] == ["ip", "neigh", "flush"]:
+            flushed.append(argv[4])
+            return ""
+        if argv[:4] == ["ip", "-j", "neigh", "show"]:
+            mac = neighbours.get(argv[5])
+            state = ["REACHABLE"] if mac else ["FAILED"]
+            return json.dumps([{"dst": argv[5], "lladdr": mac, "state": state}])
+        return "0 received"
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, run=run)
+
+
+LAN = {"bridge": "vmbr0", "host": "10.0.0.5", "gateway": "10.0.0.1", "prefix": 24}
+
+
+def test_a_machine_that_answers_no_ping_has_its_address_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """#1018: a firewall drops the ping, ARP is still answered."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    flushed: list[str] = []
+    ctx = _lan(tmp_path, {"10.0.0.6": "bc:24:11:00:00:06", "10.0.0.1": "02:00:00:00:00:01"},
+               flushed)  # fmt: skip
+    with pytest.raises(cg.Refused, match="already in use"):
+        cg.check_free(ctx, LAN, "10.0.0.6/24")
+    assert cg.free_address(ctx, LAN) == "10.0.0.7/24"
+    # What was remembered of a machine that is gone does not count: it is asked anew.
+    assert "10.0.0.7" in flushed
+
+
+def test_a_router_answering_for_others_takes_no_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    router = "02:00:00:00:00:01"
+    ctx = _lan(tmp_path, {"10.0.0.6": router, "10.0.0.1": router}, [])
+    cg.check_free(ctx, LAN, "10.0.0.6/24")
 
 
 @pytest.mark.parametrize(
