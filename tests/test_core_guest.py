@@ -181,3 +181,84 @@ def test_the_request_and_the_settings_name_the_kind_of_guest():
         cg.Request.model_validate({"action": "create", "kind": "docker"})
     assert core_move.Settings(kind="vm").request("create")["kind"] == "vm"
     assert core_move.Settings().request("create")["kind"] == "container"
+
+
+def _templates(tmp_path: Path, calls: list[list[str]], arches: tuple[str, ...]) -> cg.Ctx:
+    """A server with no Debian template yet, answering as Proxmox VE does. The table of
+    `pveam available` got a third column (the architecture) in 9.3: a name is no longer the
+    last word of its line."""
+    offered = [f"debian-13-standard_13.6-1_{arch}.tar.zst" for arch in arches]
+
+    def run(argv: list[str], **_: object) -> str:
+        calls.append(argv)
+        if argv == ["hostname"]:
+            return "pve\n"
+        if argv[:2] == ["pveam", "available"]:
+            return "".join(f"system  {name}  {name.split('_')[-1][:5]}\n" for name in offered)
+        if argv[:3] == ["pvesh", "get", "/storage"]:
+            return '[{"storage": "local", "content": "vztmpl"}]'
+        if argv[:3] == ["pvesh", "get", "/nodes/pve/aplinfo"]:
+            return json.dumps(
+                [{"template": "debian-13-turnkey-openvpn_19.1.1-1_amd64.tar.zst"}]
+                + [{"template": name, "architecture": name.split("_")[-1][:5]} for name in offered]
+            )
+        return "[]"
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+
+
+@pytest.mark.parametrize("machine,arch", [("x86_64", "amd64"), ("aarch64", "arm64")])
+def test_the_template_for_this_processor_is_found_whatever_columns_proxmox_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str, arch: str
+):
+    monkeypatch.setattr(cg.platform, "machine", lambda: machine)
+    calls: list[list[str]] = []
+    ctx = _templates(tmp_path, calls, ("amd64", "arm64"))
+    name = f"debian-13-standard_13.6-1_{arch}.tar.zst"
+    assert cg.template_name(ctx, "") == ("local", f"local:vztmpl/{name}")
+    assert ["pveam", "download", "local", name] in calls
+
+
+def _net(tmp_path: Path, dev: str, link: str) -> cg.Ctx:
+    def run(argv: list[str], **_: object) -> str:
+        if argv[-2:] == ["show", "default"]:
+            return json.dumps([{"dev": dev, "gateway": "10.0.0.1"}])
+        if "addr" in argv:
+            info = {"family": "inet", "scope": "global", "local": "10.0.0.2", "prefixlen": 24}
+            return json.dumps([{"addr_info": [info]}])
+        return link
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+
+
+@pytest.mark.parametrize("kind", ["bridge", "openvswitch"])
+def test_the_bridge_that_carries_the_servers_address_is_taken(tmp_path: Path, kind: str):
+    link = json.dumps([{"ifname": "vmbr0", "linkinfo": {"info_kind": kind}}])
+    assert cg.host_network(_net(tmp_path, "vmbr0", link), "")["bridge"] == "vmbr0"
+
+
+@pytest.mark.parametrize("linkinfo", [{}, {"linkinfo": {"info_kind": "vlan"}}])
+def test_an_address_that_is_not_on_a_bridge_is_said_at_once(
+    tmp_path: Path, linkinfo: dict[str, object]
+):
+    link = json.dumps([{"ifname": "eth0", **linkinfo}])
+    with pytest.raises(cg.Refused, match="eth0 holds this server's address but is not a bridge"):
+        cg.host_network(_net(tmp_path, "eth0", link), "")
+
+
+def test_no_loopback_resolver_is_handed_to_a_guest(monkeypatch: pytest.MonkeyPatch):
+    text = "nameserver 127.0.0.53\nnameserver 127.0.0.1\nnameserver 10.0.0.1\n"
+    monkeypatch.setattr(cg.Path, "read_text", lambda *_a, **_k: text)
+    assert cg._resolvers() == ["10.0.0.1"]
+
+
+@pytest.mark.parametrize("answers,up", [({"10.0.0.2"}, True), ({"10.0.0.1"}, True), (set(), False)])
+def test_a_gateway_that_answers_no_ping_does_not_hold_up_a_container(
+    tmp_path: Path, answers: set[str], up: bool
+):
+    def run(argv: list[str], **_: object) -> str:
+        return "1 packets transmitted, 1 received" if argv[-1] in answers else "0 received"
+
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+    st = {"vmid": 100, "gateway": "10.0.0.1", "host_address": "10.0.0.2"}
+    assert cg._up(ctx, st) is up
