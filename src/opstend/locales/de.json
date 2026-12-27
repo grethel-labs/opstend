@@ -3664,7 +3664,7 @@
  "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first": "{workload} auf das Backup vom {when:%d.%m.%Y %H:%M} zurücksetzen; vorhandene Daten werden vorher gesichert",
  "Restored from a copy outside": "Aus einer externen Kopie wiederhergestellt",
  "Restored to the backup of {when:%Y-%m-%d %H:%M}.": "Auf das Backup vom {when:%d.%m.%Y %H:%M} zurückgesetzt.",
- "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.": "Das Wiederherstellen ist gescheitert, der Rückweg auch. Die Daten von vorher stehen im Backup vom {when:%d.%m.%Y %H:%M}.",
+ "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}. Restoring: {why} Going back: {again}": "Das Wiederherstellen ist gescheitert, der Rückweg auch. Die Daten von vorher stehen im Backup vom {when:%d.%m.%Y %H:%M}. Zurücksetzen: {why} Rückweg: {again}",
  "Restoring failed: {error}": "Wiederherstellen fehlgeschlagen: {error}",
  "Restoring failed; the application runs as before: {error}": "Wiederherstellen fehlgeschlagen; die Anwendung läuft wie vorher: {error}",
  "Restoring was interrupted. Restore a backup again.": "Das Wiederherstellen wurde unterbrochen. Stelle erneut ein Backup wieder her.",

@@ -2372,3 +2372,36 @@ def test_the_first_backup_of_a_container_waits_for_the_night():
     assert planner._due(w, [], day, "UTC", str) == []
     assert planner._due(w, [], night, "UTC", str)
     assert planner._due(app(backup={"enabled": True, "every_hours": 6}), [], day, "UTC", str)
+
+
+async def test_a_container_of_proxmox_is_watched_by_its_own_runtime(monkeypatch):
+    """After a restore, a move or an update: Podman does not know the guest, so asking
+    it said "stopped" of a running application, and every restore went back."""
+    from opstend.builder import trial
+
+    class Guests(Containers):
+        async def states(self, runner, names, **_kw):
+            return {n: SimpleNamespace(running=True, status="running", restarts=0) for n in names}
+
+        async def log_tail(self, runner, name, lines=60):
+            return f"log of {name}"
+
+    class OnlyTheForwarders:
+        async def run(self, argv, **_kw):
+            name = argv[-1]
+            found = "running|0|0|false" if "-in-" in name else ""
+            return SimpleNamespace(code=0 if found else 125, stdout=found, stderr="")
+
+    async def passed(*_a, **_kw):
+        return [{"ok": True}]
+
+    fake = Guests([])
+    monkeypatch.setattr(trial, "backend_for", lambda _w: fake)
+    monkeypatch.setattr(trial.manager, "smoke_tests", passed)
+    w = app(runtime="proxmox-lxc")
+    outcome = await trial.observe(w, OnlyTheForwarders(), [], 0)
+    assert outcome.ok, outcome.error
+    assert {c["status"] for c in outcome.containers} == {"running"}
+    assert len(outcome.containers) > len(fake.units(w)), "the forwarder is watched as well"
+    failed = await trial.failed(w, OnlyTheForwarders(), [], "")
+    assert failed.logs["db"] == "log of notes-db"

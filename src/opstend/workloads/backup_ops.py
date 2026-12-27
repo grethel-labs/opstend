@@ -1646,9 +1646,12 @@ class BackupOps:
         try:
             await self._replace(target, current, safety, self.storage(safety), back=True)
         except Exception as again:
+            log.warning("going back after the restore of %s failed: %s", current.id, again)
             message = tr(
-                "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
+                "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}. Restoring: {why} Going back: {again}",
                 when=safety.created_at,
+                why=why,
+                again=i18n.said(again, 300),
             )
             await self._state(current.id, WorkloadState.FAILED, message)
             await comeback.left_to_a_person(self.write, self.store, current.id)
