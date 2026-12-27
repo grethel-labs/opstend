@@ -262,3 +262,18 @@ def test_a_gateway_that_answers_no_ping_does_not_hold_up_a_container(
     ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
     st = {"vmid": 100, "gateway": "10.0.0.1", "host_address": "10.0.0.2"}
     assert cg._up(ctx, st) is up
+
+
+def test_the_containers_own_folder_is_open_to_the_user_pct_unpacks_as(tmp_path: Path):
+    from opstend.proxmox import pct
+
+    left = tmp_path / "9771"
+    before = os.umask(0o077)
+    try:
+        left.mkdir()
+        with pct.open_to_guest(tmp_path, 9771):
+            (tmp_path / "made").mkdir()
+    finally:
+        os.umask(before)
+    assert left.stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "made").stat().st_mode & 0o777 == 0o755

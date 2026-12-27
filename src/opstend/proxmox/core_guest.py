@@ -62,7 +62,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, f
 
 from opstend import i18n, start_pause
 from opstend.proxmox import directory_vm as shared
-from opstend.proxmox import guest_vm
+from opstend.proxmox import guest_vm, pct
 from opstend.workloads.backends import vm as vm_backend
 
 PVE = Path("/etc/pve")
@@ -309,6 +309,7 @@ class Ctx:
     # (url, nonce) -> the answer of the new controller (or None)
     ask: Callable[[str, str], dict[str, Any] | None] = _ask
     pve: Path = PVE
+    lxc_dir: Path = Path("/var/lib/lxc")
     command: str = ""  # what a timer starts; empty: this program
 
 
@@ -848,20 +849,21 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         if vm:
             _make_vm(ctx, st, req, f"{ip}/{prefix}", gateway, nameservers)
         else:
-            ctx.run(
-                [
-                    "pct", "create", str(vmid), template,
-                    "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
-                    "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
-                    "--rootfs", f"{store}:{req.disk_gb}",
-                    "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
-                    "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
-                    *(["--nameserver", " ".join(nameservers)] if nameservers else []),
-                    "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
-                    "--description", "OpsTend's own container. Made and run by OpsTend.",
-                ],
-                timeout=600,
-            )  # fmt: skip
+            with pct.open_to_guest(ctx.lxc_dir, vmid):
+                ctx.run(
+                    [
+                        "pct", "create", str(vmid), template,
+                        "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
+                        "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
+                        "--rootfs", f"{store}:{req.disk_gb}",
+                        "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
+                        "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
+                        *(["--nameserver", " ".join(nameservers)] if nameservers else []),
+                        "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
+                        "--description", "OpsTend's own container. Made and run by OpsTend.",
+                    ],
+                    timeout=600,
+                )  # fmt: skip
             ctx.run(["pct", "start", str(vmid)], timeout=120)
             _wait(ctx, lambda: _up(ctx, st), 90, "the container's network")
             _name_servers(ctx, st, nameservers, gateway)

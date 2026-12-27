@@ -372,6 +372,42 @@ def test_proxmox_can_read_the_image_although_the_agent_keeps_files_to_itself(hos
     assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
 
 
+def test_pct_runs_with_a_folder_its_unpacking_user_can_enter(host: Host, tmp_path: Path):
+    """pct makes the container's folder with the caller's umask; a folder an earlier try
+    left closed is opened again."""
+    seen: list[tuple[str, int]] = []
+    closed: list[int] = []
+    run = host.run
+
+    def watching(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] in (["pct", "create"], ["pct", "restore"]):
+            now = os.umask(0o077)
+            os.umask(now)
+            seen.append((argv[1], now))
+            left = host.ctx.lxc_dir / argv[2]
+            if left.exists():
+                closed.append(left.stat().st_mode & 0o777)
+                left.rmdir()
+        return run(argv, **kw)
+
+    host.ctx.run = watching
+    stale = host.ctx.lxc_dir / "9700"
+    before = os.umask(0o077)
+    try:
+        stale.mkdir(parents=True)
+        deploy(host, unit())
+        archive = tmp_path / "vzdump-lxc-9700-x.tar.zst"
+        archive.write_bytes(b"x")
+        host.ctx.chown = lambda path, uid, gid: None
+        g.handle(g.Request(action="restore", names=["app-server"], destination=str(archive),
+                           new_name="app-restored"), host.ctx)  # fmt: skip
+        after = os.umask(0o077)
+    finally:
+        os.umask(before)
+    assert seen == [("create", 0o022), ("restore", 0o022)]
+    assert closed == [0o755] and after == 0o077
+
+
 def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
     cache = host.tmp / "vz" / "template" / "cache"
     cache.mkdir(parents=True, exist_ok=True)

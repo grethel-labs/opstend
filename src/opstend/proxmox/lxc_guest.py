@@ -62,6 +62,8 @@ from pydantic import (
     field_validator,
 )
 
+from opstend.proxmox import pct
+
 POOL = "opstend"
 TAG = "opstend"
 SETTINGS_FILE = Path("/etc/opstend/lxc-guests.json")
@@ -1153,7 +1155,8 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             spec = f"{settings.storage}:{v.size_gb},mp={v.path},backup={1 if v.backup else 0}"
             argv += [f"--mp{i}", spec]
             mp.append((f"mp{i}", v.name))
-        ctx.run(argv, timeout=900)
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=900)
     finally:
         archive.unlink(missing_ok=True)
     try:
@@ -1720,8 +1723,10 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
     with _locked(ctx):
         (vmid,) = pick_vmids(ctx, settings, 1)
         (address,) = pick_addresses(ctx, settings, 1)
-        ctx.run(["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
-                 settings.storage, "--unprivileged", "1"], timeout=3600)  # fmt: skip
+        argv = ["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
+                 settings.storage, "--unprivileged", "1"]  # fmt: skip
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=3600)
         conf = ctx.conf(vmid)
         text = conf.read_text()
         text = re.sub(r"ip=[0-9.]+/", f"ip={address}/", text)
