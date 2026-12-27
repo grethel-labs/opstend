@@ -3,10 +3,11 @@
 
 It loads the workload firewall, so that no port listens without its rules (#946). In a
 fleet it then asks the leader which applications of this computer now run elsewhere
-(#979). Only where there are some does it start the others itself and say so with
-`SKIP`; in every other case — nothing moved, a single computer, nobody answers, any
-failure — the distribution's own command runs unchanged. Nothing is ever removed here:
-that stays with the fence (`workloads.fence`).
+(#979). Only where there are some does it have `opstend-boot-containers.service` start
+the others (`opstend boot-containers`) and say so with `SKIP`; in every other case —
+nothing moved, a single computer, nobody answers, any failure — the distribution's own
+command runs unchanged. Nothing is ever removed here: that stays with the fence
+(`workloads.fence`).
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import logging
 import os
 import re
 import shlex
-import signal
 import sqlite3
 import subprocess
 from collections.abc import Awaitable, Callable
@@ -28,14 +28,14 @@ SKIP = 77  # the unit's condition: do not run the distribution's command
 # Waiting for a leader. After a power cut all computers start at once and none leads yet:
 # this is what each of them loses then.
 DEADLINE = 6.0
-# Seconds for everything before the first container starts here: after them the command
-# ends and the distribution starts all. No limit cuts off the starting itself, as that
-# would start what was held back.
-DECIDE_WITHIN = 120
 PATH = "/cluster/boot-question"
 # What was not started, for the fence to start again should it belong here after all.
 WITHHELD = Path("/run/opstend-boot/withheld.json")
 UNIT = "podman-restart.service"
+# Starts the rest where UNIT is skipped, and stops it at shutdown: what a unit starts
+# stays its own, and a skipped one would neither keep nor stop it.
+OURS = "opstend-boot-containers.service"
+TO_START = Path("/run/opstend-boot/start.json")
 # There from a boot at which the rules could not be loaded first: the node says so.
 RULES_FAILED = Path("/run/opstend-boot/rules-failed")
 
@@ -69,32 +69,23 @@ def distro_filters(shown: str) -> list[str] | None:
     return filters if every and filters else None
 
 
-def start(
-    run: Run, filters: list[str], withheld: list[str], before: Callable[[], Any] = lambda: None
-) -> bool:
-    """Start what the distribution would, without the containers of `withheld`. False,
-    with nothing started, where none of those is among them or Podman cannot say."""
+def to_start(run: Run, filters: list[str], withheld: list[str]) -> list[str] | None:
+    """What the distribution would start, without the containers of `withheld`. None
+    where none of those is among them or Podman cannot say: it then starts all."""
     listing = ["podman", "ps", "--all", "--quiet", "--no-trunc"]
     code, out = run([*listing, *filters])
     if code != 0:
-        return False
+        return None
     wanted = out.split()
     left: set[str] = set()
     for application in withheld:
         code, out = run([*listing, "--filter", f"label=opstend.workload={application}"])
         if code != 0:
-            return False
+            return None
         left.update(out.split())
     if not left.intersection(wanted):
-        return False
-    before()
-    for container in wanted:
-        if container not in left:
-            # One by one: one that fails keeps none of the others from starting.
-            code, out = run(["podman", "start", container])
-            if code != 0:
-                print(f"container {container[:12]} did not start: {out.strip()[:300]}")
-    return True
+        return None
+    return [container for container in wanted if container not in left]
 
 
 def moved_from(store: Any, node_id: str) -> list[str]:
@@ -230,7 +221,6 @@ def boot_start(config_path: str) -> int:
     from opstend.workloads import isolation
 
     logging.getLogger("httpx").setLevel(logging.WARNING)  # not every question
-    signal.alarm(DECIDE_WITHIN)  # unhandled: the process ends
     try:
         # First of all: no port listens without its rules.
         print(isolation.apply(install=False))
@@ -247,7 +237,29 @@ def boot_start(config_path: str) -> int:
     if not applications:
         return 0
     _leave(WITHHELD, json.dumps(applications))
-    if not start(_run, filters, applications, lambda: signal.alarm(0)):
+    wanted = to_start(_run, filters, applications)
+    if wanted is None:
+        return 0
+    _leave(TO_START, json.dumps(wanted))
+    code, out = _run(["systemctl", "start", "--no-block", OURS])
+    if code != 0:
+        print(f"{OURS} cannot be started: {out.strip()[:300]}")
         return 0
     print(f"not started, as they now run elsewhere: {', '.join(applications)}")
     return SKIP
+
+
+def boot_containers() -> int:
+    """`opstend boot-containers`, the start of `OURS`. Always 0: a failed unit would take
+    down what it did start."""
+    try:
+        wanted = json.loads(TO_START.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"nothing to start: {exc}")
+        return 0
+    for container in wanted:
+        # One by one: one that fails keeps none of the others from starting.
+        code, out = _run(["podman", "start", container])
+        if code != 0:
+            print(f"container {container[:12]} did not start: {out.strip()[:300]}")
+    return 0

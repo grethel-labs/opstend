@@ -53,10 +53,12 @@ when:
 If the firewall could not be loaded, the containers start all the same: the computer's
 journal says why (`journalctl -u podman-restart`), and the Security page shows it.
 
-OpsTend does this with a file of its own,
-`/etc/systemd/system/podman-restart.service.d/opstend.conf`; the distribution's unit and
-your own additions to it stay as they are. It does nothing once OpsTend is gone from the
-computer, and you may delete it then.
+OpsTend does this with two files of its own,
+`/etc/systemd/system/podman-restart.service.d/opstend.conf` and
+`/etc/systemd/system/opstend-boot-containers.service` (at a boot with something to hold
+back it starts the other containers, and stops them at shutdown); the distribution's unit
+and your own additions to it stay as they are. They do nothing once OpsTend is gone from
+the computer, and you may delete them then.
 
 OpsTend never starts an application elsewhere by itself when the old copy could keep
 running unnoticed: when the host was removed from the fleet, or runs a version of

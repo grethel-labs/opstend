@@ -383,19 +383,22 @@ def install_units(release: Path, units: Path = Path("/etc/systemd/system")) -> N
 
 def install_dropin(release: Path, units: Path = Path("/etc/systemd/system")) -> None:
     """Our drop-in of the distribution's `podman-restart.service` (`workloads.bootgate`),
-    beside whatever else is there. Only reloaded, never restarted: stopping that unit
-    stops every container.
+    beside whatever else is there, and the unit that goes with it. Only reloaded, never
+    restarted: stopping such a unit stops every container.
     """
-    name = Path("podman-restart.service.d/opstend.conf")
+    changed = False
     for source in sorted(release.glob("lib/python3*/site-packages/opstend/service/systemd")):
-        if not (source / name).is_file():
-            continue
-        text, target = (source / name).read_text(), units / name
-        if target.is_file() and target.read_text() == text:
-            continue
-        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        target.write_text(text)
-        target.chmod(0o644)
+        for name in ("podman-restart.service.d/opstend.conf", "opstend-boot-containers.service"):
+            if not (source / name).is_file():
+                continue
+            text, target = (source / name).read_text(), units / name
+            if target.is_file() and target.read_text() == text:
+                continue
+            target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            target.write_text(text)
+            target.chmod(0o644)
+            changed = True
+    if changed:
         subprocess.run(["systemctl", "daemon-reload"], check=True)  # noqa: S607
 
 

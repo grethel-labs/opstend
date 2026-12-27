@@ -4,7 +4,6 @@ the distribution's own command runs unchanged."""
 
 import asyncio
 import json
-import signal
 from types import SimpleNamespace
 
 import httpx
@@ -64,25 +63,37 @@ def started(ran):
     return [argv[-1] for argv in ran if argv[:2] == ["podman", "start"]]
 
 
-def test_everything_but_what_moved_away_is_started():
-    run, ran = podman(containers={"a1": "mail", "f1": "", "w1": "web"}, fail={"f1"})
-    assert bootgate.start(run, ["--filter", "restart-policy=always"], ["mail"]) is True
-    assert started(ran) == ["f1", "w1"]  # one that fails fails for the distribution too
+def test_everything_but_what_moved_away_is_to_be_started():
+    run, ran = podman(containers={"a1": "mail", "f1": "", "w1": "web"})
+    assert bootgate.to_start(run, ["--filter", "restart-policy=always"], ["mail"]) == ["f1", "w1"]
     assert ran[0][-2:] == ["--filter", "restart-policy=always"]
+    assert started(ran) == []
 
 
 @pytest.mark.parametrize("withheld", [[], ["not-here"]], ids=["nothing", "no containers of it"])
-def test_with_nothing_to_withhold_nothing_is_started_here(withheld):
-    run, ran = podman(containers={"w1": "web"})
-    assert bootgate.start(run, ["--filter", "restart-policy=always"], withheld) is False
-    assert started(ran) == []
+def test_with_nothing_to_withhold_the_distribution_starts_all(withheld):
+    run, _ran = podman(containers={"w1": "web"})
+    assert bootgate.to_start(run, ["--filter", "restart-policy=always"], withheld) is None
 
 
 def test_a_listing_that_fails_leaves_everything_to_the_distribution():
     def run(argv):
         return 125, ""
 
-    assert bootgate.start(run, ["--filter", "restart-policy=always"], ["mail"]) is False
+    assert bootgate.to_start(run, ["--filter", "restart-policy=always"], ["mail"]) is None
+
+
+def test_our_unit_starts_them_one_by_one_and_never_fails(tmp_path, monkeypatch):
+    """A failed oneshot unit would take the containers it did start down with it."""
+    run, ran = podman(containers={}, fail={"f1"})
+    listed = tmp_path / "start.json"
+    listed.write_text('["f1", "w1"]')
+    monkeypatch.setattr(bootgate, "TO_START", listed)
+    monkeypatch.setattr(bootgate, "_run", run)
+    assert bootgate.boot_containers() == 0
+    assert started(ran) == ["f1", "w1"]
+    listed.unlink()
+    assert bootgate.boot_containers() == 0
 
 
 def store(*docs, nodes=()):
@@ -236,27 +247,33 @@ async def test_an_answer_counts_only_from_the_node_that_was_asked(tmp_path):
         server.close()
 
 
-def test_the_time_limit_is_for_deciding_and_is_gone_before_anything_starts(tmp_path, monkeypatch):
-    order = []
+@pytest.mark.parametrize("queued", [0, 1], ids=["our unit starts them", "it cannot"])
+def test_the_distribution_is_skipped_only_when_our_unit_was_asked_to_start_the_rest(
+    tmp_path, monkeypatch, queued
+):
     run, _ran = podman(containers={"a1": "mail", "w1": "web"})
+    asked = []
 
     def both(argv):
-        if argv[0] == "systemctl":
+        if argv[0] != "systemctl":
+            return run(argv)
+        if argv[1] == "show":
             return 0, UBUNTU
-        order.extend(["start"] if argv[:2] == ["podman", "start"] else [])
-        return run(argv)
+        asked.append(argv[1:])
+        return queued, ""
 
     async def moved(config):
         return ["mail"]
 
     monkeypatch.setattr(bootgate.os, "geteuid", lambda: 0)
     monkeypatch.setattr(isolation, "apply", lambda **kw: "")
-    monkeypatch.setattr(signal, "alarm", order.append)
     monkeypatch.setattr(bootgate, "_run", both)
     monkeypatch.setattr(bootgate, "moved", moved)
     monkeypatch.setattr(bootgate, "WITHHELD", tmp_path / "withheld.json")
-    assert bootgate.boot_start("unused") == bootgate.SKIP
-    assert order == [bootgate.DECIDE_WITHIN, 0, "start"]
+    monkeypatch.setattr(bootgate, "TO_START", tmp_path / "start.json")
+    assert bootgate.boot_start("unused") == (bootgate.SKIP if queued == 0 else 0)
+    assert asked == [["start", "--no-block", "opstend-boot-containers.service"]]
+    assert json.loads(bootgate.TO_START.read_text()) == ["w1"]
 
 
 @pytest.mark.parametrize("something", [True, False], ids=["rules to load", "nothing to protect"])
@@ -270,7 +287,6 @@ def test_rules_that_fail_are_remembered_only_where_ports_are_unprotected(
     monkeypatch.setattr(bootgate.os, "geteuid", lambda: 0)
     monkeypatch.setattr(isolation, "apply", fails)
     monkeypatch.setattr(isolation, "unprotected", lambda: something)
-    monkeypatch.setattr(signal, "alarm", lambda seconds: None)
     monkeypatch.setattr(bootgate, "_run", lambda argv: (1, ""))
     monkeypatch.setattr(bootgate, "RULES_FAILED", tmp_path / "rules-failed")
     assert bootgate.boot_start("unused") == 0

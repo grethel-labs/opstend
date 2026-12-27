@@ -91,6 +91,7 @@ def redirect(folder: Path) -> None:
     from opstend.workloads import bootgate
 
     bootgate.WITHHELD = folder / "run" / bootgate.WITHHELD.name
+    bootgate.TO_START = folder / "run" / bootgate.TO_START.name
     bootgate.RULES_FAILED = folder / "run" / bootgate.RULES_FAILED.name
 
     etc, data, opt = folder / "etc", folder / "var", folder / "opt"
