@@ -159,6 +159,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           {w.state === "stopped" ? <Button id={`${base}/actions/start`} name={t("Start")} icon="play" effect="change" disabled={off} onPress={() => act("start")} />
             : <Button id={`${base}/actions/stop`} name={t("Stop")} icon="stop" effect="change" disabled={off} onPress={() => act("stop")} />}
           <Button id={`${base}/actions/restart`} name={t("Restart")} icon="refresh" effect="change" disabled={off} onPress={() => act("restart")} />
+          {w.state === "failed" && <Button id={`${base}/actions/deploy`} name={t("Deploy again")} icon="refresh" look="primary" effect="change" disabled={off} onPress={() => act("deploy")} />}
           {w.closed_off && <Button id={`${base}/actions/reopen`} name={t("Open again")} icon="shield" look="primary" effect="change" disabled={off} onPress={() => act("reopen")} />}
           <More>
             <Button id={`${base}/actions/test`} name={t("Run checks")} icon="check" small effect="change" disabled={off} onPress={() => act("test")} />

@@ -139,3 +139,27 @@ def test_the_rules_are_not_stored_before_the_job_runs():
         job = r.json()
         assert [s["action"] for s in job["steps"]] == ["workload.network"]
         assert rt.store.get("workload", "station")["network"] == before
+
+
+def test_a_failed_application_can_be_deployed_again_unless_its_data_is_half_written():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    with TestClient(build_app(rt)) as client:
+        client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+        w = app(id="station", host_id=rt.fleet().hosts()[0].id, state="running")
+        rt.store.put("workload", w.id, w)
+
+        def ask():
+            return client.post("/api/workloads/station/actions", json={"action": "deploy"})
+
+        assert ask().status_code == 409
+        rt.store.put("workload", w.id, w.model_dump(mode="json") | {"state": "failed"})
+        mark = comeback.Mark(
+            id=w.id, host_id=w.host_id, before={}, after={}, was_running=True,
+            phase=comeback.Phase.WRITING, asks=True,
+        )  # fmt: skip
+        rt.store.put(comeback.KIND, w.id, mark.model_dump(mode="json"))
+        assert ask().status_code == 409
+        rt.store.delete(comeback.KIND, w.id)
+        r = ask()
+        assert r.status_code == 200, r.text
+        assert [s["action"] for s in r.json()["steps"]] == ["workload.deploy"]

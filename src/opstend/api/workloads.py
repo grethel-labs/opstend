@@ -1790,7 +1790,7 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
-        """Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
+        """Preview `deploy` (a failed one, again), `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
         `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
         (service to new image, as offered by `/updates`), or `command` with the id of one of the
@@ -1957,6 +1957,22 @@ def routes(
                 [Step(action=f"workload.{body.action}", params=params)],
                 s.user,
             )
+        if body.action == "deploy":
+            if w.state != WorkloadState.FAILED or not w.host_id:
+                raise HTTPException(
+                    409, tr("Only an application that has failed is deployed again.")
+                )
+            mark = rt.store.get(comeback.KIND, w.id) or {}
+            if comeback.half_written(rt.store, w.id) or (mark.get("asks") and mark.get("other")):
+                raise HTTPException(
+                    409,
+                    tr(
+                        "Deploying could start it on half written data or a second time. "
+                        "Follow what the application says."
+                    ),
+                )
+            step = Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id})
+            return await job("", target, [step], s.user)
         if body.action == "test":
             return await job(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user
