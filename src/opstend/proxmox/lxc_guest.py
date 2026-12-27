@@ -531,6 +531,7 @@ class Request(BaseModel):
     path: str = "/"
     destination: str = ""  # backup: a folder; restore: the archive's file name
     new_name: str = ""  # restore
+    kept: bool = False  # state: the volumes in guests that were taken away without data too
 
     @field_validator("workload")
     @classmethod
@@ -693,6 +694,29 @@ def ensure_pool(ctx: Ctx) -> None:
     if found.code != 0:
         ctx.run(["pvesh", "create", "/pools", "--poolid", POOL, "--comment",
                  "Applications of OpsTend"])  # fmt: skip
+
+
+def holder(ctx: Ctx, unit: str) -> dict[str, Any] | None:
+    """The guest that has a unit's data: the one in use; else the one that was taken away
+    without its data and keeps it (not one that stays for a volume out of use)."""
+    found = [m for m in all_meta(ctx) if m.get("unit") == unit]
+    for having in (lambda m: not m.get("replaced"), lambda m: bool(m.get("volumes"))):
+        if best := [m for m in found if having(m)]:
+            return best[-1]
+    return found[-1] if found else None
+
+
+def _keeps(ctx: Ctx, entry: dict[str, Any]) -> list[str]:
+    """The volumes a guest that is not in use still has on its disks."""
+    vmid = int(entry["vmid"])
+    if not entry.get("kept") or holder(ctx, str(entry.get("unit"))) != entry:
+        return []
+    try:
+        text = ctx.conf(vmid).read_text()
+    except FileNotFoundError:
+        return []  # deleted outside OpsTend; any other error stays one: unknown
+    return [str(v["name"]) for v in entry.get("volumes", [])
+            if conf_value(text, str(v["key"])) is not None]  # fmt: skip
 
 
 def guest_of(ctx: Ctx, unit: str) -> dict[str, Any]:
@@ -1492,11 +1516,7 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
     if not ctx.has("skopeo"):
         raise Refused("skopeo is not installed on this server")
     with _locked(ctx):
-        olds: dict[str, dict[str, Any]] = {}
-        for u in req.units:
-            found = [m for m in all_meta(ctx) if m.get("unit") == u.name]
-            if found:
-                olds[u.name] = found[-1]
+        olds = {u.name: old for u in req.units if (old := holder(ctx, u.name))}
         new = [u for u in req.units if u.name not in olds]
         ids = pick_vmids(ctx, settings, len(req.units))
         addresses = pick_addresses(ctx, settings, len(new))
@@ -1645,15 +1665,18 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
     members = pool_members(ctx)
     out = []
     for m in all_meta(ctx):
-        if int(m["vmid"]) not in members or m.get("replaced"):
+        if int(m["vmid"]) not in members or (m.get("replaced") and not req.kept):
             continue
         if req.names and m["unit"] not in req.names:
             continue
         if not req.names and req.workload and m.get("workload") != req.workload:
             continue
+        volumes = [v["name"] for v in m.get("volumes", [])]
+        if m.get("replaced") and not (volumes := _keeps(ctx, m)):
+            continue
         out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status_of(ctx, int(m["vmid"])),
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
-                    "base": m["base"], "volumes": [v["name"] for v in m.get("volumes", [])],
+                    "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),
                     "last_check": m.get("last_check")})  # fmt: skip
     return {"units": out}

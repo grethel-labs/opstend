@@ -62,6 +62,12 @@ def record_of(store: Store, workload_id: str) -> relocate.Relocation | None:
     return relocate.Relocation.model_validate(doc) if doc else None
 
 
+def _runs_in_old_place(record: relocate.Relocation, w: Workload) -> bool:
+    """The note says an old copy is kept, and the application runs there: a restore put
+    it back (earlier releases), or a way back was cut off between its two notes."""
+    return w.host_id == record.from_host and runtime_of(w) == record.from_runtime
+
+
 async def _answers(runner: Runner) -> None:
     """Wait until a machine that may just have been started carries out commands."""
     loop = asyncio.get_running_loop()
@@ -416,7 +422,35 @@ class Back:
         record = record_of(self.rt.store, str(params.get("workload", "")))
         if record is None or record.state != relocate.State.HELD:
             raise JobError(tr("There is no old copy to go back to."))
+        w = _workload(self.rt.store, params)
+        if _runs_in_old_place(record, w):
+            raise JobError(
+                tr(
+                    "{name} already runs in its old place, so there is no other copy to go "
+                    "back to. Nothing was changed. Cleaning up removes this note and "
+                    "deletes nothing.",
+                    name=w.name,
+                )
+            )
         return record
+
+    async def _old_copy_is_there(self, record: relocate.Relocation, w: Workload) -> None:
+        before = Workload.model_validate(record.before)
+        volumes = volume_owners(before)
+        if not volumes:
+            return
+        side, _host = side_of(self.rt, record.from_host)
+        backend = backends.backend_for(before, None, {"rt": self.rt})
+        missing = [v for v in volumes if not await backend.volume_exists(side.runner, v)]
+        if missing:
+            raise JobError(
+                tr(
+                    "Nothing was changed: the old copy of {name} is not there any more "
+                    "({volumes}). {name} stays where it runs now.",
+                    name=w.name,
+                    volumes=", ".join(sorted(missing)),
+                )
+            )
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
@@ -434,6 +468,7 @@ class Back:
         if why := comeback.held(self.rt.store, record.workload):
             raise JobError(why)
         w = _workload(rt.store, params)
+        await self._old_copy_is_there(record, w)
         side, _host = side_of(rt, record.from_host)
         if w.guest:  # it may be off: what was written there is read from it
             await guests.action(rt, "boot", {"workload": w.id})
@@ -531,6 +566,14 @@ class Clean:
                 raise JobError(tr("There is no old copy to clean up."))
         return record
 
+    def _only_a_note(self, params: dict[str, Any]) -> relocate.Relocation | None:
+        """The kept "old copy" is the application that runs: nothing may be deleted, and
+        the note has to go, or the application could never be moved again."""
+        record = record_of(self.rt.store, str(params.get("workload", "")))
+        if record is None or record.state != relocate.State.HELD:
+            return None
+        return record if _runs_in_old_place(record, _workload(self.rt.store, params)) else None
+
     async def _data_is_there(self, w: Workload) -> None:
         """The old copy, by hand or when its time is over, goes only once the new place
         is seen to hold the data: else it may be the only one."""
@@ -567,6 +610,11 @@ class Clean:
                 )
             )
 
+    async def _keep(self, record: relocate.Relocation) -> None:
+        data = record.model_dump(mode="json")
+        key = {"op": "put", "kind": relocate.KIND, "id": record.workload}
+        await self.rt.write({**key, "data": data})
+
     async def _remove_left(self, record: relocate.Relocation) -> None:
         """The new place a way back could not take away: its machine, or its units."""
         rt = self.rt
@@ -590,6 +638,14 @@ class Clean:
         await self.rt.write({"op": "put", "kind": "workload", "id": w.id, "data": data})
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        if note := self._only_a_note(params):
+            return tr(
+                "Remove the note that an old copy of {name} is kept: {name} runs in its old "
+                "place again, so there is no old copy. Nothing is deleted. What the other "
+                "way of running it ({new}) may have left behind stays.",
+                name=_workload(self.rt.store, params).name,
+                new=note.to_runtime,
+            )
         record = self._record(params)
         w = _workload(self.rt.store, params)
         if record.state == relocate.State.LEFT:
@@ -612,9 +668,13 @@ class Clean:
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
-        record = self._record(params)
+        record = self._only_a_note(params) or self._record(params)
         if why := comeback.held(self.rt.store, record.workload):
             raise JobError(why)
+        if self._only_a_note(params):
+            record.state = relocate.State.DONE
+            await self._keep(record)
+            return {"workload": record.workload}
         if record.state == relocate.State.LEFT:
             await self._remove_left(record)
             record.state = relocate.State.BACK

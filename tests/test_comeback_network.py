@@ -424,3 +424,24 @@ async def test_a_copy_that_may_have_run_keeps_its_data_when_it_goes_later(monkey
     assert any(line.startswith("b: podman rm") for line in log), log
     assert any(line.startswith("b: podman volume rm") for line in log) != ran, log
     assert ("was kept" in store.get("workload", "notes")["message"]) == ran
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+async def test_nothing_is_taken_away_when_the_data_is_not_there(monkeypatch, state):
+    """Asked before the old containers go: the application stays as it is."""
+    log, store, backend = backend_with(monkeypatch, state=state)
+    store.put("workload", "notes", store.get("workload", "notes") | {"has_data": True})
+    before = store.get("workload", "notes")["network"]
+    run = backend.linux["linux:a"].runner.run
+
+    async def without_volumes(argv, **kw):
+        if argv[:3] == ["podman", "volume", "exists"]:
+            return Result(argv, 1, "", "")
+        return await run(argv, **kw)
+
+    monkeypatch.setattr(backend.linux["linux:a"].runner, "run", without_volumes)
+    with pytest.raises(RuntimeError, match="not on its host any more"):
+        await backend.call("workload.network", params(store))
+    assert not [x for x in log if "podman rm" in x or "podman create" in x]
+    assert store.get("workload", "notes")["network"] == before
+    assert store.get("workload", "notes")["state"] == state

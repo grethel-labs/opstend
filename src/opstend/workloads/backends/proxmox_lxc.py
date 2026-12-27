@@ -591,7 +591,7 @@ class ProxmoxLxcBackend:
     async def volume_exists(self, runner: Runner, name: str) -> bool:
         return any(
             f"{SYSTEM}{u['workload']}-{v}" == name
-            for u in await self._state(runner)
+            for u in await self._state(runner, kept=True)
             for v in u.get("volumes", [])
         )
 

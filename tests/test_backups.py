@@ -2459,3 +2459,19 @@ def test_a_restore_keeps_the_application_in_the_runtime_it_is_in_now():
     moved = app(runtime="proxmox-vm", guest=guest)
     found = backup_ops.restored(moved, new_record(app()))
     assert (found.runtime, found.guest) == ("proxmox-vm", guest)
+
+
+def test_a_restore_keeps_where_and_how_the_application_is_reached_today():
+    """The data and the version come from the backup. The runtime, the ports on the host
+    and the addresses it listens on belong to the place it runs in now."""
+    from opstend.workloads.backup_ops import restored
+
+    then = app(listen_all=False)
+    record = new_record(then)
+    now = app(runtime="libvirt-vm", guest={"forwarded": {"host": "linux:b"}}, listen_all=True,
+              host_ports={"80/tcp": 20000})  # fmt: skip
+
+    back = restored(now, record)
+
+    assert (back.runtime, back.guest) == (now.runtime, now.guest)
+    assert back.listen_all is True and back.host_ports == {"80/tcp": 20000}

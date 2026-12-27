@@ -1942,6 +1942,8 @@ def restored(current: Workload, record: Backup) -> Workload:
         "abandoned_on",
         "created_at",
         "has_data",
+        "host_ports",
+        "listen_all",
     ):
         data[key] = current.model_dump()[key]
     # Where it runs now belongs to its place too, not to the backup.

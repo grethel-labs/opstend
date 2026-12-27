@@ -1018,3 +1018,40 @@ def test_a_changed_copy_of_the_starter_is_made_again(host: Host):
 def test_no_shipped_starter_and_no_compiler_is_refused_in_words(host: Host):
     host.ctx.has = lambda program: program != "gcc"
     assert g.probe(host.ctx)["starter"] is False
+
+
+def volumes_seen(host: Host, **kw: Any) -> list[str]:
+    units = g.handle(g.Request(action="state", workload="app", **kw), host.ctx)["units"]
+    return [v for u in units for v in u["volumes"]]
+
+
+def test_a_guest_taken_away_without_its_data_still_holds_it(host: Host):
+    """To set an application up again its containers are taken away and the data stays in
+    the stopped guest. Asked for the data, the guest still counts, until it is deleted."""
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+
+    assert volumes_seen(host) == []  # it is not one of the application's containers
+    assert volumes_seen(host, kept=True) == ["data"]
+
+    g.handle(g.Request(action="destroy", names=["app-server"], purge=True), host.ctx)
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_data_of_a_kept_guest_is_not_there_without_its_disk(host: Host):
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+    conf = host.ctx.conf(9700)
+    conf.write_text("\n".join(x for x in conf.read_text().splitlines() if "mp0" not in x) + "\n")
+
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_the_new_guest_takes_the_data_of_the_one_that_holds_it(host: Host):
+    """An earlier guest that stays for a volume nobody uses any more is not the one."""
+    deploy(host, unit())
+    meta = json.loads((host.ctx.meta_dir / "9700.json").read_text())
+    left = {**meta, "vmid": 9799, "replaced": True, "kept": True, "volumes": []}
+    (host.ctx.meta_dir / "9799.json").write_text(json.dumps(left))
+
+    assert g.holder(host.ctx, "app-server")["vmid"] == 9700

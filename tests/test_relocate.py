@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 
@@ -924,3 +925,83 @@ async def test_data_that_cannot_be_read_while_it_runs_is_copied_once_while_stopp
     copies = [x for x in log if x.startswith("copy ")]
     assert copies and all(x.endswith("full") for x in copies)
     assert position(log, "a: podman stop") < position(log, "copy ")
+
+
+# -- a note that still says "old copy kept", and the application runs in the old place ------------
+
+
+def noted(w: Any) -> tuple[Any, list[dict[str, Any]]]:
+    """The application is back in its old place (a restore put it there, or a way back was
+    cut off), and the note of the move still says that an old copy is kept."""
+    from types import SimpleNamespace
+
+    record = relocate.Relocation(
+        workload=w.id, from_runtime="podman", to_runtime="proxmox-lxc",
+        from_host=w.host_id, to_host=w.host_id, state=relocate.State.HELD,
+        before=w.model_dump(mode="json"),
+    )  # fmt: skip
+    written: list[dict[str, Any]] = []
+
+    async def write(command):
+        written.append(command)
+
+    def get(kind, _id):
+        found = {"workload": w, relocate.KIND: record}.get(kind)
+        return found.model_dump(mode="json") if found else None
+
+    store = SimpleNamespace(get=get, list=lambda _kind: [], version=lambda *_: 0)
+    return SimpleNamespace(store=store, write=write, vault=None), written
+
+
+async def test_there_is_no_way_back_to_the_place_where_it_runs():
+    """Going back would stop it and then take "the new place" away: the running one."""
+    from opstend.core.jobs import JobError
+    from opstend.workloads import relocate_job
+
+    w = workload()
+    rt, written = noted(w)
+    with pytest.raises(JobError, match="runs in its old place"):
+        await relocate_job.Back(rt).run({"workload": w.id}, None)  # type: ignore[arg-type]
+    assert written == []
+
+
+async def test_cleaning_up_there_only_removes_the_note(monkeypatch):
+    from opstend.workloads import relocate_job
+
+    w = workload()
+    rt, written = noted(w)
+    monkeypatch.setattr(relocate_job, "side_of", lambda *_: pytest.fail("nothing is touched"))
+    job = relocate_job.Clean(rt)
+
+    said = await job.preview({"workload": w.id}, None)  # type: ignore[arg-type]
+    await job.run({"workload": w.id}, None)  # type: ignore[arg-type]
+
+    assert "Nothing is deleted" in said
+    [command] = written
+    assert command["kind"] == relocate.KIND and command["data"]["state"] == relocate.State.DONE
+
+
+async def test_a_way_back_to_a_copy_that_is_gone_changes_nothing(monkeypatch):
+    from opstend.core.jobs import JobError
+    from opstend.workloads import relocate_job
+
+    log: list[str] = []
+    old, _new = sides(log)
+    w = workload()
+    rt, written = noted(w)
+    moved = w.model_copy(update={"runtime": "proxmox-lxc"})
+    get = rt.store.get
+    rt.store.get = lambda kind, i: (
+        moved.model_dump(mode="json") if kind == "workload" else get(kind, i)
+    )
+
+    async def run(argv, **kw):
+        log.append(" ".join(argv))
+        return Result(argv, 1 if argv[:3] == ["podman", "volume", "exists"] else 0, "", "")
+
+    old.runner.run = run
+    monkeypatch.setattr(relocate_job, "side_of", lambda *_: (old, None))
+    with pytest.raises(JobError, match=r"old copy .* is not there"):
+        await relocate_job.Back(rt).run({"workload": w.id}, None)  # type: ignore[arg-type]
+    assert written == []
+    assert all("podman volume exists" in x for x in log), log

@@ -4828,6 +4828,13 @@ class LiveBackend:
         stopped = old.get("state") == "stopped"
         running = self.linux[host_id].runner
 
+        # Asked before anything is taken away: with "no" the application stays as it is.
+        if old.get("has_data") and old.get("host_id") == host_id:
+            from opstend.workloads.backups import data_is_gone, missing_data
+
+            if gone := await missing_data(Workload.model_validate(old), running):
+                raise RuntimeError(data_is_gone(gone))
+
         # Closing off has no way back to the open state: whether it was stopped at all.
         closing = back is new
         down = stopped
