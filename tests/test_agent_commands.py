@@ -372,3 +372,59 @@ async def test_a_node_that_cannot_seal_is_no_proof(monkeypatch):
     node = ClusterRunner(lambda: "https://node-b", ssl.create_default_context, "node-b")
     assert await node.commands("k", seal=True) is None
     assert await node.commands("k", seal=True) == []
+
+
+# -- the data streams are commands of the job too (#953) -----------------------
+
+
+async def test_a_sealed_key_writes_no_volume_any_more(tmp_path, served, monkeypatch):
+    from opstend.workloads import stream
+
+    agent, client = served
+    mark = tmp_path / "written"
+    monkeypatch.setattr(Agent, "volume_command", lambda self, d, v: ["sh", "-c", f"touch {mark}"])
+
+    async def chunks():
+        yield b"data"
+
+    async with await asyncio.start_unix_server(agent.handle, path=str(agent.path)):
+        assert await client.commands("job-key", seal=True) == []
+        with inflight.tagged("job-key", False), pytest.raises(RuntimeError, match="sealed"):
+            await stream.import_stream("opstend-app-data", {}, chunks(), agent.path)
+    assert not mark.exists()
+
+
+async def test_a_volume_being_written_counts_as_under_way(tmp_path, served, monkeypatch):
+    from opstend.workloads import stream
+
+    agent, client = served
+    monkeypatch.setattr(
+        Agent, "volume_command", lambda self, d, v: ["sh", "-c", "cat >/dev/null; echo '{}'"]
+    )
+    more = asyncio.Event()
+
+    async def chunks():
+        yield b"data"
+        await more.wait()
+
+    async with await asyncio.start_unix_server(agent.handle, path=str(agent.path)):
+        with inflight.tagged("job-key", False):
+            copy = asyncio.create_task(
+                stream.import_stream("opstend-app-data", {}, chunks(), agent.path)
+            )
+        for _ in range(200):
+            if await client.commands("job-key"):
+                break
+            await asyncio.sleep(0.02)
+        assert await client.commands("job-key", seal=True) == [False]
+        more.set()
+        await copy
+        assert await client.commands("job-key", seal=True) == []
+
+
+async def test_a_list_of_seals_that_cannot_be_read_refuses_every_job(tmp_path):
+    (tmp_path / "sealed.json").write_text("{half")
+    registry = Registry(tmp_path / "commands.json")
+    refused = pytest.raises(PermissionError, match=r"sealed\.json")
+    with refused, registry.accepting("any-key"):
+        pass

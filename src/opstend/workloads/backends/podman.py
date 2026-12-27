@@ -48,6 +48,21 @@ async def image_exists(runner: Runner, image: str) -> bool:
     return found.code == 0
 
 
+async def storage_free(runner: Runner) -> int | None:
+    """Bytes free where images are kept; None where Podman does not say."""
+    shown = "{{.Store.GraphRootAllocated}} {{.Store.GraphRootUsed}}"
+    found = await runner.run(["podman", "info", "--format", shown], check=False, timeout=60)
+    try:
+        allocated, used = (int(x) for x in found.stdout.split())
+    except (AttributeError, ValueError):
+        return None
+    return allocated - used if found.code == 0 else None
+
+
+async def remove_image(runner: Runner, image: str) -> None:
+    await runner.run(["podman", "image", "rm", image], check=False, timeout=300)
+
+
 def networks_command(name: str) -> list[str]:
     """Read one container's networks, as JSON."""
     return ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]

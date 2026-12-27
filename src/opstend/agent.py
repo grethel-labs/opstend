@@ -237,7 +237,15 @@ class Agent:
                 writer.close()
                 return
             if req.get("op") == "volume":
-                await self._volume(req, reader, writer)
+                # A copy writes data: refused for a sealed job, and counted as under way
+                # until it is over.
+                key = req.get("key")
+                with (
+                    self.registry.accepting(key)
+                    if isinstance(key, str) and key
+                    else contextlib.nullcontext()
+                ):
+                    await self._volume(req, reader, writer)
                 writer.close()
                 return
             key = req.get("key")

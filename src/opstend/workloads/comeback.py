@@ -23,12 +23,14 @@ from pydantic import BaseModel
 from opstend.adapters.runner import Runner
 from opstend.core import inflight
 from opstend.core.store import Store
+from opstend.i18n import tr
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.backups import images
 
 log = logging.getLogger("opstend.comeback")
 
 KIND = "comeback"
+DISK_RESERVE = 1024**3  # bytes that stay free where images are kept
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -62,7 +64,7 @@ class Mark(BaseModel):
 
 # States an application has while a job replaces it. Anything else, somebody or something
 # else gave it: that is not overwritten.
-_UNDER_WAY = frozenset({"updating", "restoring", "deploying", "failed"})
+_UNDER_WAY = frozenset({"backing-up", "updating", "restoring", "deploying", "failed"})
 
 
 def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
@@ -116,52 +118,71 @@ async def quiet(runner: Runner, mark: Mark) -> bool | None:
 async def settle(
     store: Store,
     write: Write,
-    busy: set[str],
+    busy: Callable[[], set[str]],
+    held: set[str],
     prove_quiet: Callable[[Mark], Awaitable[bool | None]],
     act: Callable[[Action, Mark], Awaitable[None]],
     tell: Callable[[Mark, str], Awaitable[None]],
 ) -> None:
-    """Settle every mark no job works on. `busy` names what running jobs touch.
+    """Settle every mark no job works on. `busy` names what running jobs touch now;
+    `held` takes what is being brought back, so that no job starts on it meanwhile.
     `prove_quiet`: True when no command of the earlier run can act any more, False when
     one still may (asked again later), None when that cannot be shown at all. `tell` is
     told why nothing was done: "waiting", "unproven", "ask" or "failed"."""
     for found in store.list(KIND):
-        mark = Mark.model_validate(found)
-        if f"workload/{mark.id}" in busy:
+        target = f"workload/{found['id']}"
+        if target in busy():
             continue
-        if decide(mark, store.get("workload", mark.id)) == Action.DROP:
-            await clear(write, mark.id)
-            continue
-        if mark.asks:
-            continue
-        quiet = await prove_quiet(mark)
-        if quiet is False:
-            await tell(mark, "waiting")
-            continue
-        # Asking the machines took a while: looked at again.
-        if (now := store.get(KIND, mark.id)) is None:
-            continue
-        mark = Mark.model_validate(now)
-        action = decide(mark, store.get("workload", mark.id))
-        if action == Action.DROP:
-            await clear(write, mark.id)
-            continue
-        if quiet is None or action == Action.ASK:
-            await put(write, mark.model_copy(update={"asks": True}))
-            await tell(mark, "unproven" if quiet is None else "ask")
-            continue
-        # A key of its own, so that a further change of leader can seal this run too.
-        mark = mark.model_copy(update={"key": secrets.token_hex(16)})
-        await put(write, mark)
+        held.add(target)
         try:
-            with inflight.tagged(mark.key, False):
-                await act(action, mark)
-        except Exception:
-            log.warning("could not bring %s back", mark.id, exc_info=True)
-            await left_to_a_person(write, store, mark.id)
-            await tell(mark, "failed")
-            continue
+            await _settle_one(store, write, found, busy, prove_quiet, act, tell)
+        finally:
+            held.discard(target)
+
+
+async def _settle_one(
+    store: Store,
+    write: Write,
+    found: dict[str, Any],
+    busy: Callable[[], set[str]],
+    prove_quiet: Callable[[Mark], Awaitable[bool | None]],
+    act: Callable[[Action, Mark], Awaitable[None]],
+    tell: Callable[[Mark, str], Awaitable[None]],
+) -> None:
+    mark = Mark.model_validate(found)
+    if decide(mark, store.get("workload", mark.id)) == Action.DROP:
         await clear(write, mark.id)
+        return
+    if mark.asks:
+        return
+    quiet = await prove_quiet(mark)
+    if quiet is False:
+        await tell(mark, "waiting")
+        return
+    # Asking the machines took a while: looked at again.
+    if (now := store.get(KIND, mark.id)) is None or f"workload/{mark.id}" in busy():
+        return
+    mark = Mark.model_validate(now)
+    action = decide(mark, store.get("workload", mark.id))
+    if action == Action.DROP:
+        await clear(write, mark.id)
+        return
+    if quiet is None or action == Action.ASK:
+        await put(write, mark.model_copy(update={"asks": True}))
+        await tell(mark, "unproven" if quiet is None else "ask")
+        return
+    # A key of its own, so that a further change of leader can seal this run too.
+    mark = mark.model_copy(update={"key": secrets.token_hex(16)})
+    await put(write, mark)
+    try:
+        with inflight.tagged(mark.key, False):
+            await act(action, mark)
+    except Exception:
+        log.warning("could not bring %s back", mark.id, exc_info=True)
+        await left_to_a_person(write, store, mark.id)
+        await tell(mark, "failed")
+        return
+    await clear(write, mark.id)
 
 
 async def fetch(
@@ -172,9 +193,32 @@ async def fetch(
     (the way back, or after it was downloaded for this change); otherwise a tag that
     moved is followed, as the plan itself would."""
     pulls = [c for c in plan if podman_backend.is_pull(c.argv)]
-    for command in pulls:
-        if missing:
-            if await podman_backend.image_exists(runner, command.argv[-1]):
+    new: list[str] = []  # downloaded here: removed again if the disk got too full
+    try:
+        for command in pulls:
+            image = command.argv[-1]
+            present = await podman_backend.image_exists(runner, image)
+            if present and missing:
                 continue
-        await run([command])
+            await _room(runner)
+            await run([command])
+            if not present:
+                new.append(image)
+            await _room(runner)
+    except BaseException:
+        for image in new:
+            await podman_backend.remove_image(runner, image)
+        raise
     return [c for c in plan if c not in pulls]
+
+
+async def _room(runner: Runner) -> None:
+    """A download must not fill the disk under what runs on it."""
+    free = await podman_backend.storage_free(runner)
+    if free is not None and free < DISK_RESERVE:
+        raise RuntimeError(
+            tr(
+                "Too little space is free on the computer of this application to download "
+                "what is needed. The application was left as it is."
+            )
+        )

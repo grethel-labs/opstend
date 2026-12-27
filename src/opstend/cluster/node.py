@@ -888,7 +888,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         volume = str(body.get("volume", ""))
 
         async def delivered() -> AsyncIterator[bytes]:
-            with rt.copies.of(volume):  # a restart waits for it
+            key = str(body.get("key") or "")
+            with rt.copies.of(volume), inflight.tagged(key, False):  # a restart waits for it
                 async for chunk in export_stream(volume, dict(body.get("options") or {})):
                     yield chunk
 
@@ -900,13 +901,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if not rt.own_hosts():
             raise HTTPException(403, "this node does not manage its machine")
         try:
-            return await rt.pull_volume_here(
-                str(body.get("volume", "")),
-                str(body.get("source", "")),
-                dict(body.get("export") or {}),
-                dict(body.get("import") or {}),
-                str(body.get("ticket", "")),
-            )
+            with inflight.tagged(str(body.get("key") or ""), False):
+                return await rt.pull_volume_here(
+                    str(body.get("volume", "")),
+                    str(body.get("source", "")),
+                    dict(body.get("export") or {}),
+                    dict(body.get("import") or {}),
+                    str(body.get("ticket", "")),
+                )
         except copying.BrokenOff as exc:  # the leader may ask again
             raise HTTPException(503, str(exc)[:500]) from exc
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:

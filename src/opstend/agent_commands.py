@@ -95,7 +95,14 @@ def _write_private(path: Path, data: object) -> None:
     fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as handle:
         json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.replace(part, path)
+    folder = os.open(path.parent, os.O_RDONLY)  # the new name has to last as well
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 class Registry:
@@ -109,19 +116,27 @@ class Registry:
         self.seals = self._load_seals()
         self._load()
 
-    def _load_seals(self) -> dict[str, float]:
+    def _load_seals(self) -> dict[str, float] | None:
+        """None: there is a list and it cannot be read. Which jobs were taken over is then
+        not known, so no command of a job starts (`accepting`)."""
+        path = self.path.with_name("sealed.json")
         try:
-            found = json.loads(self.path.with_name("sealed.json").read_text())
+            found = json.loads(path.read_text())
             return {str(k): float(v) for k, v in found.items()}
-        except (OSError, ValueError, AttributeError, TypeError):
+        except FileNotFoundError:
             return {}
+        except (OSError, ValueError, AttributeError, TypeError):
+            log.error("%s cannot be read: no command of a job is carried out", path)
+            return None
 
     def sealed(self, key: str) -> bool:
-        return _digest(key) in self.seals
+        return self.seals is not None and _digest(key) in self.seals
 
     def seal(self, key: str) -> None:
         """No command of this key starts here any more. Raises OSError when it cannot be
         kept: then nothing may be taken as proven."""
+        if self.seals is None:
+            raise OSError(f"{self.path.with_name('sealed.json')} cannot be read")
         now = time.time()
         self.seals[_digest(key)] = now
         kept = sorted(self.seals.items(), key=lambda item: item[1])[-SEALS_KEPT:]
@@ -134,6 +149,11 @@ class Registry:
         under way from here until it is noted as running (the yielded function) or given
         up. The check and the count happen without a pause between them, and so does a
         seal (one event loop)."""
+        if self.seals is None:
+            raise PermissionError(
+                f"{self.path.with_name('sealed.json')} cannot be read, so it is not known "
+                "which jobs were taken over. Remove it once no earlier job runs any more."
+            )
         if self.sealed(key):
             raise PermissionError("the job of this command was taken over: it is sealed")
         ident = _digest(key)

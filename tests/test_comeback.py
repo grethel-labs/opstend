@@ -85,6 +85,7 @@ class Fleet:
         self.told: list[str] = []
         self.quiet: bool | None = True
         self.fails = False
+        self.held: set[str] = set()
 
     async def write(self, op: dict[str, Any]) -> None:
         if op["op"] == "put":
@@ -105,7 +106,13 @@ class Fleet:
 
     async def settle(self, busy: set[str] | None = None) -> None:
         await comeback.settle(
-            self.store, self.write, busy or set(), self.prove_quiet, self.act, self.tell
+            self.store,
+            self.write,
+            lambda: busy or set(),
+            self.held,
+            self.prove_quiet,
+            self.act,
+            self.tell,
         )
 
     def left(self) -> list[dict[str, Any]]:
@@ -187,7 +194,9 @@ async def test_a_change_made_while_the_machine_was_asked_is_respected() -> None:
         fleet.store.put("workload", "app", doc("removed"))
         return True
 
-    await comeback.settle(fleet.store, fleet.write, set(), removed_meanwhile, fleet.act, fleet.tell)
+    await comeback.settle(
+        fleet.store, fleet.write, set, set(), removed_meanwhile, fleet.act, fleet.tell
+    )
     assert fleet.done == []
 
 
@@ -217,17 +226,24 @@ async def test_the_way_back_runs_under_a_key_of_its_own() -> None:
     async def act(action: Action, m: Mark) -> None:
         keys.append((inflight.key(), fleet.left()[0]["key"]))
 
-    await comeback.settle(fleet.store, fleet.write, set(), fleet.prove_quiet, act, fleet.tell)
+    await comeback.settle(fleet.store, fleet.write, set, set(), fleet.prove_quiet, act, fleet.tell)
     [(used, noted)] = keys
     assert used == noted and used != "k" * 32
 
 
 class Images:
-    def __init__(self, *present: str) -> None:
+    def __init__(self, *present: str, free: list[int] | None = None) -> None:
         self.present = present
+        self.free = free or []
+        self.removed: list[str] = []
 
     async def run(self, argv: list[str], **kw: Any) -> Any:
-        return SimpleNamespace(code=0 if argv[-1] in self.present else 1)
+        if argv[1] == "info":
+            free = self.free.pop(0) if self.free else 100 * 1024**3
+            return SimpleNamespace(code=0, stdout=f"{free} 0")
+        if argv[1:3] == ["image", "rm"]:
+            self.removed.append(argv[-1])
+        return SimpleNamespace(code=0 if argv[-1] in self.present else 1, stdout="")
 
 
 def step(*argv: str) -> Any:
@@ -247,3 +263,46 @@ async def test_downloads_come_first_and_only_what_is_missing_on_the_way_back(
     rest = await comeback.fetch(plan, Images("a"), run, missing=missing)
     assert ran == pulled
     assert [c.argv[1] for c in rest] == ["run"]
+
+
+async def test_what_is_being_brought_back_is_held_against_new_jobs() -> None:
+    fleet = Fleet()
+    await marked(fleet)
+    seen: list[set[str]] = []
+
+    async def act(action: Action, m: Mark) -> None:
+        seen.append(set(fleet.held))
+
+    await comeback.settle(
+        fleet.store, fleet.write, set, fleet.held, fleet.prove_quiet, act, fleet.tell
+    )
+    assert seen == [{"workload/app"}]
+    assert fleet.held == set()
+
+
+async def test_a_job_that_started_while_the_machine_was_asked_goes_first() -> None:
+    fleet = Fleet()
+    await marked(fleet)
+    running: set[str] = set()
+
+    async def a_job_starts(m: Mark) -> bool:
+        running.add("workload/app")
+        return True
+
+    await comeback.settle(
+        fleet.store, fleet.write, lambda: running, fleet.held, a_job_starts, fleet.act, fleet.tell
+    )
+    assert fleet.done == []
+    assert len(fleet.left()) == 1
+
+
+async def test_a_download_that_fills_the_disk_is_taken_back() -> None:
+    plan = [step("podman", "pull", "--quiet", x) for x in ("a", "b")]
+    host = Images("a", free=[10 * 1024**3, 10 * 1024**3, 10 * 1024**3, 1024])
+
+    async def run(commands: list[Any]) -> None:
+        pass
+
+    with pytest.raises(RuntimeError, match="left as it is"):
+        await comeback.fetch(plan, host, run, missing=False)
+    assert host.removed == ["b"], "what was there before stays"

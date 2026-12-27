@@ -304,8 +304,13 @@ class BackupOps:
     # -- jobs -------------------------------------------------------------
 
     async def backup(
-        self, workload_id: str, kind: str = BackupKind.MANUAL, leave_stopped: bool = False
+        self,
+        workload_id: str,
+        kind: str = BackupKind.MANUAL,
+        leave_stopped: bool = False,
+        then: WorkloadState | None = None,
     ) -> Backup:
+        """`then`: the state it has after a backup that worked, instead of the one before."""
         w = self.workload(workload_id)
         if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.FAILED):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
@@ -330,18 +335,20 @@ class BackupOps:
         # The backups recorded on that machine; it says what it holds besides them.
         known = [b.id for b in self.records(w.id) if b.node_id == storage.node_id]
         found: list[dict[str, Any]] = []
+        after = before
         try:
             key = await self.key(w.id, create=True)
             await backups.create(
                 w, record, source, storage, self.pull, leave_stopped, key, known, found
             )
+            after = then or before
         except BaseException as exc:
             record.state = "failed"
             record.error = _reason(exc)
             await self.save(record)
             raise
         finally:
-            await self._state(w.id, before, w.message)
+            await self._state(w.id, after, w.message)
         await self.save(record)
         await self.tidy(w, storage, key, found)
         await self.prune(w)
@@ -1482,7 +1489,6 @@ class BackupOps:
         if self.built is not None:
             await self.built.ensure_workload(target, side.host_id)
         await self._prepared(target, missing=False, start=False)
-        await self._state(current.id, WorkloadState.RESTORING)
         if safety is not None:  # without one there is no state to come back to
             await comeback.put(
                 self.write,
@@ -1496,8 +1502,9 @@ class BackupOps:
                     backup=safety.id,
                 ),
             )
+        await self._state(current.id, WorkloadState.RESTORING)
         try:
-            await self._replace(current, target, record, storage, back=True)
+            await self._replace(current, target, record, storage, missing=True)
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
@@ -1790,12 +1797,14 @@ class BackupOps:
         storage: Side,
         *,
         back: bool = False,
+        missing: bool = False,
     ) -> None:
         """Swap the containers for those of `target` and fill their volumes from `record`.
-        `back`: the way back, which needs no newer image than the one that is there."""
+        `back`: the way back, to the state from before the job: it needs no newer image than
+        the one that is there. `missing`: the images were downloaded for this change."""
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, self.side(target.host_id or "")[0].host_id)
-        backend, plan, side = await self._prepared(target, missing=back, start=False)
+        backend, plan, side = await self._prepared(target, missing=missing or back, start=False)
         await backend_for(current).remove(current, side.runner, purge=False)
         await backend.execute(plan, side.runner, self.vault)
         if target.address:
@@ -1805,7 +1814,9 @@ class BackupOps:
         key = await self.key(record.workload_id)
         await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
         await backups.restore(record, target, side, storage, self.pull, key=key)
-        await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
+        # What was written back is the old data again, or ran as what is new.
+        after = comeback.Phase.DOWN if back else comeback.Phase.STARTED
+        await comeback.advance(self.write, self.store, target.id, after)
 
 
 def restored(current: Workload, record: Backup) -> Workload:

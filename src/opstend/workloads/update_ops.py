@@ -638,6 +638,8 @@ class UpdateOps(BackupOps):
         switching = False
         # While it still runs: what cannot be downloaded changes nothing.
         await self._prepared(target, missing=False)
+        # Before anything stops: the copy leaves it stopped.
+        await self._mark(current, target, running=True, backup=None)
         try:
             if has_data:
                 final = await self._copied(current.id, leave_stopped=True)
@@ -651,9 +653,11 @@ class UpdateOps(BackupOps):
                     await inflight.to_the_end(self._go_back(target, current, final))
                 else:  # the last copy may have left it stopped
                     await inflight.to_the_end(self._start_again(current, side))
+                    await comeback.clear(self.write, current.id)
             raise
         except Exception as exc:
             if not switching:
+                await comeback.clear(self.write, current.id)  # it was left as it was
                 raise
             log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
@@ -705,7 +709,10 @@ class UpdateOps(BackupOps):
         """The backup before a change. One that failed left the application as it was."""
         try:
             return await self.backup(
-                workload_id, BackupKind.BEFORE_UPDATE, leave_stopped=leave_stopped
+                workload_id,
+                BackupKind.BEFORE_UPDATE,
+                leave_stopped=leave_stopped,
+                then=WorkloadState.UPDATING if leave_stopped else None,
             )
         except copying.Interrupted as exc:
             raise NotTried(i18n.said(exc)) from exc
@@ -721,8 +728,8 @@ class UpdateOps(BackupOps):
         starting any. Nothing of the new version touched the data, so going back is
         creating the old containers again."""
         await self._prepared(target, missing=False, start=False, restart="no")
-        await self._state(current.id, WorkloadState.UPDATING)
         await self._mark(current, target, running=False, backup=None)
+        await self._state(current.id, WorkloadState.UPDATING)
         try:
             await self._create_stopped(current, target)
         except asyncio.CancelledError:
@@ -791,12 +798,23 @@ class UpdateOps(BackupOps):
             ),
         )
 
-    async def recover(self, busy: set[str]) -> None:
+    async def recover(
+        self,
+        busy: set[str],
+        *,
+        running: Callable[[], set[str]] | None = None,
+        held: set[str] | None = None,
+    ) -> None:
         """Also bring back what a job that is gone had taken down (`comeback`), and say
         of one an earlier version left half way that it was cut off."""
         marked = {str(m["id"]) for m in self.store.list(comeback.KIND)}
         await super().recover(busy | {f"workload/{x}" for x in marked})
-        await comeback.settle(self.store, self.write, busy, self._quiet, self.come_back, self._tell)
+        running = running or (lambda: busy)
+        held = set() if held is None else held
+        await comeback.settle(
+            self.store, self.write, running, held, self._quiet, self.come_back, self._tell
+        )
+        busy = running()
         for doc in self.store.list("workload"):
             ident = str(doc["id"])
             if (
@@ -853,12 +871,14 @@ class UpdateOps(BackupOps):
             record = self.record(mark.backup or "")
             await self._replace(after, before, record, self.storage(record), back=True)
         elif mark.was_running:
-            await self._switch(after, before)
+            await self._switch(after, before, back=True)
         else:
             await self._create_stopped(after, before)
         if action == comeback.Action.RESTORE_BACKUP and not mark.was_running:
             await self._stop_all(before)  # what was stopped stays stopped
-        before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+        if before.state != WorkloadState.FAILED or not mark.was_running:
+            # One that had failed stays marked so, though its containers run again.
+            before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
         # Not what was said of it before the job: what happened since.
         before.message = tr(
             "A job that changed this application was cut off. The application was brought "
@@ -1004,11 +1024,14 @@ class UpdateOps(BackupOps):
 
         return applied
 
-    async def _switch(self, current: Workload, target: Workload) -> None:
+    async def _switch(self, current: Workload, target: Workload, *, back: bool = False) -> None:
+        """Replace the containers of `current` with those of `target` and see them run.
+        `back`: `target` is the state from before, so nothing new runs against the data."""
         backend, plan, side = await self._prepared(target, missing=True)
         host = self.side(target.host_id or "")[1]
         await backend.remove(current, side.runner, purge=False)
-        await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
+        if not back:
+            await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
         await backend.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
@@ -1029,7 +1052,7 @@ class UpdateOps(BackupOps):
             if final is not None:
                 await self._replace(target, current, final, self.storage(final), back=True)
             else:
-                await self._switch(target, current)
+                await self._switch(target, current, back=True)
         except Exception as again:
             message = (
                 tr(

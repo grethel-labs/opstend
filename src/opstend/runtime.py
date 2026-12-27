@@ -87,6 +87,7 @@ from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
+from opstend.core import inflight
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
     ActionRegistry,
@@ -218,6 +219,8 @@ from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
 from opstend.zorec.providers import build as build_provider
 from opstend.zorec.settings import AISettings, Capability
+
+COPY_LIMIT = 6 * 3600.0  # seconds; the latest end of one copy between two nodes
 
 log = logging.getLogger("opstend")
 
@@ -474,6 +477,8 @@ class Runtime:
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        # Applications being brought back after a job that is gone (`comeback`).
+        self._reviving: set[str] = set()
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -1574,7 +1579,12 @@ class Runtime:
                 client.stream(
                     "POST",
                     f"{peers[source]}/cluster/volume/export",
-                    json={"volume": volume, "options": export_options, "ticket": ticket},
+                    json={
+                        "volume": volume,
+                        "options": export_options,
+                        "ticket": ticket,
+                        "key": inflight.key(),
+                    },
                 ) as resp,
             ):
                 resp.raise_for_status()
@@ -1603,6 +1613,11 @@ class Runtime:
 
         def name(node_id: str) -> str:
             return str((self.store.get("node", node_id) or {}).get("name") or node_id)
+
+        if (commands := inflight.CURRENT.get()) and commands.note is not None:
+            # Both ends are sealed should another leader take the job over.
+            for node_id in (source, target):
+                await commands.note(node_id, COPY_LIMIT)
 
         return await copying.persist(
             lambda: self._pull_once(target, volume, source, export_options, import_options),
@@ -1650,6 +1665,7 @@ class Runtime:
                     "export": export_options,
                     "import": import_options,
                     "ticket": ticket,
+                    "key": inflight.key(),
                 },
             )
         if resp.status_code != 200:
@@ -2115,10 +2131,14 @@ class Runtime:
                 found.add(lane)
         return frozenset(found)
 
-    def _busy(self) -> set[str]:
+    def _jobs_under_way(self) -> set[str]:
         running = {item for _lane, touched, _task in self._active.values() for item in touched}
         # A review's copy and its backup are in use while it runs, job or not.
         return running | self.reviews.touching()
+
+    def _busy(self) -> set[str]:
+        """What no new job may work on now: also what is being brought back."""
+        return self._jobs_under_way() | self._reviving
 
     def _interrupted(self) -> list[Job]:
         """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
@@ -2249,6 +2269,8 @@ class Runtime:
                 self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
+            if touched & self._reviving:  # taken up while this round waited
+                continue
             running.append(job)
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
@@ -3191,8 +3213,14 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             ops = self.backend.backup_ops()
-            # A job of the leader before that is not taken up yet keeps its target.
-            await ops.recover(self._busy() | {j.target for j in self._interrupted()})
+
+            def running() -> set[str]:
+                # A job of the leader before that is not taken up yet keeps what it
+                # works on.
+                taken = {x for j in self._interrupted() for x in self._touches(j)}
+                return self._jobs_under_way() | taken
+
+            await ops.recover(running(), running=running, held=self._reviving)
             said = await ops.say_what_was_not_written_back()
             if said:
                 await self.engine.explain(*said)

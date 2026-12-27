@@ -13,6 +13,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from opstend.core import inflight
+
 CHUNK = 256 * 1024
 
 
@@ -24,6 +26,8 @@ async def _open(
     reader, writer = await asyncio.open_unix_connection(str(path or SOCKET), limit=MAX_ANSWER)
     blob = json.dumps(options).encode() + b"\n"
     request = {"op": "volume", "direction": direction, "volume": volume, "options": len(blob)}
+    if key := inflight.key():
+        request["key"] = key
     writer.write(json.dumps(request).encode() + b"\n" + blob)
     await writer.drain()
     return reader, writer

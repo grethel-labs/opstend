@@ -96,7 +96,7 @@ async def test_an_update_cut_off_leaves_a_mark_that_brings_the_old_version_back(
         raise AssertionError(why)
 
     del log[:]
-    await comeback.settle(store, ops.write, set(), quiet, ops.come_back, tell)
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, tell)
     assert store.list(comeback.KIND) == []
     doc = store.get("workload", "notes")
     assert doc["state"] == "running"
@@ -131,10 +131,67 @@ async def test_a_state_left_by_an_earlier_version_is_said_and_nothing_is_started
 
 
 async def test_an_unreachable_host_does_not_stop_the_rest_of_the_tidying_up(monkeypatch):
-    log, store, ops = setup(monkeypatch)
+    _log, store, ops = setup(monkeypatch)
     doc = store.get("workload", "notes")
     store.put("workload", "away", doc | {"id": "away", "state": "backing-up", "host_id": "linux:z"})
     store.put("workload", "notes", doc | {"state": "updating"})
     await ops.recover(set())
     assert store.get("workload", "away")["state"] == "backing-up", "tried again later"
+    assert store.get("workload", "notes")["state"] == "failed"
+
+
+class CutAtStop(Updating):
+    """The leader is gone right after the last copy stopped the application."""
+
+    stops = 0
+
+    async def commands(self, key, stop=False, seal=False):
+        return []
+
+    async def run(self, argv, **kw):
+        result = await super().run(argv, **kw)
+        if argv[:2] == ["podman", "stop"] and argv[-1] == NAME:
+            self.stops += 1
+            if self.stops == 2:  # the copy for the trial stopped it once before
+                raise asyncio.CancelledError
+        return result
+
+
+async def quiet(mark):
+    return True
+
+
+async def silent(mark, why):
+    raise AssertionError(why)
+
+
+async def test_a_job_gone_during_the_last_copy_is_brought_back(monkeypatch):
+    _log, store, ops = with_runner(monkeypatch, CutAtStop)
+    with inflight.tagged("job-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.update("notes", {"web": NEW})
+    [left] = store.list(comeback.KIND)
+    assert (left["phase"], left["backup"]) == ("down", None)
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, silent)
+    assert store.get("workload", "notes")["state"] == "running"
+    assert store.list(comeback.KIND) == []
+
+
+async def test_the_old_state_coming_back_counts_as_nothing_new(monkeypatch):
+    """A second change of leader must not put a copy back over what was written since."""
+    _log, store, ops = with_runner(monkeypatch, CutAtStop)
+    with inflight.tagged("job-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.update("notes", {"web": NEW})
+    mark = comeback.Mark.model_validate(store.list(comeback.KIND)[0])
+    await ops.come_back(comeback.Action.START_OLD, mark)
+    assert store.get(comeback.KIND, "notes")["phase"] == "down"
+
+
+async def test_an_application_that_had_failed_stays_marked_failed(monkeypatch):
+    _log, store, ops = with_runner(monkeypatch, CutAtStop)
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes", host_id=doc["host_id"], before=doc | {"state": "failed"}, after=doc,
+        was_running=True,
+    )  # fmt: skip
+    await ops.come_back(comeback.Action.START_OLD, mark)
     assert store.get("workload", "notes")["state"] == "failed"
