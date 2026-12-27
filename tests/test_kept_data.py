@@ -353,6 +353,7 @@ async def test_a_kept_machine_on_libvirt_is_reached_over_its_server_as_before(mo
     monkeypatch.setattr(guest_reach, "_tcp_ports", lambda _w: [5432])
     monkeypatch.setattr(guest_reach, "passed_on", lambda _w: [])
     monkeypatch.setattr(guest_reach, "_published", lambda _s, _w: set())
+    monkeypatch.setattr(guest_reach, "_public", lambda *_a: False)
     monkeypatch.setattr(guest_reach, "name_of", lambda _s, host: host.split(":")[1])
     said = await guest_reach.notes(SimpleNamespace(store=store), w, "linux:vm-vdb")
     assert "Port 5432 of server leads" in " ".join(said) and "vm-vdb" not in " ".join(said)
