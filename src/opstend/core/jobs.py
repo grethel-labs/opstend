@@ -767,7 +767,11 @@ class Engine:
         job = self.get(job_id)
         if job.state not in (JobState.RUNNING, JobState.VERIFYING):
             return False
-        if not self.survives_restart(job):
+        try:
+            goes_on = self.survives_restart(job)
+        except Exception:  # said by `adopt`, which ends such a job
+            goes_on = False
+        if not goes_on:
             await self._seal(job)
         if not await self.still_running(job):
             return False
