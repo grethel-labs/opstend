@@ -32,7 +32,15 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from opstend import i18n, tlsgroups
-from opstend.cluster import certificates, datakey, guest_probe, reports, views, webauthority
+from opstend.cluster import (
+    addresses,
+    certificates,
+    datakey,
+    guest_probe,
+    reports,
+    views,
+    webauthority,
+)
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -414,6 +422,9 @@ def web_routes(app: FastAPI, rt: Runtime) -> None:
             raise HTTPException(422, "the description of the new node cannot be read") from exc
         await rt.write({"op": "delete", "kind": "join_token", "id": body.token_hash})
         await rt.write({"op": "put", "kind": "node", "id": node_id, "data": joining})
+        # Joined anew (#923): where a node of this id was followed to says nothing.
+        for key, value in addresses.forgotten(rt.store, node_id).items():
+            await rt.write({"op": "meta", "key": key, "value": value})
         peers = json.loads(rt.store.meta("peers") or "{}")
         peers[node_id] = f"https://{info.get('address')}:{info.get('cluster_port', 47471)}"
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})

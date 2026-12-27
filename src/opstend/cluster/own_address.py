@@ -114,7 +114,7 @@ def _expected(rt: Runtime, written: Path) -> str:
     try:
         return written.read_text(encoding="utf-8").strip()
     except FileNotFoundError:
-        moves = json.loads(rt.store.meta("address_moves") or "{}")
+        moves = json.loads(rt.store.meta(addresses.HISTORY) or "{}")
         found = moves.get(rt.config.node.id) or []
         return str(found[-1][1]) if found else ""
 
@@ -124,14 +124,16 @@ async def keep(rt: Runtime) -> None:
     none and keeps its file to itself."""
     node_id = rt.config.node.id
     confirmed = addresses.of(rt.store, node_id, "")
-    if not confirmed:
+    written = Path(rt.config.data_dir) / WRITTEN
+    if not confirmed:  # never followed, or forgotten: what was once written says nothing
+        written.unlink(missing_ok=True)
+        rt.own_address_note = {}
         return
     # What this process reports of its own machine, until it starts again with the file.
     for host_id in rt.integrations.local:
         linux = rt.integrations.linux[host_id]
         if linux.address == rt.config.node.address:
             linux.address = confirmed
-    written = Path(rt.config.data_dir) / WRITTEN
     body = {"address": confirmed, "expected": _expected(rt, written)}
     try:
         done = await rt.runner_for(node_id).run(

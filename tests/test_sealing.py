@@ -3,6 +3,7 @@ format that nodes of earlier versions still send and expect, and how the two mee
 """
 
 import base64
+import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 
@@ -176,7 +177,10 @@ def test_the_join_answer_is_hybrid_only_for_a_node_that_offers_it(tmp_path):
         return key, data["data_key"]
 
     offered, kem = offer()
+    rt.store.set_meta("followed_addresses", json.dumps({"node-new": "192.0.2.77"}))
     key, sealed = join("new", offered)
+    # Joined anew (removed, or replaced): where it was followed to before says nothing.
+    assert rt.store.meta("followed_addresses") == "{}"
     assert sealed["v"] == 2
     assert open_sealed(key, sealed, kem) == rt.vault.key.key
     key, sealed = join("old", None)

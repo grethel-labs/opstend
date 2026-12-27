@@ -12,11 +12,23 @@ from typing import Any
 from urllib.parse import urlsplit
 
 META = "followed_addresses"  # node id -> the confirmed address
+HISTORY = "address_moves"  # node id -> [[time, old, new], …]
 
 
 def of(store: Any, node_id: str, configured: str) -> str:
     found: dict[str, str] = json.loads(store.meta(META) or "{}")
     return found.get(node_id) or configured
+
+
+def forgotten(store: Any, node_id: str) -> dict[str, str]:
+    """What has to be written so that nothing followed counts for `node_id` any more: it
+    was restored, removed or joined anew, and says itself where it is reached."""
+    changed = {}
+    for key in (META, HISTORY):
+        found = json.loads(store.meta(key) or "{}")
+        if found.pop(node_id, None) is not None:
+            changed[key] = json.dumps(found)
+    return changed
 
 
 # Documents whose addresses belong to something else than the node that moved. What is

@@ -136,3 +136,11 @@ def test_the_address_of_the_node_block_itself_is_meant(tmp_path):
     assert path.read_text().splitlines()[4:] == [
         "    address: x", f"  address: {NEW}", "listen:", "  address: 0.0.0.0",
     ]  # fmt: skip
+
+
+async def test_a_node_that_was_forgotten_forgets_what_it_wrote(tmp_path):
+    rt, asked = node(tmp_path, {"state": "written", "file": NEW})
+    await own_address.keep(rt)
+    rt.store.meta = {}.get  # restored, or removed and joined again
+    await own_address.keep(rt)
+    assert not (tmp_path / own_address.WRITTEN).exists() and len(asked) == 1

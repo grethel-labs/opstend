@@ -332,6 +332,7 @@ eigenen Adresse nur, wenn die alte auf keiner Schnittstelle mehr liegt und genau
 im selben Netz da ist. Maschinen auf Proxmox VE wird nicht gefolgt: Vergib ihre Adresse in
 deinem Router fest.
 Eine laufende Anwendung in der Maschine richtet derselbe Auftrag neu ein, wenn sie noch nur unter der alten Adresse lauscht; eine gestoppte musst du neu bereitstellen, bevor sie startet.
+Bei einer Flotte aus einem Knoten muss die alte Adresse drei Minuten lang verschwunden und die neue da sein, auf der Karte, über die die Standardroute hinausgeht; eigene Adressen seiner Anwendungen zählen nie. Eine Adresse, die du in seine Konfiguration schreibst, wird ein Auftrag, den du freigibst.
 
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst

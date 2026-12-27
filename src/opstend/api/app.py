@@ -2367,7 +2367,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     def address_said(node_id: str) -> str:
         """What stands in the way of following this node's address (#923), "" if nothing."""
         node = rt.store.get("node", node_id) or {}
-        note = node.get("address_note") or {}
+        own = node_id == rt.config.node.id  # nobody sends the leader its own heartbeat
+        note = rt.own_address_note if own else node.get("address_note") or {}
         if note.get("by_hand"):
             return tr(
                 "The configuration file of {node} says {address}; the node is still reached "

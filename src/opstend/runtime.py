@@ -462,6 +462,7 @@ class Runtime:
         self.seen_from: dict[str, str] = {}
         self.doors = guest_door.Doors()
         self.own_address_note: dict[str, str] = {}  # cluster.own_address
+        self.own_moved: tuple[str, float] = ("", 0.0)  # cluster.follow.own: what, since
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])

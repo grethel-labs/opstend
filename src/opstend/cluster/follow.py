@@ -8,12 +8,13 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.cluster import addresses, guest_probe
 from opstend.cluster.own_address import FEATURE
-from opstend.core.jobs import PERSON, Job, JobError, Step
+from opstend.core.jobs import PERSON, Job, JobError, JobState, Step
 from opstend.core.policy import Category, Verdict
 from opstend.i18n import tr
 from opstend.logtext import one_line
@@ -25,8 +26,9 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.guests")
 
 ACTION = "cluster.follow_address"
-HISTORY = "address_moves"  # node id -> [[time, old, new], …]
+HISTORY = addresses.HISTORY
 FLAPS = 3  # follows within an hour after which a person says
+SETTLED = 180.0  # seconds a fleet of one has to find the same before it acts on it
 
 
 def _machines(rt: Runtime) -> list[tuple[str, dict[str, Any]]]:
@@ -156,24 +158,34 @@ async def tick(rt: Runtime) -> None:
             log.info("looking for %s: %s", one_line(node_id), one_line(exc))
 
 
-async def _interfaces(rt: Runtime) -> list[tuple[str, int]]:
-    """The IPv4 addresses of this machine's interfaces, with their prefix."""
+async def _ip(rt: Runtime, *args: str) -> list[dict[str, Any]]:
     # Through the agent: the service's own system call filter does not let `ip` run.
-    found = await rt.runner_for(rt.config.node.id).run(
-        ["ip", "-j", "-4", "addr", "show", "scope", "global"]
-    )
+    found = await rt.runner_for(rt.config.node.id).run(["ip", "-j", "-4", *args])
+    return list(json.loads(found.stdout or "[]"))
+
+
+async def _interfaces(rt: Runtime) -> list[tuple[str, int, str]]:
+    """The IPv4 addresses of this machine's interfaces, with prefix and card."""
     return [
-        (str(a["local"]), int(a["prefixlen"]))
-        for link in json.loads(found.stdout or "[]")
+        (str(a["local"]), int(a["prefixlen"]), str(link.get("ifname", "")))
+        for link in await _ip(rt, "addr", "show", "scope", "global")
         for a in link.get("addr_info", [])
         if "local" in a
     ]
 
 
+async def _route_card(rt: Runtime) -> str:
+    """The card the default route leaves by, "" without one."""
+    routes = await _ip(rt, "route", "show", "default")
+    return str(routes[0].get("dev", "")) if routes else ""
+
+
 async def own(rt: Runtime) -> None:
     """A fleet of one node: nobody else can say where it is reached now. It follows by
     itself only where its address is on none of its interfaces and exactly one other in the
-    same network is; one in another network is asked about."""
+    same network is, on the card the default route leaves by, and that stays so for
+    `SETTLED` seconds. What the fleet knows as something else never counts: an
+    application's own address may be on the same card."""
     nodes = rt.store.list("node")
     node_id = rt.config.node.id
     old = rt.my_address()
@@ -183,18 +195,34 @@ async def own(rt: Runtime) -> None:
         ipaddress.IPv4Address(old)
     except ValueError:
         return  # a name: whatever it leads to is meant
+    seen, rt.own_moved = rt.own_moved, ("", 0.0)
     shown = await _interfaces(rt)
-    if not shown or any(a == old for a, _ in shown):
+    known = addresses.taken(rt.store, node_id)
+    cards = {a: (n, card) for a, n, card in shown if a not in known}
+    if wish := str(rt.own_address_note.get("by_hand") or ""):
+        if wish != old and wish in cards:  # meant by a person, who also approves it
+            params = {"node": node_id, "old": old, "new": wish, "wish": True}
+            await _propose(rt, node_id, params, safe=False)
         return
-    near = [a for a, n in shown if ipaddress.ip_address(old) in _network(a, n)]
+    if not shown or any(a == old for a, _, _ in shown):
+        return
+    route = await _route_card(rt)
+    out = [a for a, (_, card) in cards.items() if card == route] or list(cards)
+    near = [a for a in out if ipaddress.ip_address(old) in _network(a, cards[a][0])]
     if len(near) > 1:
         log.warning("this node's address %s is gone; several could be meant", one_line(old))
         return
-    if not near and len(shown) > 1:
-        log.warning("this node's address %s is gone from its network", one_line(old))
+    if not near and len(out) != 1:
+        if out:
+            log.warning("this node's address %s is gone from its network", one_line(old))
         return
-    new = near[0] if near else shown[0][0]
-    await _propose(rt, node_id, {"node": node_id, "old": old, "new": new}, safe=bool(near))
+    new = near[0] if near else out[0]
+    now = time.monotonic()
+    rt.own_moved = seen if seen[0] == new else (new, now)
+    if now - rt.own_moved[1] < SETTLED:
+        return
+    safe = bool(near) and cards[new][1] == route and not _flapping(rt, node_id)
+    await _propose(rt, node_id, {"node": node_id, "old": old, "new": new}, safe=safe)
 
 
 def _network(address: str, prefix: int) -> ipaddress.IPv4Network:
@@ -209,6 +237,19 @@ def _open(rt: Runtime, node_id: str) -> bool:
     )
 
 
+def _turned_down(rt: Runtime, node_id: str, new: str) -> bool:
+    """Whether a person said no to exactly this within the last day."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    return any(
+        job.state == JobState.REJECTED
+        and job.target == f"node/{node_id}"
+        and job.steps[0].action == ACTION
+        and job.steps[0].params.get("new") == new
+        and job.updated_at > since
+        for job in rt.engine.list()
+    )
+
+
 async def _propose(
     rt: Runtime,
     node_id: str,
@@ -218,6 +259,8 @@ async def _propose(
     then: list[Step] | None = None,
 ) -> None:
     """The one job; by itself only where it is `safe` and the owner's rule says so."""
+    if _turned_down(rt, node_id, str(params["new"])):
+        return
     decision = rt.governor.decide(Category.ADDRESS, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
         log.info("%s now answers at %s", one_line(node_id), one_line(params["new"]))
@@ -271,9 +314,10 @@ async def _record(rt: Runtime, node_id: str, new: str) -> None:
 async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     node_id, old, new = str(params["node"]), str(params["old"]), str(params["new"])
     if rt.my_address() == old:
-        shown = await _interfaces(rt)
-        here = {a for a, _ in shown}
-        if old in here or new not in here:
+        here = {a for a, _, _ in await _interfaces(rt)}
+        wish = params.get("wish") is True and approved_by != "policy"
+        taken = new in addresses.taken(rt.store, node_id)
+        if new not in here or taken or (old in here and not wish):
             raise JobError(tr("The machine changed since this was proposed."))
         await _remember(rt, node_id, old, new)
     await _record(rt, node_id, new)

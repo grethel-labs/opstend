@@ -322,6 +322,7 @@ sigue su propia dirección solo si la anterior no está en ninguna de sus interf
 exactamente otra en la misma red. Las máquinas de Proxmox VE no se siguen: reserva su
 dirección en tu router.
 Una aplicación en marcha en la máquina la vuelve a instalar la misma tarea si todavía escucha solo en la dirección anterior; una detenida hay que desplegarla de nuevo antes de que arranque.
+En una flota de un solo nodo, la dirección anterior debe haber desaparecido y la nueva estar presente durante tres minutos, en la tarjeta por la que sale la ruta predeterminada; las direcciones propias de sus aplicaciones nunca cuentan. Una dirección que escribas en su configuración se convierte en una tarea que tú apruebas.
 
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o

@@ -1,6 +1,7 @@
 """Removing machines, refusing their certificates, and keeping certificates valid."""
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -168,7 +169,9 @@ async def test_forgetting_a_node_leaves_nothing_of_it_behind():
     async def write(command):
         return store.apply(command)
 
+    store.set_meta("followed_addresses", json.dumps({"c": "10.0.0.9"}))
     result = await retire.forget(store, write, "c")
+    assert store.meta("followed_addresses") == "{}"
     assert result == {"failed_applications": ["w"], "lost_backups": 1}
     assert store.get("node", "c") is None and store.get("host", "linux:c") is None
     assert [g["id"] for g in store.list("guest")] == ["keep"]

@@ -325,6 +325,7 @@ il proprio indirizzo solo se quello vecchio non è più su nessuna interfaccia e
 esattamente un altro nella stessa rete. Le macchine su Proxmox VE non vengono seguite:
 riserva il loro indirizzo nel router.
 Un’applicazione in esecuzione nella macchina viene reinstallata dallo stesso lavoro se è ancora in ascolto solo sul vecchio indirizzo; una ferma va distribuita di nuovo prima che si avvii.
+In una flotta di un solo nodo, il vecchio indirizzo deve essere sparito e il nuovo presente per tre minuti, sulla scheda da cui esce la rotta predefinita; gli indirizzi propri delle sue applicazioni non contano mai. Un indirizzo che scrivi nella sua configurazione diventa un lavoro che approvi tu.
 
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio

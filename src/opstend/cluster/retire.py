@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any
 
 from opstend import i18n
-from opstend.cluster import quorum, views, vote_notes
+from opstend.cluster import addresses, quorum, views, vote_notes
 from opstend.cluster.peers import REVOKED, now, revocations
 from opstend.core.models import NodeState
 from opstend.core.store import Store
@@ -173,5 +173,7 @@ async def forget(store: Store, write: Write, node_id: str, leaving: str = "") ->
     peers = json.loads(store.meta("peers") or "{}")
     if peers.pop(node_id, None) is not None:
         await write({"op": "meta", "key": "peers", "value": json.dumps(peers)})
+    for key, value in addresses.forgotten(store, node_id).items():
+        await write({"op": "meta", "key": key, "value": value})
     await write({"op": "delete", "kind": "node", "id": node_id})
     return {"failed_applications": failed, "lost_backups": lost}
