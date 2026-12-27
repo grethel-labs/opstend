@@ -349,3 +349,23 @@ def test_a_move_forwards_the_old_address(tmp_path: Path, monkeypatch: pytest.Mon
     st = {"id": "a1b2c3d4e5f6", "address": "10.0.0.9", "host_address": "10.0.0.5", "name": "c"}
     cg._move(ctx, st)
     assert done == ["apply"]
+
+
+@pytest.mark.parametrize(("mode", "proposed"), [("new", "10.0.0.9/24"), ("move", "")])
+def test_the_probe_names_the_address_a_new_guest_would_get(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, proposed: str
+):
+    for name, value in (
+        ("host_network", lambda ctx, bridge: {"bridge": "vmbr0"}),
+        ("old_facts", lambda ctx: {}),
+        ("data_size_gb", lambda facts: 8),
+        ("rootdir_storage", lambda *a: "local"),
+        ("node", lambda ctx: "pve"),
+        ("storages", lambda ctx: []),
+        ("own_version", lambda ctx: "1.0.0"),
+        ("all_moves", lambda ctx: []),
+        ("free_address", lambda ctx, net: "10.0.0.9/24"),
+    ):
+        monkeypatch.setattr(cg, name, value)
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path)
+    assert cg.probe(ctx, cg.Request(action="probe", mode=mode))["proposed_address"] == proposed

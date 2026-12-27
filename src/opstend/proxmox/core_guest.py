@@ -677,7 +677,14 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
             store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
     except Refused as exc:
         problem = i18n.said(exc)
+    proposed = ""
+    if req.mode == "new":  # the installer says it, and asks, before anything is made
+        try:
+            proposed = free_address(ctx, net)
+        except Refused as exc:
+            problem = problem or i18n.said(exc)
     return {
+        "proposed_address": proposed,
         "pve": ctx.pve.is_dir(),
         "node": node(ctx),
         "network": net,
@@ -918,6 +925,14 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         code = gexec(ctx, st, [OWN, "setup-code"], check=False).strip()
         out["setup_code"] = code
         out["url"] = f"https://{ip}:{WEB_PORT}/#/setup?code={code}"
+        # what the browser's warning is compared with
+        said = gexec(
+            ctx, st,
+            ["openssl", "x509", "-in", "/etc/opstend/tls.crt", "-noout", "-fingerprint",
+             "-sha256"],
+            check=False,
+        )  # fmt: skip
+        out["certificate_sha256"] = said.strip().partition("=")[2]
     return out
 
 
