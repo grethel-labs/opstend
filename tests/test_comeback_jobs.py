@@ -8,7 +8,11 @@ import asyncio
 import pytest
 
 from opstend.adapters.runner import Result
+from opstend.cluster.consensus import Role
+from opstend.config import Config
 from opstend.core import inflight
+from opstend.core.jobs import FunctionAction, Job, JobState, Step
+from opstend.runtime import Runtime
 from opstend.workloads import comeback
 from test_app_updates import NEW, Updating, setup
 
@@ -195,3 +199,34 @@ async def test_an_application_that_had_failed_stays_marked_failed(monkeypatch):
     )  # fmt: skip
     await ops.come_back(comeback.Action.START_OLD, mark)
     assert store.get("workload", "notes")["state"] == "failed"
+
+
+async def test_no_job_starts_on_an_application_that_is_being_brought_back(tmp_path, monkeypatch):
+    rt = Runtime(Config(data_dir=str(tmp_path)), demo=True, demo_delay=0.0)
+    rt.raft.role = Role.LEADER
+
+    async def put(command):
+        rt.store.apply(command)
+
+    rt.engine._writer = put
+    monkeypatch.setattr(rt, "write", put)
+
+    async def done(params, ctx):
+        return {}
+
+    rt.registry.register(
+        FunctionAction("test.touch", "deploy", describe=lambda p: "x", execute=done)
+    )
+    made = await rt.engine.preview(
+        Job(title="x", category="deploy", target="workload/a", steps=[Step(action="test.touch")])
+    )
+    job = await rt.engine.approve(made.id, "admin")
+    rt._reviving.add("workload/a")
+    await rt.dispatch()
+    await asyncio.sleep(0.05)
+    assert rt.engine.get(job.id).state == JobState.SCHEDULED
+
+    rt._reviving.clear()
+    await rt.dispatch()
+    await asyncio.sleep(0.05)
+    assert rt.engine.get(job.id).state == JobState.SUCCEEDED
