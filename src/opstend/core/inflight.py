@@ -47,9 +47,17 @@ class Commands:
     # Told before a command starts that may outlast the service: where, and how long.
     note: Callable[[str, float], Awaitable[None]] | None = None
     # Whether this node still leads in the term the job runs in (`core.jobs.Engine`), and
-    # whether it hears a majority. None: not the task of a running job.
+    # whether no other node can be leading without it knowing. None: not a job's task.
     leads: Callable[[], bool] | None = None
     heard: Callable[[], bool] | None = None
+    job: str = ""
+    # What the journal was told once: shared with the way back.
+    told: set[str] = field(default_factory=set)
+
+    def _tell(self, what: str, said: str) -> None:
+        if what not in self.told:
+            self.told.add(what)
+            log.warning("job %s: %s", self.job or "(none)", said)
 
     def deposed(self) -> bool:
         """A later leader has the job now: this task touches nothing any more."""
@@ -59,15 +67,19 @@ class Commands:
         """Before anything is done on a machine. A task that was taken over is cancelled
         here: what was begun is brought back by the leader (`workloads.comeback`), and
         putting it back from here could remove or start what runs elsewhere by now. A
-        node that hears no majority may have been taken over without knowing: it waits.
+        node that may have been taken over without knowing waits until it hears.
         """
         while True:
             if self.deposed():
+                self._tell(
+                    "deposed", "another node leads by now; nothing more is done or taken back here"
+                )
                 raise asyncio.CancelledError
             if self.heard is None or self.heard():
                 return
             if self.stop:
                 raise asyncio.CancelledError
+            self._tell("waiting", "another node may lead by now; waiting to hear before going on")
             await asyncio.sleep(MAJORITY_PAUSE)
 
     def longest(self) -> float:
@@ -176,7 +188,12 @@ async def to_the_end[T](way: Coroutine[Any, Any, T]) -> T:
             way.close()
             raise
         commands = Commands(
-            key=commands.key, note=commands.note, leads=commands.leads, heard=commands.heard
+            key=commands.key,
+            note=commands.note,
+            leads=commands.leads,
+            heard=commands.heard,
+            job=commands.job,
+            told=commands.told,
         )
     token = CURRENT.set(commands)
     try:

@@ -477,7 +477,7 @@ class Runtime:
             self.registry,
             term=lambda: self.raft.term,
             is_leader=lambda: self.raft.role == Role.LEADER,
-            has_quorum=lambda: self.raft.has_quorum,
+            unrivalled=lambda: not self.raft.rival_possible,
             writer=self.write,
         )
         self.engine.node_id = lambda: self.config.node.id
@@ -3244,7 +3244,7 @@ class Runtime:
             def leads() -> bool:
                 return self.raft.role == Role.LEADER and self.raft.term == term
 
-            with inflight.led(leads, heard=lambda: self.raft.has_quorum):
+            with inflight.led(leads, heard=lambda: not self.raft.rival_possible):
                 await ops.recover(running(), running=running, held=self._reviving)
                 said = await ops.say_what_was_not_written_back()
                 if said:

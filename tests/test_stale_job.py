@@ -5,9 +5,11 @@ start anything, as the application may live where the task would put things back
 
 import asyncio
 import contextlib
+from types import SimpleNamespace
 
 import pytest
 
+from opstend.cluster.consensus import RaftNode, Role
 from opstend.core import inflight
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Job, JobState, Step
@@ -71,7 +73,7 @@ class Moving:
             registry,
             term=lambda: self.term,
             is_leader=lambda: self.leader,
-            has_quorum=lambda: self.quorum,
+            unrivalled=lambda: self.quorum,
             writer=write,
         )
 
@@ -230,3 +232,42 @@ async def test_the_engine_tells_which_of_its_tasks_another_leader_overtook():
     await over(task)
     assert fleet.since(before) == ([], [])
     assert not fleet.engine.taken_over(job.id)
+
+
+@pytest.mark.parametrize(
+    ("voters", "weak", "unheard", "rival"),
+    [
+        (["me"], None, [], False),  # one node
+        (["me", "b"], None, ["b"], False),  # the other of two is down: nobody else can lead
+        (["me", "b"], "b", ["b"], False),  # the one with half a vote is down
+        (["me", "b"], "me", ["b"], True),  # the one with the full vote may lead by itself
+        (["me", "b", "c"], None, ["b"], False),
+        (["me", "b", "c"], None, ["b", "c"], True),  # cut off: the two may have gone on
+    ],
+)
+def test_whether_another_node_could_lead_without_this_one(voters, weak, unheard, rival):
+    now = [1000.0]
+    node = RaftNode.__new__(RaftNode)
+    node.id, node.role = "me", Role.LEADER
+    node.voters, node.weak = voters, weak
+    node.config = SimpleNamespace(silent_after=10.0)
+    node.clock = lambda: now[0]
+    node._heard = {v: now[0] for v in voters if v not in unheard}
+    assert node.rival_possible is rival
+
+
+async def test_a_refused_way_back_is_said_once_per_job(caplog):
+    commands = inflight.Commands(job="abc123", leads=lambda: False)
+    token = inflight.CURRENT.set(commands)
+    try:
+        for _ in range(3):
+
+            async def way() -> None:
+                raise AssertionError("must not run")
+
+            with pytest.raises(asyncio.CancelledError):
+                await inflight.to_the_end(way())
+    finally:
+        inflight.CURRENT.reset(token)
+    said = [r.message for r in caplog.records if "another node leads" in r.message]
+    assert len(said) == 1 and "abc123" in said[0]

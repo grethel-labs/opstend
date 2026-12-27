@@ -383,7 +383,7 @@ class Engine:
         term: Callable[[], int] = lambda: 1,
         is_leader: Callable[[], bool] = lambda: True,
         writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
-        has_quorum: Callable[[], bool] = lambda: True,
+        unrivalled: Callable[[], bool] = lambda: True,
     ) -> None:
         self.store = store
         self._writer = writer
@@ -391,7 +391,7 @@ class Engine:
         self.registry = registry
         self._term = term
         self._is_leader = is_leader
-        self._has_quorum = has_quorum
+        self._unrivalled = unrivalled
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
         self._locks: dict[str, asyncio.Lock] = {}
         self._running: dict[str, Job] = {}  # the jobs this node runs right now
@@ -879,7 +879,8 @@ class Engine:
                 key=record["key"],
                 note=functools.partial(self._note, job.id),
                 leads=lambda: not self._deposed(job),
-                heard=self._has_quorum,
+                job=job.id,
+                heard=self._unrivalled,
             )
             token = inflight.CURRENT.set(commands)
             try:

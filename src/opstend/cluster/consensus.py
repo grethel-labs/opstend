@@ -337,6 +337,15 @@ class RaftNode:
     def votes(self) -> Votes:
         return Votes.of(self.voters, self.weak)
 
+    @property
+    def rival_possible(self) -> bool:
+        """Whether another node could be leading without this one knowing: the voters
+        it has not heard lately would be enough to decide. Not so where one of two is
+        down and the one left holds no less than it.
+        """
+        votes = self.votes
+        return votes.decides([v for v in votes.voters if v != self.id and not self._lately(v)])
+
     # -- log helpers -----------------------------------------------------
 
     @property
