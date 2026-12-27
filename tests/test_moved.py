@@ -351,6 +351,22 @@ async def test_a_leader_that_moved_tells_the_others_where_it_is(fleet, monkeypat
     assert f.rt.moved_note == {"new": "10.1.0.50", "why": "settling"}  # its own word counts
 
 
+async def test_a_node_that_got_another_nodes_address_still_reports(fleet, monkeypatch):
+    f = fleet(leader=None)
+    f.at = {B: "node-a", A: "node-b", C: "node-c"}  # swapped
+    f.docs["workload"] = [{"id": "own", "address": "10.1.0.90"}]
+    f.at["10.1.0.90"] = "node-a"  # an application's address on the same card
+    f.rt.config.cluster.search_moved_nodes = False
+    bodies = []
+
+    async def tell(rt, peer, to, body):
+        bodies.append(body)
+
+    monkeypatch.setattr(moved, "_tell", tell)
+    await moved.tick(f.rt)
+    assert bodies and bodies[0] == {"node": "node-a", "addresses": [B]}
+
+
 def test_only_the_own_private_network_is_searched():
     shown = [("10.1.0.11", 16, "eth0"), ("192.0.2.7", 24, "eth0"), ("10.200.0.1", 24, "wg0")]
     assert moved._searched(shown, "eth0") == [ipaddress.IPv4Network("10.1.0.0/22")]

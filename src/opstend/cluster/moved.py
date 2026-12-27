@@ -143,7 +143,9 @@ async def tick(rt: Runtime) -> None:
 
 async def _report(rt: Runtime, shown: list[tuple[str, int, str]]) -> None:
     me = rt.config.node.id
-    known = addresses.taken(rt.store, me)
+    # Another node's recorded address may well be this one's now (two that swapped): the
+    # leader sees to that. An application's own address on the card never is.
+    known = addresses.taken(rt.store, me, gone={n["id"] for n in rt.store.list("node")})
     route = await follow._route_card(rt)
     own = sorted((card != route, a) for a, _, card in shown if a not in known)
     cards = [a for _, a in own]
