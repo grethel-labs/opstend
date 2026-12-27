@@ -502,6 +502,7 @@ class Runtime:
         self.engine.is_gone = self._node_gone
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
+        self._forwarders = guest_reach.Patience()
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -1873,6 +1874,11 @@ class Runtime:
             return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()
+        # Also of applications whose machine this node does not watch: a virtual machine
+        # has its forwarders on the server.
+        for doc in self.store.list("workload"):
+            if doc.get("state") in app_health.WATCHED:
+                await self._mend_forwarders(Workload.model_validate(doc), mine)
         for doc in self.store.list("workload"):
             if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
                 await self._stopped_but_running(doc)
@@ -1882,7 +1888,6 @@ class Runtime:
             w = Workload.model_validate(doc)
             sid = app_health.service_id(w.id)
             wanted.add(sid)
-            await self._mend_forwarders(w, mine)
             try:
                 found, counts = await app_health.check(
                     w, self.machines[w.host_id or ""].runner, self._restarts.get(w.id, {})
@@ -1893,6 +1898,13 @@ class Runtime:
             self._restarts[w.id] = counts
             if found.unchecked and await self._podman_updates_health(w.host_id or ""):
                 found.unchecked = []  # its agent does that in place when it starts
+            if self._forwarders.gave_up(w.id):
+                said = tr(
+                    "Its forwarders do not stay up, although they were made again several times."
+                )
+                found.detail = i18n.joined([found.detail, said], " ") if found.detail else said
+                if found.result == ProbeResult.HEALTHY:
+                    found.result = ProbeResult.DEGRADED
             previous = self.store.get("service", sid)
             data = app_health.record(w, found, previous).model_dump(mode="json")
             if data != previous:
@@ -1910,11 +1922,18 @@ class Runtime:
         jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
         if target in self._busy() or any(target in self._touches(j) for j in jobs):
             return
+        now = time.monotonic()
+        if self._forwarders.waits(w.id, now):
+            return
         self._reviving.add(target)
         try:
             if await guest_reach.mend(self, w, mine):
+                self._forwarders.made(w.id, now)
                 log.warning("the forwarders of %s were made again", w.id)
+            else:
+                self._forwarders.fine(w.id, now)
         except Exception as exc:  # the next round tries again
+            self._forwarders.made(w.id, now)
             log.warning("forwarders of %s not looked after: %s", w.id, exc)
         finally:
             self._reviving.discard(target)

@@ -376,6 +376,31 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     return kept
 
 
+class Patience:
+    """Forwarders that do not stay up are made again ever more rarely: each time takes
+    their network and rebuilds the host's firewall."""
+
+    FIRST, LONGEST, SETTLED, TRIES = 30.0, 3600.0, 600.0, 3
+
+    def __init__(self) -> None:
+        self._made: dict[str, tuple[int, float]] = {}  # how often, and when last
+
+    def waits(self, key: str, now: float) -> bool:
+        tries, at = self._made.get(key, (0, 0.0))
+        return tries > 0 and now - at < min(self.LONGEST, self.FIRST * 2 ** min(tries - 1, 12))
+
+    def made(self, key: str, now: float) -> None:
+        self._made[key] = (self._made.get(key, (0, 0.0))[0] + 1, now)
+
+    def fine(self, key: str, now: float) -> None:
+        """Nothing to do now; only after a while does that mean they stay."""
+        if key in self._made and now - self._made[key][1] > self.SETTLED:
+            del self._made[key]
+
+    def gave_up(self, key: str) -> bool:
+        return self._made.get(key, (0, 0.0))[0] >= self.TRIES
+
+
 async def mend(rt: Runtime, w: Workload, own: set[str]) -> bool:
     """Look after the forwarders that pass the ports of `w` on to its guest, where one of
     this node's hosts `own` carries them; whether they were made again."""

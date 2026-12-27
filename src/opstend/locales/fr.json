@@ -1911,6 +1911,7 @@
  "Its data may be half changed, so it is not started. Restore a backup.": "Ses données sont peut-être à moitié modifiées : elle n'est donc pas démarrée. Restaurez une sauvegarde.",
  "Its data was last refreshed {when} ({age}).": "Ses données ont été actualisées pour la dernière fois {when} ({age}).",
  "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Son pare-feu est activé, mais aucune de ses cartes réseau ne l'utilise, donc ses règles ne sont pas appliquées.",
+ "Its forwarders do not stay up, although they were made again several times.": "Ses relais ne restent pas en marche, bien qu'ils aient été recréés plusieurs fois.",
  "Its host answers. Move the application instead.": "Son hôte répond. Déplacez plutôt l'application.",
  "Its host is gone": "Son hôte a disparu",
  "Its host is gone, and starting it on {host} did not work: {error}": "Son hôte a disparu, et le démarrage sur {host} n'a pas fonctionné : {error}",

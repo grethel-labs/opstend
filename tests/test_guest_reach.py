@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from types import SimpleNamespace
 
@@ -396,3 +397,45 @@ async def test_forwarders_that_are_as_they_should_be_are_left_alone(monkeypatch)
         service.ports.clear()
     assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), w, {"linux:a"})
     assert not any("--publish" in x for x in log)
+
+
+async def test_the_server_looks_after_a_virtual_machines_forwarders(monkeypatch, tmp_path):
+    """The application's host is the machine itself; the forwarders are on the server,
+    which watches none of that machine's applications."""
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.replace_kind("workload", {})
+    log: list[str] = []
+    server(monkeypatch, Forwarding(log))
+    w = moved(
+        forwarded={"host": "linux:a", "ports": [1883]},
+        update={"host_id": "linux:the-machine", "state": "running"},
+    )
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+    monkeypatch.setattr(rt, "write", _nothing)
+    await rt._watch_workloads()
+    assert position(log, "--publish 10.0.0.1:1883") >= 0
+
+
+async def _nothing(*_a):
+    return None
+
+
+def test_forwarders_that_do_not_stay_up_are_made_again_ever_more_rarely():
+    patience = guest_reach.Patience()
+    made, now = [], 0.0
+    while now < 8 * 3600:
+        if not patience.waits("a", now):
+            patience.made("a", now)
+            made.append(now)
+        now += 30
+    gaps = [b - a for a, b in itertools.pairwise(made)]
+    assert gaps[:4] == [30, 60, 120, 240] and max(gaps) == 3600
+    assert patience.gave_up("a") and not patience.gave_up("b")
+    patience.fine("a", made[-1] + 30)
+    assert patience.gave_up("a"), "running for a moment is not yet staying up"
+    patience.fine("a", made[-1] + 601)
+    assert not patience.gave_up("a") and not patience.waits("a", made[-1] + 602)
