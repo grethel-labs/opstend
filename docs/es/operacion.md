@@ -321,6 +321,7 @@ dirección y la escribe en el archivo de configuración del nodo. Una flota de u
 sigue su propia dirección solo si la anterior no está en ninguna de sus interfaces y hay
 exactamente otra en la misma red. Las máquinas de Proxmox VE no se siguen: reserva su
 dirección en tu router.
+Una aplicación en marcha en la máquina la vuelve a instalar la misma tarea si todavía escucha solo en la dirección anterior; una detenida hay que desplegarla de nuevo antes de que arranque.
 
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o

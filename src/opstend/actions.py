@@ -2319,6 +2319,12 @@ def _follow_effect(store: Store, p: dict[str, Any]) -> str:
     values = {"name": _name(store, "node", p["node"]), "new": p["new"], "old": p["old"]}
     if not p.get("workload"):
         return tr("{name} now has the address {new} instead of {old}: use the new one", **values)
+    if p.get("again"):
+        return tr(
+            "{name} now answers at {new} instead of {old}: point the fleet at the new address "
+            "and set the application up again there",
+            **values,
+        )
     return tr(
         "{name} now answers at {new} instead of {old}: point the fleet, the passed on ports "
         "and the application at the new address",
@@ -3982,6 +3988,9 @@ class LiveBackend:
                 if self.images is not None:  # images built from source come along first
                     await self.images.ensure_workload(wl, host_id)
                 bind = wl.bind(host.address)
+                if wl.guest and wl.in_own_machine(host.address):
+                    wl.guest = {**wl.guest, "every_address": True}
+                    doc["guest"] = wl.guest
                 dns = directory_resolver.container_dns(self.store, host_id)
                 backend = backend_for(wl, host)
                 plan = backend.create_plan(wl, bind, devices, peers, dns=dns)

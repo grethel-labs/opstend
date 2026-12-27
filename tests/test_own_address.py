@@ -73,9 +73,12 @@ def node(tmp_path, answer, *, confirmed=NEW):
 
     rt = SimpleNamespace(
         store=SimpleNamespace(meta=metas.get),
-        config=SimpleNamespace(node=SimpleNamespace(id="opr-mqtt"), data_dir=tmp_path),
+        config=SimpleNamespace(node=SimpleNamespace(id="opr-mqtt", address=OLD), data_dir=tmp_path),
         runner_for=lambda node_id: Runner(),
         own_address_note={},
+        integrations=SimpleNamespace(
+            linux={"linux:mqtt": SimpleNamespace(address=OLD)}, local={"linux:mqtt"}
+        ),
     )
     return rt, asked
 
@@ -86,6 +89,12 @@ async def test_a_followed_node_brings_its_file_along_and_remembers_what_it_wrote
     assert asked == [{"address": NEW, "expected": OLD}] and rt.own_address_note == {}
     await own_address.keep(rt)
     assert asked[-1] == {"address": NEW, "expected": NEW}
+
+
+async def test_a_followed_node_reports_its_machine_at_the_new_address(tmp_path):
+    rt, _ = node(tmp_path, {"state": "written", "file": NEW})
+    await own_address.keep(rt)
+    assert rt.integrations.linux["linux:mqtt"].address == NEW
 
 
 async def test_a_node_nobody_followed_leaves_its_file_alone(tmp_path):

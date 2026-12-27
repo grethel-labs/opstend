@@ -29,6 +29,7 @@ def test_a_confirmed_change_counts_before_the_configuration():
 # the command line, a join), or to compare the file with what was confirmed.
 READS_THE_FILE = {
     "cli.py": 2,
+    "cluster/own_address.py": 1,  # tells its own machine apart from a configured one
     "disaster/cli.py": 1,
     "integrations.py": 1,
     "runtime.py": 4,  # what a join says of itself (twice), the first certificate, `my_address`

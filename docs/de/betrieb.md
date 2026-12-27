@@ -331,6 +331,7 @@ schreibt sie in die Konfigurationsdatei des Knotens. Eine Flotte aus einem Knote
 eigenen Adresse nur, wenn die alte auf keiner Schnittstelle mehr liegt und genau eine andere
 im selben Netz da ist. Maschinen auf Proxmox VE wird nicht gefolgt: Vergib ihre Adresse in
 deinem Router fest.
+Eine laufende Anwendung in der Maschine richtet derselbe Auftrag neu ein, wenn sie noch nur unter der alten Adresse lauscht; eine gestoppte musst du neu bereitstellen, bevor sie startet.
 
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst

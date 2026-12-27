@@ -492,7 +492,15 @@ class Workload(Localized):
         """Where published ports listen: the workload's own address, or the host's."""
         if self.address:
             return self.address.split("/")[0]
-        return "0.0.0.0" if self.listen_all else host_address  # noqa: S104
+        every = self.listen_all or self.in_own_machine(host_address)
+        return "0.0.0.0" if every else host_address  # noqa: S104
+
+    def in_own_machine(self, host_address: str) -> bool:
+        """Whether that address is the one of the machine the application has to itself.
+        In there it listens on every address, so that a new one needs no new containers;
+        the server that passes its ports on keeps to its own (#923)."""
+        inside = (self.guest or {}).get("address")
+        return self.runtime == "libvirt-vm" and bool(inside) and host_address == inside
 
     @property
     def network_name(self) -> str:

@@ -114,7 +114,14 @@ async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
     params: dict[str, Any] = {"node": node_id, "workload": workload, "old": old, "new": new}
     if wish:
         params["wish"] = True  # written by hand: meant also while the old one answers
-    await _propose(rt, node_id, params, safe=safe)
+    then = []
+    doc = rt.store.get("workload", workload) or {}
+    # One that still listens on the old address only is set up again, by the same job.
+    if doc.get("state") == "running" and not guest.get("every_address"):
+        params["again"] = True
+        redo = {"workload": workload, "host": doc.get("host_id")}
+        then = [Step(action="workload.deploy", params=redo)]
+    await _propose(rt, node_id, params, safe=safe, then=then)
 
 
 def _takes(rt: Runtime, node_id: str) -> bool:
@@ -203,7 +210,14 @@ def _open(rt: Runtime, node_id: str) -> bool:
     )
 
 
-async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: bool) -> None:
+async def _propose(
+    rt: Runtime,
+    node_id: str,
+    params: dict[str, Any],
+    *,
+    safe: bool,
+    then: list[Step] | None = None,
+) -> None:
     """The one job; by itself only where it is `safe` and the owner's rule says so."""
     decision = rt.governor.decide(Category.ADDRESS, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
@@ -224,7 +238,7 @@ async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: b
             category=Category.ADDRESS.value,
             target=f"node/{node_id}",
             requested_by="opstend",
-            steps=[Step(action=ACTION, params=params)],
+            steps=[Step(action=ACTION, params=params), *(then or [])],
         ),
         auto_approve=auto,
     )
@@ -297,7 +311,8 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
     await rt.write(
         {"op": "put", "kind": "workload", "id": workload, "data": {**doc, "guest": moved}}
     )
-    await _reach(rt, workload)
+    if not params.get("again"):  # else the deployment that follows passes the ports on
+        await _reach(rt, workload)
     rt.audit.record(
         approved_by, "cluster.address_followed", f"node/{node_id}", detail={"old": old, "new": new}
     )

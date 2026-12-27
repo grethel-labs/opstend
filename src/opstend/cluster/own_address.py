@@ -114,6 +114,11 @@ async def keep(rt: Runtime) -> None:
     confirmed = addresses.of(rt.store, node_id, "")
     if not confirmed:
         return
+    # What this process reports of its own machine, until it starts again with the file.
+    for host_id in rt.integrations.local:
+        linux = rt.integrations.linux[host_id]
+        if linux.address == rt.config.node.address:
+            linux.address = confirmed
     written = Path(rt.config.data_dir) / WRITTEN
     body = {"address": confirmed, "expected": _expected(rt, written)}
     try:

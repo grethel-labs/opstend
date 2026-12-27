@@ -360,6 +360,7 @@ new address and writes it into the node's configuration file. A fleet of one nod
 own address only where the old one is on none of its interfaces and exactly one other in the
 same network is. Machines on Proxmox VE are not followed: reserve their address in your
 router.
+A running application in the machine is set up again by the same job where it still listens on the old address only; a stopped one has to be deployed again before it starts.
 
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that

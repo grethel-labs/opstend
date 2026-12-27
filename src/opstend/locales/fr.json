@@ -7013,6 +7013,7 @@
  "{name} needs an update before it can protect published names: its adapter lacks the actions guard-add, guard-remove and guard-list.": "{name} doit être mis à jour avant de pouvoir protéger des noms publiés : il manque à son adaptateur les actions guard-add, guard-remove et guard-list.",
  "{name} needs the {service} service and cannot be installed yet: {reason}": "{name} a besoin du service {service} et ne peut pas encore être installée : {reason}",
  "{name} needs the {service} service and was not started: {reason}": "{name} a besoin du service {service} et n'a pas été démarrée : {reason}",
+ "{name} now answers at {new} instead of {old}: point the fleet at the new address and set the application up again there": "{name} répond désormais à {new} au lieu de {old} : diriger la flotte vers la nouvelle adresse et y réinstaller l’application",
  "{name} now answers at {new} instead of {old}: point the fleet, the passed on ports and the application at the new address": "{name} répond désormais à {new} au lieu de {old} : diriger la flotte, les ports transmis et l’application vers la nouvelle adresse",
  "{name} now has the address {new} instead of {old}: use the new one": "{name} a maintenant l’adresse {new} au lieu de {old} : utiliser la nouvelle",
  "{name} points to the entry ({addresses}).": "{name} pointe vers l'entrée ({addresses}).",

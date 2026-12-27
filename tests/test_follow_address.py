@@ -243,3 +243,59 @@ async def test_a_node_of_an_earlier_version_is_not_followed(monkeypatch):
 )
 def test_a_fleet_from_before_keeps_to_what_it_said_of_recovery(stored, level):
     assert Policy(autonomy=stored).autonomy[Category.ADDRESS] == level
+
+
+def test_every_node_learns_which_addresses_were_followed():
+    from opstend.cluster import views
+
+    # A node that only carries out lives from a view: without this it keeps the old one.
+    assert {addresses.META, follow.HISTORY} <= set(views.SHARED_META)
+
+
+def test_an_application_in_a_machine_listens_on_every_address_of_it():
+    from opstend.workloads.models import Workload
+
+    w = Workload(id="mqtt", name="mqtt", runtime="libvirt-vm", guest={"address": OLD})
+    assert w.bind(OLD) == "0.0.0.0"  # inside: a new address needs no new containers
+    assert w.bind("10.0.0.1") == "10.0.0.1"  # the server's side keeps to its own address
+
+
+def test_a_followed_machine_is_shown_at_its_new_address():
+    from opstend.core import host_names
+    from opstend.core.models import Host
+
+    metas = {addresses.META: json.dumps({"opr-mqtt": NEW})}
+    store = SimpleNamespace(
+        meta=metas.get,
+        list=lambda k: [{"id": "opr-mqtt", "name": "mqtt", "host_id": "linux:mqtt"}],
+    )
+    host = Host(id="linux:mqtt", name="mqtt", platform="linux", address=OLD)
+    assert host_names.shown(store, host).address == NEW
+
+
+async def test_a_running_application_is_set_up_again_by_the_same_job(monkeypatch):
+    rt, jobs, reached = fleet(monkeypatch)
+    doc = rt.store.get("workload", "mqtt")
+    doc.update(state="running", host_id="linux:mqtt")
+    await follow.tick(rt)
+    ((job, _),) = jobs
+    assert [s.action for s in job.steps] == ["cluster.follow_address", "workload.deploy"]
+    assert job.steps[1].params == {"workload": "mqtt", "host": "linux:mqtt"}
+    await follow.apply(rt, job.steps[0].params, "policy")
+    assert reached == []  # it answers only once it is set up again, which passes it on
+
+
+@pytest.mark.parametrize(
+    "given",
+    [{"state": "stopped"}, {"state": "running", "every": True}],
+    ids=["stopped stays stopped", "listens on every address already"],
+)
+async def test_no_application_is_set_up_again_without_need(monkeypatch, given):
+    rt, jobs, _ = fleet(monkeypatch)
+    doc = rt.store.get("workload", "mqtt")
+    doc.update(state=given["state"], host_id="linux:mqtt")
+    if given.get("every"):
+        doc["guest"]["every_address"] = True
+    await follow.tick(rt)
+    ((job, _),) = jobs
+    assert [s.action for s in job.steps] == ["cluster.follow_address"]
