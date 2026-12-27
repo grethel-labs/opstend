@@ -445,3 +445,23 @@ async def test_nothing_is_taken_away_when_the_data_is_not_there(monkeypatch, sta
     assert not [x for x in log if "podman rm" in x or "podman create" in x]
     assert store.get("workload", "notes")["network"] == before
     assert store.get("workload", "notes")["state"] == state
+
+
+async def test_a_change_that_fails_says_first_that_the_application_is_as_before(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch, times=1)
+    with pytest.raises(RuntimeError) as told:
+        await backend.call("workload.network", params(store))
+    said = str(told.value)
+    assert said.startswith("The change failed, and Notes is as before:")
+    assert "no address left" in said
+
+
+async def test_a_change_that_cannot_be_taken_back_says_first_what_does_not_run(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch, times=2)
+    before = store.get("workload", "notes")["network"]
+    with pytest.raises(RuntimeError) as told:
+        await backend.call("workload.network", params(store))
+    said = str(told.value)
+    assert said.startswith("Notes is not running now") and "no address left" in said
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "failed" and doc["message"] == said and doc["network"] == before

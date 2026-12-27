@@ -3479,6 +3479,13 @@ class DemoBackend:
 # --- live backend ------------------------------------------------------------
 
 
+def _failed_like(exc: BaseException, message: str) -> RuntimeError:
+    """`message` as the error of the step, keeping what `exc` had to show."""
+    if isinstance(exc, StepFailed):
+        return StepFailed(message, exc.output)
+    return RuntimeError(message)
+
+
 class LiveBackend:
     """Dispatches actions to the platform adapters of the systems involved."""
 
@@ -4958,10 +4965,58 @@ class LiveBackend:
                 except Exception:
                     await comeback.left_to_a_person(self.write, self.store, ident)
                     log.warning("could not bring %s back", ident, exc_info=True)
-                    raise exc from None
+                    if not isinstance(exc, Exception):
+                        raise exc from None
+                    raise await self._not_taken_back(back, running, exc) from exc
             await comeback.clear(self.write, ident)
-            raise
+            if closing or not isinstance(exc, Exception):
+                raise
+            raise _failed_like(
+                exc,
+                tr(
+                    "The change failed, and {name} is as before: {error}",
+                    name=str(back.get("name") or ident),
+                    error=i18n.said(exc, 600),
+                ),
+            ) from exc
         await comeback.clear(self.write, ident)
+
+    async def _not_taken_back(
+        self, back: dict[str, Any], runner: Any, exc: Exception
+    ) -> RuntimeError:
+        """What a person reads where a change failed and going back did too: first whether
+        the application runs. It is stored with the application as well."""
+        from opstend.workloads.models import Workload
+
+        w = Workload.model_validate(back)
+        try:
+            backend = backend_for(w)
+            found = await backend.states(runner, backend.units(w), strict=True)
+            down = [n for n in backend.units(w) if not (n in found and found[n].running)]
+        except Exception as inner:
+            log.warning("whether %s runs is not known: %s", w.id, inner)
+            down = [w.name]
+        template = (
+            tr(
+                "{name} is not running now ({names}). Its definition and network rules are as "
+                "before the change. Start it on its page; its log says why if it does not come "
+                "up. The change failed because: {error}",
+                name=w.name,
+                names=", ".join(down),
+                error=i18n.said(exc, 600),
+            )
+            if down
+            else tr(
+                "The change failed, and going back did too. {name} runs; check its network "
+                "rules. The change failed because: {error}",
+                name=w.name,
+                error=i18n.said(exc, 600),
+            )
+        )
+        doc = self.store.get("workload", w.id) or back
+        state = "failed" if down else doc.get("state")
+        await self._save_workload(i18n.with_text({**doc, "state": state}, "message", template))
+        return _failed_like(exc, template)
 
     async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
         """Give an application the services it uses as they are now (new address, new
