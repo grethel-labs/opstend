@@ -261,6 +261,7 @@ async def test_an_approval_ends_with_the_right_to_give_it(fleet, now):
     await follow.rebind(f.rt)
     assert len(_again(f)) == 3 and f.approved == []
     assert not any(auto for _, auto in f.jobs[1:])
+    assert all("may no longer approve" in j.reason for j, _ in f.jobs[1:])
     assert not [a for a, _ in f.recorded if a[1] == "cluster.set_up_again"]
 
 

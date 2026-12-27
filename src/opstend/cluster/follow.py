@@ -476,41 +476,43 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
     by, follow = str(entry["by"]), str(entry["follow"])
     broken = bool(entry.get("broken"))
     listed = bool(entry["listed"]) and not broken
+    target = f"workload/{doc['id']}"
+    job = Job(
+        title=tr(
+            "Set up {name} again at its machine's new address",
+            name=doc.get("name") or doc["id"],
+        ),
+        category=Category.ADDRESS.value,
+        target=target,
+        requested_by="opstend",
+        steps=[
+            Step(action="workload.deploy", params={"workload": doc["id"], "host": doc["host_id"]})
+        ],
+    )
+    may = listed and by != "policy" and _may_still_approve(rt, by, job)
     if broken:
-        reason = tr("It has failed, so it waits for you.")
+        job.reason = tr("It has failed, so it waits for you.")
     elif not listed:
-        reason = tr(
+        job.reason = tr(
             "Job {job} did not name it when it was approved, so it waits for you.", job=follow
         )
     elif by == "policy":
-        reason = tr("Approved with job {job}, which ran by your rule.", job=follow)
+        job.reason = tr("Approved with job {job}, which ran by your rule.", job=follow)
+    elif may:
+        job.reason = tr("Approved with job {job} by {name}.", job=follow, name=by)
     else:
-        reason = tr("Approved with job {job} by {name}.", job=follow, name=by)
-    target = f"workload/{doc['id']}"
-    job = await rt.engine.preview(
-        Job(
-            title=tr(
-                "Set up {name} again at its machine's new address",
-                name=doc.get("name") or doc["id"],
-            ),
-            reason=reason,
-            category=Category.ADDRESS.value,
-            target=target,
-            requested_by="opstend",
-            steps=[
-                Step(
-                    action="workload.deploy", params={"workload": doc["id"], "host": doc["host_id"]}
-                )
-            ],
-        ),
-        auto_approve=listed and by == "policy",
-    )
+        job.reason = tr(
+            "{name} approved job {job} but may no longer approve this one, so it waits for you.",
+            name=by,
+            job=follow,
+        )
+    job = await rt.engine.preview(job, auto_approve=listed and by == "policy")
     if not listed:
         return str(job.id)
     said = {"follow": follow}
     if by == "policy":
         rt.audit.record(by, "cluster.set_up_again", target, detail=said)
-    elif _may_still_approve(rt, by, job):
+    elif may:
         try:
             await rt.engine.approve(job.id, by, detail=said)
             rt.audit.record(by, "cluster.set_up_again", target, detail=said)

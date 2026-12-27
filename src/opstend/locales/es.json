@@ -7087,6 +7087,7 @@
  "{name} ({value})": "{name} ({value})",
  "{name} already leads to {app}.": "{name} ya lleva a {app}.",
  "{name} also has an IPv6 address ({addresses}). The entry answers over IPv4 only, and a certificate authority may try IPv6 first.": "{name} también tiene una dirección IPv6 ({addresses}). La entrada solo responde por IPv4, y una autoridad de certificación puede probar antes IPv6.",
+ "{name} approved job {job} but may no longer approve this one, so it waits for you.": "{name} aprobó el trabajo {job}, pero ya no puede aprobar este, así que te espera.",
  "{name} asks for sign-in as a whole, so its paths cannot ask for it on their own: block {paths} or leave them to the sign-in of the name.": "{name} pide inicio de sesión en su totalidad, así que sus rutas no pueden pedirlo por su cuenta: bloquea {paths} o déjalas al inicio de sesión del nombre.",
  "{name} can no longer connect to the cluster.": "{name} ya no puede conectarse al clúster.",
  "{name} cannot be a guest name.": "{name} no puede ser un nombre de invitado.",
