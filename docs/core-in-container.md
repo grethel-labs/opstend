@@ -11,7 +11,15 @@ On a Proxmox VE server the installer preselects the container (`--core guest`); 
 terminal it asks once. `--core vm` makes a VM instead of a container (the controller's
 then runs in a VM with its data on a second disk). `--core host` installs the controller on
 the server as before.
-If the container cannot be made, the installer falls back to the server and says so.
+Before it makes the guest, the installer names the fixed address the guest gets and lets you type
+another one (`--guest-address 192.168.1.50/24` without the question). Pick one your router does not
+hand out by itself. At the end it prints the certificate's fingerprint and how to see the setup
+code again. Proxmox VE installed from its own image has no `sudo`: run the command as root, without
+it.
+
+If the guest cannot be made, the installer asks whether to set OpsTend up on the server instead;
+answering no leaves nothing set up, and running it again offers the guest again. Without a
+terminal it sets OpsTend up on the server and says so.
 
 OpsTend then has an address of its own: the installer's link names it, and that is where you
 open OpsTend and where other machines join it. The server's address does not lead to it.

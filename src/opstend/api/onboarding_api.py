@@ -452,7 +452,7 @@ def routes(
             raise HTTPException(409, str(exc)) from exc
         rt.audit.record(s.user, "cluster.token", "cluster")
         return {
-            "command": f"curl -fsSL {INSTALL_URL} | sudo OPSTEND_JOIN={token} sh",
+            "command": f"curl -fsSL {INSTALL_URL} | $(command -v sudo || echo env) OPSTEND_JOIN={token} sh",
             "valid_minutes": 30,
         }
 
