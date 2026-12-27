@@ -786,9 +786,10 @@ async def test_two_jobs_never_work_on_one_application_at_once():
     await rt.dispatch()
     await asyncio.sleep(0.05)
     states = {i: rt.engine.get(i).state for i in (first, same, repair, other)}
-    # Only the first one on this application, and the unrelated one beside it.
-    assert states[first] != JobState.SCHEDULED and states[other] != JobState.SCHEDULED
-    assert states[same] == JobState.SCHEDULED and states[repair] == JobState.SCHEDULED
+    # Only one on this application, and the unrelated one beside it. The one is what a person
+    # approved, though the automation's job is older: a person does not queue behind it.
+    assert states[same] != JobState.SCHEDULED and states[other] != JobState.SCHEDULED
+    assert states[first] == JobState.SCHEDULED and states[repair] == JobState.SCHEDULED
     assert max(most) == 2
     release.set()
     for _ in range(50):

@@ -2040,8 +2040,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         """Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time.
         Send each job's `id` and `fingerprint`: a job that changed since, that a person may
         not approve with this access, or that is no longer waiting is skipped with the
-        reason, and nothing else is started. Jobs run in their usual order, one after another
-        where they touch the same target."""
+        reason, and nothing else is started. Jobs run in their usual order (a person's before the automation's),
+        one after another where they touch the same target."""
         decided_by_a_person(s)
         try:
             not_before = starting.resolve(body.when, body.at, rt.policy.window)

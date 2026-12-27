@@ -376,6 +376,11 @@ class RaftNode:
             return self.votes.decides([self.id, *(p for p in self.peers if self._lately(p))])
         return self.clock() - self._led_at <= self.config.silent_after
 
+    def heard_lately(self, node: str) -> bool:
+        """Whether this leader had an answer from `node` within the last moments. It is
+        ahead of the node's stored state, which follows with the node's next report."""
+        return self.role == Role.LEADER and self._lately(node)
+
     def heard_voters(self) -> list[str]:
         """The voters a leader heard from lately, itself included. A follower cannot
         tell, so it answers with nothing.

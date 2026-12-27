@@ -18,11 +18,15 @@ Nella pagina **Lavori**, un lavoro che attende un'approvazione o la finestra di 
 - Ogni lavoro mantiene i propri diritti di approvazione: ciò che non puoi approvare (modifiche solo per amministratori o solo per persone con accesso) viene saltato con il motivo.
 - La tua scelta vale: le regole che mettono i lavori automatici nella finestra lasciano un lavoro che hai spostato dove l'hai messo. Il registro di audit annota chi ha scelto cosa (`job.start_at`).
 - Spostare cambia l'ora, non chi ha approvato. Un lavoro approvato dalla policy resta suo, e la pagina mostra chi l'ha spostato («spostato da»). L'interruttore di emergenza trattiene un tale lavoro anche dopo che l'hai spostato. Per eseguirlo comunque, aprilo e approvalo tu: diventi tu chi l'ha approvato (`job.approve`) e viene eseguito.
-- I lavori vengono eseguiti nell'ordine consueto, uno dopo l'altro quando toccano lo stesso bersaglio.
+- I lavori vengono eseguiti nell'ordine consueto, uno dopo l'altro quando toccano lo stesso bersaglio: ciò che ha approvato una persona passa prima di ciò che ha approvato l'automazione, altrimenti prima il più vecchio.
 
 API: `GET /api/jobs/waiting` (l'elenco con le impronte), `POST /api/jobs/{id}/start` e `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funziona come prima.
 
 Un lavoro che una persona ha preparato con un pulsante proposto da Zorec riporta **Preparato da Zorec** nella sua pagina e nella sua voce `job.preview` del registro (`drafted_by`); chi l'ha richiesto resta la persona. Cosa viene segnalato quando fallisce: [notifiche](../notifications.md).
+
+## Un computer viene riavviato o aggiornato da solo
+
+Un'attività che riavvia un computer, ne installa gli aggiornamenti o vi aggiorna OpsTend non inizia finché un'altra attività lavora su un'applicazione che vi si trova, e un'attività del genere non inizia finché il computer viene riavviato o aggiornato. Vale anche per le macchine virtuali: chi lavora su un'applicazione al loro interno lavora anche sulla macchina sottostante. Le attività su applicazioni diverse di uno stesso computer continuano in parallelo. Un'attività in attesa dice quale computer e quale attività aspetta. Ciò che una persona ha approvato non si mette in coda dietro le attività dell'automazione. Un'attività che ripristina un'applicazione dopo il guasto del suo computer aspetta solo il computer di destinazione. Non esiste un «avvia comunque»: termina l'attività che blocca, se deve essere adesso. Se termini un'attività mentre uno dei suoi computer non risponde, quel computer non è più riservato per essa; gli altri lo restano finché il suo comando non è finito.
 
 ## Terminare un lavoro in corso
 
