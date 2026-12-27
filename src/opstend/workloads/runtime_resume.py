@@ -1,0 +1,364 @@
+"""A change of the runtime that nobody works on any more goes back or is finished (#975).
+
+The old copy is whole until the change is noted: nothing writes into it, and it was
+stopped before the new one started. So going back starts it with its data, after the new
+one is shown not to run; what the new one wrote stays where it is. Never both.
+
+Every step leaves a state that this module takes up again from the beginning: the mark
+goes only when all of it is done.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any
+
+from opstend.core.host_names import name_of
+from opstend.core.jobs import PERSON, Context, JobError, Step
+from opstend.core.policy import Category
+from opstend.i18n import joined, tr
+from opstend.workloads import comeback, relocate
+from opstend.workloads.backends import VM_RUNTIMES, backend_for, runtime_of, vm
+from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.move import _address
+from opstend.workloads.plan import volume_owners
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+log = logging.getLogger(__name__)
+
+ACTION = "workload.relocate_resume"
+NEW, OLD = "new", "old"  # which place a person keeps
+
+
+class StillRuns(RuntimeError):
+    """A copy that must not run could not be shown to be stopped: nothing is started."""
+
+
+async def settle(ops: Any, mark: comeback.Mark) -> None:
+    """What the leader does by itself (`comeback.decide`)."""
+    doc = ops.store.get("workload", mark.id)
+    switched = doc.get("runtime", "") != mark.before.get("runtime", "")
+    if mark.back:
+        await (_back_done(ops, mark) if switched else stay(ops, mark, force=False))
+    elif switched:
+        await _record(ops, mark)
+    else:
+        await go_back(ops, mark, force=False)
+
+
+def _sides(mark: comeback.Mark) -> tuple[Workload, Workload]:
+    return Workload.model_validate(mark.before), Workload.model_validate(mark.after)
+
+
+def _made(mark: comeback.Mark) -> bool:
+    """Whether the new place exists: a VM is known only once it was made, and units on
+    the same computer under the same backend would be the old ones."""
+    before, after = _sides(mark)
+    if runtime_of(after) in VM_RUNTIMES:
+        return bool(after.guest)
+    return after.host_id != before.host_id or backend_for(after).name != backend_for(before).name
+
+
+async def _stop(ops: Any, w: Workload, *, force: bool) -> None:
+    """The units of `w` run no more, also not after a restart of their computer: seen,
+    or else `StillRuns`. `force`: a VM that does not answer is switched off."""
+    backend = backend_for(w)
+    names = backend.units(w)
+    try:
+        runner = ops.side(w.host_id or "")[0].runner
+        for name in reversed(names):
+            await backend.stop(runner, [name], grace=30, timeout=90, check=False)
+        await ops.policy(w, runner, names, "no")
+        found = await backend.states(runner, names, timeout=120, strict=True)
+        if not any(x.running for x in found.values()):
+            return
+    except Exception as exc:
+        log.info("could not stop %s in its %s place: %s", w.id, runtime_of(w), exc)
+    if force and w.guest and ops.guests is not None:
+        definition = w.model_dump(mode="json")
+        await ops.guests("unmake", {"workload": w.id, "definition": definition, "purge": False})
+        return
+    raise StillRuns(
+        tr(
+            "It could not be made sure that {name} no longer runs on {host}, so it was not "
+            "started a second time.",
+            name=w.name,
+            host=name_of(ops.store, w.host_id or ""),
+        )
+    )
+
+
+async def _start(ops: Any, w: Workload, *, running: bool) -> None:
+    backend = backend_for(w)
+    names = backend.units(w)
+    side = ops.side(w.host_id or "")[0]
+    await relocate.restore_forwarders(backend, w, side, ops.vault, None)
+    if w.address:
+        await _address(side.runner, "add", w.address, check=False)
+    if not running:
+        return
+    await ops.policy(w, side.runner, names, "always")
+    await backend.start_all(side.runner, names, w.network_name)
+    if down := await relocate.wait_running(backend, side.runner, names):
+        raise RuntimeError(
+            tr("These containers do not run on the target: {names}", names=", ".join(down))
+        )
+
+
+async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
+    """Take it back to where it was before the change."""
+    before, after = _sides(mark)
+    notes: list[str] = []
+    record = None
+    if _made(mark):
+        if mark.ran or not mark.since:  # it may hold data of its own: that stays
+            await _stop(ops, after, force=force)
+            if after.address:
+                side = ops.side(after.host_id or "")[0]
+                await _address(side.runner, "remove", after.address, check=False)
+            if after.guest and ops.guests is not None:
+                definition = after.model_dump(mode="json")
+                await ops.guests("unreach", {"workload": after.id, "definition": definition})
+            if volume_owners(after):
+                left = tr(
+                    "What was written in the new place on {host} is kept there. “Clean up” "
+                    "removes it with its data.",
+                    host=name_of(ops.store, after.host_id or ""),
+                )
+                notes.append(left)
+                record = _relocation(mark, relocate.State.LEFT, left)
+        else:
+            await _remove_new(ops, after)
+    elif runtime_of(after) in VM_RUNTIMES:
+        notes.append(
+            tr(
+                "A virtual machine or system container {name} may have been left half made "
+                "on {host}. Check there and delete it.",
+                name=vm.guest_name(before),
+                host=name_of(ops.store, before.host_id or ""),
+            )
+        )
+    await _start(ops, before, running=mark.was_running)
+    state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+    why = tr(
+        "A change of its runtime was cut off. The application is in its old place again, "
+        "with the data it had there."
+    )
+    before.state = state
+    before.message = joined([why, *notes], " ")
+    before.i18n.pop("message", None)
+    before.remember_texts("message")
+    await ops._put(before)
+    if record is not None:  # the leftover has its "Clean up"
+        await _keep(ops, record)
+
+
+async def _remove_new(ops: Any, after: Workload) -> None:
+    """The new place goes with the half copied data: nothing of it ever ran."""
+    if after.guest and ops.guests is not None:
+        definition = after.model_dump(mode="json")
+        await ops.guests("unmake", {"workload": after.id, "definition": definition, "purge": True})
+        return
+    await backend_for(after).remove(after, ops.side(after.host_id or "")[0].runner, purge=True)
+
+
+async def stay(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
+    """A way back that was cut off: the old copy is half written, the new place whole."""
+    new, old = _sides(mark)  # of a way back: from the new place to the old one
+    await _stop(ops, old, force=force)
+    if new.guest and ops.guests is not None:
+        await ops.guests("boot", {"workload": new.id, "definition": mark.before})
+    await _start(ops, new, running=mark.was_running)
+    if new.guest and ops.guests is not None and mark.was_running:
+        await ops.guests("forward", {"workload": new.id, "definition": mark.before})
+    new.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+    new.message = tr(
+        "Going back to its old place was cut off. The application stays in its new place; "
+        "go back again when you want to."
+    )
+    new.i18n.pop("message", None)
+    new.remember_texts("message")
+    await ops._put(new)
+
+
+async def _back_done(ops: Any, mark: comeback.Mark) -> None:
+    """Noted as back: what may be left of the new place gets its "Clean up"."""
+    found = ops.store.get(relocate.KIND, mark.id)
+    if found and found.get("state") in (relocate.State.HELD, relocate.State.BACK):
+        record = relocate.Relocation.model_validate(found)
+        record.state = relocate.State.LEFT
+        record.guest = dict(mark.before.get("guest") or record.guest)
+        record.message = tr("What is left of the new place is removed with “Clean up”.")
+        await _keep(ops, record)
+
+
+def _relocation(mark: comeback.Mark, state: str, message: str = "") -> relocate.Relocation:
+    before, after = _sides(mark)
+    at = relocate.now()
+    return relocate.Relocation(
+        workload=mark.id,
+        from_runtime=runtime_of(before),
+        to_runtime=runtime_of(after),
+        from_host=before.host_id or "",
+        to_host=after.host_id or "",
+        state=state,
+        started_at=mark.since or at.isoformat(),
+        switched_at=at.isoformat(),
+        hold_days=mark.hold_days,
+        hold_until=relocate.hold_until(mark.hold_days, at),
+        before=mark.before,
+        guest=dict(after.guest or {}),
+        message=message,
+    )
+
+
+async def _record(ops: Any, mark: comeback.Mark) -> None:
+    """Switched, but the note of the old copy is missing: without it nothing knows of it."""
+    found = ops.store.get(relocate.KIND, mark.id)
+    if found and found.get("started_at", "") >= mark.since:
+        return
+    doc = ops.store.get("workload", mark.id)
+    now = mark.model_copy(update={"after": doc})
+    state = relocate.State.HELD if mark.hold_days > 0 else relocate.State.DONE
+    await _keep(ops, _relocation(now, state))
+
+
+async def _keep(ops: Any, record: relocate.Relocation) -> None:
+    data = record.model_dump(mode="json")
+    await ops.write({"op": "put", "kind": relocate.KIND, "id": record.workload, "data": data})
+
+
+async def finish(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
+    """A person keeps the new place: it is started there, and the old copy noted."""
+    before, after = _sides(mark)
+    if not _made(mark):
+        raise RuntimeError(tr("The new place was never made: take it back to the old one."))
+    await _stop(ops, before, force=force)
+    if after.guest and ops.guests is not None:
+        definition = after.model_dump(mode="json")
+        await ops.guests("boot", {"workload": after.id, "definition": definition})
+    await _start(ops, after, running=mark.was_running)
+    if after.guest and ops.guests is not None and mark.was_running:
+        definition = after.model_dump(mode="json")
+        await ops.guests("forward", {"workload": after.id, "definition": definition})
+    after.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+    after.message = tr("Moved.")
+    after.i18n.pop("message", None)
+    after.remember_texts("message")
+    await ops._put(after)
+    state = relocate.State.HELD if mark.hold_days > 0 else relocate.State.DONE
+    await _keep(ops, _relocation(mark, state))
+
+
+# -- the click --------------------------------------------------------------------------
+
+
+def _title(name: str, keep: str) -> str:
+    if keep == NEW:
+        return tr("Keep {name} in its new place", name=name)
+    return tr("Take {name} back to its old place", name=name)
+
+
+def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
+    """What the job does, and what may be lost with it: said before anybody approves."""
+    before, after = _sides(mark)
+    said = [
+        tr(
+            "A change of its runtime was cut off. The place it was not meant to stay in is "
+            "stopped first; a virtual machine that does not answer is switched off."
+        )
+    ]
+    if keep == NEW:
+        said.append(
+            tr(
+                "It then runs on {host}, with what was copied or written there. The old copy "
+                "is kept.",
+                host=name_of(rt.store, after.host_id or ""),
+            )
+        )
+    else:
+        said.append(
+            tr(
+                "It then runs on {host} again with the data it had before the change. What was "
+                "written in the new place since is missing there; it is kept in the new place.",
+                host=name_of(rt.store, before.host_id or ""),
+            )
+        )
+    return " ".join(said)
+
+
+def wanted(rt: Runtime) -> list[dict[str, Any]]:
+    """Where nothing is done by itself: one offer for each place a person may keep. An
+    offer goes when the mark does."""
+    offers: list[dict[str, Any]] = []
+    for found in rt.store.list(comeback.RUNTIME):
+        mark = comeback.Mark.model_validate(found)
+        if not mark.asks:
+            continue
+        name = str(mark.before.get("name") or mark.id)
+        places = [OLD, *([NEW] if _made(mark) and not mark.back else [])]
+        for keep in places:
+            offers.append(
+                {
+                    "category": Category.DEPLOY,
+                    "target": f"workload/{mark.id}",
+                    "title": _title(name, keep),
+                    "reason": _what(rt, mark, keep),
+                    "steps": [
+                        Step(
+                            action=ACTION,
+                            params={"workload": mark.id, "keep": keep, PERSON: True},
+                        )
+                    ],
+                    "key": f"runtime-resume:{mark.id}:{keep}",
+                    "ask": True,
+                }
+            )
+    return offers
+
+
+class Resume:
+    name = ACTION
+    category = str(Category.DEPLOY)
+
+    def __init__(self, rt: Runtime) -> None:
+        self.rt = rt
+
+    def fingerprint(self, params: dict[str, Any], store: Any) -> Any:
+        ident = str(params.get("workload", ""))
+        return [params, store.version("workload", ident), store.version(comeback.RUNTIME, ident)]
+
+    def _mark(self, params: dict[str, Any]) -> comeback.Mark:
+        found = self.rt.store.get(comeback.RUNTIME, str(params.get("workload", "")))
+        if found is None or params.get("keep") not in (NEW, OLD):
+            raise JobError(tr("No change of its runtime is waiting to be settled."))
+        return comeback.Mark.model_validate(found)
+
+    async def preview(self, params: dict[str, Any], ctx: Context) -> str:
+        return _what(self.rt, self._mark(params), str(params["keep"]))
+
+    async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
+        mark = self._mark(params)
+        if params.get(PERSON) is not True:
+            raise JobError(tr("Only a person settles this, by approving the job."))
+        ops = self.rt.backend.backup_ops()  # type: ignore[attr-defined]
+        if await ops._quiet(mark) is False:
+            raise JobError(
+                tr("Commands of the job that was cut off may still be running. Try again later.")
+            )
+        if params["keep"] == NEW:
+            await finish(ops, mark, force=True)
+        elif mark.back:
+            await stay(ops, mark, force=True)
+        else:
+            await go_back(ops, mark, force=True)
+        await comeback.release(self.rt.write, mark.id)
+        return {"workload": mark.id, "keep": params["keep"]}
+
+    async def verify(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
+        return self.rt.store.get(comeback.RUNTIME, str(params.get("workload", ""))) is None
+
+    async def rollback(self, params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> None:
+        return None

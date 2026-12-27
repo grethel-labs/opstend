@@ -228,6 +228,12 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         }
         found = also_on(rt, w, w.guest) if w.guest else []
         return {"shared": [name for name in found if name in sandboxes]}
+    if op == "unreach":  # the server passes nothing on to the machine any more
+        if w.guest:
+            from opstend.workloads import guest_reach
+
+            await guest_reach.unreach(rt, w)
+        return {}
     if op == "unmake":
         if w.guest:
             from opstend.workloads import guest_reach

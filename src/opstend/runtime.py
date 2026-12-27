@@ -200,6 +200,7 @@ from opstend.workloads import (
     relocate_job,
     requirements,
     reviews,
+    runtime_resume,
     subscribed,
     upstream,
     uses,
@@ -2230,7 +2231,7 @@ class Runtime:
             self.store,
             [(job, self._active[job.id][1], self._ran_before.get(job.id, 0)) for job in running],
             interrupted,
-            self.reviews.touching(),
+            self.reviews.touching() | self._reviving,
             self._command_ends,
             self.config.node.id,
             self.raft.heard_lately,
@@ -3508,6 +3509,7 @@ class Runtime:
             + directory_backup.wanted(self)
             + audit_archive.wanted(self)
             + webauthority.wanted(self)
+            + runtime_resume.wanted(self)
             if configured
             else [],
             own_update=await self._own_update(fleet.nodes()),

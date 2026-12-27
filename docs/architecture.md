@@ -116,6 +116,15 @@ target is made first (`Target.prepare`: the guest joins as a host without a vote
 the new side from then on. `relocate_offers.py` only proposes; `onboarding/guests.py`
 adopts existing Proxmox guests as managed nodes without a vote.
 
+A change that no job works on any more (the leader changed, or OpsTend restarted) is
+settled by the next leader (`runtime_resume.py`), once nothing of the earlier job acts.
+Before the new units had started, they go and the old ones start. Where the new units had
+run for up to ten minutes, they are stopped, their data stays until “Clean up”, and the old
+ones start with theirs. Nothing starts before the other copy is seen to be stopped. Where
+that cannot be seen, the new copy ran longer, or the change was noted by an earlier version,
+a person chooses the place under Jobs and log. Until then nothing of the application is
+started by hand, and it is not moved to another computer when its own is gone.
+
 ## Integrations
 
 | Adapter | Reads | Acts |

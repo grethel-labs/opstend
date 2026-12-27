@@ -44,6 +44,7 @@ from opstend.workloads import (
     manager,
     redefine,
     requirements,
+    runtime_resume,
     updates,
 )
 from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
@@ -845,15 +846,21 @@ class UpdateOps(BackupOps):
         if mark.other and mark.phase == comeback.Phase.STARTED:
             # It runs on the new host: all a late command can still do is remove the old.
             return True
-        for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other) if h):
+        # A change of the runtime may have made a new place on another computer (a VM).
+        new = str(mark.after.get("host_id") or "") if mark.runtime_change else ""
+        for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other, new) if h):
             if self._left(host_id):
                 answers.append(None)  # it cannot be shown any more: not waited for
                 continue
             try:
                 runner = self.side(host_id)[0].runner
             except Exception:  # out of reach
-                return False
-            answers.append(await comeback.quiet(runner, mark))
+                found: bool | None = False
+            else:
+                found = await comeback.quiet(runner, mark)
+            if found is False and host_id == new != mark.host_id:
+                found = None  # a VM that does not answer: a person may have it switched off
+            answers.append(found)
         if False in answers:
             return False
         return None if None in answers else True
@@ -888,15 +895,18 @@ class UpdateOps(BackupOps):
         if held := comeback.held(self.store, mark.id):
             if why == "waiting":
                 return
+            offer = tr("Decide under Jobs and log where it runs.")
             if await self._runs_as_before(mark):
                 still = tr(
                     "A change of its runtime was cut off. It still runs as before, with its "
                     "data. Its runtime is not changed again: a copy of it may exist at the "
                     "other place. Check it there."
                 )
-                await self._state(mark.id, WorkloadState(mark.before["state"]), still)
+                await self._state(
+                    mark.id, WorkloadState(mark.before["state"]), joined([still, offer], " ")
+                )
             else:
-                await self._state(mark.id, WorkloadState.FAILED, held)
+                await self._state(mark.id, WorkloadState.FAILED, joined([held, offer], " "))
             return
         half = comeback.half_written(self.store, mark.id)
         if half and why != "waiting" and self.store.get("backup", half.backup or ""):
@@ -1022,6 +1032,9 @@ class UpdateOps(BackupOps):
 
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        if action == comeback.Action.RUNTIME:
+            await runtime_resume.settle(self, mark)
+            return
         if action == comeback.Action.CLEAN:
             await self._remove_copy(mark, data=False)
             said = tr(

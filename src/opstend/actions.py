@@ -829,6 +829,20 @@ def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
     return joined([said, more], " ")
 
 
+def _beside_a_cut_off_move(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and, where a move was cut off, that starting it may make a second copy."""
+    from opstend.workloads import comeback
+
+    mark = store.get(comeback.KIND, p["workload"])
+    if p["action"] == "stop" or not mark or not mark.get("other"):
+        return said
+    warned = tr(
+        "A move of it was cut off: make sure nothing of the application runs on {host}.",
+        host=name_of(store, mark["other"]),
+    )
+    return joined([tr("{text}.", text=said), warned], " ")
+
+
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and what a server will pass on to a virtual machine for the first time."""
     from opstend.workloads import guest_reach, host_ufw
@@ -2055,7 +2069,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.power": (
             Category.POWER,
-            lambda p: _who_stopped_it(store, p, power_text(p["action"], w(p))),
+            lambda p: _beside_a_cut_off_move(
+                store, p, _who_stopped_it(store, p, power_text(p["action"], w(p)))
+            ),
         ),
         "workload.first_start": (
             Category.DEPLOY,
