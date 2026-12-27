@@ -4140,8 +4140,11 @@ class LiveBackend:
                 return await self._deploy_from_sandbox(wl, runner, p)
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
-            never_ran = bool(p.get("fresh")) or bool(doc.get("never_held_data"))
-            if never_ran:  # saved before anything can fail: a removal has to know too
+            partly = bool(doc.get("kept_volumes"))  # an installation over them is not done
+            never_ran = bool(p.get("fresh") or doc.get("never_held_data")) or partly
+            if (
+                never_ran and not partly
+            ):  # saved before anything can fail: a removal has to know too
                 doc["never_held_data"] = True
                 await self._save_workload(doc)
             if sandbox_start(doc):
@@ -4197,9 +4200,11 @@ class LiveBackend:
                     doc["state"] = "failed"
                     await self._save_workload(doc)
                     raise
-            if never_ran and await manager.holds_own_data(wl, runner):
+            if never_ran and not partly and (had := await manager.own_data(wl, runner)):
                 # Kept data taken over: from here on it counts, however this try ends.
                 doc.update(host_id=host_id, has_data=True, never_held_data=False)
+                every = {v.name for s in wl.services for v in s.volumes}
+                doc["kept_volumes"] = [] if len(had) == len(every) else had
                 await self._save_workload(doc)
                 wl = Workload.model_validate(doc)
             wiring: dict[str, Any] = {}
@@ -4296,6 +4301,7 @@ class LiveBackend:
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
             doc["never_held_data"] = False  # its volumes are there, and its own
+            doc["kept_volumes"] = []
             if wiring:
                 await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
@@ -4454,7 +4460,7 @@ class LiveBackend:
             # whether its data stays or not: a key is made again if it comes back.
             doc.update(await self.uses("unwire", {"workload": wl.id}))
         if purge:
-            doc["has_data"] = False
+            doc.update(has_data=False, kept_volumes=[])
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
             await comeback.release(self.write, wl.id)  # nothing is left to hold

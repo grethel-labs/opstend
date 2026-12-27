@@ -2008,7 +2008,7 @@ def routes(
             if opens := await host_ufw.needed(rt, w, str(w.host_id)):
                 params["opens"] = opens.model_dump()
             then: list[Step] = []
-            if w.never_held_data:
+            if w.never_held_data or w.kept_volumes:
                 # A first installation that failed: checked and waited for as one.
                 params["fresh"] = True
                 long = first_start.watch(w, rt.adapters().get(w.adapter or ""))

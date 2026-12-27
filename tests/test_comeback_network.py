@@ -491,3 +491,43 @@ async def test_installing_over_kept_data_that_fails_counts_it_as_data(monkeypatc
     doc = store.get("workload", "notes")
     assert doc["has_data"] is (owner == "notes")
     assert doc["never_held_data"] is (owner != "notes")
+
+
+async def test_kept_data_of_only_some_volumes_is_still_data(monkeypatch):
+    """A newer version with one volume more: what was kept counts and is guarded, the new
+    volume never held anything and does not stand for lost data."""
+    _log, store, backend = backend_with(monkeypatch, times=2)
+    runner = backend.linux["linux:a"].runner
+    run = runner.run
+    present = {"opstend-notes-db"}
+
+    async def volumes(argv, **kw):
+        if argv[:3] == ["podman", "volume", "exists"]:
+            return Result(argv, 0 if argv[3] in present else 1, "", "")
+        if argv[:3] == ["podman", "volume", "inspect"]:
+            return Result(argv, 0, "notes", "")
+        return await run(argv, **kw)
+
+    runner.run = volumes
+    doc = store.get("workload", "notes")
+    held = doc["services"][0]["volumes"][0]
+    assert held["name"] == "db"
+    doc["services"][0]["volumes"].append({**held, "name": "extra", "path": "/extra"})
+    store.put("workload", "notes", doc | {"has_data": False, "state": "draft"})
+    deploy = {"workload": "notes", "host": "linux:a"}
+
+    with pytest.raises(RuntimeError):
+        await backend.call("workload.deploy", deploy | {"fresh": True})
+    doc = store.get("workload", "notes")
+    assert doc["has_data"] is True and doc["never_held_data"] is False
+    assert doc["kept_volumes"] == ["opstend-notes-db"]
+
+    # Tried again: the new volume is no reason to refuse.
+    with pytest.raises(RuntimeError) as again:
+        await backend.call("workload.deploy", deploy)
+    assert "not on its host" not in str(again.value)
+
+    present.clear()
+    with pytest.raises(RuntimeError) as gone:
+        await backend.call("workload.deploy", deploy)
+    assert "not on its host" in str(gone.value)

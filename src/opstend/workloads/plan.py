@@ -1421,7 +1421,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                         tr("Delete data volume {name}", name=v.name),
                         check=False,
                         volume=f"opstend-{w.id}-{v.name}",
-                        own_of=w.id if w.never_held_data else None,
+                        own_of=w.id if w.never_held_data or w.kept_volumes else None,
                     )
                 )
         # What the host knew of the owners of the deleted volumes goes with them.

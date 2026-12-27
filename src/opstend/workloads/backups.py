@@ -271,6 +271,7 @@ async def missing_data(w: Workload, runner: Runner, volumes: list[str] | None = 
     """Which of the application's volumes are not on this host (any more), by the
     adapter's names. `volumes` limits the question to these full names.
     """
+    volumes = volumes if volumes is not None else (w.kept_volumes or None)
     named = {f"opstend-{w.id}-{v.name}": v.name for s in w.services for v in s.volumes}
     gone = []
     for full in volumes if volumes is not None else sorted(named):

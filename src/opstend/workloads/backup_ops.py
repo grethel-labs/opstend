@@ -1607,6 +1607,7 @@ class BackupOps:
             done = tr("{done} It was stopped and stays stopped.", done=done)
         target.has_data = True
         target.never_held_data = False
+        target.kept_volumes = []
         target.message = done
         target.remember_texts("message")
         await self.write(
