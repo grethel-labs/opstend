@@ -455,3 +455,18 @@ async def test_a_job_finishes_its_way_also_when_the_lead_moved(monkeypatch):
     rt.raft.role = Role.FOLLOWER
     await guest_door.open_new(rt, "opr-mqtt", "server", "192.168.122.50")
     assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
+
+
+async def test_a_new_leader_elsewhere_finds_a_shut_way_without_waiting(monkeypatch):
+    rt, _ = fleet(monkeypatch, answer={"firewall": "ufw", "opened": False})
+    through = [True]
+
+    async def probe(*a):
+        return through[0]
+
+    monkeypatch.setattr(guest_door, "_gets_through", probe)
+    await guest_door.reconcile(rt)  # led from the server itself: past its firewall
+    through[0] = False  # now another node leads
+    for _ in range(guest_door.MISSES):
+        await guest_door.reconcile(rt)
+    assert guest_door.state(rt.store, "opr-mqtt")["unreached"] is True

@@ -320,7 +320,8 @@ async def _keep(
         peers = json.loads(rt.store.meta("peers") or "{}")
         works = not old.get("unreached") and peers.get(node_id) == _url(old)
         if _now() - rt.doors.looked.setdefault(node_id, _now()) < RECHECK_S:
-            if works and not rt.doors.missed.get(node_id):
+            # One a firewall keeps shut is tried every round: the leader may be another now.
+            if works and not old.get("shut") and not rt.doors.missed.get(node_id):
                 return
             through = await _probe(rt, node_id, _url(old), not approved)
             if through is None:
