@@ -200,6 +200,7 @@ async def test_the_fleet_is_pointed_at_the_port_only_once_the_leader_gets_throug
         "server": "server",
         "shut": True,
         "open": True,
+        "unreached": True,
     }
     await guest_door.reconcile(rt)
     await guest_door.reconcile(rt)
@@ -219,6 +220,7 @@ async def test_a_way_that_is_not_through_without_a_firewall_is_said_without_a_jo
         "server": "server",
         "shut": False,
         "open": False,
+        "unreached": True,
     }
 
 
