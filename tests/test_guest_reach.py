@@ -85,8 +85,7 @@ async def test_every_command_on_the_host_is_one_its_agent_carries_out(monkeypatc
     await guest_reach.reach(rt, w)
     await guest_reach.unreach(rt, w)
     for argv in sent:
-        if "ingress-probe" not in argv:  # OpsTend's own command
-            agent_rules.check(argv[0], argv[1:])
+        agent.check(argv)  # the whole of what the agent asks of a command
 
 
 async def test_a_port_the_application_gave_up_is_closed_on_the_host(monkeypatch):
