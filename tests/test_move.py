@@ -490,8 +490,9 @@ async def test_no_restart_of_either_host_starts_a_second_copy_during_a_move():
     assert (
         position(log, "a: podman stop")
         < position(log, "a: podman update --restart=no mqtt-broker")
-        < position(log, "b: podman start mqtt-broker")
+        # Before the start: an older Podman makes the containers again to change it.
         < position(log, "b: podman update --restart=always mqtt-broker")
+        < position(log, "b: podman start mqtt-broker")
     )
 
 
@@ -506,8 +507,8 @@ async def test_a_failed_move_gives_the_old_host_its_restart_policy_back():
     target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b", "podman start mqtt-broker"))
     with pytest.raises(RuntimeError, match="runs on the old host again"):
         await move.move(w, w, source, target, [], {}, None, pull, settle=0)
-    assert position(log, "a: podman start mqtt-broker") < position(
-        log, "a: podman update --restart=always mqtt-broker"
+    assert position(log, "a: podman update --restart=always mqtt-broker") < position(
+        log, "a: podman start mqtt-broker"
     )
 
 

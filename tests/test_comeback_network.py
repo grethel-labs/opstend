@@ -278,3 +278,41 @@ async def test_the_mark_of_a_move_is_there_before_the_application_says_it_moves(
     backend.write, backend.pull = watched, pull
     await backend.call("workload.move", {"workload": "notes", "host": "linux:b"})
     assert seen == [True]
+
+
+class Older(Fails):
+    """A Podman that cannot change the restart policy in place (before 5.1)."""
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "update"]:
+            await super().run(argv, **kw)
+            return Result(argv, 125, "", "unrecognized command")
+        return await super().run(argv, **kw)
+
+
+async def test_an_older_podman_makes_the_moved_containers_on_the_new_host(monkeypatch):
+    log, _store, backend = backend_with(monkeypatch)
+    side = backend.linux["linux:a"]
+    side.runner = Older(log, "a")
+    backend.linux["linux:b"] = type("Linux", (), {"runner": Older(log, "b")})()
+
+    async def pull(*_args):
+        return {"manifest": {"started": 1, "files": {}}, "bytes": 1}
+
+    backend.pull = pull
+    del log[:]
+    await backend.call("workload.move", {"workload": "notes", "host": "linux:b"})
+    made = [x for x in log if x.startswith(("a: podman run", "a: podman create")) and NAME in x]
+    assert made and all("--restart=no" in x for x in made), "the old host only stops"
+    there = [x for x in log if x.startswith(("b: podman run", "b: podman create")) and NAME in x]
+    assert len(there) > 1 and "--restart=always" in there[-1], "made again to change it"
+
+
+async def test_a_restart_brings_the_fixed_address_back(monkeypatch):
+    log, store, backend = backend_with(monkeypatch)
+    doc = store.get("workload", "notes") | {"address": "10.0.0.60/24"}
+    store.put("workload", "notes", doc)
+    del log[:]
+    await backend.call("workload.power", {"workload": "notes", "action": "restart"})
+    taken = next(i for i, x in enumerate(log) if "service-address" in x)
+    assert taken < next(i for i, x in enumerate(log) if "podman restart" in x)

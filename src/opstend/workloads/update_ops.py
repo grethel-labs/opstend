@@ -810,7 +810,7 @@ class UpdateOps(BackupOps):
     ) -> None:
         """Also bring back what a job that is gone had taken down (`comeback`), and say
         of one an earlier version left half way that it was cut off."""
-        marked = {str(m["id"]) for m in self.store.list(comeback.KIND)}
+        marked = {str(m["id"]) for m in self.store.list(comeback.KIND) if not m.get("cleanup")}
         await super().recover(busy | {f"workload/{x}" for x in marked})
         running = running or (lambda: busy)
         held = set() if held is None else held
@@ -945,9 +945,6 @@ class UpdateOps(BackupOps):
                 await backend_for(before).remove(before, source.runner, purge=False)
             except Exception:
                 log.warning("the old containers of %s stay", mark.id, exc_info=True)
-            if mark.was_running:  # the job may have ended before it was given
-                runner = self.side(mark.other)[0].runner
-                await self.policy(after, runner, backend_for(after).units(after), "always")
             after.state = before.state
             after.message = tr("Moved.") if mark.was_running else tr("Moved while stopped.")
             after.i18n.pop("message", None)
@@ -957,19 +954,13 @@ class UpdateOps(BackupOps):
         source = self.side(mark.host_id)[0]
         # The copy on the target first, and seen gone: the application never runs twice.
         if mark.other != mark.host_id:
-            there = self.side(mark.other)[0]
-            backend = backend_for(after)
-            await backend.remove(after, there.runner, purge=True)
-            if await backend.states(there.runner, backend.units(after), timeout=60, strict=True):
-                raise RuntimeError(tr("The copy on the new host could not be removed."))
-            if after.address:
-                await _address(there.runner, "remove", after.address, check=False)
+            await self._remove_copy(mark)
         if before.address:
             await _address(source.runner, "add", before.address, check=False)
         if mark.was_running:
             backend = backend_for(before)
-            await backend.start_all(source.runner, backend.units(before), before.network_name)
             await self.policy(before, source.runner, backend.units(before), "always")
+            await backend.start_all(source.runner, backend.units(before), before.network_name)
         before.message = tr(
             "The move was cut off. The application is on its old host, as before; move it again."
         )
@@ -977,8 +968,22 @@ class UpdateOps(BackupOps):
         before.remember_texts("message")
         await self._put(before)
 
+    async def _remove_copy(self, mark: comeback.Mark) -> None:
+        """What a cut-off move made on the other host goes, and is seen gone."""
+        after = Workload.model_validate(mark.after)
+        there = self.side(mark.other)[0]
+        backend = backend_for(after)
+        await backend.remove(after, there.runner, purge=True)
+        if await backend.states(there.runner, backend.units(after), timeout=60, strict=True):
+            raise RuntimeError(tr("The copy on the new host could not be removed."))
+        if after.address:
+            await _address(there.runner, "remove", after.address, check=False)
+
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        if action == comeback.Action.CLEAN:
+            await self._remove_copy(mark)
+            return
         if action in (comeback.Action.MOVE_BACK, comeback.Action.MOVE_FINISH):
             await self._come_back_from_move(action, mark)
             return

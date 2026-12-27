@@ -174,8 +174,9 @@ async def move(
             await _address(target.runner, "add", moved.address)
         if was_running:
             started = True
-            await there.start_all(target.runner, names, moved.network_name)
+            # Before the start: an older Podman makes the containers again for this.
             await policy(moved, target.runner, names, "always")
+            await there.start_all(target.runner, names, moved.network_name)
             await asyncio.sleep(settle)
             down = await _running(target.runner, names)
             if down:
@@ -209,8 +210,8 @@ async def move(
             if current.address:
                 await _address(source.runner, "add", current.address, check=False)
             if was_running:
-                await backend.start_all(source.runner, names, current.network_name, check=False)
                 await policy(current, source.runner, names, "always")
+                await backend.start_all(source.runner, names, current.network_name, check=False)
 
         await inflight.to_the_end(way_back())
         if isinstance(exc, asyncio.CancelledError):

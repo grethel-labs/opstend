@@ -1757,8 +1757,12 @@ class BackupOps:
                 if target.address:
                     await _address(side.runner, "add", target.address)
                 key = await self.key(record.workload_id)
-                await backups.restore(record, target, side, storage, self.pull, key=key)
-                await self.policy(target, side.runner, backend.units(target), "always")
+                always = functools.partial(
+                    self.policy, target, side.runner, backend.units(target), "always"
+                )
+                await backups.restore(
+                    record, target, side, storage, self.pull, key=key, before_start=always
+                )
             else:
                 outcome = await trials.observe(target, side.runner, [])
                 if not outcome.ok:
@@ -1856,8 +1860,12 @@ class BackupOps:
             await _address(side.runner, "add", target.address)
         key = await self.key(record.workload_id)
         await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
-        await backups.restore(record, target, side, storage, self.pull, key=key)
-        await self.policy(target, side.runner, backend.units(target), "always")
+        always = functools.partial(
+            self.policy, target, side.runner, backend.units(target), "always"
+        )
+        await backups.restore(
+            record, target, side, storage, self.pull, key=key, before_start=always
+        )
         await self._pass_on(target)
         # What was written back is the old data again, or ran as what is new.
         after = comeback.Phase.DOWN if back else comeback.Phase.STARTED

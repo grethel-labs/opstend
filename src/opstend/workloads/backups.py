@@ -25,7 +25,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -496,11 +496,15 @@ async def restore(
     pull: Pull,
     settle: float = trial.SETTLE_SECONDS,
     key: str = "",
+    before_start: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
-    """Put the backup's data back into a deployed application and start it."""
+    """Put the backup's data back into a deployed application and start it.
+    `before_start`: what is to be done once the data is there."""
     names = backend_for(w).units(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull, key)
+    if before_start is not None:
+        await before_start()
     await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:

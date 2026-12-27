@@ -551,17 +551,16 @@ async def test_a_reboot_during_a_restore_starts_nothing_on_half_written_data(mon
     assert created and all("--restart=no" in x for x in created)
     given = first(log, f"a: podman update --restart=always {NAME}")
     assert max(i for i, x in enumerate(log) if x.startswith("copy ")) < given
+    starts = [i for i, x in enumerate(log) if x.startswith("a: podman start") and NAME in x]
+    assert given < starts[-1], "an older Podman would make a running one again"
 
 
-@pytest.mark.parametrize(
-    ("phase", "host"), [(comeback.Phase.DOWN, "a"), (comeback.Phase.STARTED, "b")]
-)
-async def test_what_a_move_leaves_running_starts_again_after_a_reboot(monkeypatch, phase, host):
+async def test_the_old_host_of_a_cut_off_move_starts_again_after_a_reboot(monkeypatch):
     _log, store, ops = setup(monkeypatch)
-    log = moving(store, ops, phase)
+    log = moving(store, ops, comeback.Phase.DOWN)
     del log[:]
     await settled(store, ops)
-    assert policy_of(log, host, "always")
+    assert first(log, f"a: podman update --restart=always {NAME}") < first(log, "a: podman start")
 
 
 async def test_one_brought_back_as_stopped_is_not_started_by_a_reboot(monkeypatch):
@@ -614,3 +613,49 @@ async def test_a_machine_that_left_the_fleet_is_not_waited_for(monkeypatch, phas
         assert store.list(comeback.KIND)[0]["asks"] and "Restart" in doc["message"]
     else:  # it runs on the new host, and the old containers do not start by themselves
         assert (doc["host_id"], store.list(comeback.KIND)) == ("linux:b", [])
+
+
+def restarted(store):
+    """A person pressed Restart while the move's mark was there: it runs on the old host."""
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", doc | {"state": "running", "message": ""})
+
+
+async def test_a_copy_left_on_the_other_host_is_removed_when_that_host_is_back(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN)
+    restarted(store)
+    away = [True]
+
+    async def quiet(mark):
+        assert mark.host_id == "linux:b", "only the copy's machine has to answer"
+        return not away[0]
+
+    async def tell(mark, why):
+        raise AssertionError(why)
+
+    del log[:]
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, tell)
+    assert store.list(comeback.KIND)[0]["cleanup"] and not log
+    away[0] = False
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, tell)
+    assert [x for x in log if x.startswith("b: podman rm")]
+    assert not [x for x in log if x.startswith("a: ")], "what runs is left alone"
+    assert store.list(comeback.KIND) == []
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_what_was_moved_there_meanwhile_is_not_taken_for_a_left_copy(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN)
+    restarted(store)
+    await comeback.settle(store, ops.write, set, set(), _never, ops.come_back, _never)
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", doc | {"host_id": "linux:b"})
+    del log[:]
+    await settled(store, ops)
+    assert not log and store.list(comeback.KIND) == []
+
+
+async def _never(*_args):
+    return False

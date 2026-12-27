@@ -4324,6 +4324,8 @@ class LiveBackend:
         would start them at boot (also after a stop by hand); a start gives it back.
         """
 
+        from opstend.workloads.move import _address
+
         backend = backend_for(wl)
         names = backend.units(wl)
         if what == "stop":
@@ -4334,6 +4336,8 @@ class LiveBackend:
                 await backend.stop(runner, [name], grace=30, timeout=90, check=True)
             await self._restart_policy(wl, runner, names, "no")
             return
+        if wl.address:  # a cut-off move may have taken it; refused if another holds it
+            await _address(runner, "add", wl.address)
         await self._restart_policy(wl, runner, names, "always")
         if what == "restart":
             await backend.restart(runner, names)

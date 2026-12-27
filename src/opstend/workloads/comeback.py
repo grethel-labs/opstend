@@ -48,6 +48,7 @@ class Action(StrEnum):
     DROP = "drop"  # about something past
     MOVE_BACK = "move-back"  # the copy on the other host goes, then the old one starts
     MOVE_FINISH = "move-finish"  # the other host has it: the old containers go
+    CLEAN = "clean"  # it runs on the old host: a copy left on the other one goes
 
 
 class Mark(BaseModel):
@@ -63,6 +64,7 @@ class Mark(BaseModel):
     has_data: bool = True
     backup: str | None = None  # the copy taken before the new state ran
     asks: bool = False  # nothing more is done by itself
+    cleanup: bool = False  # only the copy a move left on the other host is still to go
 
 
 # States an application has while a job replaces it. Anything else, somebody or something
@@ -72,6 +74,19 @@ _UNDER_WAY = frozenset({"backing-up", "updating", "restoring", "deploying", "fai
 
 def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
     """What to do about a mark that no job works on, given the application as it is."""
+    if (
+        mark.other
+        and mark.other != mark.host_id
+        and mark.phase != Phase.STARTED
+        and current is not None
+        and current.get("host_id") == mark.host_id
+        and (mark.cleanup or current.get("state") not in _UNDER_WAY | {"moving"})
+    ):
+        # Somebody took it into operation again. The copy must not start when its host
+        # comes back, so the mark stays until that is removed.
+        return Action.CLEAN
+    if mark.cleanup:
+        return Action.DROP
     if (
         current is None
         or current.get("state") not in _UNDER_WAY | ({"moving"} if mark.other else set())
@@ -163,8 +178,12 @@ async def _settle_one(
     tell: Callable[[Mark, str], Awaitable[None]],
 ) -> None:
     mark = Mark.model_validate(found)
-    if decide(mark, store.get("workload", mark.id)) == Action.DROP:
+    first = decide(mark, store.get("workload", mark.id))
+    if first == Action.DROP:
         await clear(write, mark.id)
+        return
+    if first == Action.CLEAN:
+        await _clean(store, write, mark, prove_quiet, act)
         return
     if mark.asks:
         return
@@ -194,6 +213,31 @@ async def _settle_one(
         log.warning("could not bring %s back", mark.id, exc_info=True)
         await left_to_a_person(write, store, mark.id)
         await tell(mark, "failed")
+        return
+    await clear(write, mark.id)
+
+
+async def _clean(
+    store: Store,
+    write: Write,
+    mark: Mark,
+    prove_quiet: Callable[[Mark], Awaitable[bool | None]],
+    act: Callable[[Action, Mark], Awaitable[None]],
+) -> None:
+    """Remove the copy a cut-off move left, once its host answers. Nothing is said of
+    it: the application runs, and a host out of reach is asked again later."""
+    if not mark.cleanup:
+        mark = mark.model_copy(update={"cleanup": True, "asks": False})
+        await put(write, mark)
+    # Only the copy's host has to show that nothing of the job acts there any more.
+    if await prove_quiet(mark.model_copy(update={"host_id": mark.other})) is not True:
+        return
+    if decide(mark, store.get("workload", mark.id)) != Action.CLEAN:  # looked at again
+        return
+    try:
+        await act(Action.CLEAN, mark)
+    except Exception:
+        log.warning("the copy of %s stays for now", mark.id, exc_info=True)
         return
     await clear(write, mark.id)
 
