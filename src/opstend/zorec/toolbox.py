@@ -366,7 +366,8 @@ def app_tools(
         _own(
             "page_mark",
             "Show the person an element of the page: use it when they ask where something is or "
-            "where to set it. The mark stays until they leave the page.",
+            'where to set it. The mark stays until they leave the page. For "show me the field": '
+            'find its id in the page data, then call with {"id": <that id>, "kind": "important"}.',
             {
                 "id": text,
                 "kind": {"type": "string", "enum": list(MARKS)},
@@ -382,7 +383,9 @@ def app_tools(
             "Do what an element of the page offers: open a tab, fill in a field, press a button. "
             "Use only an id and an action from the page data, and fill in only what the person gave "
             "you, never an example. Filling in saves nothing; a change ends at its preview. What "
-            "is for a person only is refused.",
+            'is for a person only is refused. For "put this in the field": call with '
+            '{"id": <the id of the field>, "action": <its action in `can` that is a draft, such '
+            'as "set" or "select">, "input": <what the person said>}.',
             {
                 "id": text,
                 "action": text,
@@ -393,20 +396,6 @@ def app_tools(
             },
             ["id", "action"],
             lambda a: add("invoke", str(a["id"]), a.get("input"), action=str(a["action"])),
-        ),
-        _own(
-            "highlight",
-            "Point at an older part of the page, by a key from `keys` in the page data.",
-            {"element": text, "label": text},
-            ["element"],
-            lambda a: add("highlight", _text(a["element"], 200), label=_text(a.get("label"), 120)),
-        ),
-        _own(
-            "fill_field",
-            "Fill in an older form field of the page, by a name from `fields` in the page data.",
-            {"field": text, "value": text},
-            ["field", "value"],
-            lambda a: add("fill", _text(a["field"], 200), _text(a["value"], 8000)),
         ),
         _own(
             "show_diagram",

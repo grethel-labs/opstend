@@ -80,7 +80,6 @@ class Page:
         self._head: dict[str, Any] = {}
         self._entries: dict[str, dict[str, Any]] = {}
         self._parents: dict[str, str] = {}
-        self._old: dict[str, Any] = {}
         self._kept_out = 0
 
     @classmethod
@@ -110,23 +109,6 @@ class Page:
         }
         for item in _dicts(raw.get("index")):
             page._add(item)
-        # Pages that are no elements yet: what the old search found.
-        page._old = {
-            "keys": [
-                {"key": key, "label": page._clean(_text(e.get("label")), 60)}
-                for e in _dicts(raw.get("elements"))[:40]
-                if (key := page._id(e.get("key")))
-            ],
-            "fields": [
-                {
-                    "name": name,
-                    "label": page._clean(_text(f.get("label")), 60),
-                    **page._value("choice" if f.get("closed") is True else "field", f, 60),
-                }
-                for f in _dicts(raw.get("fields"))[:30]
-                if (name := page._id(f.get("name")))
-            ],
-        }
         return page
 
     # -- what goes out ---------------------------------------------------
@@ -272,8 +254,8 @@ class Page:
     def outline(self, limit: int = OUTLINE) -> str:
         """The page in at most `limit` characters: its parts and lists, every control with what
         it can do, then the facts and rows there is room for. The rest is counted (`more`)."""
-        head = {k: v for k, v in {**self._head, **self._old}.items() if v}
-        for key in ("keys", "fields", "params", "title", "route"):  # never more than half
+        head = {k: v for k, v in self._head.items() if v}
+        for key in ("params", "title", "route"):  # never more than half
             if len(_json(head)) > limit // 2:
                 head.pop(key, None)
         return self._fit(list(self._entries), head, limit, detail=False)
@@ -290,7 +272,7 @@ class Page:
         return f"{OPEN}\n{self.outline(limit)}\n{CLOSE}"
 
     def __bool__(self) -> bool:
-        return bool(self._entries or any(self._head.values()) or any(self._old.values()))
+        return bool(self._entries or any(self._head.values()))
 
     # -- what Zorec may do -------------------------------------------------
 
@@ -310,8 +292,8 @@ class Page:
             self._entry(id_)
 
     def fill(self, id_: str) -> None:
-        """An older way to fill in: names of fields the page data does not know pass, and
-        the app looks for them. What it knows must be for Zorec to fill."""
+        """The `fill` short form: an id the page data does not know passes, and the app
+        looks for it. What it knows must be for Zorec to fill."""
         found = self._entries.get(id_)
         if self._own(id_):
             raise Refused(NO_ELEMENT)

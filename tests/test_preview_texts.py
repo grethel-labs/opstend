@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 
 import settings_jobs
 from opstend import actions, settings_change
+from opstend.api import containers_api
 from opstend.i18n import translate
+from opstend.workloads import backends
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress
 from opstend.workloads.plan import isolation_summary
@@ -121,3 +123,17 @@ def test_the_retention_of_backup_targets_is_said_in_words(api: Any, monkeypatch:
     said = job["steps"][0]["effect"]
     assert "Offsite changes (daily copies: 7 → 3)" in said, said
     assert "{" not in said
+
+
+@pytest.mark.parametrize("runtime", ["podman", "proxmox-lxc", "proxmox-vm", "libvirt-vm"])
+def test_only_a_proxmox_container_gets_the_note_about_proxmox(
+    client: Any, monkeypatch: pytest.MonkeyPatch, runtime: str
+) -> None:
+    """What the preview says about isolation is about the chosen way of running (#948)."""
+    every = dict.fromkeys(backends.RUNTIMES, "")
+    monkeypatch.setattr(containers_api, "runtimes_for", lambda *_: every)
+    request = {"adapter": "whoami", "id": "noted", "name": "Noted", "runtime": runtime}
+    r = client.post("/api/workloads/preview", json=request)
+    assert r.status_code == 200, r.text
+    said = [x["text"] for x in r.json()["isolation"] if "no_new_privs" in x["text"]]
+    assert len(said) == (1 if runtime == "proxmox-lxc" else 0), r.json()["isolation"]

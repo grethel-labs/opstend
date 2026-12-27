@@ -87,10 +87,11 @@ UI_KINDS = ("navigate", "mark", "invoke", "highlight", "fill", "diagram")
 @dataclass
 class UiAction:
     """Something Zorec does in the app: open a page, mark an element, do what an element
-    offers, draw. `highlight` and `fill` are the older ways to mark and to fill in."""
+    offers, draw. `highlight` and `fill` are short forms for a mark and for filling in by an
+    element's id: the server's guidance uses `highlight`, which waits for its element."""
 
     kind: str  # one of UI_KINDS
-    target: str = ""  # hash route, id of an element, or an older key or field name
+    target: str = ""  # hash route, or the id of an element
     value: str = ""  # field value, diagram source, or the input of an action as JSON
     label: str = ""  # for a mark: why
     action: str = ""  # invoke: the action of the element; mark: the kind of mark
@@ -219,7 +220,6 @@ Pages: {pages}. For host guidance, an administrator can use #/infra/add?where=la
 or #/cluster?operation=edit&node=<exact-node-id> (also operation=remove). URL-encode parameters.
 Never ask for SSH credentials in chat. Use only ids and actions from <page_data>: `can` names what
 an element offers; a draft saves nothing, a change ends at a preview, "only a person" is never yours.
-For its older `keys` and `fields` use the kinds "highlight" and "fill".
 Diagrams are PlantUML."""
 
 PAGES = "#/ (operations), #/infra, #/apps, #/apps/new, #/network, #/network/topology, #/security, #/updates, #/jobs, #/cluster, #/settings"

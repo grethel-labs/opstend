@@ -930,6 +930,7 @@ def routes(
             result["problems"] = [*result["problems"], str(exc.detail)]
         if result["runtime"]:
             w.runtime = result["runtime"]
+        if result["runtime"] == "proxmox-lxc":
             result["isolation"] = [
                 *result["isolation"],
                 *({"ok": False, "text": n} for n in proxmox_lxc.isolation_notes(w)),
