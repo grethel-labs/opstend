@@ -859,6 +859,13 @@ class UpdateOps(BackupOps):
         if action == comeback.Action.RESTORE_BACKUP and not mark.was_running:
             await self._stop_all(before)  # what was stopped stays stopped
         before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+        # Not what was said of it before the job: what happened since.
+        before.message = tr(
+            "A job that changed this application was cut off. The application was brought "
+            "back as it was before; run the job again."
+        )
+        before.i18n.pop("message", None)
+        before.remember_texts("message")
         await self._put(before)
 
     async def _stop_all(self, w: Workload) -> None:

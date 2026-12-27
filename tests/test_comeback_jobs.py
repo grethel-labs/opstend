@@ -101,6 +101,7 @@ async def test_an_update_cut_off_leaves_a_mark_that_brings_the_old_version_back(
     doc = store.get("workload", "notes")
     assert doc["state"] == "running"
     assert all(s["image"] != NEW for s in doc["services"])
+    assert "brought back" in doc["message"]
     assert [x for x in log if "copy " in x], "its data is put back from that copy"
 
 
