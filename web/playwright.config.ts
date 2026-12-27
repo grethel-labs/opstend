@@ -14,7 +14,7 @@ const freshPort = port + 6;
 const zorecPort = port + 7;
 const modelServer = { command: `node e2e/model-server.mjs ${port + 8}`, url: `http://127.0.0.1:${port + 8}/v1/models`, reuseExistingServer: !process.env.CI };
 const demo = (listen: number, extra = "") => ({
-  command: `uv run opstend demo --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
+  command: `uv run python tests/demo_for_browser.py --listen 127.0.0.1:${listen} --demo-delay 0.05${extra}`,
   cwd: "..",
   url: `http://127.0.0.1:${listen}/api/session`,
   reuseExistingServer: !process.env.CI,

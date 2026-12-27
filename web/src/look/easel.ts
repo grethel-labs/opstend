@@ -26,7 +26,9 @@ export interface Drawing {
 }
 
 /** `near` is null until the browser has said whether the element is near the screen. */
-type Job = Drawing & { width: number; height: number; near: boolean | null; dirty: boolean; svg: SVGElement | null };
+type Job = Drawing & { width: number; height: number; near: boolean | null; dirty: boolean; svg: SVGElement | null;
+  /** The observer whose answers about this element count. */
+  by: IntersectionObserver };
 
 const jobs = new Map<Element, Job>();
 /** Near the screen, not drawn, and no place left. */
@@ -40,14 +42,14 @@ const forced = typeof matchMedia === "undefined" ? null : matchMedia("(forced-co
 /** Keep something drawn until the returned function is called. */
 export function hang(drawing: Drawing): () => void {
   start();
-  const job: Job = { ...drawing, width: 0, height: 0, near: null, dirty: true, svg: null };
+  const job: Job = { ...drawing, width: 0, height: 0, near: null, dirty: true, svg: null, by: nearby! };
   jobs.set(job.on, job);
   sizes!.observe(job.on);
   nearby!.observe(job.on);
   return () => {
     jobs.delete(job.on);
     sizes!.unobserve(job.on);
-    nearby!.unobserve(job.on);
+    job.by.unobserve(job.on);
     wanted.delete(job);
     waiting.delete(job);
     down(job);
@@ -66,11 +68,15 @@ export function inking(): boolean {
 /** What stands in `box` has just come into the page: whether it is near the screen is asked
  * anew, so that `inking` waits for the answer instead of the one given while it was away. */
 export function askAgain(box: Element) {
+  // A new observer asks: an answer the old one has already made about what was not drawn may
+  // still be on its way (`unobserve` does not take it back), and it no longer counts.
+  let anew: IntersectionObserver | null = null;
   for (const job of jobs.values()) {
     if (!box.contains(job.on)) continue;
     job.near = null;
-    nearby!.unobserve(job.on);
-    nearby!.observe(job.on);
+    job.by.unobserve(job.on);
+    job.by = anew ??= watcher();
+    anew.observe(job.on);
   }
 }
 
@@ -88,10 +94,18 @@ function start() {
       else want(job);
     }
   });
-  nearby = new IntersectionObserver((entries) => {
+  nearby = watcher();
+  // In forced colours there is no pen: plain borders in the colours of the system.
+  forced!.addEventListener("change", () => {
+    for (const job of jobs.values()) if (forced!.matches) down(job); else want(job);
+  });
+}
+
+function watcher(): IntersectionObserver {
+  return new IntersectionObserver((entries, observer) => {
     for (const { target, isIntersecting } of entries) {
       const job = jobs.get(target);
-      if (!job) continue;
+      if (!job || job.by !== observer) continue;
       job.near = isIntersecting;
       if (isIntersecting) want(job);
       else {
@@ -101,10 +115,6 @@ function start() {
       }
     }
   }, { rootMargin: NEAR });
-  // In forced colours there is no pen: plain borders in the colours of the system.
-  forced!.addEventListener("change", () => {
-    for (const job of jobs.values()) if (forced!.matches) down(job); else want(job);
-  });
 }
 
 function want(job: Job) {
