@@ -2362,3 +2362,13 @@ def test_the_preview_says_how_long_a_container_stands_for_its_copy():
     assert "about 10 min" in said
     store.put("workload", "notes", app())
     assert str(actions._pause(store, p, "Back up Notes")) == "Back up Notes"
+
+
+def test_the_first_backup_of_a_container_waits_for_the_night():
+    """It stops the application for the whole copy."""
+    w = app(runtime="proxmox-lxc", backup={"enabled": True, "every_hours": 6})
+    day = datetime(2026, 12, 1, 13, tzinfo=UTC)
+    night = datetime(2026, 12, 1, 2, tzinfo=UTC)
+    assert planner._due(w, [], day, "UTC", str) == []
+    assert planner._due(w, [], night, "UTC", str)
+    assert planner._due(app(backup={"enabled": True, "every_hours": 6}), [], day, "UTC", str)
