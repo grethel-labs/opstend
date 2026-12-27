@@ -554,6 +554,7 @@ class NodeMachine:
 
     def __init__(self, log, host, node, fail=""):
         self.log, self.host, self.node, self.fail = log, host, node, fail
+        self.removed: set[str] = set()  # containers Podman no longer lists
 
     async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
         from opstend.adapters.runner import Result
@@ -563,10 +564,13 @@ class NodeMachine:
         if self.fail and self.fail in line:
             raise RuntimeError("boom")
         out = ""
+        if argv[:2] == ["podman", "rm"]:
+            self.removed.update(argv[2:])
         if "IDMappings" in line:
             out = json.dumps({"UidMap": ["0:100000:65536"]})
         elif "State.Running" in line:
-            out = "".join(f"{n}\ttrue\trunning\t0\t{{}}\t\n" for n in argv[4:])
+            there = [n for n in argv[4:] if n not in self.removed]
+            out = "".join(f"{n}\ttrue\trunning\t0\t{{}}\t\n" for n in there)
         elif "ExitCode" in line:
             out = "running|0|0|false"
         return Result(argv, 0, out, "")
