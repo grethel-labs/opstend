@@ -174,7 +174,7 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         from opstend.workloads import guest_door
 
         await guest_door.reconcile(rt, approved=frozenset({params["node"]}))
-        return {"state": guest_door.state(rt.store, params["node"])}
+        return {"state": guest_door.state(rt.store, params["node"], rt.raft.leader_id or "")}
     doc = rt.store.get("workload", params["workload"])
     if doc is None:
         raise JobError(tr("There is no application {id}.", id=params["workload"]))

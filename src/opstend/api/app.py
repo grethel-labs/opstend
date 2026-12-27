@@ -2341,13 +2341,20 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     async def node_port(node_id: str, _: Session = Depends(admin)) -> dict[str, Any]:
         """For a node in a virtual machine: whether the leader gets through to it, and why
         not. `open`: the one job opens the server's firewall."""
-        found = guest_door.state(rt.store, node_id)
+        found = guest_door.state(rt.store, node_id, rt.raft.leader_id or "")
         if found is None:
             return {"text": "", "open": False}
         said = {
             "leader": name_of_node(rt.raft.leader_id or ""),
             "node": name_of_node(node_id),
         }
+        if not found["unreached"]:
+            text = tr(
+                "A firewall on {server} may keep your other nodes from {node}.",
+                server=name_of_node(found["server"]),
+                node=said["node"],
+            )
+            return {"text": text, "open": found["open"]}
         if not found["shut"]:
             return {"text": tr("{leader} does not get through to {node}.", **said), "open": False}
         text = tr(
@@ -2363,7 +2370,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     @app.post("/api/cluster/nodes/{node_id}/port")
     async def open_node_port(node_id: str, s: Session = Depends(admin)) -> Any:
         """One job that opens the server's firewall for a node in one of its machines."""
-        if not (guest_door.state(rt.store, node_id) or {}).get("open"):
+        found = guest_door.state(rt.store, node_id, rt.raft.leader_id or "")
+        if not (found or {}).get("open"):
             raise HTTPException(409, tr("No firewall keeps the way to this node shut."))
         created = await rt.engine.preview(
             Job(

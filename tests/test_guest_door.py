@@ -414,3 +414,13 @@ async def test_ports_that_applications_publish_on_the_server_are_not_taken(monke
     )  # fmt: skip
     await guest_door.reconcile(rt)
     assert asked[0]["taken"] == [47500, 47501]
+
+
+async def test_a_leader_on_the_server_itself_says_that_the_others_may_be_kept_out(monkeypatch):
+    rt, _ = fleet(monkeypatch, answer={"firewall": "ufw", "opened": False})
+    await guest_door.reconcile(rt)  # the server's own probe never meets its firewall
+    assert guest_door.state(rt.store, "opr-mqtt", leader="other") is None
+    found = guest_door.state(rt.store, "opr-mqtt", leader="server")
+    assert found == {"server": "server", "shut": True, "open": True, "unreached": False}
+    rt.store.kinds["node"].pop(1)  # no other node: nobody is kept out
+    assert guest_door.state(rt.store, "opr-mqtt", leader="server") is None

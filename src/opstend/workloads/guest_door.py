@@ -140,15 +140,28 @@ def record(store: Any, node_id: str) -> dict[str, Any]:
     return _records(store).get(node_id) or {}
 
 
-def state(store: Any, node_id: str) -> dict[str, Any] | None:
-    """Why the leader does not get through to that node's port; None while it does.
-    `shut`: a firewall of the server is in the way; `open`: and a job can open it."""
+def state(store: Any, node_id: str, leader: str = "") -> dict[str, Any] | None:
+    """What stands in the way to that node's port; None while nothing does. `unreached`:
+    the leader does not get through. A leader on the server itself always does, past its
+    firewall: then a shut one counts for the other nodes. `shut`: a firewall of the server
+    is in the way; `open`: and a job can open it."""
     found = record(store, node_id)
-    if not found.get("unreached"):
-        return None
+    unreached = bool(found.get("unreached"))
     refused = bool(found.get("refused"))  # by a rule of a person: theirs to change
     shut = refused or bool(found.get("shut"))
-    return {"server": found["server"], "shut": shut, "open": shut and not refused}
+    others = (
+        shut
+        and leader == found["server"]
+        and any(n["id"] not in (node_id, leader) for n in store.list("node"))
+    )
+    if not (unreached or others):
+        return None
+    return {
+        "server": found["server"],
+        "shut": shut,
+        "open": shut and not refused,
+        "unreached": unreached,
+    }
 
 
 def can(store: Any, server: str) -> bool:
