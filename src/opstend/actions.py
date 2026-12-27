@@ -788,6 +788,40 @@ def _app_firewall_effect(store: Store, p: dict[str, Any]) -> str:
     return joined(said, " ")
 
 
+def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and the ports an adapter update makes the host newly pass on to the guest of
+    the application (#951)."""
+    from opstend.workloads import guest_reach, redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    if not doc or not p.get("adapter"):
+        return said
+    w = Workload.model_validate(doc)
+    found = adapter_of(store, w.id)
+    guest = w.guest or {}
+    if not (guest.get("forwarded") or (guest and w.runtime == "libvirt-vm")):
+        return said
+    if found is None or found.version != p["adapter"]:
+        return said
+    target, _notes = redefine.rebuilt(w, found, redefine.stored(w))
+
+    def outside(version: Workload) -> set[int]:
+        return {version.host_port(port.container) for _, port in guest_reach.passed_on(version)}
+
+    if not (new := sorted(outside(target) - outside(w))):
+        return said
+    server = store.get("node", str(guest.get("server") or "")) or {}
+    host = name_of(store, str(server.get("host_id") or w.host_id or ""))
+    more = tr(
+        "From now on {host} also passes these TCP ports on to {name}: {ports}.",
+        host=host,
+        name=w.name,
+        ports=", ".join(map(str, new)),
+    )
+    return joined([said, more], " ")
+
+
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and what a server will pass on to a virtual machine for the first time."""
     from opstend.workloads import guest_reach, host_ufw
@@ -1562,7 +1596,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     _stays_stopped(
                         store,
                         p,
-                        (
+                        _and_new_ports(
+                            store,
+                            p,
                             _adapter_update_text(p, w(p))
                             if p.get("adapter")
                             else tr(
@@ -1584,7 +1620,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                                     f"{name} {_version(image)}"
                                     for name, image in sorted(p["images"].items())
                                 ),
-                            )
+                            ),
                         ),
                     ),
                 ),
