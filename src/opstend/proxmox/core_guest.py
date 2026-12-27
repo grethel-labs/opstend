@@ -516,6 +516,13 @@ def host_network(ctx: Ctx, bridge: str) -> dict[str, Any]:
     ]
     if not found:
         raise Refused(f"{dev} holds no address")
+    links = json.loads(ctx.run(["ip", "-j", "-d", "link", "show", "dev", dev]) or "[]")
+    if links and links[0].get("linkinfo", {}).get("info_kind") not in ("bridge", "openvswitch"):
+        raise Refused(
+            f"{dev} holds this server's address but is not a bridge, so no container or VM "
+            "can be put on it; give the address to a bridge (vmbr0) under Network in the "
+            "Proxmox web interface"
+        )
     # An address that has a /32 next to the network address is not the bridge's own.
     own = sorted(found, key=lambda i: i.network.prefixlen)[0]
     return {
@@ -712,9 +719,11 @@ def _resolvers() -> list[str]:
     with contextlib.suppress(OSError):
         for line in Path("/etc/resolv.conf").read_text().splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[0] == "nameserver" and parts[1] != "127.0.0.1":
+            if len(parts) == 2 and parts[0] == "nameserver":
                 with contextlib.suppress(ValueError):
-                    found.append(str(ipaddress.IPv4Address(parts[1])))
+                    address = ipaddress.IPv4Address(parts[1])
+                    if not address.is_loopback:  # a guest has no resolver of its own there
+                        found.append(str(address))
     return found[:3]
 
 

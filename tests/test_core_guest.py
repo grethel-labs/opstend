@@ -217,3 +217,36 @@ def test_the_template_for_this_processor_is_found_whatever_columns_proxmox_print
     name = f"debian-13-standard_13.6-1_{arch}.tar.zst"
     assert cg.template_name(ctx, "") == ("local", f"local:vztmpl/{name}")
     assert ["pveam", "download", "local", name] in calls
+
+
+def _net(tmp_path: Path, dev: str, link: str) -> cg.Ctx:
+    def run(argv: list[str], **_: object) -> str:
+        if argv[-2:] == ["show", "default"]:
+            return json.dumps([{"dev": dev, "gateway": "10.0.0.1"}])
+        if "addr" in argv:
+            info = {"family": "inet", "scope": "global", "local": "10.0.0.2", "prefixlen": 24}
+            return json.dumps([{"addr_info": [info]}])
+        return link
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+
+
+@pytest.mark.parametrize("kind", ["bridge", "openvswitch"])
+def test_the_bridge_that_carries_the_servers_address_is_taken(tmp_path: Path, kind: str):
+    link = json.dumps([{"ifname": "vmbr0", "linkinfo": {"info_kind": kind}}])
+    assert cg.host_network(_net(tmp_path, "vmbr0", link), "")["bridge"] == "vmbr0"
+
+
+@pytest.mark.parametrize("linkinfo", [{}, {"linkinfo": {"info_kind": "vlan"}}])
+def test_an_address_that_is_not_on_a_bridge_is_said_at_once(
+    tmp_path: Path, linkinfo: dict[str, object]
+):
+    link = json.dumps([{"ifname": "eth0", **linkinfo}])
+    with pytest.raises(cg.Refused, match="eth0 holds this server's address but is not a bridge"):
+        cg.host_network(_net(tmp_path, "eth0", link), "")
+
+
+def test_no_loopback_resolver_is_handed_to_a_guest(monkeypatch: pytest.MonkeyPatch):
+    text = "nameserver 127.0.0.53\nnameserver 127.0.0.1\nnameserver 10.0.0.1\n"
+    monkeypatch.setattr(cg.Path, "read_text", lambda *_a, **_k: text)
+    assert cg._resolvers() == ["10.0.0.1"]
