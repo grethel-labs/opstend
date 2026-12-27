@@ -2256,3 +2256,33 @@ def test_the_installation_says_before_that_a_proxmox_container_cannot_be_backed_
     assert any("do not work yet" in n for n in said)
     nothing = app(runtime="proxmox-lxc", services=[{"name": "web", "image": "nginx:1"}], tests=[])
     assert not any("do not work yet" in str(n) for n in proxmox_lxc.isolation_notes(nothing))
+
+
+@pytest.mark.parametrize("failing", [False, True])
+async def test_a_restore_leaves_a_stopped_application_stopped(monkeypatch, failing):
+    """A person stopped it. It runs only to be checked, whether the restore works or not."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    log = []
+    store, record = lab()
+    store.put("workload", "notes", app(state="stopped", keep_stopped=True))
+    source, storage = sides(log)
+    pull = puller(log)
+
+    async def breaking(to_node, to_volume, from_node, params_from, params_to):
+        if failing and from_node == "node-b" and f"/{BID}/" in to_volume:
+            raise RuntimeError("the copy broke off")
+        return await pull(to_node, to_volume, from_node, params_from, params_to)
+
+    ops = operations(log, store, source, storage, breaking)
+    if failing:
+        with pytest.raises(RuntimeError, match="runs as before"):
+            await ops.restore(record.id)
+    else:
+        await ops.restore(record.id)
+
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "stopped" and doc["keep_stopped"] is True
+    last = max(i for i, line in enumerate(log) if "podman start" in line)
+    assert [line for line in log[last:] if "podman stop" in line], log[last:]
+    assert [line for line in log[last:] if "--restart=no" in line], log[last:]

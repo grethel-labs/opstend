@@ -27,6 +27,7 @@ from opstend.disaster import copies
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
+    access_today,
     backups,
     comeback,
     first_start,
@@ -1588,6 +1589,10 @@ class BackupOps:
         await comeback.clear(self.write, current.id)
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
+        if _stopped(current):  # it ran to be checked; a person wants it stopped
+            await self._rest(target, side)
+            target.state = WorkloadState.STOPPED
+            done = tr("{done} It was stopped and stays stopped.", done=done)
         target.has_data = True
         target.never_held_data = False
         target.message = done
@@ -1601,6 +1606,13 @@ class BackupOps:
             }
         )
         return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+
+    async def _rest(self, w: Workload, side: Side) -> None:
+        """Stop it again after it was started to be checked."""
+        backend = backend_for(w)
+        units = backend.units(w)
+        await self.policy(w, side.runner, units, "no")
+        await backend.stop(side.runner, units, grace=30, check=True)
 
     async def _leave_half_written(self, current: Workload, exc: BaseException) -> str:
         """A restore onto half written data failed: there is nothing good to undo it to."""
@@ -1633,6 +1645,8 @@ class BackupOps:
         log.warning("restore of %s failed, going back: %s", current.id, why)
         try:
             await self._replace(target, current, safety, self.storage(safety), back=True)
+            if _stopped(current):
+                await self._rest(current, side)
         except Exception as again:
             message = tr(
                 "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
@@ -1765,6 +1779,7 @@ class BackupOps:
         side, host = self.side(host_id)
         target = restored(current, record) if record else current.model_copy(deep=True)
         target.host_id = host_id
+        target.keep_stopped = False  # it is started there: that is what was asked for
         devices, missing = match_devices(target.devices, host.devices, target.id)
         if missing:
             raise RuntimeError("; ".join(missing))
@@ -1911,15 +1926,18 @@ class BackupOps:
         await comeback.advance(self.write, self.store, target.id, after)
 
 
+def _stopped(w: Workload) -> bool:
+    return w.keep_stopped or w.state == WorkloadState.STOPPED
+
+
 def restored(current: Workload, record: Backup) -> Workload:
-    """The application as it was in the backup, in its present place."""
+    """The application as it was in the backup, in its present place and with the access
+    it has today."""
     then = record.snapshot()
-    data = then.model_dump()
+    data = access_today.keep(then, current).model_dump()
     for key in (
         "host_id",
         "address",
-        "network",
-        "connections",
         "devices",
         "backup",
         "updates",

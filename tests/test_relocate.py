@@ -11,8 +11,9 @@ import pytest
 from opstend.adapters.runner import CommandError, Result
 from opstend.core import inflight
 from opstend.core.jobs import TookBack
-from opstend.workloads import backends, relocate
+from opstend.workloads import backends, closeoff, relocate
 from opstend.workloads.backends.podman import PODMAN
+from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
 from test_move import Host, position, workload
 
@@ -913,3 +914,52 @@ async def test_the_host_of_the_new_place_is_said_before_anything_is_made_there()
     await relocate.relocate(w, old, target, None, Pulls(log), settle=0, placed=placed)
     assert position(log, "prepare") < position(log, "placed linux:b")
     assert position(log, "placed linux:b") < position(log, "b: podman create")
+
+
+async def test_the_way_back_brings_no_more_access_than_today():
+    """Closed off in the new place: closed off in the old one, whose containers are made
+    again before anything of it starts."""
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    target = target_for(w, new)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    doc = target.workload.model_dump(mode="json")
+    closeoff.close(doc)
+    now = Workload.model_validate(doc)
+    log.clear()
+
+    async def remake(was, before):
+        assert was.closed_off is None and before.closed_off == now.closed_off
+        log.append("remake")
+
+    before = await relocate.go_back(
+        record, now, old, target, None, Pulls(log), sleep=lambda _s: _nothing(), remake=remake
+    )
+
+    assert before.closed_off == now.closed_off
+    assert {str(p.exposure) for s in before.services for p in s.ports} == {"internal"}
+    assert position(log, "remake") < position(log, "a: podman start mqtt-broker")
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+async def test_the_way_back_runs_as_it_does_today(stopped):
+    log: list[str] = []
+    w = workload()
+    old, new = sides(log)
+    target = target_for(w, new)
+    record = await relocate.relocate(w, old, target, None, Pulls(log), settle=0)
+    now = target.workload.model_copy(
+        update={"state": "stopped" if stopped else "running", "keep_stopped": stopped}
+    )
+    log.clear()
+
+    async def remake(was, before):
+        log.append("remake")
+
+    await relocate.go_back(
+        record, now, old, target, None, Pulls(log), sleep=lambda _s: _nothing(), remake=remake
+    )
+
+    assert any(x.startswith("a: podman start mqtt-broker") for x in log) is not stopped
+    assert "remake" not in log  # nothing about its access changed

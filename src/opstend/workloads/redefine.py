@@ -104,6 +104,17 @@ def from_source(service: ServiceSpec) -> bool:
     return bool(service.build_context or service.dockerfile)
 
 
+def new_install_exposures(w: Workload) -> dict[tuple[str, int, str], Exposure]:
+    """How each port is reachable in a new installation, by the adapter the application was
+    set up from; empty where that was not kept."""
+    adapter = _kept(w)
+    return {
+        (s.name, p.container, p.protocol): p.exposure
+        for s in (adapter.services if adapter else [])
+        for p in s.ports
+    }
+
+
 def _kept(w: Workload) -> Adapter | None:
     if not w.definition:
         return None

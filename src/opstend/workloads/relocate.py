@@ -38,9 +38,16 @@ from opstend.core.jobs import TookBack
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import apply_settings, ingress, manager, plan, volume_owner
+from opstend.workloads import (
+    access_today,
+    apply_settings,
+    ingress,
+    manager,
+    plan,
+    volume_owner,
+)
 from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _address
 from opstend.workloads.plan import volume_owners
 
@@ -773,6 +780,7 @@ async def go_back(
     pull: Pull,
     *,
     restore_old: Callable[[], Awaitable[None]] | None = None,
+    remake: Callable[[Workload, Workload], Awaitable[None]] | None = None,
     say: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     commit: Callable[[Workload], Awaitable[None]] | None = None,
@@ -781,10 +789,17 @@ async def go_back(
     to the old one, start and check it, have it noted (`commit`), and only then take the
     new place away. Until it is noted, a failure or an ended job leaves the application in
     the new place; after that, what could not be removed is kept in the record (`LEFT`).
-    Returns the definition to keep (the one from before the move)."""
+    Returns the definition to keep: the one from before the move, with the access of
+    today (`access_today`)."""
     if record.state != State.HELD:
         raise RuntimeError(tr("There is no old copy to go back to."))
-    before = Workload.model_validate(record.before)
+    then = Workload.model_validate(record.before)
+    # Data goes back; who reaches it and whether it runs are what they are today.
+    before = access_today.keep(then, now_workload)
+    if now_workload.keep_stopped or now_workload.state == "stopped":
+        before.state = WorkloadState.STOPPED
+    elif before.state == "stopped":
+        before.state = WorkloadState.RUNNING
     # What was said before the move is about another time and, at worst, another place.
     before.message = ""
     before.i18n.pop("message", None)
@@ -819,6 +834,9 @@ async def go_back(
             await _address(old_side.runner, "add", before.address)
         if new.unreach is not None:
             await new.unreach()
+        if remake is not None and access_today.differs(then, before):
+            await tell(tr("Making the containers of the old place again, with today's access"))
+            await remake(then, before)
         await restore_forwarders(old_backend, before, old_side, vault, restore_old)
         unset = ""
         try:
