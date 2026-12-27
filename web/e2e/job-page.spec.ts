@@ -74,6 +74,37 @@ test("an update that jobs held up offers to end them and update", async ({ page 
   expect(asked).toEqual(["POST"]);
 });
 
+test("a restart that waits or was refused offers to restart without waiting", async ({ page }) => {
+  const reboot = { title: "Reboot box", effect: "Reboot box", action: "host.reboot", params: { host: "h" } };
+  const cases = [
+    { state: "scheduled", message: "Waiting for another job", steps: [{ ...reboot, state: "pending" }], offered: true },
+    { state: "failed", message: "", steps: [{ ...reboot, state: "failed", output: { refused_by_computer: true } }], offered: true },
+    { state: "failed", message: "", steps: [{ ...reboot, state: "failed", output: {} }], offered: false },
+    { state: "scheduled", message: "", steps: [{ ...reboot, state: "pending" }], offered: false },
+  ];
+  const asked: string[] = [];
+  let shown = cases[0];
+  await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: { ...job, ...shown }, events: [] } }));
+  await page.route("**/api/jobs/lines-1/restart-anyway", (route) => {
+    asked.push(route.request().method());
+    return route.fulfill({ json: { ...job, id: "lines-2" } });
+  });
+  await page.route("**/api/jobs/lines-2", (route) => route.fulfill({ json: { job: { ...job, id: "lines-2" }, events: [] } }));
+  const button = page.getByRole("button", { name: "Restart anyway …" });
+  for (const each of cases) {
+    shown = each;
+    await settled(page, "/jobs/lines-1");
+    await expect(button).toHaveCount(each.offered ? 1 : 0);
+  }
+  shown = cases[0];
+  await page.setViewportSize({ width: 375, height: 800 });
+  await settled(page, "/jobs/lines-1");
+  expect((await sticksOut(page)).out).toEqual([]);
+  await button.click();
+  await expect(page).toHaveURL(/jobs\/lines-2/);
+  expect(asked).toEqual(["POST"]);
+});
+
 test("a job held by a command from before a restart is freed only after a warning", async ({ page }) => {
   const running = { ...job, state: "running", ended_by: "anna", steps: [{ ...job.steps[0], state: "running" }] };
   await page.route("**/api/jobs/lines-1", (route) => route.fulfill({ json: { job: running, events: [] } }));

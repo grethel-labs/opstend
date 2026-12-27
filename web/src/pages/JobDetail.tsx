@@ -158,9 +158,12 @@ export function JobDetail({ id }: { id: string }) {
   }
   const underWay = ["running", "verifying"].includes(j.state);
   const heldUp = j.state === "failed" && j.steps.some((s) => Array.isArray(s.output?.in_the_way));
-  async function anyway(): Promise<ActionResult> {
+  // A restart that waits for other work, or that the computer refused (#972).
+  const restart = j.steps.length === 1 && j.steps[0].action === "host.reboot" && !j.steps[0].params.anyway
+    && ((j.state === "scheduled" && Boolean(j.message)) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
+  async function anyway(what: "update" | "restart"): Promise<ActionResult> {
     try {
-      const made = await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {});
+      const made = await api.post<Job>(`/api/jobs/${j.id}/${what}-anyway`, {});
       go(`/jobs/${made.id}`);
       return { ok: true, job: made.id };
     } catch (e) {
@@ -215,7 +218,17 @@ export function JobDetail({ id }: { id: string }) {
             {blocked ?? t("You can end exactly those jobs and update. It is a job of its own, which you approve after seeing what it does.")}
           </Text>
           <div className="row">
-            <Button id="anyway/prepare" name={t("Update anyway …")} effect="change" by="person" call="POST /api/jobs/{}/update-anyway" disabled={blocked ?? false} onPress={anyway} />
+            <Button id="anyway/prepare" name={t("Update anyway …")} effect="change" by="person" call="POST /api/jobs/{}/update-anyway" disabled={blocked ?? false} onPress={() => anyway("update")} />
+          </div>
+        </div>
+      )}
+      {canAct && restart && (
+        <div className="job-note" data-testid="restart-anyway">
+          <Text id="restart-anyway" name={t("Restart without waiting")}>
+            {blocked ?? t("You can restart this computer although something still works on it. It is a job of its own, which you approve after seeing what it cuts off.")}
+          </Text>
+          <div className="row">
+            <Button id="restart-anyway/prepare" name={t("Restart anyway …")} effect="change" by="person" call="POST /api/jobs/{}/restart-anyway" disabled={blocked ?? false} onPress={() => anyway("restart")} />
           </div>
         </div>
       )}
