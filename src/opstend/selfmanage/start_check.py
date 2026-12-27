@@ -6,6 +6,7 @@ a due job alone, so it is asked here, with no wait between the answer and the st
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from opstend.core.jobs import Job
@@ -36,10 +37,11 @@ def unreadable() -> str:
     return tr("Waits: the rule for updates cannot be read right now.")
 
 
-def check(store: Store, job: Job, reviews_ok: bool) -> Verdict | None:
+def check(store: Store, job: Job, reviews_ok: Callable[[], bool]) -> Verdict | None:
     """None: it may start. Only for what the rules started and nobody has touched: not what
     a person prepared, approved or moved, and not what has begun already. Raises when a
-    rule cannot be read. `reviews_ok` as in `app_updates.propose`."""
+    rule cannot be read. `reviews_ok` answers as in `app_updates.propose`; it is only asked
+    for an application's update, so that nothing else can hold up any other job."""
     if job.requested_by != "system" or not job.by_policy or job.term:
         return None
     key = job.idempotency_key or ""
@@ -64,7 +66,9 @@ def _host(store: Store, job: Job) -> Verdict | None:
     return Verdict(tr("This computer now installs only security updates by itself."))
 
 
-def _application(store: Store, job: Job, key: str, reviews_ok: bool) -> Verdict | None:
+def _application(
+    store: Store, job: Job, key: str, reviews_ok: Callable[[], bool]
+) -> Verdict | None:
     doc = store.get("workload", job.target.removeprefix("workload/"))
     if doc is None:
         return None
@@ -76,6 +80,6 @@ def _application(store: Store, job: Job, key: str, reviews_ok: bool) -> Verdict 
         return changed
     if key.startswith(REVIEWED):
         return None if review_store.vouches(store, job) else changed
-    if rule == UpdatePolicy.AUTONOMOUS and reviews_ok:
+    if rule == UpdatePolicy.AUTONOMOUS and reviews_ok():
         return Verdict(tr("This application now tries every update on a copy first."))
     return None

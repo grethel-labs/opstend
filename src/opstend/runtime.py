@@ -2252,7 +2252,7 @@ class Runtime:
                 await self.engine.retime(job.id, job.not_before, "")
             # Last, with no wait from here to the start: do the rules still want it?
             try:
-                verdict = start_check.check(self.store, job, not reviews.old_nodes(self))
+                verdict = start_check.check(self.store, job, lambda: not reviews.old_nodes(self))
             except Exception:
                 if job.message != start_check.unreadable():  # said and logged once
                     log.warning("the update rule of job %s cannot be read", job.id, exc_info=True)

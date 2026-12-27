@@ -11,6 +11,7 @@ from opstend.core.jobs import FunctionAction, Job, JobState, Step
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.runtime import Runtime
 from opstend.updates import host_mode
+from opstend.workloads import reviews
 from opstend.workloads.models import UpdatePolicy, Workload, WorkloadState
 from opstend.workloads.reviews import store as review_store
 
@@ -188,3 +189,21 @@ async def test_a_rule_that_cannot_be_read_holds_the_job_back(fleet, caplog):
     await fleet.lane_frees()
     assert fleet.now(job).state == JobState.SUCCEEDED
     assert "cannot be read" not in fleet.now(job).message
+
+
+async def test_what_a_person_approved_starts_when_no_rule_can_be_read(fleet, monkeypatch):
+    def broken(*_):
+        raise ValueError("unreadable")
+
+    monkeypatch.setattr(reviews, "old_nodes", broken)
+    monkeypatch.setattr(host_mode, "effective", broken)
+    fleet.app_rule(UpdatePolicy.AUTOMATIC)
+    patch = await fleet.patch(approve=False)
+    patch = await fleet.rt.engine.approve(patch.id, "alice", patch.fingerprint)
+    update = await fleet.add(f"workload/{fleet.app.id}", f"app-update:{fleet.app.id}:2",
+                             "workload.update", approve=False, workload=fleet.app.id)  # fmt: skip
+    update = await fleet.rt.engine.approve(update.id, "alice", update.fingerprint)
+    await fleet.lane_frees()
+    for job in (patch, update):
+        assert fleet.now(job).state == JobState.SUCCEEDED, fleet.now(job).message
+        assert "cannot be read" not in fleet.now(job).message
