@@ -172,6 +172,7 @@ def failed_install(vms: list[dict[str, Any]] | None, **more: Any):
 )
 def test_only_an_installation_that_left_nothing_is_done_again(more):
     assert declined.failed_machine(*failed_install([]))
+    assert declined.failed_machine(*failed_install([], state="draft"))  # as a job leaves it
     assert not declined.failed_machine(*failed_install([], **more))
 
 

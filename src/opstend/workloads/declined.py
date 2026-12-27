@@ -60,7 +60,9 @@ def failed_machine(rt: Runtime, doc: dict[str, Any] | None) -> bool:
     machine, no data, no job that could still start it. `machine_gone` asks the server."""
     if doc is None or doc.get("runtime") != "proxmox-vm":
         return False
-    if doc.get("state") != WorkloadState.FAILED or not doc.get("never_held_data"):
+    # A failed first installation stays a draft; `never_held_data` says a job has tried.
+    unfinished = (WorkloadState.DRAFT, WorkloadState.FAILED)
+    if doc.get("state") not in unfinished or not doc.get("never_held_data"):
         return False
     if doc.get("guest") or doc.get("has_data") or waiting_jobs(rt, str(doc["id"])):
         return False
