@@ -591,6 +591,15 @@ computer. This is what each connection of OpsTend uses:
 Not covered by this: the signatures of certificates (ECDSA, Ed25519), Web Push (P-256,
 fixed by its standard) and the encryption of OpsTend's own state copies.
 
+A node in a virtual machine on libvirt is reached through a port of its server (47500 to
+47599). That port lets only the addresses of the fleet's nodes through, and who a caller is,
+the cluster port still decides by the client certificate alone. The list of addresses comes
+from what the fleet knows about its nodes, never from what the node in the machine says about
+itself. The server sets the new machine up: it receives the one-off setup key and the
+one-time join token on standard input. That gives it no new power, because a server can read
+the disks of its machines anyway. A node recorded by a name also keeps the last addresses
+that name had (up to 8), so they get through too; the certificate still decides.
+
 ## What isolation does not cover
 
 - **VMs and containers you create yourself** in Proxmox or libvirt use your networks as

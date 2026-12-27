@@ -165,6 +165,15 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
             "default; the network starts with the host from now on."
         )
     ]
+    if not w.guest:
+        said.append(
+            tr(
+                "The virtual machine joins the fleet as a node of its own. {host} passes one "
+                "port from 47500 to 47599 on to it, for the addresses of your nodes only; an "
+                "active firewalld or ufw there is opened for it.",
+                host=host,
+            )
+        )
     if ports := _tcp_ports(w):
         meant = [
             (w.host_port(port.container), port.container)

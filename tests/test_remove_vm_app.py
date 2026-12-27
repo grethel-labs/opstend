@@ -518,3 +518,32 @@ async def test_any_other_refusal_of_the_server_is_not_asked_again(monkeypatch):
     with pytest.raises(JobError, match="still there"):
         await guests.unmake(world.rt, w, world.guest, purge=True)
     assert len(asked) == 1
+
+
+@pytest.mark.parametrize(("rounds", "state"), [(2, "healthy"), (99, "healthy"), (99, "offline")])
+async def test_removing_with_the_data_is_not_done_while_backups_are_still_there(
+    monkeypatch, rounds, state
+):
+    world = World(monkeypatch, "libvirt-vm")
+    node = world.store.get("node", "n-a")
+    world.store.put("node", "n-a", {**node, "state": state})
+    world.store.put("backup-purge", "mqtt", {"id": "mqtt", "pending": ["n-a"]})
+    asked = []
+
+    async def finish_purges(only="", **kw):
+        asked.append(only)
+        if len(asked) >= rounds:
+            world.store.put("backup-purge", "mqtt", {"id": "mqtt", "pending": []})
+
+    async def no_wait(seconds):
+        pass
+
+    monkeypatch.setattr(actions.asyncio, "sleep", no_wait)
+    world.backend.backup_ops = lambda job_id=None: SimpleNamespace(finish_purges=finish_purges)
+    found = await world.backend._emptied("mqtt", {"machines_later": ["n-a"]})
+    if rounds == 2:
+        assert asked == ["mqtt", "mqtt"] and found == {"machines_later": []}
+    else:
+        assert found["machines_later"] == ["n-a"] and "server" in str(found[actions.NOTE])
+        assert bool(asked) is (state == "healthy")  # a machine that is away is not waited for
+        assert len(asked) <= actions.PURGE_WAIT_ROUNDS

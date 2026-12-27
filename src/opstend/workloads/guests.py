@@ -99,9 +99,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             log=log,
         )
     else:
-        lv = libvirt_vm.LibvirtVmBackend(
-            proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND), rt.runner_for
-        )
+        lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
         guest = await lv.provision(w, server=server, log=log)
     try:
         await _machine_ready(rt, guest.host)
@@ -172,6 +170,11 @@ def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
 
 
 async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]:
+    if op == "port":  # about a node, not an application: its server's firewall is opened
+        from opstend.workloads import guest_door
+
+        await guest_door.reconcile(rt, approved=frozenset({params["node"]}))
+        return {"state": guest_door.state(rt.store, params["node"], rt.raft.leader_id or "")}
     doc = rt.store.get("workload", params["workload"])
     if doc is None:
         raise JobError(tr("There is no application {id}.", id=params["workload"]))

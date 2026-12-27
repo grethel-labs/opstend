@@ -301,6 +301,18 @@ Ports, die sie annehmen müssen. Die Adresse der Maschine wird im Netz von libvi
 reserviert, und das Netz startet von selbst. UDP-Ports und eine Anwendung mit eigener Adresse
 erreichen andere Rechner in einer libvirt-Maschine nicht; die Vorschau sagt es.
 
+Die Maschine ist auch ein Knoten deiner Flotte, und hinter diesem Netz würde ihn nur ihr
+Server erreichen. Deshalb leitet der Server einen Port von 47500 bis 47599 an den
+Cluster-Port der Maschine weiter, und die anderen Knoten erreichen sie dort, egal welcher von
+ihnen führt. Durch kommen nur die Adressen deiner Knoten: Jede andere Verbindung schließt der
+Weiterleiter, und ein aktives firewalld oder ufw wird nur für diese Adressen geöffnet. Ein
+Knoten, der beitritt oder geht, kommt auf die Liste oder wird gestrichen. Auch die erste
+Einrichtung einer neuen Maschine läuft von ihrem Server aus, im Netz wird also kein SSH-Port
+geöffnet. Der Server braucht eine Version von OpsTend, die das kann. Einen Weg, der
+funktioniert, probiert die Leitung alle fünf Minuten erneut; nach drei Fehlversuchen bittet
+sie den Server, ihn neu einzurichten. Solange sie nicht durchkommt, steht das auf der Seite
+des Knotens.
+
 Eine Anwendung, die in eine virtuelle Maschine von Proxmox VE umzieht, behält ihre Ports auf
 diesem Server auf dieselbe Weise. Die Maschine bekommt ihre Adresse per DHCP: Vergib sie in
 deinem Router fest, sonst ist die Anwendung nach einem Wechsel der Adresse nicht mehr

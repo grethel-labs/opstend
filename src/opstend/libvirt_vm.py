@@ -19,10 +19,12 @@ Everything lives under one pool directory, `/var/lib/libvirt/images/opstend`.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -44,13 +46,26 @@ PREFIX = "opstend-"
 SPARE_MB = 1024
 NETWORK = re.compile(r"^[a-zA-Z][a-zA-Z0-9_.-]{0,30}$")
 ISO_TOOLS = ("genisoimage", "xorriso", "mkisofs")
+SETUP = ("first-boot", "install", "drop-login")
 Run = shared.Run
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "address", "finish", "backup", "restore", "remove", "look"]
+    action: Literal[
+        "create",
+        "address",
+        "finish",
+        "backup",
+        "restore",
+        "remove",
+        "look",
+        # The first setup of a machine that only this server reaches (#926).
+        "first-boot",
+        "install",
+        "drop-login",
+    ]
     name: str = ""  # the guest's host name; its domain is opstend-<name>
     network: str = "default"
     memory_mb: int = Field(default=vm.Size.memory_mb, ge=512, le=65536)
@@ -62,6 +77,17 @@ class Request(BaseModel):
     host_key_public: str = ""
     setup_key: str = ""
     mac: str = ""  # remove: the network card of the guest that is meant
+    address: str = ""  # first-boot, install, drop-login: the machine's, on a network here
+    setup_private: SecretStr = SecretStr("")  # the one-off key that reaches it
+    join: SecretStr = SecretStr("")  # install: the one-time join token
+    labels: list[str] = []  # install
+
+    @field_validator("labels")
+    @classmethod
+    def _labels(cls, value: list[str]) -> list[str]:
+        if not all(re.fullmatch(r"[a-z-]{1,32}=[a-z-]{1,32}", one) for one in value):
+            raise ValueError("not a node label")
+        return value
 
     @field_validator("name")
     @classmethod
@@ -101,6 +127,14 @@ class Request(BaseModel):
                 raise ValueError("create needs " + ", ".join(missing or ["host_key"]))
         if self.action == "restore" and not self.backup:
             raise ValueError("restore needs backup")
+        if self.action in SETUP:
+            missing = [n for n in ("address", "host_key_public") if not getattr(self, n)]
+            if not self.setup_private.get_secret_value():
+                missing.append("setup_private")
+            if self.action == "install" and not self.join.get_secret_value():
+                missing.append("join")
+            if missing:
+                raise ValueError(f"{self.action} needs " + ", ".join(missing))
         return self
 
     @property
@@ -393,6 +427,57 @@ def remove(req: Request, run: Run) -> dict[str, Any]:
     return {"name": req.name, "removed": True}
 
 
+async def _connect(address: str, host_key: str, user: str, *, private_key: str) -> Any:
+    from opstend.onboarding.ssh import Session
+
+    return await Session.connect(address, host_key, user, private_key=private_key)
+
+
+def _package() -> tuple[str, bytes, bytes]:
+    from opstend.onboarding.linux import own_package
+
+    return own_package()
+
+
+async def _install(req: Request) -> None:
+    """Copy this server's own version of OpsTend into the machine and join it. The token
+    travels on standard input from here to there."""
+    from opstend.onboarding import linux
+
+    session = await _connect(
+        req.address, req.host_key_public, vm.SETUP_USER,
+        private_key=req.setup_private.get_secret_value(),
+    )  # fmt: skip
+    work = ""
+    try:
+        work, wheel = await linux._upload_package(session, _package)
+        labels = [part for label in req.labels for part in ("--label", label)]
+        await linux._install(
+            session, work, wheel, "--name", req.name, "--address", req.address, *labels,
+            join=req.join.get_secret_value(),
+        )  # fmt: skip
+    finally:
+        if work:
+            with contextlib.suppress(Exception):
+                await session.run(f"rm -rf {shlex.quote(work)}", root=True, check=False)
+        await session.close()
+
+
+def _set_up(req: Request, run: Run) -> dict[str, Any]:
+    from opstend import directory_vm
+    from opstend.workloads.host_forward import _on_libvirt
+
+    _on_libvirt(run, req.address)  # the key and the token go nowhere else
+    if req.action == "install":
+        asyncio.run(_install(req))
+    else:
+        first = req.action == "first-boot"
+        step = directory_vm.first_boot if first else directory_vm.drop_setup_login
+        key = req.setup_private.get_secret_value()
+        asyncio.run(step(req.address, req.host_key_public, key))
+    return {"name": req.name}
+
+
 def handle(
     req: Request,
     run: Run = shared._run,
@@ -401,6 +486,8 @@ def handle(
     req = req.checked()
     if req.action == "create":
         return create(req, run, read_meminfo)
+    if req.action in SETUP:
+        return _set_up(req, run)
     handler = {
         "address": address, "finish": finish, "backup": backup, "restore": restore,
         "remove": remove, "look": look,

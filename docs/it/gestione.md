@@ -297,6 +297,17 @@ riservato nella rete di libvirt, e la rete si avvia da sola. Le porte UDP, e un�
 un indirizzo proprio, non sono raggiungibili da altri computer in una macchina libvirt;
 l’anteprima lo dice.
 
+La macchina è anche un nodo della tua flotta, e dietro quella rete potrebbe raggiungerla solo
+il suo server. Per questo il server inoltra una porta da 47500 a 47599 alla porta di cluster
+della macchina, e gli altri nodi la raggiungono lì, chiunque di loro guidi. Passano solo gli
+indirizzi dei tuoi nodi: l’inoltro chiude ogni altra connessione, e un firewalld o ufw attivo
+viene aperto solo per quegli indirizzi. Un nodo che entra o esce viene aggiunto alla lista o
+tolto. Anche la prima configurazione di una macchina nuova parte dal suo server, quindi
+nessuna porta SSH viene aperta sulla rete. Il server ha bisogno di una versione di OpsTend
+che lo sappia fare. Il leader riprova ogni cinque minuti una via che funziona; dopo tre
+tentativi falliti chiede al server di prepararla di nuovo. Finché non riesce a passare, la
+pagina del nodo lo dice.
+
 Un’applicazione spostata in una macchina virtuale di Proxmox VE mantiene le sue porte su quel
 server allo stesso modo. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
 altrimenti l’applicazione non sarà più raggiungibile quando l’indirizzo cambia.
