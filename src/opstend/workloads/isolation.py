@@ -219,7 +219,7 @@ def apply_locked(install: bool = True) -> str:
         app_rules.sync()  # a ufw lets through what was approved, on the subnets of now
     except Exception as exc:  # the table above stands all the same
         print(f"ufw rules of applications could not be updated: {exc}", file=sys.stderr)
-    if networks:
+    if networks or not entry.empty():
         from opstend.vpn import system
 
         system._service(True)  # restores the rules at boot, before containers start

@@ -288,3 +288,25 @@ def test_without_nft_a_boot_installs_nothing(monkeypatch):
     )
     with pytest.raises(RuntimeError):
         isolation.apply_locked(install=False)
+
+
+@pytest.mark.parametrize(
+    "guards", [[{"address": "10.0.0.1", "port": 443}], []], ids=["entry rules", "nothing"]
+)
+def test_rules_of_an_entry_alone_are_restored_before_the_containers_too(monkeypatch, guards):
+    """The unit that does so (`opstend-vpn`, also with OpenRC) is enabled for them."""
+    from opstend.vpn import system
+
+    enabled = []
+    monkeypatch.setattr(isolation.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(isolation, "current_networks", lambda: [])
+    monkeypatch.setattr(
+        isolation.hostside, "stored", lambda: isolation.hostside.HostRules(guards=guards)
+    )
+    monkeypatch.setattr(isolation.hostside, "stored_uses", isolation.hostside.HostRules)
+    monkeypatch.setattr(isolation, "rules", lambda networks, entry: "")
+    monkeypatch.setattr(isolation.subprocess, "run", lambda *a, **kw: None)
+    monkeypatch.setattr(isolation.app_rules, "sync", lambda: None)
+    monkeypatch.setattr(system, "_service", enabled.append)
+    isolation.apply_locked()
+    assert enabled == [True] * len(guards)
