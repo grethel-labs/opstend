@@ -18,7 +18,7 @@ Nella pagina **Lavori**, un lavoro che attende un'approvazione o la finestra di 
 - Ogni lavoro mantiene i propri diritti di approvazione: ciò che non puoi approvare (modifiche solo per amministratori o solo per persone con accesso) viene saltato con il motivo.
 - La tua scelta vale: le regole che mettono i lavori automatici nella finestra lasciano un lavoro che hai spostato dove l'hai messo. Il registro di audit annota chi ha scelto cosa (`job.start_at`).
 - Spostare cambia l'ora, non chi ha approvato. Un lavoro approvato dalla policy resta suo, e la pagina mostra chi l'ha spostato («spostato da»). L'interruttore di emergenza trattiene un tale lavoro anche dopo che l'hai spostato. Per eseguirlo comunque, aprilo e approvalo tu: diventi tu chi l'ha approvato (`job.approve`) e viene eseguito.
-- I lavori vengono eseguiti nell'ordine consueto, uno dopo l'altro quando toccano lo stesso bersaglio.
+- I lavori vengono eseguiti nell'ordine consueto, uno dopo l'altro quando toccano lo stesso bersaglio: ciò che ha approvato una persona passa prima di ciò che ha approvato l'automazione, altrimenti prima il più vecchio.
 
 API: `GET /api/jobs/waiting` (l'elenco con le impronte), `POST /api/jobs/{id}/start` e `POST /api/jobs/start` con `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funziona come prima.
 

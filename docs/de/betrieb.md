@@ -18,7 +18,7 @@ Auf der Seite **Aufträge** hat ein Auftrag, der auf eine Freigabe oder auf das 
 - Jeder Auftrag behält seine eigenen Freigaberechte: Was du nicht freigeben darfst (Änderungen nur für Administratoren oder nur für angemeldete Personen), wird mit Begründung übersprungen.
 - Deine Wahl gilt: Die Regeln, die automatische Aufträge ins Fenster legen, lassen einen von dir verschobenen Auftrag, wo du ihn hingelegt hast. Das Prüfprotokoll hält fest, wer was gewählt hat (`job.start_at`).
 - Verschieben ändert die Zeit, nicht, wer freigegeben hat. Ein Auftrag, den die Richtlinie freigegeben hat, bleibt ihrer, und die Seite zeigt, wer ihn verschoben hat („verlegt von“). Der Not-Aus hält so einen Auftrag auch an, nachdem du ihn verschoben hast. Soll er trotzdem laufen, öffne ihn und gib ihn selbst frei: Dann bist du der Freigebende (`job.approve`), und er läuft.
-- Aufträge laufen in der üblichen Reihenfolge, nacheinander, wenn sie dasselbe Ziel berühren.
+- Aufträge laufen in der üblichen Reihenfolge, nacheinander, wenn sie dasselbe Ziel berühren: Was ein Mensch freigegeben hat, kommt vor dem, was die Automatik freigegeben hat, sonst der ältere Auftrag zuerst.
 
 API: `GET /api/jobs/waiting` (die Liste mit Fingerabdrücken), `POST /api/jobs/{id}/start` und `POST /api/jobs/start` mit `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`. `POST /api/jobs/{id}/approve` funktioniert wie bisher.
 

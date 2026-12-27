@@ -28,7 +28,8 @@ set time** in the time zone of the maintenance window. A time in the past is ref
   policy's, and the page shows who moved it ("moved by"). The kill switch holds such a job
   even after you moved it. To run it anyway, open it and approve it yourself: you become its
   approver (`job.approve`) and it runs.
-- Jobs run in their usual order, one after another where they touch the same target.
+- Jobs run in their usual order, one after another where they touch the same target: what a
+  person approved goes before what the automation approved, otherwise the older one first.
 
 API: `GET /api/jobs/waiting` (the list with fingerprints), `POST /api/jobs/{id}/start` and
 `POST /api/jobs/start` with `{"when": "now" | "window" | "at", "at": "2026-12-20T02:30"}`.
