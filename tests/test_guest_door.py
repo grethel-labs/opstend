@@ -157,3 +157,15 @@ async def test_a_new_machine_has_its_port_before_its_application_is_recorded(mon
     assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
     await guest_door.reconcile(rt)
     assert len(asked) == 1
+
+
+async def test_the_job_that_makes_a_machine_names_the_port_it_opens_for_the_fleet(monkeypatch):
+    from opstend.workloads import guest_reach
+
+    rt, _ = fleet(monkeypatch)
+    monkeypatch.setattr(guest_reach, "name_of", lambda store, host: "server1")
+    app = SimpleNamespace(
+        runtime="libvirt-vm", guest=None, address=None, services=[], name="MQTT"
+    )  # fmt: skip
+    said = " ".join(str(line) for line in await guest_reach.notes(rt, app, "linux:server"))
+    assert "47500" in said and "server1" in said and "addresses of your nodes only" in said
