@@ -1,0 +1,96 @@
+"""A machine that is kept, switched off, does not start with its server again (#955); one
+that is started again does."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from opstend import libvirt_vm
+from opstend.adapters.runner import Result
+from opstend.workloads.backends import libvirt_vm as lv_backend
+from opstend.workloads.backends import proxmox_vm
+
+
+async def test_a_kept_proxmox_machine_loses_its_start_with_the_server():
+    said: list = []
+    state = {"status": "running"}
+
+    async def get(path, **kw):
+        return state
+
+    async def post(path, **kw):
+        state["status"] = "stopped" if "shutdown" in path else "running"
+        return "upid"
+
+    async def put(path, **kw):
+        said.append((path, kw))
+
+    async def wait_task(node, upid):
+        return None
+
+    api = SimpleNamespace(get=get, post=post, put=put, wait_task=wait_task)
+    backend = proxmox_vm.ProxmoxVmBackend(api, None, rt=None)
+    guest = proxmox_vm.Guest.from_doc(
+        {
+            "server": "n",
+            "pve_node": "a",
+            "vmid": 9,
+            "name": "vm-x",
+            "mac": "",
+            "address": "",
+            "node": "m",
+            "host": "h",
+            "storage": "",
+        }
+    )
+    await backend.deprovision(guest, purge=False)
+    assert said == [("/nodes/a/qemu/9/config", {"onboot": 0})]
+    await backend.autostart(guest, True)
+    assert said[-1][1] == {"onboot": 1}
+
+
+async def test_a_kept_libvirt_machine_loses_its_start_with_the_server():
+    asked: list = []
+    state = ["running"]
+
+    async def on_server(server, request, timeout):
+        asked.append(request)
+        return {}
+
+    async def run(argv, **kw):
+        if argv[1] == "shutdown":
+            state[0] = "shut off"
+        if argv[1] == "start":
+            state[0] = "running"
+        return Result(argv, 0, state[0], "")
+
+    backend = lv_backend.LibvirtVmBackend(
+        SimpleNamespace(on_server=on_server), lambda server: SimpleNamespace(run=run)
+    )
+    guest = lv_backend.Guest.from_doc(
+        {
+            "server": "n",
+            "name": "vm-x",
+            "domain": "opstend-vm-x",
+            "mac": "",
+            "address": "",
+            "node": "m",
+            "host": "h",
+        }
+    )
+    await backend.deprovision(guest, purge=False)
+    assert asked == [{"action": "autostart", "name": "vm-x", "start": False}]
+    await backend.autostart(guest, True)
+    assert asked[-1]["start"] is True
+
+
+def test_the_server_switches_the_start_of_its_own_machine_only():
+    ran: list = []
+
+    def run(argv):
+        ran.append(argv)
+        return libvirt_vm.MARK if argv[:2] == ["virsh", "desc"] else ""
+
+    req = libvirt_vm.Request(action="autostart", name="vm-x", start=False)
+    libvirt_vm.autostart(req, run)
+    assert ran[-1] == ["virsh", "autostart", "--disable", "opstend-vm-x"]

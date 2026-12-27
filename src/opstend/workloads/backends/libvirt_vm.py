@@ -240,6 +240,7 @@ class LibvirtVmBackend(vm.GuestBackend):
         leaves the fleet and the guest and its disks are destroyed."""
         if not purge:
             await self.shutdown(guest)
+            await self.autostart(guest, False)
             return
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "name": guest.name, "mac": guest.mac}
@@ -252,6 +253,22 @@ class LibvirtVmBackend(vm.GuestBackend):
             ["virsh", "domstate", guest.domain], check=False
         )
         return res.stdout.strip() if res.code == 0 else "unknown"
+
+    async def autostart(self, guest: Guest, start: bool) -> None:
+        """Whether the machine starts with its server. A server that cannot switch it (an
+        older OpsTend) is left as it was."""
+        if self.fleet is None:
+            return
+        try:
+            await self.fleet.on_server(
+                guest.server, {"action": "autostart", "name": guest.name, "start": start}, 60
+            )
+        except Exception as exc:
+            log.warning(
+                "autostart of %s stays as it was: %s",
+                one_line(getattr(guest, "name", "")),
+                one_line(exc),
+            )
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

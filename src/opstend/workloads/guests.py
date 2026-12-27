@@ -205,9 +205,12 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
                 )
             if w.runtime == "proxmox-vm":
                 pve = proxmox_vm.ProxmoxVmBackend(_any_adapter(rt, w.guest), None, rt=rt)
+                await pve.autostart(proxmox_vm.Guest.from_doc(w.guest), True)
                 await pve.boot(proxmox_vm.Guest.from_doc(w.guest))
             else:
-                lv = libvirt_vm.LibvirtVmBackend(None, rt.runner_for)
+                fleet = proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND)
+                lv = libvirt_vm.LibvirtVmBackend(fleet, rt.runner_for)
+                await lv.autostart(libvirt_vm.Guest.from_doc(w.guest), True)
                 await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
             await _machine_ready(rt, str(w.guest["host"]))
             # Its record is there from before: what follows needs its agent to answer.

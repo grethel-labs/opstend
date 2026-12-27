@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -26,8 +27,11 @@ from typing import Any, Protocol
 from opstend.adapters.proxmox import agent_addresses
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
+from opstend.logtext import one_line
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload
+
+log = logging.getLogger("opstend.guests")
 
 NAME = "proxmox-vm"
 COMMAND = "guest-vm"
@@ -40,6 +44,7 @@ class PveApi(Protocol):
 
     async def get(self, path: str, **params: Any) -> Any: ...
     async def post(self, path: str, **data: Any) -> Any: ...
+    async def put(self, path: str, **data: Any) -> Any: ...
     async def delete(self, path: str) -> Any: ...
     async def wait_task(self, node: str, upid: str) -> None: ...
 
@@ -222,6 +227,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         that itself, so a VM that does not answer goes too."""
         if not purge:
             await self.shutdown(guest)
+            await self.autostart(guest, False)
             return
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
@@ -235,6 +241,17 @@ class ProxmoxVmBackend(vm.GuestBackend):
     async def state(self, guest: Guest) -> str:
         current = await self.api.get(f"{self._path(guest)}/status/current")
         return str((current or {}).get("status") or "unknown")
+
+    async def autostart(self, guest: Guest, start: bool) -> None:
+        """Whether the VM starts with its server (Proxmox VE's "start at boot")."""
+        try:
+            await self.api.put(f"{self._path(guest)}/config", onboot=int(start))
+        except Exception as exc:
+            log.warning(
+                "onboot of VM %s stays as it was: %s",
+                one_line(getattr(guest, "vmid", "")),
+                one_line(exc),
+            )
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

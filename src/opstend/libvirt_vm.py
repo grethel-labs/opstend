@@ -61,6 +61,7 @@ class Request(BaseModel):
         "restore",
         "remove",
         "look",
+        "autostart",
         # The first setup of a machine that only this server reaches (#926).
         "first-boot",
         "install",
@@ -83,6 +84,7 @@ class Request(BaseModel):
     labels: list[str] = []  # install
     app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
     fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
+    start: bool = True  # autostart: whether the guest starts with its server
 
     @field_validator("labels")
     @classmethod
@@ -428,6 +430,14 @@ def look(req: Request, run: Run) -> dict[str, Any]:
     }
 
 
+def autostart(req: Request, run: Run) -> dict[str, Any]:
+    """A machine that is kept switched off does not start with its server again."""
+    if not is_ours(run, req.domain):
+        raise RuntimeError(f"{req.domain} was not made by OpsTend for a service")
+    run(["virsh", "autostart", *([] if req.start else ["--disable"]), req.domain])
+    return {"name": req.name, "autostart": req.start}
+
+
 def remove(req: Request, run: Run) -> dict[str, Any]:
     """Destroy the guest of this name, unless its network card says it is another one; it
     is a success only when it is gone (`_destroy` also serves the clean-up of a half-made
@@ -507,7 +517,7 @@ def handle(
         return _set_up(req, run)
     handler = {
         "address": address, "finish": finish, "backup": backup, "restore": restore,
-        "remove": remove, "look": look,
+        "remove": remove, "look": look, "autostart": autostart,
     }[req.action]  # fmt: skip
     return handler(req, run)
 
