@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import shlex
@@ -140,13 +141,16 @@ async def ask(
     """What the leader says moved away, None if no leader answered in time."""
 
     async def one(url: str) -> list[str] | None:
+        said = False
         while True:
             try:
                 answer = await post(url)
                 if answer.get("leader") is True:
                     return [str(a) for a in answer.get("apps", [])]
             except Exception as exc:  # still starting, or not there: ask again
-                print(f"{url}: {exc}")
+                if not said:  # once, not twice a second
+                    print(f"{url}: {type(exc).__name__} {exc}")
+                said = True
             await asyncio.sleep(pause)
 
     asking = [asyncio.ensure_future(one(url)) for url in urls]
@@ -225,6 +229,7 @@ def boot_start(config_path: str) -> int:
         return 1
     from opstend.workloads import isolation
 
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # not every question
     signal.alarm(DECIDE_WITHIN)  # unhandled: the process ends
     try:
         # First of all: no port listens without its rules.
