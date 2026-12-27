@@ -570,24 +570,46 @@ face = ipaddress.IPv4Interface(text)
 sys.exit(not ("/" in text and face.ip.is_private and face.network.prefixlen <= 30))' "$1" 2>/dev/null
 }
 
+# Why this address cannot be the guest's; nothing when it can.
+address_problem() {
+  if ! valid_address "$1"; then
+    printf '%s' "$1 is not a private address with its prefix; it looks like 192.168.1.50/24"
+    return 0
+  fi
+  core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\",\"address\":\"$1\",\"gateway\":\"$GUEST_GATEWAY\"}" \
+    | field address_problem
+}
+
 ask_address() {
   FOUND=""; GUEST_GATEWAY=""
   if PROBE="$(core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\"}")"; then
     FOUND="$(printf '%s' "$PROBE" | field proposed_address)"
     GUEST_GATEWAY="$(printf '%s' "$PROBE" | field proposed_gateway)"
   fi
-  [ -z "$GUEST_ADDRESS" ] || return 0
-  [ -n "$FOUND" ] || return 0   # making it says what is wrong
-  say "OpsTend's $GUESTKIND gets the fixed address $FOUND (free now). Pick one your router"
-  say "does not hand out by itself; --guest-address sets it without this question."
-  while [ -r /dev/tty ] && [ -t 2 ]; do
-    printf 'Press Enter to take it, or type another one (like 192.168.1.50/24): ' >&2
+  TYPED="$GUEST_ADDRESS"
+  if [ -n "$TYPED" ]; then
+    WRONG="$(address_problem "$TYPED")" || WRONG=""
+    [ -n "$WRONG" ] || return 0
+    say "$WRONG"
+  else
+    [ -n "$FOUND" ] || return 0   # making it says what is wrong
+    say "OpsTend's $GUESTKIND gets the fixed address $FOUND (free now). Pick one your router"
+    say "does not hand out by itself; --guest-address sets it without this question."
+  fi
+  if [ ! -r /dev/tty ] || [ ! -t 2 ]; then
+    if [ -z "$TYPED" ]; then GUEST_ADDRESS="$FOUND"; return 0; fi
+    # as with a no below: nothing of this run stays, the next one offers the guest again
+    [ "$WROTE_CONF" != "yes" ] || rm -f "$CONF/opstend.yaml"
+    die "nothing is set up. Give --guest-address another address."
+  fi
+  while :; do
+    printf 'Press Enter to take %s, or type another address (like 192.168.1.50/24): ' "${FOUND:-the proposed one}" >&2
     ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
-    [ -n "$ans" ] || break
-    if valid_address "$ans"; then FOUND="$ans"; break; fi
-    say "$ans is not a private address with its prefix; it looks like 192.168.1.50/24"
+    [ -n "$ans" ] || { GUEST_ADDRESS="$FOUND"; return 0; }
+    WRONG="$(address_problem "$ans")" || WRONG=""
+    [ -n "$WRONG" ] || { GUEST_ADDRESS="$ans"; return 0; }
+    say "$WRONG"
   done
-  GUEST_ADDRESS="$FOUND"
 }
 
 # A guest that could not be made: the server is only taken instead when the person agrees.
@@ -603,11 +625,6 @@ instead_on_server() {
 
 if [ "$GUEST" = "yes" ]; then
   ask_address
-  if [ -n "$GUEST_ADDRESS" ] && ! valid_address "$GUEST_ADDRESS"; then
-    # as with a no below: nothing of this run stays, the next one offers the guest again
-    [ "$WROTE_CONF" != "yes" ] || rm -f "$CONF/opstend.yaml"
-    die "--guest-address takes a private address with its prefix, like 192.168.1.50/24"
-  fi
   say "making OpsTend's own $GUESTKIND (a few minutes)"
   if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s","address":"%s","gateway":"%s"}' \
       "$GUESTKIND" "${SITE:-default}" "${GUEST_ADDRESS:-auto}" "$GUEST_GATEWAY" \

@@ -389,3 +389,49 @@ def test_a_typed_address_that_is_in_use_is_refused(
     with pytest.raises(cg.Refused, match="already in use"):
         cg.check_free(ctx, net, f"{taken}/24")
     cg.check_free(ctx, net, "10.0.0.9/24")
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("10.0.1.50/24", "gateway 10.0.0.1 is not in its network"),
+        ("10.0.0.50/28", "gateway 10.0.0.1 is not in its network"),
+        ("10.0.0.0/24", "not of one machine"),
+        ("10.0.0.255/24", "not of one machine"),
+    ],
+)
+def test_a_typed_address_that_cannot_work_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, said: str
+):
+    """The likeliest typo is another network or prefix: minutes of waiting otherwise."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, run=lambda argv, **_: "")
+    net = {"host": "10.0.0.20", "gateway": "10.0.0.1", "prefix": 24}
+    with pytest.raises(cg.Refused, match=said) as refused:
+        cg.check_free(ctx, net, typed)
+    assert "10.0.0.20/24" in str(refused.value)  # an example that would work
+
+
+@pytest.mark.parametrize(("typed", "problem"), [("10.0.1.50/24", True), ("10.0.0.50/24", False)])
+def test_the_probe_judges_a_typed_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, problem: bool
+):
+    net = {"bridge": "vmbr0", "gateway": "10.0.0.1", "host": "10.0.0.5", "prefix": 24}
+    for name, value in (
+        ("host_network", lambda ctx, bridge: net),
+        ("old_facts", lambda ctx: {}),
+        ("data_size_gb", lambda facts: 8),
+        ("rootdir_storage", lambda *a: "local"),
+        ("node", lambda ctx: "pve"),
+        ("storages", lambda ctx: []),
+        ("own_version", lambda ctx: "1.0.0"),
+        ("all_moves", lambda ctx: []),
+        ("free_address", lambda ctx, net: "10.0.0.9/24"),
+        ("guest_addresses", lambda ctx: set()),
+    ):
+        monkeypatch.setattr(cg, name, value)
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path, run=lambda argv, **_: ""
+    )
+    asked = cg.Request(action="probe", mode="new", address=typed, gateway="10.0.0.1")
+    assert bool(cg.probe(ctx, asked)["address_problem"]) is problem
