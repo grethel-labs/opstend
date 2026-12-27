@@ -34,7 +34,7 @@ class Fleet:
         }
         self.metas = {"peers": json.dumps({"node-a": url(A), "node-b": url(B), "node-c": url(C)})}
         self.at = {A: "node-a", B: "node-b", C: "node-c"}
-        self.jobs, self.recorded, self.told = [], [], []
+        self.jobs, self.recorded, self.told, self.approved = [], [], [], []
         policy = Policy()
         if level:
             policy.autonomy[Category.ADDRESS] = level
@@ -47,7 +47,7 @@ class Fleet:
             store=store,
             write=self.write,
             governor=Governor(policy),
-            engine=SimpleNamespace(preview=self.preview, list=self.listed),
+            engine=SimpleNamespace(preview=self.preview, list=self.listed, approve=self.approve),
             audit=SimpleNamespace(record=lambda *a, **k: self.recorded.append((a, k))),
             identity=object(),
             config=SimpleNamespace(
@@ -68,6 +68,7 @@ class Fleet:
             moved_reports={},
             moved_why={},
             moved_deciding=asyncio.Lock(),
+            rebinding=asyncio.Lock(),
             moved_lost=0.0,
             moved_searched=0.0,
         )
@@ -95,6 +96,9 @@ class Fleet:
         else:
             rows = self.docs[op["kind"]]
             rows[:] = [op["data"] if d["id"] == op["id"] else d for d in rows]
+
+    async def approve(self, job_id, actor):
+        self.approved.append((job_id, actor))
 
     async def preview(self, job, auto_approve=False):
         self.jobs.append((job, auto_approve))
@@ -209,6 +213,99 @@ async def test_each_application_on_the_old_address_is_set_up_by_a_job_of_its_own
     assert json.loads(f.metas[follow.REBINDS]) == {}  # left to a person on its page
 
 
+async def _followed(f, approved_by):
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    await f.report("node-b", B2)
+    job = f.jobs[0][0]
+    params = {**job.steps[0].params, "job": job.id}
+    await follow.apply(f.rt, params, approved_by)
+    job.state = JobState.SUCCEEDED
+    return job
+
+
+async def test_only_what_the_approved_job_named_runs_with_its_approval(fleet):
+    f = fleet(level=Autonomy.PROPOSE)
+    _apps(f)
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    await f.report("node-b", B2)
+    job = f.jobs[0][0]
+    assert job.steps[0].params["apps"] == ["one", "three", "two"]
+    later = {**f.docs["workload"][0], "id": "later", "name": "later"}
+    f.docs["workload"].append(later)  # installed after the approval
+    await follow.apply(f.rt, {**job.steps[0].params, "job": job.id}, "admin")
+    await follow.rebind(f.rt)
+    jobs = {j.target.split("/")[1]: (j, auto) for j, auto in f.jobs[1:]}
+    assert not any(auto for _, auto in jobs.values())  # never as if a rule had approved
+    assert {actor for _, actor in f.approved} == {"admin"}
+    assert {i for i, _ in f.approved} == {jobs[n][0].id for n in ("one", "two", "three")}
+    assert jobs["one"][0].reason == f"Approved with job {job.id} by admin."
+    assert "did not name it" in jobs["later"][0].reason
+    audited = [a for a, _ in f.recorded if a[1] == "cluster.set_up_again"]
+    assert [a[0] for a in audited] == ["admin"] * 3
+
+
+async def test_what_a_rule_approved_runs_by_that_rule_and_a_failed_one_waits(fleet):
+    f = fleet()
+    _apps(f)
+    f.docs["workload"][1]["state"] = "failed"
+    job = await _followed(f, "policy")
+    await follow.rebind(f.rt)
+    jobs = {j.target.split("/")[1]: (j, auto) for j, auto in f.jobs[1:]}
+    assert jobs["one"][1] and not jobs["two"][1] and f.approved == []
+    assert jobs["one"][0].reason == f"Approved with job {job.id}, which ran by your rule."
+    assert jobs["two"][0].reason == "It has failed, so it waits for you."
+
+
+async def test_an_application_that_is_being_worked_on_is_waited_for(fleet):
+    f = fleet()
+    _apps(f)
+    f.docs["workload"][0]["state"] = "backing-up"
+    await _followed(f, "policy")
+    await follow.rebind(f.rt)
+    assert [j.target for j in _again(f)] == ["workload/two", "workload/three"]
+    f.docs["workload"][0]["state"] = "running"
+    await follow.rebind(f.rt)
+    assert _again(f)[-1].target == "workload/one"
+
+
+async def test_a_second_change_while_a_job_is_open_sets_up_once_more(fleet):
+    f = fleet()
+    _apps(f)
+    await follow.moved_machines(f.rt, {"node-b": (B, B2)}, {"apps": ["one"]}, "policy")
+    await follow.rebind(f.rt)
+    first = _again(f)[0]
+    await follow.moved_machines(f.rt, {"node-b": (B2, "10.1.0.33")}, {"apps": ["one"]}, "policy")
+    await follow.rebind(f.rt)
+    assert [j.target for j in _again(f)].count("workload/one") == 1  # one after the other
+    first.state = JobState.SUCCEEDED
+    await follow.rebind(f.rt)
+    assert [j.target for j in _again(f)].count("workload/one") == 2
+
+
+async def test_a_change_that_arrives_while_jobs_are_made_is_not_lost(fleet):
+    f = fleet()
+    _apps(f)
+    await follow.moved_machines(f.rt, {"node-b": (B, B2)}, {}, "policy")
+    f.docs["node"][2]["host_id"] = "linux:c"
+    preview, meanwhile = f.rt.engine.preview, []
+
+    async def slow(job, auto_approve=False):
+        if not meanwhile:
+            other = follow.moved_machines(f.rt, {"node-c": (C, C2)}, {}, "policy")
+            meanwhile.append(asyncio.create_task(other))
+            await asyncio.sleep(0)
+        return await preview(job, auto_approve)
+
+    f.rt.engine.preview = slow
+    await follow.rebind(f.rt)
+    await meanwhile[0]
+    assert "other" in json.loads(f.metas[follow.REBINDS])
+
+
 async def test_a_single_node_sets_its_applications_up_again(fleet):
     f = fleet()
     f.docs["node"] = f.docs["node"][:1]
@@ -223,7 +320,7 @@ async def test_a_single_node_sets_its_applications_up_again(fleet):
 async def test_an_application_stopped_meanwhile_is_left_alone(fleet):
     f = fleet()
     _apps(f)
-    await follow.moved_machines(f.rt, {"node-b": (B, B2)})
+    await follow.moved_machines(f.rt, {"node-b": (B, B2)}, {}, "policy")
     for doc in f.docs["workload"]:
         doc["state"] = "stopped"
     await follow.rebind(f.rt)

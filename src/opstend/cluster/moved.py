@@ -396,7 +396,7 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
         await follow._record(rt, node_id, new)
     recorded = json.loads(rt.store.meta("peers") or "{}") | urls
     await rt.write({"op": "meta", "key": "peers", "value": json.dumps(recorded)})
-    await follow.moved_machines(rt, moves)
+    await follow.moved_machines(rt, moves, params, approved_by)
     for node_id, (old, new) in moves.items():
         for doc in rt.store.list("workload"):  # a machine OpsTend made: its record too
             guest = doc.get("guest") or {}

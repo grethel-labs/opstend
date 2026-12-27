@@ -496,6 +496,7 @@ class Runtime:
         self.moved_reports: dict[str, tuple[str, float, float]] = {}
         self.moved_why: dict[str, tuple[str, str, float]] = {}
         self.moved_deciding = asyncio.Lock()
+        self.rebinding = asyncio.Lock()  # cluster.follow: the applications to set up again
         self.moved_lost = 0.0
         self.moved_searched = 0.0
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)

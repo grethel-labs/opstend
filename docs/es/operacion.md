@@ -374,6 +374,7 @@ veces; después vuelve a desplegarla en su página. Vale también para una flota
 servicios que usan tus aplicaciones, la entrada pública y los nombres del Directory siguen la nueva
 dirección. Una dirección que escribiste tú (en un ajuste de una aplicación o como destino de una
 publicación) se queda como la escribiste.
+Las aplicaciones que nombraba la tarea se instalan con su aprobación. Una que ya había fallado, o que se instaló después de aprobarla, recibe una tarea que te espera.
 
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o

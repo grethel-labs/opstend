@@ -377,6 +377,7 @@ distribuiscila di nuovo dalla sua pagina. Vale anche per una flotta di un solo n
 dalle applicazioni, l’ingresso pubblico e i nomi del Directory seguono il nuovo indirizzo. Un
 indirizzo che hai scritto tu (in un’impostazione di un’applicazione o come destinazione di una
 pubblicazione) resta come l’hai scritto.
+Le applicazioni nominate dal lavoro partono con la sua approvazione. Una già fallita, o installata dopo l’approvazione, riceve un lavoro che aspetta te.
 
 Per ora è rifiutato: lo spostamento in una macchina virtuale di un’applicazione pubblicata, di
 una porta UDP in uso, o di un’applicazione che altre raggiungono direttamente o come servizio

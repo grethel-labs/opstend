@@ -389,6 +389,7 @@ versucht; danach stellst du sie auf ihrer Seite neu bereit. Das gilt auch für e
 Knoten. Dienste, die deine Anwendungen nutzen, der öffentliche Eingang und die Namen im Directory
 folgen der neuen Adresse. Eine Adresse, die du selbst eingetippt hast (in einer Einstellung einer
 Anwendung oder als Ziel einer Veröffentlichung), bleibt, wie du sie geschrieben hast.
+Die Anwendungen, die der Auftrag genannt hat, laufen mit seiner Freigabe. Eine, die schon gescheitert war oder erst nach der Freigabe dazukam, bekommt einen Auftrag, der auf dich wartet.
 
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst

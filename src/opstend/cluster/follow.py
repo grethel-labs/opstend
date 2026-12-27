@@ -31,6 +31,8 @@ HISTORY = addresses.HISTORY
 REBINDS = "address_rebinds"  # store meta: applications still to set up at a new address
 TRIES = 3  # per application, before it is left to a person
 RETRY = 600.0  # seconds between two of them
+READY = ("running", "testing")  # listens, and can be set up again at once
+BUSY = ("deploying", "moving", "backing-up", "restoring", "updating")  # waited for
 FLAPS = 3  # follows within an hour after which a person says
 SETTLED = 180.0  # seconds a fleet of one has to find the same before it acts on it
 
@@ -300,6 +302,14 @@ async def _propose(
     """The one job; by itself only where it is `safe` and the owner's rule says so."""
     if _turned_down(rt, node_id, str(params["new"])):
         return
+    if not params.get("workload"):  # named now, so that the approval covers exactly these
+        apps = sorted(
+            str(w["id"])
+            for w in listening(rt.store, moves_of(params))
+            if w.get("state") != "failed"
+        )
+        if apps:
+            params["apps"] = apps
     decision = rt.governor.decide(Category.ADDRESS, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
         log.info("%s now answers at %s", one_line(node_id), one_line(params["new"]))
@@ -335,15 +345,16 @@ async def _propose(
 
 
 def listening(store: Any, node_ids: Iterable[str]) -> list[dict[str, Any]]:
-    """The running applications on those nodes' machines that listen on the machine's
-    address and not on every one: their ports stay at the old address until they are set up
-    again."""
+    """The applications on those nodes' machines that listen on the machine's address and
+    not on every one: their ports stay at the old address until they are set up again. One
+    that was stopped on purpose is not among them; one that is being worked on or has
+    failed is."""
     hosts = {(store.get("node", n) or {}).get("host_id") for n in node_ids} - {None, ""}
     return [
         w
         for w in store.list("workload")
         if w.get("host_id") in hosts
-        and w.get("state") == "running"
+        and w.get("state") in (*READY, *BUSY, "failed")
         and not w.get("address")
         and not w.get("listen_all")
         and any(s.get("ports") for s in w.get("services") or [])
@@ -355,73 +366,133 @@ def _rebinds(rt: Runtime) -> dict[str, dict[str, Any]]:
     return found
 
 
-async def moved_machines(rt: Runtime, moves: dict[str, tuple[str, str]]) -> None:
+async def moved_machines(
+    rt: Runtime, moves: dict[str, tuple[str, str]], params: dict[str, Any], approved_by: str
+) -> None:
     """What follows nodes to their new addresses on their own machines: the machine's
     record says it before its next report, and its applications are due to be set up
-    again, each by a job of its own (`rebind`)."""
+    again, each by a job of its own (`rebind`). Those the approved job named run with its
+    approval."""
     for node_id, (old, new) in moves.items():
         host_id = (rt.store.get("node", node_id) or {}).get("host_id")
         host = rt.store.get("host", host_id) if host_id else None
         if host and host.get("address") == old:
             data = {**host, "address": new}
             await rt.write({"op": "put", "kind": "host", "id": host_id, "data": data})
-    if due := listening(rt.store, moves):
-        fresh = {str(w["id"]): {"job": "", "tries": 0, "after": 0.0} for w in due}
-        value = json.dumps(_rebinds(rt) | fresh)
-        await rt.write({"op": "meta", "key": REBINDS, "value": value})
+    due = listening(rt.store, moves)
+    if not due:
+        return
+    named = params.get("apps") or []
+    async with rt.rebinding:
+        pending = _rebinds(rt)
+        for w in due:
+            before = pending.get(str(w["id"])) or {}
+            pending[str(w["id"])] = {
+                "job": "",
+                "tries": 0,
+                "after": 0.0,
+                "listed": w["id"] in named,
+                "by": approved_by,
+                "follow": str(params.get("job") or ""),
+                # A job still open set it up for the address before; this one comes after.
+                "wait": before.get("job") or before.get("wait") or "",
+            }
+        await rt.write({"op": "meta", "key": REBINDS, "value": json.dumps(pending)})
 
 
 async def rebind(rt: Runtime) -> None:
     """The leader's look at the applications still to set up again. One that fails holds up
     no other; it is tried again, and after `TRIES` left to a person on its page."""
-    pending = _rebinds(rt)
-    if not pending:
-        return
-    before = json.dumps(pending, sort_keys=True)
-    jobs = {job.id: job for job in rt.engine.list()}
-    open_ids = {job.id for job in rt.engine.list(open_only=True)}
-    for workload, entry in list(pending.items()):
-        doc = rt.store.get("workload", workload)
-        job = jobs.get(entry["job"])
-        if not doc or doc.get("state") == "stopped" or not doc.get("host_id"):
-            del pending[workload]
-        elif entry["job"] in open_ids:
-            continue
-        elif job and job.state in (JobState.SUCCEEDED, JobState.REJECTED):
-            del pending[workload]
-        elif entry["job"]:  # it failed
-            entry.update(job="", after=time.time() + RETRY)
-            if entry["tries"] >= TRIES:
+    async with rt.rebinding:
+        pending = _rebinds(rt)
+        if not pending:
+            return
+        before = json.dumps(pending, sort_keys=True)
+        jobs = {job.id: job for job in rt.engine.list()}
+        open_ids = {job.id for job in rt.engine.list(open_only=True)}
+        for workload, entry in list(pending.items()):
+            if not await _next_step(rt, workload, entry, jobs, open_ids):
                 del pending[workload]
-        elif time.time() >= entry["after"]:
-            entry["tries"] += 1
-            try:
-                entry["job"] = await _set_up_again(rt, doc)
-            except Exception as exc:  # another job holds it, say
-                log.warning("cannot set up %s again: %s", one_line(workload), one_line(exc))
-                entry["after"] = time.time() + RETRY
-                if entry["tries"] >= TRIES:
-                    del pending[workload]
-    if json.dumps(pending, sort_keys=True) != before:
-        await rt.write({"op": "meta", "key": REBINDS, "value": json.dumps(pending)})
+        if json.dumps(pending, sort_keys=True) != before:
+            await rt.write({"op": "meta", "key": REBINDS, "value": json.dumps(pending)})
 
 
-async def _set_up_again(rt: Runtime, doc: dict[str, Any]) -> str:
-    """Approved with the job that followed the address, which names these applications."""
-    params = {"workload": doc["id"], "host": doc["host_id"]}
+async def _next_step(
+    rt: Runtime,
+    workload: str,
+    entry: dict[str, Any],
+    jobs: dict[str, Job],
+    open_ids: set[str],
+) -> bool:
+    """One application's turn; False once nothing is left to do for it."""
+    doc = rt.store.get("workload", workload)
+    state = str((doc or {}).get("state") or "")
+    if not doc or not doc.get("host_id") or state not in (*READY, *BUSY, "failed"):
+        return False
+    if entry["job"] in open_ids or entry["wait"] in open_ids:
+        return True
+    if job := jobs.get(entry["job"]):
+        if job.state in (JobState.SUCCEEDED, JobState.REJECTED):
+            return False
+        entry.update(job="", after=time.time() + RETRY)  # it failed
+        return bool(entry["tries"] < TRIES)
+    if state in BUSY or time.time() < entry["after"]:
+        return True
+    # Failed by itself, not by our own attempt: a person looks before it is built again.
+    broken = state == "failed" and not entry["tries"]
+    entry["tries"] += 1
+    try:
+        entry["job"] = await _set_up_again(rt, doc, entry, broken=broken)
+    except Exception as exc:  # another job holds it, say
+        log.warning("cannot set up %s again: %s", one_line(workload), one_line(exc))
+        entry["after"] = time.time() + RETRY
+        return bool(entry["tries"] < TRIES)
+    return True
+
+
+async def _set_up_again(
+    rt: Runtime, doc: dict[str, Any], entry: dict[str, Any], *, broken: bool
+) -> str:
+    """The job for one application. It runs with the approval of the job that followed the
+    address only where that job named it; else a person decides."""
+    by, follow = str(entry["by"]), str(entry["follow"])
+    listed = bool(entry["listed"]) and not broken
+    if broken:
+        reason = tr("It has failed, so it waits for you.")
+    elif not listed:
+        reason = tr(
+            "Job {job} did not name it when it was approved, so it waits for you.", job=follow
+        )
+    elif by == "policy":
+        reason = tr("Approved with job {job}, which ran by your rule.", job=follow)
+    else:
+        reason = tr("Approved with job {job} by {name}.", job=follow, name=by)
+    target = f"workload/{doc['id']}"
     job = await rt.engine.preview(
         Job(
             title=tr(
                 "Set up {name} again at its machine's new address",
                 name=doc.get("name") or doc["id"],
             ),
+            reason=reason,
             category=Category.ADDRESS.value,
-            target=f"workload/{doc['id']}",
+            target=target,
             requested_by="opstend",
-            steps=[Step(action="workload.deploy", params=params)],
+            steps=[
+                Step(
+                    action="workload.deploy", params={"workload": doc["id"], "host": doc["host_id"]}
+                )
+            ],
         ),
-        auto_approve=True,
+        auto_approve=listed and by == "policy",
     )
+    if listed:
+        rt.audit.record(by, "cluster.set_up_again", target, detail={"follow": follow})
+        if by != "policy":
+            try:
+                await rt.engine.approve(job.id, by)
+            except Exception as exc:  # it needs more than that: it waits for the person
+                log.warning("%s waits for a person: %s", one_line(doc["id"]), one_line(exc))
     return str(job.id)
 
 
@@ -455,7 +526,7 @@ async def _apply_own(rt: Runtime, params: dict[str, Any], approved_by: str) -> N
             raise JobError(tr("The machine changed since this was proposed."))
         await _remember(rt, node_id, old, new)
     await _record(rt, node_id, new)
-    await moved_machines(rt, {node_id: (old, new)})
+    await moved_machines(rt, {node_id: (old, new)}, params, approved_by)
     rt.audit.record(
         approved_by, "cluster.address_followed", f"node/{node_id}", detail={"old": old, "new": new}
     )
