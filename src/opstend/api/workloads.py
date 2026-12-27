@@ -1218,8 +1218,8 @@ def routes(
             await declined.replace(rt, old)
         kept = []
         if w.runtime == "proxmox-vm":
-            found = await declined.stopped_machines(rt, w, w.host_id)
-            kept = [number for number in found if number != replaces]
+            stopped = await declined.stopped_machines(rt, w, w.host_id)
+            kept = [number for number in stopped if number != replaces]
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,
