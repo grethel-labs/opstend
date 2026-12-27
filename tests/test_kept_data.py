@@ -338,3 +338,21 @@ def test_an_application_already_removed_has_no_firewall_rules_left_to_take_away(
         "/api/workloads/safe/actions", json={"action": "remove", "purge": True, "backups": False}
     ).json()["steps"][0]["effect"]
     assert "firewall rules" not in said
+
+
+async def test_a_kept_machine_on_libvirt_is_reached_over_its_server_as_before(monkeypatch):
+    from types import SimpleNamespace
+
+    from opstend.workloads import guest_reach
+
+    nodes = {("node", "node-a"): {"host_id": "linux:server"}}
+    store = SimpleNamespace(get=lambda kind, ident: nodes.get((kind, ident)), list=lambda _k: [])
+    w = SimpleNamespace(guest={"server": "node-a", "kind": "libvirt-vm"}, name="Vdb",
+                        host_port=lambda p, _pr="tcp": p, services=[])  # fmt: skip
+    monkeypatch.setattr(guest_reach, "through_host", lambda _w: True)
+    monkeypatch.setattr(guest_reach, "_tcp_ports", lambda _w: [5432])
+    monkeypatch.setattr(guest_reach, "passed_on", lambda _w: [])
+    monkeypatch.setattr(guest_reach, "_published", lambda _s, _w: set())
+    monkeypatch.setattr(guest_reach, "name_of", lambda _s, host: host.split(":")[1])
+    said = await guest_reach.notes(SimpleNamespace(store=store), w, "linux:vm-vdb")
+    assert "Port 5432 of server leads" in " ".join(said) and "vm-vdb" not in " ".join(said)
