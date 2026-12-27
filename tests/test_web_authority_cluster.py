@@ -51,6 +51,9 @@ class _Store:
 
 
 class _Runtime:
+    def my_address(self):
+        return self.config.node.address
+
     def __init__(self, nodes):
         self.store = _Store(nodes)
 

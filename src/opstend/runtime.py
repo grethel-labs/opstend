@@ -62,6 +62,7 @@ from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.builder.catalog_trials import CatalogTrials
 from opstend.builder.service import MIN_CONTEXT, Builder
 from opstend.cluster import (
+    addresses,
     certificates,
     datakey,
     discovery,
@@ -689,6 +690,10 @@ class Runtime:
     def fresh(self) -> bool:
         """Nobody has set this node up and it is not part of another cluster."""
         return not self.store.list("user") and not self.joining()
+
+    def my_address(self) -> str:
+        """Where this node is reached now (`cluster.addresses`)."""
+        return addresses.of(self.store, self.config.node.id, self.config.node.address)
 
     def node_info(self, name: str) -> dict[str, Any]:
         """What this node tells a cluster about itself when it joins."""
@@ -1495,7 +1500,7 @@ class Runtime:
         ca = self.identity.ca() if self.identity else None
         if ca is None:
             raise RuntimeError("only the node that created the cluster can issue join tokens")
-        address = f"{self.config.node.address}:{self.config.listen.web.rpartition(':')[2]}"
+        address = f"{self.my_address()}:{self.config.listen.web.rpartition(':')[2]}"
         issued = ca.issue_token(ttl_minutes=ttl_minutes, address=address)
         secret = ClusterCA.parse_token(issued.token)[1]
         await self.write(
@@ -3552,7 +3557,7 @@ class Runtime:
             me = Node(
                 id=self.config.node.id,
                 name=self.config.node.name,
-                address=self.config.node.address,
+                address=self.my_address(),
                 version=__version__,
                 state=NodeState.HEALTHY,
                 voter=True,
@@ -3573,7 +3578,7 @@ class Runtime:
         if self.identity is not None:
             peers = json.loads(self.store.meta("peers") or "{}")
             port = self.config.listen.cluster.rpartition(":")[2]
-            mine = f"https://{self.config.node.address}:{port}"
+            mine = f"https://{self.my_address()}:{port}"
             if peers.get(self.config.node.id) != mine:
                 peers[self.config.node.id] = mine
                 await self.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})

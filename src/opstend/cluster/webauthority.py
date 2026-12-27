@@ -141,7 +141,7 @@ async def report(rt: Runtime) -> dict[str, Any] | None:
     doc = current(rt.store)
     return {
         "names": names,
-        "network": _network(rt.config.node.address),
+        "network": _network(rt.my_address()),
         "replaceable": webtls.made_here(first),
         "authority": doc is not None and webtls.issued_by(pem, doc["ca"].encode()),
         # A certificate of an authority that no longer holds: a job has to switch it.
@@ -660,7 +660,7 @@ async def adopt(rt: Runtime) -> None:
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
         ),
     )
-    address = rt.config.node.address
+    address = rt.my_address()
     if not webtls.issued_by(cert, ca) or (
         webtls.covers(first, address) and not webtls.covers(cert, address)
     ):
@@ -760,7 +760,7 @@ def due(rt: Runtime, within_days: int | None = None) -> bool:
     cert = webtls.served(Path(rt.config.data_dir), own)
     if (Path(rt.config.data_dir) / webtls.OWN).exists():
         return False  # a person took it back to its own certificate
-    if rt.config.node.address not in doc["nodes"].get(node_id, []):
+    if rt.my_address() not in doc["nodes"].get(node_id, []):
         return False  # a person approves a new address first
     if cert is None:
         # A node takes one by itself when it joined after the authority was made, or had
