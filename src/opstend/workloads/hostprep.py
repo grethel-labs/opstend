@@ -470,6 +470,11 @@ def ensure_restart() -> str:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        release = Path("/opt/opstend/current")
+        if release.is_dir():  # our rules come before the containers it starts
+            from opstend.updates import selfupdate
+
+            selfupdate.install_dropin(release)
         return "restart after boot via podman-restart.service"
     if shutil.which("rc-update"):
         subprocess.run(

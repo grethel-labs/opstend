@@ -72,7 +72,7 @@ from opstend.logtext import one_line as _one_line
 from opstend.proxmox import firewall_reach
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
 from opstend.updates import selfupdate
-from opstend.workloads import backups, copying
+from opstend.workloads import backups, bootgate, copying
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -497,7 +497,7 @@ def _address_note(found: Any) -> dict[str, str]:
     """What a node says about its configuration file, cut to what is expected."""
     if not isinstance(found, dict):
         return {}
-    return {k: _one_line(found[k])[:45] for k in ("by_hand", "failed") if k in found}
+    return {k: _one_line(found[k])[:45] for k in ("by_hand", "failed", "boot_rules") if k in found}
 
 
 def _update_result(found: Any) -> dict[str, Any] | None:
@@ -716,6 +716,15 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         except NotLeader as exc:
             raise HTTPException(421, f"leader is {exc.leader}") from exc
         return {"result": {"recorded": recorded}, "index": rt.raft.commit_index}
+
+    @app.post(bootgate.PATH)
+    async def boot_question(request: Request) -> dict[str, Any]:
+        """A computer that boots asks which of its applications now run elsewhere
+        (`workloads.bootgate`). Only a leader that hears a majority answers: one that
+        was cut off may not know what happened since."""
+        if rt.raft.role != Role.LEADER or not rt.raft.has_quorum:
+            return {"leader": False}
+        return {"leader": True, "apps": bootgate.moved_from(rt.store, caller(request).node_id)}
 
     @app.post("/cluster/self-update")
     async def self_update(body: dict[str, Any]) -> dict[str, Any]:

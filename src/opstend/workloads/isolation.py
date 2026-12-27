@@ -180,16 +180,17 @@ def locked() -> Iterator[None]:
         os.close(fd)
 
 
-def apply() -> str:
+def apply(install: bool = True) -> str:
     """Build the table from what is there now; the same input gives the same table."""
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
     with locked():
-        return apply_locked()
+        return apply_locked(install)
 
 
-def apply_locked() -> str:
-    """Rebuild the table while the caller holds the firewall lock."""
+def apply_locked(install: bool = True) -> str:
+    """Rebuild the table while the caller holds the firewall lock. Without `install`
+    (at boot), a missing nft is an error instead of a package to install."""
     if shutil.which("podman") is None:
         return "no containers on this host"
     networks = current_networks()
@@ -203,6 +204,8 @@ def apply_locked() -> str:
     if shutil.which("nft") is None:
         if not networks and entry.empty():
             return "nothing to isolate"
+        if not install:
+            raise RuntimeError("nft is not installed; the agent installs it once it runs")
         # Raises PackagePreparationError (FIREWALL) when nft cannot be installed.
         hostprep.ensure_tools()
     subprocess.run(
@@ -216,7 +219,7 @@ def apply_locked() -> str:
         app_rules.sync()  # a ufw lets through what was approved, on the subnets of now
     except Exception as exc:  # the table above stands all the same
         print(f"ufw rules of applications could not be updated: {exc}", file=sys.stderr)
-    if networks:
+    if networks or not entry.empty():
         from opstend.vpn import system
 
         system._service(True)  # restores the rules at boot, before containers start
@@ -234,6 +237,17 @@ def present() -> bool:
         ).returncode
         == 0
     )
+
+
+def unprotected() -> bool:
+    """Whether there are rules to load and no table of them; True where that cannot be
+    told."""
+    try:
+        if not current_networks() and hostside.stored().empty() and hostside.stored_uses().empty():
+            return False
+        return not present()
+    except Exception:
+        return True
 
 
 def repair() -> bool:

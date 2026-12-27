@@ -25,6 +25,45 @@ It **keeps their data volumes**, so that you can recover what changed after the 
 Delete them yourself when you no longer need them:
 `podman volume ls --filter label=opstend.workload=<application>`.
 
+### At boot
+
+Before the containers start (`podman-restart.service`), OpsTend loads the
+[firewall](security.md) of the applications, so that no port listens without its rules,
+and asks the leader which applications of this computer now run elsewhere, or were
+left here as the unfinished copy of a move that was cut off. Those stay
+stopped; everything else starts. If one belongs here after all (moved back, or the move
+given up), it is started as soon as the leader says so.
+
+While a backup is being written into an application, its containers have no restart
+rule: a computer that loses power then does not start the application on half the data.
+
+It only asks the other controllers, takes an answer only from the certificate of the one
+it asked, believes only the one that leads with a majority,
+and waits **at most 6 seconds**. An answer can only keep something from starting, never
+start or remove anything: a controller that was taken over could at worst delay your
+applications. A single computer asks nobody.
+
+**Availability comes first.** Everything starts as it did before, old copies included,
+when:
+
+- no leader answers in time: the host has no connection, or **all computers boot at once
+  after a power cut** and no leader is elected yet;
+- the host runs Alpine (OpenRC): neither the firewall nor the question comes before its
+  containers there;
+- the application is a virtual machine or a Proxmox container, which its own system
+  starts;
+- OpsTend is missing, fails or has not decided within two minutes.
+
+If the firewall could not be loaded, the containers start all the same: the computer's
+journal says why (`journalctl -u podman-restart`), and the Security page shows it.
+
+OpsTend does this with two files of its own,
+`/etc/systemd/system/podman-restart.service.d/opstend.conf` and
+`/etc/systemd/system/opstend-boot-containers.service` (at a boot with something to hold
+back it starts the other containers, and stops them at shutdown); the distribution's unit
+and your own additions to it stay as they are. They do nothing once OpsTend is gone from
+the computer, and you may delete them then.
+
 OpsTend never starts an application elsewhere by itself when the old copy could keep
 running unnoticed: when the host was removed from the fleet, or runs a version of
 OpsTend too old to stop it. It asks instead and says why.
@@ -35,8 +74,9 @@ OpsTend too old to stop it. It asks instead and says why.
   rejoins. Both copies are then active for a while: mail may go out twice, clients may
   write to either. Choose automatic recovery only for applications where that is
   harmless, or where the host cannot be cut off without being down.
-- When a returning host boots, its containers start before it has heard from the
-  cluster; they run for up to a minute until it stops them.
+- **A returning host can still start an old copy** in the cases under
+  [At boot](#at-boot); it then runs until the host has heard from the cluster and stops
+  it, usually within a minute.
 - Applications with direct paths to each other are recovered one by one; a path only
   works again once both run on the same host.
 - Nothing starts elsewhere without a backup if it keeps data. A single-host

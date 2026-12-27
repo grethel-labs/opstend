@@ -343,6 +343,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="write this node's followed address into its configuration (JSON on stdin, root)",
     )
     sub.add_parser(
+        "boot-start",
+        help="before the containers at boot: firewall, then what may start (root)",
+    )
+    sub.add_parser(
+        "boot-containers",
+        help="start the containers that boot-start left to do (root)",
+    )
+    sub.add_parser(
         "directory-vm",
         help="create, finish or remove the Directory's own VM on this Proxmox VE server "
         "(JSON on stdin, root)",
@@ -656,6 +664,14 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.cluster import own_address
 
         return own_address.cli()
+    if args.command == "boot-start":
+        from opstend.workloads import bootgate
+
+        return bootgate.boot_start("/etc/opstend/opstend.yaml")
+    if args.command == "boot-containers":
+        from opstend.workloads import bootgate
+
+        return bootgate.boot_containers()
     if args.command == "directory-vm":
         from opstend.proxmox import directory_vm
 

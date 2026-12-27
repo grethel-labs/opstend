@@ -668,3 +668,21 @@ def test_only_the_leading_node_is_given_a_nodes_audit_log(cluster):
     assert given.status_code == 200 and given.headers["content-type"] == "application/gzip"
     said = as_node(me).post("/cluster/audit", json={"size_only": True}).json()
     assert set(said) == {"bytes", "free", "finished_year"}
+
+
+def test_a_booting_computer_hears_only_about_itself_and_only_from_a_working_leader(cluster):
+    rt, as_node, _ = cluster
+    for wid, host, gone in (("blog", "linux:nas", [HOST]), ("vault", HOST, ["linux:nas"])):
+        doc = rt.store.get("workload", wid)
+        rt.store.put("workload", wid, {**doc, "host_id": host, "abandoned_on": gone})
+
+    def asked(name):
+        # What the request says about who asks is not read: the certificate says it.
+        return as_node(name).post("/cluster/boot-question", json={"node": "node-nas"}).json()
+
+    assert asked("node-vps") == {"leader": True, "apps": ["blog"]}
+    me = rt.config.node.id
+    rt.raft.voters = [me, "node-x", "node-y"]  # none of which it hears
+    assert asked("node-vps") == {"leader": False}, "cut off from the majority: an old leader"
+    rt.raft.voters, rt.raft.role = [me], RaftRole.FOLLOWER
+    assert asked("node-vps") == {"leader": False}

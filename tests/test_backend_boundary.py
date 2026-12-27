@@ -19,6 +19,9 @@ ALLOWED_PODMAN = {
     "workloads/plan.py",
     # Root-side preparation and checks on the host (Podman's alone for now).
     "workloads/hostprep.py",
+    # At boot, as root and before the service: the distribution's own start of all
+    # containers, without those of applications that moved away.
+    "workloads/bootgate.py",
     "workloads/app_rules.py",
     "workloads/isolation.py",
     "workloads/requirements.py",

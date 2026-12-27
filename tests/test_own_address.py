@@ -144,3 +144,17 @@ async def test_a_node_that_was_forgotten_forgets_what_it_wrote(tmp_path):
     rt.store.meta = {}.get  # restored, or removed and joined again
     await own_address.keep(rt)
     assert not (tmp_path / own_address.WRITTEN).exists() and len(asked) == 1
+
+
+async def test_rules_that_failed_at_boot_are_told_also_by_a_node_nobody_followed(
+    tmp_path, monkeypatch
+):
+    rt, _ = node(tmp_path, {}, confirmed="")
+    marker = tmp_path / "rules-failed"
+    marker.write_text("nft", encoding="utf-8")
+    monkeypatch.setattr(own_address.bootgate, "RULES_FAILED", marker)
+    await own_address.keep(rt)
+    assert rt.own_address_note == {"boot_rules": "failed"}
+    marker.unlink()
+    await own_address.keep(rt)
+    assert rt.own_address_note == {}

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
 from opstend.cluster import addresses
 from opstend.logtext import one_line
+from opstend.workloads import bootgate
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -120,6 +121,13 @@ def _expected(rt: Runtime, written: Path) -> str:
 
 
 async def keep(rt: Runtime) -> None:
+    """On every node: what it has to say about itself in `own_address_note`."""
+    await _follow(rt)
+    if bootgate.RULES_FAILED.exists():
+        rt.own_address_note = {**rt.own_address_note, "boot_rules": "failed"}
+
+
+async def _follow(rt: Runtime) -> None:
     """On every node: its file follows the confirmed address. A node nobody followed has
     none and keeps its file to itself."""
     node_id = rt.config.node.id
