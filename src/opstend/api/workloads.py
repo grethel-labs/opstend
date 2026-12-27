@@ -2081,20 +2081,25 @@ def routes(
             if c.to_workload not in peers or c.to_workload == w.id:
                 raise HTTPException(422, tr("Unknown target workload {id}", id=c.to_workload))
         w.network, w.connections = body.network, body.connections
-        await rt.write(
-            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
-        )
-        again: dict[str, Any] = {"workload": w.id, "host": w.host_id}
+        if not w.host_id or w.state in (WorkloadState.DRAFT, WorkloadState.REMOVED):
+            # Nothing of it runs: there is nothing to apply.
+            await rt.write(
+                {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+            )
+        # Stored by the job, not here: rejected, the old rules stay (#953).
+        again: dict[str, Any] = {
+            "workload": w.id,
+            "host": w.host_id,
+            "network": w.network.model_dump(mode="json"),
+            "connections": [c.model_dump(mode="json") for c in w.connections],
+        }
         # The networks are made anew: what they need through a ufw is named and approved.
         if opens := await host_ufw.needed(rt, w, str(w.host_id)):
             again["opens"] = opens.model_dump()
         return await job(
             tr("Apply the network rules of {name}", name=w.name),
             f"workload/{w.id}",
-            [
-                Step(action="workload.remove", params={"workload": w.id, "purge": False}),
-                Step(action="workload.deploy", params=again),
-            ],
+            [Step(action="workload.network", params=again)],
             s.user,
             reason=sentences(x["text"] for x in isolation_summary(w)),
         )
