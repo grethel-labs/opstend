@@ -125,7 +125,7 @@ async def test_the_answer_of_another_node_is_no_answer(identity, tmp_path, caplo
 
 async def test_a_removed_node_learns_it_when_it_asks_before_an_election(monkeypatch):
     said = []
-    transport = HttpTransport({}, lambda _: None, refused=said.append)
+    transport = HttpTransport({}, lambda _: ssl.create_default_context(), refused=said.append)
 
     async def refused(peer, path, body):
         return httpx.Response(403, json={"detail": "gone"})
@@ -136,7 +136,7 @@ async def test_a_removed_node_learns_it_when_it_asks_before_an_election(monkeypa
 
 
 async def test_an_earlier_version_is_not_in_the_way_of_asking(monkeypatch):
-    transport = HttpTransport({}, lambda _: None)
+    transport = HttpTransport({}, lambda _: ssl.create_default_context())
 
     async def unknown(peer, path, body):
         return httpx.Response(404)
