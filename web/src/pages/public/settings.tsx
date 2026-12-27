@@ -80,6 +80,7 @@ export function PublicEntrySettings() {
               {(e) => <EntryNode entry={e} isAdmin={isAdmin} start={flow.start} />}
             </List>
           )}
+          {(data.lingering ?? []).map((l) => <Warning key={l.name} id={`public/setting/lingering/${l.name}`} name={t("May still be served")} testid="still-served" said={t("{name} is not published, but may still be served by {entries}. OpsTend keeps trying to take it away.", { name: l.name, entries: l.entries.join(", ") })} />)}
           {data.stale && data.provider === "managed" && <Warning id="public/setting/stale" name={t("Public access")} said={t("The entry does not serve what is stored yet. OpsTend brings it up to date by itself; you can also do it now.")} />}
           {note && <Warning id="public/setting/problem" name={t("That did not work")} said={note} alert />}
           <div className="row public-actions">

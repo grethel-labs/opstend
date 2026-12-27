@@ -49,7 +49,14 @@ class Hosts(Runner):
         self.down: set[str] = set()  # address:port the entry's network does not reach
         self.stopped = False  # the entry's container: stopped, as during its backup
         self.unsaid = False  # an inspect that answers nothing about whether it runs
+        self.gone = False  # the host: not reachable
         self.joined: set[str] = set()  # networks the entry's container was connected to
+        # Entry hosts that fail: "attach"/"reload" host ids. What each entry serves is kept
+        # per host, as a Caddy that was not reached keeps what it had.
+        self.broken: set[str] = set()
+        self.lost: set[str] = set()  # hosts where the reload answers nothing (it may have run)
+        self.per_host: dict[str, set[str]] = {}
+        self.split = False  # two entries: each answers for what it loaded itself
 
     def on(self, host_id: str) -> "Hosts":
         self.host = host_id
@@ -60,6 +67,9 @@ class Hosts(Runner):
 
         def answer(code=0, out="", err=""):
             return Result(list(argv), code, out, err)
+
+        if self.gone and argv[0] == "podman":
+            return answer(255, err="ssh: connect to host: No route to host")
 
         if argv[-1] == "entry-requests":
             if not self.counts:
@@ -91,6 +101,8 @@ class Hosts(Runner):
             )
         if argv[:3] == ["podman", "exec", "-i"]:
             step = argv[5]
+            if self.host in self.broken:
+                return answer(1, err="Error: no container with name or ID")
             if self.stopped:
                 return answer(125)
             if step == "version":
@@ -102,6 +114,9 @@ class Hosts(Runner):
                 served = self.loaded["apps"]["http"]["servers"]["entry"]["routes"]
                 names = {r["match"][0]["host"][0] for r in served if "match" in r}
                 self.serving = names if self.issues else set()
+                self.per_host[self.host] = set(self.serving)
+                if self.host in self.lost:
+                    raise TimeoutError("no answer")
                 self.limited = {
                     r["match"][0]["host"][0]
                     for r in served
@@ -117,10 +132,12 @@ class Hosts(Runner):
             self.joined.add(argv[-2])
         if argv[:2] == ["podman", "run"] and "--connect-to" in argv:
             name = argv[-1].removeprefix("https://").strip("/")
-            if name in self.serving and name in self.limited:
+            serving = self.per_host.get(self.host, set()) if self.split else self.serving
+            serving = set() if self.stopped else serving  # nothing answers then
+            if name in serving and name in self.limited:
                 # The probe is outside the ranges: Caddy's range check answers.
                 return answer(out="\n403", err=CERT)
-            if name in self.serving:
+            if name in serving:
                 return answer(out="\n502" if name in self.unreached else "\n200", err=CERT)
             if self.loaded is not None and not self.issues:
                 return answer(35, out="\n000", err="curl: (35) TLS alert, internal error (592)")
@@ -1035,3 +1052,211 @@ async def test_a_name_that_leads_nowhere_is_offered_to_the_names_round():
     world.ctx.names, world.ctx.resolver = Names(), nowhere
     await service.observe(world.ctx, force=True)
     assert asked == [world.stored()["hostname"]]
+
+
+# --- what is not published is served by no entry ---------------------------------------
+
+NAME = "media.example.org"
+PUB = {"publication": "pub-media-example-org"}
+
+
+def two_entries() -> World:
+    hosts = ((EDGE, "192.168.1.20"), (HOME, "192.168.1.21"), ("linux:far", "192.168.1.22"))
+    world = World(entry(), entry("entry-2", "linux:far"), app("media", HOME), hosts=hosts)
+    world.hosts.split = True
+    return world
+
+
+def serving(world: World) -> dict[str, bool]:
+    return {h: NAME in world.hosts.per_host.get(h, set()) for h in (EDGE, "linux:far")}
+
+
+@pytest.mark.parametrize("first_fails", [True, False])
+async def test_publishing_that_fails_at_one_entry_leaves_the_name_at_none(first_fails):
+    world = two_entries()
+    await service.run(world.ctx, "entry.apply", {})
+    world.hosts.broken = {EDGE if first_fails else "linux:far"}
+    with pytest.raises(service.EntryError):
+        await world.publish()
+    assert world.stored() is None
+    assert serving(world) == {EDGE: False, "linux:far": False}
+    assert service.lingering(world.store, CATALOG) == {}
+
+
+async def test_an_entry_that_cannot_be_reached_again_is_named_and_cleaned_later():
+    # It loaded the name, and the answer was lost: nothing says it does not serve it.
+    world = two_entries()
+    await service.run(world.ctx, "entry.apply", {})
+    world.hosts.lost = {"linux:far"}
+    with pytest.raises(service.EntryError, match="may still be served by"):
+        await world.publish()
+    assert world.stored() is None
+    assert service.lingering(world.store, CATALOG) == {NAME: ["entry-2"]}
+    assert service.stale(world.store, CATALOG)
+    assert world.desired().rules == {}
+    world.hosts.lost = set()
+    await service.retract(world.ctx)
+    assert serving(world) == {EDGE: False, "linux:far": False}
+    assert service.lingering(world.store, CATALOG) == {}
+    assert not service.stale(world.store, CATALOG)
+
+
+@pytest.mark.parametrize("action", ["publication.withdraw", "publication.remove"])
+async def test_withdrawing_while_an_entry_is_away_stays_withdrawn_and_says_so(action):
+    world = two_entries()
+    await world.publish()
+    world.hosts.broken = {EDGE}
+    world.hosts.calls.clear()
+    with pytest.raises(service.EntryError, match="may still be served by"):
+        await service.run(world.ctx, action, dict(PUB))
+    stored = world.stored()
+    assert stored is None if action.endswith("remove") else stored["state"] == "withdrawn"
+    assert serving(world) == {EDGE: True, "linux:far": False}, "the other one let go"
+    assert service.lingering(world.store, CATALOG) == {NAME: ["entry"]}
+    # The application's port stays for the entries only, as long as one may serve it.
+    given = [HostRules.model_validate_json(data) for where, argv, data in world.hosts.calls
+             if where == HOME and argv[-1] == "entry-apply"]  # fmt: skip
+    assert given and all(r.guards for r in given)
+    world.hosts.broken = set()
+    world.hosts.calls.clear()
+    await service.retract(world.ctx)
+    assert serving(world) == {EDGE: False, "linux:far": False}
+    cleared = [argv[-1] if argv[-1] == "entry-apply" else argv[5]
+               for where, argv, _ in world.hosts.calls
+               if (argv[-1] == "entry-apply" and where == HOME) or argv[5:6] == ["reload"]]  # fmt: skip
+    assert cleared[-1] == "entry-apply", "the port is opened again after the entries let go"
+
+
+async def test_what_was_recorded_by_an_earlier_version_is_not_taken_as_confirmed():
+    world = two_entries()
+    await world.publish()
+    await service.run(world.ctx, "publication.withdraw", dict(PUB))
+    old = world.desired().digests()
+    del old["confirmed"]
+    old["hosts"] = {}
+    world.store.set_meta(service.APPLIED, json.dumps(old))
+    world.store.set_meta(service.SERVES, "{}")
+    # One entry still runs what it was given for the withdrawn name.
+    world.hosts.per_host["linux:far"] = {NAME}
+    assert service.stale(world.store, CATALOG)
+    assert service.lingering(world.store, CATALOG) == {NAME: ["entry", "entry-2"]}
+    world.hosts.calls.clear()
+    await service.retract(world.ctx)
+    assert serving(world) == {EDGE: False, "linux:far": False}
+    assert service.lingering(world.store, CATALOG) == {}
+    assert any(where == HOME and argv[-1] == "entry-apply" for where, argv, _ in world.hosts.calls)
+
+
+async def test_a_withdrawn_name_an_entry_still_answers_for_is_tried_again():
+    world = two_entries()
+    await world.publish()
+    result = await service.run(world.ctx, "publication.withdraw", dict(PUB))
+    world.hosts.per_host["linux:far"] = {NAME}
+    with pytest.raises(service.EntryError, match="still answers"):
+        await service.verify(world.ctx, "publication.withdraw", PUB, result)
+    assert service.lingering(world.store, CATALOG) == {NAME: ["entry-2"]}
+    assert service.stale(world.store, CATALOG)
+
+
+async def test_a_change_that_fails_at_one_entry_goes_back_at_both():
+    world = two_entries()
+    await world.publish()
+    world.hosts.broken = {"linux:far"}
+    with pytest.raises(service.EntryError):
+        await service.run(world.ctx, "publication.access", {**PUB, "access": ["10.0.0.0/8"]})
+    assert world.stored()["access"] == []
+    assert world.hosts.loaded is not None and "10.0.0.0/8" not in json.dumps(world.hosts.loaded)
+
+
+async def test_an_entry_that_is_switched_off_is_a_note_and_left_until_it_runs():
+    world = two_entries()
+    await world.publish()
+    world.hosts.stopped = True
+    result = await service.run(world.ctx, "publication.withdraw", dict(PUB))
+    assert "You need do nothing" in str(result["note"])
+    assert await service.verify(world.ctx, "publication.withdraw", PUB, result)
+    assert service.lingering(world.store, CATALOG) == {NAME: ["entry", "entry-2"]}
+    world.hosts.calls.clear()
+    await service.retract(world.ctx)
+    assert not world.hosts.did("entry-apply") and not world.hosts.did("caddy", "reload")
+    world.hosts.stopped = False
+    await service.retract(world.ctx)
+    assert serving(world) == {EDGE: False, "linux:far": False}
+    assert service.lingering(world.store, CATALOG) == {}
+
+
+@pytest.mark.parametrize("answer", ["silent", "unreachable"])
+async def test_an_entry_of_which_nothing_is_known_fails_the_withdrawal(answer):
+    world = two_entries()
+    await world.publish()
+    world.hosts.stopped = answer == "unreachable"
+    world.hosts.unsaid = answer == "silent"
+    world.hosts.gone = answer == "unreachable"
+    world.hosts.broken = {EDGE, "linux:far"}
+    with pytest.raises(service.EntryError, match="may still be served by"):
+        await service.run(world.ctx, "publication.withdraw", dict(PUB))
+    assert world.stored()["state"] == "withdrawn"
+
+
+async def test_an_entry_removed_as_an_application_lets_go_of_the_hosts_rules():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    doc = world.store.get("workload", "entry")
+    doc["state"] = "removed"
+    world.store.put("workload", "entry", doc)
+    world.hosts.calls.clear()
+    await service.follow(world.ctx, "entry")
+    cleared = {where: HostRules.model_validate_json(data)
+               for where, argv, data in world.hosts.calls if argv[-1] == "entry-apply"}  # fmt: skip
+    assert cleared == {EDGE: HostRules(), HOME: HostRules()}
+    assert service.serves(world.store) == {} and not service.stale(world.store, CATALOG)
+
+
+async def test_a_port_still_forwarded_is_retried_although_the_entry_is_off():
+    world = two_entries()
+    await service.run(world.ctx, "entry.apply", {})
+    table = [{"protocol": "tcp", "public_port": 2222}]
+    world.store.set_meta(service.FORWARDED, json.dumps({EDGE: table}))
+    world.hosts.stopped = True
+    world.hosts.calls.clear()
+    await service.retract(world.ctx)
+    assert world.hosts.did("entry-forward-apply")
+
+
+async def test_an_entry_that_stays_broken_is_tried_less_and_less(monkeypatch, caplog):
+    now = [0.0]
+    monkeypatch.setattr(service, "_clock", lambda: now[0])
+    world = two_entries()
+    await world.publish()
+    world.hosts.broken = {"linux:far"}
+    with pytest.raises(service.EntryError):
+        await service.run(world.ctx, "publication.withdraw", dict(PUB))
+    caplog.clear()
+
+    def tries() -> int:
+        return sum(
+            1 for where, argv, _ in world.hosts.calls
+            if where == "linux:far" and argv[:3] == ["podman", "exec", "-i"] and argv[5] == "validate"
+        )  # fmt: skip
+
+    world.hosts.calls.clear()
+    while now[0] < 3600:
+        await service.retract(world.ctx)
+        now[0] += 5
+    assert 55 <= tries() <= 65, "5, 10, 20, 40 seconds, then every minute"
+    assert caplog.text.count("could not be brought up to date") == 1, "the same reason once"
+    # Something changed: tried at once, and then from the short pause again.
+    world.hosts.calls.clear()
+    await service.retract(world.ctx, term=7)
+    assert tries() == 1
+    now[0] += 5
+    await service.retract(world.ctx, term=7)
+    assert tries() == 2
+
+
+async def test_a_stricter_change_that_fails_says_that_it_does_not_apply():
+    world = two_entries()
+    await world.publish()
+    world.hosts.broken = {"linux:far"}
+    with pytest.raises(service.EntryError, match="still in force"):
+        await service.run(world.ctx, "publication.access", {**PUB, "access": ["10.0.0.0/8"]})
