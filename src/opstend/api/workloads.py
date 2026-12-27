@@ -2172,5 +2172,12 @@ def routes(
             f"workload/{w.id}",
             [Step(action="workload.network", params=again)],
             s.user,
-            reason=sentences(x["text"] for x in isolation_summary(w)),
+            reason=sentences(
+                x["text"]
+                for x in isolation_summary(
+                    w,
+                    published=published_names().get(w.id),
+                    beside=bool(entry_ports.notes(rt.store, w.id)),
+                )
+            ),
         )
