@@ -470,3 +470,19 @@ async def test_the_retention_rule_leaves_the_backups_a_person_kept(monkeypatch):
     ops.discard = discard
     await ops.prune(SimpleNamespace(id="mqtt", backup=SimpleNamespace(keep=3)))
     assert gone == ["b1"]
+
+
+@pytest.mark.parametrize("runtime,word", [("proxmox-vm", "virtual machine"),
+                                          ("proxmox-lxc", "system container")])  # fmt: skip
+def test_the_job_says_that_a_machine_is_made_and_where(runtime, word):
+    from types import SimpleNamespace
+
+    from opstend.api.workloads import made_on
+
+    w = SimpleNamespace(name="Notes", runtime=runtime, guest=None)
+    (said,) = made_on(w, "pve1")
+    assert word in said and "pve1" in said
+    w.guest = {"name": "vm-notes"}
+    assert made_on(w, "pve1") == []
+    w.runtime, w.guest = "podman", None
+    assert made_on(w, "pve1") == []

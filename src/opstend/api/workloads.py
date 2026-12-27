@@ -100,6 +100,20 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 
+def made_on(w: Any, host: str) -> list[str]:
+    """That a new installation makes a machine on the Proxmox server, and on which; on
+    libvirt `guest_reach.notes` says it."""
+    if w.guest:
+        return []
+    if w.runtime == "proxmox-vm":
+        return [tr("A virtual machine of its own is made for {name} on {host}.",
+                   name=w.name, host=host)]  # fmt: skip
+    if w.runtime == "proxmox-lxc":
+        return [tr("Each service of {name} gets a system container of its own, made on {host}.",
+                   name=w.name, host=host)]  # fmt: skip
+    return []
+
+
 def sentences(texts: Iterable[str]) -> str:
     """Whole sentences one after another ("A. B."), not "A., B.". Each keeps its template,
     so a stored text is read in the reader's language."""
@@ -1496,6 +1510,7 @@ def routes(
                     if w.guest
                     else []
                 ),
+                *made_on(w, name_of(rt.store, str(w.host_id))),
                 *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                 *await guest_reach.notes(rt, w, str(w.host_id)),
                 *notes,
