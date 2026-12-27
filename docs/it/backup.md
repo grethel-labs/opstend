@@ -145,6 +145,12 @@ versione* dell'applicazione com'erano nel backup. Se questo fallisce, OpsTend to
 dati e alla versione di oggi. La collocazione (host, indirizzo, regole di rete,
 dispositivi) resta com'è ora.
 
+Il ripristino riporta dati e software, mai più accesso di oggi: chi può raggiungere
+l’applicazione (porte, nomi host, regole di rete e ciò che è stato chiuso), cosa lascia
+passare il firewall e le chiavi dei servizi usati restano quelli di oggi. Una porta che solo
+la versione precedente ha riceve al massimo ciò che le darebbe una nuova installazione.
+Un’applicazione che hai fermato viene avviata solo per la verifica e poi di nuovo fermata.
+
 Se tutti i dati di un'applicazione sono spariti dal suo host (un disco sostituito, una
 macchina ricostruita), non c'è niente da salvare prima, e il ripristino procede senza.
 OpsTend non ricrea mai volumi di dati mancanti: una riparazione o una nuova distribuzione

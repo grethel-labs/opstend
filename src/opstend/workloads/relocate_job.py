@@ -451,7 +451,8 @@ class Back:
         w = _workload(self.rt.store, params)
         return tr(
             "Take {name} back to its old place ({old}). What was written meanwhile is "
-            "copied back; the new place is taken away.",
+            "copied back; the new place is taken away. Who may reach it, and whether it is "
+            "stopped, stay as they are today.",
             name=w.name,
             old=record.from_runtime,
         )
@@ -503,12 +504,26 @@ class Back:
             )
             await self._keep(record)
 
+        async def remake(was: Workload, now: Workload) -> None:
+            ops = rt.backend.backup_ops(ctx.job.id)  # type: ignore[attr-defined]
+            backend, plan, at = await ops._prepared(now, missing=True, start=False, restart="no")
+            await backend.remove(was, at.runner, purge=False)
+            await backend.execute(plan, at.runner, rt.vault)
+
         # The old place starts its units and passes their settings on again.
         await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
         await _hold(rt, ctx.job.id, w, record.before, back=True)
         try:
             before = await relocate.go_back(
-                record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note
+                record,
+                w,
+                side,
+                target,
+                rt.vault,
+                rt.pull_volume,
+                remake=remake,
+                say=say,
+                commit=note,
             )
         finally:
             with contextlib.suppress(Exception):  # what ended it goes on

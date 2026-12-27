@@ -146,6 +146,12 @@ Version* der Anwendung so zurück, wie sie im Backup waren. Schlägt das fehl, k
 zu den heutigen Daten und der heutigen Version zurück. Der Ort (Host, Adresse,
 Netzwerkregeln, Geräte) bleibt, wie er jetzt ist.
 
+Das Zurückspielen bringt Daten und Software zurück, nie mehr Zugriff als heute: Wer die
+Anwendung erreichen darf (Ports, Hostnamen, Netzregeln und was abgeschottet wurde), was die
+Firewall durchlässt und die Schlüssel der genutzten Dienste bleiben wie heute. Ein Port, den
+nur die ältere Version hat, bekommt höchstens, was eine Neuinstallation ihm gäbe. Eine
+Anwendung, die du angehalten hast, läuft nur zur Prüfung und wird wieder angehalten.
+
 Sind alle Daten einer Anwendung von ihrem Host verschwunden (eine getauschte Festplatte,
 ein neu aufgesetzter Rechner), gibt es nichts, was vorher zu sichern wäre, und die
 Wiederherstellung läuft ohne das. OpsTend legt fehlende Daten-Volumes nie neu an: Eine

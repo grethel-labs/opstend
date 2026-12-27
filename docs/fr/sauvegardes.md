@@ -155,6 +155,13 @@ version* de l'application telles qu'elles étaient dans la sauvegarde. Si cela �
 OpsTend revient aux données et à la version du jour. L'emplacement (hôte, adresse, règles
 réseau, appareils) reste tel qu'il est maintenant.
 
+La restauration ramène les données et le logiciel, jamais plus d’accès qu’aujourd’hui : qui
+peut atteindre l’application (ports, noms d’hôte, règles réseau et ce qui a été fermé), ce
+que le pare-feu laisse passer et les clés des services utilisés restent ceux d’aujourd’hui.
+Un port que seule l’ancienne version possède reçoit au plus ce qu’une nouvelle installation
+lui donnerait. Une application que vous avez arrêtée ne tourne que le temps de la
+vérification, puis est de nouveau arrêtée.
+
 Si toutes les données d'une application ont disparu de son hôte (un disque remplacé, une
 machine reconstruite), il n'y a rien à sauvegarder d'abord, et la restauration se fait
 sans cela. OpsTend ne recrée jamais des volumes de données manquants : une réparation ou

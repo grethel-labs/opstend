@@ -2502,7 +2502,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         return {
             "token": token,
             "valid_minutes": 30,
-            "command": f"curl -fsSL {url} | sudo sh -s -- --join {token}",
+            "command": f"curl -fsSL {url} | $(command -v sudo || echo env) sh -s -- --join {token}",
             # What a second node changes about who decides.
             "warnings": vote_notes.joining(rt.store, list(rt.raft.voters)),
         }

@@ -40,6 +40,9 @@ Sulla macchina che diventa il controller:
 curl -fsSL https://github.com/grethel-labs/opstend/releases/latest/download/install.sh | sudo sh
 ```
 
+Proxmox VE installato dalla propria immagine non ha `sudo`: lì eseguilo come root e togli `sudo`
+([OpsTend in its own container](../core-in-container.md), in inglese).
+
 Ci sono voluti 16 secondi. L'installer verifica la versione, la installa in
 `/opt/opstend`, avvia i servizi `opstend` e `opstend-agent` e mostra il link di
 configurazione, il codice di configurazione e l'impronta del certificato.
