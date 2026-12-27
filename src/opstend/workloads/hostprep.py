@@ -173,6 +173,31 @@ def ensure_user() -> str:
     return "user created"
 
 
+def gives_id_ranges(uid_map: str, gid_map: str, subuid: str, subgid: str) -> bool:
+    """Whether Podman can give a container user ids of its own here. It cannot on a
+    machine that is itself a container with only some of the ids (an unprivileged LXC)
+    unless root was given a range among them in /etc/subuid and /etc/subgid."""
+
+    def one(mapping: str, ranges: str) -> bool:
+        mapped = [(int(a), int(n)) for a, _b, n in (ln.split() for ln in mapping.splitlines())]
+        if not mapped or (0, 4294967295) in mapped:  # every id there is: a whole machine
+            return True
+        for line in ranges.splitlines():
+            parts = line.strip().split(":")
+            if (
+                len(parts) != 3
+                or parts[0] not in ("root", "0")
+                or not all(x.isdigit() for x in parts[1:])
+            ):
+                continue
+            first, last = int(parts[1]), int(parts[1]) + int(parts[2]) - 1
+            if all(any(a <= i < a + n for a, n in mapped) for i in (first, last)):
+                return True
+        return False
+
+    return one(uid_map, subuid) and one(gid_map, subgid)
+
+
 def ensure_range(path: Path) -> str:
     lines = path.read_text().splitlines() if path.exists() else []
     if any(line.split(":", 1)[0] == USER for line in lines):

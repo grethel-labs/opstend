@@ -392,6 +392,14 @@ def candidates(
                 )
         if h.health in ("critical",):
             lacks("health", tr("the host is not healthy"))
+        if h.facts is not None and h.facts.id_ranges is False:
+            lacks(
+                "container",
+                tr(
+                    "it is a container itself and has no user ids to give applications of "
+                    "their own; choose the server it runs on, or a virtual machine"
+                ),
+            )
         if "role=directory" in h.tags:
             lacks("role", tr("it is the Directory's own machine"))
         # What its adapter requires. What already lies on its own host is not asked again.

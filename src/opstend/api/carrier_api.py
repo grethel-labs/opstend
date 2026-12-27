@@ -1,0 +1,58 @@
+"""The door through which the server that carries OpsTend's guest is joined (`opstend.carrier`).
+
+Only from this machine itself and only with the key in the data folder, which root and
+OpsTend alone can read."""
+
+from __future__ import annotations
+
+import hmac
+import json
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from opstend import carrier
+from opstend.core.models import NodeState
+from opstend.i18n import tr
+from opstend.runtime import Runtime
+
+PATH = "/api/local/carrier"
+
+
+class Carrier(BaseModel):
+    node: str = Field(pattern=r"^node-[A-Za-z0-9._-]{1,64}$")
+    address: str = Field(pattern=r"^[0-9a-fA-F.:]{3,45}$")
+
+
+def routes(app: FastAPI, rt: Runtime) -> None:
+    def at_the_door(request: Request) -> None:
+        address = request.client.host if request.client else ""
+        said = request.headers.get(carrier.HEADER, "")
+        if address not in ("127.0.0.1", "::1") or not hmac.compare_digest(
+            said.encode(), carrier.key(rt.data_dir).encode()
+        ):
+            raise HTTPException(403, tr("Only the server itself may ask this."))
+
+    @app.post(PATH)
+    async def join_code(body: Carrier, request: Request) -> dict[str, str]:
+        at_the_door(request)
+        try:
+            token = await rt.join_token(trust="managed")
+        except RuntimeError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        await rt.write({"op": "meta", "key": carrier.META, "value": json.dumps(body.model_dump())})
+        rt.audit.record("opstend", "carrier.join_code", f"node/{body.node}")
+        return {"token": token}
+
+    @app.get(PATH)
+    async def joined(request: Request) -> dict[str, Any]:
+        at_the_door(request)
+        found = carrier.recorded(rt.store)
+        here = any(
+            n.id == found.get("node")
+            and n.state == NodeState.HEALTHY
+            and carrier.is_carrier(rt.store, n)
+            for n in rt.fleet().nodes()
+        )
+        return {"node": found.get("node", ""), "joined": here}

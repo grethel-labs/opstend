@@ -16,19 +16,27 @@ If the container cannot be made, the installer falls back to the server and says
 OpsTend then has an address of its own: the installer's link names it, and that is where you
 open OpsTend and where other machines join it. The server's address does not lead to it.
 
-### An installation from before this was so
+## This server in the fleet
 
-Versions up to 1.168.9 also forwarded the server's ports 8443, 47471 and 51820 to the new
-container. Adding the server under Hosts then stopped OpsTend: it saved nothing any more.
-On the Proxmox server, this ends the forward:
+After making the guest the installer adds the server itself: its agent runs there already, and
+it joins as a managed node, without a vote and without a copy of the fleet's data. The installer
+asks first on a terminal; `--no-server` leaves it out, also without one. Without the server there
+is no place for OpenBao, and OpsTend can neither run applications on it nor make Proxmox guests.
 
-```sh
-systemctl disable opstend-core-forward && nft delete table ip opstend_core
-```
+This one server, and no other managed node, may run the system services such as OpenBao: whoever
+is root on it can read the guest anyway. OpsTend knows it by the way it got its join code: only
+root on the server can reach into the guest, where `opstend carrier` asks the running OpsTend with
+a key that only root and OpsTend can read.
 
-After that OpsTend saves again and the server appears under Hosts within two minutes. If a job
-to add the server as Proxmox VE waits under **Pending decisions**, approve it. Use the container's
-address from then on.
+A container that has no user ids to give to applications of their own (an unprivileged LXC)
+cannot run Podman applications; OpsTend says so and offers the server.
+
+## An earlier installation
+
+Run the installer on the Proxmox server again. It says what it does, removes a forward of the
+server's ports that older versions made (with it the server could not join and OpsTend saved
+nothing any more), updates OpsTend in the guest and adds the server. It can be run any number of
+times, and nothing is set up anew.
 
 ## Container or VM
 

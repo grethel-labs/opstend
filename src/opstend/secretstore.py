@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
-from opstend import i18n, openbao, webtls
+from opstend import carrier, i18n, openbao, webtls
 from opstend.core.host_names import name_of
 from opstend.core.jobs import Job, JobState, StepState
 from opstend.i18n import said, tr, trn
@@ -401,8 +401,9 @@ def setup_problem(rt: Runtime) -> str:
 
 def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
     """The host OpenBao runs on, picked like any system service: one with room for it,
-    whose node is healthy and a full member, at home before elsewhere, a controller's
-    machine before others. Returns the host, or None and why there is none.
+    whose node is healthy and a full member (or the server that carries OpsTend's own
+    guest, see `opstend.carrier`), at home before elsewhere, a controller's machine
+    before others. Returns the host, or None and why there is none.
     """
     from opstend.core.models import NodeState, Trust, trust_of
     from opstend.workloads.plan import candidates, reservations
@@ -419,8 +420,8 @@ def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
     def fit(host_id: str) -> tuple[bool, bool, bool]:
         here = nodes.get(host_id, [])
         return (
-            not any(n.state == NodeState.HEALTHY and trust_of(n.labels) == Trust.MEMBER
-                    for n in here),
+            not any(n.state == NodeState.HEALTHY and (trust_of(n.labels) == Trust.MEMBER
+                    or carrier.is_carrier(rt.store, n)) for n in here),
             any(n.labels.get("external") == "yes" for n in here),
             not any(n.id in voters for n in here),
         )  # fmt: skip
