@@ -44,7 +44,7 @@ ACTIONS: dict[str, str] = {
     **dict.fromkeys(
         (
             "adapter.assess", "adapter.trial", "app.update.review", "cluster.add_node",
-            "cluster.edit_node", "cluster.open_node_port", "cluster.remove_node",
+            "cluster.edit_node", "cluster.follow_address", "cluster.open_node_port", "cluster.remove_node",
             "cluster.replace_node", "container.adopt", "container.protect",
             "container.remove_unprotected", "core.move_back", "core.move_cleanup",
             "core.move_cutover", "core.move_prepare", "core.move_settle", "directory.backup",
@@ -146,6 +146,7 @@ NAMES: dict[str, tuple[str, ...]] = {
     "adapter.trial": _HOST,
     "cluster.add_node": ("address",),
     "cluster.edit_node": ("node", "address"),
+    "cluster.follow_address": _NODE,
     "cluster.open_node_port": ("node", "port_server"),
     "directory.setup": _NODE,
     "directory.vm": ("server",),
