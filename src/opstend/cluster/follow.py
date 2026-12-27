@@ -497,7 +497,7 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
             "Job {job} did not name it when it was approved, so it waits for you.", job=follow
         )
     elif by == "policy":
-        job.reason = tr("Approved with job {job}, which ran by your rule.", job=follow)
+        job.reason = tr("It belongs to job {job}, which ran by your rule.", job=follow)
     elif may:
         job.reason = tr("Approved with job {job} by {name}.", job=follow, name=by)
     else:

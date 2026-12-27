@@ -2569,7 +2569,10 @@ def _follow_effect(store: Store, p: dict[str, Any]) -> str:
     if not p.get("apps"):
         return said
     names = ", ".join(_name(store, "workload", a) for a in p["apps"])
-    then = tr("Then set up again, each by a job of its own: {apps}.", apps=names)
+    then = tr(
+        "Then each of these is set up again by a job of its own and is briefly unavailable: {apps}.",
+        apps=names,
+    )
     return joined([tr("{text}.", text=said), then], " ")
 
 

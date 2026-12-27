@@ -303,7 +303,7 @@ async def test_what_a_rule_approved_runs_by_that_rule_and_a_failed_one_waits(fle
     await follow.rebind(f.rt)
     jobs = {j.target.split("/")[1]: (j, auto) for j, auto in f.jobs[1:]}
     assert jobs["one"][1] and not jobs["two"][1] and f.approved == []
-    assert jobs["one"][0].reason == f"Approved with job {job.id}, which ran by your rule."
+    assert jobs["one"][0].reason == f"It belongs to job {job.id}, which ran by your rule."
     assert jobs["two"][0].reason == "It has failed, so it waits for you."
 
 
