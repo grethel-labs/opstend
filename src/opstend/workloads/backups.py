@@ -445,7 +445,7 @@ async def create(
                         "failed because: {reason}",
                         name=w.name,
                         names=", ".join(down),
-                        reason=str(failed),
+                        reason=i18n.said(failed, 600),
                     )
                 ) from failed
         raise

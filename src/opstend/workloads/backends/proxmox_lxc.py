@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 from opstend.adapters.proxmox import guest_id
 from opstend.adapters.runner import Result
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads import hashed
@@ -641,7 +641,11 @@ class ProxmoxLxcBackend:
                     return Result(argv, 1, "", str(exc))  # gone: the caller makes it again
             # There, and it does not start: making it again would not mend that.
             raise LxcError(
-                tr("Does not start: {names}. {reason}", names=", ".join(names), reason=str(exc))
+                tr(
+                    "Does not start: {names}. {reason}",
+                    names=", ".join(names),
+                    reason=said(exc, 300),
+                )
             ) from exc
         return Result(argv, 0, "", "")
 
