@@ -883,6 +883,10 @@ class UpdateOps(BackupOps):
                 "failed. Deploy it again or restore a backup."
             ),
         }[why]
+        if held := comeback.held(self.store, mark.id):
+            if why != "waiting":
+                await self._state(mark.id, WorkloadState.FAILED, held)
+            return
         half = comeback.half_written(self.store, mark.id)
         if half and why != "waiting" and self.store.get("backup", half.backup or ""):
             when = self.record(half.backup or "").created_at

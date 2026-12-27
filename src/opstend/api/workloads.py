@@ -626,7 +626,8 @@ def routes(
         """Whether deploying it again could start it on half written data or a second time."""
         mark = rt.store.get(comeback.KIND, w.id) or {}
         asks_of_move = bool(mark.get("asks") and mark.get("other"))
-        return asks_of_move or comeback.half_written(rt.store, w.id) is not None
+        held = bool(comeback.held(rt.store, w.id))
+        return held or asks_of_move or comeback.half_written(rt.store, w.id) is not None
 
     @app.get("/api/workloads/{workload_id}")
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:

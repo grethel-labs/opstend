@@ -65,6 +65,8 @@ class Mark(BaseModel):
     backup: str | None = None  # the copy taken before the new state ran
     asks: bool = False  # nothing more is done by itself
     cleanup: bool = False  # only the copy a move left on the other host is still to go
+    # A change of the runtime: nothing brings it back by itself yet, it is only held.
+    runtime_change: bool = False
 
 
 # States an application has while a job replaces it. Anything else, somebody or something
@@ -74,6 +76,10 @@ _UNDER_WAY = frozenset({"backing-up", "updating", "restoring", "deploying", "fai
 
 def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
     """What to do about a mark that no job works on, given the application as it is."""
+    if mark.runtime_change:
+        # After the switch the application is its new place, and that one is right.
+        same = current is not None and current.get("runtime", "") == mark.before.get("runtime", "")
+        return Action.ASK if same else Action.DROP
     if (
         mark.other
         and mark.other != mark.host_id
@@ -110,6 +116,18 @@ def half_written(store: Store, workload_id: str) -> Mark | None:
         return None
     mark = Mark.model_validate(found)
     return mark if mark.asks and mark.phase == Phase.WRITING else None
+
+
+def held(store: Store, workload_id: str) -> str:
+    """Why nothing of it is started by hand ("" when it may be): a change of its runtime
+    was cut off, and either copy may be the wrong one to start."""
+    if not (store.get(KIND, workload_id) or {}).get("runtime_change"):
+        return ""
+    return tr(
+        "A change of its runtime was cut off. The data it had before is untouched. It is "
+        "not started, and its runtime is not changed again: a second copy of it may exist. "
+        "Check both places."
+    )
 
 
 async def put(write: Write, mark: Mark) -> None:

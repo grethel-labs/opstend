@@ -4402,6 +4402,8 @@ class LiveBackend:
 
         backend = backend_for(wl)
         names = backend.units(wl)
+        if what != "stop" and (held := comeback.held(self.store, wl.id)):
+            raise RuntimeError(held)
         if what != "stop" and comeback.half_written(self.store, wl.id):
             raise RuntimeError(
                 tr("Its data may be half changed, so it is not started. Restore a backup.")
@@ -4790,6 +4792,9 @@ class LiveBackend:
         from opstend.workloads import move as moving
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
+
+        if held := comeback.held(self.store, wl.id):
+            raise RuntimeError(held)
 
         source, _ = self._side(wl.host_id)
         target, target_host = self._side(p["host"])

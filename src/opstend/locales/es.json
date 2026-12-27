@@ -22,6 +22,7 @@
  "A backup only counts once it has been restored": "Una copia de seguridad solo cuenta cuando se ha restaurado",
  "A blocked path is not reachable under this name, nor is anything below it. In the local network the application stays as it is.": "Una ruta bloqueada no es accesible con este nombre, ni nada de lo que hay debajo. En la red local la aplicación queda como está.",
  "A build needs the exact commit.": "Una compilación necesita el commit exacto.",
+ "A change of its runtime was cut off. The data it had before is untouched. It is not started, and its runtime is not changed again: a second copy of it may exist. Check both places.": "Se interrumpió un cambio de su entorno de ejecución. Los datos que tenía antes están intactos. No se inicia y su entorno de ejecución no se vuelve a cambiar: puede existir una segunda copia. Comprueba ambos lugares.",
  "A change that waits for approval comes with a link. It shows the change; one press approves or rejects it, once, within four hours. Changes that need an administrator are never approved this way. Turning this off makes every link sent so far invalid.": "Un cambio que espera aprobación llega con un enlace. Muestra el cambio; una pulsación lo aprueba o lo rechaza, una sola vez, en un plazo de cuatro horas. Los cambios que requieren un administrador nunca se aprueban así. Desactivarlo invalida todos los enlaces enviados hasta ahora.",
  "A change waits for you": "Un cambio te espera",
  "A check of the application failed on the copy.": "Una comprobación de la aplicación falló en la copia.",

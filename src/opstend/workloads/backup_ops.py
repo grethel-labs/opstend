@@ -1489,6 +1489,8 @@ class BackupOps:
         current = self.workload(record.workload_id)
         if current.state == WorkloadState.REMOVED:
             raise RuntimeError(tr("The application no longer exists."))
+        if held := comeback.held(self.store, current.id):
+            raise RuntimeError(held)
         storage = self.storage(record)
         # What is there now is saved first: restoring must not be a one-way street. If
         # all of it is gone (a replaced disk, a rebuilt host), there is nothing to save.
