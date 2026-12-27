@@ -16,7 +16,7 @@ from opstend.selfmanage import computers
 from opstend.updates import host_mode
 from opstend.workloads.models import Workload, WorkloadState
 
-FAKED = ("host.reboot", "host.patch", "host.update_apps_stop", "guest.power", "workload.move",
+FAKED = ("host.update_check", "workload.backup", "host.reboot", "host.patch", "host.update_apps_stop", "guest.power", "workload.move",
          "workload.test", "workload.recover", "opstend.self_update")  # fmt: skip
 
 
@@ -118,6 +118,61 @@ async def fleet(monkeypatch):
         gate.set()
     for _lane, _touched, task in list(made.rt._active.values()):
         task.cancel()
+
+
+def test_every_action_that_holds_a_computer_says_where_it_is_named():
+    holding = {a for a, kind in computers.ACTIONS.items() if kind != computers.NONE}
+    named, elsewhere = set(computers.NAMES), set(computers.ELSEWHERE)
+    assert holding - named - elsewhere == set(), "say in computers.NAMES where it works"
+    assert named & elsewhere == set()
+    assert (named | elsewhere) - holding == set()
+
+
+def test_every_named_parameter_leads_to_a_computer(monkeypatch):
+    """One step for every parameter the table knows, on a fleet where each leads to a
+    computer: a parameter nobody reads would find none."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    store = rt.store
+    node = next(n for n in store.list("node") if n["host_id"])
+    host = store.get("host", node["host_id"])
+    store.put("host", host["id"], {**host, "address": "192.0.2.68"})
+    pve = "pve:x:node:a"
+    store.put("host", pve, {**host, "id": pve, "address": "192.0.2.69", "macs": []})
+    store.put("guest", "pve:x:1", {"id": "pve:x:1", "host_id": pve, "native_id": "1",
+                                   "name": "g", "kind": "vm"})  # fmt: skip
+    store.put("backup", "b", {"id": "b", "stored_on": pve})
+    store.put("service", "s", {"id": "s", "name": "s", "host_id": pve})
+    store.put("firewall_left", "n", {"id": "n", "cluster": "x"})
+    store.put("workload", "w", Workload(id="w", name="w", host_id=pve).model_dump(mode="json"))
+    store.put("directory", "vm", {"host": pve, "server": node["id"]})
+    values = {"host": pve, "node": node["id"], "server": node["id"], "guest": "pve:x:1",
+              "template": "pve:x:1", "backup": "b", "address": "192.0.2.69", "service": "s",
+              "cluster": "x", "note": "n", "workload": "w", "apps": ["w"]}  # fmt: skip
+    keys = {key for names in computers.NAMES.values() for key in names}
+    assert keys - set(values) - {"port_server"} == set()
+    read = computers.Computers(store, node["id"])
+    for action, names in computers.NAMES.items():
+        # A rescue never holds where the application was, only where it goes.
+        rescued = {"workload"} if action in computers.RESCUES else set()
+        for key in set(names) - {"port_server"} - rescued:
+            job = Job(title="t", category="patch", target="x",
+                      steps=[Step(action=action, params={key: values[key]})])  # fmt: skip
+            claim = read.claim(job, [])
+            assert claim.alone | claim.shared, (action, key)
+    for action in ("directory.realm", "directory.backup", "core.move_cutover"):
+        job = Job(title="t", category="patch", target="x", steps=[Step(action=action)])
+        assert read.claim(job, []).shared, action
+
+
+async def test_a_machine_is_moved_alone_its_new_computer_shared(fleet):
+    guest = Guest(id="pve:x:1", host_id=fleet.one, native_id="1", name="vm", kind="vm")
+    fleet.rt.store.put("guest", guest.id, guest.model_dump(mode="json"))
+    job = Job(title="t", category="reschedule", target=f"guest/{guest.id}",
+              steps=[Step(action="guest.migrate",
+                          params={"guest": guest.id, "host": fleet.two})])  # fmt: skip
+    claim = computers.Computers(fleet.rt.store).claim(job, [])
+    assert claim.alone == {guest.id}
+    assert {fleet.one, fleet.two} <= claim.shared
 
 
 def test_every_action_is_sorted(monkeypatch):
@@ -325,3 +380,64 @@ async def test_a_job_being_ended_holds_no_computer_that_does_not_answer(fleet):
     assert fleet.runs(there)
     assert not fleet.runs(here), "where it still answers stays held, also for a person"
     assert not fleet.runs(same), "what it works on stays held until it has ended"
+
+
+async def test_a_job_carried_on_does_not_run_beside_one_that_began_since(fleet, monkeypatch):
+    app = fleet.app("broker", fleet.one)
+    fleet.rt.raft.term = 3
+    old = await fleet.reboot(fleet.one)
+    fleet.put(old, state=JobState.SCHEDULED, term=2)  # the leader before was running it
+    held = [old.id]
+    monkeypatch.setattr(fleet.rt, "_held_for_restart", lambda job: job.id in held)
+    new = await fleet.test(app)
+    await fleet.look()
+    assert fleet.runs(new) and not fleet.runs(old)
+    held.clear()
+    await fleet.look()
+    assert not fleet.runs(old), "it began after this one: they never ran side by side"
+    await fleet.finish(new)
+    assert fleet.runs(old)
+
+
+async def test_nothing_is_restarted_beside_a_job_nobody_can_place(fleet):
+    broken = await fleet.test(fleet.app("broker", fleet.one))
+    await fleet.look()
+    assert fleet.runs(broken)
+    fleet.rt.store.put("workload", "broker", {"id": "broker", "name": 7})
+    reboot = await fleet.reboot(fleet.two)
+    other = await fleet.test(fleet.app("kuma", fleet.one))
+    await fleet.look()
+    assert not fleet.runs(reboot) and "cannot be told" in fleet.said(reboot)
+    assert fleet.runs(other), "work beside it carries on"
+    fleet.rt.store.apply({"op": "delete", "kind": "workload", "id": "broker"})
+
+
+async def test_a_rescue_does_not_wait_behind_a_waiting_restart(fleet):
+    backup = await fleet.add("workload.backup", "workload/kuma",
+                             workload=fleet.app("kuma", fleet.two))  # fmt: skip
+    await fleet.look()
+    reboot = await fleet.reboot(fleet.two)
+    await fleet.look()
+    assert fleet.runs(backup) and not fleet.runs(reboot)
+    app = fleet.app("broker", fleet.one)
+    rescue = await fleet.add("workload.recover", f"workload/{app}", workload=app, host=fleet.two)
+    await fleet.look()
+    assert fleet.runs(rescue), fleet.said(rescue)
+
+
+@pytest.mark.parametrize("at", ["target", "elsewhere"])
+async def test_a_rescue_waits_only_for_the_computer_a_rollout_is_at(fleet, at):
+    now = fleet.two if at == "target" else fleet.three
+    rollout = await fleet.reboot(now)
+    steps = [Step(action="host.reboot", params={"host": now}),
+             Step(action="host.reboot", params={"host": fleet.two if now != fleet.two
+                                                else fleet.three})]  # fmt: skip
+    fleet.put(rollout, steps=steps)
+    await fleet.look()
+    assert fleet.runs(rollout)
+    app = fleet.app("broker", fleet.one)
+    rescue = await fleet.add("workload.recover", f"workload/{app}", workload=app, host=fleet.two)
+    plain = await fleet.test(fleet.app("kuma", fleet.two))
+    await fleet.look()
+    assert fleet.runs(rescue) == (at == "elsewhere")
+    assert not fleet.runs(plain), "other work waits for the whole rollout"

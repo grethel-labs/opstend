@@ -13,14 +13,16 @@ import logging
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
-from opstend import i18n
+from opstend import directory, i18n
 from opstend.core.host_names import name_of
-from opstend.core.jobs import Job, Step
+from opstend.core.jobs import Job, Step, StepState
 from opstend.core.models import NodeState
 from opstend.core.store import Store
+from opstend.directory_vm import DOC as DIRECTORY_VM
 from opstend.i18n import tr
+from opstend.proxmox import firewall_left
 from opstend.state import Fleet
-from opstend.workloads import relocate
+from opstend.workloads import guest_door, relocate
 from opstend.workloads.backup_ops import storage_node
 from opstend.workloads.models import Workload
 
@@ -50,8 +52,7 @@ ACTIONS: dict[str, str] = {
             "directory.vm", "entry.apply", "entry.guards", "entry.image", "entry.release",
             "guest.backup", "guest.clone", "guest.snapshot", "guest.snapshot_delete",
             "host.app_firewall", "host.bridge_vlan_aware", "host.proxmox_no_subscription",
-            "host.ssh_keys_only", "model_service.add", "model_service.connect",
-            "model_service.forget", "model_service.keep", "model_service.prepare",
+            "host.ssh_keys_only", "model_service.add", "model_service.prepare",
             "model_service.prove", "model_service.start", "model_service.switch",
             "panel.action", "proxmox.adopt_on_node", "proxmox.firewall",
             "proxmox.firewall_cleanup", "publication.access", "publication.paths",
@@ -59,7 +60,7 @@ ACTIONS: dict[str, str] = {
             "publication.target_certificate", "publication.withdraw", "pve.ha_disable",
             "pve.ha_enable", "service.restart", "vulnerability_data.connect",
             "vulnerability_data.https", "vulnerability_data.install",
-            "vulnerability_data.load", "vulnerability_data.use", "workload.backup",
+            "vulnerability_data.load", "workload.backup",
             "workload.close", "workload.configure", "workload.delete_backup",
             "workload.deploy", "workload.egress", "workload.first_start",
             "workload.forwarders", "workload.move", "workload.offsite_fetch",
@@ -77,7 +78,8 @@ ACTIONS: dict[str, str] = {
             "adapter.build", "adapter.image", "audit.archive", "directory.dns",
             "directory.group_add", "directory.groups", "directory.reach",
             "directory.resolver", "emergency.approve", "emergency.grant", "emergency.revoke",
-            "emergency.switch", "network.client_block", "network.device_restart",
+            "emergency.switch", "model_service.connect", "model_service.forget",
+            "model_service.keep", "network.client_block", "network.device_restart",
             "network.device_upgrade", "network.firewall_block", "network.poe_cycle",
             "network.port_profile", "network.port_vlans", "network.unifi_firewall",
             "router.block", "router.unblock", "secrets.follow", "secrets.initialize",
@@ -86,7 +88,7 @@ ACTIONS: dict[str, str] = {
             "subscriptions.vault.disconnect", "unifi.client_block", "unifi.device_restart",
             "unifi.device_upgrade", "unifi.firewall_block", "unifi.poe_cycle",
             "unifi.port_profile", "unifi.port_vlans", "vpn.access", "vpn.move",
-            "web.authority", "zorec.share_typed",
+            "vulnerability_data.use", "web.authority", "zorec.share_typed",
         ),
         NONE,
     ),
@@ -94,6 +96,101 @@ ACTIONS: dict[str, str] = {
 # Bringing an application back after its computer failed: only where it goes is held.
 RESCUES = frozenset({"workload.recover"})
 BACKUPS = frozenset({"workload.backup", "workload.update", "workload.configure"})
+
+# Where the computers of an action are named: the parameters of its steps. Applications
+# (`workload`, `workloads`, `apps`, and what the job works on) lead to their computers.
+# Every action that holds a computer stands here or in `ELSEWHERE` (a test).
+_APP = ("workload",)
+_HOST = ("host",)
+_GUEST = ("guest",)
+_BACKUP = ("backup",)
+_NODE = ("node",)
+NAMES: dict[str, tuple[str, ...]] = {
+    **dict.fromkeys(
+        (
+            "app.update.review", "model_service.add", "model_service.prepare",
+            "model_service.prove", "model_service.start", "model_service.switch",
+            "panel.action", "vulnerability_data.connect", "vulnerability_data.https",
+            "vulnerability_data.load", "workload.backup", "workload.close",
+            "workload.configure", "workload.egress", "workload.first_start",
+            "workload.forwarders", "workload.own_data", "workload.power",
+            "workload.relocate", "workload.relocate_back", "workload.relocate_clean",
+            "workload.remove", "workload.reopen", "workload.rewire", "workload.run_action",
+            "workload.scoped_operation", "workload.test", "workload.update",
+        ),
+        _APP,
+    ),
+    **dict.fromkeys(
+        (
+            "container.adopt", "container.protect", "container.remove_unprotected",
+            "directory.enroll", "directory.unenroll", "host.patch",
+            "host.proxmox_no_subscription", "host.reboot", "host.ssh_keys_only",
+            "host.update_check", "host.update_keep", "proxmox.adopt_on_node",
+        ),
+        _HOST,
+    ),
+    **dict.fromkeys(
+        (
+            "guest.backup", "guest.power", "guest.snapshot", "guest.snapshot_delete",
+            "guest.snapshot_rollback", "pve.ha_disable", "pve.ha_enable",
+        ),
+        _GUEST,
+    ),
+    **dict.fromkeys(
+        ("workload.delete_backup", "workload.offsite_push", "workload.offsite_verify",
+         "workload.verify_backup"),
+        _BACKUP,
+    ),
+    **dict.fromkeys(("cluster.remove_node", "cluster.replace_node", "opstend.self_update"), _NODE),
+    "adapter.assess": _HOST,
+    "adapter.trial": _HOST,
+    "cluster.add_node": ("address",),
+    "cluster.edit_node": ("node", "address"),
+    "cluster.open_node_port": ("node", "port_server"),
+    "directory.setup": _NODE,
+    "directory.vm": ("server",),
+    "guest.clone": ("template", "host"),
+    "guest.migrate": ("guest", "host"),
+    "host.app_firewall": ("apps",),
+    "host.update_apps_start": ("host", "workload"),
+    "host.update_apps_stop": ("host", "workload"),
+    "host.update_snapshot": ("host", "guest", "node", "workload"),
+    "host.update_vote": ("host", "node"),
+    "host.update_vote_back": ("host", "node"),
+    "proxmox.firewall": ("cluster",),
+    "proxmox.firewall_cleanup": ("note",),
+    "service.restart": ("service",),
+    "vulnerability_data.install": ("host", "workload"),
+    "workload.deploy": ("host", "workload"),
+    "workload.move": ("host", "workload"),
+    "workload.offsite_fetch": ("node", "workload"),
+    "workload.recover": ("host", "workload", "backup"),
+    "workload.restore": ("backup", "workload"),
+}  # fmt: skip
+_ENTRIES = "changes the entries: they are what the job works on"
+_HERE = "works on the computer OpsTend runs on"
+_MANAGED = "works in the Directory's VM, which OpsTend keeps a note of"
+ELSEWHERE: dict[str, str] = {
+    **dict.fromkeys(
+        (
+            "entry.apply", "entry.guards", "entry.image", "entry.release",
+            "publication.access", "publication.paths", "publication.publish",
+            "publication.remove", "publication.sign_in", "publication.target_certificate",
+            "publication.withdraw",
+        ),
+        _ENTRIES,
+    ),
+    **dict.fromkeys(
+        ("core.move_back", "core.move_cleanup", "core.move_cutover", "core.move_prepare",
+         "core.move_settle"),
+        _HERE,
+    ),
+    "directory.backup": _MANAGED,
+    "directory.realm": _MANAGED,
+    "host.bridge_vlan_aware": "no step names one: the demo only",
+}  # fmt: skip
+# Actions on a virtual machine or container: it is held alone, the computers beside it shared.
+_ON_GUESTS = "guest."
 
 
 @dataclass(frozen=True)
@@ -122,8 +219,9 @@ def takes_alone(job: Job) -> bool:
 class Computers:
     """The claims of jobs, as the fleet stands in this round."""
 
-    def __init__(self, store: Store) -> None:
-        self.store = store
+    def __init__(self, store: Store, here: str = "") -> None:
+        """`here`: the node this controller is."""
+        self.store, self.here = store, here
         self.fleet = Fleet(store)
         self.hosts = {h.id: h for h in self.fleet.hosts()}
         self.guests = {g.id: g for g in self.fleet.guests()}
@@ -152,31 +250,49 @@ class Computers:
         return found
 
     def silent(self) -> set[str]:
-        """Computers whose node does not answer now. One without a node is never counted."""
+        """Computers whose node does not answer now. One without a node is never counted.
+
+        A suspect node counts too: this is only asked about a job a person has ended. Its
+        command may still be running there, and what the job works on stays held for that
+        reason; only the computer as a whole is let go."""
         return {
             self.fleet.host_id(str(n["host_id"]))
             for n in self.store.list("node")
             if n.get("host_id") and n.get("state") in (NodeState.SUSPECT, NodeState.DOWN)
         }
 
-    def claim(self, job: Job, items: Iterable[str]) -> Claim:
-        """What `job` holds. `items`: what it works on (`Runtime._touches`)."""
+    def claim(self, job: Job, items: Iterable[str], steps: Iterable[Step] | None = None) -> Claim:
+        """What `job` holds. `items`: what it works on (`Runtime._touches`). `steps`: only
+        those of its steps, when the computer of this moment is asked for."""
+        chosen = job.steps if steps is None else list(steps)
         alone: set[str] = set()
         shared: set[str] = set()
         apps = {i.removeprefix("workload/") for i in items if i.startswith("workload/")}
-        for step in job.steps:
+        if steps is not None and len(chosen) < len(job.steps):
+            apps = set()  # only those of the steps asked about
+        for step in chosen:
             kind = ACTIONS.get(step.action, SHARED)
             if kind == NONE:
                 continue
-            named = self._named(step)
-            if kind == ALONE and not (
+            here = self._named(step)
+            beside = here.pop("beside", set())
+            shared |= beside
+            found = set().union(*here.values()) if here else set()
+            if kind != ALONE or (
                 step.action == "guest.power" and step.params.get("action") in STARTS
             ):
-                alone |= named
+                shared |= found
+            elif step.action.startswith(_ON_GUESTS):
+                guest = here.get("guest", set()) | here.get("template", set())
+                alone |= guest
+                shared |= found - guest
             else:
-                shared |= named
-        rescued = {str(s.params.get("workload")) for s in job.steps if s.action in RESCUES}
-        actions = {s.action for s in job.steps}
+                alone |= found
+            for key in ("workload", "workloads", "apps"):
+                value = step.params.get(key)
+                apps |= {str(v) for v in (value if isinstance(value, list) else [value]) if v}
+        rescued = {str(s.params.get("workload")) for s in chosen if s.action in RESCUES}
+        actions = {s.action for s in chosen}
         for app in apps:
             doc = self.store.get("workload", app)
             if doc is None:
@@ -193,24 +309,60 @@ class Computers:
             shared |= below
         return Claim(frozenset(alone), frozenset(shared - alone))
 
-    def _named(self, step: Step) -> set[str]:
-        """The computers the step's parameters name."""
-        found: set[str] = set()
-        p = step.params
-        if host := p.get("host"):
-            found.add(self.fleet.host_id(str(host)))
-        if node := p.get("node"):
-            doc = self.store.get("node", str(node))
-            # A node not in the cluster yet is named by nothing that stands.
-            if doc and doc.get("host_id"):
-                found.add(self.fleet.host_id(str(doc["host_id"])))
-        if backup := p.get("backup"):
-            if record := self.store.get("backup", str(backup)):
-                found.add(self.fleet.host_id(str(record["stored_on"])))
-        if guest := p.get("guest"):
-            # A guest that is a computer of the fleet is that computer.
-            found.add(self.host_of_guest.get(str(guest), str(guest)))
+    def _named(self, step: Step) -> dict[str, set[str]]:
+        """The computers the step's parameters name (`NAMES`), by parameter; "beside":
+        those that are only worked beside, whatever the action holds."""
+        found: dict[str, set[str]] = {}
+        if step.action.startswith("core."):
+            found["node"] = self._of_node(self.here)
+        if ELSEWHERE.get(step.action) == _MANAGED:
+            vm = self.store.get(directory.KIND, DIRECTORY_VM) or {}
+            found["host"] = self._of_host(vm.get("host")) | self._of_node(vm.get("server"))
+        for key in NAMES.get(step.action, ()):
+            value = step.params.get(key)
+            if key == "port_server":
+                record = guest_door.record(self.store, str(step.params.get("node")))
+                found["beside"] = self._of_node(record.get("server"))
+            elif not value:
+                continue
+            elif key == "host":
+                found[key] = self._of_host(value)
+            elif key in ("node", "server"):
+                found[key] = self._of_node(value)
+            elif key in ("guest", "template"):
+                # A guest that is a computer of the fleet is that computer.
+                found[key] = {self.host_of_guest.get(str(value), str(value))}
+            elif key == "backup":
+                backup = self.store.get("backup", str(value))
+                found["beside"] = self._of_host(backup and backup["stored_on"])
+            elif key == "address":
+                found[key] = {
+                    self.fleet.host_id(h.id) for h in self.hosts.values() if h.address == value
+                }
+            elif key == "service":
+                service = self.store.get("service", str(value)) or {}
+                found[key] = self._of_host(service.get("host_id"))
+                if guest := service.get("guest_id"):
+                    found[key].add(self.host_of_guest.get(str(guest), str(guest)))
+            elif key in ("cluster", "note"):
+                if key == "note":
+                    value = (self.store.get(firewall_left.KIND, str(value)) or {}).get("cluster")
+                prefix = f"pve:{value}:"
+                found["beside"] = {
+                    self.fleet.host_id(str(h["id"]))
+                    for h in self.store.list("host")
+                    if str(h["id"]).startswith(prefix)
+                }
         return found
+
+    def _of_host(self, host: object) -> set[str]:
+        return {self.fleet.host_id(str(host))} if host else set()
+
+    def _of_node(self, node: object) -> set[str]:
+        """The computer of a node; one not in the cluster yet is named by nothing that
+        stands."""
+        doc = self.store.get("node", str(node)) if node else None
+        return self._of_host(doc and doc.get("host_id"))
 
     def name(self, computer: str) -> str:
         if computer in self.guests and computer not in self.hosts:
@@ -265,66 +417,85 @@ def says(job: Job) -> bool:
 class Round:
     """One look of the dispatcher at the jobs that are due, in the order it takes them.
 
-    `running` and `interrupted`: the jobs that hold what they work on, each with its items;
+    `running` and `interrupted`: the jobs that hold what they work on, each with its items
+    and the term it had before this leader took it up (0: it began under this one);
     `started` adds to them. `reviewing`: items of the reviews that run without a job.
     `ends_at`: when the last command of a running job is over at the latest, as "HH:MM",
-    or None when none runs."""
+    or None when none runs. `here`: the node this controller is."""
 
     def __init__(
         self,
         store: Store,
-        running: list[tuple[Job, frozenset[str]]],
+        running: list[tuple[Job, frozenset[str], int]],
         interrupted: list[tuple[Job, frozenset[str]]],
         reviewing: set[str],
         ends_at: Callable[[str], str | None],
+        here: str = "",
     ) -> None:
-        self.store, self.ends_at = store, ends_at
-        self.holding = running + interrupted
+        self.store, self.ends_at, self.here = store, ends_at, here
+        self.holding = running + [(job, items, job.term) for job, items in interrupted]
         if reviewing:
             review = Job(title="", category="deploy", target="")
-            self.holding.append((review, frozenset(reviewing)))
+            self.holding.append((review, frozenset(reviewing), 0))
         self.reserved: list[tuple[Job, Claim]] = []
         self._computers: Computers | None = None
-        self._claims: dict[str, Claim] = {}
+        self._claims: dict[tuple[str, bool], Claim | None] = {}
 
     @property
     def computers(self) -> Computers:
         if self._computers is None:  # only read when a job holds a computer alone
-            self._computers = Computers(self.store)
+            self._computers = Computers(self.store, self.here)
         return self._computers
 
-    def _claim(self, job: Job, items: frozenset[str]) -> Claim:
-        if job.id not in self._claims:
+    def _claim(self, job: Job, items: frozenset[str], now: bool) -> Claim | None:
+        """What a job that holds its computers holds; None when that cannot be told.
+        `now`: only the computer of the step it is at (a rollout takes one after another)."""
+        if (job.id, now) not in self._claims:
             try:
-                self._claims[job.id] = self.computers.claim(job, items)
+                steps = None
+                if now:
+                    steps = [s for s in job.steps if s.state == StepState.RUNNING] or [
+                        s for s in job.steps if s.state == StepState.PENDING
+                    ][:1]
+                found = self.computers.claim(job, items, steps or None)
             except Exception:  # one broken job never stops all the others
                 log.warning("the computers of job %s cannot be told", job.id, exc_info=True)
-                self._claims[job.id] = Claim()
-        return self._claims[job.id]
+                found = None
+            self._claims[job.id, now] = found
+        return self._claims[job.id, now]
 
     def waits(self, job: Job, items: frozenset[str]) -> str | None:
         """Why `job` does not start now, or None. Ask only about one that could start: a
         job that holds a computer alone and has to wait keeps it from those after it.
         Raises when its computers cannot be told."""
         alone = takes_alone(job)
-        others = [other for other, _ in self.holding] + [other for other, _ in self.reserved]
+        others = [other for other, _, _ in self.holding] + [other for other, _ in self.reserved]
         if not alone and not any(map(takes_alone, others)):
             return None
         mine = self.computers.claim(job, items)
-        why = self._running(job, mine) or self._reserved(job, mine)
+        # Bringing an application back waits only for what works there this moment.
+        rescue = any(s.action in RESCUES for s in job.steps)
+        why = self._running(job, mine, rescue)
+        if not rescue:
+            why = why or self._reserved(job, mine)
         if why and alone:
             self.reserved.append((job, mine))
         return why
 
-    def _running(self, job: Job, mine: Claim) -> str | None:
+    def _running(self, job: Job, mine: Claim, rescue: bool) -> str | None:
         # An update of OpsTend that a person lets end these jobs does not wait for them.
         ends = {i for s in job.steps for i in s.params.get("interrupt") or []}
         silent: set[str] | None = None
-        for other, items in self.holding:
-            # Jobs that ran side by side before this leader carry on side by side.
-            if (job.term and other.term) or other.id in ends:
+        for other, items, term in self.holding:
+            # Jobs that ran side by side under an earlier leader carry on side by side.
+            if (job.term and job.term == term) or other.id in ends:
                 continue
-            claim = self._claim(other, items)
+            claim = self._claim(other, items, rescue)
+            if claim is None:
+                # Nobody can tell where it works: nothing is restarted or updated meanwhile.
+                if takes_alone(job):
+                    return unknown()
+                continue
             if other.ended_by:
                 # Its command on a computer that does not answer may take an hour to give
                 # up: that computer is not held for it. What it works on still is.
@@ -349,4 +520,4 @@ class Round:
         return None
 
     def started(self, job: Job, items: frozenset[str]) -> None:
-        self.holding.append((job, items))
+        self.holding.append((job, items, job.term))

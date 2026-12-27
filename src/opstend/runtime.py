@@ -625,6 +625,10 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # The term each job it started had before: who ran side by side under an earlier
+        # leader (`computers.Round`). And the ending time last told of one being ended.
+        self._ran_before: dict[str, int] = {}
+        self._said_end: dict[str, datetime] = {}
         # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
         self._stuck: dict[str, tuple[int, Job, str]] = {}
         # The vulnerability data slot: one change of it at a time, and the key the
@@ -2134,7 +2138,13 @@ class Runtime:
         left = commands.longest() if commands else 0.0
         if not left:
             return None
-        at = utcnow() + timedelta(seconds=left)
+        # The next full minute, and the one said before while it still fits: else the
+        # message would be written anew at every turn of a minute.
+        at = (utcnow() + timedelta(seconds=left + 59)).replace(second=0, microsecond=0)
+        said = self._said_end.get(job_id)
+        if said and abs(at - said) <= timedelta(minutes=1):
+            at = said
+        self._said_end[job_id] = at
         return at.astimezone(ZoneInfo(self.policy.window.timezone)).strftime("%H:%M")
 
     def _interrupted(self) -> list[Job]:
@@ -2165,10 +2175,11 @@ class Runtime:
         secrets = secrets_wait.Round(self.store, openbao, running, utcnow())
         round_ = computers.Round(
             self.store,
-            [(job, self._active[job.id][1]) for job in running],
+            [(job, self._active[job.id][1], self._ran_before.get(job.id, 0)) for job in running],
             interrupted,
             self.reviews.touching(),
             self._command_ends,
+            self.config.node.id,
         )
         # The oldest first, but before them what a restart interrupted (it has run, `term`),
         # then what people approved: they do not queue behind the rules' own jobs.
@@ -2309,6 +2320,7 @@ class Runtime:
             if job.id in secrets.gave_up:  # in the log, as it starts all the same
                 self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             running.append(job)
+            self._ran_before[job.id] = job.term
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
             task.add_done_callback(partial(self._job_done, job.id))
