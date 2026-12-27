@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 # In a node's feature list: it leaves kept secrets alone when such an installation is refused.
 FEATURE = "kept-data"
 KIND = "kept-data"
+# A removal that deleted the data but not the backups, as the person chose it: their ids
+# and the passwords they were made with. Its own entry, not a field of the record, which
+# an earlier version would refuse to read.
+BACKUPS = "kept-backups"
 
 Write = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -76,11 +80,67 @@ async def forget(write: Write, store: Store, workload_id: str) -> None:
         await write({"op": "delete", "kind": KIND, "id": workload_id})
 
 
+async def keep_backups(write: Write, store: Store, record: dict[str, Any]) -> None:
+    """Note the backups of `record` that stay, and the passwords they were made with."""
+    ident = record["id"]
+    data = {
+        "id": ident,
+        "record": record,
+        "secrets": sorted((record.get("secrets") or {}).values()),
+        "backups": sorted(b["id"] for b in store.list("backup") if b.get("workload_id") == ident),
+        "at": datetime.now(UTC).isoformat(),
+    }
+    await write({"op": "put", "kind": BACKUPS, "id": ident, "data": data})
+
+
+async def forget_backups(write: Write, store: Store, workload_id: str) -> None:
+    if store.get(BACKUPS, workload_id) is not None:
+        await write({"op": "delete", "kind": BACKUPS, "id": workload_id})
+
+
+def held_backups(store: Store, workload_id: str) -> set[str]:
+    """The backups a person kept: no retention rule takes them, only the person."""
+    return set((store.get(BACKUPS, workload_id) or {}).get("backups") or [])
+
+
+def _setting(workload_id: str, secret_id: str) -> str:
+    return secret_id.rpartition("-")[0].removeprefix(f"{workload_id}-")
+
+
+def passwords(store: Store, workload_id: str, adapter: str, names: list[str]) -> dict[str, str]:
+    """For an installation under the name of kept backups: the stored secret, per setting
+    of `names`, the backups were made with."""
+    mark = store.get(BACKUPS, workload_id)
+    if not mark or (mark.get("record") or {}).get("adapter") != adapter:
+        return {}
+    return {
+        _setting(workload_id, i): i
+        for i in mark.get("secrets") or []
+        if _setting(workload_id, i) in names and store.get("secret", i) is not None
+    }
+
+
+def other_passwords(store: Store, workload_id: str, backup_id: str) -> list[str]:
+    """The settings whose password the application has another one for than when this
+    kept backup was made."""
+    mark = store.get(BACKUPS, workload_id) or {}
+    if backup_id not in (mark.get("backups") or []):
+        return []
+    now = (store.get("workload", workload_id) or {}).get("secrets") or {}
+    then = set(mark.get("secrets") or [])
+    return sorted(_setting(workload_id, i) for i in now.values() if i not in then)
+
+
 def secrets_of(store: Store, workload_id: str) -> set[str]:
-    """The secrets the kept data was made with."""
+    """The secrets the kept data or the kept backups were made with."""
     found = store.get(KIND, workload_id) or {}
     record = found.get("record") or {}
-    return {*(record.get("secrets") or {}).values(), *(found.get("secrets") or [])}
+    mark = store.get(BACKUPS, workload_id) or {}
+    return {
+        *(record.get("secrets") or {}).values(),
+        *(found.get("secrets") or []),
+        *(mark.get("secrets") or []),
+    }
 
 
 async def drop_draft(write: Write, store: Store, workload_id: str) -> None:
@@ -93,7 +153,8 @@ async def drop_draft(write: Write, store: Store, workload_id: str) -> None:
         if found is not None and found.get("owner") == f"workload/{workload_id}":
             await write({"op": "delete", "kind": "secret", "id": secret_id})
     note = store.get(KIND, workload_id) or {}
-    if (data := note.get("record")) is None:
+    mark = store.get(BACKUPS, workload_id) or {}
+    if (data := note.get("record") or mark.get("record")) is None:
         await write({"op": "delete", "kind": "workload", "id": workload_id})
         await forget(write, store, workload_id)
     else:

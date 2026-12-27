@@ -64,6 +64,14 @@ def goes(store: Store, workload_id: str, purge: bool, backups: bool) -> list[str
                            count=keys))  # fmt: skip
         elif keys:
             out.append(tr("Its passwords and keys stay, so that the backups can be used."))
+        if copies and not backups:
+            out.append(
+                tr(
+                    "To use them, install an application named {name} again, then restore a "
+                    "backup.",
+                    name=w.name,
+                )
+            )
         if machine:
             out.append(
                 tr(

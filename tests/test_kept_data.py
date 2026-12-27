@@ -2,6 +2,7 @@
 happens to a new installation under its name loses the way back to it."""
 
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -354,3 +355,118 @@ async def test_a_kept_machine_on_libvirt_is_reached_over_its_server_as_before(de
     monkeypatch.setattr(guest_reach, "through_host", lambda _w: True)
     said = " ".join(await guest_reach.notes(demo.rt, w, w.host_id))
     assert f"of {server['name']} leads" in said and "vm-vdb" not in said
+
+
+def purged_keeping_backups(demo):
+    """`safe` removed, its data deleted, a backup of it kept."""
+    removed_with_data(demo)
+    old = secrets_of(demo)
+    put(demo, "backup", "b1", {"id": "b1", "workload_id": "safe"})
+    body = {"action": "remove", "purge": True, "backups": False}
+    job = demo.post("/api/workloads/safe/actions", json=body).json()
+    assert "install an application named safe again" in job["steps"][0]["effect"]
+    demo.post(f"/api/jobs/{job['id']}/approve", json={})
+    wait(demo, job["id"])
+    return old
+
+
+def generated(demo, ids):
+    adapter = demo.rt.adapters()["vaultwarden"]
+    names = {s.name for s in adapter.settings if s.generate}
+    return {i for i in ids if i.rpartition("-")[0].removeprefix("safe-") in names}
+
+
+def test_backups_that_were_kept_are_noted_and_stay(demo):
+    old = purged_keeping_backups(demo)
+    assert demo.rt.store.get("backup", "b1") and secrets_of(demo) == old
+    assert set(demo.rt.store.get("kept-backups", "safe")["secrets"]) == old
+
+
+def test_deleting_everything_drops_the_note_about_kept_backups(demo):
+    purged_keeping_backups(demo)
+    job = demo.post("/api/workloads/safe/actions", json={"action": "remove", "purge": True}).json()
+    demo.post(f"/api/jobs/{job['id']}/approve", json={})
+    wait(demo, job["id"])
+    assert demo.rt.store.get("kept-backups", "safe") is None
+
+
+def test_only_backups_kept_are_listed_and_can_be_deleted(demo):
+    purged_keeping_backups(demo)
+    (row,) = demo.get("/api/kept-data").json()
+    assert row["only_backups"] is True and row["backups"] == 1 and row["id"] == "safe"
+    body = {"action": "remove", "purge": True, "backups": True}
+    job = demo.post("/api/workloads/safe/actions", json=body).json()
+    demo.post(f"/api/jobs/{job['id']}/approve", json={})
+    wait(demo, job["id"])
+    assert demo.get("/api/kept-data").json() == []
+
+
+def with_generated_password(demo, **more):
+    request = {"adapter": "quality-guard", "id": "guard", "name": "guard",
+               "environment": "production",
+               "settings": {"public_url": "https://guard.example"}, **more}  # fmt: skip
+    return demo.post("/api/workloads", json=request)
+
+
+def run(demo, job):
+    assert "id" in job, job
+    demo.post(f"/api/jobs/{job['id']}/approve", json={})
+    wait(demo, job["id"])
+
+
+def test_installing_again_takes_the_passwords_the_kept_backups_were_made_with(demo):
+    run(demo, with_generated_password(demo).json())
+    old = demo.rt.store.get("workload", "guard")["secrets"]
+    put(demo, "backup", "b1", {"id": "b1", "workload_id": "guard"})
+    body = {"action": "remove", "purge": True, "backups": False}
+    run(demo, demo.post("/api/workloads/guard/actions", json=body).json())
+    refused = with_generated_password(demo).json()
+    assert "Backups of an earlier guard were kept" in refused["reason"]
+    assert demo.rt.store.get("workload", "guard")["secrets"] == old
+    demo.post(f"/api/jobs/{refused['id']}/reject", json={})
+    kept_record = demo.rt.store.get("workload", "guard")
+    assert kept_record["state"] == "removed" and kept_record["secrets"] == old
+    assert all(demo.rt.store.get("secret", i) for i in old.values())
+    run(demo, with_generated_password(demo).json())
+    assert demo.rt.store.get("workload", "guard")["secrets"] == old
+    assert demo.get("/api/kept-data").json() == []
+
+
+def test_a_restore_warns_of_another_password_than_the_backup_was_made_with(demo):
+    from opstend import actions
+
+    old = {"env": "safe-admin_token-1"}
+    store = demo.rt.store
+    put(demo, "kept-backups", "safe", {"id": "safe", "secrets": ["safe-admin_token-1"],
+                                       "backups": ["b1"]})  # fmt: skip
+    put(demo, "workload", "safe", {"id": "safe", "secrets": old})
+    assert actions._with_other_passwords(store, {"workload": "safe", "backup": "b1"}, "x") == "x"
+    put(demo, "workload", "safe", {"id": "safe", "secrets": {"env": "safe-admin_token-2"}})
+    said = actions._with_other_passwords(store, {"workload": "safe", "backup": "b1"}, "x")
+    assert "another password for: admin_token" in said
+    assert actions._with_other_passwords(store, {"workload": "safe", "backup": "b2"}, "x") == "x"
+
+
+async def test_the_retention_rule_leaves_the_backups_a_person_kept(monkeypatch):
+    from types import SimpleNamespace
+
+    from opstend.workloads import backup_ops
+    from opstend.workloads.backups import Backup
+
+    old = datetime(2026, 1, 1, tzinfo=UTC)
+    records = [
+        Backup(id=f"b{i}", workload_id="mqtt", name="x", kind="scheduled", state="complete",
+               created_at=old + timedelta(days=i), host_id="h", stored_on="h", node_id="n")
+        for i in range(5)
+    ]  # fmt: skip
+    gone: list[str] = []
+    ops = object.__new__(backup_ops.BackupOps)
+    ops.store = SimpleNamespace(get=lambda kind, _i: {"backups": ["b0"]})
+    ops.records = lambda _w: records
+
+    async def discard(backup_id: str) -> None:
+        gone.append(backup_id)
+
+    ops.discard = discard
+    await ops.prune(SimpleNamespace(id="mqtt", backup=SimpleNamespace(keep=3)))
+    assert gone == ["b1"]

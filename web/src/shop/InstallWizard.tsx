@@ -87,7 +87,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const bound = useMemo(() => bindings ?? {}, [bindings]); // one object while unchanged: `request` feeds the preview
 
   const wanted = params.get("kept");
-  const old = (keptData ?? []).find((k) => k.id === id);
+  const old = (keptData ?? []).find((k) => k.id === id && !k.only_backups);
+  const onlyBackups = (keptData ?? []).find((k) => k.id === id && k.only_backups);
   useEffect(() => {
     const back = (keptData ?? []).find((k) => k.id === wanted);
     if (adapter && back) { setId(back.id); setName(back.name); }
@@ -159,6 +160,9 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
       {assessment && <div className="banner"><Link id="install/assessment" name={t("Install the exact images from assessment {id}.", { id: assessment })} to={`/jobs/${encodeURIComponent(assessment)}`} /></div>}
 
+      {onlyBackups && <div className="banner" data-testid="install-backups">
+          <p>{t("Backups of {name} are kept. Install it, then open it and restore one of them.", { name: onlyBackups.name })}</p>
+        </div>}
       {old && (
         <div className="banner" data-testid="install-kept">
           <p>{t("{name} has data kept on {host}. It is installed as it was: the same version, settings and passwords. Change them afterwards.", { name: old.name, host: old.host_name })}</p>

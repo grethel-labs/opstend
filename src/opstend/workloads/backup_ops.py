@@ -30,6 +30,7 @@ from opstend.workloads import (
     backups,
     comeback,
     first_start,
+    kept,
     locations,
     manager,
     outside,
@@ -686,6 +687,7 @@ class BackupOps:
             if doc.get("state") == WorkloadState.REMOVED
             and f"workload/{doc['id']}" not in busy
             and self.store.get(PURGE, doc["id"]) is None
+            and self.store.get(kept.BACKUPS, doc["id"]) is None  # a person kept them
         ]
         if not candidates:
             return []
@@ -699,7 +701,9 @@ class BackupOps:
                 # Stored as UTC ISO times: as text they sort like the times they are.
                 when = str(step.get("finished_at") or job.get("updated_at") or "")
                 if workload_id not in removals or removals[workload_id][0] <= when:
-                    removals[workload_id] = (when, bool(params.get("purge")))
+                    # Without its backups (`backups` False) nothing is left to finish.
+                    purged = bool(params.get("purge")) and params.get("backups", True)
+                    removals[workload_id] = (when, purged)
         adopted = []
         for doc in candidates:
             workload_id = str(doc["id"])
@@ -714,7 +718,9 @@ class BackupOps:
         return adopted
 
     async def prune(self, w: Workload) -> None:
-        for old in backups.expired(self.records(w.id), w.backup.keep):
+        held = kept.held_backups(self.store, w.id)  # a person's, not the rule's to take
+        records = [b for b in self.records(w.id) if b.id not in held]
+        for old in backups.expired(records, w.backup.keep):
             await self.discard(old.id)
 
     async def discard(self, backup_id: str) -> None:

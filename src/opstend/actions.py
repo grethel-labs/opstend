@@ -1291,6 +1291,19 @@ def short_title(action: str, params: dict[str, Any]) -> str:
     return ""
 
 
+def _with_other_passwords(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and a warning where a kept backup was made with other passwords."""
+    others = kept.other_passwords(store, str(p.get("workload") or ""), str(p.get("backup") or ""))
+    if not others:
+        return said
+    warning = tr(
+        "This backup was made with another password for: {names}. The restored data may "
+        "not open with the one set now.",
+        names=", ".join(others),
+    )
+    return joined([said, warning], " ")
+
+
 def _removal_said(store: Store, p: dict[str, Any], workload: str) -> str:
     """What the job that removes an application says: what it does, what goes with it and
     what stays, and that "delete data" also takes the old copy a move left behind."""
@@ -1633,10 +1646,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: secrets_carry.question(
                 p,
-                tr(
-                    "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
-                    workload=w(p),
-                    when=_backup_time(store, p),
+                _with_other_passwords(
+                    store,
+                    p,
+                    tr(
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
+                        workload=w(p),
+                        when=_backup_time(store, p),
+                    ),
                 ),
                 store,
             ),
@@ -3272,10 +3289,11 @@ class DemoBackend:
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
                     s.delete("guest", g["id"])
-            if p.get("purge"):  # its backups go with its data
+            if p.get("purge") and p.get("backups", True):  # its backups go with its data
                 for b in s.list("backup"):
                     if b.get("workload_id") == doc["id"]:
                         s.delete("backup", b["id"])
+                s.delete(kept.BACKUPS, doc["id"])
             doc["state"] = "removed"
             doc["has_data"] = not p.get("purge") and any(
                 x.get("volumes") for x in doc.get("services") or []
@@ -3286,6 +3304,12 @@ class DemoBackend:
                 s.put(kept.KIND, doc["id"], note)
             else:
                 s.delete(kept.KIND, doc["id"])
+            if p.get("purge") and not p.get("backups", True):
+
+                async def put(op: dict[str, Any]) -> None:
+                    s.put(op["kind"], op["id"], op["data"])
+
+                await kept.keep_backups(put, s, doc)
         return {}
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
@@ -4331,6 +4355,7 @@ class LiveBackend:
             doc["has_data"] = False
             await self._save_workload(doc)
             await kept.forget(self.write, self.store, wl.id)
+            await kept.keep_backups(self.write, self.store, doc)
             await comeback.release(self.write, wl.id)
             stay = tr("Its backups and passwords were left as they are.")
             return {NOTE: joined([note[NOTE], stay], " ") if NOTE in note else stay}
@@ -4339,6 +4364,7 @@ class LiveBackend:
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
             await kept.forget(self.write, self.store, wl.id)
+            await kept.forget_backups(self.write, self.store, wl.id)
             await comeback.release(self.write, wl.id)  # nothing is left to hold
             done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
             if NOTE in done and NOTE in note:

@@ -255,7 +255,8 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
             await guest_reach.unreach(rt, w)
             purge = bool(params.get("purge"))
             on: list[str] = []
-            shared = await unmake(rt, w, w.guest, purge=purge, leaving=purge, still_starts=on)
+            keep = {} if purge else {"still_starts": on}  # only a kept machine can
+            shared = await unmake(rt, w, w.guest, purge=purge, leaving=purge, **keep)
             return {"shared": shared, **({"starts": True} if on else {})}
         return {}
     if op in ("removal", "drop_old"):

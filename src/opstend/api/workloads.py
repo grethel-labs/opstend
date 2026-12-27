@@ -634,9 +634,32 @@ def routes(
                     "backups": len(copies),
                     # Its size as the newest backup found it; none is measured otherwise.
                     "bytes": sum(v.get("bytes") or 0 for v in newest.get("volumes") or []),
+                    "only_backups": False,
                 }
             )
-        return found
+        for mark in rt.store.list(kept.BACKUPS):
+            ident = mark["id"]
+            now = rt.store.get("workload", ident)
+            stored = [b for b in rt.store.list("backup") if b.get("id") in mark.get("backups", [])]
+            if not stored or (now and now.get("state") != WorkloadState.REMOVED):
+                continue  # installed again, or all of them deleted: nothing to offer here
+            w = Workload.model_validate(mark["record"])
+            newest = max(stored, key=lambda x: str(x.get("created_at") or ""))
+            found.append(
+                {
+                    "id": ident,
+                    "name": w.name,
+                    "adapter": w.adapter,
+                    "version": w.adapter_version,
+                    "host_name": name_of(rt.store, str(newest.get("stored_on") or w.host_id or "")),
+                    "machine": "",
+                    "since": mark.get("at"),
+                    "backups": len(stored),
+                    "bytes": sum(v.get("bytes") or 0 for v in newest.get("volumes") or []),
+                    "only_backups": True,
+                }
+            )
+        return sorted(found, key=lambda x: str(x["id"]))
 
     @app.get("/api/workloads")
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
@@ -1371,6 +1394,18 @@ def routes(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
         old_ones = await take_lost(w, req, list(values), s)
+        # Backups of an earlier one of this name were kept: a password OpsTend makes
+        # itself stays what they were made with. A typed one is the person's.
+        made = [x.name for x in adapter_def.settings if x.generate and x.name in values]
+        was = kept.passwords(
+            rt.store, w.id, str(w.adapter), [n for n in made if n not in req.secrets]
+        )
+        if was:
+            w.secrets = {
+                env: next((old for n, old in was.items() if i == secret_ids[n]), i)
+                for env, i in w.secrets.items()
+            }
+            old_ones = {**old_ones, **was}
         review_rules.install_default(rt, w)
         for name, value in values.items():
             if name in old_ones:  # the data was made with the old one: that one stays
@@ -1439,6 +1474,18 @@ def routes(
         # one a model prepared.
         reason = sentences(
             [
+                *(
+                    [
+                        tr(
+                            "Backups of an earlier {name} were kept: it gets the passwords "
+                            "they were made with, so that one of them can be restored after "
+                            "the installation.",
+                            name=w.name,
+                        )
+                    ]
+                    if was
+                    else []
+                ),
                 *(
                     [
                         tr(
