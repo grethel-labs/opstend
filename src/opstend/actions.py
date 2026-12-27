@@ -28,6 +28,7 @@ from opstend import (
     hostpower,
     i18n,
     model_release,
+    packages,
     secrets_carry,
     ssh_keys,
 )
@@ -54,6 +55,7 @@ from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
+from opstend.selfmanage import computers
 from opstend.workloads import (
     apply_settings,
     closeoff,
@@ -1404,7 +1406,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 apps=_apps(store, p),
             ),
         ),
-        "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
+        "host.reboot": (
+            Category.POWER,
+            lambda p: hostpower.describe(
+                store,
+                p["host"],
+                h(p),
+                bool(p.get("anyway")),
+                computers.cut_off_by_restart(store, p["host"]) if p.get("anyway") else "",
+            ),
+        ),
         "container.protect": (
             Category.NETWORK,
             lambda p: joined(
@@ -4950,14 +4961,18 @@ class LiveBackend:
             return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
         machine = self.linux[host_id]
         facts = await machine.detect()
-        return await hostpower.start(
-            self.store,
-            self.write,
-            host_id,
-            p["job"],
-            lambda: hostpower.boot_id(machine.runner),
-            lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
-        )
+        try:
+            with inflight.anyway(bool(p.get("anyway"))):
+                return await hostpower.start(
+                    self.store,
+                    self.write,
+                    host_id,
+                    p["job"],
+                    lambda: hostpower.boot_id(machine.runner),
+                    lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
+                )
+        except packages.Busy as exc:  # said on the step, so that a person can insist
+            raise Untouched(exc.args[0], {"refused_by_computer": True}) from exc
 
     def _pve_node(self, host_id: str) -> tuple[Any, str]:
         prefix, _, node = host_id.rpartition(":node:")

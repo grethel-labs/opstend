@@ -2236,6 +2236,30 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         )
         return dump(await rt.engine.preview(job))
 
+    @app.post("/api/jobs/{job_id}/restart-anyway")
+    async def restart_anyway(job_id: str, s: Session = Depends(operator)) -> Any:
+        """For a restart that waits for other work on its computer, or that the computer
+        refused: prepare one that does not wait and is not refused. A person signed in
+        approves it, after seeing what it cuts off."""
+        held = known_job(job_id)
+        steps = [st for st in held.steps if st.action == "host.reboot"]
+        waits = held.state == JobState.SCHEDULED and bool(held.message)
+        refused = held.state == JobState.FAILED and any(
+            st.output.get("refused_by_computer") for st in steps
+        )
+        if len(steps) != 1 or len(held.steps) != 1 or not (waits or refused):
+            raise HTTPException(409, tr("This job is not a restart that something holds up."))
+        host = str(steps[0].params["host"])
+        step = Step(action="host.reboot", params={"host": host, "anyway": True, PERSON: True})
+        job = Job(
+            title=tr("Restart without waiting"),
+            category=held.category,
+            target=held.target,
+            requested_by=s.user,
+            steps=[step],
+        )
+        return dump(await rt.engine.preview(job))
+
     @app.get("/api/events")
     async def events(
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)

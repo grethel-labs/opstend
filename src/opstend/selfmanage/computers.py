@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from opstend import directory, i18n
 from opstend.core.host_names import name_of
-from opstend.core.jobs import Job, Step, StepState
+from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.core.models import NodeState
 from opstend.core.store import Store
 from opstend.directory_vm import DOC as DIRECTORY_VM
@@ -215,6 +215,23 @@ def takes_alone(job: Job) -> bool:
         and not (s.action == "guest.power" and s.params.get("action") in STARTS)
         for s in job.steps
     )
+
+
+def cut_off_by_restart(store: Store, host_id: str) -> str:
+    """For the preview of a restart without waiting: the jobs that work on the computer or
+    on what runs on it right now, each with since when; empty when none does."""
+    computers, found = Computers(store), []
+    for doc in store.list("job"):
+        job = Job.model_validate(doc)
+        running = next((s for s in job.steps if s.state == StepState.RUNNING), None)
+        if running is None or job.state not in (JobState.RUNNING, JobState.VERIFYING):
+            continue
+        claim = computers.claim(job, [job.target])
+        if host_id not in claim.alone | claim.shared:
+            continue
+        since = running.started_at.strftime("%H:%M UTC") if running.started_at else "?"
+        found.append(tr("“{title}” (since {time})", title=job.stored_text("title"), time=since))
+    return ", ".join(str(f) for f in found)
 
 
 class Computers:
@@ -481,6 +498,8 @@ class Round:
         """Why `job` does not start now, or None. Ask only about one that could start: a
         job that holds a computer alone and has to wait keeps it from those after it.
         Raises when its computers cannot be told."""
+        if all(s.action == "host.reboot" and s.params.get("anyway") for s in job.steps):
+            return None  # a person said so, knowing what it cuts off (#972)
         alone = takes_alone(job)
         others = [other for other, _, _ in self.holding] + [other for other, _ in self.reserved]
         if not alone and not any(map(takes_alone, others)):

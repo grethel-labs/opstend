@@ -4,11 +4,14 @@ the other way round (#968)."""
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
+from opstend import hostpower
+from opstend.api.app import build_app
 from opstend.cluster.consensus import Role
 from opstend.config import Config
-from opstend.core.jobs import FunctionAction, Job, JobState, Step
+from opstend.core.jobs import FunctionAction, Job, JobState, NeedsAPerson, Step
 from opstend.core.models import Guest
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.runtime import Runtime
@@ -446,3 +449,72 @@ async def test_a_rescue_waits_only_for_the_computer_a_rollout_is_at(fleet, at):
     await fleet.look()
     assert fleet.runs(rescue) == (at == "elsewhere")
     assert not fleet.runs(plain), "other work waits for the whole rollout"
+
+
+# -- restart without waiting (#972) -----------------------------------------------------------
+
+
+async def test_a_restart_a_person_wants_anyway_does_not_wait_and_takes_the_others_place(fleet):
+    move = await fleet.move(fleet.app("broker", fleet.one), fleet.two)
+    await fleet.look()
+    waiting = await fleet.reboot(fleet.one)
+    await fleet.look()
+    assert not fleet.runs(waiting)
+    forced = await fleet.reboot(fleet.one, anyway=True)
+    await fleet.look()
+    assert fleet.runs(forced) and fleet.runs(move)
+    replaced = fleet.rt.engine.get(waiting.id)
+    assert replaced.state == JobState.CANCELLED and "without waiting" in replaced.message
+
+
+@pytest.mark.parametrize("by", ["policy", "zorec"])
+async def test_only_a_person_lets_a_restart_cut_off_what_runs(fleet, by):
+    job = await fleet.add("host.reboot", f"host/{fleet.one}", by=None, host=fleet.one, anyway=True)
+    auto = await fleet.rt.engine.preview(
+        Job(title="t", category="power", target=job.target,
+            steps=[Step(action="host.reboot", params={"host": fleet.one, "anyway": True})]),
+        auto_approve=True,
+    )  # fmt: skip
+    assert auto.state == JobState.AWAITING_APPROVAL
+    with pytest.raises(NeedsAPerson):
+        await fleet.rt.engine.approve(job.id, by, job.fingerprint)
+
+
+async def test_it_is_offered_for_a_restart_that_waits_or_was_refused_and_nowhere_else(fleet):
+    def held(ident, state, message="", refused=False, steps=None):
+        step = Step(action="host.reboot", params={"host": fleet.one})
+        step.output = {"refused_by_computer": True} if refused else {}
+        job = Job(id=ident, title="t", category="power", target=f"host/{fleet.one}",
+                  steps=steps or [step], message=message)  # fmt: skip
+        job.state = state
+        fleet.rt.store.put("job", ident, job.model_dump(mode="json"))
+
+    held("waits", JobState.SCHEDULED, message="waits for another job")
+    held("refused", JobState.FAILED, refused=True)
+    held("broken", JobState.FAILED)
+    held("due", JobState.SCHEDULED)
+    held("other", JobState.SCHEDULED, "waits", steps=[Step(action="host.patch", params={})])
+    transport = httpx.ASGITransport(app=build_app(fleet.rt))
+    async with httpx.AsyncClient(transport=transport, base_url="https://opstend") as client:
+        client.headers["x-csrf-token"] = (await client.get("/api/session")).json()["csrf"]
+        for ident in ("waits", "refused"):
+            made = await client.post(f"/api/jobs/{ident}/restart-anyway")
+            assert made.status_code == 200, made.text
+            job = made.json()
+            assert job["state"] == "awaiting_approval"
+            [step] = job["steps"]
+            assert step["params"] == {"host": fleet.one, "anyway": True,
+                                      "approved_by_a_person": True}  # fmt: skip
+        for ident in ("broken", "due", "other"):
+            assert (await client.post(f"/api/jobs/{ident}/restart-anyway")).status_code == 409
+
+
+async def test_the_preview_of_a_restart_without_waiting_names_what_it_cuts_off(fleet):
+    move = await fleet.move(fleet.app("broker", fleet.one), fleet.two)
+    await fleet.look()
+    assert fleet.runs(move)
+    said = str(hostpower.describe(fleet.rt.store, fleet.one, "box", True,
+                                  computers.cut_off_by_restart(fleet.rt.store, fleet.one)))  # fmt: skip
+    assert "cut off" in said and "job 1" in said and "UTC" in said
+    assert computers.cut_off_by_restart(fleet.rt.store, fleet.three) == ""
+    assert "cut off" not in str(hostpower.describe(fleet.rt.store, fleet.one, "box"))

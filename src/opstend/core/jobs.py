@@ -127,7 +127,10 @@ PERSON = "approved_by_a_person"
 
 # Steps that wait for a person whenever they carry this parameter, whether or not who
 # made the job set `PERSON`: the engine knows what they do.
-PERSON_WITH = {"opstend.self_update": "interrupt"}  # it ends other people's jobs (#839)
+PERSON_WITH = {
+    "opstend.self_update": "interrupt",  # it ends other people's jobs (#839)
+    "host.reboot": "anyway",  # it cuts off what still works on the computer (#972)
+}
 
 
 def _waits_for_a_person(step: Step) -> bool:
@@ -523,7 +526,27 @@ class Engine:
             job.approved_by = actor
             await self._save(job)
             self.audit.record(actor, "job.approve", job.target, job_id=job_id)
-            return job
+        await self._replaces(job)
+        return job
+
+    async def _replaces(self, job: Job) -> None:
+        """A restart a person wants anyway takes the place of the one still waiting for
+        the same computer: it would restart it a second time."""
+        forced = {
+            s.params.get("host")
+            for s in job.steps
+            if s.action == "host.reboot" and s.params.get("anyway")
+        }
+        if not forced:
+            return
+        for other in self.list(open_only=True):
+            if other.id != job.id and all(
+                s.action == "host.reboot"
+                and s.params.get("host") in forced
+                and not s.params.get("anyway")
+                for s in other.steps
+            ):
+                await self.withdraw(other.id, tr("Replaced by a restart without waiting."))
 
     async def _check_approval(
         self,

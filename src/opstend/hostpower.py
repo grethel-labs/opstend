@@ -77,9 +77,18 @@ def reboot_command(init: str) -> list[str]:
     return ["systemctl", "--no-block", "reboot"]
 
 
-def describe(store: Any, host_id: str, name: str) -> str:
+def describe(store: Any, host_id: str, name: str, anyway: bool = False, cut_off: str = "") -> str:
     """The preview: what happens, and whether it would be refused right now."""
     text = tr("Reboot {h_p}; what runs on it stops until it is back", h_p=name)
+    if anyway:
+        text = tr(
+            "Restart {name} now, even while something still works on it. A job or a package "
+            "installation that runs there is cut off; the package management can be damaged "
+            "by that, and OpsTend repairs it before its next update there.",
+            name=name,
+        )
+        if cut_off:
+            text = tr("{text} Running there now: {jobs}", text=text, jobs=cut_off)
     voters = [n["id"] for n in store.list("node") if n.get("voter")]
     try:
         check_quorum(store, host_id, voters)
