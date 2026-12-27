@@ -69,6 +69,7 @@ from opstend.cluster import (
     follow,
     guest_probe,
     lent_votes,
+    own_address,
     placement,
     quorum,
     retire,
@@ -459,6 +460,7 @@ class Runtime:
         # Where the heartbeats of the other nodes arrive from (see workloads.guest_door).
         self.seen_from: dict[str, str] = {}
         self.doors = guest_door.Doors()
+        self.own_address_note: dict[str, str] = {}  # cluster.own_address
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
@@ -1301,6 +1303,9 @@ class Runtime:
             asyncio.create_task(self._loop(self._follow_data_key, 3.0, leader_only=False))
         )
         if not self.demo:
+            keep = partial(own_address.keep, self)
+            self._tasks.append(asyncio.create_task(self._loop(keep, 60.0, leader_only=False)))
+        if not self.demo:
             self._tasks.append(
                 asyncio.create_task(
                     self._loop(self._watch_restart, 2.0, leader_only=False, without_leader=True)
@@ -1473,6 +1478,7 @@ class Runtime:
                             "web": await webauthority.report(self),
                             "python": selfupdate.runtime(),
                             "update_result": selfupdate.read_result(),
+                            "address_note": self.own_address_note,
                             "restart_waits": self._restart_waits(self.config.node.id),
                             "data_keys": sorted(self.vault.ring),
                             "recovery_copy": next(

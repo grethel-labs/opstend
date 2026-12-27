@@ -1,0 +1,124 @@
+"""The address line of a node's own configuration file, after its address was followed
+(#923): `opstend config-address` as root, asked by the node through its agent. Only that
+line changes. What a person wrote there since stays and is said."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import os
+import re
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+
+from opstend.cluster import addresses
+from opstend.logtext import one_line
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+log = logging.getLogger("opstend.guests")
+
+CONF = Path("/etc/opstend/opstend.yaml")
+OPSTEND = "/opt/opstend/current/bin/opstend"
+WRITTEN = "written-address"  # in the data directory: what the node had written last
+# The `address:` line inside the top-level `node:` block.
+_LINE = re.compile(
+    r"^node:[ \t]*\n(?:(?:[ \t]+.*|[ \t]*#.*)?\n)*?[ \t]+address:[ \t]+"
+    r"(?P<value>[^\s#]+)",
+    re.MULTILINE,
+)
+
+
+def _ipv4(text: str) -> bool:
+    try:
+        ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return True
+
+
+class Request(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    address: str  # confirmed
+    expected: str = ""  # what the file says if nobody touched it
+
+    @field_validator("address")
+    @classmethod
+    def _usable(cls, value: str) -> str:
+        ip = ipaddress.IPv4Address(value)
+        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified:
+            raise ValueError("no node is reached there")
+        return str(ip)
+
+
+def handle(req: Request, path: Path = CONF) -> dict[str, str]:
+    text = path.read_text(encoding="utf-8")
+    found = _LINE.search(text)
+    if found is None:
+        raise RuntimeError("no address line in the node's configuration")
+    value = found["value"].strip("\"'")
+    if value == req.address:
+        return {"state": "same", "file": value}
+    if not _ipv4(value):
+        return {"state": "name", "file": value}
+    if value != req.expected:
+        return {"state": "by_hand", "file": value}
+    start, end = found.span("value")
+    part = path.with_name(path.name + ".part")
+    part.write_text(text[:start] + req.address + text[end:], encoding="utf-8")
+    old = path.stat()
+    os.chmod(part, old.st_mode & 0o7777)
+    os.chown(part, old.st_uid, old.st_gid)
+    part.replace(path)
+    return {"state": "written", "file": req.address}
+
+
+def cli() -> int:
+    if os.geteuid() != 0:
+        print("must run as root", file=sys.stderr)
+        return 1
+    try:
+        req = Request.model_validate_json(sys.stdin.read())
+        print(json.dumps(handle(req)))
+    except (ValidationError, OSError, RuntimeError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def _expected(rt: Runtime, written: Path) -> str:
+    try:
+        return written.read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        moves = json.loads(rt.store.meta("address_moves") or "{}")
+        found = moves.get(rt.config.node.id) or []
+        return str(found[-1][1]) if found else ""
+
+
+async def keep(rt: Runtime) -> None:
+    """On every node: its file follows the confirmed address. A node nobody followed has
+    none and keeps its file to itself."""
+    node_id = rt.config.node.id
+    confirmed = addresses.of(rt.store, node_id, "")
+    if not confirmed:
+        return
+    written = Path(rt.config.data_dir) / WRITTEN
+    body = {"address": confirmed, "expected": _expected(rt, written)}
+    try:
+        done = await rt.runner_for(node_id).run(
+            [OPSTEND, "config-address"], input_data=json.dumps(body).encode(), timeout=30
+        )
+        found = json.loads(done.stdout)
+    except Exception as exc:  # read-only, or an agent of an earlier version
+        log.warning("the configuration keeps the old address: %s", one_line(exc))
+        rt.own_address_note = {"failed": "yes"}
+        return
+    if found.get("state") in ("written", "same"):
+        written.write_text(confirmed, encoding="utf-8")
+    rt.own_address_note = {"by_hand": found["file"]} if found.get("state") == "by_hand" else {}

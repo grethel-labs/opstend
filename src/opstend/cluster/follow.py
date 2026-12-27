@@ -82,28 +82,40 @@ def _refusal(rt: Runtime, node_id: str, old: str, new: str, seen: dict[str, Any]
     return addresses.refusal(new, old, str(seen.get("network", "")), taken)
 
 
+def _wish(rt: Runtime, node_id: str, address: str) -> str:
+    """The address a person wrote into the node's configuration, "" without one."""
+    note = (rt.store.get("node", node_id) or {}).get("address_note") or {}
+    found = str(note.get("by_hand") or "")
+    return found if found != address else ""
+
+
 async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
     node_id, server, old = str(guest["node"]), str(guest["server"]), str(guest["address"])
+    wish = _wish(rt, node_id, old)
     # None: the server cannot be asked (away, or older), which says nothing.
-    if await guest_probe.ask(rt, server, node_id, old) is not False:
+    if not wish and await guest_probe.ask(rt, server, node_id, old) is not False:
         return
     seen = await _seen(rt, workload, guest)
     usable = {
         new: why
         for new in seen.get("addresses", [])
-        if new != old and (why := _refusal(rt, node_id, old, new, seen)) in ("", "other-network")
+        if new != old
+        and wish in ("", new)
+        and (why := _refusal(rt, node_id, old, new, seen)) in ("", "other-network")
     }
     answering = [a for a in usable if await guest_probe.ask(rt, server, node_id, a)]
     if not answering:
         return
     new = answering[0]
-    safe = len(usable) == 1 and not usable[new] and not _flapping(rt, node_id)
+    safe = not wish and len(usable) == 1 and not usable[new] and not _flapping(rt, node_id)
     decision = rt.governor.decide(Category.RESCHEDULE, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
         log.info("%s now answers at %s", one_line(node_id), one_line(new))
         return
     auto = safe and decision.verdict == Verdict.RUN
     params: dict[str, Any] = {"node": node_id, "workload": workload, "old": old, "new": new}
+    if wish:
+        params["wish"] = True  # written by hand: meant also while the old one answers
     if not safe:
         params[PERSON] = True
     await rt.engine.preview(
@@ -120,11 +132,21 @@ async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
         rt.governor.spend(Category.RESCHEDULE, f"node/{node_id}")
 
 
+def too_old(rt: Runtime, node_id: str) -> str:
+    """The server of a machine whose node is missed, where it cannot try addresses yet."""
+    for _, guest in _machines(rt):
+        if guest["node"] == node_id and _missed(rt, node_id):
+            server = rt.store.get("node", str(guest["server"])) or {}
+            if guest_probe.FEATURE not in (server.get("features") or []):
+                return str(guest["server"])
+    return ""
+
+
 async def tick(rt: Runtime) -> None:
     """The leader's look at the machines' nodes it misses."""
     for workload, guest in _machines(rt):
         node_id = str(guest["node"])
-        if not _missed(rt, node_id):
+        if not (_missed(rt, node_id) or _wish(rt, node_id, str(guest["address"]))):
             continue
         if any(
             job.target == f"node/{node_id}" and job.steps[0].action == ACTION
@@ -157,7 +179,8 @@ async def apply(rt: Runtime, params: dict[str, Any], approved_by: str) -> None:
         raise JobError(tr("The machine changed since this was proposed."))
     server = str(guest["server"])
     if guest["address"] == old:  # nothing applied yet: everything is checked again
-        if await guest_probe.ask(rt, server, node_id, old):
+        wish = params.get("wish") is True and approved_by != "policy"
+        if not wish and await guest_probe.ask(rt, server, node_id, old):
             raise JobError(tr("The node answers at its old address again; nothing changed."))
         seen = await _seen(rt, workload, guest)
         why = _refusal(rt, node_id, old, new, seen)

@@ -158,3 +158,14 @@ async def test_the_policy_alone_never_applies_what_needs_a_person(monkeypatch):
     with pytest.raises(JobError, match="person"):
         await follow.apply(rt, params, "policy")
     assert reached == []
+
+
+async def test_an_address_written_by_hand_becomes_a_job_for_a_person(monkeypatch):
+    rt, jobs, reached = fleet(monkeypatch, answering=(OLD, NEW), level=Autonomy.AUTO)
+    node = rt.store.get("node", "opr-mqtt")
+    node.update(state="healthy", address_note={"by_hand": NEW})
+    await follow.tick(rt)
+    one, auto = step(jobs)
+    assert one.params[PERSON] is True and one.params["wish"] is True and not auto
+    await follow.apply(rt, one.params, "labadmin")
+    assert reached == ["mqtt"]

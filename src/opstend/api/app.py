@@ -101,7 +101,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import controllers, rollout, vote_notes, webauthority
+from opstend.cluster import controllers, follow, rollout, vote_notes, webauthority
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -2343,7 +2343,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         not. `open`: the one job opens the server's firewall."""
         found = guest_door.state(rt.store, node_id, rt.raft.leader_id or "")
         if found is None:
-            return {"text": "", "open": False}
+            return {"text": address_said(node_id), "open": False}
         said = {
             "leader": name_of_node(rt.raft.leader_id or ""),
             "node": name_of_node(node_id),
@@ -2363,6 +2363,31 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             **said,
         )
         return {"text": text, "open": found["open"]}
+
+    def address_said(node_id: str) -> str:
+        """What stands in the way of following this node's address (#923), "" if nothing."""
+        node = rt.store.get("node", node_id) or {}
+        note = node.get("address_note") or {}
+        if note.get("by_hand"):
+            return tr(
+                "The configuration file of {node} says {address}; the node is still reached "
+                "at its recorded address.",
+                node=name_of_node(node_id),
+                address=note["by_hand"],
+            )
+        if note.get("failed"):
+            return tr(
+                "{node} could not write its new address into its configuration file.",
+                node=name_of_node(node_id),
+            )
+        server = follow.too_old(rt, node_id)
+        if server:
+            return tr(
+                "{node} may have a new address; update OpsTend on {server} first.",
+                node=name_of_node(node_id),
+                server=name_of_node(server),
+            )
+        return ""
 
     def name_of_node(node_id: str) -> str:
         return str((rt.store.get("node", node_id) or {}).get("name") or node_id)

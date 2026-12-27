@@ -482,6 +482,13 @@ def _restart_waits(found: Any) -> list[str] | None:
     return [_one_line(w)[:200] for w in found[:20]]
 
 
+def _address_note(found: Any) -> dict[str, str]:
+    """What a node says about its configuration file, cut to what is expected."""
+    if not isinstance(found, dict):
+        return {}
+    return {k: _one_line(found[k])[:45] for k in ("by_hand", "failed") if k in found}
+
+
 def _update_result(found: Any) -> dict[str, Any] | None:
     """What a node says about its last update, cut to what is expected."""
     if not isinstance(found, dict):
@@ -972,6 +979,7 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         # A node says what it can do now; an older version says nothing.
         node["features"] = features_of(body.get("features"))
         node["update_result"] = _update_result(body.get("update_result"))
+        node["address_note"] = _address_note(body.get("address_note"))
         node["restart_waits"] = _restart_waits(body.get("restart_waits"))
         node["python"] = _python_of(body.get("python"))
         node["web"] = webauthority.reported(body.get("web"))

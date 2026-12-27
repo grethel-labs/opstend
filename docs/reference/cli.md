@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,directory-vm,core-guest,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -64,6 +64,8 @@ positional arguments:
                         host (JSON on stdin, root)
     guest-forward       pass a port of this server on to a virtual machine it runs with
                         libvirt (JSON on stdin, root)
+    config-address      write this node's followed address into its configuration (JSON
+                        on stdin, root)
     directory-vm        create, finish or remove the Directory's own VM on this Proxmox
                         VE server (JSON on stdin, root)
     core-guest          OpsTend's own container on this Proxmox VE server: make it, move
@@ -414,6 +416,15 @@ options:
 
 ```text
 usage: opstend guest-forward [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend config-address`
+
+```text
+usage: opstend config-address [-h]
 
 options:
   -h, --help  show this help message and exit
