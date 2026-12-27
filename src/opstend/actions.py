@@ -491,6 +491,7 @@ INTERNAL = frozenset(
         "directory.realm",
         "workload.forwarders",
         "workload.own_data",
+        "workload.relocate_resume",  # offered for a cut-off change of the runtime
         "host.update_apps_start",
         "host.update_apps_stop",
         "host.update_check",

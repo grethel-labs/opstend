@@ -94,7 +94,7 @@ BUSY = frozenset(RUNNING_STATES - {WorkloadState.RUNNING})
 NEEDS_THE_APPLICATION = frozenset({
     "workload.deploy", "workload.first_start", "workload.update", "workload.redefine",
     "workload.configure", "workload.rewire", "workload.power", "workload.move",
-    "workload.relocate", "workload.relocate_back", "workload.test", "workload.run_action",
+    "workload.relocate", "workload.relocate_back", "workload.relocate_resume", "workload.test", "workload.run_action",
     "workload.close", "workload.reopen", "workload.network", "workload.forwarders",
     "workload.backup",
     "workload.own_data",
