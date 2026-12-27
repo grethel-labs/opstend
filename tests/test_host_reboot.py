@@ -3,10 +3,11 @@ it is back.
 """
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
-from opstend import hostpower
+from opstend import hostpower, packages
 from opstend.core.store import Store
 
 
@@ -89,6 +90,9 @@ def test_it_gives_up_when_the_machine_does_not_return():
 def test_systemd_and_openrc_get_their_own_command():
     assert hostpower.reboot_command("systemd") == ["systemctl", "--no-block", "reboot"]
     assert hostpower.reboot_command("openrc") == ["reboot"]
+    forced = ["systemctl", "--no-block", "-i", "reboot"]
+    assert hostpower.reboot_command("systemd", anyway=True) == forced
+    assert hostpower.reboot_command("openrc", anyway=True) == ["reboot"]
 
 
 def test_a_needed_reboot_is_proposed_and_waits_for_a_person():
@@ -138,3 +142,20 @@ def test_the_preview_says_when_a_reboot_would_be_refused():
         )
     assert "Not possible now" in hostpower.describe(store, "linux:a", "a")
     assert "Not possible now" not in hostpower.describe(store, "linux:c", "c")
+
+
+async def test_who_holds_up_a_restart_is_read_from_the_table_of_systemd():
+    table = (
+        "WHO            UID USER PID  COMM            WHAT     WHY                 MODE \n"
+        "Backup tool    0   root 77   backup          shutdown a backup is running block\n"
+        "ModemManager   0   root 80   ModemManager    sleep    modems need it      delay\n"
+    )
+
+    class Machine:
+        async def run(self, argv, **kwargs):
+            return SimpleNamespace(code=0, stdout=table)
+
+    assert await hostpower.holders(Machine()) == "Backup tool: a backup is running"
+    said = packages.busy_note({"holder": "Backup tool: a backup is running"})
+    assert "holding up restarts" in said and "Backup tool" in said
+    assert "holding up restarts" in packages.busy_note({"holder": ""})

@@ -139,7 +139,7 @@ from opstend.secrets import MissingKey
 from opstend.security import fleet as security_scan
 from opstend.security import names as security_names
 from opstend.selfmanage import backups as backup_plans
-from opstend.selfmanage import own_update
+from opstend.selfmanage import computers, own_update
 from opstend.settings_index import GROUPS
 from opstend.state import Fleet
 from opstend.updates import host_mode, host_way_back, releases, selfupdate
@@ -1879,6 +1879,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 )
                 steps.append(step)
                 steps += after
+        if not steps:  # no job of nothing for a person to approve
+            raise HTTPException(409, tr("There is nothing to update right now."))
         job = await rt.engine.preview(
             Job(
                 title=trn(
@@ -2104,6 +2106,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         await rt.dispatch()
         return dump(j)
 
+    def waits_for_computer(job: Job) -> bool:
+        """Whether the job waits for other work on a computer, not for a time."""
+        return job.state == JobState.SCHEDULED and computers.says(job)
+
     @app.get("/api/jobs/{job_id}")
     async def job(job_id: str, _: Session = Depends(viewer)) -> dict[str, Any]:
         """One job with its steps and audit events."""
@@ -2111,7 +2117,11 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             j = rt.engine.get(job_id)
         except JobError as exc:
             raise HTTPException(404, str(exc)) from exc
-        return {"job": dump(j), "events": rt.audit.entries(job_id=job_id)}
+        return {
+            "job": dump(j),
+            "events": rt.audit.entries(job_id=job_id),
+            "waits_for_computer": waits_for_computer(j),
+        }
 
     @app.post("/api/jobs/{job_id}/approve")
     async def approve(
@@ -2231,6 +2241,30 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             target=f"node/{node}",
             requested_by=s.user,
             steps=[Step(action="opstend.self_update", params=params)],
+        )
+        return dump(await rt.engine.preview(job))
+
+    @app.post("/api/jobs/{job_id}/restart-anyway")
+    async def restart_anyway(job_id: str, s: Session = Depends(operator)) -> Any:
+        """For a restart that waits for other work on its computer, or that the computer
+        refused: prepare one that does not wait and is not refused. A person signed in
+        approves it, after seeing what it cuts off."""
+        held = known_job(job_id)
+        steps = [st for st in held.steps if st.action == "host.reboot"]
+        waits = waits_for_computer(held)
+        refused = held.state == JobState.FAILED and any(
+            st.output.get("refused_by_computer") for st in steps
+        )
+        if len(steps) != 1 or len(held.steps) != 1 or not (waits or refused):
+            raise HTTPException(409, tr("This job is not a restart that something holds up."))
+        host = str(steps[0].params["host"])
+        step = Step(action="host.reboot", params={"host": host, "anyway": True, PERSON: True})
+        job = Job(
+            title=tr("Restart without waiting"),
+            category=held.category,
+            target=held.target,
+            requested_by=s.user,
+            steps=[step],
         )
         return dump(await rt.engine.preview(job))
 

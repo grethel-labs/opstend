@@ -53,6 +53,8 @@ class Commands:
     leads: Callable[[], bool] | None = None
     heard: Callable[[], bool] | None = None
     job: str = ""
+    # What a command had to say that belongs in the job's result (`note`).
+    notes: list[str] = field(default_factory=list)
     # What the journal was told once: shared with the way back.
     told: set[str] = field(default_factory=set)
 
@@ -130,6 +132,7 @@ def led(leads: Callable[[], bool], heard: Callable[[], bool]) -> Iterator[None]:
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
 _KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
+_ANYWAY: ContextVar[bool] = ContextVar("command_anyway", default=False)
 
 
 def copying_here() -> str:
@@ -175,6 +178,28 @@ def apart() -> Iterator[None]:
         yield
     finally:
         CURRENT.reset(token)
+
+
+def note(sentence: str) -> None:
+    """Something a command did on the way that the job says when it is done."""
+    commands = CURRENT.get()
+    if commands is not None and sentence not in commands.notes:
+        commands.notes.append(sentence)
+
+
+def is_anyway() -> bool:
+    """A person said to go ahead although the computer would refuse (`anyway`)."""
+    return _ANYWAY.get()
+
+
+@contextlib.contextmanager
+def anyway(flag: bool = True) -> Iterator[None]:
+    """For a restart a person approved knowing what it cuts off."""
+    token = _ANYWAY.set(flag)
+    try:
+        yield
+    finally:
+        _ANYWAY.reset(token)
 
 
 def ended() -> bool:

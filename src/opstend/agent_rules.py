@@ -176,6 +176,11 @@ def _exactly(prog: str, *forms: list[str]) -> Rule:
     return rule
 
 
+def _systemctl(args: list[str]) -> None:
+    if args != RESTART_ANYWAY:
+        _rule("systemctl", SYSTEMCTL_OPTIONS, SYSTEMCTL)(args)
+
+
 def _nft(args: list[str]) -> None:
     if args[:1] != ["list"] or not all(NAME.fullmatch(a) for a in args[1:]):
         raise refuse("nft may only list rules through the agent; changes are jobs")
@@ -253,6 +258,9 @@ SYSTEMCTL = {
     "list-units", "list-unit-files", "list-timers", "daemon-reload", "reset-failed",
     "reboot", "kill",
 }  # fmt: skip
+# The restart a person insists on, past systemd's inhibitor locks: only in this form, and
+# only for a request that says so (`agent`).
+RESTART_ANYWAY = ["--no-block", "-i", "reboot"]
 SYSTEMCTL_OPTIONS = {
     **FLAGS(["--no-block", "--now", "-q", "--quiet", "--no-pager", "--all", "-a", "--failed",
              "--plain", "--no-legend", "--value"], False),
@@ -1662,7 +1670,8 @@ RULES: dict[str, Rule] = {
     "checkupdates": _rule("checkupdates", FLAGS(["--nosync"], False)),
     "snapper": _snapper,
     "rpm": _rpm,
-    "systemctl": _rule("systemctl", SYSTEMCTL_OPTIONS, SYSTEMCTL),
+    "systemctl": _systemctl,
+    "systemd-inhibit": _exactly("systemd-inhibit", ["--list", "--no-pager"]),
     "rc-service": _rule("rc-service", {}),
     "rc-update": _rule("rc-update", {}),
     "journalctl": _rule("journalctl", JOURNALCTL_OPTIONS),
