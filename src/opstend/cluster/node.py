@@ -32,7 +32,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 
 from opstend import i18n, tlsgroups
-from opstend.cluster import certificates, datakey, reports, views, webauthority
+from opstend.cluster import certificates, datakey, guest_probe, reports, views, webauthority
 from opstend.cluster.consensus import NotLeader, Role, SnapshotRequest, ViewRequest, VoteRequest
 from opstend.cluster.enrollment import (
     ClusterCA,
@@ -775,6 +775,14 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(503, "the agent of this machine did not answer") from exc
         out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
         return out | ({"stopped": True} if result.stopped else {})
+
+    @app.post(guest_probe.PATH)
+    async def guest_answers(body: dict[str, Any], request: Request) -> dict[str, bool]:
+        """Whether the node in a machine of this server answers at an address (#923)."""
+        if caller(request).node_id != rt.raft.leader_id:
+            raise HTTPException(403, "only the leading node asks this")
+        node_id, address = str(body.get("node") or ""), str(body.get("address") or "")
+        return {"is": await guest_probe.answers(rt, node_id, address)}
 
     @app.post("/cluster/commands")
     async def commands(body: dict[str, Any]) -> dict[str, Any]:

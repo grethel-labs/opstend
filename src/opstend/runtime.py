@@ -66,6 +66,7 @@ from opstend.cluster import (
     certificates,
     datakey,
     discovery,
+    guest_probe,
     lent_votes,
     placement,
     quorum,
@@ -228,6 +229,7 @@ UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 FEATURES = [
     "fence",
     guest_door.FEATURE,
+    guest_probe.FEATURE,
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,
@@ -456,6 +458,7 @@ class Runtime:
         # Where the heartbeats of the other nodes arrive from (see workloads.guest_door).
         self.seen_from: dict[str, str] = {}
         self.doors = guest_door.Doors()
+        self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
         if joined.get("peers") and not self.store.meta("peers"):
