@@ -4304,6 +4304,7 @@ class Runtime:
         if not scope:
             return
         self._tell_reach()
+        own_address.report(self)
         snapshot = await self.integrations.collect_own()
         me = self.store.get("node", self.config.node.id) or {}
         labels = me.get("labels", self.config.node.labels)

@@ -127,6 +127,18 @@ async def keep(rt: Runtime) -> None:
         rt.own_address_note = {**rt.own_address_note, "boot_rules": "failed"}
 
 
+def report(rt: Runtime) -> None:
+    """What this process reports of its own machine, until it starts again with the file:
+    the confirmed address. Asked before every report, so that the old one never comes back."""
+    confirmed = addresses.of(rt.store, rt.config.node.id, "")
+    if not confirmed:
+        return
+    for host_id in rt.integrations.local:
+        linux = rt.integrations.linux[host_id]
+        if linux.address == rt.config.node.address:
+            linux.address = confirmed
+
+
 async def _follow(rt: Runtime) -> None:
     """On every node: its file follows the confirmed address. A node nobody followed has
     none and keeps its file to itself."""
@@ -137,11 +149,7 @@ async def _follow(rt: Runtime) -> None:
         written.unlink(missing_ok=True)
         rt.own_address_note = {}
         return
-    # What this process reports of its own machine, until it starts again with the file.
-    for host_id in rt.integrations.local:
-        linux = rt.integrations.linux[host_id]
-        if linux.address == rt.config.node.address:
-            linux.address = confirmed
+    report(rt)
     body = {"address": confirmed, "expected": _expected(rt, written)}
     try:
         done = await rt.runner_for(node_id).run(

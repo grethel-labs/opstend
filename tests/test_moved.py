@@ -147,6 +147,31 @@ async def test_a_moved_node_is_followed_after_it_stayed_there(fleet):
     await follow.apply(f.rt, job.steps[0].params, "policy")  # the next leader runs it again
 
 
+async def test_applications_that_listen_on_the_old_address_are_set_up_again(fleet):
+    f = fleet()
+    ports = [{"ports": [{"container": 80}]}]
+    f.docs["node"][1]["host_id"] = "linux:b"
+    f.docs["host"] = [{"id": "linux:b", "address": B}]
+    running = {"host_id": "linux:b", "state": "running", "services": ports}
+    f.docs["workload"] = [
+        {"id": "web", **running},
+        {"id": "stopped", **running, "state": "stopped"},
+        {"id": "everywhere", **running, "listen_all": True},
+        {"id": "own", **running, "address": "10.1.0.90"},
+        {"id": "quiet", **running, "services": [{"ports": []}]},
+        {"id": "other", **running, "host_id": "linux:c"},
+    ]
+    f.move("node-b", B2)
+    await f.report("node-b", B2)
+    f.age()
+    await f.report("node-b", B2)
+    job = f.jobs[0][0]
+    assert [s.action for s in job.steps] == ["cluster.follow_address", "workload.deploy"]
+    assert job.steps[1].params == {"workload": "web", "host": "linux:b"}
+    await follow.apply(f.rt, job.steps[0].params, "policy")
+    assert f.rt.store.get("host", "linux:b")["address"] == B2  # before it reports itself
+
+
 async def test_nodes_that_swapped_addresses_are_one_job(fleet):
     f = fleet()
     f.at = {A: "node-a", C: "node-b", B: "node-c"}
