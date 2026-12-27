@@ -145,3 +145,17 @@ async def test_a_preview_waits_shortly_and_asks_a_silent_server_only_once(monkey
     for _ in range(3):
         assert await quick("n-a", {"name": "vm-wiki"}) == {"exists": False}
     assert asked == ["n-a"]
+
+
+async def test_what_a_preview_remembered_is_forgotten_after_its_moment(monkeypatch):
+    async def none(server, request):
+        return {"exists": False}
+
+    now = [1000.0]
+    monkeypatch.setattr(lost.time, "monotonic", lambda: now[0])
+    seen: lost.Seen = {}
+    quick = lost.shortly(none, seen)
+    await quick("n-a", {"name": "vm-old"})
+    now[0] += lost.REMEMBER_S + 1
+    await quick("n-a", {"name": "vm-new"})
+    assert list(seen) == [("n-a", "vm-new")]

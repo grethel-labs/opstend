@@ -91,6 +91,8 @@ def shortly(ask: Ask, seen: Seen) -> Ask:
                 answer = await asyncio.wait_for(ask(server, request), PREVIEW_WAIT_S)
             except Exception:
                 answer = None
+            for old in [k for k, (at, _) in seen.items() if now - at > REMEMBER_S]:
+                del seen[old]
             seen[key] = (now, answer)
         return seen[key][1] or {"exists": False}
 
