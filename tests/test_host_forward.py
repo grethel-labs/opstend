@@ -81,7 +81,10 @@ class Machine:
         if argv[1:] == ["show", "added"]:
             said = ["Added user rules (see 'ufw status' for running firewall):"]
             for (to, port), (action, comment) in self.rules.items():
+                to, _, sender = to.partition("<")
                 where = f"{port}/tcp" if to == "any" else f"to {to} port {port} proto tcp"
+                if sender:
+                    where = f"from {sender} to {to} port {port} proto tcp"
                 note = f" comment '{comment}'" if comment else ""
                 said.append(f"ufw {action} {where}{note}")
             return "\n".join(said) + "\n"
@@ -91,6 +94,8 @@ class Machine:
         action, spec = rest[0], rest[1:]
         comment = spec[spec.index("comment") + 1] if "comment" in spec else ""
         to, port = spec[spec.index("to") + 1], int(spec[spec.index("port") + 1])
+        if "from" in spec and spec[spec.index("from") + 1] != "any":
+            to += "<" + spec[spec.index("from") + 1]
         if delete:
             if isinstance(self.rules, set):  # the machine switched to firewalld meanwhile
                 return "Rule deleted\n"
@@ -429,3 +434,25 @@ def test_the_firewall_opens_for_a_node_only_when_allowed_to(store, firewall):
     hf.handle(node_request("node-close"), machine, store)
     assert not machine.rules
     assert machine.lines("podman rm")[-1].endswith("opstend-node-opr-mqtt")
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+def test_the_firewall_lets_only_the_fleets_addresses_reach_a_nodes_port(store, firewall):
+    machine = Machine(firewall)
+    hf.handle(node_request(), machine, store)
+    said = str(machine.rules)
+    # IPv6 senders cannot arrive at an IPv4 address: no rule of theirs
+    assert "10.0.0.1" in said and "10.0.0.2" in said and "fd00::2" not in said
+    hf.handle(node_request(listen_port=47500, sources=["10.0.0.1", "10.0.0.3"]), machine, store)
+    said = str(machine.rules)
+    assert "10.0.0.3" in said and "10.0.0.2" not in said
+    hf.handle(node_request("node-close"), machine, store)
+    assert not machine.rules and json.loads(store.read_text()) == {}
+
+
+def test_a_senders_rule_the_person_had_stays(store):
+    theirs = {("10.0.0.1<10.0.0.2", 47500): ("allow", "mine")}
+    machine = Machine("ufw", rules=theirs)
+    hf.handle(node_request(), machine, store)
+    hf.handle(node_request("node-close"), machine, store)
+    assert machine.rules == theirs

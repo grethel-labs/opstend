@@ -10,6 +10,7 @@ from pydantic import SecretStr
 
 from opstend import directory_vm, libvirt_vm
 from opstend.cluster.enrollment import ClusterCA
+from opstend.core.jobs import JobError
 from opstend.workloads import guest_door
 from opstend.workloads.backends import libvirt_vm as lv
 
@@ -87,6 +88,10 @@ def test_the_secrets_are_not_shown_by_the_request():
 class Rt:
     def __init__(self, fail=""):
         self.asked, self.writes, self.fail = [], [], fail
+        self.features = [guest_door.FEATURE]
+        self.store = SimpleNamespace(
+            get=lambda kind, key: {"id": key, "name": "server1", "features": self.features}
+        )
 
     async def join_token(self):
         return TOKEN
@@ -145,3 +150,12 @@ def test_a_setup_that_breaks_off_leaves_no_token_that_still_works(monkeypatch):
         asyncio.run(made(fleet))
     assert rt.writes == [{"op": "delete", "kind": "join_token", "id": "hash"}]
     assert TOKEN not in json.dumps(rt.writes)
+
+
+def test_a_server_of_an_earlier_version_is_refused_before_anything_is_made(monkeypatch):
+    rt = Rt()
+    rt.features = []
+    fleet, _ = server_fleet(monkeypatch, rt)
+    with pytest.raises(JobError, match="Update OpsTend on server1"):
+        asyncio.run(fleet.on_server("n1", {"action": "create"}, 1))
+    assert rt.asked == []

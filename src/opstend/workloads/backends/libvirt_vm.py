@@ -94,6 +94,11 @@ class ServerFleet(RuntimeFleet):
         self, server: str, request: dict[str, Any], timeout: float
     ) -> dict[str, Any]:
         if request.get("action") == "create":
+            from opstend.workloads import guest_door
+
+            if not guest_door.can(self.rt.store, server):
+                name = str((self.rt.store.get("node", server) or {}).get("name") or server)
+                raise JobError(tr("Update OpsTend on {host} first.", host=name))
             self._server, self._name = server, str(request.get("name") or "")
         return await super().on_server(server, request, timeout)
 

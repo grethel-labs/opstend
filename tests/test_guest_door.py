@@ -33,7 +33,8 @@ def node(name, address, **more):
 
 def fleet(monkeypatch, *, answer=None):
     vm = node("opr-mqtt", "192.168.122.50", labels={"role": "guest-vm"})
-    nodes = [node("server", "10.0.0.1"), node("other", "10.0.0.2"), vm]
+    server = node("server", "10.0.0.1", features=[guest_door.FEATURE])
+    nodes = [server, node("other", "10.0.0.2"), vm]
     guest = {"kind": "libvirt-vm", "node": "opr-mqtt", "server": "server",
              "address": "192.168.122.50"}  # fmt: skip
     store = Store(
@@ -169,3 +170,10 @@ async def test_the_job_that_makes_a_machine_names_the_port_it_opens_for_the_flee
     )  # fmt: skip
     said = " ".join(str(line) for line in await guest_reach.notes(rt, app, "linux:server"))
     assert "47500" in said and "server1" in said and "addresses of your nodes only" in said
+
+
+async def test_a_server_of_an_earlier_version_is_left_alone(monkeypatch):
+    rt, asked = fleet(monkeypatch)
+    rt.store.kinds["node"][0]["features"] = []
+    await guest_door.reconcile(rt)
+    assert asked == []

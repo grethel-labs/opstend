@@ -226,6 +226,7 @@ UI_ACTIONS = ["deploy.analyze", "rollout.plan"]
 # What this version does that the rest of the cluster relies on.
 FEATURES = [
     "fence",
+    guest_door.FEATURE,
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,

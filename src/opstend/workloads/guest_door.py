@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.guests")
 
 META = "node_doors"
+FEATURE = "guest-door"  # in a node's feature list: it passes cluster ports on to its machines
 
 
 def guests_behind_nat(store: Any) -> dict[str, dict[str, Any]]:
@@ -83,6 +84,10 @@ def _sources(
     return sorted(found)
 
 
+def can(store: Any, server: str) -> bool:
+    return FEATURE in ((store.get("node", server) or {}).get("features") or [])
+
+
 def _records(store: Any) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = json.loads(store.meta(META) or "{}")
     return found
@@ -122,6 +127,8 @@ async def _keep(
 ) -> None:
     guest, old = guests[node_id], _records(rt.store).get(node_id) or {}
     server = str(guest["server"])
+    if not can(rt.store, server):  # an earlier version, until it is updated
+        return
     listen = _listen(str((rt.store.get("node", server) or {}).get("address") or ""))
     if not listen:
         log.warning("no IPv4 address for the server of %s", one_line(node_id))
