@@ -43,6 +43,7 @@ from opstend.workloads import (
     declined,
     first_start,
     guest_reach,
+    kept,
     holdback,
     host_ufw,
     manager,
@@ -1032,9 +1033,7 @@ def routes(
         except HTTPException:
             # What was staged before goes again: nothing stays half prepared.
             for w in staged:
-                for secret_id in set(w.secrets.values()):
-                    await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
-                await rt.write({"op": "delete", "kind": "workload", "id": w.id})
+                await kept.drop_draft(rt.write, rt.store, w.id)
             raise
         first = staged[0].id if staged else ""
         return await job(title, f"workload/{first}", [*steps, *then], s.user,
@@ -1186,6 +1185,7 @@ def routes(
             if name in sources:  # found by the lookup: where, never the value
                 doc["source"] = sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
+        await kept.remember(rt.write, rt.store, rt.store.get("workload", w.id))
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
@@ -2028,6 +2028,7 @@ def routes(
                 # Removed with its data kept: its own machine still holds that data.
                 prod.guest, prod.runtime = previous.guest, previous.runtime
                 prod.host_id = previous.host_id
+            await kept.remember(rt.write, rt.store, original)
             await rt.write(
                 {
                     "op": "put",

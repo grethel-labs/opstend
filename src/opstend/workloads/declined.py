@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
+from opstend.workloads import kept
 from opstend.workloads.models import WorkloadState
 
 if TYPE_CHECKING:
@@ -34,16 +35,13 @@ def waiting_jobs(rt: Runtime, workload_id: str, *, besides: str = "") -> list[Jo
 
 
 async def discard(rt: Runtime, workload_id: str) -> bool:
-    """Clear away a draft that never started, with the secrets sealed for it. False when
-    there is none to clear (it started, or is not a draft)."""
+    """Clear away a draft that never started, with the secrets sealed for it; a removed
+    application it was written over comes back. False when there is none to clear (it
+    started, or is not a draft)."""
     doc = rt.store.get("workload", workload_id)
     if doc is None or not never_started(doc):
         return False
-    for secret_id in sorted(set((doc.get("secrets") or {}).values())):
-        found = rt.store.get("secret", secret_id)
-        if found is not None and found.get("owner") == f"workload/{workload_id}":
-            await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
-    await rt.write({"op": "delete", "kind": "workload", "id": workload_id})
+    await kept.drop_draft(rt.write, rt.store, workload_id)
     return True
 
 
