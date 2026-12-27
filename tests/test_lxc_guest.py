@@ -462,6 +462,39 @@ def test_a_container_that_does_not_start_says_why(host: Host):
     assert "Failed to setup mount entries" in said and "../src/" not in said
 
 
+def test_a_new_volume_is_empty_as_the_software_expects_it(host: Host):
+    """A new ext4 volume carries `lost+found`; databases refuse such a folder."""
+    run = host.run
+
+    def mounting(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "mount"]:
+            data = host.ctx.lxc_dir / argv[2] / "rootfs" / "data"
+            (data / "lost+found").mkdir(parents=True)
+        return run(argv, **kw)
+
+    host.ctx.run = mounting
+    deploy(host, unit())
+    assert not (host.ctx.lxc_dir / "9700" / "rootfs" / "data" / "lost+found").exists()
+
+
+def test_a_program_that_ends_at_once_is_quoted_without_the_passwords(host: Host):
+    run = host.run
+
+    def ending(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            log = host.ctx.log(int(argv[2]))
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("find: /data: Permission denied for s3cret-value-of-the-key\n")
+            return g.Out(255, "", "DEBUG    terminal - x.c:f:1 - noise\nlxc-info: 9700: gone\n")
+        return run(argv, **kw)
+
+    host.ctx.run = ending
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    assert "find: /data: Permission denied for ***" in str(why.value)
+    assert "s3cret" not in str(why.value)
+
+
 def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
     cache = host.tmp / "vz" / "template" / "cache"
     cache.mkdir(parents=True, exist_ok=True)

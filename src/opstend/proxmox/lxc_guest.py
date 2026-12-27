@@ -1225,6 +1225,9 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 owner = (max(0, st.st_uid - base), max(0, st.st_gid - base)) \
                     if st.st_uid >= base else (uid, gid)  # fmt: skip
             ctx.chown(str(place), base + owner[0], base + owner[1])
+            # A new ext4 volume carries an empty `lost+found`, which databases refuse.
+            with contextlib.suppress(OSError):
+                (place / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
     # Raw options, only root writes them.
@@ -1375,21 +1378,36 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
             _start(ctx, int(e["vmid"]))
 
 
-def _why_not(log: str) -> str:
-    """The first causes a failed start names in LXC's log, short enough to be passed on."""
+def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
+    """Why a start failed, short enough to be passed on: the first causes LXC's log names,
+    else the last lines the program itself wrote, its passwords left out."""
     said = [
         line.split(" - ", 1)[1].split(" - ", 1)[1]
         for line in log.splitlines()
         if line.startswith("ERROR ") and line.count(" - ") >= 2
     ]
-    return "; ".join(dict.fromkeys(said[:2]))[:260] or log.strip()[-260:]
+    if said:
+        return "; ".join(dict.fromkeys(said[:2]))[:260]
+    wrote = ""
+    with contextlib.suppress(OSError), ctx.log(vmid).open("rb") as f:
+        f.seek(printed)
+        wrote = f.read()[-8192:].decode(errors="replace")
+    meta = read_meta(ctx, vmid) or {}
+    if wrote and meta:
+        held = secret_dir(ctx, str(meta["workload"]), str(meta["unit"]))
+        for path in sorted(held.rglob("*")):
+            if path.is_file() and (value := path.read_text(errors="replace").strip()):
+                wrote = wrote.replace(value, "***")
+    lines = " | ".join(x.strip() for x in wrote.splitlines() if x.strip())
+    return lines[-260:] or log.strip()[-260:]
 
 
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
+        printed = ctx.log(vmid).stat().st_size if ctx.log(vmid).exists() else 0
         done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
         if done.code != 0:
-            raise Failed(f"pct start {vmid}: {_why_not(done.err + done.out)}")
+            raise Failed(f"pct start {vmid}: {_why_not(ctx, vmid, done.err + done.out, printed)}")
 
 
 # --- actions ------------------------------------------------------------------------------------
