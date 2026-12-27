@@ -128,3 +128,13 @@ async def test_a_state_left_by_an_earlier_version_is_said_and_nothing_is_started
     assert store.get("workload", "notes")["state"] == "failed"
     assert "cut off" in store.get("workload", "notes")["message"]
     assert not [x for x in log if "podman create" in x or "podman start" in x]
+
+
+async def test_an_unreachable_host_does_not_stop_the_rest_of_the_tidying_up(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    doc = store.get("workload", "notes")
+    store.put("workload", "away", doc | {"id": "away", "state": "backing-up", "host_id": "linux:z"})
+    store.put("workload", "notes", doc | {"state": "updating"})
+    await ops.recover(set())
+    assert store.get("workload", "away")["state"] == "backing-up", "tried again later"
+    assert store.get("workload", "notes")["state"] == "failed"

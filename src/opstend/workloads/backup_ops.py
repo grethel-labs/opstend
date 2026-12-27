@@ -1607,11 +1607,15 @@ class BackupOps:
                 await self._state(doc["id"], WorkloadState.STOPPED)
             elif doc.get("state") == WorkloadState.BACKING_UP:
                 # The copy may have left it stopped.
-                w = self.workload(doc["id"])
-                runner = self.side(w.host_id or "")[0].runner
-                backend = backend_for(w)
-                for name in backend.units(w):
-                    await backend.start_all(runner, [name], check=False)
+                try:
+                    w = self.workload(doc["id"])
+                    runner = self.side(w.host_id or "")[0].runner
+                    backend = backend_for(w)
+                    for name in backend.units(w):
+                        await backend.start_all(runner, [name], check=False)
+                except Exception:  # its host is out of reach: the next round tries again
+                    log.warning("could not start %s again", doc["id"], exc_info=True)
+                    continue
                 await self._state(w.id, WorkloadState.RUNNING)
             elif doc.get("state") == WorkloadState.RESTORING:
                 await self._state(
