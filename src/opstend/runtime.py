@@ -2377,6 +2377,8 @@ class Runtime:
 
     def _job_done(self, job_id: str, task: asyncio.Task[Any]) -> None:
         self._active.pop(job_id, None)
+        self._ran_before.pop(job_id, None)
+        self._said_end.pop(job_id, None)
         if task.cancelled():
             return
         if task.exception() is not None:

@@ -449,7 +449,10 @@ class Round:
 
     def _claim(self, job: Job, items: frozenset[str], now: bool) -> Claim | None:
         """What a job that holds its computers holds; None when that cannot be told.
-        `now`: only the computer of the step it is at (a rollout takes one after another)."""
+        `now`: only the computer of the step it is at (a rollout takes one after another).
+        A later step may then restart where a rescue still runs. That is meant: a rescue
+        must not wait for a whole rollout, and the rollout of OpsTend restarts only the
+        service there, after waiting for the jobs that run."""
         if (job.id, now) not in self._claims:
             try:
                 steps = None
