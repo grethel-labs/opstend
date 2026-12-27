@@ -1537,6 +1537,7 @@
  "Goes to": "Geht an",
  "Going back failed and the application stays in its new place: {error}": "Das Zurückholen ist fehlgeschlagen, die Anwendung bleibt am neuen Ort: {error}",
  "Going back to its old place was cut off. The application stays in its new place; go back again when you want to.": "Die Rückkehr an den alten Ort wurde abgebrochen. Die Anwendung bleibt am neuen Ort; kehre erneut zurück, wann du möchtest.",
+ "Going back to its old place was cut off. The old copy is stopped; the application then runs on {host} in its new place, with its data. You can go back again afterwards.": "Die Rückkehr an den alten Ort wurde abgebrochen. Die alte Kopie wird angehalten; die Anwendung läuft dann auf {host} am neuen Ort, mit ihren Daten. Danach kannst du erneut zurückkehren.",
  "Gone at the source": "An der Quelle weg",
  "Google Gemini API key": "Google-Gemini-API-Schlüssel",
  "Grant": "Freigeben",

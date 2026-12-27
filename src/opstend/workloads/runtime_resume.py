@@ -77,10 +77,13 @@ async def _stop(ops: Any, w: Workload, *, force: bool) -> None:
     except Exception as exc:
         log.info("could not stop %s in its %s place: %s", w.id, runtime_of(w), exc)
     if force and w.guest and ops.guests is not None:
-        definition = w.model_dump(mode="json")
-        await ops.guests("unmake", {"workload": w.id, "definition": definition, "purge": False})
+        await _unmake(ops, w, purge=False)
         return
-    raise StillRuns(
+    raise _still_runs(ops, w)
+
+
+def _still_runs(ops: Any, w: Workload) -> StillRuns:
+    return StillRuns(
         tr(
             "It could not be made sure that {name} no longer runs on {host}, so it was not "
             "started a second time.",
@@ -88,6 +91,14 @@ async def _stop(ops: Any, w: Workload, *, force: bool) -> None:
             host=name_of(ops.store, w.host_id or ""),
         )
     )
+
+
+async def _unmake(ops: Any, w: Workload, *, purge: bool) -> None:
+    definition = w.model_dump(mode="json")
+    params = {"workload": w.id, "definition": definition, "purge": purge}
+    done = await ops.guests("unmake", params)
+    if done and done.get("shared"):  # another application's machine too: left as it is
+        raise _still_runs(ops, w)
 
 
 async def _start(ops: Any, w: Workload, *, running: bool) -> None:
@@ -112,8 +123,11 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     before, after = _sides(mark)
     notes: list[str] = []
     record = None
+    switched = ops.store.get("workload", mark.id).get("runtime", "")
     if _made(mark):
-        if mark.ran or not mark.since:  # it may hold data of its own: that stays
+        if (
+            mark.ran or not mark.since or switched != before.runtime
+        ):  # it may hold data of its own: that stays
             await _stop(ops, after, force=force)
             if after.address:
                 side = ops.side(after.host_id or "")[0]
@@ -158,10 +172,13 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
 async def _remove_new(ops: Any, after: Workload) -> None:
     """The new place goes with the half copied data: nothing of it ever ran."""
     if after.guest and ops.guests is not None:
-        definition = after.model_dump(mode="json")
-        await ops.guests("unmake", {"workload": after.id, "definition": definition, "purge": True})
+        await _unmake(ops, after, purge=True)
         return
-    await backend_for(after).remove(after, ops.side(after.host_id or "")[0].runner, purge=True)
+    backend = backend_for(after)
+    runner = ops.side(after.host_id or "")[0].runner
+    await backend.remove(after, runner, purge=True)
+    if await backend.states(runner, backend.units(after), timeout=60, strict=True):
+        raise _still_runs(ops, after)
 
 
 async def stay(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
@@ -261,9 +278,25 @@ def _title(name: str, keep: str) -> str:
     return tr("Take {name} back to its old place", name=name)
 
 
+def _places(mark: comeback.Mark) -> list[str]:
+    """What a person may choose. `NEW` is the place in the new runtime: kept only where
+    the last copy was finished (`ran`), and the only choice for a cut-off way back, whose
+    old copy is half written."""
+    if mark.back:
+        return [NEW]
+    return [OLD, NEW] if mark.ran and _made(mark) else [OLD]
+
+
 def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
     """What the job does, and what may be lost with it: said before anybody approves."""
     before, after = _sides(mark)
+    if mark.back:
+        return tr(
+            "Going back to its old place was cut off. The old copy is stopped; the "
+            "application then runs on {host} in its new place, with its data. You can go "
+            "back again afterwards.",
+            host=name_of(rt.store, before.host_id or ""),
+        )
     said = [
         tr(
             "A change of its runtime was cut off. The place it was not meant to stay in is "
@@ -298,8 +331,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
         if not mark.asks:
             continue
         name = str(mark.before.get("name") or mark.id)
-        places = [OLD, *([NEW] if _made(mark) and not mark.back else [])]
-        for keep in places:
+        for keep in _places(mark):
             offers.append(
                 {
                     "category": Category.DEPLOY,
@@ -332,9 +364,10 @@ class Resume:
 
     def _mark(self, params: dict[str, Any]) -> comeback.Mark:
         found = self.rt.store.get(comeback.RUNTIME, str(params.get("workload", "")))
-        if found is None or params.get("keep") not in (NEW, OLD):
+        mark = comeback.Mark.model_validate(found) if found is not None else None
+        if mark is None or params.get("keep") not in _places(mark):
             raise JobError(tr("No change of its runtime is waiting to be settled."))
-        return comeback.Mark.model_validate(found)
+        return mark
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         return _what(self.rt, self._mark(params), str(params["keep"]))
@@ -348,10 +381,10 @@ class Resume:
             raise JobError(
                 tr("Commands of the job that was cut off may still be running. Try again later.")
             )
-        if params["keep"] == NEW:
-            await finish(ops, mark, force=True)
-        elif mark.back:
+        if mark.back:
             await stay(ops, mark, force=True)
+        elif params["keep"] == NEW:
+            await finish(ops, mark, force=True)
         else:
             await go_back(ops, mark, force=True)
         await comeback.release(self.rt.write, mark.id)

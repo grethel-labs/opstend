@@ -58,7 +58,7 @@ class World:
 
     def __init__(self, store, monkeypatch, *, running: set[str]):
         self.store, self.running, self.made = store, set(running), {"linux:a", "linux:vm"}
-        self.vault = None
+        self.vault, self.stuck, self.shared = None, set(), []
         self.always, self.steps, self.cut_at, self.away = set(running), [], None, set()
         world = self
 
@@ -79,6 +79,9 @@ class World:
 
             async def states(self, runner, names, **_):
                 world.reach(runner.host)
+                if runner.host not in world.made or runner.host in world.stuck:
+                    there = runner.host in world.stuck
+                    return {n: SimpleNamespace(running=True) for n in names} if there else {}
                 return {n: SimpleNamespace(running=runner.host in world.running) for n in names}
 
             async def remove(self, w, runner, *, purge):
@@ -119,6 +122,8 @@ class World:
 
     async def guests(self, op, params):
         self.step(op, "server", params.get("purge"))
+        if op == "unmake" and self.shared:
+            return {"shared": self.shared}
         if op == "unmake":
             self.running.discard("linux:vm")
             self.always.discard("linux:vm")
@@ -126,6 +131,7 @@ class World:
                 self.made.discard("linux:vm")
 
     async def write(self, command):
+        self.step("write", "server", command["op"], command["kind"])
         self.store.apply(command)
 
     async def _put(self, w):
@@ -182,7 +188,8 @@ async def test_a_switched_change_without_its_record_gets_one(monkeypatch):
     found = found.model_copy(update={"hold_days": 7})
     await runtime_resume.settle(world, found)
     record = store.get(relocate.KIND, "notes")
-    assert record["state"] == "held" and record["from_host"] == "linux:a" and not world.steps
+    assert record["state"] == "held" and record["from_host"] == "linux:a"
+    assert [x[0] for x in world.steps] == ["write"]  # only the record: nothing is touched
 
 
 async def test_a_cut_off_way_back_stays_in_the_new_place(monkeypatch):
@@ -271,3 +278,66 @@ def test_a_restart_beside_a_cut_off_move_is_said_to_need_a_look(monkeypatch):
     store.put(comeback.KIND, "notes", {"other": "linux:b"})
     said = actions._beside_a_cut_off_move(store, {"workload": "notes", "action": "restart"}, "X")
     assert "nothing of the application runs on" in said
+
+
+@pytest.mark.parametrize("keep", ["old", "new"])
+async def test_a_click_cut_off_after_any_step_can_be_approved_again(monkeypatch, keep):
+    cuts = set()
+    for at in range(30):
+        store, world, _found = change(monkeypatch, running={"linux:vm"}, ran=True, ran_min=30)
+
+        async def quiet(_mark):
+            return True
+
+        world._quiet = quiet
+        rt = SimpleNamespace(store=store, write=world.write)
+        rt.backend = SimpleNamespace(backup_ops=lambda world=world: world)
+        job = runtime_resume.Resume(rt)
+        params = {"workload": "notes", "keep": keep, PERSON: True}
+        world.cut_at = at
+        try:
+            await job.run(params, None)
+        except Cut:
+            cuts.add(world.steps[-1][:1] if world.steps else ())
+            assert comeback.held(store, "notes")
+            await job.run(params, None)
+        assert world.running == {"linux:a" if keep == "old" else "linux:vm"}, (at, world.steps)
+        assert not comeback.held(store, "notes")
+    assert ("write",) in cuts  # also between the last note and lifting the hold
+
+
+async def test_a_half_copy_is_never_kept(monkeypatch):
+    store, world, found = change(monkeypatch, running=set())
+    asking = found.model_copy(update={"asks": True}).model_dump(mode="json")
+    store.put(comeback.RUNTIME, "notes", asking)
+    rt = SimpleNamespace(store=store, write=world.write)
+    assert [o["steps"][0].params["keep"] for o in runtime_resume.wanted(rt)] == ["old"]
+    job = runtime_resume.Resume(rt)
+    params = {"workload": "notes", "keep": "new", PERSON: True}
+    with pytest.raises(JobError):
+        await job.preview(params, None)
+    with pytest.raises(JobError):
+        await job.run(params, None)
+    assert not world.steps
+
+
+async def test_a_cut_off_way_back_offers_what_it_does(monkeypatch):
+    store, world, found = change(monkeypatch, running={"linux:a"}, back=True)
+    asking = found.model_copy(update={"asks": True}).model_dump(mode="json")
+    store.put(comeback.RUNTIME, "notes", asking)
+    [offer] = runtime_resume.wanted(SimpleNamespace(store=store, write=world.write))
+    assert offer["steps"][0].params["keep"] == "new" and "new place" in offer["title"]
+
+
+@pytest.mark.parametrize("why", ["left running", "shared machine"])
+async def test_the_old_one_waits_while_the_new_place_is_not_seen_gone(monkeypatch, why):
+    _store, world, found = change(monkeypatch, running=set())
+    if why == "shared machine":
+        world.shared = ["other"]
+    else:
+        found = found.model_copy(update={"after": found.after | {"guest": None, "runtime": ""}})
+        found = found.model_copy(update={"after": found.after | {"runtime": "proxmox-lxc"}})
+        world.stuck = {"linux:vm"}
+    with pytest.raises(runtime_resume.StillRuns):
+        await runtime_resume.settle(world, found)
+    assert not [x for x in world.steps if x[:1] == ("start",)]
