@@ -376,6 +376,11 @@ async def test_a_job_being_ended_holds_no_computer_that_does_not_answer(fleet):
     assert not fleet.runs(there), "it answers again: held again"
     assert "at the latest" in fleet.said(there)
     fleet.node_state(dead, "down")
+    # Woken: the cluster has its answer before the stored state says so.
+    fleet.rt.raft._heard[node["id"]] = fleet.rt.raft.clock()
+    await fleet.look()
+    assert not fleet.runs(there), "it takes a command again, and the old one may still run"
+    del fleet.rt.raft._heard[node["id"]]
     await fleet.look()
     assert fleet.runs(there)
     assert not fleet.runs(here), "where it still answers stays held, also for a person"

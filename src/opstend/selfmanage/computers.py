@@ -220,9 +220,12 @@ def takes_alone(job: Job) -> bool:
 class Computers:
     """The claims of jobs, as the fleet stands in this round."""
 
-    def __init__(self, store: Store, here: str = "") -> None:
-        """`here`: the node this controller is."""
-        self.store, self.here = store, here
+    def __init__(
+        self, store: Store, here: str = "", heard: Callable[[str], bool] = lambda node: False
+    ) -> None:
+        """`here`: the node this controller is. `heard`: whether the cluster has an answer
+        from a node just now."""
+        self.store, self.here, self.heard = store, here, heard
         self.fleet = Fleet(store)
         self.hosts = {h.id: h for h in self.fleet.hosts()}
         self.guests = {g.id: g for g in self.fleet.guests()}
@@ -255,11 +258,16 @@ class Computers:
 
         A suspect node counts too: this is only asked about a job a person has ended. Its
         command may still be running there, and what the job works on stays held for that
-        reason; only the computer as a whole is let go."""
+        reason; only the computer as a whole is let go.
+
+        A node the cluster hears again is not silent, though its stored state says so for
+        some seconds more: it takes a command again, and the old one may still run there."""
         return {
             self.fleet.host_id(str(n["host_id"]))
             for n in self.store.list("node")
-            if n.get("host_id") and n.get("state") in (NodeState.SUSPECT, NodeState.DOWN)
+            if n.get("host_id")
+            and n.get("state") in (NodeState.SUSPECT, NodeState.DOWN)
+            and not self.heard(str(n["id"]))
         }
 
     def claim(self, job: Job, items: Iterable[str], steps: Iterable[Step] | None = None) -> Claim:
@@ -422,7 +430,7 @@ class Round:
     and the term it had before this leader took it up (0: it began under this one);
     `started` adds to them. `reviewing`: items of the reviews that run without a job.
     `ends_at`: when the last command of a running job is over at the latest, as "HH:MM",
-    or None when none runs. `here`: the node this controller is."""
+    or None when none runs. `here`, `heard`: as for `Computers`."""
 
     def __init__(
         self,
@@ -432,8 +440,9 @@ class Round:
         reviewing: set[str],
         ends_at: Callable[[str], str | None],
         here: str = "",
+        heard: Callable[[str], bool] = lambda node: False,
     ) -> None:
-        self.store, self.ends_at, self.here = store, ends_at, here
+        self.store, self.ends_at, self.here, self.heard = store, ends_at, here, heard
         self.holding = running + [(job, items, job.term) for job, items in interrupted]
         if reviewing:
             review = Job(title="", category="deploy", target="")
@@ -445,7 +454,7 @@ class Round:
     @property
     def computers(self) -> Computers:
         if self._computers is None:  # only read when a job holds a computer alone
-            self._computers = Computers(self.store, self.here)
+            self._computers = Computers(self.store, self.here, self.heard)
         return self._computers
 
     def _claim(self, job: Job, items: frozenset[str], now: bool) -> Claim | None:

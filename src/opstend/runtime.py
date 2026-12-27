@@ -2199,6 +2199,7 @@ class Runtime:
             self.reviews.touching(),
             self._command_ends,
             self.config.node.id,
+            self.raft.heard_lately,
         )
         # The oldest first, but before them what a restart interrupted (it has run, `term`),
         # then what people approved: they do not queue behind the rules' own jobs.
