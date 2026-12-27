@@ -62,6 +62,8 @@ from pydantic import (
     field_validator,
 )
 
+from opstend.proxmox import pct
+
 POOL = "opstend"
 TAG = "opstend"
 SETTINGS_FILE = Path("/etc/opstend/lxc-guests.json")
@@ -848,10 +850,23 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
         expected = platform_manifest(json.loads(raw_text), unit.digest, ctx.arch)
     name = "opstend-" + hashlib.sha256(f"{source}{ctx.arch}".encode()).hexdigest()[:16] + ".tar"
     archive = folder / name
+    missing = [p for p in (folder, *folder.parents) if not p.exists()]
     folder.mkdir(parents=True, exist_ok=True)
-    archive.unlink(missing_ok=True)
-    ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
-             f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+    for made in missing:
+        made.chmod(0o755)
+    # A run that was stopped half-way leaves its archive; guests are made one at a time.
+    for left in folder.glob("opstend-*.tar"):
+        left.unlink(missing_ok=True)
+    try:
+        ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
+                 f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+        # Proxmox VE reads the archive without root rights when it makes an unprivileged
+        # container, and the agent's umask would keep it to root. It holds what the registry
+        # serves and no settings or passwords, and is removed once the container is made.
+        archive.chmod(0o644)
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
     got = archive_manifest(archive)
     if expected and got != expected:
         archive.unlink(missing_ok=True)
@@ -1049,6 +1064,8 @@ def ensure_starter(ctx: Ctx) -> Path:
     that only reads a secret from its environment: the one the release ships (its checksum
     checked, and checked again on the copy that guests use), else one compiled here."""
     binary = ctx.state / "bin" / "opstend-envfile"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.parent.chmod(0o755)
     stamp = binary.with_suffix(".sha256")
     shipped = shipped_starter(ctx)
     source = (ctx.starter_dir / "envfile.c").read_text()
@@ -1056,7 +1073,6 @@ def ensure_starter(ctx: Ctx) -> Path:
     have = stamp.read_text().strip() if stamp.exists() else ""
     if binary.exists() and have == wanted and (not shipped or _sha256(binary) == wanted):
         return binary
-    binary.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     if shipped:
         part = binary.with_name(binary.name + ".new")
         shutil.copy(shipped, part)
@@ -1086,6 +1102,8 @@ def ensure_starter(ctx: Ctx) -> Path:
 
 def ensure_hook(ctx: Ctx) -> Path:
     hook = ctx.state / "hooks" / "low-ports.sh"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.parent.chmod(0o755)
     if not hook.exists() or hook.read_text() != LOW_PORTS_HOOK:
         _write(hook, LOW_PORTS_HOOK, 0o755)
     return hook
@@ -1140,7 +1158,8 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             spec = f"{settings.storage}:{v.size_gb},mp={v.path},backup={1 if v.backup else 0}"
             argv += [f"--mp{i}", spec]
             mp.append((f"mp{i}", v.name))
-        ctx.run(argv, timeout=900)
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=900)
     finally:
         archive.unlink(missing_ok=True)
     try:
@@ -1206,6 +1225,9 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 owner = (max(0, st.st_uid - base), max(0, st.st_gid - base)) \
                     if st.st_uid >= base else (uid, gid)  # fmt: skip
             ctx.chown(str(place), base + owner[0], base + owner[1])
+            # A new ext4 volume carries an empty `lost+found`, which databases refuse.
+            with contextlib.suppress(OSError):
+                (place / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
     # Raw options, only root writes them.
@@ -1356,9 +1378,48 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
             _start(ctx, int(e["vmid"]))
 
 
+def _without_passwords(ctx: Ctx, vmid: int, text: str) -> str:
+    """`text` with what the secret files of this guest hold left out."""
+    meta = read_meta(ctx, vmid)
+    if not meta:
+        return text
+    values: set[str] = set()
+    for path in secret_dir(ctx, str(meta["workload"]), str(meta["unit"])).rglob("*"):
+        if path.is_file():
+            held = path.read_text(errors="replace")
+            values.update([held.strip(), *(x.strip() for x in held.splitlines() if len(x) > 5)])
+    for value in sorted(filter(None, values), key=len, reverse=True):
+        text = text.replace(value, "***")
+    return text
+
+
+def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
+    """Why a start failed, short enough to be passed on: the first causes LXC's log names,
+    else the last lines the program itself wrote, else the end of LXC's log. Passwords are
+    left out before anything is cut short."""
+    said = [
+        line.split(" - ", 1)[1].split(" - ", 1)[1]
+        for line in log.splitlines()
+        if line.startswith("ERROR ") and line.count(" - ") >= 2
+    ]
+    if said:
+        return _without_passwords(ctx, vmid, "; ".join(dict.fromkeys(said[:2])))[:260]
+    wrote = ""
+    with contextlib.suppress(OSError), ctx.log(vmid).open("rb") as f:
+        f.seek(printed)
+        wrote = f.read()[-8192:].decode(errors="replace")
+    lines = " | ".join(
+        x.strip() for x in _without_passwords(ctx, vmid, wrote).splitlines() if x.strip()
+    )
+    return lines[-260:] or _without_passwords(ctx, vmid, log).strip()[-260:]
+
+
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
-        ctx.run(["pct", "start", str(vmid)], timeout=300)
+        printed = ctx.log(vmid).stat().st_size if ctx.log(vmid).exists() else 0
+        done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
+        if done.code != 0:
+            raise Failed(f"pct start {vmid}: {_why_not(ctx, vmid, done.err + done.out, printed)}")
 
 
 # --- actions ------------------------------------------------------------------------------------
@@ -1669,12 +1730,19 @@ def backup(ctx: Ctx, req: Request) -> dict[str, Any]:
     folder = Path(req.destination)
     if not folder.is_absolute() or ".." in folder.parts:
         raise Refused("the backup folder must be an absolute path")
-    folder.mkdir(parents=True, exist_ok=True, mode=0o711)
-    # The archive is made by a program inside the guest's ID range: it must be able to walk
-    # to the working folder (not list the folder, and the archives are root's alone).
-    folder.chmod(0o711)
-    ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
-             "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.chmod(0o700)  # the archives hold the application's data
+    # vzdump's tar runs as the guest's root, an ordinary user to the server, and reads the
+    # configuration vzdump lays in its working folder: it must be able to walk there.
+    work = ctx.state / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    for made in (ctx.state, work):
+        made.chmod(0o711)
+    with pct.usual_umask():
+        ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
+                 "--tmpdir", str(work), "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    for written in folder.glob(f"vzdump-lxc-{entry['vmid']}-*"):
+        written.chmod(0o600)
     newest = max(
         folder.glob(f"vzdump-lxc-{entry['vmid']}-*.tar.zst"), key=lambda p: p.stat().st_mtime
     )
@@ -1690,8 +1758,11 @@ def _own_volumes(ctx: Ctx, vmid: int, text: str, base: int, uid: int, gid: int) 
     ctx.run(["pct", "mount", str(vmid)])
     try:
         for place in places:
-            ctx.chown(str(ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")), base + uid,
-                      base + gid)  # fmt: skip
+            folder = ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")
+            ctx.chown(str(folder), base + uid, base + gid)
+            # As at the first making: the new volume carries an empty `lost+found`.
+            with contextlib.suppress(OSError):
+                (folder / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
 
@@ -1707,12 +1778,16 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
     with _locked(ctx):
         (vmid,) = pick_vmids(ctx, settings, 1)
         (address,) = pick_addresses(ctx, settings, 1)
-        ctx.run(["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
-                 settings.storage, "--unprivileged", "1"], timeout=3600)  # fmt: skip
+        argv = ["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
+                 settings.storage, "--unprivileged", "1"]  # fmt: skip
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=3600)
         conf = ctx.conf(vmid)
         text = conf.read_text()
         text = re.sub(r"ip=[0-9.]+/", f"ip={address}/", text)
         text = re.sub(r"(?m)^hostname: .*$", f"hostname: {req.new_name}", text)
+        text = re.sub(r"(?m)^lxc\.console\.logfile: .*$",
+                      f"lxc.console.logfile: {ctx.log(vmid)}", text)  # fmt: skip
         conf.write_text(text)
         _own_volumes(ctx, vmid, text, int(source["base"]), int(source["uid"]), int(source["gid"]))
         meta = {**source, "vmid": vmid, "unit": req.new_name, "address": address, "replaced": False}
@@ -1757,13 +1832,16 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         if req.settings is None:
             raise ValueError("configure needs settings")
         return configure(ctx, req.settings)
+    # Not for backups: an archive holds the application's data and stays the server's own.
     if req.action == "deploy":
-        return deploy(ctx, req)
+        with pct.usual_umask():
+            return deploy(ctx, req)
     handlers: dict[str, Callable[[Ctx, Request], dict[str, Any]]] = {
         "power": power, "destroy": destroy, "state": state, "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
     }  # fmt: skip
-    return handlers[req.action](ctx, req)
+    with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():
+        return handlers[req.action](ctx, req)
 
 
 def cli(is_pve: Callable[[], bool] = lambda: Path("/etc/pve").is_dir()) -> int:

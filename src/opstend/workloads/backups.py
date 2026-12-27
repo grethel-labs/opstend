@@ -42,7 +42,7 @@ from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import copying, first_start, transfer
-from opstend.workloads.backends import Unknown, backend_for
+from opstend.workloads.backends import Unknown, backend_for, proxmox_lxc
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
 from opstend.workloads.plan import OPSTEND, Command, volume_owners
@@ -347,6 +347,8 @@ async def create(
     volumes = data_volumes(w)
     if not volumes:
         raise RuntimeError(tr("This application has no data to back up."))
+    if w.runtime == "proxmox-lxc" and (gap := proxmox_lxc.backup_gap(w)):
+        raise RuntimeError(gap)
     names = backend_for(w).units(w)
     was_running = w.state != WorkloadState.STOPPED
     maps = {

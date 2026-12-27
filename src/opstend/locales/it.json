@@ -588,6 +588,7 @@
  "Backups": "Backup",
  "Backups and interruptions": "Backup e interruzioni",
  "Backups of an application": "Backup di un'applicazione",
+ "Backups of applications in Proxmox containers do not work yet. If you need backups, choose a virtual machine.": "I backup delle applicazioni nei container Proxmox non funzionano ancora. Se servono i backup, scegli una macchina virtuale.",
  "Backups only exist on your own machines. If they are all lost, so are the backups.": "I backup esistono solo sulle tue macchine. Se vanno perse tutte, anche i backup sono persi.",
  "Backups outside the fleet": "Backup fuori dalla flotta",
  "Backups still go to {name} (backup target {place} in the rules). Take it out of the rules first.": "I backup vanno ancora a {name} (destinazione {place} nelle regole). Toglilo prima dalle regole.",
