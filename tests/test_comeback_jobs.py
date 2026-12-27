@@ -395,3 +395,33 @@ async def test_containers_the_cut_off_job_added_are_taken_down_as_well(monkeypat
     gone = {x.split()[-1] for x in log if "podman rm" in x}
     assert {NAME, "notes-extra"} <= gone
     assert not [x for x in log if "volume rm" in x]
+
+
+def in_a_machine(store, ops):
+    """The application as one that runs in a guest whose host passes its ports on."""
+    told = []
+    store.put("workload", "notes", store.get("workload", "notes") | {"guest": {"forwarded": True}})
+
+    async def guests(op, params):
+        told.append((op, params["definition"]["services"][1]["image"]))
+        return {"guest": params["definition"]["guest"] | {"seen": len(told)}}
+
+    ops.guests = guests
+    return told
+
+
+async def test_an_update_passes_its_ports_on_to_the_machine(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    told = in_a_machine(store, ops)
+    await ops.update("notes", {"web": NEW})
+    assert told[-1] == ("forward", NEW)
+    assert store.get("workload", "notes")["guest"]["seen"] == len(told)
+
+
+async def test_going_back_passes_the_old_ports_on_again(monkeypatch):
+    _log, store, ops = setup(monkeypatch, bad_live=NEW)
+    old = store.get("workload", "notes")["services"][1]["image"]
+    told = in_a_machine(store, ops)
+    with pytest.raises(RuntimeError):
+        await ops.update("notes", {"web": NEW})
+    assert told and told[-1] == ("forward", old)

@@ -778,6 +778,7 @@ class UpdateOps(BackupOps):
         )  # as after a stop: a restart of the machine does not start it either
         await backend.remove(current, side.runner, purge=False)
         await backend.execute(plan, side.runner, self.vault)
+        await self._pass_on(target, later=True)
 
     async def _mark(
         self, current: Workload, target: Workload, *, running: bool, backup: Backup | None
@@ -1073,6 +1074,7 @@ class UpdateOps(BackupOps):
         # Every start: also going back passes the values it had on again.
         await apply_settings.apply_all(target, side.runner, self.vault)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
+        await self._pass_on(target)
 
     async def _hidden(self, w: Workload) -> list[str]:
         return [await asyncio.to_thread(self.vault.reveal, sid) for sid in set(w.secrets.values())]

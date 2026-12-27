@@ -215,6 +215,8 @@ class BackupOps:
         self.adapters = adapters or load_builtin
         # Images built from source (opstend.builder.built.Images), set by the backend.
         self.built: Any = None
+        # What makes and reaches the guests of VM runtimes, set by the backend.
+        self.guests: Any = None
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -260,6 +262,19 @@ class BackupOps:
         w = Workload.model_validate(doc)
         self.restore_checks(w)
         return w
+
+    async def _pass_on(self, w: Workload, *, later: bool = False) -> None:
+        """For an application in a guest whose host passes its ports on: those of `w`, as
+        a deployment does it (#951). The caller stores `w`."""
+        if self.guests is None or not w.guest:
+            return
+        if not (w.guest.get("forwarded") or w.runtime == "libvirt-vm"):
+            return
+        passed = await self.guests(
+            "forward",
+            {"workload": w.id, "definition": w.model_dump(mode="json"), "later": later},
+        )
+        w.guest = passed["guest"]
 
     async def _state(self, workload_id: str, state: str, message: str = "") -> None:
         doc = dict(self.store.get("workload", workload_id) or {})
@@ -1834,6 +1849,7 @@ class BackupOps:
         key = await self.key(record.workload_id)
         await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
         await backups.restore(record, target, side, storage, self.pull, key=key)
+        await self._pass_on(target)
         # What was written back is the old data again, or ran as what is new.
         after = comeback.Phase.DOWN if back else comeback.Phase.STARTED
         await comeback.advance(self.write, self.store, target.id, after)

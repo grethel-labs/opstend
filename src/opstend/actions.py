@@ -4422,6 +4422,7 @@ class LiveBackend:
             secret_access=self.secret_access,
         )
         ops.built = self.images
+        ops.guests = self.guests
         return ops
 
     def storage_nodes(self) -> dict[str, Any]:
