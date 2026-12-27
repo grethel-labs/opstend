@@ -233,6 +233,12 @@
    ],
    "body": []
   },
+  "GET /api/cluster/nodes/{node_id}/port": {
+   "required": [
+    "path:node_id"
+   ],
+   "body": []
+  },
   "GET /api/cluster/nodes/{node_id}/removal": {
    "required": [
     "path:node_id"
@@ -1523,6 +1529,12 @@
     "proof",
     "token_hash"
    ]
+  },
+  "POST /api/cluster/nodes/{node_id}/port": {
+   "required": [
+    "path:node_id"
+   ],
+   "body": []
   },
   "POST /api/cluster/nodes/{node_id}/remove": {
    "required": [
