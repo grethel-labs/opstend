@@ -589,10 +589,19 @@ class ProxmoxLxcBackend:
         return []  # images are downloaded for one container, not kept on the host
 
     async def volume_exists(self, runner: Runner, name: str) -> bool:
+        try:
+            found = await self._state(runner, kept=True)
+        except LxcError as exc:
+            if "invalid request: kept" not in str(exc):
+                raise
+            raise LxcError(
+                tr(
+                    "Update OpsTend on this node first. An earlier version cannot say where "
+                    "the data of a Proxmox container is. Nothing was changed."
+                )
+            ) from exc
         return any(
-            f"{SYSTEM}{u['workload']}-{v}" == name
-            for u in await self._state(runner, kept=True)
-            for v in u.get("volumes", [])
+            f"{SYSTEM}{u['workload']}-{v}" == name for u in found for v in u.get("volumes", [])
         )
 
     # --- lifecycle ---------------------------------------------------------------------------------

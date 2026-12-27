@@ -289,3 +289,26 @@ def test_the_checks_after_a_start_wait_for_a_container_that_is_still_starting(
     w.runtime = "proxmox-lxc"
     found = asyncio.run(manager.smoke_tests(w, Recorder()))
     assert found[0]["ok"] is True and slow.tries >= 3  # the proxy check asks too
+
+
+class Earlier(Runner):
+    """A node whose agent does not know the question about kept guests."""
+
+    def __init__(self, said: str) -> None:
+        self.said = said
+        self.asked: list[dict[str, Any]] = []
+
+    async def run(self, argv, **kw):
+        self.asked.append(json.loads(kw["input_data"]))
+        return Result(argv, 2, "", self.said)
+
+
+@pytest.mark.parametrize(
+    "said, raised",
+    [("invalid request: kept\n", "Update OpsTend on this node first"), ("pct: boom", "boom")],
+)
+async def test_a_node_of_an_earlier_version_is_told_to_update(said: str, raised: str) -> None:
+    runner = Earlier(said)
+    with pytest.raises(proxmox_lxc.LxcError, match=raised):
+        await proxmox_lxc.ProxmoxLxcBackend().volume_exists(runner, "opstend-app-data")
+    assert [q["action"] for q in runner.asked] == ["state"]  # nothing is changed
