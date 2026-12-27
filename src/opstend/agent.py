@@ -658,6 +658,7 @@ class Agent:
             keep_running_through_updates()
             await asyncio.to_thread(remove_folders, stale)
             await asyncio.to_thread(complete_distro_profiles)
+            await asyncio.to_thread(release_container_mounts)
         log.info("agent listening on %s", self.path)
         watchers = (
             [
@@ -849,6 +850,20 @@ class AgentRunner(Runner):
             if "error" in data:  # no such run, or an agent that cannot say
                 raise lost
             return data
+
+
+def release_container_mounts(pve: Path = Path("/etc/pve")) -> None:
+    """A copy of a container's data that was ended with the agent leaves the container
+    mounted and locked: it could not be started."""
+    if not pve.is_dir():
+        return
+    from opstend.proxmox import lxc_guest
+
+    try:
+        for vmid in lxc_guest.release_mounts(lxc_guest.real_ctx()):
+            log.warning("container %s was left mounted by an ended copy; let go", vmid)
+    except Exception as exc:  # the agent serves anyway
+        log.warning("mounts of containers not checked: %s", exc)
 
 
 def main() -> int:

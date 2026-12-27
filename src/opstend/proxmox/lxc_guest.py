@@ -1797,10 +1797,48 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
+def _volume_lock(ctx: Ctx, vmid: int, wait: bool = True) -> Iterator[bool]:
+    """Held while the volumes of a container are mounted by this program. Yields whether
+    it is held; with `wait` False it does not wait for another holder."""
+    ctx.state.mkdir(parents=True, exist_ok=True)
+    with (ctx.state / f"volume-{vmid}.lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _left_mounted(ctx: Ctx, vmid: int) -> bool:
+    """`pct mount` locks a container; a program that is ended in between leaves it so,
+    and it does not start any more."""
+    try:
+        return re.search(r"(?m)^lock: mounted$", ctx.conf(vmid).read_text()) is not None
+    except OSError:
+        return False
+
+
+def release_mounts(ctx: Ctx) -> list[int]:
+    """Let go of the containers of OpsTend that an ended copy left mounted and locked."""
+    released = []
+    for meta in all_meta(ctx):
+        vmid = int(meta["vmid"])
+        with _volume_lock(ctx, vmid, wait=False) as held:
+            if held and _left_mounted(ctx, vmid):
+                ctx.run(["pct", "unmount", str(vmid)], check=False)
+                released.append(vmid)
+    return released
+
+
+@contextlib.contextmanager
 def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
-    """The folder of one data volume of a container of OpsTend, while it is read or written
-    (a move to another runtime, and back). A container that does not run is mounted for the
-    time and let go again; one that runs has its folders mounted already."""
+    """The folder of one data volume of a container of OpsTend, while it is read or
+    written. The container must be stopped: while it runs, its volumes are mounted in its
+    own view only and the folder on this server is empty. It is mounted for the time."""
     entry = guest_of(ctx, unit)
     vmid = int(entry["vmid"])
     key = next((str(v["key"]) for v in entry.get("volumes", []) if v["name"] == volume), "")
@@ -1809,17 +1847,22 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
     found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", ctx.conf(vmid).read_text())
     if not found:
         raise Refused(f"{unit}: the data volume {volume} has no place in the container")
-    running = status_of(ctx, vmid) == "running"
-    if not running:
+    with _volume_lock(ctx, vmid):
+        if status_of(ctx, vmid) == "running":
+            raise Refused(f"{unit}: stop the container first; its data is not readable while "
+                          "it runs")  # fmt: skip
+        if _left_mounted(ctx, vmid):
+            ctx.run(["pct", "unmount", str(vmid)], check=False)
         ctx.run(["pct", "mount", str(vmid)])
-    try:
-        root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
-        place = (root / found.group(1).lstrip("/")).resolve()
-        if root not in place.parents:
-            raise Refused(f"{unit}: the data volume {volume} is outside the container")
-        yield place
-    finally:
-        if not running:
+        try:
+            root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
+            place = (root / found.group(1).lstrip("/")).resolve()
+            if root not in place.parents:
+                raise Refused(f"{unit}: the data volume {volume} is outside the container")
+            if not place.is_dir():
+                raise Refused(f"{unit}: the folder of the data volume {volume} is not there")
+            yield place
+        finally:
             ctx.run(["pct", "unmount", str(vmid)], check=False)
 
 
