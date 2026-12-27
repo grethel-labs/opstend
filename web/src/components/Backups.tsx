@@ -18,6 +18,8 @@ type Backup = {
   /** `not_staged`: volumes with downloads that could not be staged; the application was not started then, only its data restored. */
   restore_test: { at: string; ok: boolean; detail: string; not_staged?: string[] } | null; versions: Record<string, string | null>;
  outside?: CopyRecord | null;
+  /** `partial`: taken of data a cut-off job left half written. `before_cut`: the one to restore after such a job. */
+  partial?: boolean; before_cut?: boolean;
 };
 type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; backups: Backup[] };
 
@@ -137,6 +139,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                 <span><b>{new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}</b> <span className="muted">· {kinds[b.kind]} · {when(b.created_at, lang)}</span></span>
                 <State tone={state(b).tone}>{state(b).word}</State>
               </div>
+              {b.before_cut && <span><b>{t("The state from before the cut-off job: restore this one.")}</b></span>}
+              {b.partial && <span>{t("Holds half written data, not a good state.")}</span>}
               <span className="muted">{b.state !== "complete" ? b.error
                 : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
                 : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
@@ -146,7 +150,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
-                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" small effect="change" onPress={() => onAction("restore", { backup: b.id, ...(data.carries ? { newer } : {}) })} />}
+                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" look={b.before_cut ? "primary" : undefined} small effect="change" onPress={() => onAction("restore", { backup: b.id, ...(data.carries ? { newer } : {}) })} />}
                   {b.state === "complete" && <Button id={`${base}/list/${b.id}/verify`} name={t("Test restoring")} icon="check" small effect="change" onPress={() => onAction("verify_backup", { backup: b.id })} />}
                   <Button id={`${base}/list/${b.id}/delete`} name={t("Delete")} small look="quiet" effect="change" onPress={() => onAction("delete_backup", { backup: b.id })} />
                 </div>
