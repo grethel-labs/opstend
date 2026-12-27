@@ -199,6 +199,28 @@ test("after the map was drawn again, its nodes still act on what is shown now", 
   await expect(page.getByRole("link", { name: "Open details" })).toBeVisible();
 });
 
+// The panel follows the drawing (#804): a flat one leaves no empty bands, and one too large to
+// be read as a whole opens enlarged, with the gateway in sight.
+test("the panel of the map takes the drawing's height, and a large map opens readable", async ({ page }) => {
+  await map(page, "/#/network/topology?layers=access");
+  const seen = () => page.locator(".topo .canvas").evaluate((canvas) => {
+    const drawing = canvas.querySelector("svg")!;
+    const inner = canvas.querySelector<HTMLElement>(".zoomed")!;
+    const zoom = new DOMMatrix(getComputedStyle(inner).transform).a;
+    const all = drawing.viewBox.baseVal;
+    return { width: canvas.clientWidth, height: canvas.clientHeight, zoom, text: 16 * zoom * Math.min(inner.offsetWidth / all.width, inner.offsetHeight / all.height) };
+  });
+  const flat = await seen();
+  expect(flat.height).toBeLessThan((flat.width * 9) / 16);
+  expect(flat.height).toBeGreaterThanOrEqual(320);
+  expect(flat.text).toBeGreaterThan(8.9);
+  expect(flat.zoom).toBeGreaterThan(1);
+  await page.getByRole("button", { name: "Show all" }).click();
+  expect((await seen()).zoom).toBe(1);
+  await page.getByRole("button", { name: "100 %" }).click();
+  expect((await seen()).text).toBeCloseTo(16, 0);
+});
+
 test("the legend says everything in one size", async ({ page }) => {
   await page.goto("/#/network/topology?layers=physical,network");
   const legend = page.locator('[data-el="network/legend"]');

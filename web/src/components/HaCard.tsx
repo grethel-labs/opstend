@@ -1,5 +1,5 @@
 import { api, type Job } from "../api";
-import { Button, Link, Section } from "../elements";
+import { Button, Link, Section, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { useJobFlow } from "./jobFlow";
 
@@ -9,9 +9,9 @@ type Ha = { available: boolean; reason?: string; protected?: boolean; state?: st
 export function HaCard({ guestId }: { guestId: string }) {
   const t = useT();
   const canAct = useCan("operator");
-  const { data } = useData<Ha>(`/api/proxmox/guests/${encodeURIComponent(guestId)}/ha`, ["job", "tick"]);
+  const { data, waiting } = useData<Ha>(`/api/proxmox/guests/${encodeURIComponent(guestId)}/ha`, ["job", "tick"]);
   const flow = useJobFlow();
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   const change = (enable: boolean) => flow.start(() => api.post<Job>(`/api/proxmox/guests/${encodeURIComponent(guestId)}/ha`, { enable }));
   return (
     <Section id="guest/ha" name={t("High availability")} action={data.available && canAct && (data.protected

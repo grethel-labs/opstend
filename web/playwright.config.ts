@@ -31,7 +31,9 @@ const onlineDemo = {
 };
 
 // axe finds the same in every engine; the other engines run the app's own tests.
-const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|honest-labels|model-outline|accessibility|look-rules|scale|elements\.perf|\.unit)\.spec\.ts/ };
+const app = { testIgnore: /(management|shop-reasons|mobile|long-text|guide|screenshot-shots|online-demo.*|honest-labels|model-outline|accessibility|look-rules|turns|scale|elements\.perf|\.unit)\.spec\.ts/ };
+// Every page with its answers held: Chromium, at the width of a PC and of a phone.
+const turns = { fullyParallel: true, testMatch: /turns\.spec\.ts/ };
 const management = { testMatch: /management\.spec\.ts/ };
 const accessibility = { fullyParallel: true, testMatch: /(accessibility|look-rules)\.spec\.ts/ };
 const phone = { fullyParallel: true, testMatch: /mobile\.spec\.ts/ };
@@ -44,6 +46,7 @@ const chromium = [
   { name: "desktop", use: { ...devices["Desktop Chrome"], viewport }, ...app },
   { name: "desktop-management", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${managementPort}` }, ...management },
   { name: "accessibility", use: { ...devices["Desktop Chrome"], viewport }, ...accessibility },
+  { name: "turns", use: { ...devices["Desktop Chrome"], viewport }, ...turns },
   { name: "guide", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 860 }, baseURL: `http://127.0.0.1:${guidePort}` }, testMatch: /(guide|screenshot-shots)\.spec\.ts/ },
   { name: "fresh", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${freshPort}` }, testMatch: /shop-reasons\.spec\.ts/ },
   { name: "zorec", use: { ...devices["Desktop Chrome"], viewport, baseURL: `http://127.0.0.1:${zorecPort}` }, fullyParallel: true, testMatch: /(honest-labels|model-outline)\.spec\.ts/ },
@@ -78,7 +81,7 @@ const other = others[process.env.E2E_BROWSER as keyof typeof others];
 // Local runs without a selection keep every server for their browser.
 const selected = new Set(process.env.E2E_PROJECTS?.split(/\s+/) ?? (other ?? chromium).map((p) => p.name));
 const servers = [];
-if (["desktop", "accessibility", "phone", "narrow", "firefox", "firefox-narrow", "safari", "iphone", "safari-narrow"].some((name) => selected.has(name))) servers.push(demo(port));
+if (["desktop", "accessibility", "turns", "phone", "narrow", "firefox", "firefox-narrow", "safari", "iphone", "safari-narrow"].some((name) => selected.has(name))) servers.push(demo(port));
 if ([...selected].some((name) => name.endsWith("-management"))) servers.push(demo(managementPort));
 if (selected.has("guide")) servers.push(demo(guidePort), demo(shotsPort));
 if (selected.has("fresh")) servers.push(demo(freshPort));

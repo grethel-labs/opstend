@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone } from "../elements";
+import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone, Waits } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 import "../shop/shop.css";
 
@@ -61,10 +61,11 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const t = useT();
   const tn = useTn();
   const lang = useLang();
-  const { data, reload } = useData<Data>(`/api/workloads/${workload}/backups`);
+  const { data, reload, waiting } = useData<Data>(`/api/workloads/${workload}/backups`);
   // The list of storage locations is for administrators; others see what is set without names.
   const isAdmin = useCan("admin");
-  const places = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]).data?.locations ?? null;
+  const storage = useData<{ locations: Place[] }>(isAdmin ? "/api/storage" : null, ["job", "tick"]);
+  const places = storage.data?.locations ?? null;
   // Only what was changed here: what another person changes meanwhile is shown and not overwritten.
   const [draft, setDraft] = useState<Partial<Policy>>({});
   // Why the last save changed nothing: the job was not approved, or did not work.
@@ -74,7 +75,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const { here, setReady } = useLeadHere();
   const shown = !!data && data.volumes.length > 0;
   useEffect(() => setReady(shown), [shown]);
-  if (!data || data.volumes.length === 0) return null;
+  if (!data || data.volumes.length === 0) return <Waits on={waiting} />;
   const saved = data.policy;
   const p = { ...saved, ...draft };
   const changed = Object.keys(unlike(draft, saved)).length;
@@ -109,6 +110,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
 
   return (
     <div ref={here}>
+      <Waits on={storage.waiting} />
       <Section id={base} name={t("Backups")} data-testid="app-backups"
         sub={t("Of {volumes}. The application stops for a moment, so the copy is consistent.", { volumes: data.volumes.join(", ") })}
         action={canAct && <Button id={`${base}/now`} name={t("Back up now")} icon="copy" look="primary" small effect="change" onPress={() => onAction("backup")} />}>

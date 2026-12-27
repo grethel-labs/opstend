@@ -305,6 +305,8 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/workloads` | viewer | Installed applications with their host and what isolates them |
 | `POST /api/workloads` | operator | Install an application |
 | `GET /api/workloads/{workload_id}` | viewer | One application with its containers, checks, jobs and isolation |
+| `GET /api/workloads/{workload_id}/firewall` | viewer | What a ufw on its host keeps from the application, asked of the host |
+| `POST /api/hosts/{host_id}/app-firewall` | operator | One job that opens a host's ufw for what its applications need |
 | `GET /api/workloads/{workload_id}/access-diagnostics` | viewer | Current and adapter-default network rules, publication settings, the sign-in provider, application OIDC setting presence and recent access-related failures |
 | `GET /api/workloads/{workload_id}/egress-probe` | operator | Check HTTPS on one allowed host from a production Podman application's own network |
 | `POST /api/workloads/{workload_id}/egress` | operator | Preview adding exact host names to a running application's outbound allowlist |
@@ -3135,6 +3137,16 @@ All services with the guest and host they run on.
 
 Role: **viewer**.
 
+### `POST /api/hosts/{host_id}/app-firewall`
+
+One job that opens a host's ufw for what its applications need.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
+
 ### `GET /api/hosts/{host_id}/containers`
 
 What a Proxmox host last said about containers for applications.
@@ -3913,6 +3925,16 @@ Body (`InstallRequest`):
 ### `GET /api/workloads/{workload_id}`
 
 One application with its containers, checks, jobs and isolation.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `workload_id` | path | string | yes |
+
+### `GET /api/workloads/{workload_id}/firewall`
+
+What a ufw on its host keeps from the application, asked of the host.
 
 Role: **viewer**.
 

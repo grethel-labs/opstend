@@ -5,7 +5,7 @@ import { api, type Session } from "../api";
 import { FirstSteps, StopOffering, useFirstSteps, type FirstStepsState } from "../components/FirstSteps";
 import { startTour } from "../components/Tour";
 import { Loading } from "../components/Loading";
-import { Button, Link, List, Section, State, Text, type Tone } from "../elements";
+import { Button, Link, List, Section, State, Text, type Tone, Waits } from "../elements";
 import { go, OverviewContext, useData, useLang, useSession, useT, useTn } from "../lib";
 import { Flow, Stations } from "../look/drawings";
 import { areas } from "../look/nav";
@@ -25,7 +25,7 @@ export function Sheet() {
   const tn = useTn();
   const { session } = useSession();
   const data = useContext(OverviewContext) as Overview | null;
-  const { data: first, reload } = useFirstSteps();
+  const { data: first, reload, waiting: unread } = useFirstSteps();
   if (!data) return <Loading />;
   const c = data.counts;
   const problems = [...troubles(data)].sort((a, b) => urgency(a) - urgency(b)).map((p) => ({
@@ -67,6 +67,7 @@ export function Sheet() {
             </div>
           )}
         </List>
+        <Waits on={unread} />
         {first && first.done < first.total && <FirstSteps state={first} />}
       </Part>
 

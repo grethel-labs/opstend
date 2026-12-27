@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.entry import hostside
-from opstend.workloads import hostprep
+from opstend.workloads import app_rules, hostprep
 
 TABLE = "opstend_isolation"
 LABEL = "opstend.workload"
@@ -211,6 +212,10 @@ def apply_locked() -> str:
         capture_output=True,
         text=True,
     )
+    try:
+        app_rules.sync()  # a ufw lets through what was approved, on the subnets of now
+    except Exception as exc:  # the table above stands all the same
+        print(f"ufw rules of applications could not be updated: {exc}", file=sys.stderr)
     if networks:
         from opstend.vpn import system
 

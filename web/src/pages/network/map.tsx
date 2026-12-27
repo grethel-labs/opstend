@@ -17,7 +17,7 @@ export function TopologyView() {
   const link = selected && detailsOf(selected);
   return (
     <>
-      <Section id="network/map" name={t("Placement and connections")} sub={t("Click an element. The map keeps a fixed aspect ratio and lays itself out to fit.")} flush>
+      <Section id="network/map" name={t("Placement and connections")} sub={t("Click an element. Drag the map to move it, and zoom to read it.")} flush>
         <div className="row map-layers">
           {[["physical", t("Cabling")], ["network", t("Networks, VMs and containers")], ["access", t("VPN and access")]].map(([key, name]) => (
             <Switch key={key} id={`network/map/layer/${key}`} name={name} effect="look" on={layers.includes(key)} onChange={() => toggle(key)} />

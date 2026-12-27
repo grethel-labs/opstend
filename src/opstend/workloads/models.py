@@ -320,6 +320,14 @@ KEPT_FOR_PRODUCTION = (
 )  # fmt: skip
 
 
+class Opens(Stored):
+    """What a person approved to be let through a ufw on the host (#944): the application's
+    released ports (`80/tcp`, the containers' own) and its way out. Never an address."""
+
+    ports: list[str] = Field(default_factory=list)
+    out: bool = False
+
+
 class Workload(Localized):
     id: str
     name: str
@@ -408,6 +416,9 @@ class Workload(Localized):
     keep_stopped: bool = False
     # The stop of a node cut its update off: the job and when (see `selfmanage.resume`).
     cut_off: dict[str, str] = Field(default_factory=dict)
+    # What a ufw on the host lets through for it (`workloads.host_ufw`), approved by a
+    # person. Left out while empty, so a node of an earlier version reads it.
+    opens: Opens | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("id")
     @classmethod

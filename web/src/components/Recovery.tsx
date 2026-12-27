@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { Button, Choice, SaveBand, Section, Setting, type ActionResult } from "../elements";
+import { Button, Choice, SaveBand, Section, Setting, type ActionResult, Waits } from "../elements";
 import { useData, useLang, useT } from "../lib";
 import { Flow } from "../look/drawings";
 
@@ -12,7 +12,7 @@ export function Recovery({ base, workload, name, hostName, canAct, onAction }: {
 }) {
   const t = useT();
   const lang = useLang();
-  const { data, reload } = useData<Options>(`/api/workloads/${workload}/recovery`);
+  const { data, reload, waiting } = useData<Options>(`/api/workloads/${workload}/recovery`);
   const [policy, setPolicy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const [backup, setBackup] = useState("");
@@ -22,7 +22,7 @@ export function Recovery({ base, workload, name, hostName, canAct, onAction }: {
   const held = useRef(data?.policy);
   held.current = data?.policy;
   useEffect(() => setPolicy((draft) => (draft === data?.policy ? null : draft)), [data?.policy]);
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   const chosen = { backup: backup || data.backups[0]?.id, host: host || data.hosts[0]?.id };
   const changed = policy !== null && policy !== data.policy ? 1 : 0;
   async function save(): Promise<ActionResult> {

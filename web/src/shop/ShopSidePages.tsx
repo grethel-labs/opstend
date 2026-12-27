@@ -4,7 +4,7 @@ import { SourceSettings } from "../components/SourceSettings";
 import { SoftwareDiscovery } from "../components/SoftwareDiscovery";
 import { HealthPill } from "../components/Pill";
 import { Loading } from "../components/Loading";
-import { Button, Field, Link, List, SaveBand, Section, Switch, type ActionResult } from "../elements";
+import { Button, Field, Link, List, SaveBand, Section, Switch, type ActionResult, Waits } from "../elements";
 import { useCan, useData, useLang, useT, when } from "../lib";
 import { AddSoftware } from "../pages/AddSoftware";
 import { SystemServices } from "../pages/SystemServices";
@@ -29,11 +29,11 @@ function Head({ title, sub }: { title: string; sub?: string }) {
 /** How often OpsTend looks by itself: 1 to 24 hours, or only when a person asks. Administrators only, like the API. */
 function LookSchedule() {
   const t = useT();
-  const { data, reload } = useData<{ interval_hours: number | null }>("/api/catalog/look", []);
+  const { data, reload, waiting } = useData<{ interval_hours: number | null }>("/api/catalog/look", []);
   const [hours, setHours] = useState<string | null>(null);
   const [manual, setManual] = useState<boolean | null>(null);
   const [state, setState] = useState<"" | "saved" | string>("");
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   const onlyOnAsk = manual ?? data.interval_hours === null;
   const shown = hours ?? String(data.interval_hours ?? 6);
   const n = Number(shown);
@@ -70,8 +70,8 @@ export function SourcesPage() {
   const lang = useLang();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
-  const { data, reload } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
-  const { data: shop } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
+  const { data, reload, waiting: unread } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
+  const { data: shop, waiting: unplanned } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
   const [error, setError] = useState("");
   async function look(): Promise<ActionResult> {
     setError("");
@@ -84,6 +84,8 @@ export function SourcesPage() {
   return (
     <>
       <Head title={t("Sources")} sub={t("Where OpsTend looks for new services and versions. Nothing is installed from them without your approval.")} />
+      {/* Its heading says when it looked: longer once known. */}
+      <Waits on={unread || unplanned} />
       <Section id="look" name={t("Look")} sub={!data?.checked_at ? t("Not looked yet.")
         : shop && shop.interval_hours === null ? t("Looked {time} · looks only when you ask", { time: when(data.checked_at, lang) })
         : shop?.next_check_at ? t("Looked {time} · next look at {at}", { time: when(data.checked_at, lang), at: new Date(shop.next_check_at).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) })

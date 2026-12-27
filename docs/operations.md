@@ -283,6 +283,27 @@ application's fixed address; a program on one address blocks only that address.
   example `ListenAddress` in `sshd_config`. Nothing is cut: an application is never
   started on a port that is taken.
 
+### A host with ufw
+
+ufw refuses what is forwarded and what arrives from a container network: published ports are
+not reached from other computers, and containers cannot resolve names or reach anything
+outside. firewalld does not need this: Podman tells it about its networks.
+
+Where ufw is active, the job that installs an application (or applies its network rules) names
+what it opens for it: name resolution, its released ports and, if it has internet access, its
+way out. It is opened only where a person approves the job; an approval policy opens nothing.
+For an application installed earlier, its page says what does not work and offers one job that
+covers all such applications of the host.
+
+What is approved is the application and its ports, not an address: the rules follow its
+networks when they are made again and go when they go. They carry the comment
+`opstend-app <application>`. A rule of your own, allowing or refusing the same, is left as it
+is, and only rules with that comment are ever removed.
+
+The approval goes with the application. Where it is moved or restored to another host with ufw,
+the job says what opens there; a recovery after a host failed opens the same there, never more,
+and says so. On the host it left, the rules go when its old copy is removed there.
+
 ## Move applications
 
 On an application's page choose **Move to another host**. OpsTend prepares the new host
