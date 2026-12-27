@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from opstend import actions
+from opstend import actions, i18n
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import PERSON, ActionRegistry, Engine, JobError, JobState, NeedsAPerson
 from opstend.core.policy import Governor, Policy
@@ -341,3 +341,12 @@ async def test_the_old_one_waits_while_the_new_place_is_not_seen_gone(monkeypatc
     with pytest.raises(runtime_resume.StillRuns):
         await runtime_resume.settle(world, found)
     assert not [x for x in world.steps if x[:1] == ("start",)]
+
+
+def test_the_offer_reads_in_the_language_of_who_looks(monkeypatch):
+    store, world, found = change(monkeypatch, running=set(), since=False)
+    asking = found.model_copy(update={"asks": True}).model_dump(mode="json")
+    store.put(comeback.RUNTIME, "notes", asking)
+    [offer] = runtime_resume.wanted(SimpleNamespace(store=store, write=world.write))
+    said = i18n.render(offer["reason"].meta(), "de")
+    assert "Laufzeit wurde abgebrochen" in said and "cut off" not in said

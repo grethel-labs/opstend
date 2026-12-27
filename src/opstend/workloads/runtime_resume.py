@@ -319,7 +319,7 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
                 host=name_of(rt.store, before.host_id or ""),
             )
         )
-    return " ".join(said)
+    return joined(said, " ")
 
 
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
