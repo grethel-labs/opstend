@@ -25,7 +25,7 @@ import logging
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -132,6 +132,13 @@ class Backup(Localized):
     repo_snapshot: str = ""  # its snapshot in the repository on the keeping host
     added_bytes: int | None = None  # what it added there; None for a full copy
     fetched_from: str = ""  # the backup a copy from outside was made of
+    # Taken of data a cut-off job had left half written: never counted as a good one.
+    partial: bool = False
+
+    @property
+    def good(self) -> bool:
+        """Whether OpsTend may choose it, or count it as the data being saved."""
+        return self.state == "complete" and not self.partial
 
     @property
     def bytes(self) -> int:
@@ -489,11 +496,15 @@ async def restore(
     pull: Pull,
     settle: float = trial.SETTLE_SECONDS,
     key: str = "",
+    before_start: Callable[[], Awaitable[None]] | None = None,
 ) -> None:
-    """Put the backup's data back into a deployed application and start it."""
+    """Put the backup's data back into a deployed application and start it.
+    `before_start`: what is to be done once the data is there."""
     names = backend_for(w).units(w)
     await _stop(side.runner, names)
     await _fill(record, w, side, storage, pull, key)
+    if before_start is not None:
+        await before_start()
     await _start(side.runner, w)
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
@@ -798,10 +809,18 @@ async def rehearse(
     )  # fmt: skip
 
 
+def good_record(doc: dict[str, Any]) -> bool:
+    """`Backup.good` of a record as the store holds it."""
+    return doc.get("state") == "complete" and not doc.get("partial")
+
+
 def expired(records: list[Backup], keep_scheduled: int) -> list[Backup]:
     """Backups beyond what is kept. Failed ones go once a newer complete one exists."""
     out: list[Backup] = []
     newest = sorted(records, key=lambda b: b.created_at, reverse=True)
+    # Copies of half written data push no good one out; only the newest of them stays.
+    out += [b for b in newest if b.partial and b.state == "complete"][1:]
+    newest = [b for b in newest if not (b.partial and b.state == "complete")]
     for kind in BackupKind:
         limit = keep_scheduled if kind == BackupKind.SCHEDULED else KEEP.get(kind)
         complete = [b for b in newest if b.kind == kind and b.state == "complete"]

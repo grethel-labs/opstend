@@ -814,10 +814,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if not isinstance(key, str) or not key:
             raise HTTPException(422, "a key is needed")
         try:
-            found = await AgentRunner().commands(key, body.get("stop") is True)
+            seal = body.get("seal") is True
+            found = await AgentRunner().commands(key, body.get("stop") is True, seal)
         except (ConnectionError, OSError, ValueError) as exc:
             raise HTTPException(503, "the agent of this machine did not answer") from exc
-        return {"commands": found}
+        return {"commands": found} | ({"sealed": True} if seal and found is not None else {})
 
     @app.post("/cluster/recovery/make")
     async def recovery_make() -> dict[str, Any]:
@@ -913,7 +914,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         volume = str(body.get("volume", ""))
 
         async def delivered() -> AsyncIterator[bytes]:
-            with rt.copies.of(volume):  # a restart waits for it
+            key = str(body.get("key") or "")
+            with rt.copies.of(volume), inflight.tagged(key, False):  # a restart waits for it
                 async for chunk in export_stream(volume, dict(body.get("options") or {})):
                     yield chunk
 
@@ -925,15 +927,17 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if not rt.own_hosts():
             raise HTTPException(403, "this node does not manage its machine")
         try:
-            return await rt.pull_volume_here(
-                str(body.get("volume", "")),
-                str(body.get("source", "")),
-                dict(body.get("export") or {}),
-                dict(body.get("import") or {}),
-                str(body.get("ticket", "")),
-            )
+            with inflight.tagged(str(body.get("key") or ""), False):
+                return await rt.pull_volume_here(
+                    str(body.get("volume", "")),
+                    str(body.get("source", "")),
+                    dict(body.get("export") or {}),
+                    dict(body.get("import") or {}),
+                    str(body.get("ticket", "")),
+                )
         except copying.BrokenOff as exc:  # the leader may ask again
-            raise HTTPException(503, str(exc)[:500]) from exc
+            busy = {copying.BUSY_HEADER: "1"} if isinstance(exc, copying.Busy) else None
+            raise HTTPException(503, str(exc)[:500], headers=busy) from exc
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
 

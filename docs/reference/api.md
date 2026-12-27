@@ -328,7 +328,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/workloads/{workload_id}/rewire` | operator | Connect an application to the services it uses as they are now (the address, the certificate authority, a service installed since), or with `rotate` also give it new keys and switch the old ones off |
 | `PUT /api/workloads/{workload_id}/update-policy` | operator | `autonomous` (every offered version is reviewed and a passed one taken over in the maintenance window), `automatic` (fixes install themselves, newer versions ask), `ask` or `off` |
 | `PUT /api/workloads/{workload_id}/backup-policy` | operator | How often the application is backed up, how many are kept and how often one is test-restored |
-| `POST /api/workloads/{workload_id}/actions` | operator | Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
+| `POST /api/workloads/{workload_id}/actions` | operator | Preview `deploy` (a failed one, again), `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production), `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images` (service to new image, as offered by `/updates`), or `command` with the id of one of the adapter's actions, or `recover` with `backup` and `host` when the application's host is gone |
 | `POST /api/workloads/{workload_id}/discard` | operator | Clear away an application that never started (a draft whose installation failed, ran out of time or was taken back), so that its short name is free again |
 | `PUT /api/workloads/{workload_id}/network` | operator | Change an application's network rules and paths; returns the job that applies them |
 | `GET /api/workloads/{workload_id}/emergency` | viewer | For an application that is an AI gateway (`applies`): which applications may use its emergency path, the providers a chain can name, and whether it is in use |
@@ -4262,7 +4262,7 @@ Body (`NewBackupPolicy`):
 
 ### `POST /api/workloads/{workload_id}/actions`
 
-Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
+Preview `deploy` (a failed one, again), `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
 `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
 `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
 (service to new image, as offered by `/updates`), or `command` with the id of one of the
@@ -4960,8 +4960,8 @@ Role: **viewer**.
 Start the jobs the person saw in `GET /api/jobs/waiting`, all at the chosen time.
 Send each job's `id` and `fingerprint`: a job that changed since, that a person may
 not approve with this access, or that is no longer waiting is skipped with the
-reason, and nothing else is started. Jobs run in their usual order, one after another
-where they touch the same target.
+reason, and nothing else is started. Jobs run in their usual order (a person's before the automation's),
+one after another where they touch the same target.
 
 Role: **operator**.
 

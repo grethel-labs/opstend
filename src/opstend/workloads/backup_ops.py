@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import functools
 import json
 import logging
 import re
@@ -27,6 +28,7 @@ from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
     backups,
+    comeback,
     first_start,
     locations,
     manager,
@@ -41,7 +43,7 @@ from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreT
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import Environment, NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Pull, Side
+from opstend.workloads.move import Policy, Pull, Side, set_policy
 from opstend.workloads.plan import match_devices
 
 log = logging.getLogger("opstend.backups")
@@ -95,7 +97,7 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     if not others:
         return own
     earlier = sorted(
-        (d for d in store.list(KIND) if d.get("workload_id") == w.id and d["state"] == "complete"),
+        (d for d in store.list(KIND) if d.get("workload_id") == w.id and backups.good_record(d)),
         key=lambda d: d["created_at"],
         reverse=True,
     )
@@ -213,6 +215,10 @@ class BackupOps:
         self.adapters = adapters or load_builtin
         # Images built from source (opstend.builder.built.Images), set by the backend.
         self.built: Any = None
+        # What makes and reaches the guests of VM runtimes, set by the backend.
+        self.guests: Any = None
+        # Sets the restart policy of an application's containers, set by the backend.
+        self.policy: Policy = set_policy
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -259,6 +265,19 @@ class BackupOps:
         self.restore_checks(w)
         return w
 
+    async def _pass_on(self, w: Workload, *, later: bool = False) -> None:
+        """For an application in a guest whose host passes its ports on: those of `w`, as
+        a deployment does it (#951). The caller stores `w`."""
+        if self.guests is None or not w.guest:
+            return
+        if not (w.guest.get("forwarded") or w.runtime == "libvirt-vm"):
+            return
+        passed = await self.guests(
+            "forward",
+            {"workload": w.id, "definition": w.model_dump(mode="json"), "later": later},
+        )
+        w.guest = passed["guest"]
+
     async def _state(self, workload_id: str, state: str, message: str = "") -> None:
         doc = dict(self.store.get("workload", workload_id) or {})
         if not doc:
@@ -302,8 +321,13 @@ class BackupOps:
     # -- jobs -------------------------------------------------------------
 
     async def backup(
-        self, workload_id: str, kind: str = BackupKind.MANUAL, leave_stopped: bool = False
+        self,
+        workload_id: str,
+        kind: str = BackupKind.MANUAL,
+        leave_stopped: bool = False,
+        then: WorkloadState | None = None,
     ) -> Backup:
+        """`then`: the state it has after a backup that worked, instead of the one before."""
         w = self.workload(workload_id)
         if w.state not in (WorkloadState.RUNNING, WorkloadState.STOPPED, WorkloadState.FAILED):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
@@ -320,26 +344,40 @@ class BackupOps:
             stored_on=storage.host_id,
             node_id=storage.node_id,
             workload=w.model_dump(mode="json"),
+            partial=comeback.half_written(self.store, w.id) is not None,
         )
         await self.save(record)
         before = WorkloadState(w.state)
+        copied = w
+        if record.partial:
+            backend = backend_for(w)
+            found_there = await backend.states(source.runner, backend.units(w), strict=True)
+            if not any(c.running for c in found_there.values()):
+                # Half written data is not started for the sake of a copy of it.
+                copied = w.model_copy(update={"state": WorkloadState.STOPPED})
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
         # The backups recorded on that machine; it says what it holds besides them.
         known = [b.id for b in self.records(w.id) if b.node_id == storage.node_id]
         found: list[dict[str, Any]] = []
+        after = before
         try:
             key = await self.key(w.id, create=True)
             await backups.create(
-                w, record, source, storage, self.pull, leave_stopped, key, known, found
+                copied, record, source, storage, self.pull, leave_stopped, key, known, found
             )
+            after = then or before
         except BaseException as exc:
+            # The service stops: what was stopped may still be down. The state says a
+            # copy was under way, so that whoever leads next starts it again.
+            if not isinstance(exc, Exception) and not inflight.ended():
+                after = WorkloadState.BACKING_UP
             record.state = "failed"
             record.error = _reason(exc)
             await self.save(record)
             raise
         finally:
-            await self._state(w.id, before, w.message)
+            await self._state(w.id, after, w.message)
         await self.save(record)
         await self.tidy(w, storage, key, found)
         await self.prune(w)
@@ -1451,6 +1489,8 @@ class BackupOps:
         current = self.workload(record.workload_id)
         if current.state == WorkloadState.REMOVED:
             raise RuntimeError(tr("The application no longer exists."))
+        if held := comeback.held(self.store, current.id):
+            raise RuntimeError(held)
         storage = self.storage(record)
         # What is there now is saved first: restoring must not be a one-way street. If
         # all of it is gone (a replaced disk, a rebuilt host), there is nothing to save.
@@ -1459,6 +1499,8 @@ class BackupOps:
         nothing_left = bool(kept) and len(
             await backups.missing_data(current, side.runner, kept)
         ) == len(kept)
+        if not nothing_left and comeback.half_written(self.store, current.id):
+            await self._make_again(current)
         safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)
         target = restored(current, record)
         # Readable before anything of the application is touched.
@@ -1466,6 +1508,28 @@ class BackupOps:
             if replacing is not None:
                 await replacing()
             return await self._restore_to(current, target, record, storage, safety, side)
+
+    async def _make_again(self, w: Workload) -> None:
+        """The containers of half written data were taken down: made again, not started,
+        since the copy of what is there now asks them whose the files are."""
+        backend = backend_for(w)
+        side = self.side(w.host_id or "")[0]
+        units = backend.units(w)
+        if set(await backend.states(side.runner, units, strict=True)) >= set(units):
+            return
+        try:
+            backend, plan, side = await self._prepared(w, missing=True, start=False, restart="no")
+            await backend.execute(plan, side.runner, self.vault)
+        except Exception as exc:
+            raise RuntimeError(
+                tr(
+                    "The data there now is saved before it is overwritten. That needs the "
+                    "application's containers, and they could not be made, for example "
+                    "because its image could not be downloaded: {error} Nothing was "
+                    "changed. Restore again once that is solved.",
+                    error=i18n.said(exc, 300),
+                )
+            ) from exc
 
     async def _restore_to(
         self,
@@ -1476,18 +1540,46 @@ class BackupOps:
         safety: Backup | None,
         side: Side,
     ) -> dict[str, Any]:
+        # A cut-off job left the data half written: what was saved just now is that data,
+        # and nothing may go back to it.
+        half = comeback.half_written(self.store, current.id)
+        # While it still runs: what cannot be downloaded changes nothing.
+        if self.built is not None:
+            await self.built.ensure_workload(target, side.host_id)
+        await self._prepared(target, missing=False, start=False)
+        if half is not None:  # the state from before that job stays the one to go back to
+            await comeback.put(
+                self.write,
+                half.model_copy(update={"key": inflight.key(), "asks": False, "job": ""}),
+            )
+        elif safety is not None:  # without one there is no state to come back to
+            await comeback.put(
+                self.write,
+                comeback.Mark(
+                    id=current.id,
+                    key=inflight.key(),
+                    host_id=target.host_id or "",
+                    before=current.model_dump(mode="json"),
+                    after=target.model_dump(mode="json"),
+                    was_running=current.state != WorkloadState.STOPPED,
+                    backup=safety.id,
+                ),
+            )
         await self._state(current.id, WorkloadState.RESTORING)
         try:
-            await self._replace(current, target, record, storage)
+            await self._replace(current, target, record, storage, missing=True)
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
-            message = await inflight.to_the_end(
-                self._undo_restore(current, target, safety, side, exc)
-            )
+            if half is None:
+                undo = self._undo_restore(current, target, safety, side, exc)
+            else:
+                undo = self._leave_half_written(current, exc)
+            message = await inflight.to_the_end(undo)
             if isinstance(exc, asyncio.CancelledError):
                 raise  # the job was ended: it says so
             raise RuntimeError(message) from exc
+        await comeback.clear(self.write, current.id)
         done = tr("Restored to the backup of {when:%Y-%m-%d %H:%M}.", when=record.created_at)
         target.state = WorkloadState.RUNNING
         target.has_data = True
@@ -1503,6 +1595,13 @@ class BackupOps:
             }
         )
         return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+
+    async def _leave_half_written(self, current: Workload, exc: BaseException) -> str:
+        """A restore onto half written data failed: there is nothing good to undo it to."""
+        await comeback.left_to_a_person(self.write, self.store, current.id)
+        message = tr("Restoring failed: {error}", error=i18n.said(exc, 300))
+        await self._state(current.id, WorkloadState.FAILED, message)
+        return message
 
     async def _undo_restore(
         self,
@@ -1527,14 +1626,16 @@ class BackupOps:
             return message
         log.warning("restore of %s failed, going back: %s", current.id, why)
         try:
-            await self._replace(target, current, safety, self.storage(safety))
+            await self._replace(target, current, safety, self.storage(safety), back=True)
         except Exception as again:
             message = tr(
                 "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
                 when=safety.created_at,
             )
             await self._state(current.id, WorkloadState.FAILED, message)
+            await comeback.left_to_a_person(self.write, self.store, current.id)
             raise RuntimeError(message) from again
+        await comeback.clear(self.write, current.id)
         await self._state(current.id, current.state)
         return tr("Restoring failed; the application runs as before: {error}", error=why)
 
@@ -1585,11 +1686,15 @@ class BackupOps:
                 await self._state(doc["id"], WorkloadState.STOPPED)
             elif doc.get("state") == WorkloadState.BACKING_UP:
                 # The copy may have left it stopped.
-                w = self.workload(doc["id"])
-                runner = self.side(w.host_id or "")[0].runner
-                backend = backend_for(w)
-                for name in backend.units(w):
-                    await backend.start_all(runner, [name], check=False)
+                try:
+                    w = self.workload(doc["id"])
+                    runner = self.side(w.host_id or "")[0].runner
+                    backend = backend_for(w)
+                    for name in backend.units(w):
+                        await backend.start_all(runner, [name], check=False)
+                except Exception:  # its host is out of reach: the next round tries again
+                    log.warning("could not start %s again", doc["id"], exc_info=True)
+                    continue
                 await self._state(w.id, WorkloadState.RUNNING)
             elif doc.get("state") == WorkloadState.RESTORING:
                 await self._state(
@@ -1612,9 +1717,7 @@ class BackupOps:
         before = [
             b
             for b in self.records(workload)
-            if b.kind == BackupKind.BEFORE_RESTORE
-            and b.state == "complete"
-            and b.created_at >= since
+            if b.kind == BackupKind.BEFORE_RESTORE and b.good and b.created_at >= since
         ]
         doc = self.store.get("workload", workload)
         said = None
@@ -1678,6 +1781,7 @@ class BackupOps:
                 devices,
                 peers,
                 start=record is None,
+                restart="always" if record is None else "no",
                 dns=side.dns,
             )
             begun = True
@@ -1686,7 +1790,12 @@ class BackupOps:
                 if target.address:
                     await _address(side.runner, "add", target.address)
                 key = await self.key(record.workload_id)
-                await backups.restore(record, target, side, storage, self.pull, key=key)
+                always = functools.partial(
+                    self.policy, target, side.runner, backend.units(target), "always"
+                )
+                await backups.restore(
+                    record, target, side, storage, self.pull, key=key, before_start=always
+                )
             else:
                 outcome = await trials.observe(target, side.runner, [])
                 if not outcome.ok:
@@ -1738,29 +1847,62 @@ class BackupOps:
         )
         return {"from": old, "to": host_id}
 
-    async def _replace(
-        self, current: Workload, target: Workload, record: Backup, storage: Side
-    ) -> None:
-        """Swap the containers for those of `target` and fill their volumes from `record`."""
+    async def _prepared(
+        self, target: Workload, *, missing: bool, **how: Any
+    ) -> tuple[Any, list[Any], Side]:
+        """Plan the containers of `target` and download their images, before anything is
+        taken down (`comeback.fetch`): the backend, the rest of the plan, the host."""
         side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
+        devices, missing_devices = match_devices(target.devices, host.devices, target.id)
+        if missing_devices:
+            raise RuntimeError("; ".join(missing_devices))
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        if self.built is not None:  # images built from source come along first
-            await self.built.ensure_workload(target, side.host_id)
-        await backend_for(current).remove(current, side.runner, purge=False)
         backend = backend_for(target)
         plan = backend.create_plan(
-            target, target.bind(host.address), devices, peers, start=False, dns=side.dns
+            target, target.bind(host.address), devices, peers, dns=side.dns, **how
         )
+        run = functools.partial(backend.execute, runner=side.runner, vault=self.vault)
+        rest = await comeback.fetch(plan, side.runner, run, missing=missing)
+        return backend, rest, side
+
+    async def _replace(
+        self,
+        current: Workload,
+        target: Workload,
+        record: Backup,
+        storage: Side,
+        *,
+        back: bool = False,
+        missing: bool = False,
+    ) -> None:
+        """Swap the containers for those of `target` and fill their volumes from `record`.
+        `back`: the way back, to the state from before the job: it needs no newer image than
+        the one that is there. `missing`: the images were downloaded for this change."""
+        if self.built is not None:  # images built from source come along first
+            await self.built.ensure_workload(target, self.side(target.host_id or "")[0].host_id)
+        # Without `always` until the data is there: a restart of the computer must not
+        # start it on half written data.
+        backend, plan, side = await self._prepared(
+            target, missing=missing or back, start=False, restart="no"
+        )
+        await backend_for(current).remove(current, side.runner, purge=False)
         await backend.execute(plan, side.runner, self.vault)
         if target.address:
             from opstend.workloads.move import _address
 
             await _address(side.runner, "add", target.address)
         key = await self.key(record.workload_id)
-        await backups.restore(record, target, side, storage, self.pull, key=key)
+        await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
+        always = functools.partial(
+            self.policy, target, side.runner, backend.units(target), "always"
+        )
+        await backups.restore(
+            record, target, side, storage, self.pull, key=key, before_start=always
+        )
+        await self._pass_on(target)
+        # What was written back is the old data again, or ran as what is new.
+        after = comeback.Phase.DOWN if back else comeback.Phase.STARTED
+        await comeback.advance(self.write, self.store, target.id, after)
 
 
 def restored(current: Workload, record: Backup) -> Workload:

@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from opstend.cluster.consensus import Role
+from opstend.core import inflight
 from opstend.workloads import guest_door
 
 
@@ -470,3 +471,22 @@ async def test_a_new_leader_elsewhere_finds_a_shut_way_without_waiting(monkeypat
     for _ in range(guest_door.MISSES):
         await guest_door.reconcile(rt)
     assert guest_door.state(rt.store, "opr-mqtt")["unreached"] is True
+
+
+async def test_the_way_to_a_new_machine_is_recorded_though_the_job_was_taken_over(monkeypatch):
+    """What a job taken over may not do (#953) does not hold for this: without it the new
+    leader could not reach the machine at all."""
+    rt, _ = fleet(monkeypatch)
+    plain = rt.write
+
+    async def write(op):
+        assert not inflight.deposed(), "the runtime refuses it"
+        await plain(op)
+
+    rt.write = write
+    token = inflight.CURRENT.set(inflight.Commands(leads=lambda: False))
+    try:
+        await guest_door.open_new(rt, "opr-mqtt", "server", "192.168.122.50")
+    finally:
+        inflight.CURRENT.reset(token)
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"

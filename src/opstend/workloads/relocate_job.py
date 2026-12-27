@@ -12,6 +12,7 @@ keeps the record of the move (`relocation`).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -24,7 +25,7 @@ from opstend.core.jobs import NOTE, Context, JobError
 from opstend.core.store import Store
 from opstend.entry.endpoint import endpoint_of
 from opstend.i18n import joined, said, tr, trn
-from opstend.workloads import backends, guest_reach, guests, relocate
+from opstend.workloads import backends, comeback, guest_reach, guests, relocate
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.guest_reach import side_of
 from opstend.workloads.models import Workload
@@ -127,6 +128,8 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
     """Why this move cannot be made now, in words ("" when it can)."""
     if runtime not in backends.RUNTIMES:
         return tr("Unknown runtime {name}.", name=runtime)
+    if held := comeback.held(store, w.id):
+        return held
     if runtime_of(w) == runtime:
         return tr("It runs this way already.")
     if str(w.state) not in STATES:
@@ -157,6 +160,27 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
             name=w.name,
         )
     return ""
+
+
+async def _hold(
+    rt: Runtime, job_id: str, w: Workload, after: dict[str, Any], *, back: bool = False
+) -> None:
+    """Noted while the runtime changes: should another leader take the job over, nothing
+    of it is started by hand (`comeback.held`)."""
+    doc = w.model_dump(mode="json")
+    mark = comeback.Mark(
+        id=w.id, job=job_id, key=inflight.key(), host_id=str(w.host_id), before=doc,
+        after=after, was_running=w.state != "stopped",
+        runtime_change=True, back=back,
+    )  # fmt: skip
+    await comeback.put(rt.write, mark)
+
+
+async def over(write: comeback.Write, workload_id: str) -> None:
+    """The change ended here, one way or the other: nothing is held any more. Not by a
+    task another leader has taken over."""
+    if not inflight.deposed():
+        await comeback.release(write, workload_id)
 
 
 def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None:
@@ -302,8 +326,12 @@ class Relocate:
             ctx.log(text)
 
         async def placed(host: str) -> None:
+            if new := getattr(target, "workload", None):  # by now with its VM, if any
+                await comeback.made(rt.write, rt.store, w.id, new.model_dump(mode="json"))
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
 
+        new = "" if runtime == backends.DEFAULT_RUNTIME else runtime
+        await _hold(rt, ctx.job.id, w, {**doc, "runtime": new})
         await self._save({**doc, "state": "moving"})
         try:
             result = await relocate.relocate(
@@ -323,6 +351,7 @@ class Relocate:
             ended.remember_texts("message")
             try:
                 await asyncio.shield(self._save(ended.model_dump(mode="json")))
+                await asyncio.shield(over(rt.write, w.id))
             except Exception as exc:  # the job was ended: that is what goes on
                 log.warning("the ended move of %s was not noted: %s", w.id, exc)
             raise
@@ -331,6 +360,7 @@ class Relocate:
             failed.message = exc.args[0] if exc.args and isinstance(exc.args[0], str) else said(exc)
             failed.remember_texts("message")
             await self._save(failed.model_dump(mode="json"))
+            await over(rt.write, w.id)
             raise
         target.workload.message = result.message
         target.workload.remember_texts("message")
@@ -338,6 +368,7 @@ class Relocate:
         await rt.write(
             {"op": "put", "kind": relocate.KIND, "id": w.id, "data": result.model_dump(mode="json")}
         )
+        await over(rt.write, w.id)
         return {"workload": w.id, "runtime": runtime, "state": result.state}
 
     async def _save(self, doc: dict[str, Any]) -> None:
@@ -384,6 +415,8 @@ class Back:
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         record = self._record(params)
+        if why := comeback.held(self.rt.store, record.workload):
+            raise JobError(why)
         w = _workload(rt.store, params)
         side, _host = side_of(rt, record.from_host)
         if w.guest:  # it may be off: what was written there is read from it
@@ -427,9 +460,14 @@ class Back:
 
         # The old place starts its units and passes their settings on again.
         await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
-        before = await relocate.go_back(
-            record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note
-        )
+        await _hold(rt, ctx.job.id, w, record.before, back=True)
+        try:
+            before = await relocate.go_back(
+                record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note
+            )
+        finally:
+            with contextlib.suppress(Exception):  # what ended it goes on
+                await over(rt.write, w.id)
         if record.state == relocate.State.LEFT:
             before.message = record.message
             before.remember_texts("message")
@@ -549,6 +587,8 @@ class Clean:
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
         record = self._record(params)
+        if why := comeback.held(self.rt.store, record.workload):
+            raise JobError(why)
         if record.state == relocate.State.LEFT:
             await self._remove_left(record)
             record.state = relocate.State.BACK

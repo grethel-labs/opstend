@@ -31,12 +31,15 @@ from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
+from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, StepFailed, Untouched
+from opstend.core.models import NodeState
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
     apply_settings,
     backups,
+    comeback,
     copying,
     manager,
     redefine,
@@ -48,8 +51,7 @@ from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Side
-from opstend.workloads.plan import match_devices
+from opstend.workloads.move import Side, _address
 from opstend.workloads.registry import Registry
 from opstend.workloads.updates import KIND, AppUpdates, Failure
 
@@ -98,6 +100,10 @@ class NoVerdict(Untouched):
 
 def versions(images: dict[str, str]) -> str:
     return ", ".join(f"{name} {updates.reference(image)[1]}" for name, image in images.items())
+
+
+# States only a job at work gives an application.
+_LEFT_HALF_WAY = frozenset({"updating", "moving", "deploying"})
 
 
 class UpdateOps(BackupOps):
@@ -632,11 +638,16 @@ class UpdateOps(BackupOps):
             }
         final: Backup | None = None
         switching = False
+        # While it still runs: what cannot be downloaded changes nothing.
+        await self._prepared(target, missing=False)
+        # Before anything stops: the copy leaves it stopped.
+        await self._mark(current, target, running=True, backup=None)
         try:
             if has_data:
                 final = await self._copied(current.id, leave_stopped=True)
-            switching = True
             await self._state(current.id, WorkloadState.UPDATING)
+            await self._mark(current, target, running=True, backup=final)
+            switching = True
             await self._switch(current, target)
         except asyncio.CancelledError:
             if inflight.ended():  # not when the service stops: the next one sees to that
@@ -644,15 +655,19 @@ class UpdateOps(BackupOps):
                     await inflight.to_the_end(self._go_back(target, current, final))
                 else:  # the last copy may have left it stopped
                     await inflight.to_the_end(self._start_again(current, side))
+                    await comeback.clear(self.write, current.id)
             raise
         except Exception as exc:
             if not switching:
+                await comeback.clear(self.write, current.id)  # it was left as it was
                 raise
             log.warning("changing %s failed, going back: %s", current.id, exc)
             await self._go_back(target, current, final)
             reason = i18n.said(exc, 300)
             await failed(reason, False)
             raise RuntimeError(not_for_real(reason)) from exc
+
+        await comeback.clear(self.write, current.id)
 
         async def keep() -> None:  # it runs: what is left to say of it
             target.pins = {**target.pins, **await updates.pins(target, side.runner)}
@@ -696,7 +711,10 @@ class UpdateOps(BackupOps):
         """The backup before a change. One that failed left the application as it was."""
         try:
             return await self.backup(
-                workload_id, BackupKind.BEFORE_UPDATE, leave_stopped=leave_stopped
+                workload_id,
+                BackupKind.BEFORE_UPDATE,
+                leave_stopped=leave_stopped,
+                then=WorkloadState.UPDATING if leave_stopped else None,
             )
         except copying.Interrupted as exc:
             raise NotTried(i18n.said(exc)) from exc
@@ -711,6 +729,8 @@ class UpdateOps(BackupOps):
         """Create the containers of `target` in place of those of `current`, without
         starting any. Nothing of the new version touched the data, so going back is
         creating the old containers again."""
+        await self._prepared(target, missing=False, start=False, restart="no")
+        await self._mark(current, target, running=False, backup=None)
         await self._state(current.id, WorkloadState.UPDATING)
         try:
             await self._create_stopped(current, target)
@@ -720,6 +740,7 @@ class UpdateOps(BackupOps):
                 async def as_before() -> None:
                     await self._create_stopped(target, current)
                     await self._put(current)
+                    await comeback.clear(self.write, current.id)
 
                 await inflight.to_the_end(as_before())
             raise
@@ -732,8 +753,10 @@ class UpdateOps(BackupOps):
             except Exception as again:
                 message = tr("The update failed, and so did going back.")
                 await self._state(current.id, WorkloadState.FAILED, message)
+                await comeback.left_to_a_person(self.write, self.store, current.id)
                 raise RuntimeError(message) from again
             await self._put(current)
+            await comeback.clear(self.write, current.id)
             raise RuntimeError(
                 tr(
                     "The new version could not be set up; the application keeps the old one "
@@ -741,6 +764,7 @@ class UpdateOps(BackupOps):
                     error=reason,
                 )
             ) from exc
+        await comeback.clear(self.write, current.id)
         target.state = WorkloadState.STOPPED
         target.keep_stopped = current.keep_stopped
         # What its checks said of the new version on the copy is on the job; its own run
@@ -751,19 +775,294 @@ class UpdateOps(BackupOps):
         await self._put(target)
 
     async def _create_stopped(self, current: Workload, target: Workload) -> None:
-        side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
-        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        backend = backend_for(target)
+        backend, plan, side = await self._prepared(
+            target, missing=True, start=False, restart="no"
+        )  # as after a stop: a restart of the machine does not start it either
         await backend.remove(current, side.runner, purge=False)
-        # As after a stop: a restart of the machine does not start it either.
-        plan = backend.create_plan(
-            target, target.bind(host.address), devices, peers, start=False, restart="no",
-            dns=side.dns,
-        )  # fmt: skip
         await backend.execute(plan, side.runner, self.vault)
+        await self._pass_on(target, later=True)
+
+    async def _mark(
+        self, current: Workload, target: Workload, *, running: bool, backup: Backup | None
+    ) -> None:
+        """What a job about to replace `current` leaves, so that it can be brought back."""
+        await comeback.put(
+            self.write,
+            comeback.Mark(
+                id=current.id,
+                key=inflight.key(),
+                host_id=target.host_id or "",
+                before=current.model_dump(mode="json"),
+                after=target.model_dump(mode="json"),
+                was_running=running,
+                # Containers made without being started write nothing into the data.
+                has_data=running and bool(data_volumes(current)),
+                backup=backup.id if backup else None,
+            ),
+        )
+
+    async def recover(
+        self,
+        busy: set[str],
+        *,
+        running: Callable[[], set[str]] | None = None,
+        held: set[str] | None = None,
+    ) -> None:
+        """Also bring back what a job that is gone had taken down (`comeback`), and say
+        of one an earlier version left half way that it was cut off."""
+        kinds = (comeback.KIND, comeback.RUNTIME)
+        left = [m for kind in kinds for m in self.store.list(kind)]
+        marked = {str(m["id"]) for m in left if not m.get("cleanup")}
+        await super().recover(busy | {f"workload/{x}" for x in marked})
+        running = running or (lambda: busy)
+        held = set() if held is None else held
+        await comeback.settle(
+            self.store, self.write, running, held, self._quiet, self.come_back, self._tell
+        )
+        for mark in self.store.list(comeback.KIND):
+            if mark.get("cleanup") and self._left(str(mark["other"])):
+                await comeback.clear(self.write, str(mark["id"]))  # nothing to reach any more
+        busy = running()
+        for doc in self.store.list("workload"):
+            ident = str(doc["id"])
+            if (
+                doc.get("state") not in _LEFT_HALF_WAY
+                or f"workload/{ident}" in busy
+                or ident in marked
+                or doc.get("environment") == "sandbox"
+                or self.store.get("relocation", ident)  # it has its own way back
+            ):
+                continue
+            message = tr(
+                "The job that was changing this application was cut off. Check whether it "
+                "runs, then deploy it again or restore a backup."
+            )
+            await self._state(ident, WorkloadState.FAILED, message)
+
+    async def _quiet(self, mark: comeback.Mark) -> bool | None:
+        answers: list[bool | None] = []
+        # A move acts on two machines: both have to show it.
+        if mark.other and mark.phase == comeback.Phase.STARTED:
+            # It runs on the new host: all a late command can still do is remove the old.
+            return True
+        for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other) if h):
+            if self._left(host_id):
+                answers.append(None)  # it cannot be shown any more: not waited for
+                continue
+            try:
+                runner = self.side(host_id)[0].runner
+            except Exception:  # out of reach
+                return False
+            answers.append(await comeback.quiet(runner, mark))
+        if False in answers:
+            return False
+        return None if None in answers else True
+
+    def _left(self, host_id: str) -> bool:
+        """Whether a machine is not in the fleet any more."""
+        if self.store.get("host", host_id) is None:
+            return True
+        states = [n.get("state") for n in self.store.list("node") if n.get("host_id") == host_id]
+        return bool(states) and all(s == NodeState.LEFT for s in states)
+
+    async def _tell(self, mark: comeback.Mark, why: str) -> None:
+        said = {
+            "waiting": tr(
+                "A job that changed this application was cut off. OpsTend brings it back "
+                "as soon as it is sure that nothing of that job runs any more."
+            ),
+            "unproven": tr(
+                "A job that changed this application was cut off, and OpsTend cannot make "
+                "sure that nothing of it still runs. Check that on its computer, then "
+                "deploy the application again."
+            ),
+            "ask": tr(
+                "A job that changed this application was cut off while its data may have "
+                "been half changed. Nothing was started. Restore a backup."
+            ),
+            "failed": tr(
+                "A job that changed this application was cut off, and bringing it back "
+                "failed. Deploy it again or restore a backup."
+            ),
+        }[why]
+        if held := comeback.held(self.store, mark.id):
+            if why == "waiting":
+                return
+            if await self._runs_as_before(mark):
+                still = tr(
+                    "A change of its runtime was cut off. It still runs as before, with its "
+                    "data. Its runtime is not changed again: a copy of it may exist at the "
+                    "other place. Check it there."
+                )
+                await self._state(mark.id, WorkloadState(mark.before["state"]), still)
+            else:
+                await self._state(mark.id, WorkloadState.FAILED, held)
+            return
+        half = comeback.half_written(self.store, mark.id)
+        if half and why != "waiting" and self.store.get("backup", half.backup or ""):
+            when = self.record(half.backup or "").created_at
+            said = tr(
+                "A job that changed this application was cut off while its data may have "
+                "been half changed. Restore the backup of {when:%Y-%m-%d %H:%M}: it holds "
+                "the state from before the job.",
+                when=when,
+            )
+            if why == "unproven":
+                said = tr(
+                    "A job that changed this application was cut off while its data may "
+                    "have been half changed, and OpsTend cannot make sure that nothing of "
+                    "it still runs. Check that on its computer, then restore the backup of "
+                    "{when:%Y-%m-%d %H:%M}: it holds the state from before the job.",
+                    when=when,
+                )
+        if half and why in ("ask", "failed"):
+            await self._take_down(mark)
+        if mark.other:
+            old, new = name_of(self.store, mark.host_id), name_of(self.store, mark.other)
+            # Deploying or restoring could run it a second time: only Restart is named.
+            said = (
+                tr(
+                    "A move of this application was cut off. OpsTend brings it back on {old} "
+                    "as soon as it reaches {old} and {new} and is sure nothing of the move "
+                    "still runs there. If {new} does not come back, make sure nothing of the "
+                    "application runs there, then press Restart.",
+                    old=old,
+                    new=new,
+                )
+                if why == "waiting"
+                else tr(
+                    "A move of this application was cut off, and OpsTend could not bring it "
+                    "back to one place. Make sure nothing of it runs on {new}, then press "
+                    "Restart: it starts on {old}.",
+                    old=old,
+                    new=new,
+                )
+            )
+        doc = self.store.get("workload", mark.id)
+        if doc and doc.get("message") != said:
+            state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)
+            await self._state(mark.id, state, said)
+
+    async def _runs_as_before(self, mark: comeback.Mark) -> bool:
+        """Whether all of the application runs where it was before the job."""
+        if not mark.was_running:
+            return False
+        try:
+            w = Workload.model_validate(mark.before)
+            names = backend_for(w).units(w)
+            runner = self.side(mark.host_id)[0].runner
+            found = await backend_for(w).states(runner, names, timeout=30)
+        except Exception:
+            log.info("could not see whether %s runs", mark.id, exc_info=True)
+            return False
+        return all(name in found and found[name].running for name in names)
+
+    async def _take_down(self, mark: comeback.Mark) -> None:
+        """Containers of half written data go, their volumes stay: a restart of the
+        computer would start them again. Both of what the job found and what it made."""
+        for doc in (mark.before, mark.after):
+            w = Workload.model_validate(doc)
+            try:
+                runner = self.side(mark.host_id)[0].runner
+                await backend_for(w).remove(w, runner, purge=False)
+            except Exception:
+                log.warning("could not take %s down", mark.id, exc_info=True)
+
+    async def _come_back_from_move(self, action: comeback.Action, mark: comeback.Mark) -> None:
+        before = Workload.model_validate(mark.before)
+        after = Workload.model_validate(mark.after)
+        if action == comeback.Action.MOVE_FINISH:
+            try:  # they do not start by themselves: an old host out of reach holds nothing up
+                source = self.side(mark.host_id)[0]
+                await backend_for(before).remove(before, source.runner, purge=False)
+            except Exception:
+                log.warning("the old containers of %s stay", mark.id, exc_info=True)
+            after.state = before.state
+            after.message = tr("Moved.") if mark.was_running else tr("Moved while stopped.")
+            after.i18n.pop("message", None)
+            after.remember_texts("message")
+            await self._put(after)
+            return
+        source = self.side(mark.host_id)[0]
+        # The copy on the target first, and seen gone: the application never runs twice.
+        if mark.other != mark.host_id:
+            await self._remove_copy(mark, data=not mark.ran)
+        if before.address:
+            await _address(source.runner, "add", before.address, check=False)
+        if mark.was_running:
+            backend = backend_for(before)
+            await self.policy(before, source.runner, backend.units(before), "always")
+            await backend.start_all(source.runner, backend.units(before), before.network_name)
+        why = tr(
+            "The move was cut off. The application is on its old host, as before; move it again."
+        )
+        if mark.ran and mark.other != mark.host_id:
+            kept = tr(
+                "What the copy on {host} had written was kept there; moving the application "
+                "there again overwrites it.",
+                host=name_of(self.store, mark.other),
+            )
+            why = joined([why, kept], " ")
+        before.message = why
+        before.i18n.pop("message", None)
+        before.remember_texts("message")
+        await self._put(before)
+
+    async def _remove_copy(self, mark: comeback.Mark, *, data: bool = True) -> None:
+        """What a cut-off move made on the other host goes, and is seen gone. `data`: its
+        volumes too; kept where it may have been in use."""
+        after = Workload.model_validate(mark.after)
+        there = self.side(mark.other)[0]
+        backend = backend_for(after)
+        await backend.remove(after, there.runner, purge=data)
+        if await backend.states(there.runner, backend.units(after), timeout=60, strict=True):
+            raise RuntimeError(tr("The copy on the new host could not be removed."))
+        if after.address:
+            await _address(there.runner, "remove", after.address, check=False)
+
+    async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
+        """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        if action == comeback.Action.CLEAN:
+            await self._remove_copy(mark, data=False)
+            said = tr(
+                "A copy left by a cut-off move on {host} was removed; its data there was "
+                "kept. Moving the application there again overwrites it.",
+                host=name_of(self.store, mark.other),
+            )
+            state = WorkloadState((self.store.get("workload", mark.id) or {})["state"])
+            await self._state(mark.id, state, said)
+            return
+        if action in (comeback.Action.MOVE_BACK, comeback.Action.MOVE_FINISH):
+            await self._come_back_from_move(action, mark)
+            return
+        before = Workload.model_validate(mark.before)
+        after = Workload.model_validate(mark.after)
+        if action == comeback.Action.RESTORE_BACKUP:
+            record = self.record(mark.backup or "")
+            await self._replace(after, before, record, self.storage(record), back=True)
+        elif mark.was_running:
+            await self._switch(after, before, back=True)
+        else:
+            await self._create_stopped(after, before)
+        if action == comeback.Action.RESTORE_BACKUP and not mark.was_running:
+            await self._stop_all(before)  # what was stopped stays stopped
+        if before.state != WorkloadState.FAILED or not mark.was_running:
+            # One that had failed stays marked so, though its containers run again.
+            before.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
+        # Not what was said of it before the job: what happened since.
+        before.message = tr(
+            "A job that changed this application was cut off. The application was brought "
+            "back as it was before; run the job again."
+        )
+        before.i18n.pop("message", None)
+        before.remember_texts("message")
+        await self._put(before)
+
+    async def _stop_all(self, w: Workload) -> None:
+        backend, runner = backend_for(w), self.side(w.host_id or "")[0].runner
+        for name in reversed(backend.units(w)):
+            await backend.stop(runner, [name], grace=30, timeout=90, check=False)
+        await self.policy(w, runner, backend.units(w), "no")
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what
@@ -896,15 +1195,14 @@ class UpdateOps(BackupOps):
 
         return applied
 
-    async def _switch(self, current: Workload, target: Workload) -> None:
-        side, host = self.side(target.host_id or "")
-        devices, missing = match_devices(target.devices, host.devices, target.id)
-        if missing:
-            raise RuntimeError("; ".join(missing))
-        peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
-        backend = backend_for(target)
+    async def _switch(self, current: Workload, target: Workload, *, back: bool = False) -> None:
+        """Replace the containers of `current` with those of `target` and see them run.
+        `back`: `target` is the state from before, so nothing new runs against the data."""
+        backend, plan, side = await self._prepared(target, missing=True)
+        host = self.side(target.host_id or "")[1]
         await backend.remove(current, side.runner, purge=False)
-        plan = backend.create_plan(target, target.bind(host.address), devices, peers, dns=side.dns)
+        if not back:
+            await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
         await backend.execute(plan, side.runner, self.vault)
         outcome = await trials.observe(target, side.runner, await self._hidden(target))
         if not outcome.ok:
@@ -916,6 +1214,7 @@ class UpdateOps(BackupOps):
         # Every start: also going back passes the values it had on again.
         await apply_settings.apply_all(target, side.runner, self.vault)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
+        await self._pass_on(target)
 
     async def _hidden(self, w: Workload) -> list[str]:
         return [await asyncio.to_thread(self.vault.reveal, sid) for sid in set(w.secrets.values())]
@@ -923,9 +1222,9 @@ class UpdateOps(BackupOps):
     async def _go_back(self, target: Workload, current: Workload, final: Backup | None) -> None:
         try:
             if final is not None:
-                await self._replace(target, current, final, self.storage(final))
+                await self._replace(target, current, final, self.storage(final), back=True)
             else:
-                await self._switch(target, current)
+                await self._switch(target, current, back=True)
         except Exception as again:
             message = (
                 tr(
@@ -944,9 +1243,11 @@ class UpdateOps(BackupOps):
                     reason=i18n.said(again),
                 )
             await self._state(current.id, WorkloadState.FAILED, message)
+            await comeback.left_to_a_person(self.write, self.store, current.id)
             raise RuntimeError(message) from again
         current.state = WorkloadState.RUNNING
         await self._put(current)
+        await comeback.clear(self.write, current.id)
 
 
 def _said_error(stdout: str) -> str:

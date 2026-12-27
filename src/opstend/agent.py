@@ -18,9 +18,10 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,11 @@ from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
 from opstend.core.inflight import counted
+
+
+class _Copying(Exception):
+    """A start on data that a copy is writing into."""
+
 
 log = logging.getLogger("opstend.agent")
 
@@ -175,6 +181,9 @@ class Agent:
     # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
     consoles: bool = True
     _registry: Registry | None = None
+    # By volume: the key of the job writing into it now, and the task that does. Held only
+    # while an import runs; a restart of the agent ends its writing processes too.
+    imports: dict[str, tuple[str, asyncio.Task[Any]]] = field(default_factory=dict)
 
     @property
     def registry(self) -> Registry:
@@ -223,66 +232,99 @@ class Agent:
                 wanted = req.get("key")
                 if not isinstance(wanted, str) or not wanted:
                     raise ValueError("a key is needed")
+                if req.get("seal") is True:  # first: nothing new starts from here on
+                    self.registry.seal(wanted)
                 if req.get("stop") is True:
                     left = await self.registry.stop(wanted)
                 else:
                     left = self.registry.running(wanted)
-                found = {"commands": [e.stoppable for e in left]}
+                starting = [False] * self.registry.starting(wanted)
+                found: dict[str, Any] = {"commands": [e.stoppable for e in left] + starting}
+                if req.get("seal") is True:
+                    found["sealed"] = True
                 writer.write(json.dumps(found).encode() + b"\n")
                 await writer.drain()
                 writer.close()
                 return
             if req.get("op") == "volume":
-                await self._volume(req, reader, writer)
+                # A copy writes data: refused for a sealed job, and counted as under way
+                # until it is over.
+                key = req.get("key")
+                with (
+                    self.registry.accepting(key)
+                    if isinstance(key, str) and key
+                    else contextlib.nullcontext()
+                ):
+                    await self._volume(req, reader, writer)
                 writer.close()
                 return
-            argv = req["argv"]
-            check(argv)
-            env = agent_rules.allowed_env(req.get("env") or {})
-            env.update(agent_rules.build_environment(argv))
-            runner = self.runner or Runner()
-            # A container takes volumes only from one that has no folders of the host.
-            for source in agent_rules.volume_sources(argv):
-                seen = await runner.run(
-                    [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
-                    check=False,
-                    timeout=30,
-                )
-                agent_rules.check_volume_source(source, seen.code, seen.stdout)
-            if name := agent_rules.renamed(argv):
-                seen = await runner.run(
-                    [argv[0], "container", "inspect", "--format", "{{json .Config.Labels}}", name],
-                    check=False,
-                    timeout=30,
-                )
-                agent_rules.check_renamed(name, seen.code, seen.stdout)
-            stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
-            if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
-                runner = TrackedRunner(
-                    registry=self.registry,
-                    key=req["key"],
-                    stoppable=req.get("stoppable") is True,
-                )
-            result = await runner.run(
-                argv,
-                check=False,
-                timeout=float(req.get("timeout") or 120),
-                env=env,
-                input_data=stdin,
+            key = req.get("key")
+            accepted = (
+                self.registry.accepting(key)
+                if isinstance(key, str) and key
+                else contextlib.nullcontext(None)
             )
-            log.info("agent ran %s -> %s", argv[:3], result.code)
-            out: dict[str, Any] = {
-                "code": result.code,
-                "stdout": result.stdout,
-                "stderr": result.stderr,
-            }
-            if result.stopped:
-                out["stopped"] = True
+            with accepted as noted:
+                argv = req["argv"]
+                check(argv)
+                env = agent_rules.allowed_env(req.get("env") or {})
+                env.update(agent_rules.build_environment(argv))
+                runner = self.runner or Runner()
+                # A container takes volumes only from one that has no folders of the host.
+                for source in agent_rules.volume_sources(argv):
+                    seen = await runner.run(
+                        [argv[0], "container", "inspect", "--format", "{{json .Mounts}}", source],
+                        check=False,
+                        timeout=30,
+                    )
+                    agent_rules.check_volume_source(source, seen.code, seen.stdout)
+                if name := agent_rules.renamed(argv):
+                    seen = await runner.run(
+                        [
+                            argv[0],
+                            "container",
+                            "inspect",
+                            "--format",
+                            "{{json .Config.Labels}}",
+                            name,
+                        ],
+                        check=False,
+                        timeout=30,
+                    )
+                    agent_rules.check_renamed(name, seen.code, seen.stdout)
+                stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
+                if self.imports and await self._starts_on_a_copy(argv, stdin, runner):
+                    raise _Copying
+                if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
+                    runner = TrackedRunner(
+                        registry=self.registry,
+                        key=req["key"],
+                        stoppable=req.get("stoppable") is True,
+                        noted=noted,
+                    )
+                result = await runner.run(
+                    argv,
+                    check=False,
+                    timeout=float(req.get("timeout") or 120),
+                    env=env,
+                    input_data=stdin,
+                )
+                log.info("agent ran %s -> %s", argv[:3], result.code)
+                out: dict[str, Any] = {
+                    "code": result.code,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                }
+                if result.stopped:
+                    out["stopped"] = True
         except FileNotFoundError as exc:
             # Like a shell: a program that is not installed exits with 127.
             out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
         except (TimeoutError, CommandError):
             out = {"code": 124, "stdout": "", "stderr": "timed out"}
+        except _Copying:
+            log.warning("agent refused a start: a copy writes into its data")
+            out = {"error": str(inflight.copying_here()), "busy": True}
         except (PermissionError, ValueError, KeyError) as exc:
             log.warning("agent refused request: %s", exc)
             out = {"error": str(exc)}
@@ -297,6 +339,55 @@ class Agent:
         from opstend.workloads.plan import OPSTEND
 
         return [OPSTEND, f"volume-{direction}", volume]
+
+    async def _starts_on_a_copy(self, argv: list[str], stdin: bytes | None, runner: Runner) -> bool:
+        """Whether the command would start a container on data a copy is writing. Where
+        that cannot be said, it counts as if it would."""
+        if os.path.basename(argv[0]) == "opstend" and argv[1:] == ["lxc-guest"]:
+            return self._starts_a_guest_on_a_copy(stdin or b"")
+        found = agent_rules.starts(argv)
+        if found is None:
+            return False
+        containers, words = found
+        if "*" in containers or set(self.imports) & set(words):
+            return True
+        mounted: set[str] = set()
+        look = "{{range .Mounts}}{{.Name}} {{end}}"
+        for name in containers:
+            seen = await runner.run(
+                [argv[0], "container", "inspect", "--format", look, name],
+                check=False,
+                timeout=30,
+            )
+            if seen.code == 0:
+                mounted |= set(seen.stdout.split())
+            elif not agent_rules.no_such_container(seen.stderr):
+                return bool(self.imports)
+        return bool(set(self.imports) & mounted)  # the copies under way now, not before
+
+    def _starts_a_guest_on_a_copy(self, stdin: bytes) -> bool:
+        """The same for the containers of Proxmox, which `opstend lxc-guest` starts. A
+        copy names the one it writes into (`lxc:<container>/<volume>`)."""
+        from opstend.workloads.transfer import LXC_VOLUME
+
+        held = {m[1] for volume in self.imports if (m := LXC_VOLUME.fullmatch(volume))}
+        starts = agent_rules.lxc_starts(stdin)
+        return bool(held) and ("*" in starts or bool(held & starts))
+
+    async def _take_volume(self, volume: str, key: str) -> bool:
+        """One import writes a volume at a time. The same job asking again (its connection
+        to this node broke off) replaces its own: that one is ended, and its writing
+        process is gone before the new one begins. Anybody else is turned away."""
+        while held := self.imports.get(volume):
+            if not key or held[0] != key:
+                return False
+            if not held[1].cancelling():
+                held[1].cancel()
+            await asyncio.wait([held[1]])
+        task = asyncio.current_task()
+        assert task is not None  # noqa: S101 - we are in one
+        self.imports[volume] = (key, task)  # no await since it was seen free
+        return True
 
     async def _volume(
         self,
@@ -321,12 +412,44 @@ class Agent:
         if not 0 < size <= MAX_ANSWER:
             raise ValueError("invalid options size")
         options = await reader.readexactly(size)
+        if direction == "export":
+            await self._copy(direction, volume, options, reader, writer)
+            return
+        if not await self._take_volume(volume, str(req.get("key") or "")):
+            log.warning("agent volume import %s refused: one is under way", volume)
+            reply = {"error": str(inflight.copying_here()), "busy": True}
+            writer.write(json.dumps(reply).encode() + b"\n")
+            await writer.drain()
+            await _discard(reader, IMPORT_LINGER)
+            return
+        try:
+            await self._copy(direction, volume, options, reader, writer)
+        except asyncio.CancelledError:
+            writer.close()  # whoever sent it is answered by the end of the connection
+            raise
+        finally:
+            # After the writing process is gone: `_copy` waits for it in any case. A
+            # restart of the agent ends it as well: systemd stops the whole group; under
+            # OpenRC its input ends, and without the manifest it deletes nothing
+            # (`transfer.receive`). What it had read already it still writes.
+            if self.imports.get(volume, ("", None))[1] is asyncio.current_task():
+                del self.imports[volume]
+
+    async def _copy(
+        self,
+        direction: str,
+        volume: str,
+        options: bytes,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
         log.info("agent volume %s %s started", direction, volume)
         proc = await asyncio.create_subprocess_exec(
             *self.volume_command(direction, volume),
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,  # so that what it starts can be ended with it
         )
         if proc.stdin is None or proc.stdout is None or proc.stderr is None:
             raise RuntimeError("no pipes to the volume process")
@@ -347,9 +470,9 @@ class Agent:
                     while chunk := await reader.read(256 * 1024):
                         proc.stdin.write(chunk)
                         await proc.stdin.drain()
-                    proc.stdin.close()
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # the import stopped; its error follows
+                    pass  # the import stopped, or its sender did; the answer says which
+                proc.stdin.close()
                 code = await proc.wait()
                 if code:
                     text = (await errors).decode(errors="replace").strip().splitlines()
@@ -364,7 +487,10 @@ class Agent:
                     await _discard(reader, IMPORT_LINGER)
         finally:
             if proc.returncode is None:
-                proc.kill()
+                # With all it started: that would write on, and holds the pipes, which
+                # Python 3.12 waits for before it says the process is gone.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
                 if direction == "export":
                     # Stopped by its reader: what the process still wrote is read to the
                     # end, or Python 3.12 waits for the pipe and never reaps it.
@@ -499,18 +625,20 @@ class AgentRunner(Runner):
     def machine(self) -> str | None:
         return "local"
 
-    async def commands(self, key: str, stop: bool = False) -> list[bool] | None:
+    async def commands(self, key: str, stop: bool = False, seal: bool = False) -> list[bool] | None:
         # An agent that does not answer must not hold up who asks.
         async with asyncio.timeout(40 if stop else 5):
             reader, writer = await self._connect()
             try:
-                request = {"op": "commands", "key": key, "stop": stop}
+                request = {"op": "commands", "key": key, "stop": stop, "seal": seal}
                 writer.write(json.dumps(request).encode() + b"\n")
                 await writer.drain()
                 data = json.loads(await reader.readline() or b"{}")
             finally:
                 writer.close()
         found = data.get("commands")  # an agent of an earlier version has no such answer
+        if seal and data.get("sealed") is not True:  # nor does it seal
+            return None
         return [bool(x) for x in found] if isinstance(found, list) else None
 
     @counted
@@ -539,6 +667,8 @@ class AgentRunner(Runner):
             raise ConnectionError("the agent closed the connection without an answer")
         data = json.loads(line)
         writer.close()
+        if data.get("busy"):
+            raise PermissionError(inflight.copying_here())
         if "error" in data:
             raise PermissionError(data["error"])
         result = Result(

@@ -337,6 +337,15 @@ class RaftNode:
     def votes(self) -> Votes:
         return Votes.of(self.voters, self.weak)
 
+    @property
+    def rival_possible(self) -> bool:
+        """Whether another node could be leading without this one knowing: the voters
+        it has not heard lately would be enough to decide. Not so where one of two is
+        down and the one left holds no less than it.
+        """
+        votes = self.votes
+        return votes.decides([v for v in votes.voters if v != self.id and not self._lately(v)])
+
     # -- log helpers -----------------------------------------------------
 
     @property
@@ -366,6 +375,11 @@ class RaftNode:
         if self.role == Role.LEADER:
             return self.votes.decides([self.id, *(p for p in self.peers if self._lately(p))])
         return self.clock() - self._led_at <= self.config.silent_after
+
+    def heard_lately(self, node: str) -> bool:
+        """Whether this leader had an answer from `node` within the last moments. It is
+        ahead of the node's stored state, which follows with the node's next report."""
+        return self.role == Role.LEADER and self._lately(node)
 
     def heard_voters(self) -> list[str]:
         """The voters a leader heard from lately, itself included. A follower cannot

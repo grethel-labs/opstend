@@ -932,6 +932,56 @@ def _mounted_volume(value: str) -> None:
 SET_ASIDE = "-opstend-aside"
 
 
+def starts(argv: list[str]) -> tuple[list[str], list[str]] | None:
+    """What a command would start: (the containers it names, the words of a `run`, by which
+    a volume it mounts is named). None: it starts nothing. "*" stands for all containers."""
+    if argv[:1] not in (["podman"], ["docker"]):
+        return None
+    args = argv[1:]
+    if args[:1] == ["--module"]:
+        args = args[2:]
+    elif args and args[0].startswith("--module="):
+        args = args[1:]
+    if args[:1] == ["container"]:
+        args = args[1:]
+    command, rest = (args[0], args[1:]) if args else ("", [])
+    if command == "run":
+        words = [w for a in rest for w in re.split(r"[=:,]", a)]
+        return volume_sources(argv), words
+    if command not in ("start", "restart"):
+        return None
+    if any(a in ("-a", "--all") or (a.startswith("--all=") and a != "--all=false") for a in rest):
+        return ["*"], []
+    names = [
+        a
+        for i, a in enumerate(rest)
+        if not a.startswith("-")
+        and (i == 0 or rest[i - 1] not in ("-t", "--time", "-s", "--signal"))
+    ]
+    return names, []
+
+
+def lxc_starts(stdin: bytes) -> set[str]:
+    """The containers an `opstend lxc-guest` request starts, or gives other data volumes
+    (a deploy, whether it starts them or not). "*" stands for all of them."""
+    try:
+        found = json.loads(stdin)
+        action = found["action"]
+        if action == "deploy":
+            return {str(u["name"]) for u in found.get("units") or []}
+        if action != "power" or found.get("verb", "start") not in ("start", "restart"):
+            return set()
+        return {str(n) for n in found.get("names") or []} or {"*"}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return set()  # the helper refuses what it cannot read
+
+
+def no_such_container(stderr: str) -> bool:
+    """Podman and Docker say clearly that there is no container of that name."""
+    said = stderr.lower()
+    return "no such container" in said or "no such object" in said
+
+
 def renamed(argv: list[str]) -> str | None:
     """The container a `podman rename` renames. The agent looks at its labels before
     running it (`check_renamed`)."""

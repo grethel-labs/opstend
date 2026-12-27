@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import copy
 import json
 import logging
 import shlex
@@ -33,6 +34,7 @@ from opstend import (
 from opstend.adapters.base import Compute, GuestAction
 from opstend.adapters.runner import Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
+from opstend.core import inflight
 from opstend.core.host_names import name_of, shown
 from opstend.core.jobs import (
     NOTE,
@@ -167,6 +169,7 @@ BACKUP_ACTIONS = (
 WORKLOAD_ACTIONS = (
     "workload.close",
     "workload.reopen",
+    "workload.network",
     "workload.deploy",
     "workload.first_start",
     "workload.move",
@@ -288,6 +291,7 @@ REBUILDS = frozenset(
         "entry.image",
         "workload.close",
         "workload.reopen",
+        "workload.network",
         "workload.deploy",
         "workload.move",
         "workload.update",
@@ -409,6 +413,7 @@ OWN_ENDPOINT = frozenset(
         "workload.deploy",
         "workload.first_start",
         "workload.move",
+        "workload.network",
         "workload.offsite_fetch",
         "workload.offsite_push",
         "workload.offsite_verify",
@@ -788,6 +793,40 @@ def _app_firewall_effect(store: Store, p: dict[str, Any]) -> str:
         if (doc := store.get("workload", app))
     ]
     return joined(said, " ")
+
+
+def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and the ports an adapter update makes the host newly pass on to the guest of
+    the application (#951)."""
+    from opstend.workloads import guest_reach, redefine
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    if not doc or not p.get("adapter"):
+        return said
+    w = Workload.model_validate(doc)
+    found = adapter_of(store, w.id)
+    guest = w.guest or {}
+    if not (guest.get("forwarded") or (guest and w.runtime == "libvirt-vm")):
+        return said
+    if found is None or found.version != p["adapter"]:
+        return said
+    target, _notes = redefine.rebuilt(w, found, redefine.stored(w))
+
+    def outside(version: Workload) -> set[int]:
+        return {version.host_port(port.container) for _, port in guest_reach.passed_on(version)}
+
+    if not (new := sorted(outside(target) - outside(w))):
+        return said
+    server = store.get("node", str(guest.get("server") or "")) or {}
+    host = name_of(store, str(server.get("host_id") or w.host_id or ""))
+    more = tr(
+        "From now on {host} also passes these TCP ports on to {name}: {ports}.",
+        host=host,
+        name=w.name,
+        ports=", ".join(map(str, new)),
+    )
+    return joined([said, more], " ")
 
 
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
@@ -1567,7 +1606,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     _stays_stopped(
                         store,
                         p,
-                        (
+                        _and_new_ports(
+                            store,
+                            p,
                             _adapter_update_text(p, w(p))
                             if p.get("adapter")
                             else tr(
@@ -1589,7 +1630,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                                     f"{name} {_version(image)}"
                                     for name, image in sorted(p["images"].items())
                                 ),
-                            )
+                            ),
                         ),
                     ),
                 ),
@@ -2057,6 +2098,11 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: tr("Run the checks of {workload}", workload=w(p)),
         ),
+        "workload.network": (
+            Category.DEPLOY,
+            # With what it newly opens in a firewall, or passes on to a virtual machine.
+            lambda p: _and_passed_on(store, p, tr("Apply the network rules of {name}", name=w(p))),
+        ),
         "workload.reopen": (
             Category.NETWORK,
             lambda p: tr("Open {workload} again as it was before it was closed off", workload=w(p)),
@@ -2452,6 +2498,11 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     ],
     "workload.backup": _app_facts,
     "workload.close": _app_facts,
+    "workload.network": lambda p, s: [
+        _app_facts(p, s),
+        (s.get("workload", str(p.get("workload"))) or {}).get("network"),
+        (s.get("workload", str(p.get("workload"))) or {}).get("connections"),
+    ],
     "host.app_firewall": lambda p, s: [
         (s.get("workload", app) or {}).get("host_id") for app in sorted(p["apps"])
     ],
@@ -3484,6 +3535,11 @@ class LiveBackend:
             return {"before": guest.host_id}
         if action == "storage.check":
             return await self._check_storage(p)
+        # Before anything is stopped: what a cut-off change of the runtime left behind.
+        from opstend.workloads import comeback
+
+        if why := comeback.refused(self.store, action, p):
+            raise RuntimeError(why)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -3884,14 +3940,20 @@ class LiveBackend:
         if not host_id or host_id not in self.linux:
             raise RuntimeError(tr("No managed Linux host for this workload"))
         runner = self.linux[host_id].runner
-        if action in ("workload.close", "workload.reopen"):
-            before = closeoff.close(doc) if action == "workload.close" else {}
-            if action == "workload.reopen":
+        if action in ("workload.close", "workload.reopen", "workload.network"):
+            old = self.store.get("workload", wl.id) or {}
+            before: dict[str, Any] = {}
+            if action == "workload.close":
+                before = closeoff.close(doc)
+            elif action == "workload.reopen":
                 closeoff.reopen(doc)
-            await self._save_workload(doc)
-            await backend_for(wl).remove(wl, runner, False)
-            await self._workload("workload.deploy", {"workload": wl.id, "host": host_id})
-            return {"previous": before}
+            else:
+                doc.update(network=p["network"], connections=p["connections"])
+            doc = Workload.model_validate(doc).model_dump(mode="json")
+            # What was closed off stays closed, whatever happens on the way.
+            back = doc if action == "workload.close" else old
+            await self._reshape(old, doc, back, host_id, p)
+            return {} if action == "workload.network" else {"previous": before}
         if action == "workload.first_start":
             known_host = self.store.get("host", host_id) or {}
             return await self._first_start(
@@ -4133,7 +4195,7 @@ class LiveBackend:
     async def _remove(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
         """Remove an application, with `purge` with its data: also where the machine made
         for it does not answer any more (#930), and the old copy a move left behind."""
-        from opstend.workloads import removal
+        from opstend.workloads import comeback, removal
 
         # Before anything goes: an application whose machine a sandbox entry names too
         # would lose its data and keep the machine.
@@ -4214,11 +4276,13 @@ class LiveBackend:
             doc["has_data"] = False
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
+            await comeback.release(self.write, wl.id)  # nothing is left to hold
             done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
             if NOTE in done and NOTE in note:
                 done[NOTE] = joined([note[NOTE], done[NOTE]], " ")
             return {**note, **done}
         await self._save_workload(doc)
+        await comeback.release(self.write, wl.id)
         return note
 
     async def _open_node_port(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -4354,12 +4418,14 @@ class LiveBackend:
         definition if containers are gone, then run its checks. Whether it was deployed
         again. Writes nothing to the cluster's data (also used while cut off, see island).
         """
-        from opstend.workloads import manager
+        from opstend.workloads import comeback, manager
         from opstend.workloads.models import Workload
 
         doc = self.store.get("workload", workload_id)
         if doc is None:
             raise RuntimeError(tr("The application no longer exists."))
+        if why := comeback.held_down(self.store, workload_id):
+            raise RuntimeError(why)
         wl = Workload.model_validate(doc)
         manager.restore_checks(wl, self._adapters())
         return await self._start_app(wl)
@@ -4371,8 +4437,17 @@ class LiveBackend:
         would start them at boot (also after a stop by hand); a start gives it back.
         """
 
+        from opstend.workloads import comeback
+        from opstend.workloads.move import _address
+
         backend = backend_for(wl)
         names = backend.units(wl)
+        if what != "stop" and (held := comeback.held(self.store, wl.id)):
+            raise RuntimeError(held)
+        if what != "stop" and comeback.half_written(self.store, wl.id):
+            raise RuntimeError(
+                tr("Its data may be half changed, so it is not started. Restore a backup.")
+            )
         if what == "stop":
             # One by one in reverse start order (several names in one `podman stop` stop
             # at once: the application after its database), each with the grace time a
@@ -4381,6 +4456,8 @@ class LiveBackend:
                 await backend.stop(runner, [name], grace=30, timeout=90, check=True)
             await self._restart_policy(wl, runner, names, "no")
             return
+        if wl.address:  # a cut-off move may have taken it; refused if another holds it
+            await _address(runner, "add", wl.address)
         await self._restart_policy(wl, runner, names, "always")
         if what == "restart":
             await backend.restart(runner, names)
@@ -4505,6 +4582,8 @@ class LiveBackend:
             secret_access=self.secret_access,
         )
         ops.built = self.images
+        ops.guests = self.guests
+        ops.policy = self._restart_policy
         return ops
 
     def storage_nodes(self) -> dict[str, Any]:
@@ -4626,6 +4705,88 @@ class LiveBackend:
         await ops.delete(p["backup"])
         return {}
 
+    async def _reshape(
+        self,
+        old: dict[str, Any],
+        new: dict[str, Any],
+        back: dict[str, Any],
+        host_id: str,
+        p: dict[str, Any],
+    ) -> None:
+        """Set `new` up in place of what runs, with the same data: `back` where that fails,
+        and by the mark where the leader is gone (`comeback`)."""
+        from opstend.workloads import comeback
+        from opstend.workloads.models import Workload
+
+        ident = str(new["id"])
+        stopped = old.get("state") == "stopped"
+        running = self.linux[host_id].runner
+
+        # Closing off has no way back to the open state: whether it was stopped at all.
+        closing = back is new
+        down = stopped
+
+        async def set_up(target: dict[str, Any], instead_of: dict[str, Any]) -> None:
+            nonlocal down
+            replaced = Workload.model_validate(instead_of)
+            await self._save_workload({**target, "state": "deploying"})
+            if stopped:
+                ops = self.backup_ops(p.get("job"))
+                await ops._create_stopped(replaced, Workload.model_validate(target))
+                await self._save_workload({**target, "state": "stopped"})
+                return
+            backend = backend_for(replaced)
+            await backend.remove(replaced, running, False)
+            if closing:
+                if await backend.states(running, backend.units(replaced), strict=True):
+                    raise RuntimeError(tr("The application did not stop."))
+                down = True
+            start = {"workload": ident, "host": host_id}
+            await self._workload(
+                "workload.deploy", start | {k: p[k] for k in ("job", "opens") if k in p}
+            )
+
+        await comeback.put(
+            self.write,
+            comeback.Mark(
+                id=ident,
+                key=inflight.key(),
+                host_id=host_id,
+                before=back,
+                after=new,
+                was_running=not stopped,
+                has_data=False,
+            ),
+        )
+        try:
+            await set_up(new, old)
+        except BaseException as exc:
+            if not isinstance(exc, Exception) and not inflight.ended():
+                raise  # the service stops: the mark brings it back
+            if closing:
+                message = (
+                    tr("It is closed off and does not run: {error}", error=i18n.said(exc, 300))
+                    if down
+                    else tr(
+                        "Closing it off failed, and it may still be reachable: {error}",
+                        error=i18n.said(exc, 300),
+                    )
+                )
+                said = Workload.model_validate({**(new if down else old), "state": "failed"})
+                said.message = message
+                said.remember_texts("message")
+                await self._save_workload(said.model_dump(mode="json"))
+            else:
+                try:
+                    await inflight.to_the_end(set_up(back, new))
+                except Exception:
+                    await comeback.left_to_a_person(self.write, self.store, ident)
+                    log.warning("could not bring %s back", ident, exc_info=True)
+                    raise exc from None
+            await comeback.clear(self.write, ident)
+            raise
+        await comeback.clear(self.write, ident)
+
     async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
         """Give an application the services it uses as they are now (new address, new
         authority, a service installed since, new keys), on the careful path of every
@@ -4667,9 +4828,13 @@ class LiveBackend:
         return seen
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.workloads import comeback
         from opstend.workloads import move as moving
         from opstend.workloads.models import Workload
         from opstend.workloads.plan import match_devices
+
+        if held := comeback.held(self.store, wl.id):
+            raise RuntimeError(held)
 
         source, _ = self._side(wl.host_id)
         target, target_host = self._side(p["host"])
@@ -4695,21 +4860,60 @@ class LiveBackend:
         before = doc["state"]
         if self.images is not None:  # images built from source come along first
             await self.images.ensure_workload(moved, target.host_id)
+
+        async def reached(phase: str) -> None:
+            await comeback.put(
+                self.write,
+                comeback.Mark(
+                    id=wl.id,
+                    key=inflight.key(),
+                    host_id=source.host_id,
+                    other=target.host_id,
+                    # "ran": the copy is about to start; nothing is proven yet.
+                    phase=comeback.Phase.DOWN if phase == "ran" else comeback.Phase(phase),
+                    ran=phase == "ran",
+                    before={**doc, "state": before},
+                    after=moved.model_dump(mode="json"),
+                    was_running=before != "stopped",
+                ),
+            )
+
+        # The mark first: a new leader never finds the state without it.
+        copy_left: list[bool] = []
+        await reached("down")
         await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(
-                wl, moved, source, target, devices, peers, self.vault, self.pull
-            )
+                wl, moved, source, target, devices, peers, self.vault, self.pull,
+                reached=reached, policy=self._restart_policy,
+                left=lambda: copy_left.append(True),
+            )  # fmt: skip
         except (Exception, asyncio.CancelledError) as exc:
+            if not isinstance(exc, Exception) and not inflight.ended():
+                raise  # the service stops: the mark says what is left to do
+            if isinstance(exc, moving.StillThere):
+                raise  # the mark brings the old one back once the copy is gone
             failed = Workload.model_validate({**doc, "state": before})
-            if isinstance(exc, asyncio.CancelledError):
-                failed.message = tr("Ended before the move was finished.")
+            if isinstance(exc, asyncio.CancelledError) or inflight.ended():
+                why = tr("Ended before the move was finished.")
             else:
-                failed.message = (
-                    exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+                why = exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+            if copy_left:
+                later = tr(
+                    "What was already copied to {host} is removed as soon as that computer "
+                    "answers again.",
+                    host=name_of(self.store, target.host_id),
                 )
+                why = joined([why, later], " ")
+            failed.message = why
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
+            if copy_left and (found := self.store.get(comeback.KIND, wl.id)):
+                # The mark stays: the leader removes the copy when its host is back.
+                mark = comeback.Mark.model_validate(found | {"cleanup": True})
+                await comeback.put(self.write, mark)
+            else:
+                await comeback.clear(self.write, wl.id)
             raise
         moved.message = (
             tr(
@@ -4722,6 +4926,7 @@ class LiveBackend:
         )
         moved.remember_texts("message")
         await self._save_workload({**moved.model_dump(mode="json"), "state": before})
+        await comeback.clear(self.write, wl.id)
         return stats
 
     voters: Callable[[], list[str]] = staticmethod(lambda: [])  # set by the runtime
@@ -4899,16 +5104,15 @@ class LiveBackend:
             await self._router_rules(p["host"])
             return
         if action == "workload.close" and "previous" in result:
-            from opstend.workloads.models import Workload
-
             await self._secrets_first(p["workload"])
             doc = self.store.get("workload", p["workload"]) or {}
+            old = dict(doc)
+            doc = copy.deepcopy(doc)
             closeoff.reopen(doc, result["previous"])
-            await self._save_workload(doc)
-            wl = Workload.model_validate(doc)
-            if wl.host_id in self.linux:
-                await backend_for(wl).remove(wl, self.linux[wl.host_id].runner, False)
-            await self._workload("workload.deploy", {"workload": wl.id, "host": wl.host_id})
+            if doc.get("host_id") in self.linux:
+                await self._reshape(old, doc, old, str(doc["host_id"]), {})
+            else:
+                await self._save_workload(doc)
             return
         if action == "adapter.build":
             await self.builds.cancel(p["build"])

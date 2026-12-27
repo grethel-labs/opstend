@@ -17,7 +17,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import configure, redefine
 from opstend.workloads.backends import backend_for
-from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.backups import Backup, data_volumes, good_record
 from opstend.workloads.catalog import Adapter, SettingType
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -282,7 +282,7 @@ class ApplicationOperations:
         since = utcnow() - timedelta(hours=app.backup.every_hours)
         instance = (self.rt.store.get("workload", app.id) or {}).get("created_at")
         for doc in self.rt.store.list("backup"):
-            if doc.get("workload_id") != app.id or doc.get("state") != "complete":
+            if doc.get("workload_id") != app.id or not good_record(doc):
                 continue
             backup = Backup.model_validate(doc)
             if (

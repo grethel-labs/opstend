@@ -389,5 +389,9 @@
  "{users} people": [
   "{users} person",
   "users"
+ ],
+ "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minutes. Try again once that copy is done.": [
+  "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minute. Try again once that copy is done.",
+  "minutes"
  ]
 }

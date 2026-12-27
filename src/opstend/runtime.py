@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx
 import uvicorn
@@ -91,6 +92,7 @@ from opstend.cluster.peers import REMOVED, Connections
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
+from opstend.core import inflight
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
     ActionRegistry,
@@ -149,8 +151,8 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
+from opstend.selfmanage import computers, own_update, resume, start_check
 from opstend.selfmanage import island as island_mode
-from opstend.selfmanage import own_update, resume, start_check
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
@@ -176,6 +178,7 @@ from opstend.vpn.manager import (
 )
 from opstend.workloads import (
     backends,
+    comeback,
     copying,
     declined,
     emergency,
@@ -223,6 +226,8 @@ from opstend.zorec.assistant import Zorec
 from opstend.zorec.providers import Kind, Provider, ProviderConfig, ProviderError
 from opstend.zorec.providers import build as build_provider
 from opstend.zorec.settings import AISettings, Capability
+
+COPY_LIMIT = 6 * 3600.0  # seconds; the latest end of one copy between two nodes
 
 log = logging.getLogger("opstend")
 
@@ -483,11 +488,14 @@ class Runtime:
             self.registry,
             term=lambda: self.raft.term,
             is_leader=lambda: self.raft.role == Role.LEADER,
+            unrivalled=lambda: not self.raft.rival_possible,
             writer=self.write,
         )
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        # Applications being brought back after a job that is gone (`comeback`).
+        self._reviving: set[str] = set()
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -633,6 +641,10 @@ class Runtime:
         self._restarts: dict[str, dict[str, int]] = {}  # workload -> container restart counts
         # job id -> (lane, what it touches, task)
         self._active: dict[str, tuple[str, frozenset[str], asyncio.Task[Any]]] = {}
+        # The term each job it started had before: who ran side by side under an earlier
+        # leader (`computers.Round`). And the ending time last told of one being ended.
+        self._ran_before: dict[str, int] = {}
+        self._said_end: dict[str, datetime] = {}
         # Interrupted jobs whose takeover cannot be written: rounds, job, reason.
         self._stuck: dict[str, tuple[int, Job, str]] = {}
         # The vulnerability data slot: one change of it at a time, and the key the
@@ -1196,6 +1208,8 @@ class Runtime:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
+        if inflight.deposed():
+            raise NotLeader(None)  # what another leader has now says nothing from here
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         command = holdback.trimmed(self, command)
         holdback.hold_back(self, command)
@@ -1598,7 +1612,12 @@ class Runtime:
                 client.stream(
                     "POST",
                     f"{peers[source]}/cluster/volume/export",
-                    json={"volume": volume, "options": export_options, "ticket": ticket},
+                    json={
+                        "volume": volume,
+                        "options": export_options,
+                        "ticket": ticket,
+                        "key": inflight.key(),
+                    },
                 ) as resp,
             ):
                 resp.raise_for_status()
@@ -1628,9 +1647,15 @@ class Runtime:
         def name(node_id: str) -> str:
             return str((self.store.get("node", node_id) or {}).get("name") or node_id)
 
+        if (commands := inflight.CURRENT.get()) and commands.note is not None:
+            # Both ends are sealed should another leader take the job over.
+            for node_id in (source, target):
+                await commands.note(node_id, COPY_LIMIT)
+
         return await copying.persist(
             lambda: self._pull_once(target, volume, source, export_options, import_options),
             lambda minutes: copying.not_copied(name(source), name(target), minutes),
+            busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
         )
 
     async def _pull_once(
@@ -1642,6 +1667,7 @@ class Runtime:
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
         """One try, with a ticket of its own: a ticket is good for one copy."""
+        await inflight.ours()  # a copy overwrites what is on the target
         try:
             return await self._pull_with_ticket(
                 target, volume, source, export_options, import_options
@@ -1674,12 +1700,14 @@ class Runtime:
                     "export": export_options,
                     "import": import_options,
                     "ticket": ticket,
+                    "key": inflight.key(),
                 },
             )
         if resp.status_code != 200:
             detail = str(resp.json().get("detail", resp.status_code))[:500]
-            if resp.status_code == 503:  # it lost the source
-                raise copying.BrokenOff(detail)
+            if resp.status_code == 503:  # it lost the source, or is busy
+                busy = copying.BUSY_HEADER in resp.headers
+                raise (copying.Busy if busy else copying.BrokenOff)(detail)
             raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result
@@ -2140,10 +2168,37 @@ class Runtime:
                 found.add(lane)
         return frozenset(found)
 
-    def _busy(self) -> set[str]:
+    def _jobs_under_way(self) -> set[str]:
         running = {item for _lane, touched, _task in self._active.values() for item in touched}
         # A review's copy and its backup are in use while it runs, job or not.
         return running | self.reviews.touching()
+
+    def _busy(self) -> set[str]:
+        """What no new job may work on now: also what is being brought back."""
+        return self._jobs_under_way() | self._reviving
+
+    def _drop_overtaken(self) -> None:
+        """Cancel what still waits for a job that another leader has had since: it can
+        do nothing any more, and while it is there nothing it touches is brought back."""
+        for job_id, (_lane, _touched, task) in self._active.items():
+            if self.engine.taken_over(job_id) and not task.done():
+                task.cancel()
+
+    def _command_ends(self, job_id: str) -> str | None:
+        """When the commands of a running job are over at the latest, in the time of the
+        maintenance window; None when none is under way."""
+        commands = self.engine._commands.get(job_id)
+        left = commands.longest() if commands else 0.0
+        if not left:
+            return None
+        # The next full minute, and the one said before while it still fits: else the
+        # message would be written anew at every turn of a minute.
+        at = (utcnow() + timedelta(seconds=left + 59)).replace(second=0, microsecond=0)
+        said = self._said_end.get(job_id)
+        if said and abs(at - said) <= timedelta(minutes=1):
+            at = said
+        self._said_end[job_id] = at
+        return at.astimezone(ZoneInfo(self.policy.window.timezone)).strftime("%H:%M")
 
     def _interrupted(self) -> list[Job]:
         """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
@@ -2165,13 +2220,24 @@ class Runtime:
         if self.raft.role != Role.LEADER or self.island.active or self.joining():
             return
         await self._follow_policy()
-        held = {item for job in self._interrupted() for item in self._touches(job)}
+        interrupted = [(job, self._touches(job)) for job in self._interrupted()]
+        held = {item for _job, items in interrupted for item in items}
         kept = secretstore.load(self)
         openbao = kept.workload if kept.active and kept.provider == "managed" else ""
         running = [self.engine.get(i) for i in self._active]
         secrets = secrets_wait.Round(self.store, openbao, running, utcnow())
-        # The oldest first, but before them what a restart interrupted: it has run (`term`).
-        for job in sorted(reversed(self.engine.due()), key=lambda j: j.term == 0):
+        round_ = computers.Round(
+            self.store,
+            [(job, self._active[job.id][1], self._ran_before.get(job.id, 0)) for job in running],
+            interrupted,
+            self.reviews.touching(),
+            self._command_ends,
+            self.config.node.id,
+            self.raft.heard_lately,
+        )
+        # The oldest first, but before them what a restart interrupted (it has run, `term`),
+        # then what people approved: they do not queue behind the rules' own jobs.
+        for job in sorted(reversed(self.engine.due()), key=lambda j: (j.term == 0, j.by_policy)):
             if self.policy.kill_switch and job.approved_by == "policy":
                 continue
             if job.id in self._active:
@@ -2270,10 +2336,10 @@ class Runtime:
                 if not secrets_wait.says_waiting(job):
                     await self.engine.retime(job.id, job.not_before, why)
                 continue
-            if job.id in secrets.gave_up:  # in the log, as it starts all the same
-                self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
+            if touched & self._reviving:  # taken up while this round waited
+                continue
             # Last, with no wait from here to the start: do the rules still want it?
             try:
                 verdict = start_check.check(self.store, job, lambda: not reviews.old_nodes(self))
@@ -2290,7 +2356,27 @@ class Runtime:
                 # Readable again. It starts in the next round: nothing may be awaited here.
                 await self.engine.retime(job.id, job.not_before, "")
                 continue
+            # Is a computer it works on being restarted or updated, or the other way round?
+            # Asked last: only a job that could start keeps a computer from later ones.
+            try:
+                why = round_.waits(job, touched)
+            except Exception:
+                if job.message != computers.unknown():
+                    log.warning("the computers of job %s cannot be told", job.id, exc_info=True)
+                why = computers.unknown()
+            if why:
+                if job.message != why:
+                    await self.engine.retime(job.id, job.not_before, why)
+                continue
+            round_.started(job, touched)
+            if computers.says(job):
+                # Free now. It starts in the next round: nothing may be awaited here.
+                await self.engine.retime(job.id, job.not_before, "")
+                continue
+            if job.id in secrets.gave_up:  # in the log, as it starts all the same
+                self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             running.append(job)
+            self._ran_before[job.id] = job.term
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
             task.add_done_callback(partial(self._job_done, job.id))
@@ -2335,7 +2421,8 @@ class Runtime:
                 open_now = policy.window.is_open(now)
                 not_before = None if open_now else policy.window.next_open(now)[0]
             due = not_before is None or not_before <= now
-            if due and (_says_behind(job) or job.message == start_check.unreadable()):
+            waits = _says_behind(job) or computers.says(job)
+            if due and (waits or job.message == start_check.unreadable()):
                 message = job.message  # still true or not: `dispatch` looks at it next
             if due and self._held_for_restart(job):
                 message = _after_restart()
@@ -2346,6 +2433,8 @@ class Runtime:
 
     def _job_done(self, job_id: str, task: asyncio.Task[Any]) -> None:
         self._active.pop(job_id, None)
+        self._ran_before.pop(job_id, None)
+        self._said_end.pop(job_id, None)
         if task.cancelled():
             return
         if task.exception() is not None:
@@ -3233,10 +3322,24 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             ops = self.backend.backup_ops()
-            await ops.recover(self._busy())
-            said = await ops.say_what_was_not_written_back()
-            if said:
-                await self.engine.explain(*said)
+
+            def running() -> set[str]:
+                # A job of the leader before that is not taken up yet keeps what it
+                # works on.
+                taken = {x for j in self._interrupted() for x in self._touches(j)}
+                return self._jobs_under_way() | taken
+
+            self._drop_overtaken()
+            term = self.raft.term
+
+            def leads() -> bool:
+                return self.raft.role == Role.LEADER and self.raft.term == term
+
+            with inflight.led(leads, heard=lambda: not self.raft.rival_possible):
+                await ops.recover(running(), running=running, held=self._reviving)
+                said = await ops.say_what_was_not_written_back()
+                if said:
+                    await self.engine.explain(*said)
 
     async def _survey_backups(self) -> None:
         """Find backups machines keep without a record there, also where no backup is
@@ -3372,6 +3475,7 @@ class Runtime:
             hosts=fleet.hosts(),
             rewires=rewires,
             firewall_left=left_behind,
+            held=frozenset(str(m["id"]) for m in self.store.list(comeback.RUNTIME)),
             relocations_due=[
                 {"workload": r.workload, "from_runtime": r.from_runtime}
                 for r in (
@@ -3416,8 +3520,14 @@ class Runtime:
             },
         )
         await self._say_given_up()
+        # Nothing is proposed that `comeback.refused` would turn away, night after night.
+        wanted = [
+            p
+            for p in self.reconciler.propose(obs)
+            if not any(comeback.refused(self.store, s.action, s.params) for s in p.steps)
+        ]
         found = await self.reconciler.act(
-            self.reconciler.propose(obs),
+            wanted,
             busy=self.reconciler.busy(obs) | unread,  # unread: what waits there stays
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},

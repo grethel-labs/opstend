@@ -23,7 +23,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from opstend.i18n import tr
+
 log = logging.getLogger("opstend.inflight")
+
+MAJORITY_PAUSE = 0.2  # seconds between looks while the majority is not heard
 
 
 @dataclass
@@ -44,6 +48,41 @@ class Commands:
     finished: list[tuple[datetime, bool | None]] = field(default_factory=list)
     # Told before a command starts that may outlast the service: where, and how long.
     note: Callable[[str, float], Awaitable[None]] | None = None
+    # Whether this node still leads in the term the job runs in (`core.jobs.Engine`), and
+    # whether no other node can be leading without it knowing. None: not a job's task.
+    leads: Callable[[], bool] | None = None
+    heard: Callable[[], bool] | None = None
+    job: str = ""
+    # What the journal was told once: shared with the way back.
+    told: set[str] = field(default_factory=set)
+
+    def _tell(self, what: str, said: str) -> None:
+        if what not in self.told:
+            self.told.add(what)
+            log.warning("job %s: %s", self.job or "(none)", said)
+
+    def deposed(self) -> bool:
+        """A later leader has the job now: this task touches nothing any more."""
+        return self.leads is not None and not self.leads()
+
+    async def ours(self) -> None:
+        """Before anything is done on a machine. A task that was taken over is cancelled
+        here: what was begun is brought back by the leader (`workloads.comeback`), and
+        putting it back from here could remove or start what runs elsewhere by now. A
+        node that may have been taken over without knowing waits until it hears.
+        """
+        while True:
+            if self.deposed():
+                self._tell(
+                    "deposed", "another node leads by now; nothing more is done or taken back here"
+                )
+                raise asyncio.CancelledError
+            if self.heard is None or self.heard():
+                return
+            if self.stop:
+                raise asyncio.CancelledError
+            self._tell("waiting", "another node may lead by now; waiting to hear before going on")
+            await asyncio.sleep(MAJORITY_PAUSE)
 
     def longest(self) -> float:
         """Seconds until the last running command is over at the latest; 0 if none runs."""
@@ -53,11 +92,53 @@ class Commands:
 
 
 CURRENT: ContextVar[Commands | None] = ContextVar("job_commands", default=None)
+# What a leader does outside a job, held to its term like a job's task (`led`).
+_LED: ContextVar[Commands | None] = ContextVar("led_commands", default=None)
+
+
+def _held() -> Commands | None:
+    return CURRENT.get() or _LED.get()
+
+
+def deposed() -> bool:
+    """Whether what runs here is another leader's by now."""
+    held = _held()
+    return held is not None and held.deposed()
+
+
+async def ours() -> None:
+    """Wait until it is known that this is still this node's to do (`Commands.ours`)."""
+    if held := _held():
+        await held.ours()
+
+
+@contextlib.contextmanager
+def led(leads: Callable[[], bool], heard: Callable[[], bool]) -> Iterator[None]:
+    """What runs inside, outside of any job, is done as the leader of one term."""
+    token = _LED.set(Commands(leads=leads, heard=heard))
+    try:
+        yield
+    except asyncio.CancelledError:
+        task = asyncio.current_task()
+        if not deposed() or (task is not None and task.cancelling()):
+            raise  # the service stops
+        log.info("another node leads now: what was under way here is left to it")
+    finally:
+        _LED.reset(token)
 
 
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
 _KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
+
+
+def copying_here() -> str:
+    """Said where an application's data is being written by a copy, to whoever asks for a
+    second one or wants to start it meanwhile (`agent`)."""
+    return tr(
+        "The data of this application is being copied here right now. Try again once the "
+        "copy is done."
+    )
 
 
 def key() -> str:
@@ -103,11 +184,33 @@ def ended() -> bool:
 
 
 async def to_the_end[T](way: Coroutine[Any, Any, T]) -> T:
-    """Put back what a change stopped or took away. It runs apart from the job, so that
-    the job being ended does not cut it off: not the end that led here and not one asked
-    meanwhile. That one takes hold once the way back is done."""
-    with apart():
-        task = asyncio.ensure_future(way)  # which keeps this context: no job
+    """Put back what a change stopped or took away. It runs apart from the job's end, so
+    that the job being ended does not cut it off: not the end that led here and not one
+    asked meanwhile. That one takes hold once the way back is done.
+
+    It stays the job's in everything else: its commands carry the job's key, so that the
+    machines a later leader sealed refuse them, and a task taken over puts nothing back.
+    """
+    commands = CURRENT.get()
+    if commands is not None:
+        try:
+            await commands.ours()
+        except asyncio.CancelledError:
+            way.close()
+            raise
+        commands = Commands(
+            key=commands.key,
+            note=commands.note,
+            leads=commands.leads,
+            heard=commands.heard,
+            job=commands.job,
+            told=commands.told,
+        )
+    token = CURRENT.set(commands)
+    try:
+        task = asyncio.ensure_future(way)  # which keeps this context
+    finally:
+        CURRENT.reset(token)
     cancelled = False
     while not task.done():
         try:
@@ -127,8 +230,8 @@ async def past_return(way: Coroutine[Any, Any, object]) -> None:
     try:
         await to_the_end(way)
     except asyncio.CancelledError:
-        if not ended():
-            raise  # the service stops
+        if not ended() or deposed():
+            raise  # the service stops, or the job is another leader's now
 
 
 @contextlib.contextmanager
@@ -150,10 +253,11 @@ def counted[Run: Callable[..., Awaitable[Any]]](run: Run) -> Run:
     @functools.wraps(run)
     async def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
         commands = CURRENT.get()
+        if commands is not None and commands.stop:
+            raise asyncio.CancelledError
+        await ours()
         if commands is None:
             return await run(self, *args, **kwargs)
-        if commands.stop:
-            raise asyncio.CancelledError
         ident = object()
         given = signature.bind(self, *args, **kwargs)
         given.apply_defaults()

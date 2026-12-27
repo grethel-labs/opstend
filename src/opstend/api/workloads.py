@@ -37,6 +37,7 @@ from opstend.settings_index import GROUPS
 from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
+    comeback,
     config_view,
     configure,
     declined,
@@ -621,6 +622,13 @@ def routes(
             if w.state != WorkloadState.REMOVED
         ]
 
+    def deploy_blocked(w: Workload) -> bool:
+        """Whether deploying it again could start it on half written data or a second time."""
+        mark = rt.store.get(comeback.KIND, w.id) or {}
+        asks_of_move = bool(mark.get("asks") and mark.get("other"))
+        held = bool(comeback.held(rt.store, w.id))
+        return held or asks_of_move or comeback.half_written(rt.store, w.id) is not None
+
     @app.get("/api/workloads/{workload_id}")
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         """One application with its containers, checks, jobs and isolation."""
@@ -644,6 +652,7 @@ def routes(
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
             # The services it uses: whether it is connected, and if not, why.
             "uses": dump(uses.status(rt, w)),
+            "deploy_blocked": deploy_blocked(w),
         }
 
     @app.get("/api/workloads/{workload_id}/firewall")
@@ -1377,6 +1386,8 @@ def routes(
             reverse=True,
         )
         node = storage_node(rt.store, w)
+        # After a job cut off while it wrote the data: the copy from before it.
+        half = comeback.half_written(rt.store, w.id)
         return {
             "policy": dump(w.backup),
             "volumes": sorted(name for name, _owner in data_volumes(w).values()),
@@ -1390,6 +1401,7 @@ def routes(
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
                     "bytes": b.bytes,
                     "stored_name": names.get(b.stored_on, b.stored_on),
+                    "before_cut": bool(half and half.backup == b.id),
                     "same_host": b.stored_on == b.host_id,
                     # A backup found without a record does not know its application.
                     "versions": {s.name: s.image for s in b.snapshot().services}
@@ -1786,7 +1798,7 @@ def routes(
 
     @app.post("/api/workloads/{workload_id}/actions")
     async def act(workload_id: str, body: WorkloadAction, s: Any = Depends(operator)) -> Any:
-        """Preview `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
+        """Preview `deploy` (a failed one, again), `start`, `stop`, `restart`, `close` (no port reachable any more), `test`, `remove`, `promote` (sandbox to production),
         `sandbox`, `move` (with `host` and optional fixed `address`), `backup`, or with a
         `backup` id: `restore`, `verify_backup` and `delete_backup`, or `update` with `images`
         (service to new image, as offered by `/updates`), or `command` with the id of one of the
@@ -1953,6 +1965,32 @@ def routes(
                 [Step(action=f"workload.{body.action}", params=params)],
                 s.user,
             )
+        if body.action == "deploy":
+            if w.state != WorkloadState.FAILED or not w.host_id:
+                raise HTTPException(
+                    409, tr("Only an application that has failed is deployed again.")
+                )
+            if deploy_blocked(w):
+                raise HTTPException(
+                    409,
+                    tr(
+                        "Deploying could start it on half written data or a second time. "
+                        "Follow what the application says."
+                    ),
+                )
+            params = {"workload": w.id, "host": w.host_id}
+            if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+                params["opens"] = opens.model_dump()
+            then: list[Step] = []
+            if w.never_held_data:
+                # A first installation that failed: checked and waited for as one.
+                params["fresh"] = True
+                long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
+                if long is not None and w.environment == Environment.PRODUCTION:
+                    params["later"] = True
+                    then = [Step(action="workload.first_start", params=waiting(w.id, long))]
+            deploying = Step(action="workload.deploy", params=params)
+            return await job("", target, [deploying, *then], s.user)
         if body.action == "test":
             return await job(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user
@@ -2076,21 +2114,25 @@ def routes(
         for c in body.connections:
             if c.to_workload not in peers or c.to_workload == w.id:
                 raise HTTPException(422, tr("Unknown target workload {id}", id=c.to_workload))
+        if not w.host_id or w.state in (WorkloadState.DRAFT, WorkloadState.REMOVED):
+            raise HTTPException(
+                409, tr("Nothing of this application runs: there are no rules to apply.")
+            )
         w.network, w.connections = body.network, body.connections
-        await rt.write(
-            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
-        )
-        again: dict[str, Any] = {"workload": w.id, "host": w.host_id}
+        # Stored by the job, not here: rejected, the old rules stay (#953).
+        again: dict[str, Any] = {
+            "workload": w.id,
+            "host": w.host_id,
+            "network": w.network.model_dump(mode="json"),
+            "connections": [c.model_dump(mode="json") for c in w.connections],
+        }
         # The networks are made anew: what they need through a ufw is named and approved.
         if opens := await host_ufw.needed(rt, w, str(w.host_id)):
             again["opens"] = opens.model_dump()
         return await job(
             tr("Apply the network rules of {name}", name=w.name),
             f"workload/{w.id}",
-            [
-                Step(action="workload.remove", params={"workload": w.id, "purge": False}),
-                Step(action="workload.deploy", params=again),
-            ],
+            [Step(action="workload.network", params=again)],
             s.user,
             reason=sentences(x["text"] for x in isolation_summary(w)),
         )
