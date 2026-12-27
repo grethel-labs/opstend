@@ -5,6 +5,7 @@ import asyncio
 import ipaddress
 import json
 import time
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -172,6 +173,19 @@ async def test_applications_that_listen_on_the_old_address_are_set_up_again(flee
     assert f.rt.store.get("host", "linux:b")["address"] == B2  # before it reports itself
 
 
+async def test_a_job_for_a_person_says_why(fleet):
+    f = fleet()
+    now = datetime.now(UTC).isoformat()
+    f.metas[addresses.HISTORY] = json.dumps({"node-b": [[now, A, B]] * follow.FLAPS})
+    f.move("node-b", "10.1.0.77")
+    await f.report("node-b", "10.1.0.77")
+    f.age()
+    await f.report("node-b", "10.1.0.77")
+    ((job, auto),) = f.jobs
+    assert not auto
+    assert job.reason == "The address changed several times within the last hour: b."
+
+
 async def test_nodes_that_swapped_addresses_are_one_job(fleet):
     f = fleet()
     f.at = {A: "node-a", C: "node-b", B: "node-c"}
@@ -218,6 +232,7 @@ async def test_another_network_waits_for_a_person(fleet):
     await f.report("node-b", "10.9.0.5")
     ((job, auto),) = f.jobs
     assert job.steps[0].params[PERSON] is True and not auto
+    assert job.reason == "The new address is in another network than the old one: b."
     with pytest.raises(JobError, match="person has to approve"):
         await follow.apply(f.rt, job.steps[0].params, "policy")
     await follow.apply(f.rt, job.steps[0].params, "admin")

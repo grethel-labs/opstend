@@ -16,7 +16,7 @@ from opstend.cluster import addresses, guest_probe
 from opstend.cluster.own_address import FEATURE
 from opstend.core.jobs import PERSON, Job, JobError, JobState, Step
 from opstend.core.policy import Category, Verdict
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.logtext import one_line
 from opstend.workloads import guest_door
 
@@ -93,6 +93,31 @@ def _wish(rt: Runtime, node_id: str, address: str) -> str:
     return found if found != address else ""
 
 
+def why_a_person(rt: Runtime, flapping: list[str], elsewhere: list[str]) -> str:
+    """What a job for a person says about why it did not run by itself; "" for nothing
+    of these two."""
+
+    def names(ids: list[str]) -> str:
+        return ", ".join(str((rt.store.get("node", n) or {}).get("name") or n) for n in ids)
+
+    said = []
+    if flapping:
+        said.append(
+            tr(
+                "The address changed several times within the last hour: {nodes}.",
+                nodes=names(flapping),
+            )
+        )
+    if elsewhere:
+        said.append(
+            tr(
+                "The new address is in another network than the old one: {nodes}.",
+                nodes=names(elsewhere),
+            )
+        )
+    return joined(said, " ") if said else ""
+
+
 async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
     node_id, server, old = str(guest["node"]), str(guest["server"]), str(guest["address"])
     wish = _wish(rt, node_id, old)
@@ -122,7 +147,10 @@ async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
         params["again"] = True
         redo = {"workload": workload, "host": doc.get("host_id")}
         then = [Step(action="workload.deploy", params=redo)]
-    await _propose(rt, node_id, params, safe=safe, then=then)
+    reason = why_a_person(
+        rt, [node_id] if _flapping(rt, node_id) else [], [node_id] if usable[new] else []
+    )
+    await _propose(rt, node_id, params, safe=safe, then=then, reason=reason)
 
 
 def _takes(rt: Runtime, node_id: str) -> bool:
@@ -263,6 +291,7 @@ async def _propose(
     *,
     safe: bool,
     then: list[Step] | None = None,
+    reason: str = "",
 ) -> None:
     """The one job; by itself only where it is `safe` and the owner's rule says so."""
     if _turned_down(rt, node_id, str(params["new"])):
@@ -289,6 +318,7 @@ async def _propose(
     await rt.engine.preview(
         Job(
             title=title,
+            reason=reason,
             category=Category.ADDRESS.value,
             target=f"node/{node_id}",
             requested_by="opstend",

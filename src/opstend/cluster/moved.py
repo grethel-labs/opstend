@@ -327,7 +327,9 @@ async def _decide(rt: Runtime, asked: str) -> str:
             rt.moved_why[n] = (why, moves.pop(n)[1])
     if not moves:
         return refused.get(asked, "settling")
-    safe = not any(found.values()) and not any(follow._flapping(rt, n) for n in moves)
+    flapping = sorted(n for n in moves if follow._flapping(rt, n))
+    elsewhere = sorted(n for n in moves if found[n])
+    safe = not flapping and not elsewhere
     first = sorted(moves)[0]
     old, new = moves[first]
     params = {
@@ -338,7 +340,8 @@ async def _decide(rt: Runtime, asked: str) -> str:
     }
     for n in moves:
         rt.moved_why.pop(n, None)
-    await follow._propose(rt, first, params, safe=safe, then=_deploys(rt, moves))
+    reason = follow.why_a_person(rt, flapping, elsewhere)
+    await follow._propose(rt, first, params, safe=safe, then=_deploys(rt, moves), reason=reason)
     return refused.get(asked, "proposed")
 
 
