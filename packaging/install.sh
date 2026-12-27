@@ -652,6 +652,9 @@ if [ "$FRESH" = yes ]; then
   printf '\n    %s/#/setup?code=%s\n\n' "$URL" "$CODE"
   say "setup code:           $CODE   (again: ${AS_ROOT}$PREFIX/current/bin/opstend setup-code)"
   say "certificate SHA-256:  $FP"
+elif [ "$CARRIED" = "member" ] && [ -z "$JOIN" ] && [ -n "${ADDR_OF_GUEST:-}" ]; then
+  # A member of the OpsTend in this server's guest: that address is the one to open.
+  say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"
 else
   say "ready: $URL"
   [ "$FRESH" != unknown ] || say "not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code"
