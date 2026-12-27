@@ -490,10 +490,11 @@ class Runtime:
         self.own_address_note: dict[str, str] = {}  # cluster.own_address
         self.own_moved: tuple[str, float] = ("", 0.0)  # cluster.follow.own: what, since
         # cluster.moved: what a moved node was told; on the leader what was reported
-        # (address, first, last) and why a node is not followed; the search's times.
+        # (address, first, last) and why a node is not followed (why, address, when);
+        # the search's times.
         self.moved_note: dict[str, str] = {}
         self.moved_reports: dict[str, tuple[str, float, float]] = {}
-        self.moved_why: dict[str, tuple[str, str]] = {}
+        self.moved_why: dict[str, tuple[str, str, float]] = {}
         self.moved_deciding = asyncio.Lock()
         self.moved_lost = 0.0
         self.moved_searched = 0.0

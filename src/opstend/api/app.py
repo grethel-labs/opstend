@@ -102,7 +102,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import controllers, follow, rollout, vote_notes, webauthority
+from opstend.cluster import controllers, follow, moved, rollout, vote_notes, webauthority
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -2405,10 +2405,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         name = name_of_node(node_id)
         if node_id == rt.config.node.id and rt.moved_note:
             why, new = rt.moved_note["why"], rt.moved_note["new"]
-        elif found := rt.moved_why.get(node_id):
+        elif found := moved.said(rt, node_id):
             why, new = found
-        elif report := rt.moved_reports.get(node_id):
-            why, new = "settling", report[0]
         else:
             return ""
         said = {"node": name, "address": new}

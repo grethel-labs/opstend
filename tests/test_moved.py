@@ -221,7 +221,11 @@ async def test_an_address_that_is_something_else_is_not_taken_over(fleet, addres
     await f.report("node-b", address)
     f.age()
     assert await f.report("node-b", address) == "taken"
-    assert f.jobs == [] and f.rt.moved_why["node-b"] == ("taken", address)
+    assert f.jobs == [] and moved.said(f.rt, "node-b") == ("taken", address)
+    why, new, at = f.rt.moved_why["node-b"]
+    f.rt.moved_why["node-b"] = (why, new, at - moved.STALE)
+    f.rt.moved_reports.clear()
+    assert moved.said(f.rt, "node-b") is None  # it stopped saying it
 
 
 async def test_another_network_waits_for_a_person(fleet):
@@ -365,6 +369,30 @@ async def test_a_node_that_got_another_nodes_address_still_reports(fleet, monkey
     monkeypatch.setattr(moved, "_tell", tell)
     await moved.tick(f.rt)
     assert bodies and bodies[0] == {"node": "node-a", "addresses": [B]}
+
+
+async def test_an_applications_address_is_refused_as_such(fleet):
+    f = fleet()
+    f.docs["workload"] = [{"id": "named", "address": "10.1.0.45/24"}]
+    body = {"node": "node-b", "addresses": ["10.1.0.45"]}
+    assert await moved.receive(f.rt, "node-b", "10.1.0.45", body) == {"state": "taken"}
+    assert moved.said(f.rt, "node-b") == ("taken", "10.1.0.45")
+    assert f.rt.raft.transport.peers == {}
+
+
+async def test_a_node_with_only_an_applications_address_still_reports(fleet, monkeypatch):
+    f = fleet(leader=None)
+    f.at = {"10.1.0.45": "node-a"}
+    f.docs["workload"] = [{"id": "named", "address": "10.1.0.45/24"}]
+    f.rt.config.cluster.search_moved_nodes = False
+    bodies = []
+
+    async def tell(rt, peer, to, body):
+        bodies.append(body)
+
+    monkeypatch.setattr(moved, "_tell", tell)
+    await moved.tick(f.rt)
+    assert bodies[0]["addresses"] == ["10.1.0.45"]
 
 
 def test_only_the_own_private_network_is_searched():

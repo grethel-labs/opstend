@@ -147,8 +147,9 @@ async def _report(rt: Runtime, shown: list[tuple[str, int, str]]) -> None:
     # leader sees to that. An application's own address on the card never is.
     known = addresses.taken(rt.store, me, gone={n["id"] for n in rt.store.list("node")})
     route = await follow._route_card(rt)
-    own = sorted((card != route, a) for a, _, card in shown if a not in known)
-    cards = [a for _, a in own]
+    every = sorted((card != route, a) for a, _, card in shown)
+    # With nothing else on its cards it reports what it has, so that somebody says why not.
+    cards = [a for _, a in every if a not in known] or [a for _, a in every]
     if not cards:
         return
     body = {"node": me, "addresses": cards}
@@ -212,6 +213,9 @@ async def receive(rt: Runtime, sender: str, source: str, body: dict[str, Any]) -
     if address == old:
         return {"state": "same"}
     leads = rt.raft.has_quorum and rt.raft.leader_id == rt.config.node.id
+    # Something else's (an application's, a device's): said as that, not as unreachable.
+    if address in addresses.taken(rt.store, node_id, gone=nodes):
+        return _refuse(rt, node_id, "taken", address)
     if node_id != rt.config.node.id:
         if not await _proven(rt, node_id, address):
             return {"state": "unproven"}
@@ -224,6 +228,24 @@ async def receive(rt: Runtime, sender: str, source: str, body: dict[str, Any]) -
         if reply := await _tell(rt, leader, peers(rt).get(leader, ""), passed):
             return reply
     return {"state": "no-leader"}
+
+
+def _refuse(rt: Runtime, node_id: str, why: str, address: str) -> dict[str, str]:
+    """Kept for the node's page while the node keeps saying it."""
+    rt.moved_why[node_id] = (why, address, time.monotonic())
+    return {"state": why}
+
+
+def said(rt: Runtime, node_id: str) -> tuple[str, str] | None:
+    """Why the node is not followed yet and where it is, as last reported; None where
+    nothing was reported lately."""
+    if found := rt.moved_why.get(node_id):
+        if time.monotonic() - found[2] < STALE:
+            return found[0], found[1]
+    if report := rt.moved_reports.get(node_id):
+        if time.monotonic() - report[2] < STALE:
+            return "settling", report[0]
+    return None
 
 
 def _recorded(rt: Runtime, node_id: str) -> str:
@@ -259,8 +281,7 @@ async def _consider(rt: Runtime, node_id: str, old: str, new: str) -> dict[str, 
     if follow._open(rt, node_id):
         return {"state": "open"}
     if not follow._takes(rt, node_id):
-        rt.moved_why[node_id] = ("too-old", new)
-        return {"state": "too-old"}
+        return _refuse(rt, node_id, "too-old", new)
     async with rt.moved_deciding:
         return {"state": await _decide(rt, node_id)}
 
@@ -326,7 +347,7 @@ async def _decide(rt: Runtime, asked: str) -> str:
             break
         for n, why in bad.items():
             refused[n] = why
-            rt.moved_why[n] = (why, moves.pop(n)[1])
+            _refuse(rt, n, why, moves.pop(n)[1])
     if not moves:
         return refused.get(asked, "settling")
     flapping = sorted(n for n in moves if follow._flapping(rt, n))
