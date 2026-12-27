@@ -318,6 +318,20 @@ diesem Server auf dieselbe Weise. Die Maschine bekommt ihre Adresse per DHCP: Ve
 deinem Router fest, sonst ist die Anwendung nach einem Wechsel der Adresse nicht mehr
 erreichbar.
 
+**Einer neuen Adresse folgen.** Eine virtuelle Maschine, die OpsTend mit libvirt angelegt
+hat, bekommt ihre Adresse per DHCP. Ändert sie sich, folgt die Flotte: Der Server der
+Maschine muss die neue Adresse an ihrer Netzwerkkarte gesehen haben, und der Knoten muss dort
+mit seinem eigenen Zertifikat antworten und unter der alten nicht mehr. Im selben Netz läuft
+das von selbst, im Bereich „reschedule“ unter Einstellungen → Automatik: Stellst du ihn auf
+Fragen, wartet der Auftrag auf dich. Ein anderes Netz, mehr als ein Kandidat, wiederholte
+Wechsel oder eine Adresse, die du in die Konfiguration des Knotens geschrieben hast, warten
+immer auf einen Menschen, und eine Adresse, die die Flotte als etwas anderes kennt, wird nie
+übernommen. Der Auftrag stellt Flotte und weitergeleitete Ports auf die neue Adresse um und
+schreibt sie in die Konfigurationsdatei des Knotens. Eine Flotte aus einem Knoten folgt ihrer
+eigenen Adresse nur, wenn die alte auf keiner Schnittstelle mehr liegt und genau eine andere
+im selben Netz da ist. Maschinen auf Proxmox VE wird nicht gefolgt: Vergib ihre Adresse in
+deinem Router fest.
+
 Noch abgelehnt: ein Umzug in eine virtuelle Maschine bei einer veröffentlichten Anwendung,
 einem benutzten UDP-Port oder einer Anwendung, die andere Anwendungen direkt oder als Dienst
 erreichen (oder die selbst andere direkt erreicht); in eine libvirt-Maschine außerdem mit
