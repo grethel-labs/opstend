@@ -144,3 +144,18 @@ async def test_an_earlier_version_is_not_in_the_way_of_asking(monkeypatch):
     monkeypatch.setattr(transport, "_send", unknown)
     answer = await transport.pre_vote("node-b", VoteRequest(3, "node-a", 0, 0))
     assert answer is not None and answer.granted and answer.term == 2
+
+
+def _unchecked() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+@pytest.mark.parametrize("handed", [None, False, _unchecked()], ids=["none", "false", "unchecked"])
+async def test_the_transport_never_talks_without_checking_the_certificate(handed):
+    transport = HttpTransport({"node-b": "https://192.0.2.1:47471"}, lambda _: handed)
+    with pytest.raises(TypeError, match="certificate checked"):
+        transport._client("node-b")
+    assert not transport.contexts()

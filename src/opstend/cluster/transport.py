@@ -79,6 +79,8 @@ class HttpTransport:
         found = self._clients.get(peer)
         if found is None:
             ctx = self._context(peer)
+            if not isinstance(ctx, ssl.SSLContext) or ctx.verify_mode != ssl.CERT_REQUIRED:
+                raise TypeError("nodes talk only with the other's certificate checked")
             # `timeout` is for reaching a peer. How long a message may take depends on
             # its size, which only the caller knows; every caller sets its own deadline.
             limit = httpx.Timeout(None, connect=self._timeout)
