@@ -411,7 +411,10 @@ class Agent:
             writer.close()  # whoever sent it is answered by the end of the connection
             raise
         finally:
-            # After the writing process is gone: `_copy` waits for it in any case.
+            # After the writing process is gone: `_copy` waits for it in any case. A
+            # restart of the agent ends it as well: systemd stops the whole group; under
+            # OpenRC its input ends, and without the manifest it deletes nothing
+            # (`transfer.receive`). What it had read already it still writes.
             if self.imports.get(volume, ("", None))[1] is asyncio.current_task():
                 del self.imports[volume]
 
