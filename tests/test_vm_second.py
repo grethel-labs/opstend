@@ -191,3 +191,20 @@ def test_a_job_that_deletes_a_machine_waits_for_a_person():
     step = Step(action="workload.deploy", params={"workload": "a", "replaces_vm": 105})
     assert jobs._waits_for_a_person(step)
     assert not jobs._waits_for_a_person(Step(action="workload.deploy", params={"workload": "a"}))
+
+
+def test_a_stopped_machine_of_the_name_is_named_to_who_approves():
+    rows = [
+        {**ROW, "status": "stopped"},
+        {**ROW, "vmid": 106, "status": "running"},
+        {**ROW, "vmid": 107, "status": "stopped", "tags": ""},
+        {**ROW, "vmid": 108, "status": "stopped", "name": "vm-other"},
+    ]
+
+    class Api:
+        async def get(self, path: str) -> Any:
+            return rows
+
+    rt: Any = SimpleNamespace(proxmox_adapter_for=lambda host_id: Api())
+    w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm")
+    assert asyncio.run(declined.stopped_machines(rt, w, "h")) == [105]

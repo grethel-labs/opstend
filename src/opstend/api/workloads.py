@@ -1216,6 +1216,10 @@ def routes(
                     ),
                 )
             await declined.replace(rt, old)
+        kept = []
+        if w.runtime == "proxmox-vm":
+            found = await declined.stopped_machines(rt, w, w.host_id)
+            kept = [number for number in found if number != replaces]
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,
@@ -1289,6 +1293,15 @@ def routes(
                     else []
                 ),
                 *used,
+                *[
+                    tr(
+                        "A stopped virtual machine of this application is already on the "
+                        "server (number {vmid}). It stays as it is, with what is on it, and "
+                        "a new one is made beside it.",
+                        vmid=number,
+                    )
+                    for number in kept
+                ],
                 *uses.warnings(w),
                 *subscribed.bindings_said(
                     rt,

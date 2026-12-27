@@ -114,6 +114,28 @@ async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> 
     return int(same[0]["vmid"]) if (config or {}).get("cicustom") else 0
 
 
+async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:
+    """The stopped VMs that already carry the name a new one of `w` gets. They may hold
+    data (a removal or a move kept them, or a job ended late), so they stay; who
+    approves the installation is told."""
+    adapter = rt.proxmox_adapter_for(host_id)
+    if adapter is None:
+        return []
+    try:
+        found = await adapter.get("/cluster/resources?type=vm")
+        name = vm.guest_name(w)
+        return sorted(
+            int(r["vmid"])
+            for r in found
+            if r.get("name") == name
+            and r.get("status") == "stopped"
+            and "opstend-vm" in str(r.get("tags") or "").split(";")
+        )
+    except Exception as exc:
+        log.info("asking for the machines of %s failed: %s", one_line(w.id), one_line(exc))
+        return []
+
+
 async def replace(rt: Runtime, doc: dict[str, Any]) -> None:
     """Make room for installing again under the name of such a failed installation."""
     await _clear(rt, str(doc["id"]), doc)
