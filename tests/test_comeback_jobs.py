@@ -201,6 +201,70 @@ async def test_an_application_that_had_failed_stays_marked_failed(monkeypatch):
     assert store.get("workload", "notes")["state"] == "failed"
 
 
+def half_written(store, ops, record):
+    """As a restore that was cut off while it wrote leaves it (#953)."""
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes", host_id=doc["host_id"], before=doc, after=doc, was_running=True,
+        phase=comeback.Phase.WRITING, backup=record, asks=True,
+    )  # fmt: skip
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json"))
+    store.put("workload", "notes", doc | {"state": "failed"})
+    return mark
+
+
+async def test_what_to_restore_is_said_with_its_date_and_marked_in_the_list(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    mark = half_written(store, ops, good)
+    await ops._tell(mark, "ask")
+    made = ops.record(good)
+    assert made.before_cut
+    said = store.get("workload", "notes")["message"]
+    assert f"{made.created_at:%Y-%m-%d %H:%M}" in said and "before the job" in said
+
+
+async def test_a_copy_taken_of_half_written_data_is_marked_as_such(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    assert (await ops.backup("notes")).partial
+    assert not ops.record(good).partial
+
+
+async def test_the_restore_it_asks_for_clears_the_mark(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    done = await ops.restore(good)
+    assert ops.record(done["safety_backup"]).partial
+    assert store.list(comeback.KIND) == []
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_a_restore_that_fails_never_goes_back_to_half_written_data(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    pull = ops.pull
+
+    async def broken(target, volume, source, export_options, import_options):
+        if import_options["into"].startswith("opstend-notes-"):
+            log.append(f"restore into {import_options['into']}")
+            raise RuntimeError("disk gone")
+        return await pull(target, volume, source, export_options, import_options)
+
+    ops.pull = broken
+    del log[:]
+    with inflight.tagged("second-key", False), pytest.raises(RuntimeError, match="disk gone"):
+        await ops.restore(good)
+    assert len([x for x in log if x.startswith("restore into")]) == 1, "nothing was put back"
+    assert not [x for x in log if "podman start" in x and x.endswith(NAME)][1:]
+    assert store.get("workload", "notes")["state"] == "failed"
+    [left] = store.list(comeback.KIND)
+    assert (left["asks"], left["backup"], left["phase"]) == (True, good, "writing")
+
+
 async def test_no_job_starts_on_an_application_that_is_being_brought_back(tmp_path, monkeypatch):
     rt = Runtime(Config(data_dir=str(tmp_path)), demo=True, demo_delay=0.0)
     rt.raft.role = Role.LEADER

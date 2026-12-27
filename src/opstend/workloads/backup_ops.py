@@ -327,6 +327,7 @@ class BackupOps:
             stored_on=storage.host_id,
             node_id=storage.node_id,
             workload=w.model_dump(mode="json"),
+            partial=comeback.half_written(self.store, w.id) is not None,
         )
         await self.save(record)
         before = WorkloadState(w.state)
@@ -1485,11 +1486,19 @@ class BackupOps:
         safety: Backup | None,
         side: Side,
     ) -> dict[str, Any]:
+        # A cut-off job left the data half written: what was saved just now is that data,
+        # and nothing may go back to it.
+        half = comeback.half_written(self.store, current.id)
         # While it still runs: what cannot be downloaded changes nothing.
         if self.built is not None:
             await self.built.ensure_workload(target, side.host_id)
         await self._prepared(target, missing=False, start=False)
-        if safety is not None:  # without one there is no state to come back to
+        if half is not None:  # the state from before that job stays the one to go back to
+            await comeback.put(
+                self.write,
+                half.model_copy(update={"key": inflight.key(), "asks": False, "job": ""}),
+            )
+        elif safety is not None:  # without one there is no state to come back to
             await comeback.put(
                 self.write,
                 comeback.Mark(
@@ -1508,9 +1517,11 @@ class BackupOps:
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
-            message = await inflight.to_the_end(
-                self._undo_restore(current, target, safety, side, exc)
-            )
+            if half is None:
+                undo = self._undo_restore(current, target, safety, side, exc)
+            else:
+                undo = self._leave_half_written(current, exc)
+            message = await inflight.to_the_end(undo)
             if isinstance(exc, asyncio.CancelledError):
                 raise  # the job was ended: it says so
             raise RuntimeError(message) from exc
@@ -1530,6 +1541,13 @@ class BackupOps:
             }
         )
         return {"safety_backup": safety.id if safety else "", **self.kept_here(safety)}
+
+    async def _leave_half_written(self, current: Workload, exc: BaseException) -> str:
+        """A restore onto half written data failed: there is nothing good to undo it to."""
+        await comeback.left_to_a_person(self.write, self.store, current.id)
+        message = tr("Restoring failed: {error}", error=i18n.said(exc, 300))
+        await self._state(current.id, WorkloadState.FAILED, message)
+        return message
 
     async def _undo_restore(
         self,

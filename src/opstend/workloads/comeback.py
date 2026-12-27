@@ -84,6 +84,14 @@ def decide(mark: Mark, current: dict[str, Any] | None) -> Action:
     return Action.START_OLD if images(mark.after) == images(mark.before) else Action.ASK
 
 
+def half_written(store: Store, workload_id: str) -> Mark | None:
+    """The mark of a cut-off job that may have left the data half written."""
+    if not (found := store.get(KIND, workload_id)):
+        return None
+    mark = Mark.model_validate(found)
+    return mark if mark.asks and mark.phase == Phase.WRITING else None
+
+
 async def put(write: Write, mark: Mark) -> None:
     await write({"op": "put", "kind": KIND, "id": mark.id, "data": mark.model_dump(mode="json")})
 

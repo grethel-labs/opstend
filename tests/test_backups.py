@@ -2146,3 +2146,12 @@ async def test_the_note_promises_a_copy_outside_only_when_one_comes(monkeypatch,
     note = str(ops.kept_here(record)[NOTE])
     assert ("Place l1" in note) is follows
     assert ("does not survive" in note) is not follows
+
+
+def test_a_copy_of_half_written_data_pushes_no_good_one_out():
+    """#953: the copy a restore takes of data a cut-off job left half written."""
+    records = [made("before-restore", 5), made("before-restore", 2), made("before-restore", 1)]
+    records[1].partial = records[2].partial = True
+    records += [made("scheduled", 8), made("scheduled", 3)]
+    records[-1].partial = True
+    assert {int(b.id) for b in expired(records, keep_scheduled=1)} == {2, 3}

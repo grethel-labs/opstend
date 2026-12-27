@@ -858,6 +858,16 @@ class UpdateOps(BackupOps):
                 "failed. Deploy it again or restore a backup."
             ),
         }[why]
+        if why == "ask" and mark.backup and self.store.get("backup", mark.backup):
+            record = self.record(mark.backup)
+            said = tr(
+                "A job that changed this application was cut off while its data may have "
+                "been half changed. Nothing was started. Restore the backup of "
+                "{when:%Y-%m-%d %H:%M}: it holds the state from before the job.",
+                when=record.created_at,
+            )
+            record.before_cut = True
+            await self.save(record)
         doc = self.store.get("workload", mark.id)
         if doc and doc.get("message") != said:
             state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)

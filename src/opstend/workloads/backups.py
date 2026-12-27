@@ -132,6 +132,10 @@ class Backup(Localized):
     repo_snapshot: str = ""  # its snapshot in the repository on the keeping host
     added_bytes: int | None = None  # what it added there; None for a full copy
     fetched_from: str = ""  # the backup a copy from outside was made of
+    # Taken of data a cut-off job had left half written: never counted as a good one.
+    partial: bool = False
+    # The copy from before a cut-off job: the one to restore (`comeback`).
+    before_cut: bool = False
 
     @property
     def bytes(self) -> int:
@@ -802,6 +806,9 @@ def expired(records: list[Backup], keep_scheduled: int) -> list[Backup]:
     """Backups beyond what is kept. Failed ones go once a newer complete one exists."""
     out: list[Backup] = []
     newest = sorted(records, key=lambda b: b.created_at, reverse=True)
+    # Copies of half written data push no good one out; only the newest of them stays.
+    out += [b for b in newest if b.partial and b.state == "complete"][1:]
+    newest = [b for b in newest if not (b.partial and b.state == "complete")]
     for kind in BackupKind:
         limit = keep_scheduled if kind == BackupKind.SCHEDULED else KEEP.get(kind)
         complete = [b for b in newest if b.kind == kind and b.state == "complete"]
