@@ -345,3 +345,34 @@ async def test_a_task_that_another_leader_overtook_is_cancelled():
     await asyncio.sleep(0)
     assert rt._active["old"][2].cancelled() and not rt._active["mine"][2].done()
     rt._active["mine"][2].cancel()
+
+
+class Gone(Fails):
+    """A target that answers until `away`, and nothing after."""
+
+    away = False
+
+    async def run(self, argv, **kw):
+        if self.away:
+            raise ConnectionError("All connection attempts failed")
+        return await super().run(argv, **kw)
+
+
+async def test_a_target_that_dies_during_the_copy_is_cleaned_when_it_is_back(monkeypatch):
+    """The mark stays, so what was made there goes once that host answers again."""
+    log, store, backend = backend_with(monkeypatch)
+    runner = Gone(log, "b")
+    backend.linux["linux:b"] = type("Linux", (), {"runner": runner})()
+
+    async def pull(*_args):
+        runner.away = True
+        raise RuntimeError("the copy broke off")
+
+    backend.pull = pull
+    with pytest.raises(RuntimeError, match="broke off"):
+        await backend.call("workload.move", {"workload": "notes", "host": "linux:b"})
+    [left] = store.list(comeback.KIND)
+    assert left["cleanup"] and left["other"] == "linux:b"
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "running" and doc["host_id"] == "linux:a"
+    assert "broke off" in doc["message"] and "as soon as" in doc["message"]

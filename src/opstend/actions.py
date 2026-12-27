@@ -4846,12 +4846,14 @@ class LiveBackend:
             )
 
         # The mark first: a new leader never finds the state without it.
+        copy_left: list[bool] = []
         await reached("down")
         await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(
                 wl, moved, source, target, devices, peers, self.vault, self.pull,
                 reached=reached, policy=self._restart_policy,
+                left=lambda: copy_left.append(True),
             )  # fmt: skip
         except (Exception, asyncio.CancelledError) as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
@@ -4859,15 +4861,26 @@ class LiveBackend:
             if isinstance(exc, moving.StillThere):
                 raise  # the mark brings the old one back once the copy is gone
             failed = Workload.model_validate({**doc, "state": before})
-            if isinstance(exc, asyncio.CancelledError):
-                failed.message = tr("Ended before the move was finished.")
+            if isinstance(exc, asyncio.CancelledError) or inflight.ended():
+                why = tr("Ended before the move was finished.")
             else:
-                failed.message = (
-                    exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+                why = exc.args[0] if exc.args and isinstance(exc.args[0], str) else i18n.said(exc)
+            if copy_left:
+                later = tr(
+                    "What was already copied to {host} is removed as soon as that computer "
+                    "answers again.",
+                    host=name_of(self.store, target.host_id),
                 )
+                why = joined([why, later], " ")
+            failed.message = why
             failed.remember_texts("message")
             await self._save_workload(failed.model_dump(mode="json"))
-            await comeback.clear(self.write, wl.id)
+            if copy_left and (found := self.store.get(comeback.KIND, wl.id)):
+                # The mark stays: the leader removes the copy when its host is back.
+                mark = comeback.Mark.model_validate(found | {"cleanup": True})
+                await comeback.put(self.write, mark)
+            else:
+                await comeback.clear(self.write, wl.id)
             raise
         moved.message = (
             tr(

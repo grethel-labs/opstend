@@ -5814,6 +5814,7 @@
  "What to do": "Qué hacer",
  "What to publish": "Qué publicar",
  "What tokens may do": "Qué pueden hacer los tokens",
+ "What was already copied to {host} is removed as soon as that computer answers again.": "Lo que ya se copió a {host} se elimina en cuanto ese ordenador vuelva a responder.",
  "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Lo que se decidió después de ese momento se perdió: un token de API, cuenta, segundo factor o máquina revocados o eliminados desde entonces pueden volver a funcionar o aparecer en la lista, y faltan los tokens, cuentas y ajustes creados desde entonces. Revisa Cuentas, Tokens de API y Clúster y roles, y vuelve a eliminar lo que deba seguir fuera.",
  "What was done": "Qué se hizo",
  "What was planned is removed. Nothing runs that could be lost.": "Se elimina lo previsto. No hay nada en marcha que pueda perderse.",

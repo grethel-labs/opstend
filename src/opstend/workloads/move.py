@@ -92,6 +92,7 @@ async def move(
     settle: float = 3.0,
     reached: Callable[[str], Awaitable[None]] | None = None,  # a `comeback.Phase`
     policy: Policy = set_policy,
+    left: Callable[[], None] | None = None,  # what was made on the target stayed there
 ) -> dict[str, Any]:
     """Move `current` (on source) to `moved` (on target). Returns what happened."""
     backend = backend_for(current)  # the source side
@@ -111,6 +112,16 @@ async def move(
         # Only what this move made itself, never on the host the application is on.
         if begun and target.host_id != source.host_id:
             await there.remove(moved, target.runner, purge=True)
+
+    async def drop_target() -> None:
+        """Before anything was stopped: a target that does not answer keeps what it has,
+        and what ended the move is told."""
+        try:
+            await clean_target()
+        except Exception:
+            log.warning("removing %s from the new host failed", current.id, exc_info=True)
+            if left is not None:
+                left()
 
     try:
         # Without `always` until they are started: a restart of that host while the
@@ -145,7 +156,7 @@ async def move(
             passes[volume] = result["manifest"]
             stats["bytes"] += result["bytes"]
     except BaseException:
-        await inflight.to_the_end(clean_target())
+        await inflight.to_the_end(drop_target())
         raise
 
     stopped_at = time.monotonic()
@@ -200,6 +211,8 @@ async def move(
                     raise StillThere(tr("The copy on the new host could not be removed."))
             except Exception as inner:  # the old host must get its service back
                 log.warning("removing %s from the new host failed: %s", current.id, inner)
+                if not started and left is not None:
+                    left()
                 if started:
                     raise StillThere(
                         tr(

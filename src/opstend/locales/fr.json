@@ -5814,6 +5814,7 @@
  "What to do": "Que faire",
  "What to publish": "Ce qui est publié",
  "What tokens may do": "Ce que les jetons peuvent faire",
+ "What was already copied to {host} is removed as soon as that computer answers again.": "Ce qui a déjà été copié vers {host} sera supprimé dès que cet ordinateur répondra de nouveau.",
  "What was decided after that time is gone: an API token, account, second factor or machine that was revoked or removed since may work or be listed again, and tokens, accounts and settings made since are missing. Look at Accounts, API tokens and Cluster and roles, and remove again what should stay gone.": "Ce qui a été décidé après ce moment est perdu : un jeton d'API, un compte, un second facteur ou une machine révoqués ou retirés depuis peuvent fonctionner ou figurer de nouveau, et les jetons, comptes et réglages créés depuis manquent. Vérifiez Comptes, Jetons d'API et Cluster et rôles, et retirez de nouveau ce qui doit rester exclu.",
  "What was done": "Ce qui a été fait",
  "What was planned is removed. Nothing runs that could be lost.": "Ce qui était prévu est supprimé. Rien ne tourne qui puisse être perdu.",
