@@ -11,6 +11,7 @@ import time
 import pytest
 
 from opstend.workloads import offsite
+from processes import alive
 
 
 def test_an_ended_copy_starts_nothing_new(tmp_path):
@@ -44,11 +45,7 @@ print(done.returncode != 0, time.monotonic() - started < 10)
     assert said.stdout.split() == ["True", "True"], said.stderr
     pid = int((tmp_path / "pid").read_text())
     for _ in range(50):
-        try:
-            state = open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0]
-        except FileNotFoundError:
-            return
-        if state == "Z" or not stubborn:
+        if not alive(pid) or not stubborn:
             return  # a TERM of the whole group (the agent) ends a child that does not ignore it
         time.sleep(0.1)
     os.kill(pid, signal.SIGKILL)
@@ -240,10 +237,7 @@ offsite.Ending().run(["sh", "-c", "echo $$ > " + sys.argv[1] + "; exec sleep 60"
     os.killpg(command.pid, signal.SIGKILL)
     command.wait()
     for _ in range(50):
-        try:
-            if open(f"/proc/{pid}/stat").read().rpartition(")")[2].split()[0] == "Z":
-                return
-        except FileNotFoundError:
+        if not alive(pid):
             return
         time.sleep(0.1)
     os.kill(pid, signal.SIGKILL)
