@@ -112,6 +112,26 @@ Each failed check says what to do, for example which DNS record to create.
 Port 80 only redirects to HTTPS and answers the certificate authority's check. Before
 the first name is published, the entry answers on port 443 only.
 
+### A name in the Directory's zone
+
+For a name inside the zone of a connected [Directory](managed-directory.md) (`media.fleet.example`
+with a Directory at `dir1.fleet.example`), OpsTend sets the record itself: the publication
+job enters it, the preview says so, and withdrawing or removing takes it back. It points to
+the entry node's address in the local network, or to the entry's public address when the
+node has none. OpsTend asks the Directory about such a name, not a resolver.
+
+- A record OpsTend did not make is never changed, and neither is the record of a node or of
+  the Directory itself. The preview says where it leads. It blocks a publication only where
+  such an address would block without a Directory too: with a public certificate, when the
+  certificate authority would not find the entry there. Otherwise the publication goes live
+  and the job says why the name was left.
+- A name an application or host of the fleet has goes to the publication while it is
+  published. The preview says what stops working under that name, and it returns afterwards.
+- A certificate from a public authority needs the name in public DNS too, which OpsTend
+  does not touch.
+- If the Directory does not answer, publishing with the entry's own certificate and
+  withdrawing still work, and the next names round enters or removes the record.
+
 ## Certificates
 
 **From the entry's certificate authority** (the default): Caddy gets a certificate for

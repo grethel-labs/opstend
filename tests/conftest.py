@@ -15,6 +15,9 @@ host_guard.watch()
 host_guard.redirect(_host)
 
 from opstend import i18n  # noqa: E402
+from quiet_window import close_default_window  # noqa: E402
+
+close_default_window()
 
 
 @pytest.fixture(autouse=True)

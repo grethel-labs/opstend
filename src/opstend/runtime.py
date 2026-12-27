@@ -2105,6 +2105,7 @@ class Runtime:
                 # none of them is backed up or updated meanwhile.
                 entries = entry_service.entries(self.store, dict(self.adapters()))
                 found.update(f"workload/{e.id}" for e in entries)
+                found.add(directory_dns.TARGET)  # both write the Directory's names
             if step.action.startswith("emergency."):
                 found.add("emergency")  # the fleet-wide switch covers all gateway grants
             if workload := step.params.get("workload"):
@@ -3108,6 +3109,7 @@ class Runtime:
             use_image=use_image,
             ask=lambda action, args: entry_guard.ask(self, action, args),
             own_certificate=self.web_certificate,
+            names=directory_dns.Published(self),
         )
 
     async def entry_action(

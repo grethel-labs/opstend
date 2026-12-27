@@ -836,9 +836,7 @@ def routes(
                 else entry.target_name(rt.store, pub),
                 hostname=name,
             )
-            reason = joined(warnings, " ") or tr(
-                "The name points to the entry, and its ports answer."
-            )
+            reason = joined(warnings, " ")
             if provider == "external" and (shut := paths.blocked(path_rules)):
                 refuse = tr(
                     "Your own reverse proxy must refuse these paths itself: {paths}.",
@@ -851,15 +849,26 @@ def routes(
                     provider=_provider_name(rt),
                 )
                 reason = joined([reason, check_first], " ")
+        params = {"publication": document["id"], "document": document}
+        dns = None
+        if (names := rt.entry_ctx().names) and (dns := await names.planned(name)):
+            params["dns"] = dns
+        if not layer4 and not warnings:
+            said = tr("The name points to the entry, and its ports answer.")
+            if dns and not dns["points"]:
+                said = (
+                    tr(
+                        "The name has no record yet; OpsTend enters it in the Directory. "
+                        "The entry's ports answer."
+                    )
+                    if dns["new"]
+                    else tr("OpsTend enters the name in the Directory. The entry's ports answer.")
+                )
+            reason = joined([said, reason], " ") if reason else said
         return await job(
             title,
             entry.job_target(pub),
-            [
-                Step(
-                    action="publication.publish",
-                    params={"publication": document["id"], "document": document},
-                )
-            ],
+            [Step(action="publication.publish", params=params)],
             s.user,
             reason=reason,
         )
@@ -931,6 +940,14 @@ def routes(
         )  # fmt: skip
         return await publish_protected_application(body, s)
 
+    async def leaving(pub: Any) -> dict[str, Any]:
+        """Parameters of a job that stops serving a name, with what becomes of its record."""
+        params: dict[str, Any] = {"publication": pub.id}
+        if pub.state == PublicationState.LIVE and (names := rt.entry_ctx().names):
+            if dns := await names.leaving(pub.hostname, pub.id):
+                params["dns"] = dns
+        return params
+
     @app.post("/api/publications/{pub_id}/withdraw")
     async def withdraw(pub_id: str, s: Any = Depends(operator)) -> Any:
         """Stop serving a name without forgetting it: a job. The entry is checked
@@ -942,7 +959,7 @@ def routes(
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.withdraw", params={"publication": pub.id})],
+            [Step(action="publication.withdraw", params=await leaving(pub))],
             s.user,
         )
 
@@ -960,10 +977,13 @@ def routes(
             raise HTTPException(422, " ".join(f"{c.text} {c.todo}".strip() for c in failed))
         if problem := entry.taken_problem(rt.store, pub):
             raise HTTPException(409, problem)
+        params: dict[str, Any] = {"publication": pub.id}
+        if (names := rt.entry_ctx().names) and (dns := await names.planned(pub.hostname)):
+            params["dns"] = dns
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.publish", params={"publication": pub.id})],
+            [Step(action="publication.publish", params=params)],
             s.user,
         )
 
@@ -976,7 +996,7 @@ def routes(
         return await job(
             "",
             entry.job_target(pub),
-            [Step(action="publication.remove", params={"publication": pub.id})],
+            [Step(action="publication.remove", params=await leaving(pub))],
             s.user,
         )
 
