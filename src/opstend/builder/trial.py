@@ -21,7 +21,7 @@ from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
 from opstend.i18n import I18nStr, tr, trn
 from opstend.workloads import manager, uses
-from opstend.workloads.backends import backend_for
+from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import container_names, podman_plan
@@ -130,7 +130,8 @@ def _own_runtime(w: Workload) -> tuple[Any, set[str]]:
     """The runtime of an application in guests of its own and the names it answers for.
     What else belongs to the application (the forwarders of its ports) is Podman's."""
     backend = backend_for(w)
-    return backend, set() if backend.name == "podman" else set(backend.units(w))
+    # A virtual machine runs Podman itself and is asked like a server.
+    return backend, set() if publishes_on_host(w) else set(backend.units(w))
 
 
 async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:

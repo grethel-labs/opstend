@@ -41,8 +41,8 @@ from opstend.core import inflight
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import copying, first_start, transfer
-from opstend.workloads.backends import Unknown, backend_for
+from opstend.workloads import copying, first_start, manager, transfer
+from opstend.workloads.backends import Unknown, backend_for, publishes_on_host
 from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
 from opstend.workloads.plan import (
@@ -517,6 +517,8 @@ async def restore(
     if before_start is not None:
         await before_start()
     await _start(side.runner, w)
+    if not publishes_on_host(w):  # removing the old guest took its forwarders along
+        await manager.forward_ports(w, side.runner, w.bind(side.address))
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
         raise RuntimeError(

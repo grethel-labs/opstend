@@ -2405,3 +2405,44 @@ async def test_a_container_of_proxmox_is_watched_by_its_own_runtime(monkeypatch)
     assert len(outcome.containers) > len(fake.units(w)), "the forwarder is watched as well"
     failed = await trial.failed(w, OnlyTheForwarders(), [], "")
     assert failed.logs["db"] == "log of notes-db"
+
+
+async def test_a_virtual_machine_keeps_saying_when_its_memory_ran_out(monkeypatch):
+    """Its containers are Podman's, on the machine: asked as before."""
+    from opstend.builder import trial
+
+    class Machine:
+        async def run(self, argv, **_kw):
+            return SimpleNamespace(code=0, stdout="exited|137|0|true", stderr="")
+
+    failed = await trial.failed(app(runtime="proxmox-vm"), Machine(), [], "")
+    assert all(c["oom"] and c["exit"] == 137 for c in failed.containers)
+
+
+async def test_a_restored_container_of_proxmox_gets_its_forwarders_before_it_is_watched(
+    monkeypatch,
+):
+    """Removing the old one took them along."""
+    log = []
+    containers(monkeypatch, log)
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+
+    async def forward(found, runner, bind):
+        log.append(f"forward {found.id}")
+
+    async def observe(*_a):
+        log.append("observe")
+        return backups.trial.Outcome(ok=True)
+
+    async def filled(*_a, **_kw):
+        log.append("fill")
+
+    monkeypatch.setattr(backups.manager, "forward_ports", forward)
+    monkeypatch.setattr(backups.trial, "observe", observe)
+    monkeypatch.setattr(backups, "_fill", filled)
+    await backups.restore(new_record(w), w, source, storage, puller(log))
+    assert log.index("start") < log.index("forward notes") < log.index("observe")
+    log.clear()
+    await backups.restore(new_record(app()), app(), source, storage, puller(log))
+    assert "forward notes" not in log, "Podman publishes the ports itself"
