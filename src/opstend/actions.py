@@ -28,11 +28,12 @@ from opstend import (
     hostpower,
     i18n,
     model_release,
+    packages,
     secrets_carry,
     ssh_keys,
 )
 from opstend.adapters.base import Compute, GuestAction
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.builder.catalog_trials import ACTION as CATALOG_TRIAL
 from opstend.core import inflight
 from opstend.core.host_names import name_of, shown
@@ -54,6 +55,7 @@ from opstend.i18n import joined, tr, trn
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
+from opstend.selfmanage import computers
 from opstend.workloads import (
     apply_settings,
     closeoff,
@@ -1419,7 +1421,18 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 apps=_apps(store, p),
             ),
         ),
-        "host.reboot": (Category.POWER, lambda p: hostpower.describe(store, p["host"], h(p))),
+        "host.reboot": (
+            Category.POWER,
+            lambda p: hostpower.describe(
+                store,
+                p["host"],
+                h(p),
+                bool(p.get("anyway")),
+                computers.cut_off_by_restart(store, p["host"], computers.window_zone(store))
+                if p.get("anyway")
+                else "",
+            ),
+        ),
         "container.protect": (
             Category.NETWORK,
             lambda p: joined(
@@ -4967,14 +4980,29 @@ class LiveBackend:
             return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
         machine = self.linux[host_id]
         facts = await machine.detect()
-        return await hostpower.start(
-            self.store,
-            self.write,
-            host_id,
-            p["job"],
-            lambda: hostpower.boot_id(machine.runner),
-            lambda: machine.runner.run(hostpower.reboot_command(facts.init), timeout=60),
-        )
+        argv = hostpower.reboot_command(facts.init, bool(p.get("anyway")))
+
+        async def restart() -> None:
+            try:
+                await machine.runner.run(argv, timeout=60)
+            except CommandError as exc:
+                if "inhibit" not in exc.stderr.lower():
+                    raise
+                raise packages.Busy({"holder": await hostpower.holders(machine.runner)}) from exc
+
+        try:
+            with inflight.anyway(bool(p.get("anyway"))):
+                return await hostpower.start(
+                    self.store,
+                    self.write,
+                    host_id,
+                    p["job"],
+                    lambda: hostpower.boot_id(machine.runner),
+                    restart,
+                )
+        except packages.Busy as exc:  # said on the step, so that a person can insist
+            said = packages.busy_note(exc.found, computers.window_zone(self.store))
+            raise Untouched(said, {"refused_by_computer": True}) from exc
 
     def _pve_node(self, host_id: str) -> tuple[Any, str]:
         prefix, _, node = host_id.rpartition(":node:")

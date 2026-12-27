@@ -47,6 +47,7 @@ ALLOWED = {
     "rc-update",
     "journalctl",
     "loginctl",
+    "systemd-inhibit",
     # workloads
     "podman",
     "docker",
@@ -95,6 +96,8 @@ class Result:
     stdout: str
     stderr: str
     stopped: bool = False  # ended on request, not by itself
+    # What the agent says about a package run (`packages.heard`).
+    about: dict[str, object] | None = None
 
 
 @dataclass

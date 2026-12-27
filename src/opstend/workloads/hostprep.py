@@ -17,6 +17,8 @@ from collections.abc import Callable
 from enum import IntEnum
 from pathlib import Path
 
+from opstend import packages
+
 USER = "containers"
 # 2^31 .. 2^32-1: far above regular users; --userns=auto carves per-container slices from it.
 RANGE = (2147483647, 2147483648)
@@ -71,11 +73,21 @@ class PackagePreparationError(RuntimeError):
         self.failure = failure
 
 
+PACKAGE_LIMIT = 3600.0  # seconds one of these package runs may take
+
+
 def _run(argv: list[str]) -> None:
     """Run a command; its error output stays with the error (`CalledProcessError.stderr`)."""
     env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C"}
     if argv[0] == "apt-get":
         argv = [argv[0], *APT_LOCK, *argv[1:]]
+    if os.geteuid() == 0 and packages.changes_packages(argv):
+        # As the agent's own runs: not cut off by a restart of the agent that started
+        # this command, and a computer left half installed is finished first.
+        if (done := packages.run_to_end(argv, env, PACKAGE_LIMIT)) is not None:
+            if done.code:
+                raise subprocess.CalledProcessError(done.code, argv, stderr=done.stderr.encode())
+            return
     subprocess.run(argv, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 

@@ -1829,6 +1829,12 @@
     "reason"
    ]
   },
+  "POST /api/jobs/{job_id}/restart-anyway": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "POST /api/jobs/{job_id}/start": {
    "required": [
     "path:job_id"

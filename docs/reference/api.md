@@ -260,6 +260,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/jobs/{job_id}/end` | operator | What ending a running job would leave behind: the step under way, what is taken back, what stays, and how long a command under way may still take |
 | `POST /api/jobs/{job_id}/end` | operator | End a running job, against the `fingerprint` of the preview you saw |
 | `POST /api/jobs/{job_id}/update-anyway` | operator | For an update of OpsTend that running jobs held up: prepare a job that ends exactly those and updates |
+| `POST /api/jobs/{job_id}/restart-anyway` | operator | For a restart that waits for other work on its computer, or that the computer refused: prepare one that does not wait and is not refused |
 | `GET /api/events` | viewer | The audit log, newest first (at most 500), optionally for one `target` |
 | `GET /api/audit/archive` | viewer | The finished years of the audit log that were moved out, and where they are |
 | `GET /api/stream` | viewer | Live events as server-sent events (`job`, `onboarding`, `event`, `tick`) |
@@ -5077,6 +5078,18 @@ Body (`EndJob`):
 
 For an update of OpsTend that running jobs held up: prepare a job that ends
 exactly those and updates. A person signed in approves it.
+
+Role: **operator**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
+
+### `POST /api/jobs/{job_id}/restart-anyway`
+
+For a restart that waits for other work on its computer, or that the computer
+refused: prepare one that does not wait and is not refused. A person signed in
+approves it, after seeing what it cuts off.
 
 Role: **operator**.
 

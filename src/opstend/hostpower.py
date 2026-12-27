@@ -14,6 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend import packages
 from opstend.cluster import quorum
 from opstend.i18n import said, tr, trn
 
@@ -69,16 +70,50 @@ async def boot_id(runner: Any) -> str:
     return str((await runner.run(["cat", BOOT_ID], timeout=20)).stdout).strip()
 
 
-def reboot_command(init: str) -> list[str]:
+def reboot_command(init: str, anyway: bool = False) -> list[str]:
     if init == "openrc":
         return ["reboot"]
     # --no-block: the command returns before the machine goes down, so its answer arrives.
-    return ["systemctl", "--no-block", "reboot"]
+    # apt holds systemd's inhibitor lock while dpkg runs, and systemd then refuses the
+    # reboot even to root: a person who insists has to say so to systemd too (`-i`, which
+    # older systemd knows as well as newer).
+    return ["systemctl", "--no-block", *(["-i"] if anyway else []), "reboot"]
 
 
-def describe(store: Any, host_id: str, name: str) -> str:
+async def holders(runner: Any) -> str:
+    """Who holds a lock of systemd's against restarts, and why, from the table of
+    `systemd-inhibit --list`; empty when that cannot be told."""
+    try:
+        done = await runner.run(
+            ["systemd-inhibit", "--list", "--no-pager"], check=False, timeout=20
+        )
+    except Exception:  # only the reason is missing from the sentence then
+        return ""
+    head, *rows = str(done.stdout).splitlines() or [""]
+    columns = [head.find(name) for name in ("WHO", "UID", "WHAT", "WHY", "MODE")]
+    if done.code or -1 in columns:
+        return ""
+    who, uid, what, why, mode = columns
+    found = [
+        f"{row[who:uid].strip()}: {row[why:mode].strip()}"
+        for row in rows
+        if "shutdown" in row[what:why] and row[mode:].startswith("block")
+    ]
+    return "; ".join(found)[:200]
+
+
+def describe(store: Any, host_id: str, name: str, anyway: bool = False, cut_off: str = "") -> str:
     """The preview: what happens, and whether it would be refused right now."""
     text = tr("Reboot {h_p}; what runs on it stops until it is back", h_p=name)
+    if anyway:
+        text = tr(
+            "Restart {name} now, even while something still works on it. A job or a package "
+            "installation that runs there is cut off; the package management can be damaged "
+            "by that, and OpsTend repairs it before its next update there.",
+            name=name,
+        )
+        if cut_off:
+            text = tr("{text} Running there now: {jobs}", text=text, jobs=cut_off)
     voters = [n["id"] for n in store.list("node") if n.get("voter")]
     try:
         check_quorum(store, host_id, voters)
@@ -110,7 +145,11 @@ async def start(
     was = await before()
     record = {"id": host_id, "job": job_id, "before": was, "at": time.time()}
     await write({"op": "put", "kind": KIND, "id": host_id, "data": record})
-    await command()
+    try:
+        await command()
+    except packages.Busy:  # it did not restart, and nobody is to think it did
+        await write({"op": "delete", "kind": KIND, "id": host_id})
+        raise
     return {"host": host_id, "before": was}
 
 
