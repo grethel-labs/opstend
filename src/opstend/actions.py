@@ -4598,7 +4598,12 @@ class LiveBackend:
         stopped = old.get("state") == "stopped"
         running = self.linux[host_id].runner
 
+        # Closing off has no way back to the open state: whether it was stopped at all.
+        closing = back is new
+        down = stopped
+
         async def set_up(target: dict[str, Any], instead_of: dict[str, Any]) -> None:
+            nonlocal down
             replaced = Workload.model_validate(instead_of)
             await self._save_workload({**target, "state": "deploying"})
             if stopped:
@@ -4606,7 +4611,12 @@ class LiveBackend:
                 await ops._create_stopped(replaced, Workload.model_validate(target))
                 await self._save_workload({**target, "state": "stopped"})
                 return
-            await backend_for(replaced).remove(replaced, running, False)
+            backend = backend_for(replaced)
+            await backend.remove(replaced, running, False)
+            if closing:
+                if await backend.states(running, backend.units(replaced), strict=True):
+                    raise RuntimeError(tr("The application did not stop."))
+                down = True
             start = {"workload": ident, "host": host_id}
             await self._workload(
                 "workload.deploy", start | {k: p[k] for k in ("job", "opens") if k in p}
@@ -4629,7 +4639,20 @@ class LiveBackend:
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: the mark brings it back
-            if back is not new:
+            if closing:
+                message = (
+                    tr("It is closed off and does not run: {error}", error=i18n.said(exc, 300))
+                    if down
+                    else tr(
+                        "Closing it off failed, and it may still be reachable: {error}",
+                        error=i18n.said(exc, 300),
+                    )
+                )
+                said = Workload.model_validate({**(new if down else old), "state": "failed"})
+                said.message = message
+                said.remember_texts("message")
+                await self._save_workload(said.model_dump(mode="json"))
+            else:
                 try:
                     await inflight.to_the_end(set_up(back, new))
                 except Exception:
@@ -4710,7 +4733,6 @@ class LiveBackend:
         before = doc["state"]
         if self.images is not None:  # images built from source come along first
             await self.images.ensure_workload(moved, target.host_id)
-        await self._save_workload({**doc, "state": "moving"})
 
         async def reached(phase: str) -> None:
             await comeback.put(
@@ -4727,6 +4749,9 @@ class LiveBackend:
                 ),
             )
 
+        # The mark first: a new leader never finds the state without it.
+        await reached("down")
+        await self._save_workload({**doc, "state": "moving"})
         try:
             stats = await moving.move(
                 wl, moved, source, target, devices, peers, self.vault, self.pull,

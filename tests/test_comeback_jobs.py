@@ -514,7 +514,7 @@ async def test_the_old_host_does_not_start_while_the_copy_is_still_there(monkeyp
     assert not [x for x in log if x.startswith("a: podman start")]
     assert store.list(comeback.KIND)[0]["asks"]
     said = store.get("workload", "notes")["message"]
-    assert "eploy" not in said and "new host" in said
+    assert "eploy" not in said and "on b," in said
 
 
 async def test_a_move_waits_while_either_machine_cannot_show_the_job_is_gone(monkeypatch):
@@ -578,3 +578,39 @@ async def test_one_brought_back_as_stopped_is_not_started_by_a_reboot(monkeypatc
     assert first(log, f"a: podman update --restart=always {NAME}") < first(
         log, f"a: podman update --restart=no {NAME}"
     )
+
+
+async def test_a_move_that_waits_names_the_machines_and_the_way_out(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    moving(store, ops, comeback.Phase.DOWN)
+    mark = comeback.Mark.model_validate(store.list(comeback.KIND)[0])
+    await ops._tell(mark, "waiting")
+    said = store.get("workload", "notes")["message"]
+    assert " a " in f" {said} " and " b " in f" {said} " and "Restart" in said
+
+
+@pytest.mark.parametrize("phase", [comeback.Phase.DOWN, comeback.Phase.STARTED])
+async def test_a_machine_that_left_the_fleet_is_not_waited_for(monkeypatch, phase):
+    _log, store, ops = setup(monkeypatch)
+    moving(store, ops, phase)
+    gone = "linux:b" if phase == comeback.Phase.DOWN else "linux:a"
+    store.delete("host", gone)
+    side_of = ops.side
+
+    def side(host_id):
+        if host_id == gone:
+            raise RuntimeError("unknown host")
+        return side_of(host_id)
+
+    ops.side = side
+
+    async def commands(self, key, stop=False, seal=False):
+        return []
+
+    monkeypatch.setattr(Updating, "commands", commands, raising=False)
+    await ops.recover(set())
+    doc = store.get("workload", "notes")
+    if phase == comeback.Phase.DOWN:  # it cannot be shown: a person decides
+        assert store.list(comeback.KIND)[0]["asks"] and "Restart" in doc["message"]
+    else:  # it runs on the new host, and the old containers do not start by themselves
+        assert (doc["host_id"], store.list(comeback.KIND)) == ("linux:b", [])

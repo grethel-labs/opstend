@@ -29,7 +29,7 @@ import { More } from "./More";
 import { shopPath } from "./routes";
 import "./shop.css";
 
-type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null };
+type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean };
 
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
 /** The one colour of an application's state, on this page. */
@@ -159,7 +159,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           {w.state === "stopped" ? <Button id={`${base}/actions/start`} name={t("Start")} icon="play" effect="change" disabled={off} onPress={() => act("start")} />
             : <Button id={`${base}/actions/stop`} name={t("Stop")} icon="stop" effect="change" disabled={off} onPress={() => act("stop")} />}
           <Button id={`${base}/actions/restart`} name={t("Restart")} icon="refresh" effect="change" disabled={off} onPress={() => act("restart")} />
-          {w.state === "failed" && <Button id={`${base}/actions/deploy`} name={t("Deploy again")} icon="refresh" look="primary" effect="change" disabled={off} onPress={() => act("deploy")} />}
+          {w.state === "failed" && !data.deploy_blocked && <Button id={`${base}/actions/deploy`} name={t("Deploy again")} icon="refresh" look="primary" effect="change" disabled={off} onPress={() => act("deploy")} />}
           {w.closed_off && <Button id={`${base}/actions/reopen`} name={t("Open again")} icon="shield" look="primary" effect="change" disabled={off} onPress={() => act("reopen")} />}
           <More>
             <Button id={`${base}/actions/test`} name={t("Run checks")} icon="check" small effect="change" disabled={off} onPress={() => act("test")} />

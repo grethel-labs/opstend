@@ -31,7 +31,9 @@ from opstend.adapters.runner import CommandError
 from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
+from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, StepFailed, Untouched
+from opstend.core.models import NodeState
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
 from opstend.workloads import (
@@ -833,9 +835,15 @@ class UpdateOps(BackupOps):
             await self._state(ident, WorkloadState.FAILED, message)
 
     async def _quiet(self, mark: comeback.Mark) -> bool | None:
-        answers = []
+        answers: list[bool | None] = []
         # A move acts on two machines: both have to show it.
+        if mark.other and mark.phase == comeback.Phase.STARTED:
+            # It runs on the new host: all a late command can still do is remove the old.
+            return True
         for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other) if h):
+            if self._left(host_id):
+                answers.append(None)  # it cannot be shown any more: not waited for
+                continue
             try:
                 runner = self.side(host_id)[0].runner
             except Exception:  # out of reach
@@ -844,6 +852,13 @@ class UpdateOps(BackupOps):
         if False in answers:
             return False
         return None if None in answers else True
+
+    def _left(self, host_id: str) -> bool:
+        """Whether a machine is not in the fleet any more."""
+        if self.store.get("host", host_id) is None:
+            return True
+        states = [n.get("state") for n in self.store.list("node") if n.get("host_id") == host_id]
+        return bool(states) and all(s == NodeState.LEFT for s in states)
 
     async def _tell(self, mark: comeback.Mark, why: str) -> None:
         said = {
@@ -884,12 +899,26 @@ class UpdateOps(BackupOps):
                 )
         if half and why in ("ask", "failed"):
             await self._take_down(mark)
-        if mark.other and why != "waiting":
-            # Deploying or restoring could run it a second time.
-            said = tr(
-                "A move of this application was cut off, and OpsTend could not bring it "
-                "back to one place. Make sure nothing of it runs on the new host, then "
-                "start it on the old one."
+        if mark.other:
+            old, new = name_of(self.store, mark.host_id), name_of(self.store, mark.other)
+            # Deploying or restoring could run it a second time: only Restart is named.
+            said = (
+                tr(
+                    "A move of this application was cut off. OpsTend brings it back on {old} "
+                    "as soon as it reaches {old} and {new} and is sure nothing of the move "
+                    "still runs there. If {new} does not come back, make sure nothing of the "
+                    "application runs there, then press Restart.",
+                    old=old,
+                    new=new,
+                )
+                if why == "waiting"
+                else tr(
+                    "A move of this application was cut off, and OpsTend could not bring it "
+                    "back to one place. Make sure nothing of it runs on {new}, then press "
+                    "Restart: it starts on {old}.",
+                    old=old,
+                    new=new,
+                )
             )
         doc = self.store.get("workload", mark.id)
         if doc and doc.get("message") != said:
@@ -910,9 +939,12 @@ class UpdateOps(BackupOps):
     async def _come_back_from_move(self, action: comeback.Action, mark: comeback.Mark) -> None:
         before = Workload.model_validate(mark.before)
         after = Workload.model_validate(mark.after)
-        source = self.side(mark.host_id)[0]
         if action == comeback.Action.MOVE_FINISH:
-            await backend_for(before).remove(before, source.runner, purge=False)
+            try:  # they do not start by themselves: an old host out of reach holds nothing up
+                source = self.side(mark.host_id)[0]
+                await backend_for(before).remove(before, source.runner, purge=False)
+            except Exception:
+                log.warning("the old containers of %s stay", mark.id, exc_info=True)
             if mark.was_running:  # the job may have ended before it was given
                 runner = self.side(mark.other)[0].runner
                 await self.policy(after, runner, backend_for(after).units(after), "always")
@@ -922,6 +954,7 @@ class UpdateOps(BackupOps):
             after.remember_texts("message")
             await self._put(after)
             return
+        source = self.side(mark.host_id)[0]
         # The copy on the target first, and seen gone: the application never runs twice.
         if mark.other != mark.host_id:
             there = self.side(mark.other)[0]

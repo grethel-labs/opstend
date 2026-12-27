@@ -26,8 +26,16 @@ class Fails(Updating):
 
     times = 0
     error: type[BaseException] | None = None
+    removed = False  # what was removed is gone, until it is made again
 
     async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "rm"]:
+            self.removed = True
+        if argv[:2] == ["podman", "inspect"] and self.removed and "State" in argv[3]:
+            await super().run(argv, **kw)
+            return Result(argv, 0, "", "")
+        if argv[:2] in (["podman", "run"], ["podman", "start"]):
+            self.removed = False
         if argv[:2] == ["podman", "create"] and NAME in argv and self.times:
             self.times -= 1
             if self.error:
@@ -163,3 +171,110 @@ def test_a_failed_application_can_be_deployed_again_unless_its_data_is_half_writ
         r = ask()
         assert r.status_code == 200, r.text
         assert [s["action"] for s in r.json()["steps"]] == ["workload.deploy"]
+
+
+class Sticks(Updating):
+    """Containers cannot be removed."""
+
+    async def run(self, argv, **kw):
+        if argv[:2] == ["podman", "rm"] and NAME in argv:
+            return Result(argv, 125, "", "device busy")
+        return await super().run(argv, **kw)
+
+
+async def test_a_closing_that_fails_to_stop_it_says_that_it_is_still_open(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch)
+    side = backend.linux["linux:a"]
+    side.runner = Sticks(side.runner.log, "a")
+    with pytest.raises(RuntimeError):
+        await backend.call("workload.close", {"workload": "notes"})
+    doc = store.get("workload", "notes")
+    assert not doc.get("closed_off")
+    assert doc["state"] == "failed" and "still" in doc["message"]
+    assert store.list(comeback.KIND) == []
+
+
+async def test_a_closing_that_only_fails_to_start_it_again_stays_closed(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch)
+    side = backend.linux["linux:a"]
+    side.runner = Fails(side.runner.log, "a")
+    side.runner.times = 1
+    with pytest.raises(RuntimeError):
+        await backend.call("workload.close", {"workload": "notes"})
+    doc = store.get("workload", "notes")
+    assert doc["closed_off"]
+    assert doc["state"] == "failed" and "closed off" in doc["message"]
+
+
+def client_with(**fields):
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    client = TestClient(build_app(rt))
+    w = app(id="station", host_id=rt.fleet().hosts()[0].id, **fields)
+    rt.store.put("workload", w.id, w)
+    return rt, client, w
+
+
+def signed_in(client):
+    client.headers["x-csrf-token"] = client.get("/api/session").json()["csrf"]
+
+
+def test_network_rules_of_an_application_that_is_nowhere_are_refused():
+    rt, client, _w = client_with(state="draft")
+    with client:
+        signed_in(client)
+        before = rt.store.get("workload", "station")["network"]
+        r = client.put(
+            "/api/workloads/station/network",
+            json={"network": {**before, **RULES}, "connections": []},
+        )
+        assert r.status_code == 409, r.text
+        assert rt.store.get("workload", "station")["network"] == before
+
+
+def test_deploying_a_failed_first_install_again_installs_it(monkeypatch):
+    from opstend.workloads import host_ufw
+
+    async def needed(*_args):
+        return host_ufw.Opens(ports=["8081"])
+
+    monkeypatch.setattr(host_ufw, "needed", needed)
+    _rt, client, _w = client_with(state="failed", never_held_data=True)
+    with client:
+        signed_in(client)
+        r = client.post("/api/workloads/station/actions", json={"action": "deploy"})
+        assert r.status_code == 200, r.text
+        params = r.json()["steps"][0]["params"]
+        assert params["fresh"] is True and params["opens"]
+
+
+def test_a_move_that_asks_a_person_does_not_offer_to_deploy_again():
+    rt, client, w = client_with(state="failed")
+    with client:
+        signed_in(client)
+        assert client.get("/api/workloads/station").json()["deploy_blocked"] is False
+        mark = comeback.Mark(
+            id=w.id, host_id=w.host_id, other="linux:elsewhere", before={}, after={},
+            was_running=True, asks=True,
+        )  # fmt: skip
+        rt.store.put(comeback.KIND, w.id, mark.model_dump(mode="json"))
+        assert client.get("/api/workloads/station").json()["deploy_blocked"] is True
+
+
+async def test_the_mark_of_a_move_is_there_before_the_application_says_it_moves(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch)
+    there = type("Linux", (), {"runner": Fails([], "b")})
+    backend.linux["linux:b"] = there()
+    seen = []
+    write = backend.write
+
+    async def watched(command):
+        if command.get("kind") == "workload" and command["data"]["state"] == "moving":
+            seen.append(bool(store.list(comeback.KIND)))
+        await write(command)
+
+    async def pull(*_args):
+        return {"manifest": {"started": 1, "files": {}}, "bytes": 1}
+
+    backend.write, backend.pull = watched, pull
+    await backend.call("workload.move", {"workload": "notes", "host": "linux:b"})
+    assert seen == [True]

@@ -203,7 +203,7 @@ async def move(
                     raise StillThere(
                         tr(
                             "The move failed, and the copy on the new host could not be "
-                            "removed. The old one starts as soon as that copy is gone."
+                            "removed, so the old one was not started beside it."
                         )
                     ) from inner
             if current.address:

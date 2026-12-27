@@ -622,6 +622,12 @@ def routes(
             if w.state != WorkloadState.REMOVED
         ]
 
+    def deploy_blocked(w: Workload) -> bool:
+        """Whether deploying it again could start it on half written data or a second time."""
+        mark = rt.store.get(comeback.KIND, w.id) or {}
+        asks_of_move = bool(mark.get("asks") and mark.get("other"))
+        return asks_of_move or comeback.half_written(rt.store, w.id) is not None
+
     @app.get("/api/workloads/{workload_id}")
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         """One application with its containers, checks, jobs and isolation."""
@@ -645,6 +651,7 @@ def routes(
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
             # The services it uses: whether it is connected, and if not, why.
             "uses": dump(uses.status(rt, w)),
+            "deploy_blocked": deploy_blocked(w),
         }
 
     @app.get("/api/workloads/{workload_id}/firewall")
@@ -1962,8 +1969,7 @@ def routes(
                 raise HTTPException(
                     409, tr("Only an application that has failed is deployed again.")
                 )
-            mark = rt.store.get(comeback.KIND, w.id) or {}
-            if comeback.half_written(rt.store, w.id) or (mark.get("asks") and mark.get("other")):
+            if deploy_blocked(w):
                 raise HTTPException(
                     409,
                     tr(
@@ -1971,8 +1977,19 @@ def routes(
                         "Follow what the application says."
                     ),
                 )
-            step = Step(action="workload.deploy", params={"workload": w.id, "host": w.host_id})
-            return await job("", target, [step], s.user)
+            params = {"workload": w.id, "host": w.host_id}
+            if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+                params["opens"] = opens.model_dump()
+            then: list[Step] = []
+            if w.never_held_data:
+                # A first installation that failed: checked and waited for as one.
+                params["fresh"] = True
+                long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
+                if long is not None and w.environment == Environment.PRODUCTION:
+                    params["later"] = True
+                    then = [Step(action="workload.first_start", params=waiting(w.id, long))]
+            deploying = Step(action="workload.deploy", params=params)
+            return await job("", target, [deploying, *then], s.user)
         if body.action == "test":
             return await job(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user
@@ -2096,12 +2113,11 @@ def routes(
         for c in body.connections:
             if c.to_workload not in peers or c.to_workload == w.id:
                 raise HTTPException(422, tr("Unknown target workload {id}", id=c.to_workload))
-        w.network, w.connections = body.network, body.connections
         if not w.host_id or w.state in (WorkloadState.DRAFT, WorkloadState.REMOVED):
-            # Nothing of it runs: there is nothing to apply.
-            await rt.write(
-                {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+            raise HTTPException(
+                409, tr("Nothing of this application runs: there are no rules to apply.")
             )
+        w.network, w.connections = body.network, body.connections
         # Stored by the job, not here: rejected, the old rules stay (#953).
         again: dict[str, Any] = {
             "workload": w.id,
