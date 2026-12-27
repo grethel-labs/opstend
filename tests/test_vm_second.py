@@ -163,6 +163,18 @@ def test_the_left_over_machine_goes_before_the_address_is_looked_at():
     assert asked[0]["vmid"] == 105 and asked[0]["name"] == NAME
 
 
+def test_the_log_names_the_deleted_and_the_new_machine_each_by_itself():
+    noted: list[tuple[Any, ...]] = []
+    b = backend()
+    b.rt = SimpleNamespace(
+        audit=SimpleNamespace(
+            record=lambda actor, action, target, detail: noted.append((action, detail["vmid"]))
+        )
+    )
+    provision(b, replaces=105)
+    assert noted == [("workload.vm_delete", 105), ("workload.vm_create", 9700)]
+
+
 ROW = {"vmid": 105, "name": NAME, "node": "pve1", "tags": "opstend-vm"}
 
 
