@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import subprocess
+import time
 
 import pytest
 from pydantic import ValidationError
@@ -498,3 +500,49 @@ def test_asking_again_restarts_nothing_and_puts_back_what_is_gone(store):
     assert len(machine.lines("podman run")) == 2
     hf.handle(node_request(listen_port=47500, sources=["10.0.0.1"]), machine, store)
     assert len(machine.lines("podman run")) == 3
+
+
+def _opens_in_its_own_process(store, workload, sources, port):
+    hf.handle(node_request(workload=workload, sources=sources, taken=[port]),
+              Machine("ufw"), store)  # fmt: skip
+
+
+def test_two_processes_at_once_both_keep_their_note(store, monkeypatch):
+    read = hf._read
+
+    def slow(path):
+        found = read(path)
+        time.sleep(0.2)  # the other process comes in between reading and writing
+        return found
+
+    monkeypatch.setattr(hf, "_read", slow)
+    fork = multiprocessing.get_context("fork")
+    both = [
+        fork.Process(target=_opens_in_its_own_process, args=(store, f"opr-{n}", [f"10.0.0.{n}"], 0))
+        for n in (2, 3)
+    ]
+    for one in both:
+        one.start()
+    for one in both:
+        one.join(20)
+    assert [one.exitcode for one in both] == [0, 0]
+    assert sorted(read(store)) == ["node-opr-2/47471/10.0.0.2", "node-opr-3/47471/10.0.0.3"]
+
+
+def test_a_process_that_keeps_the_note_too_long_is_said(store, monkeypatch):
+    monkeypatch.setattr(hf, "LOCK_S", 0.3)
+    with hf._locked(store), pytest.raises(RuntimeError, match="try again"), hf._locked(store):
+        pass
+
+
+@pytest.mark.parametrize("firewall", ["firewalld", "ufw"])
+@pytest.mark.parametrize("open_port", [True, False])
+def test_a_rule_of_the_person_that_lets_the_way_through_counts_as_open(store, firewall, open_port):
+    machine = Machine(firewall)
+    hf.handle(node_request(sources=["10.0.0.2"]), machine, store)
+    theirs = machine.rules.copy()
+    store.unlink()  # nothing of ours is noted: these rules are the person's
+    found = hf.handle(node_request(sources=["10.0.0.2"], open_port=open_port), machine, store)
+    assert found["opened"] is True and machine.rules == theirs
+    hf.handle(node_request("node-close"), machine, store)
+    assert machine.rules == theirs  # never closed by OpsTend

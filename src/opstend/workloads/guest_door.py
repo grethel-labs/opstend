@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.cluster.consensus import Role
 from opstend.cluster.peers import peer_from_der
 from opstend.logtext import one_line
 from opstend.workloads import guest_reach
@@ -174,11 +175,6 @@ def _records(store: Any) -> dict[str, dict[str, Any]]:
     return found
 
 
-def kept_shut(store: Any) -> dict[str, str]:
-    """Nodes whose port a firewall of the server still keeps shut: node id -> server."""
-    return {k: v["server"] for k, v in _records(store).items() if v.get("shut")}
-
-
 async def _ask(rt: Runtime, server: str, **request: Any) -> dict[str, Any]:
     node = rt.store.get("node", server) or {}
     side, _host = guest_reach.side_of(rt, str(node.get("host_id") or ""))
@@ -265,10 +261,24 @@ def _taken(rt: Runtime, server: str, node_id: str) -> list[int]:
     return sorted(p for p in found if p in NODE_PORTS)
 
 
+def _still(rt: Runtime, key: str, was: dict[str, Any] | None) -> bool:
+    """Whether what was read before a wait may still be acted on: this node still leads,
+    and nobody wrote that way meanwhile. A later leader's word counts."""
+    return rt.raft.role == Role.LEADER and _records(rt.store).get(key) == was
+
+
+async def _probe(rt: Runtime, node_id: str, url: str, guard: bool) -> bool | None:
+    """`_gets_through`; None where the answer is no longer this round's to act on."""
+    was = _records(rt.store).get(node_id)
+    found = await _gets_through(rt, node_id, url)
+    return found if not guard or _still(rt, node_id, was) else None
+
+
 async def _keep(
     rt: Runtime, guests: dict[str, dict[str, Any]], node_id: str, approved: bool
 ) -> None:
-    """With the server's lock held."""
+    """With the server's lock held. `approved` calls are a job's, which finishes what it
+    began also when the lead moved (as before); the leader's own round gives up then."""
     guest = guests[node_id]
     server = str(guest["server"])
     if not can(rt.store, server):  # an earlier version, until it is updated
@@ -312,7 +322,10 @@ async def _keep(
         if _now() - rt.doors.looked.setdefault(node_id, _now()) < RECHECK_S:
             if works and not rt.doors.missed.get(node_id):
                 return
-            if await _gets_through(rt, node_id, _url(old)):
+            through = await _probe(rt, node_id, _url(old), not approved)
+            if through is None:
+                return
+            if through:
                 await _through(rt, node_id, old)
                 return
             missed = rt.doors.missed[node_id] = rt.doors.missed.get(node_id, 0) + 1
@@ -320,6 +333,7 @@ async def _keep(
                 await _set(rt, node_id, unreached=True)
             if missed != MISSES:
                 return
+    was = _records(rt.store).get(node_id)
     found = await _ask(
         rt,
         server,
@@ -332,6 +346,8 @@ async def _keep(
         taken=_taken(rt, server, node_id),
         open_port=wanted["approved"],
     )
+    if not approved and not _still(rt, node_id, was):
+        return
     there = bool(found.get("firewall"))
     made = {
         **wanted,
@@ -345,7 +361,10 @@ async def _keep(
     }
     await _save(rt, {node_id: made})
     rt.doors.looked[node_id] = _now()
-    if await _gets_through(rt, node_id, _url(made)):
+    through = await _probe(rt, node_id, _url(made), not approved)
+    if through is None:
+        return
+    if through:
         await _through(rt, node_id, made)
         return
     missed = rt.doors.missed[node_id] = rt.doors.missed.get(node_id, 0) + 1
@@ -378,6 +397,8 @@ async def _round(rt: Runtime, server: str, approved: frozenset[str]) -> None:
                 if rt.store.get("node", server) is not None:
                     log.info("closing the port of %s: %s", one_line(key), one_line(exc))
                     continue  # its server is in the fleet: try again
+            if not _still(rt, key, found):
+                continue
             rt.doors.missed.pop(key, None)
             await _save(rt, {key: None})
         for node_id, guest in guests.items():

@@ -562,7 +562,9 @@ chiama lo decide ancora la porta di cluster soltanto dal certificato client. L�
 indirizzi nasce da ciò che la flotta sa dei suoi nodi, mai da ciò che il nodo nella macchina
 dice di sé. Il server configura la macchina nuova: riceve la chiave di configurazione monouso
 e il token di adesione monouso sullo standard input. Questo non gli dà alcun potere nuovo,
-perché un server può comunque leggere i dischi delle sue macchine.
+perché un server può comunque leggere i dischi delle sue macchine. Se un nodo è registrato
+con un nome, passano anche gli ultimi indirizzi di quel nome (fino a 8); decide sempre il
+certificato.
 
 ## Che cosa l'isolamento non copre
 

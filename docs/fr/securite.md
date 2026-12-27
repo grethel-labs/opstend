@@ -580,6 +580,8 @@ adresses vient de ce que la flotte sait de ses nœuds, jamais de ce que le nœud
 dit de lui-même. Le serveur configure la nouvelle machine : il reçoit la clé de configuration
 à usage unique et le jeton d’adhésion à usage unique sur l’entrée standard. Cela ne lui donne
 aucun pouvoir nouveau, car un serveur peut de toute façon lire les disques de ses machines.
+Si un nœud est inscrit sous un nom, les dernières adresses de ce nom passent aussi (jusqu’à
+8) ; c’est toujours le certificat qui décide.
 
 ## Ce que l'isolation ne couvre pas
 

@@ -577,7 +577,8 @@ Adressliste stammt aus dem, was die Flotte über ihre Knoten weiß, nie aus dem,
 in der Maschine über sich selbst sagt. Der Server richtet die neue Maschine ein: Er bekommt
 den einmaligen Einrichtungsschlüssel und das einmalige Beitrittstoken über die
 Standardeingabe. Neue Macht gibt ihm das nicht, denn die Platten seiner Maschinen kann ein
-Server ohnehin lesen.
+Server ohnehin lesen. Ist ein Knoten mit einem Namen eingetragen, kommen auch die letzten
+Adressen dieses Namens durch (bis zu 8); es entscheidet weiterhin das Zertifikat.
 
 ## Was die Abkapselung nicht abdeckt
 

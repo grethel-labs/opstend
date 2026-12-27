@@ -561,7 +561,8 @@ de direcciones sale de lo que la flota sabe de sus nodos, nunca de lo que el nod
 máquina dice de sí mismo. El servidor configura la máquina nueva: recibe la clave de
 configuración de un solo uso y el token de unión de un solo uso por la entrada estándar. Eso
 no le da ningún poder nuevo, porque un servidor puede leer de todos modos los discos de sus
-máquinas.
+máquinas. Si un nodo está registrado con un nombre, también pasan las últimas direcciones de
+ese nombre (hasta 8); sigue decidiendo el certificado.
 
 ## Lo que el aislamiento no cubre
 

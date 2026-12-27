@@ -21,6 +21,7 @@ noted first and is the only thing closed again.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -28,7 +29,8 @@ import re
 import socket
 import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -148,6 +150,28 @@ def _firewalld(
 
 
 _REFUSING = ("deny", "reject")
+LOCK_S = 120.0  # how long to wait for another process that changes forwarded ports
+
+
+@contextlib.contextmanager
+def _locked(store: Path) -> Iterator[None]:
+    """Every call is a process of its own, and they share one note of what was opened: held
+    from reading the firewall until the last write."""
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with store.with_name(store.name + ".lock").open("a") as lock:
+        until = time.monotonic() + LOCK_S
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > until:
+                    raise RuntimeError(
+                        "Another OpsTend task on this server is still changing forwarded "
+                        "ports; try again."
+                    ) from None
+                time.sleep(0.1)
+        yield  # closing the file releases it
 
 
 def _ufw_rule(note: dict[str, Any]) -> list[str]:
@@ -294,6 +318,12 @@ def _start(run: Run, req: Request) -> None:
     )
 
 
+def _image(run: Run) -> None:
+    """The image first: a registry that cannot be reached leaves what runs as it is."""
+    if _says(run, ["podman", "image", "exists", ingress.IMAGE]) is None:
+        run(["podman", "pull", "--quiet", ingress.IMAGE])
+
+
 def _forwarder(
     run: Run,
     name: str,
@@ -312,9 +342,7 @@ def _forwarder(
         found = _says(run, ["podman", "inspect", "--format", said, name])
         if (found or "").strip() == f"true {made}":
             return
-    # The image first: a registry that cannot be reached leaves what runs as it is.
-    if _says(run, ["podman", "image", "exists", ingress.IMAGE]) is None:
-        run(["podman", "pull", "--quiet", ingress.IMAGE])
+    _image(run)
     _says(run, ["podman", "rm", "-f", "--time", "0", name])
     _says(run, ["podman", "secret", "rm", cfg])
     run(["podman", "secret", "create", cfg, "-"], text)
@@ -370,16 +398,45 @@ def _node_shut(run: Run, store: Path, key: str, keep: set[str] = frozenset()) ->
         _shut(run, store, noted)
 
 
+def _ufw_said(rules: dict[tuple[str, int], str], listen: str, port: int, sender: str) -> set[str]:
+    """What ufw's rules say of this way, whoever added them."""
+    keys = (listen, port), ("any", port), (f"{listen}<{sender}", port), (f"any<{sender}", port)
+    return {rules[k] for k in keys if k in rules}
+
+
+def _let_through(run: Run, listen: str, port: int, senders: list[str]) -> dict[str, Any]:
+    """Whether the firewall lets every sender through, by our rules or the person's."""
+    found = firewall(run)
+    if found == "ufw":
+        rules = _ufw_rules(run)
+        said = [_ufw_said(rules, listen, port, a) for a in senders]
+        if any(one & set(_REFUSING) for one in said):
+            return {"firewall": found, "opened": False, "refused": True}
+        return {"firewall": found, "opened": bool(said) and all("allow" in o for o in said)}
+    opened = False
+    if found:
+        note = {"listen": listen, "port": port, "zone": _zone(run, listen)}
+
+        def has(one: dict[str, Any]) -> bool:
+            try:
+                _firewalld(run, one, "query", "runtime")
+            except (OSError, subprocess.CalledProcessError):
+                return False
+            return True
+
+        everyone = has(note) or has({**note, "listen": "0.0.0.0"})  # noqa: S104
+        opened = bool(senders) and (everyone or all(has({**note, "source": a}) for a in senders))
+    return {"firewall": found, "opened": opened}
+
+
 def _node_open_ports(run: Run, store: Path, key: str, req: Request, port: int) -> dict[str, Any]:
     """The server's firewall lets each sender through by itself, and nobody else. The
     forwarder refuses the others anyway, so this holds without a firewall too."""
     senders = [a for a in req.sources if "." in a]  # the port is on an IPv4 address
     _node_shut(run, store, key, {f"{key}/{a}" for a in senders})
-    found = [_open_port(run, store, f"{key}/{a}", req.listen, port, a) for a in senders]
-    return {
-        "firewall": found[0]["firewall"] if found else firewall(run),
-        "opened": bool(found) and all(one["opened"] for one in found),
-    } | ({"refused": True} if any(one.get("refused") for one in found) else {})
+    for a in senders:
+        _open_port(run, store, f"{key}/{a}", req.listen, port, a)
+    return _let_through(run, req.listen, port, senders)
 
 
 def _node_close(run: Run, store: Path, node: str) -> None:
@@ -415,12 +472,8 @@ def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
     )
     if req.open_port:
         return {"port": port, **_node_open_ports(run, store, key, req, port)}
-    noted = [n for k, n in _read(store).items() if k.startswith(f"{key}/")]
-    return {
-        "port": port,
-        "firewall": firewall(run),
-        "opened": any(n["port"] == port and n["listen"] == req.listen for n in noted),
-    }
+    senders = [a for a in req.sources if "." in a]
+    return {"port": port, **_let_through(run, req.listen, port, senders)}
 
 
 def _denied(run: Run, ports: list[int]) -> list[int]:
@@ -530,23 +583,29 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
         _knock(req)
         return {}
     if req.action == "node-open":
-        return _node_open(run, store, req)
+        _image(run)  # fetched before the lock: it may take long
+        with _locked(store):
+            return _node_open(run, store, req)
     if req.action == "node-close":
-        _node_close(run, store, req.workload)
+        with _locked(store):
+            _node_close(run, store, req.workload)
         return {}
     if not req.port:
         raise ValueError(f"{req.action} needs port")
     if req.action == "close":
-        _says(run, ["podman", "rm", "-f", "--time", "0",
-                    ingress.container_name(req.workload, req.port)])  # fmt: skip
-        _says(run, ["podman", "secret", "rm", ingress.config_name(req.workload, req.port)])
-        _shut(run, store, key)
+        with _locked(store):
+            _says(run, ["podman", "rm", "-f", "--time", "0",
+                        ingress.container_name(req.workload, req.port)])  # fmt: skip
+            _says(run, ["podman", "secret", "rm", ingress.config_name(req.workload, req.port)])
+            _shut(run, store, key)
         return {}
     if not (req.listen and req.listen_port and req.target and req.target_port):
         raise ValueError("open needs listen, listen_port, target and target_port")
     _on_libvirt(run, req.target)
-    _start(run, req)
-    return _open_port(run, store, key, req.listen, req.listen_port)
+    _image(run)
+    with _locked(store):
+        _start(run, req)
+        return _open_port(run, store, key, req.listen, req.listen_port)
 
 
 def cli() -> int:

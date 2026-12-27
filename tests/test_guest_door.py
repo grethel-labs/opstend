@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from opstend.cluster.consensus import Role
 from opstend.workloads import guest_door
 
 
@@ -61,7 +62,9 @@ def fleet(monkeypatch, *, answer=None):
     monkeypatch.setattr(guest_door, "_gets_through", through_)
     monkeypatch.setattr(guest_door.guest_reach, "ask", ask)
     monkeypatch.setattr(guest_door.guest_reach, "side_of", lambda rt, host: (host, None))
-    return SimpleNamespace(store=store, write=write, seen_from={}, doors=guest_door.Doors()), asked
+    rt = SimpleNamespace(store=store, write=write, seen_from={}, doors=guest_door.Doors())
+    rt.raft = SimpleNamespace(role=Role.LEADER)
+    return rt, asked
 
 
 def peers(rt):
@@ -152,7 +155,7 @@ async def test_the_firewall_is_opened_only_where_it_was_approved_once(monkeypatc
     rt.seen_from = {"other": "fd00::2"}
     await guest_door.reconcile(rt)
     assert [r["open_port"] for r in asked] == [approved, approved]
-    assert guest_door.kept_shut(rt.store) == ({} if approved else {"opr-mqtt": "server"})
+    assert guest_door.record(rt.store, "opr-mqtt")["shut"] is not approved
 
 
 async def test_a_new_machine_has_its_port_before_its_application_is_recorded(monkeypatch):
@@ -426,3 +429,29 @@ async def test_a_leader_on_the_server_itself_says_that_the_others_may_be_kept_ou
     assert found == {"server": "server", "shut": True, "open": True, "unreached": False}
     rt.store.kinds["node"].pop(1)  # no other node: nobody is kept out
     assert guest_door.state(rt.store, "opr-mqtt", leader="server") is None
+
+
+@pytest.mark.parametrize("meanwhile", ["another leads", "a newer record"])
+async def test_a_round_that_outlived_its_time_writes_nothing(monkeypatch, meanwhile):
+    rt, _ = fleet(monkeypatch)
+    answering = guest_door.guest_reach.ask
+
+    async def slow(side, **request):
+        if meanwhile == "another leads":
+            rt.raft.role = Role.FOLLOWER
+        else:
+            rt.store.metas[guest_door.META] = json.dumps({"opr-mqtt": {"server": "server"}})
+        return await answering(side, **request)
+
+    monkeypatch.setattr(guest_door.guest_reach, "ask", slow)
+    await guest_door.reconcile(rt)
+    kept = json.loads(rt.store.meta(guest_door.META) or "{}")
+    assert kept == ({} if meanwhile == "another leads" else {"opr-mqtt": {"server": "server"}})
+    assert peers(rt)["opr-mqtt"] == "https://192.168.122.50:47471"
+
+
+async def test_a_job_finishes_its_way_also_when_the_lead_moved(monkeypatch):
+    rt, _ = fleet(monkeypatch)
+    rt.raft.role = Role.FOLLOWER
+    await guest_door.open_new(rt, "opr-mqtt", "server", "192.168.122.50")
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500"
