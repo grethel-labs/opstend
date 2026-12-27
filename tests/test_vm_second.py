@@ -16,6 +16,7 @@ from opstend.core.jobs import JobError, Step
 from opstend.core.store import Store
 from opstend.proxmox import guest_vm as hostside
 from opstend.workloads import declined
+from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload
 from test_guest_vm import (  # noqa: F401  (`image` is a fixture)
     MEMINFO,
@@ -74,7 +75,8 @@ def made(pve: Pve) -> bool:
 )
 def test_no_second_machine_beside_a_left_over_or_running_one(tmp_path, image, held):  # noqa: F811
     pve = Cluster(tmp_path, v105=held)
-    assert create(pve) == {"refused": "exists", "vmid": 105}
+    unfinished = held.get("unfinished", False)
+    assert create(pve) == {"refused": "exists", "vmid": 105, "unfinished": unfinished}
     assert not made(pve) and 105 in pve.vms
 
 
@@ -227,3 +229,16 @@ def test_a_stopped_machine_of_the_name_is_named_to_who_approves():
     rt: Any = SimpleNamespace(proxmox_adapter_for=lambda host_id: Api())
     w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm")
     assert asyncio.run(declined.stopped_machines(rt, w, "h")) == [105]
+
+
+@pytest.mark.parametrize(
+    ("unfinished", "advice"),
+    [(True, "Remove it there"), (False, "may hold data: find out what it belongs to")],
+)
+def test_only_an_unfinished_machine_is_advised_to_be_removed(unfinished, advice):
+    assert advice in str(vm.exists_text(NAME, {"vmid": 105, "unfinished": unfinished}))
+
+
+def test_a_finished_machine_is_named_before_an_unfinished_one(tmp_path, image):  # noqa: F811
+    pve = Cluster(tmp_path, v105={"unfinished": True}, v106={"status": "running"})
+    assert create(pve)["vmid"] == 106

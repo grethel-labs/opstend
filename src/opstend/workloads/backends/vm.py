@@ -275,15 +275,7 @@ class GuestBackend(PodmanBackend):
             )
             del host_private
             if answer.get("refused"):  # nothing was made, and what is there stays
-                raise JobError(
-                    tr(
-                        "A virtual machine named {name} already exists on the server (number "
-                        "{vmid}), and OpsTend does not make a second one. Remove it there, then "
-                        "install again.",
-                        name=name,
-                        vmid=answer.get("vmid"),
-                    )
-                )
+                raise JobError(exists_text(name, answer))
             made = answer
             ip = address.split("/")[0] if address else await find_address(made)
             await say(tr("The VM answers at {address}", address=ip))
@@ -339,6 +331,25 @@ class GuestBackend(PodmanBackend):
                 log.warning("removing the guest failed: %s", exc)
                 clean = False
         return clean
+
+
+def exists_text(name: str, answer: dict[str, Any]) -> str:
+    """Why no second VM of a name is made. Only an unfinished one is safe to remove."""
+    vmid = answer.get("vmid")
+    if answer.get("unfinished"):
+        return tr(
+            "A virtual machine named {name} already exists on the server (number {vmid}), and "
+            "OpsTend does not make a second one. Remove it there, then install again.",
+            name=name,
+            vmid=vmid,
+        )
+    return tr(
+        "A virtual machine named {name} already exists on the server (number {vmid}), and "
+        "OpsTend does not make a second one. It runs and may hold data: find out what it "
+        "belongs to before you remove it, or install under another name.",
+        name=name,
+        vmid=vmid,
+    )
 
 
 def _ident(made: dict[str, Any]) -> dict[str, Any]:

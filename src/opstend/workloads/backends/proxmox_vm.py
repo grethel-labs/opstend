@@ -235,8 +235,8 @@ class ProxmoxVmBackend(vm.GuestBackend):
     def _note(self, action: str, w: Workload, vmid: int) -> None:
         """The log names a VM that is deleted and one that is made each by itself: the
         new one may well get the number of the old one."""
-        if self.rt is not None:
-            self.rt.audit.record("opstend", action, f"workload/{w.id}", detail={"vmid": vmid})
+        if audit := getattr(self.rt, "audit", None):
+            audit.record("opstend", action, f"workload/{w.id}", detail={"vmid": vmid})
 
     async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
         """The guest's address, once its guest agent reports one (#379: from the agent,

@@ -7,8 +7,8 @@ and creating the VM from it with `qm`. Starting, stopping, backing up and the ad
 done through the Proxmox API (`adapters.proxmox`). Input is JSON on stdin, `action`:
 
 - `create`: make and start a VM with a system disk and a second disk for the data.
-  Prints `{"vmid": …, "mac": …, "storage": …}`, or `{"refused": "exists", "vmid": …}` when a
-  VM of the name is left unfinished or runs on this server (#966).
+  Prints `{"vmid": …, "mac": …, "storage": …}`, or `{"refused": "exists", "vmid": …,
+  "unfinished": …}` when a VM of the name is left unfinished or runs on this server (#966).
 - `remove_unfinished`: destroy such a left-over VM before installing again; never one that
   finished its first start, so never one that held an application's data.
 - `finish`: after the first boot, take the snippet away (it holds a private key).
@@ -334,9 +334,11 @@ def create_one(req: Request, run: Run, read_meminfo: Callable[[], str],
     def second() -> dict[str, Any] | None:
         if held := _same_name(req.name, run):
             here = run(["hostname"]).strip()
-            for r in held:
-                if (r.get("node") == here and r.get("status") == "running") or _unfinished(run, r):
-                    return {"refused": "exists", "vmid": int(r["vmid"])}
+            found = [(int(r["vmid"]), _unfinished(run, r), r) for r in held]
+            # A finished one is named first: it may hold data, and the advice differs.
+            for vmid, unfinished, r in sorted(found, key=lambda x: x[1]):
+                if unfinished or (r.get("node") == here and r.get("status") == "running"):
+                    return {"refused": "exists", "vmid": vmid, "unfinished": unfinished}
         return None
 
     with _one_of(req.name):
