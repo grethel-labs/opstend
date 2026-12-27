@@ -271,3 +271,33 @@ test("the page is not ready before the pen has drawn what is on screen", async (
   });
   expect(drawn).toBeGreaterThan(0);
 });
+
+test("an answer of the observer from while a tile was held back does not count after it is drawn", async ({ page }) => {
+  // The tiles are hung while a part above them still loads, so the observer's first answer says
+  // "not near". Here it arrives late, and the part arrives in between.
+  await page.addInitScript(() => {
+    const Real = window.IntersectionObserver;
+    window.IntersectionObserver = class extends Real {
+      constructor(tell: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => {
+          if (entries.some((e) => e.target.closest('[data-testid="program-tile"]'))) (window as unknown as { answered: boolean }).answered = true;
+          setTimeout(() => tell(entries, observer), 1500);
+        }, options);
+      }
+    };
+  });
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/relocation", async (route) => { await held; await route.continue(); });
+  await page.goto("/#/apps");
+  await page.waitForFunction(() => (window as unknown as { answered?: boolean }).answered);
+  const tile = page.getByTestId("program-tile").first();
+  await expect(tile).toBeHidden();
+  release();
+  await expect(tile).toBeVisible();
+  const drawn = await page.evaluate(async () => {
+    await window.page!.ready();
+    return document.querySelectorAll('[data-testid="program-tile"][data-drawn]').length;
+  });
+  expect(drawn).toBeGreaterThan(0);
+});
