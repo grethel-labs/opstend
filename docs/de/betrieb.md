@@ -324,6 +324,13 @@ diesem Server auf dieselbe Weise. Die Maschine bekommt ihre Adresse per DHCP: Ve
 deinem Router fest, sonst ist die Anwendung nach einem Wechsel der Adresse nicht mehr
 erreichbar.
 
+**Die Installation in eine virtuelle Maschine auf Proxmox VE** dauert einige Minuten; die Seite
+des Auftrags sagt, worauf gewartet wird, und nach drei Minuten ohne Antwort die häufigen Gründe.
+Die Maschine bekommt ihre Adresse per DHCP, außer du gibst eine feste mit Präfix an; das Gateway
+ist das des Servers, außer du nennst ein anderes. Eine Adresse, die schon benutzt wird oder nicht
+ins Netz passt, wird abgelehnt, bevor etwas angelegt wird. Scheitert eine solche erste
+Installation und bleibt nichts davon zurück, installiere einfach erneut unter demselben Namen.
+
 **Einer neuen Adresse folgen.** Eine virtuelle Maschine, die OpsTend mit libvirt angelegt
 hat, bekommt ihre Adresse per DHCP. Ändert sie sich, folgt die Flotte: Der Server der
 Maschine muss die neue Adresse an ihrer Netzwerkkarte gesehen haben, und der Knoten muss dort

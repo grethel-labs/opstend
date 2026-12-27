@@ -315,6 +315,13 @@ Una aplicación que se traslada a una máquina virtual de Proxmox VE conserva su
 servidor del mismo modo. La máquina recibe su dirección por DHCP: resérvala en tu router; si
 no, la aplicación dejará de estar accesible cuando la dirección cambie.
 
+**Instalar en una máquina virtual de Proxmox VE** tarda unos minutos; la página de la tarea dice
+qué se está esperando y, tras tres minutos sin respuesta, los motivos habituales. La máquina
+recibe su dirección por DHCP, salvo que indiques una fija con su prefijo; la puerta de enlace es
+la del servidor, salvo que indiques otra. Una dirección que ya está en uso o que no encaja en la
+red se rechaza antes de crear nada. Si una primera instalación así falla y no queda nada de ella,
+vuelve a instalar con el mismo nombre.
+
 **Seguir una dirección nueva.** Una máquina virtual que OpsTend creó con libvirt recibe su
 dirección por DHCP. Si cambia, la flota la sigue: el servidor de la máquina debe haber visto
 la nueva dirección en su tarjeta de red, y el nodo debe responder allí con su propio

@@ -12,11 +12,13 @@ behalf of an application, except the fixed, validated ones that make and remove 
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import math
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -32,6 +34,8 @@ if TYPE_CHECKING:
     from opstend.workloads.models import Workload
 
 SETUP_USER = "opstend-setup"
+# After this long without an answer the job says what the common reasons are.
+NOTICE_S = 180.0
 # Where Podman keeps images and volumes in the guest: the data disk is mounted here, so a
 # snapshot or backup of the guest holds the application's data too.
 DATA_MOUNT = "/var/lib/containers"
@@ -177,6 +181,23 @@ class Fleet(Protocol):
     async def remove_node(self, node_id: str) -> None: ...
 
 
+@contextlib.asynccontextmanager
+async def _told_after(seconds: float, sentence: str) -> AsyncIterator[None]:
+    """Say `sentence` on the job's page when what runs inside takes longer than `seconds`."""
+
+    async def later() -> None:
+        await asyncio.sleep(seconds)
+        await inflight.tell(sentence)
+
+    task = asyncio.create_task(later())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
 @dataclass(frozen=True)
 class Made:
     """What `GuestBackend.make_guest` made."""
@@ -233,6 +254,13 @@ class GuestBackend(PodmanBackend):
 
         try:
             await say(tr("Creating the VM {name}", name=name))
+            await inflight.tell(
+                tr(
+                    "Creating the virtual machine {name}. The first time, its system image "
+                    "is downloaded as well.",
+                    name=name,
+                )
+            )
             made = await self.fleet.on_server(
                 server,
                 {
@@ -248,7 +276,18 @@ class GuestBackend(PodmanBackend):
             del host_private
             ip = address.split("/")[0] if address else await find_address(made)
             await say(tr("The VM answers at {address}", address=ip))
-            await self.fleet.first_boot(ip, host_public, setup_private)
+            await inflight.tell(
+                tr("Waiting for the first start of the VM at {address} to finish.", address=ip)
+            )
+            slow = tr(
+                "The VM does not answer at {address} yet. Common reasons: the address does "
+                "not fit this network or is not allowed there, or the first start takes "
+                "longer on this server.",
+                address=ip,
+            )
+            async with _told_after(NOTICE_S, slow):
+                await self.fleet.first_boot(ip, host_public, setup_private)
+            await inflight.tell(tr("The virtual machine joins your servers."))
             await self.fleet.on_server(server, {"action": "finish", **_ident(made)}, 120)
             node = await self.fleet.join(name, ip, host_public, setup_private)
             await self.fleet.drop_setup_login(ip, host_public, setup_private)

@@ -318,6 +318,13 @@ Un’applicazione spostata in una macchina virtuale di Proxmox VE mantiene le su
 server allo stesso modo. La macchina riceve il suo indirizzo via DHCP: riservalo nel tuo router,
 altrimenti l’applicazione non sarà più raggiungibile quando l’indirizzo cambia.
 
+**L'installazione in una macchina virtuale Proxmox VE** richiede alcuni minuti; la pagina del
+processo dice che cosa si sta aspettando e, dopo tre minuti senza risposta, i motivi frequenti. La
+macchina riceve l'indirizzo tramite DHCP, a meno che non ne indichi uno fisso con il prefisso; il
+gateway è quello del server, a meno che non ne nomini un altro. Un indirizzo già in uso o non
+adatto alla rete viene rifiutato prima di creare qualsiasi cosa. Se una prima installazione di
+questo tipo fallisce e non ne resta nulla, installa di nuovo con lo stesso nome.
+
 **Seguire un nuovo indirizzo.** Una macchina virtuale creata da OpsTend con libvirt riceve il
 suo indirizzo via DHCP. Quando cambia, la flotta la segue: il server della macchina deve aver
 visto il nuovo indirizzo sulla sua scheda di rete, e il nodo deve rispondere lì con il

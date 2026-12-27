@@ -4044,9 +4044,13 @@ class LiveBackend:
             if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.
-                made = await self.guests("make", {"workload": wl.id, "host": host_id})
+                made = await self.guests(
+                    "make", {"workload": wl.id, "host": host_id, "static": True}
+                )
                 host_id = made["host"]
                 doc.update(host_id=host_id, guest=made["guest"])
+                if wl.runtime == "proxmox-vm" and wl.address:
+                    doc.update(address=None, gateway="")  # it is the machine's own now
                 await self._save_workload(doc)
                 if self.secret_access is not None:
                     # Only now has the new machine's node an application to read for.

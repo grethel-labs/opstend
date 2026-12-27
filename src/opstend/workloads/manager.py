@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import ipaddress
 import json
 import re
 import secrets as pysecrets
@@ -76,6 +77,8 @@ class InstallRequest(Model):
     sandbox_hours: int = 4
     host: str | None = None
     address: str | None = None
+    # Of a VM's fixed address; none: the gateway of its server.
+    gateway: str = Field(default="", max_length=15)
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # The new version of an approved adapter that waits for approval (sandbox only).
     pending: bool = False
@@ -120,8 +123,28 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     # person gives here is the sandbox's, the way past ports the host already uses.
     if req.address:
         w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
+    if req.gateway:
+        w.gateway = str(ipaddress.IPv4Address(req.gateway))
     w.host_id = req.host
     return w
+
+
+def address_refusal(w: Workload) -> str:
+    """Why the fixed address or gateway asked for would not be used; "" when it will be.
+    What a person typed is never dropped in silence."""
+    if w.runtime == "libvirt-vm" and w.address:
+        return tr(
+            "A fixed address is not possible for this virtual machine: it is behind "
+            "libvirt's network, where other computers would not reach it. Leave the address "
+            "empty, or run {name} as a container.",
+            name=w.name,
+        )
+    if w.gateway and not (w.runtime == "proxmox-vm" and w.address):
+        return tr(
+            "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
+            "Leave the gateway empty."
+        )
+    return ""
 
 
 def secret_placeholders(adapter: Adapter) -> dict[str, str]:

@@ -41,7 +41,7 @@ MIN_ID = 100
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["create", "finish", "remove", "look"]
+    action: Literal["create", "finish", "remove", "look", "check_address"]
     vmid: int | None = Field(default=None, ge=MIN_ID)
     name: str = ""
     bridge: str = Field(default="", max_length=15)
@@ -129,6 +129,9 @@ class Request(BaseModel):
                 raise ValueError("the id range is empty")
             if self.id_from and self.id_from < MIN_ID:
                 raise ValueError("the id range starts too low")
+        elif self.action == "check_address":
+            if not (self.address and self.bridge):
+                raise ValueError("check_address needs an address and a bridge")
         elif self.vmid is None:
             raise ValueError(f"{self.action} needs vmid")
         return self
@@ -285,6 +288,36 @@ def remove(req: Request, run: Run) -> dict[str, Any]:
     return {"vmid": vmid, "removed": True}
 
 
+class _Server:
+    """This server, as `core_guest`'s checks of an address look at it."""
+
+    def __init__(self, run: Run) -> None:
+        self._run, self.pve = run, shared.PVE
+
+    def run(self, argv: list[str], check: bool = True) -> str:
+        try:
+            return self._run(argv)
+        except subprocess.CalledProcessError as exc:  # a ping nobody answers
+            if check:
+                raise
+            return str(exc.stdout or "")
+
+
+def check_address(req: Request, run: Run) -> dict[str, Any]:
+    """Whether a fixed address somebody typed can work here, checked as the installer
+    checks its own: two machines with one address would break both. Answers with the
+    gateway that goes with it (this server's own when none was named)."""
+    from opstend.proxmox import core_guest  # which makes its VM with this module
+
+    server: Any = _Server(run)
+    net = core_guest.host_network(server, req.bridge)
+    net["gateway"] = req.gateway or net["gateway"]
+    if not net["gateway"]:
+        raise RuntimeError("this server has no gateway the VM could use; name one")
+    core_guest.check_free(server, net, req.address)
+    return {"gateway": net["gateway"]}
+
+
 def handle(
     req: Request,
     run: Run = shared._run,
@@ -294,6 +327,8 @@ def handle(
     req = req.checked()
     if req.action == "create":
         return create(req, run, read_meminfo, read_resolv)
+    if req.action == "check_address":
+        return check_address(req, run)
     if req.action == "finish":
         return finish(req, run)
     if req.action == "look":
