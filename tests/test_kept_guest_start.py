@@ -94,3 +94,41 @@ def test_the_server_switches_the_start_of_its_own_machine_only():
     req = libvirt_vm.Request(action="autostart", name="vm-x", start=False)
     libvirt_vm.autostart(req, run)
     assert ran[-1] == ["virsh", "autostart", "--disable", "opstend-vm-x"]
+
+
+async def test_a_machine_that_still_starts_with_its_server_is_reported():
+    async def refused(*args, **kw):
+        raise RuntimeError("permission check failed")
+
+    async def stopped(path, **kw):
+        return {"status": "stopped"}
+
+    api = SimpleNamespace(get=stopped, put=refused)
+    guest = proxmox_vm.Guest.from_doc(
+        {
+            "server": "n",
+            "pve_node": "a",
+            "vmid": 9,
+            "name": "vm-x",
+            "mac": "",
+            "address": "",
+            "node": "m",
+            "host": "h",
+            "storage": "",
+        }
+    )
+    backend = proxmox_vm.ProxmoxVmBackend(api, None, rt=None)
+    assert await backend.deprovision(guest, purge=False) is True
+
+
+async def test_the_removal_says_that_the_kept_machine_still_starts_with_its_server():
+    from test_vm_deploy import live
+
+    backend, _, _ = live(None, state="running", guest={"kind": "proxmox-vm"})
+
+    async def guests_op(op, params):
+        return {"starts": True} if op == "unmake" else {}
+
+    backend.guests = guests_op
+    out = await backend._workload("workload.remove", {"workload": "adminer"})
+    assert "starts with its server" in out["note"]

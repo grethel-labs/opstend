@@ -138,7 +138,13 @@ def also_on(rt: Runtime, w: Workload, guest: dict[str, Any]) -> list[str]:
 
 
 async def unmake(
-    rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool, leaving: bool = False
+    rt: Runtime,
+    w: Workload,
+    guest: dict[str, Any],
+    *,
+    purge: bool,
+    leaving: bool = False,
+    still_starts: list[str] | None = None,
 ) -> list[str]:
     """Stop the guest of `w`; with `purge`, take it and its data away and let its node go.
     A machine another application's record names too is neither stopped nor deleted:
@@ -152,7 +158,7 @@ async def unmake(
         adapter = None if purge else _any_adapter(rt, guest)
         fleet = proxmox_vm.RuntimeFleet(rt, leaving=w.id if leaving else "")
         pve = proxmox_vm.ProxmoxVmBackend(adapter, fleet, rt=rt)
-        await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
+        on = await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
     else:
         lv = libvirt_vm.LibvirtVmBackend(
             proxmox_vm.RuntimeFleet(
@@ -160,7 +166,9 @@ async def unmake(
             ),
             rt.runner_for,
         )
-        await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+        on = await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+    if on and still_starts is not None:
+        still_starts.append(w.id)
     return []
 
 
@@ -246,7 +254,9 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
 
             await guest_reach.unreach(rt, w)
             purge = bool(params.get("purge"))
-            return {"shared": await unmake(rt, w, w.guest, purge=purge, leaving=purge)}
+            on: list[str] = []
+            shared = await unmake(rt, w, w.guest, purge=purge, leaving=purge, still_starts=on)
+            return {"shared": shared, **({"starts": True} if on else {})}
         return {}
     if op in ("removal", "drop_old"):
         from opstend.workloads import removal  # it asks this module

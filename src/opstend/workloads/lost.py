@@ -8,6 +8,8 @@ anything.
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,8 +74,33 @@ def asker(rt: Any, runtime: str) -> Ask:
     return ask
 
 
+PREVIEW_WAIT_S = 5.0
+REMEMBER_S = 30.0
+Seen = dict[tuple[str, str], tuple[float, dict[str, Any] | None]]
+
+
+def shortly(ask: Ask, seen: Seen) -> Ask:
+    """`ask` for a preview: a server that does not answer soon is left alone, and what it
+    said, or that it said nothing, is remembered for a moment."""
+
+    async def quick(server: str, request: dict[str, Any]) -> dict[str, Any]:
+        key = (server, str(request.get("name")))
+        now = time.monotonic()
+        if key not in seen or now - seen[key][0] > REMEMBER_S:
+            try:
+                answer = await asyncio.wait_for(ask(server, request), PREVIEW_WAIT_S)
+            except Exception:
+                answer = None
+            seen[key] = (now, answer)
+        return seen[key][1] or {"exists": False}
+
+    return quick
+
+
 async def find(rt: Any, w: Workload, secret_names: list[str], ask: Ask, fleet: str) -> Found | None:
     """The machine of `w`'s name on the server of `w.host_id`, None where there is none."""
+    if getattr(rt, "demo", False):
+        return None
     name = vm.guest_name(w)
     nodes = rt.store.list("node")
     server = next((n for n in nodes if n.get("host_id") == w.host_id), None)

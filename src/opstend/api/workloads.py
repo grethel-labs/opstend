@@ -608,7 +608,7 @@ def routes(
                 out.setdefault(p.workload_id, []).append(p.hostname)
         return out
 
-    @app.get("/api/workloads/kept")
+    @app.get("/api/kept-data")
     async def kept_data(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Removed applications whose data was kept: where it is and since when."""
         notes = {d["id"]: d for d in rt.store.list(kept.KIND)}
@@ -1004,7 +1004,7 @@ def routes(
         ]
         with contextlib.suppress(Exception):  # a server that cannot be asked says it later
             names = [x.name for x in adapter_def.settings if x.type == SettingType.SECRET]
-            if there := await look_lost(w, names):
+            if there := await look_lost(w, names, quickly=True):
                 result["lost"] = {"machine": there.name, "can_take": there.guest is not None}
                 if there.guest is None or req.machine != there.name:
                     result["problems"] = [
@@ -1184,11 +1184,19 @@ def routes(
             return None
         return kept.find(rt.store, req.id)
 
-    async def look_lost(w: Workload, names: list[str]) -> lost.Found | None:
-        """The machine of this name on the server that no record points at, if any."""
-        if w.runtime not in VM_RUNTIMES or w.environment == Environment.SANDBOX or rt.demo:
+    async def look_lost(
+        w: Workload, names: list[str], *, quickly: bool = False
+    ) -> lost.Found | None:
+        """The machine of this name on the server that no record points at, if any. A
+        preview is asked again at every keystroke: it waits shortly and remembers."""
+        if w.runtime not in VM_RUNTIMES or w.environment == Environment.SANDBOX:
             return None
-        return await lost.find(rt, w, names, lost.asker(rt, str(w.runtime)), lost.fleet_id(rt))
+        ask = lost.asker(rt, str(w.runtime))
+        if quickly:
+            ask = lost.shortly(ask, seen_lost)
+        return await lost.find(rt, w, names, ask, lost.fleet_id(rt))
+
+    seen_lost: lost.Seen = {}
 
     async def take_lost(
         w: Workload, req: manager.InstallRequest, names: list[str], s: Any
@@ -1236,6 +1244,7 @@ def routes(
     ) -> tuple[Workload, Adapter, dict[str, Any], list[str]]:
         """What taking up the kept data would do, and what stands against it."""
         w = kept.revived(record, req.address)
+        w.name = req.name  # only how it is shown: the data goes by the short name
         problems = kept.contradictions(rt, w, req, found) + kept.missing(rt, w)
         adapter_def = redefine.definition(w, rt.adapters().get(w.adapter or "")) or found
         others = [x for x in workloads() if x.id != w.id and x.state != WorkloadState.REMOVED]
@@ -1419,7 +1428,8 @@ def routes(
                     **(deploy or {}),
                     "workload": w.id,
                     "host": w.host_id,
-                    **({"kept": True} if w.guest else {"fresh": True}),
+                    # A machine taken up with its data: only a person lets that run.
+                    **({"kept": True, PERSON: True} if w.guest else {"fresh": True}),
                 },
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),

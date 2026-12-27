@@ -1927,6 +1927,7 @@
  "Its host is gone. It keeps no data, so nothing is lost": "Su host ha desaparecido. No guarda datos, así que no se pierde nada",
  "Its host is gone. The newest backup is from {when:%Y-%m-%d %H:%M}; what changed after that is missing": "Su host ha desaparecido. La copia de seguridad más reciente es del {when:%Y-%m-%d %H:%M}; lo que cambió después falta",
  "Its images have new security findings: {findings}": "Sus imágenes tienen nuevos hallazgos de seguridad: {findings}",
+ "Its kept virtual machine still starts with its server: OpsTend could not switch that off. Switch it off on the server.": "La máquina virtual conservada sigue arrancando con su servidor: OpsTend no ha podido desactivarlo. Desactívalo en el servidor.",
  "Its line \"authority\" is the one to compare.": "Su línea «authority» es la que hay que comparar.",
  "Its machine {name} was removed. Restore it from a backup on another host.": "Su máquina {name} se ha retirado. Restáurala desde una copia de seguridad en otro host.",
  "Its options, context and reviewed chat template are taken; the template in the file is never used.": "Se toman sus opciones, su contexto y su plantilla de chat revisada; la plantilla del archivo nunca se usa.",

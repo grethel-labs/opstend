@@ -235,16 +235,16 @@ class LibvirtVmBackend(vm.GuestBackend):
                 raise JobError(tr("The new VM reports no address."))
             await self._sleep(5)
 
-    async def deprovision(self, guest: Guest, *, purge: bool) -> None:
+    async def deprovision(self, guest: Guest, *, purge: bool) -> bool:
         """Without `purge` the guest is stopped and kept, with its data. With it, the node
         leaves the fleet and the guest and its disks are destroyed."""
         if not purge:
             await self.shutdown(guest)
-            await self.autostart(guest, False)
-            return
+            return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "name": guest.name, "mac": guest.mac}
         await remove_on_server(self.fleet, guest.server, request)
+        return False
 
     # --- power ---------------------------------------------------------------------
 
@@ -254,11 +254,11 @@ class LibvirtVmBackend(vm.GuestBackend):
         )
         return res.stdout.strip() if res.code == 0 else "unknown"
 
-    async def autostart(self, guest: Guest, start: bool) -> None:
+    async def autostart(self, guest: Guest, start: bool) -> bool:
         """Whether the machine starts with its server. A server that cannot switch it (an
         older OpsTend) is left as it was."""
         if self.fleet is None:
-            return
+            return False
         try:
             await self.fleet.on_server(
                 guest.server, {"action": "autostart", "name": guest.name, "start": start}, 60
@@ -269,6 +269,8 @@ class LibvirtVmBackend(vm.GuestBackend):
                 one_line(getattr(guest, "name", "")),
                 one_line(exc),
             )
+            return False
+        return True
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

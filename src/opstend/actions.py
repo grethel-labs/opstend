@@ -4287,6 +4287,13 @@ class LiveBackend:
         if wl.guest and self.guests is not None:
             done = await self.guests("unmake", {"workload": wl.id, "purge": purge})
             shared_with = done.get("shared") or []
+            if done.get("starts"):
+                notes.append(
+                    tr(
+                        "Its kept virtual machine still starts with its server: OpsTend could "
+                        "not switch that off. Switch it off on the server."
+                    )
+                )
             # A sandbox only borrowed a shared machine; an application keeps its own
             # on record while it still stands.
             if purge and (not shared_with or wl.sandbox_of):

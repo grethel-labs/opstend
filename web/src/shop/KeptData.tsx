@@ -17,7 +17,7 @@ export function KeptData({ start }: { start: (post: () => Promise<Job>) => Promi
   const tn = useTn();
   const lang = useLang();
   const canAct = useCan("operator");
-  const { data } = useData<Kept[]>("/api/workloads/kept", ["job", "workload"]);
+  const { data } = useData<Kept[]>("/api/kept-data", ["job", "workload"]);
   const [asked, setAsked] = useState<Kept | null>(null);
   const [backups, setBackups] = useState(false);
   if (!data?.length) return null;

@@ -221,17 +221,17 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 raise JobError(tr("The new VM reports no address (is its guest agent running?)."))
             await self._sleep(5)
 
-    async def deprovision(self, guest: Guest, *, purge: bool) -> None:
+    async def deprovision(self, guest: Guest, *, purge: bool) -> bool:
         """Without `purge` the VM is stopped and kept, with its data. With it, the node
         leaves the fleet and the VM and both disks are destroyed. The server stops it for
         that itself, so a VM that does not answer goes too."""
         if not purge:
             await self.shutdown(guest)
-            await self.autostart(guest, False)
-            return
+            return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
         await remove_on_server(self.fleet, guest.server, request)
+        return False
 
     # --- power ---------------------------------------------------------------------
 
@@ -242,7 +242,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         current = await self.api.get(f"{self._path(guest)}/status/current")
         return str((current or {}).get("status") or "unknown")
 
-    async def autostart(self, guest: Guest, start: bool) -> None:
+    async def autostart(self, guest: Guest, start: bool) -> bool:
         """Whether the VM starts with its server (Proxmox VE's "start at boot")."""
         try:
             await self.api.put(f"{self._path(guest)}/config", onboot=int(start))
@@ -252,6 +252,8 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 one_line(getattr(guest, "vmid", "")),
                 one_line(exc),
             )
+            return False
+        return True
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

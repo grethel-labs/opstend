@@ -195,6 +195,7 @@ GROUPS = [
             "/api/images",
             "/api/app-updates",
             "/api/workloads",
+            "/api/kept-data",
             "/api/relocation",
             "/api/application-operations",
             "/api/deploy",

@@ -42,7 +42,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   // Data kept of a removed application: installing under its name takes it up again (`?kept=`).
-  const { data: keptData } = useData<Kept[]>("/api/workloads/kept", ["workload"]);
+  const { data: keptData } = useData<Kept[]>("/api/kept-data", ["workload"]);
   const [address, setAddress] = useState("");
   // A virtual machine no record points at, which a person asked to take up with its data.
   const [machine, setMachine] = useState("");

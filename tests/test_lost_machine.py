@@ -3,6 +3,7 @@ taken up again only where it is clearly this application's and a person says so.
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -129,3 +130,18 @@ async def test_refusing_the_take_up_deletes_none_of_the_old_passwords():
     await kept.drop_draft(write, store, "wiki")
     assert [x["id"] for x in store.list("secret")] == ["wiki-db_password-old"]
     assert store.get("workload", "wiki") is None and kept.find(store, "wiki") is None
+
+
+async def test_a_preview_waits_shortly_and_asks_a_silent_server_only_once(monkeypatch):
+    asked = []
+
+    async def hangs(server, request):
+        asked.append(server)
+        await asyncio.sleep(60)
+        return {"exists": True}
+
+    monkeypatch.setattr(lost, "PREVIEW_WAIT_S", 0.01)
+    quick = lost.shortly(hangs, {})
+    for _ in range(3):
+        assert await quick("n-a", {"name": "vm-wiki"}) == {"exists": False}
+    assert asked == ["n-a"]

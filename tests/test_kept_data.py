@@ -194,13 +194,13 @@ async def test_a_removal_notes_what_it_keeps_and_a_purge_forgets_it(monkeypatch,
 
 def test_kept_data_is_listed_with_where_it_is(demo):
     removed_with_data(demo)
-    entry = next(x for x in demo.get("/api/workloads/kept").json() if x["id"] == "safe")
+    entry = next(x for x in demo.get("/api/kept-data").json() if x["id"] == "safe")
     assert entry["name"] == "safe" and entry["host_name"] == "nuc-a" and entry["version"]
     assert "safe" not in {w["id"] for w in demo.get("/api/workloads").json()}
 
 
 def test_nothing_kept_is_an_empty_list(demo):
-    assert demo.get("/api/workloads/kept").json() == []
+    assert demo.get("/api/kept-data").json() == []
 
 
 def test_deleting_kept_data_says_what_goes_and_leaves_the_backups_unless_asked(demo):
@@ -245,6 +245,69 @@ def test_data_whose_record_an_older_leader_dropped_can_still_be_deleted(demo):
     job = again(demo).json()
     demo.post(f"/api/jobs/{job['id']}/reject", json={})
     demo.portal.call(demo.rt.write, {"op": "delete", "kind": "workload", "id": "safe"})
-    assert [x["id"] for x in demo.get("/api/workloads/kept").json()] == ["safe"]
+    assert [x["id"] for x in demo.get("/api/kept-data").json()] == ["safe"]
     asked = demo.post("/api/workloads/safe/actions", json={"action": "remove", "purge": True})
     assert asked.status_code == 200, asked.text
+
+
+def test_an_application_called_kept_is_not_hidden_by_the_list(demo):
+    job = ask(demo, id="kept", name="kept").json()
+    assert job["state"] == "awaiting_approval"
+    assert demo.get("/api/workloads/kept").json()["workload"]["id"] == "kept"
+
+
+def test_another_display_name_is_taken_the_data_stays(demo):
+    removed_with_data(demo)
+    assert again(demo, name="Passwords").status_code == 200
+    assert demo.rt.store.get("workload", "safe")["name"] == "Passwords"
+
+
+def test_taking_up_a_lost_machine_waits_for_a_person_whatever_the_policy(demo, monkeypatch):
+    from opstend.api import containers_api
+    from opstend.core.jobs import NeedsAPerson
+    from opstend.workloads import lost
+
+    async def found(rt, w, names, ask, fleet):
+        guest = {"kind": "libvirt-vm", "host": w.host_id, "name": "vm-safe", "server": "n"}
+        old = {"admin_token": "safe-admin_token-00000000"}
+        return lost.Found(name="vm-safe", text="there", guest=guest, secrets=old)
+
+    monkeypatch.setattr(lost, "find", found)
+    monkeypatch.setattr(containers_api, "chosen_runtime", lambda *a: "libvirt-vm")
+    made = demo.post("/api/tokens", json={"name": "script", "role": "admin", "days": 1}).json()
+    job = again(demo, secrets={"admin_token": "x"}, machine="vm-safe")
+    assert job.status_code == 200, job.text
+    step = job.json()["steps"][0]
+    assert step["params"]["approved_by_a_person"] is True and step["params"]["kept"] is True
+    by_script = demo.post(
+        f"/api/jobs/{job.json()['id']}/approve",
+        json={"fingerprint": job.json()["fingerprint"]},
+        headers={"authorization": f"Bearer {made['token']}"},
+    )
+    assert by_script.status_code in (403, 409), by_script.text
+    with pytest.raises(NeedsAPerson):
+        demo.portal.call(
+            demo.rt.engine.approve, job.json()["id"], "policy", job.json()["fingerprint"]
+        )
+    assert demo.rt.engine.get(job.json()["id"]).state == "awaiting_approval"
+
+
+async def test_a_deployment_with_old_data_that_fails_clears_nothing_away(monkeypatch):
+    from test_vm_deploy import live
+
+    backend, store, log = live(monkeypatch, guest={"kind": "proxmox-vm", "vmid": 9700})
+    old = store.get("workload", "adminer") | {"has_data": True}
+    store.put("workload", "adminer", old)
+    store.put("kept-data", "adminer", {"id": "adminer", "record": old | {"state": "removed"}})
+
+    async def cannot(op, params):
+        log.append(f"guests {op}")
+        raise RuntimeError("the machine does not start")
+
+    backend.guests = cannot
+    with pytest.raises(RuntimeError, match="does not start"):
+        await backend._workload(
+            "workload.deploy", {"workload": "adminer", "host": "host-vm", "kept": True}
+        )
+    assert log == ["guests boot"]  # nothing was removed, stopped or unmade
+    assert store.get("kept-data", "adminer") and store.get("workload", "adminer")["guest"]

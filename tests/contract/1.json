@@ -387,6 +387,10 @@
    ],
    "body": []
   },
+  "GET /api/kept-data": {
+   "required": [],
+   "body": []
+  },
   "GET /api/model-service": {
    "required": [],
    "body": []
@@ -634,10 +638,6 @@
    "body": []
   },
   "GET /api/workloads": {
-   "required": [],
-   "body": []
-  },
-  "GET /api/workloads/kept": {
    "required": [],
    "body": []
   },
