@@ -1,6 +1,6 @@
 // What stands around every page: the navigation that fits the room, the line above, the page.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Dialog, Link, NavLink } from "../elements";
+import { Button, Dialog, Link, NavLink, useTurns } from "../elements";
 import { useT, useTn } from "../lib";
 import { enter } from "../look/motion";
 import { currentArea, room, split, type Area, type Room } from "../look/nav";
@@ -45,6 +45,7 @@ export function Frame({ all, path, waiting = 0, top, foot, children }: Props) {
   const full = there.kind === "full";
 
   const main = useRef<HTMLElement>(null);
+  useTurns(main, path, window.location.hash);
   const before = useRef(path);
   useLayoutEffect(() => {
     if (before.current === path) return;

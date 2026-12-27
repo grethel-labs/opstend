@@ -300,6 +300,7 @@ web/src/elements/
   parts/          Section, Fact, List, Row, Text            (ElementSpec)
   controls/       Button, Field, Switch, Choice, Tabs, Link, Setting   (ControlSpec)
   zorec.ts        What Zorec gets: the index as page context, mark, invoke.
+  turns.tsx       A page appears from the top down (below, "Nothing moves").
   leave.ts        Holds the address while a page asks before it is left. No React.
   index.ts        What pages may import.
 ```
@@ -315,6 +316,19 @@ Rules that keep it clean:
   have not moved yet are on an exception list, and the list only gets shorter.
 - `components/Zorec.tsx` loses `labelOf`, `find`, `pageContext`, `typeInto` and
   `spotlight` (about 120 lines) to `elements/zorec.ts`.
+
+### Nothing moves while a page loads
+
+A page asks for all its data at once but is drawn from the top down: what stands after the
+first part that still waits is there, yet not drawn, so that no button moves away from
+under a finger. It is out of the keyboard's way, not read out and not in the index, and
+`page.ready()` does not answer meanwhile. What was drawn once stays. After 10 seconds,
+counted for the page and not for each part, nothing is held back.
+
+`<Loading />` says that it waits. A part that draws nothing, or less, until its data is
+there puts `<Waits on={waiting} />` in its place (`waiting` comes from `useData`). A row
+whose things move each other carries `data-together`. `e2e/turns.spec.ts` opens every page
+of `e2e/pages.ts` with its answers held and fails when anything moves.
 
 ### Pages of services
 

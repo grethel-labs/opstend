@@ -1,5 +1,5 @@
 import { api, type Job } from "../api";
-import { Button, List, Section, Text } from "../elements";
+import { Button, List, Section, Text, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { useJobFlow } from "./jobFlow";
 import "../pages/jobs.css";
@@ -10,10 +10,10 @@ import "../pages/jobs.css";
 export function SystemApprovals({ always = false }: { always?: boolean }) {
   const t = useT();
   const canApprove = useCan("operator");
-  const { data } = useData<Job[]>("/api/jobs?open=true");
+  const { data, waiting: unanswered } = useData<Job[]>("/api/jobs?open=true");
   const flow = useJobFlow();
   const waiting = (data ?? []).filter((j) => j.category === "system" && j.state === "awaiting_approval");
-  if (!waiting.length && !always) return null;
+  if (!waiting.length && !always) return <Waits on={unanswered} />;
   return (
     <Section id="system-approvals" name={t("System services wait for your approval")} data-testid="system-approvals" data-waits="">
       <Text id="system-approvals/why" name={t("System services wait for your approval")} quiet>

@@ -1,6 +1,6 @@
 // Finished years of the audit log that were moved out to a storage location: the setting, the
 // files, and the sentence that says since when the log in front of you starts later.
-import { Section, Table } from "../elements";
+import { Section, Table, Waits } from "../elements";
 import { useData, useLang, useT, when } from "../lib";
 import { Band } from "../pages/settings/Band";
 import { Described } from "../pages/settings/Described";
@@ -24,7 +24,7 @@ export function MovedOut({ id }: { id: string }) {
 
 export function AuditYears() {
   const { entries, error, reload } = useSettings();
-  if (!entries) return error ? <Note id="audit-years/load-error" alert>{error}</Note> : null;
+  if (!entries) return error ? <Note id="audit-years/load-error" alert>{error}</Note> : <Waits on />;
   return <Chosen entries={entries} reload={reload} />;
 }
 

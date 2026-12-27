@@ -822,7 +822,7 @@
  "Claude returned HTTP status {status}.": "Claude a renvoyé le statut HTTP {status}.",
  "Clear the previous client secret": "Effacer l’ancien secret client",
  "Cleared away at {time} if not started": "Supprimé à {time} s'il n'est pas démarré",
- "Click an element. The map keeps a fixed aspect ratio and lays itself out to fit.": "Cliquez sur un élément. La carte garde des proportions fixes et s'adapte à l'espace.",
+ "Click an element. Drag the map to move it, and zoom to read it.": "Cliquez sur un élément. Faites glisser la carte pour la déplacer et agrandissez-la pour la lire.",
  "Client ID": "ID client",
  "Client configuration for this host": "Configuration client pour cet hôte",
  "Client id": "Identifiant client",

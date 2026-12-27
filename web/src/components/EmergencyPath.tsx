@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, Choice, Field, Section, Switch, type ActionResult } from "../elements";
+import { Button, Choice, Field, Section, Switch, type ActionResult, Waits } from "../elements";
 import { part } from "../pages/public/choices";
 import { Warning } from "../pages/public/words";
 import { useData, useLang, useT, useTn } from "../lib";
@@ -21,14 +21,14 @@ export function EmergencyPath({ workload, canAct, isAdmin, onStart }: { workload
   const t = useT();
   const tn = useTn();
   const lang = useLang();
-  const { data, reload } = useData<View>(`/api/workloads/${encodeURIComponent(workload)}/emergency`, ["job", "incidents"]);
+  const { data, reload, waiting } = useData<View>(`/api/workloads/${encodeURIComponent(workload)}/emergency`, ["job", "incidents"]);
   const [app, setApp] = useState("");
   const [alias, setAlias] = useState("local:high");
   const [chain, setChain] = useState<string[]>([]);
   const [redact, setRedact] = useState(false);
   const [askFirst, setAskFirst] = useState(false);
   const [error, setError] = useState("");
-  if (!data?.applies) return null;
+  if (!data?.applies) return <Waits on={waiting} />;
   const base = `/api/workloads/${encodeURIComponent(workload)}/emergency`;
   const chosen = app || data.apps[0]?.id;
   const models = data.providers.filter((p) => p.ready).flatMap((p) => p.models.map((id) => ({ id, class: p.class })));

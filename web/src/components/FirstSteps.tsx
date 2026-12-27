@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Button, Dialog, Link, List, Section, State } from "../elements";
+import { Button, Dialog, Link, List, Section, State, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 
 type Step = { id: string; title: string; state: "done" | "open" | "failing"; detail: string; link: string };
@@ -38,8 +38,8 @@ export function FirstSteps({ state }: { state: FirstStepsState }) {
 /** On Operations: that steps are open, and where they are. */
 export function FirstStepsHint() {
   const t = useT();
-  const { data } = useFirstSteps();
-  if (!data || data.dismissed || data.done === data.total) return null;
+  const { data, waiting } = useFirstSteps();
+  if (!data || data.dismissed || data.done === data.total) return <Waits on={waiting} />;
   return (
     <div className="banner info" role="note">
       <span>{t("First steps")} · {t("Done: {done} of {total}", { done: data.done, total: data.total })}</span>

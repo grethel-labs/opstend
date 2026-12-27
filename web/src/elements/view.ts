@@ -6,11 +6,14 @@ import { ASKING } from "./asking";
 import { keep, show, WORDS } from "./marks";
 import { personOnly } from "./person-only";
 import { Register } from "./register";
+import { treeOf } from "./entries";
 import type { ActionResult, ActionSpec, AnySpec, Branch, IndexEntry, MarkKind, MarkOwner, TreeEntry } from "./types";
 import { announce, t } from "./words";
 
 /** The id of the page itself, the first entry of the index. It takes no mark. */
 export const ROOT = "page";
+/** Marks what of a page is not drawn yet (elements/turns.tsx). */
+export const LATER = "data-later";
 /** How long `ready` waits at most, in milliseconds. */
 const PATIENCE = 3000;
 
@@ -90,12 +93,29 @@ export class PageView {
   // --- the index -------------------------------------------------------------------------
 
   /** Everything on the page, parents before children; or `under` one element. */
-  index = (branch?: Branch): IndexEntry[] => this.register.index(branch);
+  index = (branch?: Branch): IndexEntry[] => {
+    const all = this.register.index(branch);
+    if (typeof document === "undefined" || !document.querySelector(`[${LATER}]`)) return all;
+    const gone = new Set<string>(); // parents come before their children
+    return all.filter((entry) => {
+      const out = this.later(entry.id) || (entry.parent !== null && gone.has(entry.parent));
+      if (out) gone.add(entry.id);
+      return !out;
+    });
+  };
+
+  private later(id: string): boolean {
+    return !!this.register.place(id)?.closest(`[${LATER}]`);
+  }
 
   /** The same as a tree: each entry with its `children`. */
-  tree = (branch?: Branch & { depth?: number }): TreeEntry | null => this.register.tree(branch);
+  tree = (branch?: Branch & { depth?: number }): TreeEntry | null => {
+    if (typeof document === "undefined" || !document.querySelector(`[${LATER}]`)) return this.register.tree(branch);
+    const { depth, ...under } = branch ?? {};
+    return treeOf(this.index(under), depth);
+  };
 
-  find = (id: string): IndexEntry | undefined => this.register.find(id);
+  find = (id: string): IndexEntry | undefined => (this.later(id) ? undefined : this.register.find(id));
 
   /** What an element says about itself, more than the index holds: what its actions take, what
    * of its value may go to the language model. */
@@ -132,7 +152,7 @@ export class PageView {
   /** Mark an element. Returns whether there is one with this id. */
   mark = (id: string, kind: MarkKind, why?: string, owner: MarkOwner = "zorec"): boolean => {
     const spec = this.register.spec(id);
-    if (!spec || id === ROOT || !(kind in WORDS)) return false;
+    if (!spec || id === ROOT || this.later(id) || !(kind in WORDS)) return false;
     this.register.mark(id, { kind, owner, why });
     // What stands in a closed group is opened, or the mark would not be seen.
     for (let box = this.register.place(id)?.closest("details"); box; box = box.parentElement?.closest("details")) box.open = true;
@@ -216,7 +236,7 @@ export class PageView {
   invoke = async (id: string, action: string, input?: unknown): Promise<ActionResult> => {
     const refuse = (reason: string): ActionResult => ({ ok: false, reason: this.say(reason) });
     const spec = this.register.spec(id);
-    if (!spec) return refuse(t("There is no such element on this page."));
+    if (!spec || this.later(id)) return refuse(t("There is no such element on this page."));
     const found = "actions" in spec ? spec.actions.find((a) => a.name === action) : undefined;
     if (!found) return refuse(t("This element does not offer that."));
     const forPerson = personOnly(found);

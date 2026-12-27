@@ -4,7 +4,7 @@ import { TaskSteps, useTask, type Task } from "./AddHost";
 import { SystemApprovals } from "../components/SystemApprovals";
 import { Loading } from "../components/Loading";
 import { useJobFlow } from "../components/jobFlow";
-import { Button, Choice, Field, Link, List, Section, State, type ActionResult } from "../elements";
+import { Button, Choice, Field, Link, List, Section, State, type ActionResult, Waits } from "../elements";
 import { useCan, useData, useT } from "../lib";
 import { Flow } from "../look/drawings";
 
@@ -94,14 +94,14 @@ type DirectoryVmState = {
 /** The Directory in a VM OpsTend makes and runs on a Proxmox VE server of the fleet. */
 function DirectoryVm({ directory, start }: { directory: Directory; start: (make: () => Promise<Job>) => Promise<ActionResult> }) {
   const t = useT();
-  const { data } = useData<DirectoryVmState>("/api/directory/vm");
+  const { data, waiting } = useData<DirectoryVmState>("/api/directory/vm");
   const [server, setServer] = useState("");
   const [shown, setShown] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [bridge, setBridge] = useState("");
   const [form, setForm] = useState({ fqdn: "ipa01.ipa.home.arpa", address: "", gateway: "", nameservers: "", memory_mb: "6144" });
   const set = (k: keyof typeof form, v: string) => setForm({ ...form, [k]: v });
-  if (!data) return null;
+  if (!data) return <Waits on={waiting} />;
   if (data.vm) {
     return <div className="stack">
       <p className="small">{t("OpsTend runs the Directory {name} in VM {vmid} on {server}.", { name: data.vm.fqdn, vmid: data.vm.vmid, server: data.vm.server })}</p>
@@ -200,7 +200,7 @@ export function SystemServices() {
   const { data, reload } = useData<Slot[]>("/api/system-services");
   const canConnect = useCan("admin");
   const setup = useJobFlow();
-  const { data: directory, reload: reloadDirectory } = useData<Directory>("/api/directory");
+  const { data: directory, reload: reloadDirectory, waiting: unread } = useData<Directory>("/api/directory");
   if (!data) return <Loading />;
   const words: Record<Provider, string> = {
     builtin: t("Built in"), managed: t("Run by OpsTend"), external: t("External"),
@@ -212,6 +212,8 @@ export function SystemServices() {
   return (
     <>
     <SystemApprovals />
+    {/* The Directory adds to its place in the list, and a whole part below. */}
+    <Waits on={unread} />
     <Section id="slots" name={t("System services")} sub={t("What the system itself needs. Each place is filled by something built in, an application OpsTend runs, or somebody else's service.")} flush>
       <div className="slot-drawing"><Flow label={t("OpsTend uses {places} places for what it needs.", { places: data.length })}
         stages={[{ things: [{ key: "opstend", name: "OpsTend" }] }, { things: groups.map((g) => ({ key: g.provider, name: words[g.provider], note: g.slots.map((s) => s.title).join(", ") })) }]} /></div>

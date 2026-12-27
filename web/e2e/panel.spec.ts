@@ -110,7 +110,7 @@ test.describe("while a service answers slowly", () => {
     const topics = tab.getByTestId("panel-page-topics");
     const add = topics.getByRole("button", { name: "Add a topic" });
     await expect.poll(() => waiting.length).toBeGreaterThanOrEqual(2); // asked for at once, not one after the other
-    await expect(topics.getByTestId("loading")).toHaveCount(1);
+    await expect(topics.getByTestId("loading").filter({ visible: true })).toHaveCount(1);
     await expect(add).toHaveCount(0);
     const ready = tab.evaluate(() => page.ready().then(() => "ready"));
     // The last one answers first: it waits for those above it.
@@ -132,7 +132,7 @@ test.describe("while a service answers slowly", () => {
     const topics = tab.getByTestId("panel-page-topics");
     const add = topics.getByRole("button", { name: "Add a topic" });
     await expect.poll(() => waiting.length).toBeGreaterThanOrEqual(2);
-    await expect(topics.getByTestId("loading")).toHaveCount(1);
+    await expect(topics.getByTestId("loading").filter({ visible: true })).toHaveCount(1);
     await tab.clock.runFor(8_000);
     await expect(add).toHaveCount(0);
     await tab.clock.runFor(3_000);
@@ -155,7 +155,7 @@ test.describe("while a service answers slowly", () => {
     await tab.getByRole("navigation").getByRole("link", { name: "Settings", exact: true }).last().click();
     await expect(tab.getByTestId("panel-page-settings")).toBeVisible();
     await tab.getByRole("navigation").getByRole("link", { name: "Topics" }).click();
-    await expect(topics.getByTestId("loading")).toHaveCount(1);
+    await expect(topics.getByTestId("loading").filter({ visible: true })).toHaveCount(1);
     await expect(add).toHaveCount(0);
   });
 });

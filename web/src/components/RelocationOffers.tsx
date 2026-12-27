@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, List, Section } from "../elements";
+import { Button, List, Section, Waits } from "../elements";
 import { go, useCan, useData, useT } from "../lib";
 
 type Offer = { workload: string; name: string; text: string; stateless: boolean };
@@ -11,9 +11,9 @@ type Overview = { offers: Offer[] };
 export function RelocationOffers() {
   const t = useT();
   const canAct = useCan("operator");
-  const { data, reload } = useData<Overview>("/api/relocation");
+  const { data, reload, waiting } = useData<Overview>("/api/relocation");
   const [error, setError] = useState<string | null>(null);
-  if (!canAct || !data || data.offers.length === 0) return null;
+  if (!canAct || !data || data.offers.length === 0) return <Waits on={waiting} />;
   const fail = (e: unknown) => { setError(String((e as Error).message)); return { ok: false, reason: String((e as Error).message) } as const; };
   const decline = async (id: string) => {
     try { await api.post(`/api/workloads/${id}/relocate/decline`, { declined: true }); reload(); return { ok: true } as const; } catch (e) { return fail(e); }
