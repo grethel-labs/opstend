@@ -162,13 +162,16 @@ def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, sto
     return ""
 
 
-async def _hold(rt: Runtime, job_id: str, w: Workload) -> None:
+async def _hold(
+    rt: Runtime, job_id: str, w: Workload, after: dict[str, Any], *, back: bool = False
+) -> None:
     """Noted while the runtime changes: should another leader take the job over, nothing
     of it is started by hand (`comeback.held`)."""
     doc = w.model_dump(mode="json")
     mark = comeback.Mark(
         id=w.id, job=job_id, key=inflight.key(), host_id=str(w.host_id), before=doc,
-        after=doc, was_running=w.state != "stopped", runtime_change=True,
+        after=after, was_running=w.state != "stopped",
+        runtime_change=True, back=back,
     )  # fmt: skip
     await comeback.put(rt.write, mark)
 
@@ -323,9 +326,12 @@ class Relocate:
             ctx.log(text)
 
         async def placed(host: str) -> None:
+            new = target.workload.model_dump(mode="json")  # by now with its VM, if any
+            await comeback.made(rt.write, rt.store, w.id, new)
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
 
-        await _hold(rt, ctx.job.id, w)
+        new = "" if runtime == backends.DEFAULT_RUNTIME else runtime
+        await _hold(rt, ctx.job.id, w, {**doc, "runtime": new})
         await self._save({**doc, "state": "moving"})
         try:
             result = await relocate.relocate(
@@ -452,7 +458,7 @@ class Back:
 
         # The old place starts its units and passes their settings on again.
         await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
-        await _hold(rt, ctx.job.id, w)
+        await _hold(rt, ctx.job.id, w, record.before, back=True)
         try:
             before = await relocate.go_back(
                 record, w, side, target, rt.vault, rt.pull_volume, say=say, commit=note

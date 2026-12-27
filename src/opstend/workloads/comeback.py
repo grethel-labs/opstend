@@ -67,6 +67,7 @@ class Mark(BaseModel):
     cleanup: bool = False  # only the copy a move left on the other host is still to go
     # A change of the runtime: nothing brings it back by itself yet, it is only held.
     runtime_change: bool = False
+    back: bool = False  # such a change on the way back to the runtime it came from
 
 
 # States an application has while a job replaces it. Anything else, somebody or something
@@ -137,6 +138,12 @@ async def put(write: Write, mark: Mark) -> None:
 async def advance(write: Write, store: Store, workload_id: str, phase: Phase) -> None:
     if found := store.get(KIND, workload_id):
         await put(write, Mark.model_validate(found | {"phase": phase}))
+
+
+async def made(write: Write, store: Store, workload_id: str, after: dict[str, Any]) -> None:
+    """The new place exists (a VM, with its host): what a later run needs to know of it."""
+    if found := store.get(KIND, workload_id):
+        await put(write, Mark.model_validate(found | {"after": after}))
 
 
 async def left_to_a_person(write: Write, store: Store, workload_id: str) -> None:

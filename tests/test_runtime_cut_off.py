@@ -3,6 +3,7 @@ by hand, as the other copy may exist. Bringing it back by itself is not built ye
 
 import pytest
 
+from opstend.adapters.runner import Result
 from opstend.core import inflight
 from opstend.workloads import comeback, relocate_job
 from opstend.workloads.models import Workload
@@ -30,8 +31,22 @@ async def told(ops):
     return tell
 
 
+def stopped(monkeypatch, ops) -> None:
+    """Nothing of the application runs on its host."""
+    side, _host = ops.side("linux:a")
+
+    class Gone(type(side.runner)):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"]:
+                return Result(argv, 125, "", "no such object")
+            return await super().run(argv, **kw)
+
+    object.__setattr__(side, "runner", Gone(side.runner.log, side.runner.name))
+
+
 async def test_before_the_switch_it_is_said_and_stays_held(monkeypatch):
     _log, store, ops = setup(monkeypatch)
+    stopped(monkeypatch, ops)
     cut_off(store, switched=False)
     await settled(store, ops, await told(ops))
     doc = store.get("workload", "notes")
@@ -39,6 +54,47 @@ async def test_before_the_switch_it_is_said_and_stays_held(monkeypatch):
     assert SAID in comeback.held(store, "notes")
     await settled(store, ops)  # asked once, nothing more by itself
     assert store.get(comeback.KIND, "notes")["asks"]
+
+
+async def test_an_application_that_still_runs_is_not_called_failed(monkeypatch):
+    """Cut off before anything was stopped: it goes on, only the change is held."""
+    log, store, ops = setup(monkeypatch)
+    cut_off(store, switched=False)
+    del log[:]
+    await settled(store, ops, await told(ops))
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "running"
+    assert SAID in doc["message"] and "still runs as before" in doc["message"]
+    assert comeback.held(store, "notes")
+    assert not [x for x in log if "podman start" in x or "podman stop" in x]
+
+
+async def test_the_mark_knows_the_new_place_and_the_direction():
+    written: list[dict] = []
+
+    class Rt:
+        async def write(self, command):
+            written.append(command["data"])
+
+    w = Workload.model_validate(
+        {"id": "notes", "name": "n", "host_id": "linux:a", "state": "running", "services": []}
+    )
+    moved = w.model_copy(update={"runtime": "libvirt-vm"})
+    await relocate_job._hold(Rt(), "job-1", w, moved.model_dump(mode="json"), back=True)
+    mark = comeback.Mark.model_validate(written[-1])
+    assert mark.back and mark.after["runtime"] == "libvirt-vm"
+    assert not mark.before.get("runtime")
+    store = {comeback.KIND: written[-1]}
+
+    class Kept:
+        def get(self, kind, _id):
+            return store.get(kind)
+
+    made = moved.model_copy(update={"host_id": "linux:vm", "guest": {"vmid": 7}})
+    await comeback.made(Rt().write, Kept(), "notes", made.model_dump(mode="json"))
+    assert written[-1]["after"]["host_id"] == "linux:vm"
+    assert written[-1]["after"]["guest"] == {"vmid": 7}
+    assert written[-1]["before"]["host_id"] == "linux:a"
 
 
 async def test_after_the_switch_the_new_place_is_the_application(monkeypatch):

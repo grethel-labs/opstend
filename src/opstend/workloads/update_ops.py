@@ -884,7 +884,16 @@ class UpdateOps(BackupOps):
             ),
         }[why]
         if held := comeback.held(self.store, mark.id):
-            if why != "waiting":
+            if why == "waiting":
+                return
+            if await self._runs_as_before(mark):
+                still = tr(
+                    "A change of its runtime was cut off. It still runs as before, with its "
+                    "data. Its runtime is not changed again: a copy of it may exist at the "
+                    "other place. Check it there."
+                )
+                await self._state(mark.id, WorkloadState(mark.before["state"]), still)
+            else:
                 await self._state(mark.id, WorkloadState.FAILED, held)
             return
         half = comeback.half_written(self.store, mark.id)
@@ -931,6 +940,20 @@ class UpdateOps(BackupOps):
         if doc and doc.get("message") != said:
             state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)
             await self._state(mark.id, state, said)
+
+    async def _runs_as_before(self, mark: comeback.Mark) -> bool:
+        """Whether all of the application runs where it was before the job."""
+        if not mark.was_running:
+            return False
+        try:
+            w = Workload.model_validate(mark.before)
+            names = backend_for(w).units(w)
+            runner = self.side(mark.host_id)[0].runner
+            found = await backend_for(w).states(runner, names, timeout=30)
+        except Exception:
+            log.info("could not see whether %s runs", mark.id, exc_info=True)
+            return False
+        return all(name in found and found[name].running for name in names)
 
     async def _take_down(self, mark: comeback.Mark) -> None:
         """Containers of half written data go, their volumes stay: a restart of the
