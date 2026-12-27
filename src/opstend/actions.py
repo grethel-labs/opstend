@@ -658,10 +658,76 @@ def _image_effect(store: Store, p: dict[str, Any]) -> str:
     )
 
 
+def _leaving_effect(said: str, p: dict[str, Any]) -> str:
+    """`said`, and what becomes of the name's record in the Directory."""
+    dns = p.get("dns")
+    if not dns:
+        return said
+    if dns["after"] == "removed":
+        return tr(
+            "{said}. The record {name} is removed from the Directory's DNS",
+            said=said,
+            name=dns["name"],
+        )
+    if dns["after"] == "back":
+        return tr(
+            "{said}. The record {name} in the Directory's DNS then leads to {host} again",
+            said=said,
+            name=dns["name"],
+            host=dns["host"],
+        )
+    if dns["after"] == "shared":
+        return tr(
+            "{said}. The record {name} in the Directory stays: another publication uses this "
+            "name too",
+            said=said,
+            name=dns["name"],
+        )
+    return tr(
+        "{said}. The record {name} in the Directory stays: OpsTend did not make it",
+        said=said,
+        name=dns["name"],
+    )
+
+
 def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     """What publishing opens, and what of it stays closed."""
     doc = p.get("document") or store.get("publication", p["publication"]) or {}
     said = _published_as(store, doc)
+    if (dns := p.get("dns")) and "stays" in dns:
+        said = tr(
+            "{said}. The record {name} in the Directory stays as it is and leads to {addresses}",
+            said=said,
+            name=dns["name"],
+            addresses=", ".join(dns["stays"]) or tr("not an address"),
+        )
+    elif dns and dns.get("points") and not dns.get("new"):
+        said = tr(
+            "{said}. The record of {name} in the Directory stays; it belongs to the "
+            "publication now",
+            said=said,
+            name=dns["name"],
+        )
+    elif dns:
+        said = tr(
+            "{said}. Enters {name} in the Directory's DNS: {address}",
+            said=said,
+            name=dns["name"],
+            address=dns["address"],
+        )
+        if dns.get("before"):
+            said = tr(
+                "{said}. Until now {name} leads to {host}; then it leads to the entry",
+                said=said,
+                name=dns["name"],
+                host=dns["before"],
+            )
+        if dns.get("before") and dns.get("ports"):
+            said = tr(
+                "{said}, and addresses with a port under this name ({ports}) no longer work",
+                said=said,
+                ports=", ".join(f":{port}" for port in dns["ports"]),
+            )
     if doc.get("paths"):
         said = tr("{said}. Paths: {paths}", said=said, paths=_path_rules(doc))
     if doc.get("upstream_https"):
@@ -1406,26 +1472,32 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "publication.withdraw": (
             Category.QUARANTINE,
-            lambda p: _reopens(
-                store,
-                p["publication"],
-                tr(
-                    "Withdraw public access ({hostname})",
-                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _leaving_effect(
+                _reopens(
+                    store,
+                    p["publication"],
+                    tr(
+                        "Withdraw public access ({hostname})",
+                        hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                    ),
                 ),
+                p,
             ),
         ),
         "publication.publish": (Category.NETWORK, lambda p: _publish_effect(store, p)),
         "publication.remove": (
             Category.NETWORK,
-            lambda p: _reopens(
-                store,
-                p["publication"],
-                tr(
-                    "Remove the public entry {hostname}: the name no longer leads to the "
-                    "application",
-                    hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+            lambda p: _leaving_effect(
+                _reopens(
+                    store,
+                    p["publication"],
+                    tr(
+                        "Remove the public entry {hostname}: the name no longer leads to the "
+                        "application",
+                        hostname=(store.get("publication", p["publication"]) or {}).get("hostname"),
+                    ),
                 ),
+                p,
             ),
         ),
         "publication.sign_in": (Category.NETWORK, lambda p: _sign_in_effect(store, p)),

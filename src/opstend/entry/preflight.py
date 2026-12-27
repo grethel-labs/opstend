@@ -44,6 +44,18 @@ class Check:
 
 
 @dataclass
+class Kept:
+    """What the Directory says about a name in its own zone (`directory_dns.Published.look`),
+    where OpsTend can enter the name itself."""
+
+    address: str  # what OpsTend would enter
+    records: list[str] | None = None  # what the name leads to now; None: nothing
+    own: bool = False  # the record is one OpsTend made
+    error: str = ""  # why the Directory could not be asked
+    reserved: bool = False  # the name of a node or of the Directory itself
+
+
+@dataclass
 class Entry:
     """What a preflight needs to know about the entry."""
 
@@ -122,6 +134,9 @@ def normal_ranges(ranges: list[str]) -> list[str]:
     return sorted({str(ipaddress.ip_network(v, strict=False)) for v in ranges})
 
 
+RESOLVE_SECONDS = 8.0
+
+
 async def resolve(name: str) -> tuple[list[str], list[str]]:
     """IPv4 and IPv6 addresses of a name, as this node's resolver sees them."""
     loop = asyncio.get_running_loop()
@@ -153,6 +168,96 @@ def _is_private(address: str) -> bool:
         return False
 
 
+def _hidden(entry: Entry, addresses: list[str]) -> str:
+    """Why OpsTend cannot judge where a name leads: `tunnel` (the entry is at another
+    site), `router` (a public address in front of the network) or empty."""
+    if not entry.public and entry.tunnel:
+        return "tunnel"
+    if not entry.public and _is_private(entry.address) and not all(map(_is_private, addresses)):
+        return "router"
+    return ""
+
+
+def _kept(hostname: str, kept: Kept, entry: Entry, acme: bool) -> list[Check]:
+    accepted = entry.accepted()
+    leads = kept.records or []
+    # A record OpsTend leaves alone blocks only where the same address would have without
+    # the Directory: a certificate authority has to find the entry there.
+    blocks = acme and not _hidden(entry, leads)
+    points = bool(leads) and all(a in accepted for a in leads)
+    if kept.reserved and not points:
+        return [
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} is the name of a node or of the Directory itself. OpsTend leaves "
+                    "its record as it is.",
+                    name=hostname,
+                ),
+                tr("Choose another name."),
+                blocking=blocks,
+            )
+        ]
+    out: list[Check] = []
+    if kept.records is None or kept.own:
+        out.append(
+            Check(
+                "dns",
+                True,
+                tr(
+                    "OpsTend enters {name} in the Directory's DNS: {address}.",
+                    name=hostname,
+                    address=kept.address,
+                ),
+            )
+        )
+    elif points:
+        return [
+            Check(
+                "dns",
+                True,
+                tr(
+                    "{name} points to the entry ({addresses}).",
+                    name=hostname,
+                    addresses=", ".join(kept.records),
+                ),
+            )
+        ]
+    else:
+        return [
+            Check(
+                "dns",
+                False,
+                tr(
+                    "{name} has a record in the Directory that OpsTend did not make "
+                    "({addresses}). OpsTend does not change it.",
+                    name=hostname,
+                    addresses=", ".join(kept.records) or tr("not an address"),
+                ),
+                tr(
+                    "Point it to {address} or remove it, or choose another name.",
+                    address=kept.address,
+                ),
+                blocking=blocks,
+            )
+        ]
+    if acme:
+        out.append(
+            Check(
+                "dns-public",
+                False,
+                tr(
+                    "A public certificate needs {name} in public DNS as well: OpsTend only "
+                    "enters it in the Directory.",
+                    name=hostname,
+                ),
+                blocking=False,
+            )
+        )
+    return out
+
+
 async def run(
     hostname: str,
     *,
@@ -161,6 +266,7 @@ async def run(
     taken: dict[str, str],
     resolver: Resolver = resolve,
     prober: Prober = answers,
+    kept: Kept | None = None,
 ) -> list[Check]:
     """Every check for publishing `hostname`. `taken` maps the host names in use to
     the application each belongs to.
@@ -200,10 +306,39 @@ async def run(
         )
     if problem is not None:
         return checks
-    v4, v6 = await resolver(hostname)
     acme = certificate != "internal"
     accepted = entry.accepted()
-    if not v4:
+    asked = kept is not None and not kept.error
+    v4: list[str] = []
+    v6: list[str] = []
+    if asked and kept is not None:
+        # The Directory is asked, not the resolver: a resolver asked about a name that is
+        # not there yet keeps saying so for a while after it is.
+        checks.extend(_kept(hostname, kept, entry, acme))
+        if blocking(checks):
+            return checks
+        v4 = [kept.address]
+    else:
+        # Bounded: a resolver whose server is away (the Directory's zone, when it is down)
+        # can otherwise hold the check for minutes. No answer is not "there is no name".
+        try:
+            v4, v6 = await asyncio.wait_for(resolver(hostname), RESOLVE_SECONDS)
+        except TimeoutError:
+            text = tr(
+                "OpsTend cannot tell where {name} leads: the name server did not answer in time.",
+                name=hostname,
+            )
+            if kept is not None and kept.error:
+                text = tr(
+                    "OpsTend cannot ask the Directory about {name}: {reason}",
+                    name=hostname,
+                    reason=kept.error,
+                )
+            checks.append(Check("dns", False, text, tr("Try again later."), blocking=acme))
+            return checks
+    if asked:
+        pass
+    elif not v4:
         checks.append(
             Check(
                 "dns",
@@ -232,7 +367,7 @@ async def run(
                 ),
             )
         )
-    elif not entry.public and entry.tunnel:
+    elif _hidden(entry, v4) == "tunnel":
         # At another site, known only by its address inside the VPN.
         checks.append(
             Check(
@@ -253,7 +388,7 @@ async def run(
                 blocking=False,
             )
         )
-    elif not entry.public and _is_private(entry.address) and not all(map(_is_private, v4)):
+    elif _hidden(entry, v4) == "router":
         # Behind a router: the name points to an address OpsTend cannot see from inside.
         checks.append(
             Check(
@@ -289,6 +424,20 @@ async def run(
                     address=entry.wanted(),
                 ),
                 blocking=acme,
+            )
+        )
+    if kept is not None and kept.error and not (v4 and all(a in accepted for a in v4)):
+        checks.append(
+            Check(
+                "dns-directory",
+                False,
+                tr(
+                    "OpsTend cannot ask the Directory about {name}: {reason}",
+                    name=hostname,
+                    reason=kept.error,
+                ),
+                tr("Try again later, or set the record in the Directory by hand."),
+                blocking=False,
             )
         )
     if v6:
