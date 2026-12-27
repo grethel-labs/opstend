@@ -62,12 +62,6 @@ def record_of(store: Store, workload_id: str) -> relocate.Relocation | None:
     return relocate.Relocation.model_validate(doc) if doc else None
 
 
-def _runs_in_old_place(record: relocate.Relocation, w: Workload) -> bool:
-    """The note says an old copy is kept, and the application runs there: a restore put
-    it back (earlier releases), or a way back was cut off between its two notes."""
-    return w.host_id == record.from_host and runtime_of(w) == record.from_runtime
-
-
 async def _answers(runner: Runner) -> None:
     """Wait until a machine that may just have been started carries out commands."""
     loop = asyncio.get_running_loop()
@@ -423,7 +417,7 @@ class Back:
         if record is None or record.state != relocate.State.HELD:
             raise JobError(tr("There is no old copy to go back to."))
         w = _workload(self.rt.store, params)
-        if _runs_in_old_place(record, w):
+        if relocate.in_old_place(record, w):
             raise JobError(
                 tr(
                     "{name} already runs in its old place, so there is no other copy to go "
@@ -562,7 +556,7 @@ class Clean:
         if record.state == relocate.State.HELD:
             # Never the copy that runs: a way back cut off between its two notes.
             w = _workload(self.rt.store, params)
-            if w.host_id == record.from_host and runtime_of(w) == record.from_runtime:
+            if relocate.in_old_place(record, w):
                 raise JobError(tr("There is no old copy to clean up."))
         return record
 
@@ -570,9 +564,9 @@ class Clean:
         """The kept "old copy" is the application that runs: nothing may be deleted, and
         the note has to go, or the application could never be moved again."""
         record = record_of(self.rt.store, str(params.get("workload", "")))
-        if record is None or record.state != relocate.State.HELD:
+        if record is None:
             return None
-        return record if _runs_in_old_place(record, _workload(self.rt.store, params)) else None
+        return record if relocate.in_old_place(record, _workload(self.rt.store, params)) else None
 
     async def _data_is_there(self, w: Workload) -> None:
         """The old copy, by hand or when its time is over, goes only once the new place
@@ -638,13 +632,10 @@ class Clean:
         await self.rt.write({"op": "put", "kind": "workload", "id": w.id, "data": data})
 
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
-        if note := self._only_a_note(params):
+        if self._only_a_note(params):
             return tr(
-                "Remove the note that an old copy of {name} is kept: {name} runs in its old "
-                "place again, so there is no old copy. Nothing is deleted. What the other "
-                "way of running it ({new}) may have left behind stays.",
+                "Remove the note about an old copy of {name}. Nothing is deleted.",
                 name=_workload(self.rt.store, params).name,
-                new=note.to_runtime,
             )
         record = self._record(params)
         w = _workload(self.rt.store, params)

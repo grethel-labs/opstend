@@ -1005,3 +1005,14 @@ async def test_a_way_back_to_a_copy_that_is_gone_changes_nothing(monkeypatch):
         await relocate_job.Back(rt).run({"workload": w.id}, None)  # type: ignore[arg-type]
     assert written == []
     assert all("podman volume exists" in x for x in log), log
+
+
+def test_a_note_for_the_place_where_it_runs_is_not_an_old_copy():
+    w = workload()
+    record = relocate.Relocation(
+        workload=w.id, from_runtime="podman", to_runtime="proxmox-lxc",
+        from_host=w.host_id, to_host=w.host_id, state=relocate.State.HELD,
+    )  # fmt: skip
+    assert relocate.in_old_place(record, w)
+    assert not relocate.in_old_place(record, w.model_copy(update={"runtime": "proxmox-lxc"}))
+    assert not relocate.in_old_place(record, w.model_copy(update={"host_id": "linux:other"}))

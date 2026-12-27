@@ -108,6 +108,14 @@ def due(record: Relocation, at: datetime | None = None) -> bool:
     return datetime.fromisoformat(record.hold_until) <= (at or now())
 
 
+def in_old_place(record: Relocation, w: Workload) -> bool:
+    """The note says an old copy is kept, and the application runs there: a restore put
+    it back (earlier releases), or a way back was cut off between its two notes. There is
+    no old copy then, and nothing may be deleted as one."""
+    there = w.host_id == record.from_host and runtime_of(w) == record.from_runtime
+    return record.state == State.HELD and there
+
+
 # --- volumes on either side ------------------------------------------------------------
 
 

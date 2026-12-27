@@ -165,14 +165,24 @@ def routes(
         record = relocate_job.record_of(rt.store, w.id)
         if record is None or record.state not in (relocate.State.HELD, relocate.State.LEFT):
             raise HTTPException(409, tr("There is no old copy to clean up."))
+        reason = (
+            tr("What is left of the last move is removed.")
+            if record.state == relocate.State.LEFT
+            else tr("The old copy and its data are deleted for good.")
+        )
+        if relocate.in_old_place(record, w):
+            reason = tr(
+                "{name} runs in its old place again, so there is no old copy. What the "
+                "other way of running it ({new}) may have left behind stays.",
+                name=w.name,
+                new=record.to_runtime,
+            )
         return await job(
             relocate_job.CLEAN,
             {"workload": w.id},
             f"workload/{w.id}",
             s.user,
-            tr("What is left of the last move is removed.")
-            if record.state == relocate.State.LEFT
-            else tr("The old copy and its data are deleted for good."),
+            reason,
         )
 
     @app.put("/api/relocation/settings", tags=["Workloads"])

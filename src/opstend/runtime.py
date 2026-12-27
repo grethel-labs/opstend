@@ -2589,6 +2589,11 @@ class Runtime:
             params["source"] = offered.source
         return offered, [Step(action="workload.update", params=params)]
 
+    def _runs_in_old_place(self, record: relocate.Relocation) -> bool:
+        """Then "delete the old copy" is not proposed: there is none."""
+        doc = self.store.get("workload", record.workload)
+        return doc is not None and relocate.in_old_place(record, Workload.model_validate(doc))
+
     def adapter_updates(self) -> list[dict[str, Any]]:
         """Adapter updates of every application in operation, for self-management."""
         out = []
@@ -3542,7 +3547,7 @@ class Runtime:
                 for r in (
                     relocate.Relocation.model_validate(d) for d in self.store.list(relocate.KIND)
                 )
-                if relocate.due(r)
+                if relocate.due(r) and not self._runs_in_old_place(r)
             ],
             update_modes={
                 h.id: host_mode.effective(self.store, h)
