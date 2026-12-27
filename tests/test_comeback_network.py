@@ -12,6 +12,7 @@ from opstend import actions
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
+from opstend.core.jobs import Job, JobState
 from opstend.runtime import Runtime
 from opstend.workloads import comeback
 from test_app_updates import Updating, setup
@@ -331,3 +332,26 @@ async def test_half_written_data_is_not_started_by_hand(monkeypatch, action):
     with pytest.raises(RuntimeError, match="Restore a backup"):
         await backend.call("workload.power", {"workload": "notes", "action": action})
     assert not [x for x in log if "podman start" in x or "podman restart" in x]
+
+
+async def test_a_task_of_a_job_that_a_later_leader_ended_is_cancelled():
+    """A node that led before may still wait in such a task (a copy that never ends);
+    while it does, nothing is brought back once that node leads again."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.raft.term = 5
+    ended = Job(title="move", category="deploy", target="workload/notes",
+                steps=[], state=JobState.FAILED, term=3)  # fmt: skip
+    mine = Job(title="update", category="deploy", target="workload/other",
+               steps=[], state=JobState.SUCCEEDED, term=5)  # fmt: skip
+    for job in (ended, mine):
+        rt.store.put("job", job.id, job)
+        rt._active[job.id] = (
+            "x",
+            frozenset({job.target}),
+            asyncio.create_task(asyncio.Event().wait()),
+        )
+    rt._drop_ended_elsewhere()
+    await asyncio.sleep(0)
+    assert rt._active[ended.id][2].cancelled()
+    assert not rt._active[mine.id][2].done()
+    rt._active[mine.id][2].cancel()
