@@ -88,6 +88,7 @@ def test_the_secrets_are_not_shown_by_the_request():
 class Rt:
     def __init__(self, fail=""):
         self.asked, self.writes, self.fail = [], [], fail
+        self.removed, self.reached = [], False
         self.features = [guest_door.FEATURE]
         self.store = SimpleNamespace(
             get=lambda kind, key: {"id": key, "name": "server1", "features": self.features}
@@ -100,7 +101,14 @@ class Rt:
         self.writes.append(op)
 
     def node_by_name(self, name):
-        return {"id": "node-vm", "host_id": "linux:vm", "state": "healthy"}
+        if not any(r["action"] == "install" for _, _, r in self.asked):
+            return None
+        # its host is only known once the fleet can reach the machine (its port is open)
+        host = "linux:vm" if self.reached else None
+        return {"id": "node-vm", "host_id": host, "state": "healthy"}
+
+    async def remove_node(self, node_id):
+        self.removed.append(node_id)
 
 
 def server_fleet(monkeypatch, rt):
@@ -114,6 +122,7 @@ def server_fleet(monkeypatch, rt):
 
     async def open_new(rt_, node, server, address):
         opened.append((node, server, address))
+        rt_.reached = True
 
     monkeypatch.setattr(directory_vm, "on_server", on_server)
     monkeypatch.setattr(guest_door, "open_new", open_new)
@@ -159,3 +168,27 @@ def test_a_server_of_an_earlier_version_is_refused_before_anything_is_made(monke
     with pytest.raises(JobError, match="Update OpsTend on server1"):
         asyncio.run(fleet.on_server("n1", {"action": "create"}, 1))
     assert rt.asked == []
+
+
+def test_a_machine_that_joined_and_then_failed_leaves_no_node_behind(monkeypatch):
+    rt = Rt()
+    fleet, _ = server_fleet(monkeypatch, rt)
+
+    async def broken(*a):
+        raise RuntimeError("the port could not be opened")
+
+    monkeypatch.setattr(guest_door, "open_new", broken)
+    monkeypatch.setattr(ClusterCA, "secret_hash", staticmethod(lambda token: "hash"))
+    with pytest.raises(RuntimeError, match="could not be opened"):
+        asyncio.run(made(fleet))
+    assert rt.removed == ["node-vm"]
+
+
+def test_a_node_that_had_the_name_before_is_not_removed(monkeypatch):
+    rt = Rt(fail="install")
+    rt.node_by_name = lambda name: {"id": "node-old"}
+    fleet, _ = server_fleet(monkeypatch, rt)
+    monkeypatch.setattr(ClusterCA, "secret_hash", staticmethod(lambda token: "hash"))
+    with pytest.raises(RuntimeError, match="restarted"):
+        asyncio.run(made(fleet))
+    assert rt.removed == []

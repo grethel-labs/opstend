@@ -220,6 +220,17 @@ async def _install(
     await ssh.run(command, root=True, stdin=f"{join}\n" if join is not None else None, timeout=1800)
 
 
+async def _wait_for_record(cluster: Cluster, name: str, seconds: float = 180) -> dict[str, Any]:
+    """The node as soon as it has joined, before its host has reported."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    while loop.time() < deadline:
+        if node := cluster.node_by_name(name):
+            return node
+        await asyncio.sleep(2)
+    raise RuntimeError(tr("The new host did not report in. Check `journalctl -u opstend` on it."))
+
+
 async def _wait_for_node(cluster: Cluster, name: str, seconds: float = 180) -> dict[str, Any]:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + seconds
