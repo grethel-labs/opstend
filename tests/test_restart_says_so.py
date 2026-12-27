@@ -141,7 +141,7 @@ async def test_a_restart_that_is_not_done_says_why_and_until_when(up, boot, node
     with pytest.raises(Explained, match=said):
         await s.backend.verify("host.reboot", {"host": PVE}, result)
     [(job, waiting)] = s.said
-    assert job == "j" and "Waiting for pve to come back, until " in waiting
+    assert job == "j" and waiting.startswith("Waiting until ") and "for pve to come back" in waiting
 
 
 async def test_a_job_carried_on_waits_only_for_what_is_left():

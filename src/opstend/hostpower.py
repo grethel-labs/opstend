@@ -285,7 +285,7 @@ async def wait_until_back(
 
 
 def waiting_note(name: str, until: str) -> str:
-    return tr("Waiting for {name} to come back, until {time}.", name=name, time=until)
+    return tr("Waiting until {time} at the latest for {name} to come back.", name=name, time=until)
 
 
 def missed_note(seen: str, name: str, until: str) -> str:
