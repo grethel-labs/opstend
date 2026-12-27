@@ -9,6 +9,7 @@ still decides by the certificate alone."""
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import logging
@@ -16,6 +17,7 @@ import socket
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.cluster.peers import peer_from_der
 from opstend.logtext import one_line
 from opstend.workloads import guest_reach
 
@@ -84,6 +86,14 @@ def _sources(
     return sorted(found)
 
 
+def state(store: Any, node_id: str) -> dict[str, Any] | None:
+    """Why the leader does not get through to that node's port; None while it does."""
+    record = _records(store).get(node_id) or {}
+    if not record.get("unreached"):
+        return None
+    return {"server": record["server"], "shut": bool(record.get("shut"))}
+
+
 def can(store: Any, server: str) -> bool:
     return FEATURE in ((store.get("node", server) or {}).get("features") or [])
 
@@ -113,10 +123,41 @@ async def _save(rt: Runtime, node_id: str, record: dict[str, Any] | None) -> Non
     await rt.write({"op": "meta", "key": META, "value": json.dumps(records, sort_keys=True)})
 
 
+async def _gets_through(rt: Runtime, node_id: str, url: str) -> bool:
+    """Whether the leader reaches that node there: a TLS connection that answers with the
+    node's own certificate."""
+    if rt.identity is None:
+        return False
+    found = urlsplit(url)
+    writer = None
+    try:
+        async with asyncio.timeout(3):
+            _reader, writer = await asyncio.open_connection(
+                found.hostname, found.port, ssl=rt.identity.client_context()
+            )
+        der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+        return peer_from_der(der).node_id == node_id
+    except (OSError, TimeoutError, ValueError):
+        return False
+    finally:
+        if writer is not None:
+            writer.close()
+
+
 async def _point(rt: Runtime, node_id: str, record: dict[str, Any]) -> None:
-    """Where the fleet reaches the node."""
+    """Point the fleet at the port, once it is known to lead to the node. Until then the
+    address it had stays, so that it runs on as before."""
     url = f"https://{record['listen']}:{record['port']}"
     peers = json.loads(rt.store.meta("peers") or "{}")
+    through = peers.get(node_id) == url and not record.get("unreached")
+    through = through or await _gets_through(rt, node_id, url)
+    if through == bool(record.get("unreached")):
+        current = _records(rt.store).get(node_id)
+        if current:
+            await _save(rt, node_id, {**current, "unreached": not through})
+    if not through:
+        return
+    peers = json.loads(rt.store.meta("peers") or "{}")  # read again after the wait
     if peers.get(node_id) != url:
         peers[node_id] = url
         await rt.write({"op": "meta", "key": "peers", "value": json.dumps(peers)})

@@ -54,6 +54,10 @@ def fleet(monkeypatch, *, answer=None):
         assert op["op"] == "meta"
         store.metas[op["key"]] = op["value"]
 
+    async def through_(rt_, node_id, url):
+        return True
+
+    monkeypatch.setattr(guest_door, "_gets_through", through_)
     monkeypatch.setattr(guest_door.guest_reach, "ask", ask)
     monkeypatch.setattr(guest_door.guest_reach, "side_of", lambda rt, host: (host, None))
     return SimpleNamespace(store=store, write=write, seen_from={}), asked
@@ -177,3 +181,33 @@ async def test_a_server_of_an_earlier_version_is_left_alone(monkeypatch):
     rt.store.kinds["node"][0]["features"] = []
     await guest_door.reconcile(rt)
     assert asked == []
+
+
+async def test_the_fleet_is_pointed_at_the_port_only_once_the_leader_gets_through(monkeypatch):
+    rt, asked = fleet(monkeypatch, answer={"firewall": "ufw", "opened": False})
+    through = []
+
+    async def probe(rt_, node_id, url):
+        through.append(url)
+        return len(through) > 2
+
+    monkeypatch.setattr(guest_door, "_gets_through", probe)
+    await guest_door.reconcile(rt)
+    # it keeps running as today: the old address stays
+    assert peers(rt)["opr-mqtt"] == "https://192.168.122.50:47471"
+    assert guest_door.state(rt.store, "opr-mqtt") == {"server": "server", "shut": True}
+    await guest_door.reconcile(rt)
+    await guest_door.reconcile(rt)
+    assert peers(rt)["opr-mqtt"] == "https://10.0.0.1:47500" and len(asked) == 1
+    assert guest_door.state(rt.store, "opr-mqtt") is None
+
+
+async def test_a_way_that_is_not_through_without_a_firewall_is_said_without_a_job(monkeypatch):
+    rt, _ = fleet(monkeypatch)
+
+    async def probe(*a):
+        return False
+
+    monkeypatch.setattr(guest_door, "_gets_through", probe)
+    await guest_door.reconcile(rt)
+    assert guest_door.state(rt.store, "opr-mqtt") == {"server": "server", "shut": False}
