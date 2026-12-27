@@ -21,6 +21,7 @@ from opstend.runtime import Runtime
 from opstend.secrets import DataKey, Vault
 from opstend.selfmanage import backups as planner
 from opstend.workloads import backups, comeback, locations, transfer
+from opstend.workloads.backends import proxmox_lxc
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
 from opstend.workloads.backups import (
@@ -2241,3 +2242,17 @@ def test_the_list_marks_the_copy_to_restore_only_while_the_mark_asks_for_it():
         assert marked()
         rt.store.delete(comeback.KIND, w.id)
         assert not marked()
+
+
+async def test_a_backup_of_a_proxmox_container_says_that_it_does_not_work_yet():
+    """Better one clear sentence than a broken stream, and nothing is stopped for it."""
+    with pytest.raises(RuntimeError) as why:
+        await backups.create(app(runtime="proxmox-lxc"), None, None, None, None)
+    assert "do not work yet" in str(why.value) and "virtual machine" in str(why.value)
+
+
+def test_the_installation_says_before_that_a_proxmox_container_cannot_be_backed_up():
+    said = [str(n) for n in proxmox_lxc.isolation_notes(app(runtime="proxmox-lxc"))]
+    assert any("do not work yet" in n for n in said)
+    nothing = app(runtime="proxmox-lxc", services=[{"name": "web", "image": "nginx:1"}], tests=[])
+    assert not any("do not work yet" in str(n) for n in proxmox_lxc.isolation_notes(nothing))
