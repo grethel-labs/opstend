@@ -88,6 +88,11 @@ def redirect(folder: Path) -> None:
     from opstend import config, directory_serve
     from opstend.security import scanner_trust
     from opstend.updates import selfupdate
+    from opstend.workloads import bootgate
+
+    bootgate.WITHHELD = folder / "run" / bootgate.WITHHELD.name
+    bootgate.TO_START = folder / "run" / bootgate.TO_START.name
+    bootgate.RULES_FAILED = folder / "run" / bootgate.RULES_FAILED.name
 
     etc, data, opt = folder / "etc", folder / "var", folder / "opt"
     # Inner models first: rebuilding takes over what the inner ones hold at that moment.
