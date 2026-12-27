@@ -858,20 +858,39 @@ class UpdateOps(BackupOps):
                 "failed. Deploy it again or restore a backup."
             ),
         }[why]
-        if why == "ask" and mark.backup and self.store.get("backup", mark.backup):
-            record = self.record(mark.backup)
+        half = comeback.half_written(self.store, mark.id)
+        if half and why != "waiting" and self.store.get("backup", half.backup or ""):
+            when = self.record(half.backup or "").created_at
             said = tr(
                 "A job that changed this application was cut off while its data may have "
-                "been half changed. Nothing was started. Restore the backup of "
-                "{when:%Y-%m-%d %H:%M}: it holds the state from before the job.",
-                when=record.created_at,
+                "been half changed. Restore the backup of {when:%Y-%m-%d %H:%M}: it holds "
+                "the state from before the job.",
+                when=when,
             )
-            record.before_cut = True
-            await self.save(record)
+            if why == "unproven":
+                said = tr(
+                    "A job that changed this application was cut off while its data may "
+                    "have been half changed, and OpsTend cannot make sure that nothing of "
+                    "it still runs. Check that on its computer, then restore the backup of "
+                    "{when:%Y-%m-%d %H:%M}: it holds the state from before the job.",
+                    when=when,
+                )
+        if half and why in ("ask", "failed"):
+            await self._take_down(mark)
         doc = self.store.get("workload", mark.id)
         if doc and doc.get("message") != said:
             state = WorkloadState(doc["state"] if why == "waiting" else WorkloadState.FAILED)
             await self._state(mark.id, state, said)
+
+    async def _take_down(self, mark: comeback.Mark) -> None:
+        """Containers of half written data go, their volumes stay: a restart of the
+        computer would start them again."""
+        before = Workload.model_validate(mark.before)
+        try:
+            runner = self.side(mark.host_id)[0].runner
+            await backend_for(before).remove(before, runner, purge=False)
+        except Exception:
+            log.warning("could not take %s down", mark.id, exc_info=True)
 
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""

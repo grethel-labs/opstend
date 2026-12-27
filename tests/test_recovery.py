@@ -366,3 +366,11 @@ def test_a_repair_that_keeps_failing_says_why():
     failed.state = JobState.SUCCEEDED
     assert "last repair" not in Reconciler(Governor(Policy()), engine).propose(obs)[0].reason
     assert "last repair" not in Reconciler(Governor(Policy()), None).propose(obs)[0].reason
+
+
+def test_a_copy_of_half_written_data_is_never_offered_elsewhere():
+    """#953: the newest complete copy may be one of data a cut-off job left half written."""
+    half, good = backup(1), backup(6)
+    half.partial = True
+    nodes = [node("b")]
+    assert [b.id for b in recovery.usable_backups(app(), [half, good], nodes)] == [good.id]

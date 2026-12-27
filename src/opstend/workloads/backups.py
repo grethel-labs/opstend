@@ -134,8 +134,11 @@ class Backup(Localized):
     fetched_from: str = ""  # the backup a copy from outside was made of
     # Taken of data a cut-off job had left half written: never counted as a good one.
     partial: bool = False
-    # The copy from before a cut-off job: the one to restore (`comeback`).
-    before_cut: bool = False
+
+    @property
+    def good(self) -> bool:
+        """Whether OpsTend may choose it, or count it as the data being saved."""
+        return self.state == "complete" and not self.partial
 
     @property
     def bytes(self) -> int:
@@ -800,6 +803,11 @@ async def rehearse(
         copy, side, vault, pull, record=record, storage=storage, production=production,
         seen_by=seen_by, say=say, settle=settle, key=key, partial=partial, inspect=inspect,
     )  # fmt: skip
+
+
+def good_record(doc: dict[str, Any]) -> bool:
+    """`Backup.good` of a record as the store holds it."""
+    return doc.get("state") == "complete" and not doc.get("partial")
 
 
 def expired(records: list[Backup], keep_scheduled: int) -> list[Backup]:

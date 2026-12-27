@@ -17,7 +17,7 @@ from opstend.api.users import Confirmed
 from opstend.core.models import Model
 from opstend.i18n import said, tr
 from opstend.workloads import locations
-from opstend.workloads.backups import KIND, data_volumes
+from opstend.workloads.backups import KIND, data_volumes, good_record
 from opstend.workloads.models import Environment, Workload
 
 if TYPE_CHECKING:
@@ -136,7 +136,7 @@ def routes(
         ]
         newest: dict[str, dict[str, Any]] = {}
         for d in sorted(rt.store.list(KIND), key=lambda d: d["created_at"]):
-            if d.get("state") == "complete":
+            if good_record(d):
                 newest[d["workload_id"]] = d
         found = locations.list_locations(rt.store)
         rows = []

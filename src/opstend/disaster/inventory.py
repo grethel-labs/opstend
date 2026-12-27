@@ -375,7 +375,7 @@ def _workload_status(rt: Runtime, workload: Workload, places: list[locations.Loc
         for d in rt.store.list("backup")
         if d.get("workload_id") == workload.id
     ]
-    complete = [b for b in records if b.state == "complete"]
+    complete = [b for b in records if b.good]
     own = [b for b in complete if b.kind != BackupKind.FETCHED]
     if own:
         out.latest_backup = max(b.created_at for b in own).isoformat()

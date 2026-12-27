@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,9 +23,17 @@ from opstend.selfmanage import backups as planner
 from opstend.workloads import backups, locations, transfer
 from opstend.workloads.backends.podman import STATES
 from opstend.workloads.backup_ops import BackupOps, storage_node
-from opstend.workloads.backups import Backup, BackupKind, RestoreTest, VolumeCopy, expired
-from opstend.workloads.models import BackupPolicy, Workload
+from opstend.workloads.backups import (
+    Backup,
+    BackupKind,
+    RestoreTest,
+    VolumeCopy,
+    data_volumes,
+    expired,
+)
+from opstend.workloads.models import BackupPolicy, Workload, WorkloadState
 from opstend.workloads.move import Side
+from opstend.workloads.operations import ApplicationOperations
 from settings_jobs import settled
 
 BID = "0123456789ab"
@@ -2155,3 +2164,54 @@ def test_a_copy_of_half_written_data_pushes_no_good_one_out():
     records += [made("scheduled", 8), made("scheduled", 3)]
     records[-1].partial = True
     assert {int(b.id) for b in expired(records, keep_scheduled=1)} == {2, 3}
+
+
+def half_and_good():
+    half, good = made("scheduled", 0), made("scheduled", 3)
+    half.partial, half.node_id, good.node_id = True, "node-b", "node-b"
+    return half, good
+
+
+def test_only_a_good_copy_goes_outside_and_counts_as_the_last_backup():
+    half, good = half_and_good()
+    docs = [r.model_dump(mode="json") for r in (half, good)]
+    now = good.created_at + timedelta(days=4)
+    found = planner.propose(
+        [app().model_dump(mode="json")],
+        docs,
+        now,
+        "Europe/Berlin",
+        str,
+        [("l1", "NAS", {"node-b"})],
+    )
+    steps = [s for p in found for s in p.steps]
+    assert [s.params["backup"] for s in steps if "backup" in s.params] == [good.id] * sum(
+        "backup" in s.params for s in steps
+    )
+    assert "workload.offsite_push" in [s.action for s in steps]
+    # Half written data is no backup: the next one is not put off because of it.
+    assert "workload.backup" in [s.action for s in steps]
+
+
+def test_no_backup_is_planned_of_a_failed_application_so_none_piles_up():
+    half, _good = half_and_good()
+    later = half.created_at + timedelta(days=9)
+    assert plans([half], later, state=WorkloadState.FAILED) == []
+
+
+def test_a_copy_of_half_written_data_is_no_safety_backup_for_a_change():
+    half, _good = half_and_good()
+    w = app()
+    half.created_at, half.host_id = datetime.now(UTC), w.host_id
+    half.volumes = [VolumeCopy(volume=n, name=n) for n in data_volumes(w)]
+    half.workload = {"created_at": "x"}
+    store = Store(":memory:")
+    store.put("workload", w.id, w.model_dump(mode="json") | {"created_at": "x"})
+    store.put("backup", half.id, half.model_dump(mode="json"))
+    rt = SimpleNamespace(store=store, policy=SimpleNamespace(require_backup_before_disruptive=True))
+    ops = ApplicationOperations.__new__(ApplicationOperations)
+    ops.rt = rt
+    ops.application = lambda _id: w
+    assert not ops.safety_backup({"workload": w.id, "operation": "restart"})
+    store.put("backup", half.id, half.model_dump(mode="json") | {"partial": False})
+    assert ops.safety_backup({"workload": w.id, "operation": "restart"})

@@ -69,7 +69,7 @@ def usable_backups(w: Workload, records: list[Backup], nodes: list[Node]) -> lis
             b
             for b in records
             if b.workload_id == w.id
-            and b.state == "complete"
+            and b.good
             and b.node_id in healthy
             and not (b.restore_test and not b.restore_test.ok)
         ),

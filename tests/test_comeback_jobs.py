@@ -214,13 +214,12 @@ def half_written(store, ops, record):
     return mark
 
 
-async def test_what_to_restore_is_said_with_its_date_and_marked_in_the_list(monkeypatch):
+async def test_what_to_restore_is_said_with_its_date(monkeypatch):
     _log, store, ops = setup(monkeypatch)
     good = (await ops.backup("notes")).id
     mark = half_written(store, ops, good)
     await ops._tell(mark, "ask")
     made = ops.record(good)
-    assert made.before_cut
     said = store.get("workload", "notes")["message"]
     assert f"{made.created_at:%Y-%m-%d %H:%M}" in said and "before the job" in said
 
@@ -323,3 +322,56 @@ async def test_no_job_starts_on_an_application_that_is_being_brought_back(tmp_pa
     await rt.dispatch()
     await asyncio.sleep(0.05)
     assert rt.engine.get(job.id).state == JobState.SUCCEEDED
+
+
+class StartCut(Updating):
+    """The service stops during the last copy, and starting again does not finish."""
+
+    stops = 0
+
+    async def run(self, argv, **kw):
+        if self.stops == 2 and argv[:2] == ["podman", "start"] and argv[-1] == NAME:
+            raise asyncio.CancelledError
+        result = await super().run(argv, **kw)
+        if argv[:2] == ["podman", "stop"] and argv[-1] == NAME:
+            self.stops += 1
+            if self.stops == 2:
+                raise asyncio.CancelledError
+        return result
+
+
+async def test_a_service_stop_that_leaves_it_down_keeps_it_to_be_brought_back(monkeypatch):
+    _log, store, ops = with_runner(monkeypatch, StartCut)
+    with inflight.tagged("job-key", False), pytest.raises(asyncio.CancelledError):
+        await ops.update("notes", {"web": NEW})
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark.model_validate(store.list(comeback.KIND)[0])
+    assert doc["state"] == "backing-up"
+    assert comeback.decide(mark, doc) == comeback.Action.START_OLD
+
+
+@pytest.mark.parametrize("why", ["failed", "unproven"])
+async def test_half_written_data_is_never_said_to_be_deployed_again(monkeypatch, why):
+    _log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    mark = half_written(store, ops, good)
+    await ops._tell(mark, why)
+    said = store.get("workload", "notes")["message"]
+    assert f"{ops.record(good).created_at:%Y-%m-%d %H:%M}" in said
+    assert "eploy" not in said
+    assert ("on its computer" in said) == (why == "unproven")
+
+
+async def test_what_may_be_half_written_is_taken_down_so_no_reboot_starts_it(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    mark = half_written(store, ops, good)
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json") | {"asks": False})
+
+    async def quiet(mark):
+        return True
+
+    del log[:]
+    await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, ops._tell)
+    removed = [x for x in log if "podman rm" in x and x.split()[-1] == NAME]
+    assert removed and not [x for x in log if "volume rm" in x]

@@ -97,7 +97,7 @@ def storage_node(store: Store, w: Workload) -> Node | None:
     if not others:
         return own
     earlier = sorted(
-        (d for d in store.list(KIND) if d.get("workload_id") == w.id and d["state"] == "complete"),
+        (d for d in store.list(KIND) if d.get("workload_id") == w.id and backups.good_record(d)),
         key=lambda d: d["created_at"],
         reverse=True,
     )
@@ -344,6 +344,10 @@ class BackupOps:
             )
             after = then or before
         except BaseException as exc:
+            # The service stops: what was stopped may still be down. The state says a
+            # copy was under way, so that whoever leads next starts it again.
+            if not isinstance(exc, Exception) and not inflight.ended():
+                after = WorkloadState.BACKING_UP
             record.state = "failed"
             record.error = _reason(exc)
             await self.save(record)
@@ -1663,9 +1667,7 @@ class BackupOps:
         before = [
             b
             for b in self.records(workload)
-            if b.kind == BackupKind.BEFORE_RESTORE
-            and b.state == "complete"
-            and b.created_at >= since
+            if b.kind == BackupKind.BEFORE_RESTORE and b.good and b.created_at >= since
         ]
         doc = self.store.get("workload", workload)
         said = None
