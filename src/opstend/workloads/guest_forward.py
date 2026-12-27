@@ -51,6 +51,17 @@ def network_name(w: Workload) -> str:
     return f"{w.network_name}-gin"
 
 
+def reach_label(ways: list[tuple[str, int]]) -> str:
+    """What the forwarders' network says it may reach (`isolation.REACH_LABEL`)."""
+    return ",".join(f"{address}/{port}" for address, port in ways)
+
+
+def look_command(w: Workload) -> list[str]:
+    """What the forwarders' network says it may reach."""
+    said = '{{index .Labels "' + isolation.REACH_LABEL + '"}}'
+    return ["podman", "network", "inspect", "--format", said, network_name(w)]
+
+
 def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = ()) -> list[str]:
     """Like `plan.forwarder_command`, without the workload's own network (it has none on
     this host) and with the check aimed at the guest."""
@@ -87,7 +98,7 @@ def _network_create(
     local network it may reach (`isolation.REACH_LABEL`)."""
     servers = [x for s in dns for x in ("--dns", s)]
     label = f"opstend.workload={w.id}"
-    reach = ",".join(f"{address}/{port}" for address, port in ways)
+    reach = reach_label(ways)
     return [
         "podman", "network", "create", "--label", label,
         "--label", f"{isolation.REACH_LABEL}={reach}", *servers, name or network_name(w),

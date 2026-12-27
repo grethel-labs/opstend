@@ -24,6 +24,7 @@ from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr
 from opstend.workloads import guest_forward, guests, ingress, manager
+from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.models import Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import OPSTEND
@@ -373,6 +374,35 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     for gone in given_up:
         await _close(side, w, gone)
     return kept
+
+
+async def mend(rt: Runtime, w: Workload, own: set[str]) -> bool:
+    """Look after the forwarders that pass the ports of `w` on to its guest, where one of
+    this node's hosts `own` carries them; whether they were made again."""
+    if not passed_on(w):
+        return False
+    if publishes_on_host(w):  # a virtual machine: only what was passed on before
+        forwarded = (w.guest or {}).get("forwarded") or {}
+        host_id = str(forwarded.get("host") or "")
+        if host_id not in own or through_host(w) or forwarded.get("way") == "host":
+            return False
+        side, _host = side_of(rt, host_id)
+        ways = _ways(w, str((w.guest or {}).get("address") or ""))
+    else:  # a container of its own: its host passes the ports on
+        if str(w.host_id) not in own:
+            return False
+        side, _host = side_of(rt, str(w.host_id))
+        backend = backend_for(w)
+        found = await backend.states(side.runner, backend.units(w), timeout=60, strict=True)
+        addresses = {
+            s.name: next(iter(unit.addresses.values()))
+            for s in w.services
+            if (unit := found.get(w.container(s.name))) is not None and unit.addresses
+        }
+        if any(s.name not in addresses for s, _ in passed_on(w)):
+            return False  # its guest is not there: the health check says so
+        ways = guest_forward.ways_for(w, addresses)
+    return await manager.mend_forwarders(w, side.runner, w.bind(side.address), ways, side.dns)
 
 
 async def _as_before(side: Side, w: Workload, before: dict[str, Any], tried: list[int]) -> None:

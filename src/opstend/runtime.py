@@ -187,6 +187,7 @@ from opstend.workloads import (
     engines,
     fence,
     guest_door,
+    guest_reach,
     guests,
     holdback,
     ingress,
@@ -1881,6 +1882,7 @@ class Runtime:
             w = Workload.model_validate(doc)
             sid = app_health.service_id(w.id)
             wanted.add(sid)
+            await self._mend_forwarders(w, mine)
             try:
                 found, counts = await app_health.check(
                     w, self.machines[w.host_id or ""].runner, self._restarts.get(w.id, {})
@@ -1899,6 +1901,23 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _mend_forwarders(self, w: Workload, mine: set[str]) -> None:
+        """The forwarders of an application in a guest (`guest_reach.mend`), not while a
+        job works on it, and no job starts on it meanwhile."""
+        target = f"workload/{w.id}"
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if target in self._busy() or any(target in self._touches(j) for j in jobs):
+            return
+        self._reviving.add(target)
+        try:
+            if await guest_reach.mend(self, w, mine):
+                log.warning("the forwarders of %s were made again", w.id)
+        except Exception as exc:  # the next round tries again
+            log.warning("forwarders of %s not looked after: %s", w.id, exc)
+        finally:
+            self._reviving.discard(target)
 
     async def _podman_updates_health(self, host_id: str) -> bool:
         """Whether Podman on this machine changes a health check interval in place (5.3

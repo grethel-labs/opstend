@@ -710,6 +710,31 @@ async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
 
+async def mend_forwarders(
+    w: Workload,
+    runner: Runner,
+    bind: str,
+    ways: list[guest_forward.Way],
+    dns: tuple[str, ...] = (),
+) -> bool:
+    """Make the forwarders of an application in a guest again where one is missing or
+    does not run, or where their network does not name the way to the guest (an earlier
+    release made it, and the host's firewall closes it off). The guest is not touched."""
+    if not ways:
+        return False
+    said = await runner.run(guest_forward.look_command(w), check=False, timeout=30)
+    names = [ingress.container_name(w.id, way.port) for way in ways]
+    found = await backend_for().states(runner, names, timeout=60, strict=True)
+    wanted = guest_forward.reach_label([(way.address, way.target_port) for way in ways])
+    if said.code == 0 and said.stdout.strip() == wanted:
+        if all(n in found and found[n].running for n in names):
+            return False
+    for cmd in guest_forward.forward_plan(w, bind, ways, dns):
+        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+    return True
+
+
 class IngressError(RuntimeError):
     """The failed endpoint and reason, with their translation kept for the workload."""
 

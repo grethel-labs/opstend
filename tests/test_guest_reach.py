@@ -345,3 +345,54 @@ async def test_rules_that_may_drop_what_arrives_are_a_hint_not_a_refusal():
         said = await guest_reach.notes(SimpleNamespace(store=store), moved("libvirt-vm"), "linux:a")
     assert any("may drop" in line and "1883" in line for line in said)
     assert not any("does not reach" in line or "do not reach" in line for line in said)
+
+
+class Forwarding(Server):
+    """A server host with forwarders already there: what their network names, and which
+    of them run."""
+
+    def __init__(self, log, label="", running=()):
+        super().__init__(log)
+        self.label, self.running = label, list(running)
+
+    async def run(self, argv, **kw):
+        if argv[:3] == ["podman", "network", "inspect"]:
+            return Result(argv, 0 if self.label else 125, self.label, "")
+        if argv[:2] == ["podman", "inspect"]:
+            lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in self.running]
+            return Result(argv, 0, "\n".join(lines), "")
+        return await super().run(argv, **kw)
+
+
+NAMED = "192.168.1.61/1883"
+
+
+@pytest.mark.parametrize(
+    "label,running",
+    [("", ["mqtt-in-1883"]), (NAMED, [])],
+    ids=["made by an earlier release", "one is missing"],
+)
+async def test_forwarders_are_made_again_by_themselves_and_the_guest_stays(
+    monkeypatch, label, running
+):
+    log: list[str] = []
+    w = moved(forwarded={"host": "linux:a", "ports": [1883]})
+    rt = server(monkeypatch, Forwarding(log, label, running))
+    assert await guest_reach.mend(rt, w, {"linux:a"})
+    assert position(log, "--publish 10.0.0.1:1883") >= 0
+    assert not any("qm " in x or "guest-vm" in x for x in log)
+
+
+async def test_forwarders_that_are_as_they_should_be_are_left_alone(monkeypatch):
+    log: list[str] = []
+    w = moved(forwarded={"host": "linux:a", "ports": [1883]})
+    fine = Forwarding(log, NAMED, ["mqtt-in-1883"])
+    assert not await guest_reach.mend(server(monkeypatch, fine), w, {"linux:a"})
+    assert not any("--publish" in x or "network rm" in x for x in log)
+    # Another node's host, a port never passed on and an application without ports: not ours.
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), w, {"linux:b"})
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), moved(), {"linux:a"})
+    for service in w.services:
+        service.ports.clear()
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), w, {"linux:a"})
+    assert not any("--publish" in x for x in log)
