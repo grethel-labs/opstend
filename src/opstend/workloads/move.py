@@ -233,6 +233,23 @@ async def move(
         await inflight.to_the_end(way_back())
         if isinstance(exc, asyncio.CancelledError):
             raise  # the job was ended: it says so
+        if was_running:
+            try:  # the start above says nothing: look whether it runs
+                await asyncio.sleep(settle)
+                down = await _running(source.runner, names, backend=backend)
+            except Exception as inner:
+                down = names
+                log.warning("whether %s runs again is not known: %s", current.id, inner)
+            if down:
+                raise RuntimeError(
+                    tr(
+                        "The move failed, and the service was not seen running on the old "
+                        "host ({names}). Start it on its page; its log says why if it does "
+                        "not come up. The move failed because: {error}",
+                        names=", ".join(down),
+                        error=said(exc, 300),
+                    )
+                ) from exc
         raise RuntimeError(
             tr(
                 "The move failed and the service runs on the old host again: {error}",

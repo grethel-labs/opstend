@@ -1179,10 +1179,10 @@ def _pause(store: Store, p: dict[str, Any], text: str) -> str:
     from opstend.workloads.backups import size_text
 
     return trn(
-        "{action}. It stands still while its data is copied: for {size} up to about "
-        "{minutes} minute",
-        "{action}. It stands still while its data is copied: for {size} up to about "
-        "{minutes} minutes",
+        "{action}. It stands still while its data is copied: about {minutes} minute, "
+        "going by the last backup ({size})",
+        "{action}. It stands still while its data is copied: about {minutes} minutes, "
+        "going by the last backup ({size})",
         action=text,
         size=size_text(held),
         minutes=max(1, math.ceil(held / relocate.COPY_RATE / 60)),

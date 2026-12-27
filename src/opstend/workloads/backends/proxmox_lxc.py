@@ -628,10 +628,22 @@ class ProxmoxLxcBackend:
         )
 
     async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
-        await self.call(
-            runner, {"action": "power", "verb": "restart", "names": names}, timeout=600, check=check
-        )
-        return Result(["lxc-guest", "restart", *names], 0, "", "")
+        argv = ["lxc-guest", "restart", *names]
+        try:
+            await self.call(
+                runner, {"action": "power", "verb": "restart", "names": names}, timeout=600
+            )
+        except LxcError as exc:
+            if check:
+                raise
+            for name in names:
+                if not await self.exists(runner, name):
+                    return Result(argv, 1, "", str(exc))  # gone: the caller makes it again
+            # There, and it does not start: making it again would not mend that.
+            raise LxcError(
+                tr("Does not start: {names}. {reason}", names=", ".join(names), reason=str(exc))
+            ) from exc
+        return Result(argv, 0, "", "")
 
     async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
         verb = "noboot" if policy == "no" else "onboot"

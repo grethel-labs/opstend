@@ -216,6 +216,20 @@ async def test_a_target_that_stays_busy_is_not_called_a_broken_connection(
     assert "broke off" not in text
 
 
+async def test_a_reason_an_older_node_cannot_read_is_still_said_clearly(pair, monkeypatch):
+    """The source says why it cannot read; a node of an earlier release refuses that entry."""
+
+    async def old(*args):
+        raise RuntimeError("ValueError: unsafe path in the copy: '../.opstend-error'")
+
+    monkeypatch.setattr(pair.b, "pull_volume_here", old)
+    with pytest.raises(RuntimeError) as told:
+        await pair.a.pull_volume("node-b", VOLUME, "node-a", {}, dict(INTO))
+    said = str(told.value)
+    assert "host-b runs an older version" in said and "on host-a" in said
+    assert "unsafe path" not in said
+
+
 # --- the keeping host ------------------------------------------------------------------
 
 

@@ -2359,7 +2359,8 @@ def test_the_preview_says_how_long_a_container_stands_for_its_copy():
     store.put("backup", BID, {**new_record(app()).model_dump(mode="json"), "state": "complete",
                               "volumes": [{"volume": "v", "name": "v", "bytes": 24_000_000_000}]})  # fmt: skip
     said = str(actions._pause(store, p, "Back up Notes"))
-    assert "about 10 minutes" in said
+    assert "about 10 minutes, going by the last backup (" in said
+    assert "up to" not in said
     store.put("workload", "notes", app())
     assert str(actions._pause(store, p, "Back up Notes")) == "Back up Notes"
 
@@ -2475,3 +2476,27 @@ def test_a_restore_keeps_where_and_how_the_application_is_reached_today():
 
     assert (back.runtime, back.guest) == (now.runtime, now.guest)
     assert back.listen_all is True and back.host_ports == {"80/tcp": 20000}
+
+
+@pytest.mark.parametrize("comes_back", [False, True])
+async def test_a_failed_backup_says_first_that_the_application_does_not_run(
+    monkeypatch, comes_back
+):
+    log = []
+    fake = containers(monkeypatch, log)
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+
+    async def start_all(runner, names, network="", check=True):
+        fake.up = comes_back
+
+    fake.start_all = start_all
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    with pytest.raises(RuntimeError) as told:
+        await backups.create(w, new_record(w), source, storage, puller(log, fail_on=1))
+    said = str(told.value)
+    assert "the connection broke" in said
+    assert said.startswith("The backup failed and Notes is not running now") != comes_back
+    if not comes_back:
+        assert "notes-db" in said and said.index("notes-db") < said.index("the connection broke")

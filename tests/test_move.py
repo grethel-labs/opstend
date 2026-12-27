@@ -237,6 +237,30 @@ async def test_a_failed_move_goes_back_to_the_old_host():
     assert position(log, "a: address add") < position(log, "a: podman start mqtt-broker")
 
 
+async def test_a_failed_move_does_not_claim_a_service_runs_that_does_not(monkeypatch):
+    log: list[str] = []
+
+    passes = []
+
+    async def pull(*args):
+        passes.append(1)
+        if len(passes) == 2:  # the service is stopped for this one
+            raise copying.Interrupted("the connection broke off")
+        return {"manifest": {}, "bytes": 0}
+
+    async def down(runner, names, **_kw):
+        return list(names)
+
+    monkeypatch.setattr(move, "_running", down)
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b"))
+    with pytest.raises(RuntimeError, match="was not seen running on the old host") as told:
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert "runs on the old host again" not in str(told.value)
+    assert "the connection broke off" in str(told.value)
+
+
 async def test_a_host_lost_for_the_last_copy_leaves_the_service_running_where_it_was():
     log: list[str] = []
     passes = []

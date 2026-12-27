@@ -312,3 +312,26 @@ async def test_a_node_of_an_earlier_version_is_told_to_update(said: str, raised:
     with pytest.raises(proxmox_lxc.LxcError, match=raised):
         await proxmox_lxc.ProxmoxLxcBackend().volume_exists(runner, "opstend-app-data")
     assert [q["action"] for q in runner.asked] == ["state"]  # nothing is changed
+
+
+class DoesNotStart(Runner):
+    """A server on which a container does not start; `gone`: it is not there at all."""
+
+    def __init__(self, gone: bool = False) -> None:
+        self.gone = gone
+
+    async def run(self, argv: list[str], **kwargs: Any) -> Result:
+        asked = json.loads(kwargs["input_data"])
+        if asked["action"] == "power":
+            return Result(argv, 1, "", "unable to get PID for CT 9000")
+        units = [] if self.gone else [{"unit": n, "status": "stopped", "address": ""}
+                                      for n in asked["names"]]  # fmt: skip
+        return Result(argv, 0, json.dumps({"units": units}), "")
+
+
+def test_a_restart_that_fails_is_not_reported_as_done() -> None:
+    backend = BACKEND
+    with pytest.raises(proxmox_lxc.LxcError, match=r"notes-db.*unable to get PID"):
+        asyncio.run(backend.restart(DoesNotStart(), ["notes-db"], check=False))
+    found = asyncio.run(backend.restart(DoesNotStart(gone=True), ["notes-db"], check=False))
+    assert found.code != 0, "a container that is gone is made again, as with Podman"

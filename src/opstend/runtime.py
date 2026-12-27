@@ -206,6 +206,7 @@ from opstend.workloads import (
     reviews,
     runtime_resume,
     subscribed,
+    transfer,
     upstream,
     uses,
 )
@@ -1717,6 +1718,20 @@ class Runtime:
             if resp.status_code == 503:  # it lost the source, or is busy
                 busy = copying.BUSY_HEADER in resp.headers
                 raise (copying.Busy if busy else copying.BrokenOff)(detail)
+            if transfer.ERROR in detail:  # an older node refuses the entry with the reason
+
+                def name(node_id: str) -> str:
+                    return str((self.store.get("node", node_id) or {}).get("name") or node_id)
+
+                raise RuntimeError(
+                    tr(
+                        "{source} could not read the data, and {target} runs an older version "
+                        "of OpsTend that cannot say why. Update {target} and try again, or read "
+                        "the reason in the log of OpsTend on {source}.",
+                        source=name(source),
+                        target=name(target),
+                    )
+                )
             raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result

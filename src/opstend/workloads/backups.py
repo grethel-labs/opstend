@@ -423,7 +423,7 @@ async def create(
             record.added_bytes = int(done.get("added_bytes", 0))
             if found is not None:
                 found += [dict(o) for o in done.get("orphans") or [] if isinstance(o, dict)]
-    except BaseException:
+    except BaseException as failed:
         if was_running and leave_stopped and copied:
             # It waited for a change that will not happen now.
             await inflight.to_the_end(_start(source.runner, w, check=False))
@@ -431,6 +431,23 @@ async def create(
             await inflight.to_the_end(delete(record, storage.runner, key if mirror else ""))
         except Exception as exc:  # the cause of the failure matters more
             log.warning("the half backup %s stays for now: %s", record.id, exc)
+        if was_running and not copied and isinstance(failed, Exception):
+            try:  # the start above says nothing: look whether it runs
+                down = await _running(source.runner, names, backend=backend)
+            except Exception as exc:  # the failure of the copy says what is wrong
+                down = []
+                log.warning("whether %s runs again is not known: %s", w.id, exc)
+            if down:
+                raise RuntimeError(
+                    tr(
+                        "The backup failed and {name} is not running now ({names}). Start it "
+                        "on its page; its log says why if it does not come up. The backup "
+                        "failed because: {reason}",
+                        name=w.name,
+                        names=", ".join(down),
+                        reason=str(failed),
+                    )
+                ) from failed
         raise
     record.volumes = list(copies.values())
     record.state = "complete"
