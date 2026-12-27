@@ -45,7 +45,7 @@ export function SaveBand({ values, unsent, stays, onSave, ...props }: Props) {
   const [carried, setCarried] = useState<string | null>(null);
   const typed = JSON.stringify(values ?? null);
   const lost = unsent ?? (carried === typed ? 0 : props.changes);
-  useLeaving(lost, props.summary ?? tn("{count} change, not saved", "{count} changes, not saved", lost), stays);
+  useLeaving(lost, props.summary ?? tn("{count} change, not saved", "{count} changes, not saved", lost), stays, props.onDiscard);
 
   const save = onSave && (async (): Promise<ActionResult> => {
     // A job that fails or is turned down took nothing: its values are only here again.
@@ -67,11 +67,12 @@ export function SaveBand({ values, unsent, stays, onSave, ...props }: Props) {
 }
 
 /** Sign the form in while leaving would lose something of it (../leave.ts). */
-function useLeaving(count: number, summary: string, stays: Props["stays"]) {
-  const form = useRef<Form>({ count, summary, stays: () => true });
+function useLeaving(count: number, summary: string, stays: Props["stays"], drop: () => void) {
+  const form = useRef<Form>({ count, summary, stays: () => true, drop });
   const home = useRef("");
   form.current.count = count;
   form.current.summary = summary;
+  form.current.drop = drop;
   form.current.stays = stays ?? ((hash) => pageOf(hash) === home.current);
   const holds = count > 0;
   useLayoutEffect(() => {

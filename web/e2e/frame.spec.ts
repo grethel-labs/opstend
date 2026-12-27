@@ -211,12 +211,17 @@ test("the end of a page stays free for Zorec's figure", async ({ page }) => {
   for (const [width, height] of [[1440, 900], [820, 1180], [844, 390], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await settled(page, "/infra");
-    const free = await page.evaluate(() => {
+    // Room is measured in the layout: Chromium scrolls to whole pixels only, so where the end
+    // of the page lands on the screen can be a fraction of a pixel off.
+    const { room, below } = await page.evaluate(() => {
       scrollTo(0, document.documentElement.scrollHeight);
-      const last = document.querySelector("main#main")!.lastElementChild!.getBoundingClientRect().bottom;
-      return (document.querySelector(".tabbar")?.getBoundingClientRect().top ?? innerHeight) - last;
+      const main = document.querySelector("main#main")!;
+      const end = main.getBoundingClientRect().bottom;
+      const bar = document.querySelector(".tabbar")?.getBoundingClientRect().height ?? 0;
+      return { room: end - main.lastElementChild!.getBoundingClientRect().bottom - bar, below: end - innerHeight };
     });
-    expect(free, `${width} × ${height}`).toBeGreaterThanOrEqual(96);
+    expect(room, `${width} × ${height}`).toBeGreaterThanOrEqual(96);
+    expect(below, `${width} × ${height}: the end of the page is reached`).toBeLessThan(1);
     expect(await page.evaluate(() => getComputedStyle(document.querySelector("main#main")!).getPropertyValue("--zorec-room"))).toMatch(/^\d+px$/);
   }
 });

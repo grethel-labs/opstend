@@ -146,7 +146,7 @@ from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import island as island_mode
-from opstend.selfmanage import own_update, resume
+from opstend.selfmanage import own_update, resume, start_check
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
@@ -2250,6 +2250,16 @@ class Runtime:
                 self.audit.record("opstend", "job.secrets_wait_over", job.target, job_id=job.id)
             if secrets_wait.says_waiting(job):
                 await self.engine.retime(job.id, job.not_before, "")
+            # Last, with no wait from here to the start: do the rules still want it?
+            try:
+                verdict = start_check.check(self.store, job, not reviews.old_nodes(self))
+            except Exception:
+                log.warning("the update rule of job %s cannot be read", job.id, exc_info=True)
+                continue
+            if verdict:
+                stop = self.engine.ask_again if verdict.ask else self.engine.withdraw
+                await stop(job.id, verdict.reason)
+                continue
             running.append(job)
             task = asyncio.create_task(self.engine.run(job.id))
             self._active[job.id] = (lane, touched, task)
