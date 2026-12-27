@@ -168,7 +168,7 @@ def test_controllers_on_the_server_are_said_and_a_person_approves():
 async def test_the_preview_names_those_controllers():
     assert UNTIL not in str(await preview_of(fleet("healthy"), PVE))
     text = str(await preview_of(fleet("down"), PVE))
-    assert UNTIL in text and ": a." in text
+    assert UNTIL in text and ": a" in text
 
 
 def test_a_computer_inside_a_virtual_machine_counts_with_it():

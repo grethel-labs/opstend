@@ -182,17 +182,24 @@ def describe(store: Any, host_id: str, name: str, anyway: bool = False, cut_off:
     machine = fleet.host_id(host_id)
     doc = store.get("host", host_id) or {}
     if doc.get("platform") == "proxmox" and not (machine != host_id and answers(store, machine)):
-        cannot = tr("Whether packages are being installed there right now cannot be checked.")
-        text = tr("{text}. {note}", text=text, note=cannot)
+        cannot = tr("Whether packages are being installed there right now cannot be checked")
+        text = _and(text, cannot)
     if inside := controllers_inside(store, host_id, _voters(store)):
         note = tr(
             "Controllers run on {name} as virtual machines or containers: {names}. Until they "
-            "are back, OpsTend can change nothing.",
+            "are back, OpsTend can change nothing",
             name=name,
             names=", ".join(inside),
         )
-        text = tr("{text}. {note}", text=text, note=note)
+        text = _and(text, note)
     return or_refused(store, host_id, text)
+
+
+def _and(text: str, note: str) -> str:
+    """The next sentence of a preview, which has no full stop at its end."""
+    if str(text).endswith("."):
+        return tr("{text} {note}", text=text, note=note)
+    return tr("{text}. {note}", text=text, note=note)
 
 
 def answers(store: Any, host_id: str) -> bool:
