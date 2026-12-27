@@ -11,6 +11,9 @@ noted first and is the only thing closed again.
 - `close`: remove the forwarder and what was opened for it.
 - `knock`: talk to the machine once, so that the neighbour table says who answered.
 - `look`: the firewall of this server, and the ports that rules of its own keep closed.
+- `node-open`, `node-close`: the same for the cluster port of a node in a virtual machine
+  here. It listens on a port from `NODE_PORTS` and lets only the addresses through that are
+  given; `workload` is the node's name. `open_port: false` leaves the firewall as it is.
 """
 
 from __future__ import annotations
@@ -34,13 +37,16 @@ from opstend.workloads.models import ID
 STORE = Path("/etc/opstend/guest-forwards.json")
 # (argv, standard input) -> standard output; raises `subprocess.CalledProcessError`.
 Run = Callable[..., str]
+# Where the cluster ports of nodes in virtual machines listen on their server.
+NODE_PORTS = range(47500, 47600)
+CLUSTER_PORT = 47471
 ZONE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 
 
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["open", "close", "knock", "look"]
+    action: Literal["open", "close", "knock", "look", "node-open", "node-close"]
     workload: str = Field(pattern=f"^{ID.pattern}$")
     port: int = Field(default=0, ge=0, le=65535)  # the service's own port
     listen: str = ""
@@ -48,11 +54,19 @@ class Request(BaseModel):
     target: str = ""
     target_port: int = Field(default=0, ge=0, le=65535)
     ports: list[int] = []  # look
+    sources: list[str] = []  # node-open: who may come through
+    taken: list[int] = []  # node-open: ports that applications here publish
+    open_port: bool = True  # node-open
 
     @field_validator("listen", "target")
     @classmethod
     def _address(cls, value: str) -> str:
         return str(ipaddress.IPv4Address(value)) if value else ""
+
+    @field_validator("sources")
+    @classmethod
+    def _sources(cls, value: list[str]) -> list[str]:
+        return [str(ipaddress.ip_address(a)) for a in value]
 
 
 def _run(argv: list[str], stdin: str | None = None) -> str:
@@ -238,8 +252,6 @@ def _open_port(run: Run, store: Path, key: str, listen: str, port: int) -> dict[
 
 
 def _start(run: Run, req: Request) -> None:
-    name = ingress.container_name(req.workload, req.port)
-    cfg = ingress.config_name(req.workload, req.port)
     text = ingress.config(
         "app",
         req.port,
@@ -247,6 +259,27 @@ def _start(run: Run, req: Request) -> None:
         req.target_port,
         bind=ingress.endpoint(req.listen, req.listen_port),
     )
+    _forwarder(
+        run,
+        ingress.container_name(req.workload, req.port),
+        ingress.config_name(req.workload, req.port),
+        text,
+        label=f"opstend.workload={req.workload}",
+        listen_port=req.listen_port,
+        target=(req.target, req.target_port),
+    )
+
+
+def _forwarder(
+    run: Run,
+    name: str,
+    cfg: str,
+    text: str,
+    *,
+    label: str,
+    listen_port: int,
+    target: tuple[str, int],
+) -> None:
     # The image first: a registry that cannot be reached leaves what runs as it is.
     if _says(run, ["podman", "image", "exists", ingress.IMAGE]) is None:
         run(["podman", "pull", "--quiet", ingress.IMAGE])
@@ -255,12 +288,12 @@ def _start(run: Run, req: Request) -> None:
     run(["podman", "secret", "create", cfg, "-"], text)
     # A port below 1024 needs the right to bind it, which only counts in the server's own
     # user namespace; above it the forwarder has a user namespace of its own.
-    low = req.listen_port < 1024
-    check = ["busybox", "nc", "-z", "-w", "2", req.target, str(req.target_port)]
+    low = listen_port < 1024
+    check = ["busybox", "nc", "-z", "-w", "2", target[0], str(target[1])]
     run([
         "podman", "run", "--detach", "--replace",
         "--name", name,
-        "--label", f"opstend.workload={req.workload}",
+        "--label", label,
         "--network", "host",
         "--cap-drop=ALL",
         "--cap-add=NET_BIND_SERVICE" if low else "--userns=auto",
@@ -275,6 +308,67 @@ def _start(run: Run, req: Request) -> None:
         ingress.IMAGE,
         "-db", "-f", ingress.CONFIG_PATH,
     ])  # fmt: skip
+
+
+def _node_names(node: str) -> tuple[str, str, str]:
+    """A node's forwarder, its configuration and the key of its firewall note."""
+    return f"opstend-node-{node}", f"opstend-node-{node}-config", f"node-{node}/{CLUSTER_PORT}"
+
+
+def _node_port(run: Run, req: Request, name: str) -> int:
+    """The port it has, as long as that is still free for it; else the first free one."""
+    listening = set()
+    for line in run(["ss", "-Htln"]).splitlines():
+        if len(words := line.split()) > 3:
+            listening.add(words[3].rpartition(":")[2])
+    if req.listen_port in NODE_PORTS and req.listen_port not in req.taken:
+        ours = _says(run, ["podman", "container", "exists", name]) is not None
+        if ours or str(req.listen_port) not in listening:
+            return req.listen_port
+    for port in NODE_PORTS:
+        if port not in req.taken and str(port) not in listening:
+            return port
+    raise RuntimeError(f"No port from {NODE_PORTS[0]} to {NODE_PORTS[-1]} is free here.")
+
+
+def _node_close(run: Run, store: Path, node: str) -> None:
+    name, cfg, key = _node_names(node)
+    _says(run, ["podman", "rm", "-f", "--time", "0", name])
+    _says(run, ["podman", "secret", "rm", cfg])
+    _shut(run, store, key)
+
+
+def _node_open(run: Run, store: Path, req: Request) -> dict[str, Any]:
+    if not (req.listen and req.target and req.sources):
+        raise ValueError("node-open needs listen, target and sources")
+    _on_libvirt(run, req.target)
+    name, cfg, key = _node_names(req.workload)
+    port = _node_port(run, req, name)
+    text = ingress.config(
+        "node",
+        CLUSTER_PORT,
+        req.target,
+        CLUSTER_PORT,
+        bind=ingress.endpoint(req.listen, port),
+        sources=tuple(req.sources),
+    )
+    _forwarder(
+        run,
+        name,
+        cfg,
+        text,
+        label=f"opstend.node={req.workload}",
+        listen_port=port,
+        target=(req.target, CLUSTER_PORT),
+    )
+    if req.open_port:
+        return {"port": port, **_open_port(run, store, key, req.listen, port)}
+    note = _read(store).get(key) or {}
+    return {
+        "port": port,
+        "firewall": firewall(run),
+        "opened": note.get("port") == port and note.get("listen") == req.listen,
+    }
 
 
 def _denied(run: Run, ports: list[int]) -> list[int]:
@@ -368,6 +462,11 @@ def handle(req: Request, run: Run = _run, store: Path = STORE) -> dict[str, Any]
     if req.action == "knock":
         _on_libvirt(run, req.target)
         _knock(req)
+        return {}
+    if req.action == "node-open":
+        return _node_open(run, store, req)
+    if req.action == "node-close":
+        _node_close(run, store, req.workload)
         return {}
     if not req.port:
         raise ValueError(f"{req.action} needs port")

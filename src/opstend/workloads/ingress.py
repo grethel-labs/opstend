@@ -53,11 +53,13 @@ def config(
     target_port: int = 0,
     proxy: str | None = None,
     bind: str = "",
+    sources: tuple[str, ...] = (),
 ) -> str:
     """The forwarder's configuration. It names the service and resolves it again when the
     service is made anew; for a service in a guest of its own, `address` is where the guest
     is (an address, never a name) and `target_port` the port it listens on there. A
-    forwarder in its host's own network listens on `bind` only ("address:port")."""
+    forwarder in its host's own network listens on `bind` only ("address:port"). With
+    `sources`, a connection from any other address is closed at once."""
     if address:
         ipaddress.ip_address(address)  # nothing else gets into the file
         server = f"{endpoint(address, target_port or port)} check"
@@ -67,6 +69,10 @@ def config(
         server += " send-proxy"  # the client's address, ahead of its bytes
     # On the server's own network the machine is one hop away: a client is told soon.
     connect = "3s\n  retries 1" if bind else "5s"
+    only = ""
+    if sources:
+        listed = " ".join(str(ipaddress.ip_address(a)) for a in sources)
+        only = f"\n  acl fleet src {listed}\n  tcp-request connection reject unless fleet"
     return f"""global
   nbthread 1
   maxconn 1024
@@ -82,7 +88,7 @@ resolvers podman
   hold valid 5s
 
 frontend ingress
-  bind {bind or f":{port}"}
+  bind {bind or f":{port}"}{only}
   default_backend service
 
 backend service
