@@ -64,7 +64,7 @@ async def pair(monkeypatch):
     a.raft.voters = b.raft.voters = ["node-a", "node-b"]
     for rt in (a, b):
         monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:me"])
-        rt.identity = SimpleNamespace(client_context=lambda: False)
+        rt.identity = SimpleNamespace(client_context=lambda node: False)
         for name in "ab":
             rt.store.put("node", f"node-{name}", {"id": f"node-{name}", "name": f"host-{name}"})
     node = Node(b)

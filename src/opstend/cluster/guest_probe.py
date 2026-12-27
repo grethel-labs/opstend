@@ -67,7 +67,9 @@ async def ask(rt: Runtime, server: str, node_id: str, address: str) -> bool | No
     if FEATURE not in (node.get("features") or []) or not url or rt.identity is None:
         return None
     try:
-        async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=30) as client:
+        async with httpx.AsyncClient(
+            verify=rt.identity.client_context(server), timeout=30
+        ) as client:
             resp = await client.post(f"{url}{PATH}", json={"node": node_id, "address": address})
         resp.raise_for_status()
         return resp.json().get("is") is True

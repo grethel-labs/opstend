@@ -88,7 +88,7 @@ from opstend.cluster.consensus import (
 )
 from opstend.cluster.enrollment import ClusterCA, EnrollmentError
 from opstend.cluster.node import STALE_KEY, Identity, cluster_app
-from opstend.cluster.peers import REMOVED, Connections
+from opstend.cluster.peers import REMOVED, Connections, is_revoked
 from opstend.cluster.remote import Machines
 from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
@@ -1246,7 +1246,7 @@ class Runtime:
         peers = json.loads(self.store.meta("peers") or "{}")
         if not leader or leader not in peers or self.identity is None:
             raise NotLeader(leader)
-        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=10) as c:
+        async with httpx.AsyncClient(verify=self.identity.client_context(leader), timeout=10) as c:
             resp = await c.post(f"{peers[leader]}{path}", json=body)
         if resp.status_code == 403:
             reason = str(resp.json().get("detail", ""))
@@ -1443,8 +1443,10 @@ class Runtime:
             setup.consume(self.data_dir)
         peers = {**json.loads(self.store.meta("peers") or "{}"), **cfg.cluster.peers}
         self.identity.post_quantum = self._post_quantum_between_nodes()
-        self._client_tls = self.identity.client_context()
-        self.raft.transport = HttpTransport(peers, self._client_tls, refused=self._refused)
+        self.identity.revoked = partial(is_revoked, self.store)
+        self.raft.transport = HttpTransport(
+            peers, self.identity.client_context, refused=self._refused
+        )
         host, _, port = cfg.listen.cluster.rpartition(":")
         connections = Connections()
         server = _QuietServer(
@@ -1519,7 +1521,9 @@ class Runtime:
         if node_id not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {node_id}")
         # The node only starts the update and answers; the job waits for the version.
-        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=120) as c:
+        async with httpx.AsyncClient(
+            verify=self.identity.client_context(node_id), timeout=120
+        ) as c:
             resp = await c.post(f"{peers[node_id]}/cluster/self-update", json={"version": version})
         resp.raise_for_status()
         result: dict[str, Any] = resp.json()
@@ -1577,7 +1581,7 @@ class Runtime:
         peers = json.loads(self.store.meta("peers") or "{}")
         if source not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {source}")
-        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=30) as c:
+        async with httpx.AsyncClient(verify=self.identity.client_context(source), timeout=30) as c:
             resp = await c.post(
                 f"{peers[source]}/cluster/volume/grant", json={"volume": volume, "node": target}
             )
@@ -1611,7 +1615,9 @@ class Runtime:
         timeout = httpx.Timeout(30, read=600, write=600)
         try:
             async with (
-                httpx.AsyncClient(verify=self.identity.client_context(), timeout=timeout) as client,
+                httpx.AsyncClient(
+                    verify=self.identity.client_context(source), timeout=timeout
+                ) as client,
                 client.stream(
                     "POST",
                     f"{peers[source]}/cluster/volume/export",
@@ -1694,7 +1700,9 @@ class Runtime:
         peers = json.loads(self.store.meta("peers") or "{}")
         if target not in peers or self.identity is None:
             raise RuntimeError(f"no cluster address for {target}")
-        async with httpx.AsyncClient(verify=self.identity.client_context(), timeout=7200) as c:
+        async with httpx.AsyncClient(
+            verify=self.identity.client_context(target), timeout=7200
+        ) as c:
             resp = await c.post(
                 f"{peers[target]}/cluster/volume/pull",
                 json={
@@ -1731,7 +1739,7 @@ class Runtime:
                 continue
             with contextlib.suppress(httpx.HTTPError):
                 async with httpx.AsyncClient(
-                    verify=self.identity.client_context(), timeout=10
+                    verify=self.identity.client_context(node_id), timeout=10
                 ) as c:
                     resp = await c.post(
                         f"{url}/cluster/join-token", json={"external": external, "trust": trust}
@@ -2060,7 +2068,7 @@ class Runtime:
         if strict == self.identity.post_quantum:
             return
         self.identity.post_quantum = strict
-        for ctx in (getattr(self, "_client_tls", None), self._cluster_config.ssl):
+        for ctx in (*self._peer_contexts(), self._cluster_config.ssl):
             if ctx is not None:
                 tlsgroups.cluster(ctx, strict)
         log.info("%s", tlsgroups.describe(strict, self._without_hybrid()))
@@ -2648,13 +2656,18 @@ class Runtime:
             self.removed = True
             log.warning("this node was removed from its cluster; it no longer takes part")
 
+    def _peer_contexts(self) -> list[ssl.SSLContext]:
+        """Those the consensus keeps for its connections to the other nodes."""
+        transport = self.raft.transport
+        return transport.contexts() if isinstance(transport, HttpTransport) else []
+
     def reload_tls(self) -> None:
         """Use a renewed certificate for new connections, without a restart."""
         if self.identity is None:
             return
         chain = (str(self.identity.path("node.crt")), str(self.identity.path("node.key")))
         for context in (
-            getattr(self, "_client_tls", None),
+            *self._peer_contexts(),
             getattr(getattr(self, "_cluster_config", None), "ssl", None),
         ):
             if context is not None:
@@ -2706,7 +2719,7 @@ class Runtime:
         if not leader or leader not in peers or self.identity is None:
             return None
         try:
-            context = self.identity.client_context()
+            context = self.identity.client_context(leader)
             async with httpx.AsyncClient(verify=context, timeout=10) as client:
                 answer = await bootgate.question(client, peers[leader], leader)
         except Exception as exc:  # asked again in a moment

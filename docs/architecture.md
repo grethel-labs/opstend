@@ -41,7 +41,10 @@ pinned host key (Linux); network devices are read through network sources.
 ## Cluster
 
 - **Raft** (`cluster/consensus.py`): leader election, log replication, snapshots,
-  single-member voter changes, non-voting learners.
+  single-member voter changes, non-voting learners. A node asks before it calls an
+  election, and no voter that hears a leader with a majority agrees: a node that moved
+  or has a broken link leaves the others as they are. Whoever answers for a node has to
+  show that node's certificate, whatever the address leads to.
 - **Votes** (`cluster/quorum.py`): in an even voter set the voter that got its vote
   last has half a vote, so a split never ties; a group decides with more than half of
   the weight. Every change of voters, or of who has the half vote, is checked so that

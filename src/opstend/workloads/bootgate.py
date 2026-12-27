@@ -21,6 +21,7 @@ import shlex
 import sqlite3
 import subprocess
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -190,6 +191,7 @@ async def moved(config_path: str) -> list[str]:
     import httpx
 
     from opstend.cluster.node import Identity
+    from opstend.cluster.peers import is_revoked
     from opstend.config import Config
 
     config = Config.load(config_path)
@@ -200,12 +202,14 @@ async def moved(config_path: str) -> list[str]:
     urls = others(saved, json.loads(saved.meta("peers") or "{}"), config.node.id)
     if not urls:
         return []
-    async with httpx.AsyncClient(verify=identity.client_context(), timeout=3) as client:
+    identity.revoked = partial(is_revoked, saved)
 
-        async def post(url: str) -> dict[str, Any]:
+    async def post(url: str) -> dict[str, Any]:
+        context = identity.client_context(urls[url])
+        async with httpx.AsyncClient(verify=context, timeout=3) as client:
             return await question(client, url, urls[url])
 
-        return await ask(post, list(urls)) or []
+    return await ask(post, list(urls)) or []
 
 
 def _run(argv: list[str]) -> tuple[int, str]:

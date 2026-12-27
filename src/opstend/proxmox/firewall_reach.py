@@ -234,9 +234,11 @@ async def sign_ins(rt: Any) -> tuple[dict[str, str], list[str]]:
     others = {str(n["id"]): str(n.get("name") or n["id"]) for n in rt.store.list("node")}
     others.pop(me, None)
 
-    async def ask(client: httpx.AsyncClient, node: str) -> dict[str, Any] | None:
+    async def ask(node: str) -> dict[str, Any] | None:
         try:
-            answer = await client.post(f"{peers[node]}{SIGN_INS}")
+            context = rt.identity.client_context(node)
+            async with httpx.AsyncClient(verify=context, timeout=ASK) as client:
+                answer = await client.post(f"{peers[node]}{SIGN_INS}")
             answer.raise_for_status()
             said = answer.json()["addresses"]
         except (KeyError, TypeError, ValueError, OSError, httpx.HTTPError) as exc:
@@ -244,8 +246,7 @@ async def sign_ins(rt: Any) -> tuple[dict[str, str], list[str]]:
             return None
         return said if isinstance(said, dict) else None
 
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=ASK) as client:
-        answers = await asyncio.gather(*(ask(client, node) for node in others))
+    answers = await asyncio.gather(*(ask(node) for node in others))
     for said in answers:
         for address, at in (said or {}).items():
             found[str(address)] = max(str(at), found.get(str(address), ""))

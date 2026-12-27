@@ -283,27 +283,28 @@ async def fetch(rt: Runtime) -> None:
     peers = json.loads(rt.store.meta("peers") or "{}")
     asked = [rt.raft.leader_id, *rt.raft.voters]
     sources = [p for p in dict.fromkeys(asked) if p and p != me and p in peers]
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=10) as client:
-        for kid in missing:
-            for source in sources:
-                sealing, kem_key = offer()
-                try:
+    for kid in missing:
+        for source in sources:
+            sealing, kem_key = offer()
+            try:
+                context = rt.identity.client_context(source)
+                async with httpx.AsyncClient(verify=context, timeout=10) as client:
                     answer = await client.post(
                         f"{peers[source]}/cluster/certificate/data-key",
                         json={"kid": kid, "sealing": sealing},
                     )
-                except httpx.HTTPError:
-                    continue
-                if answer.status_code != 200:
-                    continue
-                sealed = answer.json()["sealed"]
-                key = DataKey(open_sealed(certificates.private_key(rt.identity), sealed, kem_key))
-                if key.id != kid:
-                    log.error("%s sent another key than asked for", source)
-                    continue
-                rt.vault.add(key)
-                log.info("this node now holds a new data key")
-                break
+            except httpx.HTTPError:
+                continue
+            if answer.status_code != 200:
+                continue
+            sealed = answer.json()["sealed"]
+            key = DataKey(open_sealed(certificates.private_key(rt.identity), sealed, kem_key))
+            if key.id != kid:
+                log.error("%s sent another key than asked for", source)
+                continue
+            rt.vault.add(key)
+            log.info("this node now holds a new data key")
+            break
 
 
 def tidy(rt: Runtime) -> None:

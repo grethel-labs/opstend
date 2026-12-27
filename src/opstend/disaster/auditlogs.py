@@ -51,7 +51,9 @@ async def ask(rt: Runtime, node_id: str, size_only: bool = False) -> httpx.Respo
     peers = json.loads(rt.store.meta("peers") or "{}")
     if rt.identity is None or node_id not in peers:
         raise ConnectionError(f"{node_id} is not known")
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=TIMEOUT) as client:
+    async with httpx.AsyncClient(
+        verify=rt.identity.client_context(node_id), timeout=TIMEOUT
+    ) as client:
         return await client.post(f"{peers[node_id]}/cluster/audit", json={"size_only": size_only})
 
 

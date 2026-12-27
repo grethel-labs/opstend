@@ -13,6 +13,7 @@ import asyncio
 import base64
 import ssl
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 import httpx
@@ -232,7 +233,7 @@ class Machines(Mapping[str, Linux]):
         configured: dict[str, Linux],
         nodes: Callable[[], list[dict[str, Any]]],
         peers: Callable[[], dict[str, str]],
-        context: Callable[[], ssl.SSLContext] | None,
+        context: Callable[[str], ssl.SSLContext] | None,
     ) -> None:
         self.configured = configured
         self._nodes = nodes
@@ -256,7 +257,11 @@ class Machines(Mapping[str, Linux]):
                 adapter = Linux(
                     host_id,
                     node.get("address", ""),
-                    ClusterRunner(self._url_of(str(node["id"])), self._context, str(node["id"])),
+                    ClusterRunner(
+                        self._url_of(str(node["id"])),
+                        partial(self._context, str(node["id"])),
+                        str(node["id"]),
+                    ),
                     site=node.get("site", "default"),
                 )
                 self._cache[host_id] = adapter

@@ -210,7 +210,7 @@ async def _gets_through(rt: Runtime, node_id: str, url: str) -> bool:
     try:
         async with asyncio.timeout(3):
             _reader, writer = await asyncio.open_connection(
-                found.hostname, found.port, ssl=rt.identity.client_context()
+                found.hostname, found.port, ssl=rt.identity.client_context(node_id)
             )
         der = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
         return peer_from_der(der).node_id == node_id

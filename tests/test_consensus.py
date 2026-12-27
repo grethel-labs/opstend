@@ -3,7 +3,14 @@ import random
 
 import pytest
 
-from opstend.cluster.consensus import NotLeader, RaftConfig, RaftNode, Role
+from opstend.cluster.consensus import (
+    NotLeader,
+    RaftConfig,
+    RaftNode,
+    Role,
+    VoteRequest,
+    VoteResponse,
+)
 from opstend.core.store import Store
 
 
@@ -33,6 +40,9 @@ class Net:
         class T:
             async def vote(self, peer, req):
                 return await net.nodes[peer].handle_vote(req) if net.ok(me, peer) else None
+
+            async def pre_vote(self, peer, req):
+                return await net.nodes[peer].handle_pre_vote(req) if net.ok(me, peer) else None
 
             async def append(self, peer, req):
                 return await net.nodes[peer].handle_append(req) if net.ok(me, peer) else None
@@ -344,6 +354,9 @@ def slow_link(net, to: str, seconds: float, calls: list[str]):
             def __init__(self, inner, sender):
                 self.inner, self.sender = inner, sender
 
+            async def pre_vote(self, peer, req):
+                return await self.inner.pre_vote(peer, req)
+
             async def vote(self, peer, req):
                 return await self.inner.vote(peer, req)
 
@@ -520,8 +533,8 @@ async def test_a_controller_that_lent_its_vote_comes_back_from_a_snapshot_and_ca
 async def test_a_copy_older_than_the_loan_never_leads_and_loses_nothing(tmp_path):
     """OpsTend takes the snapshot only once the node's copy of the log says it lent its
     vote (`HostUpdates._ready_for_snapshot`). Even a copy from before that is not
-    counted: it may call elections and, with its higher term, make the leader step down
-    once, but it never leads, nobody votes for it, and nothing decided is lost."""
+    counted: it may try to stand, but it is asked about first, so it never leads, moves
+    no term, and nothing decided is lost."""
     clock, net, stores = cluster(3)
     await run(clock, net, 5)
     target = next(i for i in net.nodes if leaders(net)[0].id != i)
@@ -535,7 +548,7 @@ async def test_a_copy_older_than_the_loan_never_leads_and_loses_nothing(tmp_path
     for other in others:  # nobody reaches it, so it calls elections
         net.cut.add(frozenset((target, other)))
     await run(clock, net, 10)
-    assert node.term > term and node.role == Role.CANDIDATE
+    assert node.term == term, "nobody would vote for it, so it does not count up"
     for other in others:
         assert net.nodes[other].term == term, "its elections moved no voter's term"
     await leader.propose(put("decided", "while it was away"))
@@ -587,6 +600,9 @@ async def test_a_slow_member_does_not_delay_the_heartbeats_of_the_others():
     quick = leader.transport
 
     class Late:
+        async def pre_vote(self, peer, req):
+            return await quick.pre_vote(peer, req)
+
         async def vote(self, peer, req):
             return await quick.vote(peer, req)
 
@@ -634,6 +650,11 @@ def wired(net):
         class Wired:
             def __init__(self, me):
                 self.me = me
+
+            async def pre_vote(self, peer, req):
+                if not net.ok(self.me, peer):
+                    return None
+                return await net.nodes[peer].handle_pre_vote(decode(VoteRequest, through(req)))
 
             async def vote(self, peer, req):
                 if not net.ok(self.me, peer):
@@ -712,6 +733,9 @@ async def test_why_a_follower_gets_nothing_is_logged_once_per_cause(caplog):
     failing = {"on": True}
 
     class Broken:
+        async def pre_vote(self, peer, req):
+            return await quick.pre_vote(peer, req)
+
         async def vote(self, peer, req):
             return await quick.vote(peer, req)
 
@@ -890,3 +914,107 @@ async def test_no_two_leaders_and_no_lost_decision_while_voters_and_half_votes_c
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
+# -- a node that does not hear the leader leaves it alone -----------------------------
+
+
+def one_way_deaf(net, node_id: str):
+    """Messages to `node_id` are lost, its own arrive (#977: it moved to another address)."""
+
+    for sender, node in net.nodes.items():
+        if sender == node_id:
+            continue
+        inner = node.transport
+
+        class Lost:
+            def __init__(self, inner):
+                self.inner = inner
+
+            def __getattr__(self, kind):
+                async def send(peer, req):
+                    if peer == node_id:
+                        return None
+                    return await getattr(self.inner, kind)(peer, req)
+
+                return send
+
+        node.transport = Lost(inner)
+
+
+async def test_a_node_that_cannot_be_reached_does_not_disturb_the_leader():
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    moved = next(n for n in net.nodes if n != leader.id)
+    one_way_deaf(net, moved)
+    await run(clock, net, 60)
+    assert leaders(net) == [leader] and leader.term == term
+    assert net.nodes[moved].term == term, "it does not count its terms up either"
+
+
+async def test_a_node_back_from_a_split_does_not_cost_an_election():
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    away = next(n for n in net.nodes if n != leader.id)
+    for other in net.nodes:
+        if other != away:
+            net.cut.add(frozenset((away, other)))
+    await run(clock, net, 30)
+    net.cut.clear()
+    await run(clock, net, 5)
+    assert leaders(net) == [leader] and leader.term == term
+
+
+async def test_a_candidate_of_an_earlier_version_leaves_a_heard_leader_alone():
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    term = leader.term
+    old, other = [n for n in net.nodes.values() if n is not leader]
+    request = VoteRequest(term + 5, old.id, leader.last_index, leader.term_at(leader.last_index))
+    for voter in (leader, other):
+        assert not (await voter.handle_vote(request)).granted
+        assert voter.term == term
+
+
+async def test_a_leader_without_a_majority_does_not_keep_the_others_from_electing():
+    """It still reaches one voter, but it cannot decide anything: that one must be free
+    to make up a majority elsewhere."""
+    clock, net, _ = cluster(5)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    others = [n for n in net.nodes if n != leader.id]
+    kept, gone = others[0], others[3]
+    net.down.add(gone)
+    for other in others[1:3]:
+        net.cut.add(frozenset((leader.id, other)))
+    await run(clock, net, 30)
+    assert [n.id for n in leaders(net) if n.id != leader.id], "the three elect one"
+    assert kept in others
+
+
+async def test_a_voter_that_does_not_know_the_question_is_not_in_the_way():
+    """An update in progress: the others are of an earlier version."""
+    clock, net, _ = cluster(3)
+    await run(clock, net, 5)
+    leader = leaders(net)[0]
+    new = next(n for n in net.nodes.values() if n is not leader)
+    inner = new.transport
+
+    class AsOld:
+        def __getattr__(self, kind):
+            return getattr(inner, kind)
+
+        async def pre_vote(self, peer, req):
+            return VoteResponse(req.term - 1, True, req.history)  # what a 404 counts as
+
+    new.transport = AsOld()
+    net.down.add(leader.id)
+    other = next(n for n in net.nodes.values() if n not in (leader, new))
+    other._deadline = clock.t + 1000  # only the new one stands
+    await run(clock, net, 10)
+    assert new.role == Role.LEADER

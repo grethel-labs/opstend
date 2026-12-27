@@ -179,9 +179,11 @@ async def make(rt: Runtime) -> dict[str, Any]:
 async def _ask_leader(rt: Runtime, path: str, timeout: float = 60) -> httpx.Response | None:
     leader = rt.raft.leader_id
     peers = json.loads(rt.store.meta("peers") or "{}")
-    if rt.identity is None or leader == rt.config.node.id or leader not in peers:
+    if rt.identity is None or not leader or leader == rt.config.node.id or leader not in peers:
         return None
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=timeout) as client:
+    async with httpx.AsyncClient(
+        verify=rt.identity.client_context(leader), timeout=timeout
+    ) as client:
         return await client.post(f"{peers[leader]}{path}", json={})
 
 

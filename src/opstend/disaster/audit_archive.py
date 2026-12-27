@@ -190,7 +190,7 @@ async def _ask(rt: Runtime, node_id: str, job_id: str) -> dict[str, Any]:
         raise Stopped(tr("This machine cannot be reached."))
     try:
         async with httpx.AsyncClient(
-            verify=rt.identity.client_context(), timeout=outside.TIMEOUT
+            verify=rt.identity.client_context(node_id), timeout=outside.TIMEOUT
         ) as client:
             answer = await client.post(
                 f"{peers[node_id]}/cluster/audit/archive", json={"job": job_id}

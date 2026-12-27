@@ -76,6 +76,8 @@ class AppendRequest:
     entries: list[Entry]
     commit: int
     history: int = 0
+    # Whether the leader heard a majority lately (see `_led_by`).
+    majority: bool = True
 
 
 @dataclass
@@ -112,6 +114,7 @@ class ViewRequest:
 
 
 class Transport(Protocol):
+    async def pre_vote(self, peer: str, req: VoteRequest) -> VoteResponse | None: ...
     async def vote(self, peer: str, req: VoteRequest) -> VoteResponse | None: ...
     async def append(self, peer: str, req: AppendRequest) -> AppendResponse | None: ...
     async def snapshot(self, peer: str, req: SnapshotRequest) -> AppendResponse | None: ...
@@ -307,6 +310,8 @@ class RaftNode:
         # Whether a leader was really heard since this process started: the start above
         # only delays an election, it is no word from a leader (see `led_since_start`).
         self._led_since_start = False
+        self._leader_majority = True  # what the leader last said of itself
+        self._alone_since_said = False  # "no majority would vote for me" was logged
         self._lock = asyncio.Lock()
         self._bulk: dict[str, asyncio.Task[None]] = {}  # large messages under way
         self._flying: dict[str, asyncio.Task[None]] = {}  # answers still awaited
@@ -540,8 +545,60 @@ class RaftNode:
 
     # -- election --------------------------------------------------------
 
-    async def _elect(self) -> None:
+    async def _would_win(self) -> int | None:
+        """Ask first whether a majority would vote for this node, without counting the
+        term up (pre-vote): a node that merely does not hear the leader, after it moved
+        or behind a broken link, then leaves the others as they are. The term it asked
+        in where a majority said yes, else None.
+        """
         async with self._lock:
+            self.leader_id = None
+            self._deadline = self._new_deadline()
+            term = self.term
+            req = VoteRequest(
+                term + 1, self.id, self.last_index, self.term_at(self.last_index), self.history
+            )
+        asked = list(self.peers)
+        results = await asyncio.gather(
+            *(self._call(self.transport.pre_vote(p, req), peer=p) for p in asked)
+        )
+        newest = max((r.history for r in results if r is not None), default=0)
+        if newest > self.history:
+            await self._hear_of(newest)
+            return None
+        if self.term != term or self.leader_id is not None:
+            return None
+        granted = [self.id]
+        higher = term
+        for peer, resp in zip(asked, results, strict=True):
+            if resp is None or resp.history < self.history:
+                continue
+            if resp.granted:
+                granted.append(peer)
+            else:
+                higher = max(higher, resp.term)
+        if self.votes.decides(granted):
+            self._alone_since_said = False
+            return term
+        if higher > self.term:  # behind: catch up, and ask again later
+            await self._step_down(higher)
+        elif not self._alone_since_said:
+            self._alone_since_said = True
+            log.info("no word from a leader, and no majority would vote for this node")
+        return None
+
+    async def _elect(self) -> None:
+        asked_in = await self._would_win()
+        if asked_in is None:
+            return
+        async with self._lock:
+            # Asked outside the lock: a leader may have spoken meanwhile.
+            if self.leader_id is not None or self.role == Role.LEADER or self.outdated:
+                return
+            if self.term != asked_in:  # it voted for another one meanwhile
+                return
+            if self.id not in self.voters:
+                return
             # Every election moves the jobs of the old leader; say why there was one.
             what, at = self._arrived
             log.info(
@@ -553,7 +610,6 @@ class RaftNode:
             self.term += 1
             self.voted_for = self.id
             self.storage.save_state(self.term, self.id)
-            self.leader_id = None
             await self._set_role(Role.CANDIDATE)
             self._deadline = self._new_deadline()
             term = self.term
@@ -594,28 +650,58 @@ class RaftNode:
         self._append_local({"op": "noop"})
         await self._replicate()
 
+    def _led_by(self, candidate: str) -> bool:
+        """Whether a leader other than `candidate` was heard so lately that no election
+        is due, so that this node does not help to depose it. Not one that says it no
+        longer hears a majority: the others must be free to make one up.
+        """
+        soon = self.clock() - self.config.election_min
+        if self.role == Role.LEADER:
+            heard = [p for p in self.peers if self._heard.get(p, float("-inf")) > soon]
+            return self.votes.decides([self.id, *heard])
+        if self.leader_id in (None, candidate):
+            return False
+        return self._leader_majority and self._led_at > soon
+
+    async def _refused_for_history(self, req: VoteRequest) -> VoteResponse | None:
+        if req.history != self.history or self.outdated:
+            if req.history > self.known_history:
+                await self._hear_of(req.history)
+            return VoteResponse(self.term, False, self.known_history)
+        if req.candidate not in self.voters:
+            # Not a voter here: a node whose vote was taken away, or one that came
+            # back from a copy of its disk made while it had none. Its election must
+            # not unsettle a cluster that does not count it.
+            return VoteResponse(self.term, False, self.history)
+        return None
+
+    def _up_to_date(self, req: VoteRequest) -> bool:
+        mine = (self.term_at(self.last_index), self.last_index)
+        return (req.last_term, req.last_index) >= mine
+
+    async def handle_pre_vote(self, req: VoteRequest) -> VoteResponse:
+        """Whether this node would vote for that one. Nothing changes by being asked."""
+        async with self._lock:
+            if refused := await self._refused_for_history(req):
+                return refused
+            grant = (
+                req.term > self.term and self._up_to_date(req) and not self._led_by(req.candidate)
+            )
+            return VoteResponse(self.term, grant, self.history)
+
     async def handle_vote(self, req: VoteRequest) -> VoteResponse:
         async with self._lock:
-            if req.history != self.history or self.outdated:
-                if req.history > self.known_history:
-                    await self._hear_of(req.history)
-                return VoteResponse(self.term, False, self.known_history)
-            if req.candidate not in self.voters:
-                # Not a voter here: a node whose vote was taken away, or one that came
-                # back from a copy of its disk made while it had none. Its election must
-                # not unsettle a cluster that does not count it.
+            if refused := await self._refused_for_history(req):
+                return refused
+            if self._led_by(req.candidate):
+                # An earlier version asks without asking first: its term is ignored.
                 return VoteResponse(self.term, False, self.history)
             if req.term > self.term:
                 await self._step_down(req.term)
-            up_to_date = (req.last_term, req.last_index) >= (
-                self.term_at(self.last_index),
-                self.last_index,
-            )
             grant = (
                 req.term == self.term
                 and self.voted_for in (None, req.candidate)
-                and up_to_date
-                and req.candidate in self.voters
+                and self._up_to_date(req)
             )
             if grant:
                 self.voted_for = req.candidate
@@ -722,8 +808,9 @@ class RaftNode:
         entries, size = self._batch(nxt)
         prev = nxt - 1
         req = AppendRequest(
-            term, self.id, prev, self.term_at(prev), entries, self.commit_index, self.history
-        )
+            term, self.id, prev, self.term_at(prev), entries, self.commit_index, self.history,
+            self.has_quorum,
+        )  # fmt: skip
         await self._deliver_by_size(peer, size, self._send_entries(peer, req, nxt, size))
 
     def _batch(self, start: int) -> tuple[list[Entry], int]:
@@ -898,6 +985,7 @@ class RaftNode:
             if req.term > self.term or self.role != Role.FOLLOWER:
                 await self._step_down(req.term)
             self.leader_id = req.leader
+            self._leader_majority = req.majority
             self._led()
             self._deadline = self._new_deadline()
             if req.prev_index > self.last_index:

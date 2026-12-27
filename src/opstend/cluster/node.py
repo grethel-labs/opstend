@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import ssl
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -57,6 +57,7 @@ from opstend.cluster.peers import (
     Connections,
     Peer,
     is_revoked,
+    peer_context,
     restricted,
 )
 from opstend.cluster.transport import decode, decode_append, encode
@@ -87,6 +88,8 @@ class Identity:
         self.dir = data_dir / "cluster"
         # Between nodes only the post-quantum hybrid key exchange (see tlsgroups).
         self.post_quantum = post_quantum
+        # Whether a certificate was taken back (set by whoever knows the removals).
+        self.revoked: Callable[[Peer], bool] = lambda _: False
 
     @property
     def exists(self) -> bool:
@@ -143,10 +146,10 @@ class Identity:
         ctx.verify_mode = ssl.CERT_REQUIRED
         return tlsgroups.cluster(ctx, self.post_quantum)
 
-    def client_context(self) -> ssl.SSLContext:
-        ctx = ssl.create_default_context(cafile=str(self.path("ca.crt")))
+    def client_context(self, node_id: str) -> ssl.SSLContext:
+        """For connections to the node `node_id`, and to nobody else."""
+        ctx = peer_context(node_id, str(self.path("ca.crt")), lambda peer: self.revoked(peer))
         ctx.load_cert_chain(str(self.path("node.crt")), str(self.path("node.key")))
-        ctx.check_hostname = False
         return tlsgroups.cluster(ctx, self.post_quantum)
 
     async def join(self, token: str, node_id: str, info: dict[str, Any]) -> dict[str, Any]:
@@ -598,6 +601,12 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     def speaks_for_itself(request: Request, named: str) -> None:
         if caller(request).node_id != named:
             raise HTTPException(403, "a node speaks only for itself")
+
+    @app.post("/cluster/raft/pre-vote")
+    async def pre_vote(body: dict[str, Any], request: Request) -> dict[str, Any]:
+        asked = decode(VoteRequest, body)
+        speaks_for_itself(request, asked.candidate)
+        return encode(await rt.raft.handle_pre_vote(asked))
 
     @app.post("/cluster/raft/vote")
     async def vote(body: dict[str, Any], request: Request) -> dict[str, Any]:

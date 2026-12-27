@@ -62,7 +62,7 @@ def nobody_else_answers(monkeypatch):
         def identity_at(self, host, port):
             return None
 
-        def ask(self, url, node_id):
+        def ask(self, url, node_id, of):
             return None
 
     monkeypatch.setattr(guard, "ClusterNetwork", Nobody)
@@ -487,7 +487,7 @@ def test_the_restore_guard_refuses_in_the_app_too_in_the_readers_language(fresh,
         def identity_at(self, host, port):
             return None
 
-        def ask(self, url, node_id):
+        def ask(self, url, node_id, of):
             return {"known": True, "lost": False, "seen_seconds_ago": 999.0, "cluster": leads}
 
     monkeypatch.setattr(guard, "ClusterNetwork", Working)
