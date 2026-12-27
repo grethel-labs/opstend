@@ -3208,6 +3208,8 @@
  "Own mistake": "Eigener Fehler",
  "Own mistake noticed": "Eigenen Fehler bemerkt",
  "Packages": "Pakete",
+ "Packages on this computer were left half installed, and OpsTend could not finish them. Run “{command}” on it, then try again.": "Auf diesem Rechner sind Pakete nur halb installiert, und OpsTend konnte sie nicht fertig einrichten. Führe darauf „{command}“ aus und versuche es dann erneut.",
+ "Packages on this computer were left half installed. OpsTend finished them first.": "Auf diesem Rechner waren Pakete nur halb installiert. OpsTend hat sie zuerst fertig eingerichtet.",
  "Packages that no vulnerability data covers": "Pakete, die keine Schwachstellendaten abdecken",
  "Page read": "Gelesen",
  "Pages that failed: {pages}": "Fehlgeschlagene Seiten: {pages}",

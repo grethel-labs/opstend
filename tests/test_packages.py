@@ -1,0 +1,144 @@
+"""A package run outlives who asked for it, and a half installed computer is repaired
+(#970). The runs here are real processes without systemd."""
+
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from opstend import packages
+
+ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C"}
+
+
+@pytest.mark.parametrize(
+    ("command", "manager"),
+    [
+        ("apt-get -y -q -o Dpkg::Options::=--force-confold full-upgrade", "apt-get"),
+        ("apt-get -o DPkg::Lock::Timeout=600 install -y restic", "apt-get"),
+        ("apt-get -s -q full-upgrade", None),
+        ("apt-get update -q", None),
+        ("dnf -y upgrade", "dnf"),
+        ("zypper --non-interactive install nft", "zypper"),
+        ("apk add --no-cache restic", "apk"),
+        ("pacman -Syu --noconfirm", "pacman"),
+        ("pacman -S --needed restic", "pacman"),
+        ("pacman -Ss restic", None),
+        ("pacman -Q", None),
+        ("dpkg --audit", None),
+        ("dpkg --configure -a", "dpkg"),
+        ("podman ps", None),
+    ],
+)
+def test_which_commands_change_packages(command, manager):
+    assert packages.changes_packages(command.split()) == manager
+
+
+def ended(run_id, runs, within=10.0):
+    end = time.monotonic() + within
+    while time.monotonic() < end:
+        if (done := packages.result(run_id, runs)) is not None:
+            return done
+        time.sleep(0.05)
+    raise AssertionError("the run did not end")
+
+
+def test_a_run_goes_on_and_says_how_it_ended(tmp_path):
+    runs, run_id = tmp_path / "runs", packages.new_id()
+    code = "import sys, time; print('one'); time.sleep(0.5); print('two', file=sys.stderr); sys.exit(3)"
+    assert packages.start(run_id, [sys.executable, "-c", code], ENV, 60, runs, systemd=False)
+    assert packages.result(run_id, runs) is None
+    assert [r.id for r in packages.running(runs, active=lambda _: True)] == [run_id]
+    done = ended(run_id, runs)
+    assert (done.code, done.stdout.strip(), done.stderr.strip()) == (3, "one", "two")
+    assert runs.stat().st_mode & 0o777 == 0o700
+    assert (runs / run_id).stat().st_mode & 0o777 == 0o700
+    assert packages.running(runs, active=lambda _: True) == []
+    packages.forget(run_id, runs)
+    with pytest.raises(KeyError):
+        packages.result(run_id, runs)
+
+
+def test_a_run_past_its_limit_is_asked_to_stop_first(tmp_path):
+    runs, run_id = tmp_path / "runs", packages.new_id()
+    code = (
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGINT, lambda *_: (print('finished the package'), sys.exit(5)))\n"
+        "time.sleep(60)"
+    )
+    assert packages.start(run_id, [sys.executable, "-c", code], ENV, 1, runs, systemd=False)
+    done = ended(run_id, runs)
+    assert done.code == 5 and "finished the package" in done.stdout
+
+
+def test_an_id_is_checked(tmp_path):
+    for bad in ("../x", "a" * 31, "A" * 32, ""):
+        with pytest.raises(ValueError):
+            packages.result(bad, tmp_path)
+
+
+def test_the_unit_passes_the_environment_and_stops_gently(tmp_path):
+    run_id = packages.new_id()
+    command = packages.unit_command(
+        run_id, ["/usr/bin/apt-get", "-y", "upgrade"], ENV, 900, tmp_path
+    )
+    assert command[:2] == ["systemd-run", f"--unit=opstend-pkg-{run_id}"]
+    assert "--property=KillSignal=SIGINT" in command and "--property=RuntimeMaxSec=900" in command
+    assert "--setenv=LC_ALL=C" in command
+    assert command[command.index("--") + 1 :] == ["/usr/bin/apt-get", "-y", "upgrade"]
+    command = packages.unit_command(run_id, ["sh", "-c", "echo $HOME"], ENV, 900, tmp_path)
+    assert command[-1] == "echo $$HOME"
+
+
+def test_without_a_working_systemd_run_the_caller_runs_it_itself(tmp_path):
+    def refused(argv, **kw):
+        return subprocess.CompletedProcess(argv, 1, b"", b"no bus")
+
+    run_id = packages.new_id()
+    assert not packages.start(run_id, ["true"], ENV, 60, tmp_path, systemd=True, call=refused)
+    assert not (tmp_path / run_id).exists()
+
+
+def test_a_lock_somebody_holds_is_seen(tmp_path):
+    lock = tmp_path / "lock"
+    lock.touch()
+    assert not packages.lock_held([lock, tmp_path / "missing"])
+    hold = f"import fcntl,time; f=open({str(lock)!r},'rb+'); fcntl.lockf(f, fcntl.LOCK_EX); print(); time.sleep(30)"
+    other = subprocess.Popen([sys.executable, "-u", "-c", hold], stdout=subprocess.PIPE)
+    try:
+        other.stdout.readline()
+        assert packages.lock_held([lock])
+    finally:
+        other.kill()
+        other.wait()
+    assert not packages.lock_held([lock])
+
+
+def dpkg(audit: bytes, configure: int, ran: list):
+    def call(argv, **kw):
+        ran.append(argv)
+        if "--audit" in argv:
+            return subprocess.CompletedProcess(argv, 0, audit, b"")
+        return subprocess.CompletedProcess(argv, configure, b"", b"")
+
+    return call
+
+
+def test_a_half_installed_computer_is_repaired_and_says_so():
+    ran: list = []
+    said = packages.repair("apt-get", call=dpkg(b"half configured", 0, ran), held=lambda: False)
+    assert "half installed" in said and ran[-1][-2:] == ["--configure", "-a"]
+    assert packages.repair("apt-get", call=dpkg(b"", 0, ran), held=lambda: False) is None
+
+
+def test_a_repair_that_fails_names_the_command():
+    with pytest.raises(packages.NotRepaired, match="--configure -a"):
+        packages.repair("apt-get", call=dpkg(b"broken", 1, []), held=lambda: False)
+
+
+def test_nothing_is_repaired_while_somebody_else_works_on_the_packages():
+    ran: list = []
+    assert packages.repair("apt-get", call=dpkg(b"half", 0, ran), held=lambda: True) is None
+    assert ran == []

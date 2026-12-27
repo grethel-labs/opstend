@@ -3208,6 +3208,8 @@
  "Own mistake": "Error propio",
  "Own mistake noticed": "Error propio detectado",
  "Packages": "Paquetes",
+ "Packages on this computer were left half installed, and OpsTend could not finish them. Run “{command}” on it, then try again.": "En este equipo hay paquetes instalados a medias y OpsTend no ha podido terminarlos. Ejecuta en él «{command}» y vuelve a intentarlo.",
+ "Packages on this computer were left half installed. OpsTend finished them first.": "En este equipo había paquetes instalados a medias. OpsTend los ha terminado primero.",
  "Packages that no vulnerability data covers": "Paquetes que ningún dato de vulnerabilidades cubre",
  "Page read": "Leída",
  "Pages that failed: {pages}": "Páginas que fallaron: {pages}",
