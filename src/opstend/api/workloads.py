@@ -43,9 +43,9 @@ from opstend.workloads import (
     declined,
     first_start,
     guest_reach,
-    kept,
     holdback,
     host_ufw,
+    kept,
     manager,
     pending,
     redefine,
@@ -1175,7 +1175,7 @@ def routes(
     ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
         """`stage` for a name whose data was kept: the application as it was."""
         during_removal(req.id, record)
-        w, adapter_def, _, problems = await plan_again(record, req, found)
+        w, _, _, problems = await plan_again(record, req, found)
         if problems:
             raise HTTPException(409, joined(dict.fromkeys(problems), " "))
         blocked, used = uses.preview(rt, w)

@@ -10,6 +10,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core.jobs import TERMINAL
 from opstend.runtime import Runtime
+from test_remove_vm_app import World
 
 
 @pytest.fixture
@@ -151,9 +152,7 @@ def test_old_data_without_one_of_its_passwords_is_not_started(demo):
 
 def test_old_data_whose_computer_is_gone_is_refused(demo):
     before = removed_with_data(demo)
-    demo.portal.call(
-        demo.rt.write, {"op": "delete", "kind": "host", "id": before["host_id"]}
-    )
+    demo.portal.call(demo.rt.write, {"op": "delete", "kind": "host", "id": before["host_id"]})
     assert again(demo).status_code == 409
 
 
@@ -175,3 +174,16 @@ def test_while_a_node_is_older_the_old_data_is_left_alone(demo, monkeypatch):
     refused = again(demo)
     assert refused.status_code == 409 and "node-b" in refused.json()["detail"]
     assert demo.rt.store.get("workload", "safe") == before
+
+
+# -- what a removal on a real fleet notes ------------------------------------------------
+
+
+@pytest.mark.parametrize("runtime", ["proxmox-vm", "libvirt-vm"])
+async def test_a_removal_notes_what_it_keeps_and_a_purge_forgets_it(monkeypatch, runtime):
+    world = World(monkeypatch, runtime)
+    await world.remove(purge=False)
+    note = world.store.get("kept-data", "mqtt")
+    assert note["record"]["guest"] == world.guest and note["at"]
+    await world.remove(purge=True)
+    assert world.store.get("kept-data", "mqtt") is None

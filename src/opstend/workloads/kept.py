@@ -45,9 +45,8 @@ def holds(doc: dict[str, Any] | None) -> bool:
 
 async def remember(write: Write, store: Store, doc: dict[str, Any] | None) -> None:
     """Note `doc` before anything writes over it; does nothing where no data is kept."""
-    if not holds(doc):
+    if doc is None or not holds(doc):
         return
-    assert doc is not None
     before = store.get(KIND, doc["id"]) or {}
     at = before.get("at") if before.get("record") == doc else None
     data = {"id": doc["id"], "record": doc, "at": at or datetime.now(UTC).isoformat()}

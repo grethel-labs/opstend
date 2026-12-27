@@ -3913,13 +3913,13 @@ class LiveBackend:
             if not (opens := host_ufw.granted(job, w, asked)):
                 unapproved = True
                 continue
-            kept = await host_ufw.allow(self.linux[p["host"]].runner, w, opens)
+            left_open = await host_ufw.allow(self.linux[p["host"]].runner, w, opens)
             doc["opens"] = opens.model_dump()
             await self._save_workload(doc)
             opened.append(app)
-            if kept:
+            if left_open:
                 host = name_of(self.store, p["host"])
-                said.append(host_ufw.kept_text(host, w, kept))
+                said.append(host_ufw.kept_text(host, w, left_open))
         if unapproved:
             raise RuntimeError(
                 tr("A firewall is opened only where a person approves the job; nothing was.")
@@ -4143,12 +4143,12 @@ class LiveBackend:
                 if seen is not None:
                     from opstend.builder import trial as trials
 
-                    kept = trials.attachment(seen)
-                    if (kept.get("cause") or {}).get("kind") == "sockets_refused":
+                    seen_so = trials.attachment(seen)
+                    if (seen_so.get("cause") or {}).get("kind") == "sockets_refused":
                         # Restarts cannot help: without its socket it dies at every start.
                         with contextlib.suppress(Exception):  # the cause is said anyway
                             await self._power(wl, runner, "stop")
-                    raise StepFailed(message, {"trial": kept}) from exc
+                    raise StepFailed(message, {"trial": seen_so}) from exc
                 raise
             from opstend.workloads import updates
 
@@ -4251,9 +4251,9 @@ class LiveBackend:
                     )
                 )
         purge = bool(p.get("purge"))
-        kept = self.store.get("relocation", wl.id)
+        moved = self.store.get("relocation", wl.id)
         found: dict[str, Any] = {}
-        if purge and self.guests is not None and (wl.guest or kept):
+        if purge and self.guests is not None and (wl.guest or moved):
             # Everything that could stand in the way, before the first deletion.
             found = await self.guests("removal", {"workload": wl.id})
         machine = bool(found.get("machine"))
@@ -4300,7 +4300,7 @@ class LiveBackend:
             )
         if found.get("old") and self.guests is not None:
             await self.guests("drop_old", {"workload": wl.id})
-        elif not purge and kept and (record := removal.old_copy(self.store, wl)):
+        elif not purge and moved and (record := removal.old_copy(self.store, wl)):
             notes.append(
                 tr(
                     "The old copy from before the move is still kept on {host}.",
