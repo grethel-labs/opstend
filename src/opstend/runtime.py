@@ -90,7 +90,6 @@ from opstend.config import Config, read_secret
 from opstend.core import inflight
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
-    TERMINAL,
     ActionRegistry,
     Engine,
     Job,
@@ -473,6 +472,7 @@ class Runtime:
             self.registry,
             term=lambda: self.raft.term,
             is_leader=lambda: self.raft.role == Role.LEADER,
+            has_quorum=lambda: self.raft.has_quorum,
             writer=self.write,
         )
         self.engine.node_id = lambda: self.config.node.id
@@ -1184,6 +1184,8 @@ class Runtime:
         """Replicate a command. During a leader change, wait and retry for up to `patience` s."""
         if self.island.cut_off:  # cut off, also when it restarted as an island (see island)
             raise NotLeader(None)
+        if inflight.deposed():
+            raise NotLeader(None)  # what another leader has now says nothing from here
         command = wire.plain(command)  # refused here if it could not reach the other nodes
         command = holdback.trimmed(self, command)
         holdback.hold_back(self, command)
@@ -1634,6 +1636,7 @@ class Runtime:
         import_options: dict[str, Any],
     ) -> dict[str, Any]:
         """One try, with a ticket of its own: a ticket is good for one copy."""
+        await inflight.ours()  # a copy overwrites what is on the target
         try:
             return await self._pull_with_ticket(
                 target, volume, source, export_options, import_options
@@ -2141,14 +2144,6 @@ class Runtime:
     def _busy(self) -> set[str]:
         """What no new job may work on now: also what is being brought back."""
         return self._jobs_under_way() | self._reviving
-
-    def _drop_ended_elsewhere(self) -> None:
-        """Cancel what still waits for a job that a later leader has ended: its commands
-        are sealed, and while it is there nothing it touches is brought back."""
-        for job_id, (_lane, _touched, task) in self._active.items():
-            job = self.engine.get(job_id)
-            if job.state in TERMINAL and job.term < self.raft.term and not task.done():
-                task.cancel()
 
     def _interrupted(self) -> list[Job]:
         """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
@@ -3224,7 +3219,6 @@ class Runtime:
         """Tidy up after a node that stopped in the middle of a backup or restore."""
         if isinstance(self.backend, actions.LiveBackend):
             ops = self.backend.backup_ops()
-            self._drop_ended_elsewhere()
 
             def running() -> set[str]:
                 # A job of the leader before that is not taken up yet keeps what it
@@ -3232,10 +3226,16 @@ class Runtime:
                 taken = {x for j in self._interrupted() for x in self._touches(j)}
                 return self._jobs_under_way() | taken
 
-            await ops.recover(running(), running=running, held=self._reviving)
-            said = await ops.say_what_was_not_written_back()
-            if said:
-                await self.engine.explain(*said)
+            term = self.raft.term
+
+            def leads() -> bool:
+                return self.raft.role == Role.LEADER and self.raft.term == term
+
+            with inflight.led(leads, heard=lambda: self.raft.has_quorum):
+                await ops.recover(running(), running=running, held=self._reviving)
+                said = await ops.say_what_was_not_written_back()
+                if said:
+                    await self.engine.explain(*said)
 
     async def _survey_backups(self) -> None:
         """Find backups machines keep without a record there, also where no backup is

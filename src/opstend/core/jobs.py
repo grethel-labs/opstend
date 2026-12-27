@@ -383,6 +383,7 @@ class Engine:
         term: Callable[[], int] = lambda: 1,
         is_leader: Callable[[], bool] = lambda: True,
         writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None,
+        has_quorum: Callable[[], bool] = lambda: True,
     ) -> None:
         self.store = store
         self._writer = writer
@@ -390,6 +391,7 @@ class Engine:
         self.registry = registry
         self._term = term
         self._is_leader = is_leader
+        self._has_quorum = has_quorum
         self._listeners: list[Callable[[Job], Awaitable[None] | None]] = []
         self._locks: dict[str, asyncio.Lock] = {}
         self._running: dict[str, Job] = {}  # the jobs this node runs right now
@@ -874,7 +876,10 @@ class Engine:
             record = self._record(job.id) or {"key": secrets.token_hex(16), "machines": {}}
             self._records[job.id] = record
             commands = self._commands[job.id] = inflight.Commands(
-                key=record["key"], note=functools.partial(self._note, job.id)
+                key=record["key"],
+                note=functools.partial(self._note, job.id),
+                leads=lambda: not self._deposed(job),
+                heard=self._has_quorum,
             )
             token = inflight.CURRENT.set(commands)
             try:
@@ -889,6 +894,7 @@ class Engine:
                     return await self._ended(job)
             finally:
                 _settled(commands)
+                commands.leads = None  # the job's task is over, what it started is not held
                 inflight.CURRENT.reset(token)
                 self._running.pop(job.id, None)
                 self._tasks.pop(job.id, None)
@@ -1073,7 +1079,8 @@ class Engine:
                 continue
             if self._term() != job.term or not self._is_leader():
                 _settled(self._commands.get(job.id))
-                await self._abandoned(job)
+                with inflight.apart():  # the one thing still said of a job taken over
+                    await self._abandoned(job)
                 return job
             action = self.registry.get(step.action)
             again = step.started_at is not None  # it ran before, on a node that stopped
