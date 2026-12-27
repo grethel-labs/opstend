@@ -217,3 +217,16 @@ async def test_being_taken_over_ends_that_round_but_not_the_task_around_it():
         await Machine(log, "a").run(["podman", "rm", "x"])
     assert not log  # and here the background loop goes on
     assert asyncio.current_task().cancelling() == 0
+
+
+async def test_the_engine_tells_which_of_its_tasks_another_leader_overtook():
+    fleet = Moving("first")
+    job, task = await fleet.start()
+    assert not fleet.engine.taken_over(job.id)
+    fleet.term = 3  # led again here, after another node did
+    assert fleet.engine.taken_over(job.id) and not fleet.engine.taken_over("unknown")
+    before = fleet.mark()
+    task.cancel()  # what the runtime then does, so that nothing waits for it
+    await over(task)
+    assert fleet.since(before) == ([], [])
+    assert not fleet.engine.taken_over(job.id)

@@ -1183,6 +1183,11 @@ class Engine:
         """
         return self._term() != job.term or not self._is_leader()
 
+    def taken_over(self, job_id: str) -> bool:
+        """Whether a task here still runs a job that another leader has had since."""
+        job = self._running.get(job_id)
+        return job is not None and self._deposed(job)
+
     async def _rollback(
         self,
         job: Job,

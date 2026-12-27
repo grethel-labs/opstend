@@ -331,3 +331,17 @@ async def test_half_written_data_is_not_started_by_hand(monkeypatch, action):
     with pytest.raises(RuntimeError, match="Restore a backup"):
         await backend.call("workload.power", {"workload": "notes", "action": action})
     assert not [x for x in log if "podman start" in x or "podman restart" in x]
+
+
+async def test_a_task_that_another_leader_overtook_is_cancelled():
+    """A node that led before may still wait in such a task (a copy that never ends);
+    while it does, nothing is brought back once that node leads again."""
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.engine.taken_over = lambda job_id: job_id == "old"
+    for job_id in ("old", "mine"):
+        task = asyncio.create_task(asyncio.Event().wait())
+        rt._active[job_id] = ("x", frozenset(), task)
+    rt._drop_overtaken()
+    await asyncio.sleep(0)
+    assert rt._active["old"][2].cancelled() and not rt._active["mine"][2].done()
+    rt._active["mine"][2].cancel()

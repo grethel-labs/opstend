@@ -2145,6 +2145,13 @@ class Runtime:
         """What no new job may work on now: also what is being brought back."""
         return self._jobs_under_way() | self._reviving
 
+    def _drop_overtaken(self) -> None:
+        """Cancel what still waits for a job that another leader has had since: it can
+        do nothing any more, and while it is there nothing it touches is brought back."""
+        for job_id, (_lane, _touched, task) in self._active.items():
+            if self.engine.taken_over(job_id) and not task.done():
+                task.cancel()
+
     def _interrupted(self) -> list[Job]:
         """What the leader before was running and `_adopt_jobs` has not taken up yet. Its
         target is half made: no other job may work there."""
@@ -3226,6 +3233,7 @@ class Runtime:
                 taken = {x for j in self._interrupted() for x in self._touches(j)}
                 return self._jobs_under_way() | taken
 
+            self._drop_overtaken()
             term = self.raft.term
 
             def leads() -> bool:
