@@ -534,3 +534,47 @@ async def test_a_move_waits_while_either_machine_cannot_show_the_job_is_gone(mon
     )
     assert await ops._quiet(mark) is None
     assert asked == ["a", "b"]
+
+
+def policy_of(log, host, policy):
+    return [x for x in log if x.startswith(f"{host}: podman update --restart={policy}")]
+
+
+async def test_a_reboot_during_a_restore_starts_nothing_on_half_written_data(monkeypatch):
+    """podman-restart.service starts at boot what has the policy `always`, also a
+    container that was only created (#964)."""
+    log, _store, ops = setup(monkeypatch)
+    record = (await ops.backup("notes")).id
+    del log[:]
+    await ops.restore(record)
+    created = [x for x in log if x.startswith("a: podman create") and NAME in x]
+    assert created and all("--restart=no" in x for x in created)
+    given = first(log, f"a: podman update --restart=always {NAME}")
+    assert max(i for i, x in enumerate(log) if x.startswith("copy ")) < given
+
+
+@pytest.mark.parametrize(
+    ("phase", "host"), [(comeback.Phase.DOWN, "a"), (comeback.Phase.STARTED, "b")]
+)
+async def test_what_a_move_leaves_running_starts_again_after_a_reboot(monkeypatch, phase, host):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, phase)
+    del log[:]
+    await settled(store, ops)
+    assert policy_of(log, host, "always")
+
+
+async def test_one_brought_back_as_stopped_is_not_started_by_a_reboot(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    record = (await ops.backup("notes")).id
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes", host_id=doc["host_id"], before=doc, after=doc, was_running=False,
+        phase=comeback.Phase.STARTED, backup=record,
+    )  # fmt: skip
+    store.put("workload", "notes", doc | {"state": "updating"})
+    del log[:]
+    await ops.come_back(comeback.Action.RESTORE_BACKUP, mark)
+    assert first(log, f"a: podman update --restart=always {NAME}") < first(
+        log, f"a: podman update --restart=no {NAME}"
+    )

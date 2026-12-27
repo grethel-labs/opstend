@@ -167,6 +167,7 @@ class Host(Runner):
     def __init__(self, log, name, fail=""):
         super().__init__()
         self.log, self.name, self.fail = log, name, fail
+        self.removed = False
 
     async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
         line = " ".join(argv)
@@ -175,10 +176,12 @@ class Host(Runner):
         self.log.append(f"{self.name}: {line}")
         if self.fail and self.fail in line:
             raise RuntimeError("boom")
+        if argv[:2] == ["podman", "rm"]:
+            self.removed = True
         out = ""
         if "IDMappings" in line:
             out = json.dumps({"UidMap": ["0:2147483647:1884"]})
-        elif "State.Running" in line:
+        elif "State.Running" in line and not self.removed:
             out = "".join(f"{n}\ttrue\trunning\t0\t{{}}\t\n" for n in argv[4:])
         return Result(argv, 0, out, "")
 
@@ -475,3 +478,56 @@ async def test_a_move_says_when_it_touches_the_target_and_when_it_cannot_go_back
     assert position(log, "reached down") < position(log, "b: podman")
     assert position(log, "b: podman start mqtt-broker") < position(log, "reached started")
     assert position(log, "reached started") < position(log, "a: podman rm")
+
+
+async def test_no_restart_of_either_host_starts_a_second_copy_during_a_move():
+    """podman-restart.service starts every container with the policy `always` at boot,
+    also one only created or stopped by hand: neither side may have it while the other
+    one is the application (#953)."""
+    log, _stats = await run_move()
+    created = [line for line in log if line.startswith("b: podman create")]
+    assert created and all("--restart=no" in line for line in created)
+    assert (
+        position(log, "a: podman stop")
+        < position(log, "a: podman update --restart=no mqtt-broker")
+        < position(log, "b: podman start mqtt-broker")
+        < position(log, "b: podman update --restart=always mqtt-broker")
+    )
+
+
+async def test_a_failed_move_gives_the_old_host_its_restart_policy_back():
+    log: list[str] = []
+
+    async def pull(*args):
+        return {"manifest": {}, "bytes": 0}
+
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Host(log, "b", "podman start mqtt-broker"))
+    with pytest.raises(RuntimeError, match="runs on the old host again"):
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert position(log, "a: podman start mqtt-broker") < position(
+        log, "a: podman update --restart=always mqtt-broker"
+    )
+
+
+async def test_the_old_host_stays_down_while_a_started_copy_may_still_run():
+    log: list[str] = []
+
+    async def pull(*args):
+        return {"manifest": {}, "bytes": 0}
+
+    class Stays(Host):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "rm"]:
+                raise RuntimeError("the machine is gone")
+            if argv[:2] == ["podman", "start"]:
+                raise RuntimeError("the machine is gone")
+            return await super().run(argv, **kw)
+
+    w = workload()
+    source = move.Side("linux:a", "node-a", "10.0.0.1", Host(log, "a"))
+    target = move.Side("linux:b", "node-b", "10.0.0.2", Stays(log, "b"))
+    with pytest.raises(move.StillThere):
+        await move.move(w, w, source, target, [], {}, None, pull, settle=0)
+    assert not any(line.startswith("a: podman start") for line in log), log

@@ -4459,6 +4459,7 @@ class LiveBackend:
         )
         ops.built = self.images
         ops.guests = self.guests
+        ops.policy = self._restart_policy
         return ops
 
     def storage_nodes(self) -> dict[str, Any]:
@@ -4728,11 +4729,14 @@ class LiveBackend:
 
         try:
             stats = await moving.move(
-                wl, moved, source, target, devices, peers, self.vault, self.pull, reached=reached
-            )
+                wl, moved, source, target, devices, peers, self.vault, self.pull,
+                reached=reached, policy=self._restart_policy,
+            )  # fmt: skip
         except (Exception, asyncio.CancelledError) as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: the mark says what is left to do
+            if isinstance(exc, moving.StillThere):
+                raise  # the mark brings the old one back once the copy is gone
             failed = Workload.model_validate({**doc, "state": before})
             if isinstance(exc, asyncio.CancelledError):
                 failed.message = tr("Ended before the move was finished.")

@@ -43,7 +43,7 @@ from opstend.workloads.backups import KIND, Backup, BackupKind, Format, RestoreT
 from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import Environment, NetworkPolicy, Workload, WorkloadState
-from opstend.workloads.move import Pull, Side
+from opstend.workloads.move import Policy, Pull, Side, set_policy
 from opstend.workloads.plan import match_devices
 
 log = logging.getLogger("opstend.backups")
@@ -217,6 +217,8 @@ class BackupOps:
         self.built: Any = None
         # What makes and reaches the guests of VM runtimes, set by the backend.
         self.guests: Any = None
+        # Sets the restart policy of an application's containers, set by the backend.
+        self.policy: Policy = set_policy
         # Tells the job how far a long step is (a first start in a sandbox).
         self.say = say
         # Brings the access of nodes to secrets in OpenBao up to date at once: a sandbox's
@@ -1746,6 +1748,7 @@ class BackupOps:
                 devices,
                 peers,
                 start=record is None,
+                restart="always" if record is None else "no",
                 dns=side.dns,
             )
             begun = True
@@ -1755,6 +1758,7 @@ class BackupOps:
                     await _address(side.runner, "add", target.address)
                 key = await self.key(record.workload_id)
                 await backups.restore(record, target, side, storage, self.pull, key=key)
+                await self.policy(target, side.runner, backend.units(target), "always")
             else:
                 outcome = await trials.observe(target, side.runner, [])
                 if not outcome.ok:
@@ -1839,7 +1843,11 @@ class BackupOps:
         the one that is there. `missing`: the images were downloaded for this change."""
         if self.built is not None:  # images built from source come along first
             await self.built.ensure_workload(target, self.side(target.host_id or "")[0].host_id)
-        backend, plan, side = await self._prepared(target, missing=missing or back, start=False)
+        # Without `always` until the data is there: a restart of the computer must not
+        # start it on half written data.
+        backend, plan, side = await self._prepared(
+            target, missing=missing or back, start=False, restart="no"
+        )
         await backend_for(current).remove(current, side.runner, purge=False)
         await backend.execute(plan, side.runner, self.vault)
         if target.address:
@@ -1849,6 +1857,7 @@ class BackupOps:
         key = await self.key(record.workload_id)
         await comeback.advance(self.write, self.store, target.id, comeback.Phase.WRITING)
         await backups.restore(record, target, side, storage, self.pull, key=key)
+        await self.policy(target, side.runner, backend.units(target), "always")
         await self._pass_on(target)
         # What was written back is the old data again, or ran as what is new.
         after = comeback.Phase.DOWN if back else comeback.Phase.STARTED

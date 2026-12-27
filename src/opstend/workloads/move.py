@@ -9,6 +9,9 @@
 
 If anything fails, the target is cleaned up and the service runs on the source
 again, as before.
+
+No restart of either host starts a second copy: the target's containers are made without
+the restart policy `always`, the source's lose it when they stop.
 """
 
 from __future__ import annotations
@@ -34,6 +37,21 @@ log = logging.getLogger("opstend.move")
 
 # (target node, volume, source node, export options, import options) -> result
 Pull = Callable[[str, str, str, dict[str, Any], dict[str, Any]], Awaitable[dict[str, Any]]]
+
+
+# Sets the restart policy of an application's containers: with `always`, a host starts
+# them when it boots, also ones only created or stopped by hand.
+Policy = Callable[[Workload, Runner, list[str], str], Awaitable[None]]
+
+
+class StillThere(RuntimeError):
+    """The move failed, and the copy that was started on the new host may still be there:
+    the old one is not started beside it."""
+
+
+async def set_policy(w: Workload, runner: Runner, names: list[str], policy: str) -> None:
+    for name in names:
+        await backend_for(w).set_restart_policy(runner, name, policy)
 
 
 @dataclass
@@ -73,6 +91,7 @@ async def move(
     pull: Pull,
     settle: float = 3.0,
     reached: Callable[[str], Awaitable[None]] | None = None,  # a `comeback.Phase`
+    policy: Policy = set_policy,
 ) -> dict[str, Any]:
     """Move `current` (on source) to `moved` (on target). Returns what happened."""
     backend = backend_for(current)  # the source side
@@ -86,6 +105,7 @@ async def move(
         await _address(target.runner, "check", moved.address)
 
     begun = False  # whether anything of the new units may have been made
+    started = False  # whether the new units may have run
 
     async def clean_target() -> None:
         # Only what this move made itself, never on the host the application is on.
@@ -93,15 +113,15 @@ async def move(
             await there.remove(moved, target.runner, purge=True)
 
     try:
-        # A stopped application stays stopped there, also when that host restarts.
-        policy = "always" if was_running else "no"
+        # Without `always` until they are started: a restart of that host while the
+        # data is copied must not start them.
         plan = there.create_plan(
             moved,
             moved.bind(target.address),
             devices,
             peers,
             start=False,
-            restart=policy,
+            restart="no",
             dns=target.dns,
         )
         if reached is not None:
@@ -134,6 +154,7 @@ async def move(
             # Entry points first, so nothing new arrives while the services stop.
             for name in reversed(names):
                 await backend.stop(source.runner, [name], grace=30, timeout=90, check=True)
+            await policy(current, source.runner, names, "no")
         # A service that is slow to stop usually keeps answering until it does.
         halted_at = time.monotonic()
         stats["stop_s"] = round(halted_at - stopped_at, 1)
@@ -152,7 +173,9 @@ async def move(
         if moved.address:
             await _address(target.runner, "add", moved.address)
         if was_running:
+            started = True
             await there.start_all(target.runner, names, moved.network_name)
+            await policy(moved, target.runner, names, "always")
             await asyncio.sleep(settle)
             down = await _running(target.runner, names)
             if down:
@@ -172,12 +195,22 @@ async def move(
         async def way_back() -> None:
             try:
                 await clean_target()
+                if started and await there.states(target.runner, names, timeout=60, strict=True):
+                    raise StillThere(tr("The copy on the new host could not be removed."))
             except Exception as inner:  # the old host must get its service back
                 log.warning("removing %s from the new host failed: %s", current.id, inner)
+                if started:
+                    raise StillThere(
+                        tr(
+                            "The move failed, and the copy on the new host could not be "
+                            "removed. The old one starts as soon as that copy is gone."
+                        )
+                    ) from inner
             if current.address:
                 await _address(source.runner, "add", current.address, check=False)
             if was_running:
                 await backend.start_all(source.runner, names, current.network_name, check=False)
+                await policy(current, source.runner, names, "always")
 
         await inflight.to_the_end(way_back())
         if isinstance(exc, asyncio.CancelledError):

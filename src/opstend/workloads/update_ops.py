@@ -913,6 +913,9 @@ class UpdateOps(BackupOps):
         source = self.side(mark.host_id)[0]
         if action == comeback.Action.MOVE_FINISH:
             await backend_for(before).remove(before, source.runner, purge=False)
+            if mark.was_running:  # the job may have ended before it was given
+                there = self.side(mark.other)[0].runner
+                await self.policy(after, there, backend_for(after).units(after), "always")
             after.state = before.state
             after.message = tr("Moved.") if mark.was_running else tr("Moved while stopped.")
             after.i18n.pop("message", None)
@@ -933,6 +936,7 @@ class UpdateOps(BackupOps):
         if mark.was_running:
             backend = backend_for(before)
             await backend.start_all(source.runner, backend.units(before), before.network_name)
+            await self.policy(before, source.runner, backend.units(before), "always")
         before.message = tr(
             "The move was cut off. The application is on its old host, as before; move it again."
         )
@@ -972,6 +976,7 @@ class UpdateOps(BackupOps):
         backend, runner = backend_for(w), self.side(w.host_id or "")[0].runner
         for name in reversed(backend.units(w)):
             await backend.stop(runner, [name], grace=30, timeout=90, check=False)
+        await self.policy(w, runner, backend.units(w), "no")
 
     def _kept(self, outcome: trials.Outcome, target: Workload) -> dict[str, Any]:
         """What the job keeps of a copy that did not work (`trial.attachment`), with what
