@@ -18,8 +18,19 @@ def fleet(monkeypatch, *, seen=(NEW,), answering=(NEW,), level=None, network="19
              "mac": "52:54:00:aa:bb:cc"}  # fmt: skip
     docs = {
         "node": [
-            {"id": "server", "address": "10.0.0.1", "state": "healthy"},
-            {"id": "opr-mqtt", "address": OLD, "state": "down", "name": "mqtt"},
+            {
+                "id": "server",
+                "address": "10.0.0.1",
+                "state": "healthy",
+                "features": [follow.guest_probe.FEATURE],
+            },
+            {
+                "id": "opr-mqtt",
+                "address": OLD,
+                "state": "down",
+                "name": "mqtt",
+                "features": [follow.FEATURE],
+            },
         ],
         "workload": [{"id": "mqtt", "guest": guest}],
     }
@@ -40,7 +51,7 @@ def fleet(monkeypatch, *, seen=(NEW,), answering=(NEW,), level=None, network="19
 
     policy = Policy()
     if level:
-        policy.autonomy[Category.RESCHEDULE] = level
+        policy.autonomy[Category.ADDRESS] = level
     rt = SimpleNamespace(
         store=SimpleNamespace(
             list=lambda k: list(docs.get(k, [])),
@@ -124,7 +135,7 @@ async def test_nothing_is_proposed_without_reason(monkeypatch, given):
 async def test_a_change_that_keeps_happening_waits_for_a_person(monkeypatch):
     rt, jobs, _ = fleet(monkeypatch)
     for _ in range(follow.FLAPS):
-        rt.governor.spend(Category.RESCHEDULE, "node/opr-mqtt")
+        rt.governor.spend(Category.ADDRESS, "node/opr-mqtt")
         await follow._remember(rt, "opr-mqtt", OLD, NEW)
     await follow.tick(rt)
     assert step(jobs)[0].params[PERSON] is True
@@ -211,3 +222,24 @@ async def test_a_single_node_in_another_network_asks(monkeypatch):
     await follow.own(rt)
     one, auto = step(jobs)
     assert one.params[PERSON] is True and one.params["new"] == "192.168.7.9" and not auto
+
+
+async def test_a_node_of_an_earlier_version_is_not_followed(monkeypatch):
+    rt, jobs, _ = fleet(monkeypatch)
+    rt.store.get("node", "opr-mqtt")["features"] = []
+    await follow.tick(rt)
+    assert jobs == []
+    assert follow.too_old(rt, "opr-mqtt") == "opr-mqtt"
+
+
+@pytest.mark.parametrize(
+    ("stored", "level"),
+    [
+        ({"reschedule": "auto"}, "auto"),
+        ({"reschedule": "propose"}, "propose"),
+        ({"restart": "auto"}, "propose"),
+        ({"reschedule": "auto", "address": "observe"}, "observe"),
+    ],
+)
+def test_a_fleet_from_before_keeps_to_what_it_said_of_recovery(stored, level):
+    assert Policy(autonomy=stored).autonomy[Category.ADDRESS] == level

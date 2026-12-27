@@ -1,7 +1,7 @@
 """Following a node in a machine whose address changed (#923). The leader looks only where
 it misses such a node; what it finds becomes one job per node. That job runs by itself
-only where every check passes and the owner's rule for recovery allows it
-(`Category.RESCHEDULE`); anything doubtful waits for a person, whatever the rule says."""
+only where every check passes and the owner's rule for following addresses allows it
+(`Category.ADDRESS`); anything doubtful waits for a person, whatever the rule says."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend.cluster import addresses, guest_probe
+from opstend.cluster.own_address import FEATURE
 from opstend.core.jobs import PERSON, Job, JobError, Step
 from opstend.core.policy import Category, Verdict
 from opstend.i18n import tr
@@ -116,13 +117,22 @@ async def _look(rt: Runtime, workload: str, guest: dict[str, Any]) -> None:
     await _propose(rt, node_id, params, safe=safe)
 
 
+def _takes(rt: Runtime, node_id: str) -> bool:
+    """Whether the node takes a followed address over: an earlier version would write the
+    old one back once it leads."""
+    return FEATURE in ((rt.store.get("node", node_id) or {}).get("features") or [])
+
+
 def too_old(rt: Runtime, node_id: str) -> str:
-    """The server of a machine whose node is missed, where it cannot try addresses yet."""
+    """The node to update first before a missed machine's node can be followed, "" if
+    none: the machine's server cannot try addresses yet, or the node cannot take one."""
     for _, guest in _machines(rt):
         if guest["node"] == node_id and _missed(rt, node_id):
             server = rt.store.get("node", str(guest["server"])) or {}
             if guest_probe.FEATURE not in (server.get("features") or []):
                 return str(guest["server"])
+            if not _takes(rt, node_id):
+                return node_id
     return ""
 
 
@@ -132,7 +142,7 @@ async def tick(rt: Runtime) -> None:
         node_id = str(guest["node"])
         if not (_missed(rt, node_id) or _wish(rt, node_id, str(guest["address"]))):
             continue
-        if _open(rt, node_id):
+        if _open(rt, node_id) or not _takes(rt, node_id):
             continue
         try:
             await _look(rt, workload, guest)
@@ -195,7 +205,7 @@ def _open(rt: Runtime, node_id: str) -> bool:
 
 async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: bool) -> None:
     """The one job; by itself only where it is `safe` and the owner's rule says so."""
-    decision = rt.governor.decide(Category.RESCHEDULE, f"node/{node_id}", urgent=True)
+    decision = rt.governor.decide(Category.ADDRESS, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
         log.info("%s now answers at %s", one_line(node_id), one_line(params["new"]))
         return
@@ -211,7 +221,7 @@ async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: b
     await rt.engine.preview(
         Job(
             title="",
-            category=Category.RESCHEDULE.value,
+            category=Category.ADDRESS.value,
             target=f"node/{node_id}",
             requested_by="opstend",
             steps=[Step(action=ACTION, params=params)],
@@ -219,7 +229,7 @@ async def _propose(rt: Runtime, node_id: str, params: dict[str, Any], *, safe: b
         auto_approve=auto,
     )
     if auto:
-        rt.governor.spend(Category.RESCHEDULE, f"node/{node_id}")
+        rt.governor.spend(Category.ADDRESS, f"node/{node_id}")
 
 
 async def _reach(rt: Runtime, workload: str) -> None:

@@ -352,7 +352,7 @@ application can no longer be reached after the address changes.
 address by DHCP. When the address changes, the fleet follows: the machine's server must have
 seen the new address on the machine's network card, and the node must answer there with its
 own certificate and no longer at the old one. Within the same network this runs by itself,
-under the area **Moving to another machine** of Settings → Automation: set it to ask and the job waits for
+under the area **Follow a machine's new address** of Settings → Automation: set it to ask and the job waits for
 you. Another network, more than one candidate, repeated changes or an address you wrote into
 the node's configuration always wait for a person, and an address the fleet knows as
 something else is never taken over. The job points the fleet and the passed on ports at the

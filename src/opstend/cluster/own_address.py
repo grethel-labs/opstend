@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("opstend.guests")
 
+FEATURE = "follow-address"  # in a node's feature list: it takes a followed address over
 CONF = Path("/etc/opstend/opstend.yaml")
 OPSTEND = "/opt/opstend/current/bin/opstend"
 WRITTEN = "written-address"  # in the data directory: what the node had written last
@@ -58,6 +59,8 @@ class Request(BaseModel):
 
 
 def handle(req: Request, path: Path = CONF) -> dict[str, str]:
+    if path.is_symlink():
+        raise RuntimeError("the node's configuration is a link; it is not written through")
     text = path.read_text(encoding="utf-8")
     found = _LINE.search(text)
     if found is None:
@@ -71,8 +74,11 @@ def handle(req: Request, path: Path = CONF) -> dict[str, str]:
         return {"state": "by_hand", "file": value}
     start, end = found.span("value")
     part = path.with_name(path.name + ".part")
-    part.write_text(text[:start] + req.address + text[end:], encoding="utf-8")
     old = path.stat()
+    part.unlink(missing_ok=True)
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as out:
+        out.write(text[:start] + req.address + text[end:])
     os.chmod(part, old.st_mode & 0o7777)
     os.chown(part, old.st_uid, old.st_gid)
     part.replace(path)

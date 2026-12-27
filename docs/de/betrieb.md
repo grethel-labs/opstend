@@ -322,7 +322,7 @@ erreichbar.
 hat, bekommt ihre Adresse per DHCP. Ändert sie sich, folgt die Flotte: Der Server der
 Maschine muss die neue Adresse an ihrer Netzwerkkarte gesehen haben, und der Knoten muss dort
 mit seinem eigenen Zertifikat antworten und unter der alten nicht mehr. Im selben Netz läuft
-das von selbst, im Bereich „Umziehen auf einen anderen Rechner“ unter Einstellungen → Automatik: Stellst du ihn auf
+das von selbst, im Bereich „Neuer Adresse eines Rechners folgen“ unter Einstellungen → Automatik: Stellst du ihn auf
 Fragen, wartet der Auftrag auf dich. Ein anderes Netz, mehr als ein Kandidat, wiederholte
 Wechsel oder eine Adresse, die du in die Konfiguration des Knotens geschrieben hast, warten
 immer auf einen Menschen, und eine Adresse, die die Flotte als etwas anderes kennt, wird nie

@@ -316,7 +316,7 @@ altrimenti l’applicazione non sarà più raggiungibile quando l’indirizzo ca
 suo indirizzo via DHCP. Quando cambia, la flotta la segue: il server della macchina deve aver
 visto il nuovo indirizzo sulla sua scheda di rete, e il nodo deve rispondere lì con il
 proprio certificato e non più a quello vecchio. Nella stessa rete avviene da sé, nell’area
-«Spostamento su un'altra macchina» di Impostazioni → Automazione: se la imposti su chiedere, il lavoro ti aspetta.
+«Seguire il nuovo indirizzo di una macchina» di Impostazioni → Automazione: se la imposti su chiedere, il lavoro ti aspetta.
 Un’altra rete, più di un candidato, cambi ripetuti o un indirizzo che hai scritto nella
 configurazione del nodo aspettano sempre una persona, e un indirizzo che la flotta conosce
 come altro non viene mai adottato. Il lavoro punta la flotta e le porte inoltrate al nuovo

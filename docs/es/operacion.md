@@ -313,7 +313,7 @@ no, la aplicación dejará de estar accesible cuando la dirección cambie.
 dirección por DHCP. Si cambia, la flota la sigue: el servidor de la máquina debe haber visto
 la nueva dirección en su tarjeta de red, y el nodo debe responder allí con su propio
 certificado y ya no en la anterior. Dentro de la misma red esto ocurre solo, en el área
-«Traslado a otra máquina» de Ajustes → Automatización: si la pones en preguntar, la tarea te espera. Otra
+«Seguir la nueva dirección de un equipo» de Ajustes → Automatización: si la pones en preguntar, la tarea te espera. Otra
 red, más de un candidato, cambios repetidos o una dirección que escribiste en la
 configuración del nodo esperan siempre a una persona, y una dirección que la flota conoce
 como otra cosa nunca se adopta. La tarea dirige la flota y los puertos reenviados a la nueva

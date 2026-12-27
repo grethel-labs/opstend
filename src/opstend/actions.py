@@ -1960,7 +1960,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "cluster.follow_address": (
-            Category.RESCHEDULE,
+            Category.ADDRESS,
             lambda p: _follow_effect(store, p),
         ),
         "cluster.open_node_port": (

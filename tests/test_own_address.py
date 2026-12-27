@@ -105,3 +105,12 @@ async def test_what_could_not_be_brought_along_is_said(tmp_path, answer, note):
     rt, _ = node(tmp_path, answer)
     await own_address.keep(rt)
     assert rt.own_address_note == note
+
+
+def test_a_configuration_that_is_a_link_is_not_written_through(tmp_path):
+    target = write(tmp_path / "elsewhere", OLD)
+    link = tmp_path / "opstend.yaml"
+    link.symlink_to(target)
+    with pytest.raises(RuntimeError, match="link"):
+        run(link)
+    assert target.read_text() == CONF.format(OLD)

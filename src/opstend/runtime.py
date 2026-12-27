@@ -232,6 +232,7 @@ FEATURES = [
     "fence",
     guest_door.FEATURE,
     guest_probe.FEATURE,
+    own_address.FEATURE,
     releases.FEATURE,
     views.FEATURE,
     datakey.FEATURE,
