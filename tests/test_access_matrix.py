@@ -7,6 +7,7 @@ session never acts as an administrator and never decides.
 """
 
 import re
+import time
 
 import pytest
 from fastapi.routing import APIRoute
@@ -59,6 +60,13 @@ def accounts(monkeypatch):
     """A cluster whose accounts are checked like on a real system, with one
     administrator, "boss".
     """
+
+    # No job starts beside these checks: what runs keeps a record that goes when it ends,
+    # and the tests compare what is stored before and after their requests.
+    async def no_job(self):
+        return None
+
+    monkeypatch.setattr(Runtime, "dispatch", no_job)
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     app = build_app(rt)
     with TestClient(app):
@@ -68,6 +76,15 @@ def accounts(monkeypatch):
         monkeypatch.setattr(rt, "fresh", lambda: False)
         yield app, rt
         rt.demo = True
+
+
+def test_no_job_runs_beside_these_checks(accounts):
+    # A running job keeps a record of its own (`job_commands`) that goes when it ends:
+    # what the tests below compare would depend on when they look.
+    _app, rt = accounts
+    time.sleep(3)  # the app is up and dispatches every second or so
+    assert not rt._active
+    assert not [e for e in rt.audit.entries(limit=1000) if e["action"] == "job.start"]
 
 
 def required(route: APIRoute) -> set[str]:
