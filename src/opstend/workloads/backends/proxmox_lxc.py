@@ -89,6 +89,9 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
     """Why a Proxmox container cannot run `w` on `host`, every reason, plain words."""
     if not is_proxmox(host):
         return [tr("It is not a Proxmox VE server.")]
+    if w.listen_all:
+        # Its configuration is loaded through Podman (`entry.service`).
+        return [tr("The public entry does not run as a Proxmox container yet.")]
     probe = host_doc(store, host).get("probe") or {}
     if not probe:
         return [tr("OpsTend has not looked at the containers of this server yet.")]

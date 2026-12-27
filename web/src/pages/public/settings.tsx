@@ -112,8 +112,10 @@ function EntryNode({ entry: e, isAdmin, start }: { entry: Entry; isAdmin: boolea
         {e.own_image && <> · <span className="mono">{e.image}</span></>}
       </span>
       {e.own_image && <span className="muted">{t("OpsTend offers no updates for an image of your own: a newer one is your choice.")}</span>}
+      {e.never_loads && <Warning id={`${id}/never-loads`} name={t("This entry serves nothing")} testid="entry-never-loads" said={t("This entry runs as a Proxmox container, where it never loads its configuration. Move it to Podman: its certificates go with it.")} />}
       {isAdmin && (
         <div className="row public-actions">
+          {e.never_loads && e.state !== "moving" && <Button id={`${id}/to-podman`} name={t("Move to Podman")} small effect="change" call="POST /api/workloads/{}/relocate" onPress={() => start(() => api.post<Job>(`/api/workloads/${e.workload}/relocate`, { runtime: "podman" }))} />}
           <EntryImage id={`${id}/image`} entry={e} start={start} />
           <Button id={`${id}/remove`} name={t("Remove this entry")} small look="danger" effect="change" call="DELETE /api/public-entry/{}" onPress={() => start(() => api.del<Job>(`/api/public-entry/${e.workload}`))} />
         </div>
