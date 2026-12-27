@@ -234,8 +234,12 @@ async def _clean(
         return
     if decide(mark, store.get("workload", mark.id)) != Action.CLEAN:  # looked at again
         return
+    # A key of its own, as for every run: a later leader seals it before anything else.
+    mark = mark.model_copy(update={"key": secrets.token_hex(16)})
+    await put(write, mark)
     try:
-        await act(Action.CLEAN, mark)
+        with inflight.tagged(mark.key, False):
+            await act(Action.CLEAN, mark)
     except Exception:
         log.warning("the copy of %s stays for now", mark.id, exc_info=True)
         return

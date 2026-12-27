@@ -817,6 +817,9 @@ class UpdateOps(BackupOps):
         await comeback.settle(
             self.store, self.write, running, held, self._quiet, self.come_back, self._tell
         )
+        for mark in self.store.list(comeback.KIND):
+            if mark.get("cleanup") and self._left(str(mark["other"])):
+                await comeback.clear(self.write, str(mark["id"]))  # nothing to reach any more
         busy = running()
         for doc in self.store.list("workload"):
             ident = str(doc["id"])
@@ -968,12 +971,13 @@ class UpdateOps(BackupOps):
         before.remember_texts("message")
         await self._put(before)
 
-    async def _remove_copy(self, mark: comeback.Mark) -> None:
-        """What a cut-off move made on the other host goes, and is seen gone."""
+    async def _remove_copy(self, mark: comeback.Mark, *, data: bool = True) -> None:
+        """What a cut-off move made on the other host goes, and is seen gone. `data`: its
+        volumes too; kept where it may have been in use."""
         after = Workload.model_validate(mark.after)
         there = self.side(mark.other)[0]
         backend = backend_for(after)
-        await backend.remove(after, there.runner, purge=True)
+        await backend.remove(after, there.runner, purge=data)
         if await backend.states(there.runner, backend.units(after), timeout=60, strict=True):
             raise RuntimeError(tr("The copy on the new host could not be removed."))
         if after.address:
@@ -982,7 +986,14 @@ class UpdateOps(BackupOps):
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
         if action == comeback.Action.CLEAN:
-            await self._remove_copy(mark)
+            await self._remove_copy(mark, data=False)
+            said = tr(
+                "A copy left by a cut-off move on {host} was removed; its data there was "
+                "kept. Moving the application there again overwrites it.",
+                host=name_of(self.store, mark.other),
+            )
+            state = WorkloadState((self.store.get("workload", mark.id) or {})["state"])
+            await self._state(mark.id, state, said)
             return
         if action in (comeback.Action.MOVE_BACK, comeback.Action.MOVE_FINISH):
             await self._come_back_from_move(action, mark)

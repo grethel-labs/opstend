@@ -640,6 +640,9 @@ async def test_a_copy_left_on_the_other_host_is_removed_when_that_host_is_back(m
     away[0] = False
     await comeback.settle(store, ops.write, set, set(), quiet, ops.come_back, tell)
     assert [x for x in log if x.startswith("b: podman rm")]
+    # It may have run there for hours, over its fixed address: that data may be newer.
+    assert not [x for x in log if "volume rm" in x]
+    assert "kept" in store.get("workload", "notes")["message"]
     assert not [x for x in log if x.startswith("a: ")], "what runs is left alone"
     assert store.list(comeback.KIND) == []
     assert store.get("workload", "notes")["state"] == "running"
@@ -659,3 +662,30 @@ async def test_what_was_moved_there_meanwhile_is_not_taken_for_a_left_copy(monke
 
 async def _never(*_args):
     return False
+
+
+async def test_removing_a_left_copy_can_be_sealed_like_any_run(monkeypatch):
+    """A leader frozen while removing it must not remove, later, what a new move made."""
+    _log, store, ops = setup(monkeypatch)
+    moving(store, ops, comeback.Phase.DOWN)
+    restarted(store)
+    keys = []
+
+    async def quiet(mark):
+        return True
+
+    async def act(action, mark):
+        keys.append((mark.key, inflight.key(), store.list(comeback.KIND)[0]["key"]))
+
+    await comeback.settle(store, ops.write, set, set(), quiet, act, _never)
+    [(mine, tagged, stored)] = keys
+    assert mine and mine == tagged == stored
+
+
+async def test_no_note_stays_for_a_copy_on_a_machine_that_left_the_fleet(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    moving(store, ops, comeback.Phase.DOWN)
+    restarted(store)
+    store.delete("host", "linux:b")
+    await ops.recover(set())
+    assert store.list(comeback.KIND) == []
