@@ -577,6 +577,17 @@ def guest_addresses(ctx: Ctx) -> set[str]:
     return found
 
 
+def _answers(ctx: Ctx, ip: str) -> bool:
+    return "1 received" in ctx.run(["ping", "-c", "1", "-W", "1", ip], check=False)
+
+
+def check_free(ctx: Ctx, net: dict[str, Any], address: str) -> None:
+    """An address somebody typed: two machines with one address would break both."""
+    ip = address.split("/")[0]
+    if ip in guest_addresses(ctx) | {net["host"], net["gateway"]} or _answers(ctx, ip):
+        raise Refused(f"the address {ip} is already in use; choose another one")
+
+
 def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
     """The first address after the host's own that nobody uses: not in a guest's settings
     and not answering a ping."""
@@ -589,7 +600,7 @@ def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
         tried += 1
         if tried > 60:
             break
-        if ctx.run(["ping", "-c", "1", "-W", "1", str(ip)], check=False).count("1 received"):
+        if _answers(ctx, str(ip)):
             continue
         return f"{ip}/{net['prefix']}"
     raise Refused("no free address was found next to this server's own; name one")
@@ -685,6 +696,7 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
             problem = problem or i18n.said(exc)
     return {
         "proposed_address": proposed,
+        "proposed_gateway": str(net.get("gateway") or ""),
         "pve": ctx.pve.is_dir(),
         "node": node(ctx),
         "network": net,
@@ -852,7 +864,11 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
         template = template_name(ctx, req.template_storage)[1]
     vmid = pick_vmid(ctx, req)
-    address = free_address(ctx, net) if req.address == "auto" else req.address
+    if req.address == "auto":
+        address = free_address(ctx, net)
+    else:
+        address = req.address
+        check_free(ctx, net, address)
     gateway = req.gateway or net["gateway"]
     if not gateway:
         raise Refused("no gateway is known; name one")

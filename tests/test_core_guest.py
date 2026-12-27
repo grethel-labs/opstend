@@ -356,7 +356,7 @@ def test_the_probe_names_the_address_a_new_guest_would_get(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, proposed: str
 ):
     for name, value in (
-        ("host_network", lambda ctx, bridge: {"bridge": "vmbr0"}),
+        ("host_network", lambda ctx, bridge: {"bridge": "vmbr0", "gateway": "10.0.0.1"}),
         ("old_facts", lambda ctx: {}),
         ("data_size_gb", lambda facts: 8),
         ("rootdir_storage", lambda *a: "local"),
@@ -368,4 +368,24 @@ def test_the_probe_names_the_address_a_new_guest_would_get(
     ):
         monkeypatch.setattr(cg, name, value)
     ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path)
-    assert cg.probe(ctx, cg.Request(action="probe", mode=mode))["proposed_address"] == proposed
+    found = cg.probe(ctx, cg.Request(action="probe", mode=mode))
+    assert found["proposed_address"] == proposed
+    # an address typed in its place needs the gateway too
+    assert found["proposed_gateway"] == "10.0.0.1"
+
+
+@pytest.mark.parametrize("taken", ["10.0.0.1", "10.0.0.5", "10.0.0.7", "10.0.0.8"])
+def test_a_typed_address_that_is_in_use_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: str
+):
+    """The gateway, this server, a guest's own setting, and whatever answers a ping."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: {"10.0.0.7"})
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path),
+        state=tmp_path,
+        run=lambda argv, **_: "1 received" if argv[-1] == "10.0.0.8" else "0 received",
+    )
+    net = {"host": "10.0.0.5", "gateway": "10.0.0.1", "prefix": 24}
+    with pytest.raises(cg.Refused, match="already in use"):
+        cg.check_free(ctx, net, f"{taken}/24")
+    cg.check_free(ctx, net, "10.0.0.9/24")

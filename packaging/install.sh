@@ -564,8 +564,12 @@ fi
 # The address of the guest is said, and can be changed, before anything is made: it is set
 # fixed, so a router that hands it out by DHCP would give it away a second time.
 ask_address() {
+  FOUND=""; GUEST_GATEWAY=""
+  if PROBE="$(core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\"}")"; then
+    FOUND="$(printf '%s' "$PROBE" | field proposed_address)"
+    GUEST_GATEWAY="$(printf '%s' "$PROBE" | field proposed_gateway)"
+  fi
   [ -z "$GUEST_ADDRESS" ] || return 0
-  FOUND="$(core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\"}" | field proposed_address)" || FOUND=""
   [ -n "$FOUND" ] || return 0   # making it says what is wrong
   say "OpsTend's $GUESTKIND gets the fixed address $FOUND (free now). Pick one your router"
   say "does not hand out by itself; --guest-address sets it without this question."
@@ -592,8 +596,8 @@ if [ "$GUEST" = "yes" ]; then
   ask_address
   case "$GUEST_ADDRESS" in *[!0-9./]*) die "an address looks like 192.168.1.50/24" ;; esac
   say "making OpsTend's own $GUESTKIND (a few minutes)"
-  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s","address":"%s"}' \
-      "$GUESTKIND" "${SITE:-default}" "${GUEST_ADDRESS:-auto}" \
+  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s","address":"%s","gateway":"%s"}' \
+      "$GUESTKIND" "${SITE:-default}" "${GUEST_ADDRESS:-auto}" "$GUEST_GATEWAY" \
       | "$PREFIX/current/bin/opstend" core-guest)"; then
     URL="$(printf '%s' "$ANSWER" | field url)"
     say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
