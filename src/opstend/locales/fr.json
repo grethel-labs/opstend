@@ -1346,6 +1346,7 @@
  "Follow a machine's new address": "Suivre la nouvelle adresse d’une machine",
  "Follow new releases": "Suivre les nouvelles versions",
  "Follow the check": "Suivre la vérification",
+ "Follow the new address of {node}": "Suivre la nouvelle adresse de {node}",
  "Follow the steps below; OpsTend reads only what is shared with its own account.": "Suivez les étapes ci-dessous ; OpsTend ne lit que ce qui est partagé avec son propre compte.",
  "Follow-up questions in a conversation": "Questions de suivi dans une conversation",
  "Follow-up rounds after commands": "Tours supplémentaires après les commandes",

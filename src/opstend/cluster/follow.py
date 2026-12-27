@@ -233,7 +233,10 @@ async def _propose(
         )
     await rt.engine.preview(
         Job(
-            title="",
+            title=tr(
+                "Follow the new address of {node}",
+                node=(rt.store.get("node", node_id) or {}).get("name") or node_id,
+            ),
             category=Category.ADDRESS.value,
             target=f"node/{node_id}",
             requested_by="opstend",

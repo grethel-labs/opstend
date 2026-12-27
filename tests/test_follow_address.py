@@ -92,6 +92,7 @@ async def test_a_change_within_the_network_is_followed_by_itself(monkeypatch):
     one, auto = step(jobs)
     assert one.action == "cluster.follow_address" and auto
     assert one.params == {"node": "opr-mqtt", "workload": "mqtt", "old": OLD, "new": NEW}
+    assert jobs[0][0].title == "Follow the new address of mqtt"
     await follow.tick(rt)
     assert len(jobs) == 1  # one open job per node
 
