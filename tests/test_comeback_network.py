@@ -316,3 +316,18 @@ async def test_a_restart_brings_the_fixed_address_back(monkeypatch):
     await backend.call("workload.power", {"workload": "notes", "action": "restart"})
     taken = next(i for i, x in enumerate(log) if "service-address" in x)
     assert taken < next(i for i, x in enumerate(log) if "podman restart" in x)
+
+
+@pytest.mark.parametrize("action", ["start", "restart"])
+async def test_half_written_data_is_not_started_by_hand(monkeypatch, action):
+    log, store, backend = backend_with(monkeypatch, state="failed")
+    doc = store.get("workload", "notes")
+    mark = comeback.Mark(
+        id="notes", host_id=doc["host_id"], before=doc, after=doc, was_running=True,
+        phase=comeback.Phase.WRITING, asks=True,
+    )  # fmt: skip
+    store.put(comeback.KIND, "notes", mark.model_dump(mode="json"))
+    del log[:]
+    with pytest.raises(RuntimeError, match="Restore a backup"):
+        await backend.call("workload.power", {"workload": "notes", "action": action})
+    assert not [x for x in log if "podman start" in x or "podman restart" in x]

@@ -348,6 +348,13 @@ class BackupOps:
         )
         await self.save(record)
         before = WorkloadState(w.state)
+        copied = w
+        if record.partial:
+            backend = backend_for(w)
+            found_there = await backend.states(source.runner, backend.units(w))
+            if not any(c.running for c in found_there.values()):
+                # Half written data is not started for the sake of a copy of it.
+                copied = w.model_copy(update={"state": WorkloadState.STOPPED})
         # While it is stopped for the copy, the health watch must not "repair" it.
         await self._state(w.id, WorkloadState.BACKING_UP, w.message)
         # The backups recorded on that machine; it says what it holds besides them.
@@ -357,7 +364,7 @@ class BackupOps:
         try:
             key = await self.key(w.id, create=True)
             await backups.create(
-                w, record, source, storage, self.pull, leave_stopped, key, known, found
+                copied, record, source, storage, self.pull, leave_stopped, key, known, found
             )
             after = then or before
         except BaseException as exc:
@@ -1490,6 +1497,8 @@ class BackupOps:
         nothing_left = bool(kept) and len(
             await backups.missing_data(current, side.runner, kept)
         ) == len(kept)
+        if not nothing_left and comeback.half_written(self.store, current.id):
+            await self._make_again(current)
         safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)
         target = restored(current, record)
         # Readable before anything of the application is touched.
@@ -1497,6 +1506,16 @@ class BackupOps:
             if replacing is not None:
                 await replacing()
             return await self._restore_to(current, target, record, storage, safety, side)
+
+    async def _make_again(self, w: Workload) -> None:
+        """The containers of half written data were taken down: made again, not started,
+        since the copy of what is there now asks them whose the files are."""
+        backend = backend_for(w)
+        side = self.side(w.host_id or "")[0]
+        if await backend.states(side.runner, backend.units(w), strict=True):
+            return
+        backend, plan, side = await self._prepared(w, missing=True, start=False, restart="no")
+        await backend.execute(plan, side.runner, self.vault)
 
     async def _restore_to(
         self,

@@ -1879,6 +1879,7 @@
  "Its applications stop before the snapshot and start again after the check.": "Ses applications s'arrêtent avant l'instantané et redémarrent après la vérification.",
  "Its configuration files change": "Ses fichiers de configuration changent",
  "Its data is copied while it runs; it stops only for the last changes.": "Ses données sont copiées pendant qu'il fonctionne ; il ne s'arrête que pour les dernières modifications.",
+ "Its data may be half changed, so it is not started. Restore a backup.": "Ses données sont peut-être à moitié modifiées : elle n'est donc pas démarrée. Restaurez une sauvegarde.",
  "Its data was last refreshed {when} ({age}).": "Ses données ont été actualisées pour la dernière fois {when} ({age}).",
  "Its firewall is on, but none of its network cards uses it, so its rules are not applied.": "Son pare-feu est activé, mais aucune de ses cartes réseau ne l'utilise, donc ses règles ne sont pas appliquées.",
  "Its host answers. Move the application instead.": "Son hôte répond. Déplacez plutôt l'application.",

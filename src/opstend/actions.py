@@ -4324,10 +4324,15 @@ class LiveBackend:
         would start them at boot (also after a stop by hand); a start gives it back.
         """
 
+        from opstend.workloads import comeback
         from opstend.workloads.move import _address
 
         backend = backend_for(wl)
         names = backend.units(wl)
+        if what != "stop" and comeback.half_written(self.store, wl.id):
+            raise RuntimeError(
+                tr("Its data may be half changed, so it is not started. Restore a backup.")
+            )
         if what == "stop":
             # One by one in reverse start order (several names in one `podman stop` stop
             # at once: the application after its database), each with the grace time a

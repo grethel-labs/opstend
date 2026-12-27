@@ -689,3 +689,40 @@ async def test_no_note_stays_for_a_copy_on_a_machine_that_left_the_fleet(monkeyp
     store.delete("host", "linux:b")
     await ops.recover(set())
     assert store.list(comeback.KIND) == []
+
+
+class TakenDown(Updating):
+    """The containers of notes were removed: nothing can be asked about them. Made again,
+    they do not run until started."""
+
+    made: set[str] = set()
+    started = False
+
+    async def run(self, argv, **kw):
+        if argv[:2] in (["podman", "create"], ["podman", "run"]) and "--name" in argv:
+            self.made = {*self.made, argv[argv.index("--name") + 1]}
+        if argv[:2] == ["podman", "start"]:
+            self.started = True
+        if argv[:2] == ["podman", "inspect"] and argv[-1].startswith("notes-"):
+            if "State" in argv[3] and not self.started:
+                await super().run(argv, **kw)
+                rows = [f"{n}\tfalse\tcreated\t0\t{{}}\t\n" for n in argv[4:] if n in self.made]
+                return Result(argv, 0, "".join(rows), "")
+            if "State" not in argv[3] and argv[-1] not in self.made:
+                raise RuntimeError(f'no such object: "{argv[-1]}"')
+        return await super().run(argv, **kw)
+
+
+async def test_the_recommended_restore_works_once_the_containers_were_taken_down(monkeypatch):
+    log, store, ops = setup(monkeypatch)
+    good = (await ops.backup("notes")).id
+    half_written(store, ops, good)
+    side, _host = ops.side("linux:a")
+    object.__setattr__(side, "runner", TakenDown(log, "a"))
+    del log[:]
+    done = await ops.restore(good)
+    assert ops.record(done["safety_backup"]).partial, "what was there is kept"
+    assert store.get("workload", "notes")["state"] == "running"
+    # Nothing of the half written data is started for the safety copy.
+    written = max(i for i, x in enumerate(log) if x.startswith("copy "))
+    assert not [x for x in log[:written] if x.startswith("a: podman start")]
