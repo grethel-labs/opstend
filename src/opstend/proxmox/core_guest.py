@@ -41,6 +41,7 @@ import ipaddress
 import json
 import math
 import os
+import platform
 import re
 import secrets
 import shlex
@@ -86,7 +87,9 @@ PROOF_PATH = "/api/core/move/proof"
 BASE_ID = 100000  # where the user ids of an unprivileged container start on the host
 MAX_REQUEST = 65536
 CONFIG_FILES = ("opstend.yaml", "directory-ca.pem", "vpn.key")  # of /etc/opstend; secrets/ goes too
-TEMPLATE = re.compile(r"^debian-13-standard_[0-9.]+-[0-9]+_amd64\.tar\.zst$")
+TEMPLATE = re.compile(r"^debian-13-standard_[0-9.]+-[0-9]+_(amd64|arm64)\.tar\.zst$")
+# What Proxmox calls the processor's architecture, by what the system calls it.
+ARCH = {"x86_64": "amd64", "aarch64": "arm64"}
 
 Run = Callable[..., str]
 
@@ -461,6 +464,12 @@ def rootdir_storage(ctx: Ctx, wanted: str, need_gb: int) -> str:
     return str(usable[0]["storage"])
 
 
+def _fits(name: str) -> bool:
+    """A Debian 13 template for this server's processor."""
+    found = TEMPLATE.fullmatch(name)
+    return found is not None and found[1] == ARCH.get(platform.machine(), "amd64")
+
+
 def template_name(ctx: Ctx, wanted: str) -> tuple[str, str]:
     """(storage, volume id) of the Debian 13 template; it is downloaded when missing."""
     stores = [
@@ -477,15 +486,13 @@ def template_name(ctx: Ctx, wanted: str) -> tuple[str, str]:
         )
         for item in listed or []:
             name = str(item.get("volid", "")).split("/")[-1]
-            if TEMPLATE.fullmatch(name):
+            if _fits(name):
                 return store, str(item["volid"])
     store = stores[0]
     ctx.run(["pveam", "update"], timeout=300)
-    available = [
-        line.split()[-1]
-        for line in ctx.run(["pveam", "available", "--section", "system"]).splitlines()
-        if line.split() and TEMPLATE.fullmatch(line.split()[-1])
-    ]
+    # As JSON: the columns of `pveam available` differ between Proxmox versions.
+    offered = _json(ctx, ["pvesh", "get", f"/nodes/{node(ctx)}/aplinfo"]) or []
+    available = [name for item in offered if _fits(name := str(item.get("template", "")))]
     if not available:
         raise Refused("no Debian 13 template is on offer; check this server's internet access")
     pick = sorted(available)[-1]

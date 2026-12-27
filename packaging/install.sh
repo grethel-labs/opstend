@@ -499,7 +499,10 @@ if [ "$GUEST" = "yes" ]; then
     say "This server is not part of OpsTend yet: add it under Hosts after the setup."
     exit 0
   fi
-  say "the $GUESTKIND could not be made; setting OpsTend up on this server instead"
+  say "THE $GUESTKIND COULD NOT BE MADE. The reason is in the line above."
+  say "OpsTend is set up directly on this server instead: its web app, data and keys are"
+  say "here, not in a $GUESTKIND of their own. You can move it into one later, once the"
+  say "reason is gone (docs/core-in-container.md, \"Moving an existing installation\")."
   GUEST="no"
   systemctl enable -q opstend.service
   systemctl restart opstend.service

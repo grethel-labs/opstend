@@ -181,3 +181,39 @@ def test_the_request_and_the_settings_name_the_kind_of_guest():
         cg.Request.model_validate({"action": "create", "kind": "docker"})
     assert core_move.Settings(kind="vm").request("create")["kind"] == "vm"
     assert core_move.Settings().request("create")["kind"] == "container"
+
+
+def _templates(tmp_path: Path, calls: list[list[str]], arches: tuple[str, ...]) -> cg.Ctx:
+    """A server with no Debian template yet, answering as Proxmox VE does. The table of
+    `pveam available` got a third column (the architecture) in 9.3: a name is no longer the
+    last word of its line."""
+    offered = [f"debian-13-standard_13.6-1_{arch}.tar.zst" for arch in arches]
+
+    def run(argv: list[str], **_: object) -> str:
+        calls.append(argv)
+        if argv == ["hostname"]:
+            return "pve\n"
+        if argv[:2] == ["pveam", "available"]:
+            return "".join(f"system  {name}  {name.split('_')[-1][:5]}\n" for name in offered)
+        if argv[:3] == ["pvesh", "get", "/storage"]:
+            return '[{"storage": "local", "content": "vztmpl"}]'
+        if argv[:3] == ["pvesh", "get", "/nodes/pve/aplinfo"]:
+            return json.dumps(
+                [{"template": "debian-13-turnkey-openvpn_19.1.1-1_amd64.tar.zst"}]
+                + [{"template": name, "architecture": name.split("_")[-1][:5]} for name in offered]
+            )
+        return "[]"
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
+
+
+@pytest.mark.parametrize("machine,arch", [("x86_64", "amd64"), ("aarch64", "arm64")])
+def test_the_template_for_this_processor_is_found_whatever_columns_proxmox_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str, arch: str
+):
+    monkeypatch.setattr(cg.platform, "machine", lambda: machine)
+    calls: list[list[str]] = []
+    ctx = _templates(tmp_path, calls, ("amd64", "arm64"))
+    name = f"debian-13-standard_13.6-1_{arch}.tar.zst"
+    assert cg.template_name(ctx, "") == ("local", f"local:vztmpl/{name}")
+    assert ["pveam", "download", "local", name] in calls
