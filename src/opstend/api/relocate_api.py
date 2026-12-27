@@ -17,6 +17,7 @@ from opstend.onboarding import guests as adoption
 from opstend.onboarding import ssh as ssh_module
 from opstend.onboarding.ssh import SSHError
 from opstend.workloads import backends, relocate, relocate_job, relocate_offers
+from opstend.workloads.plan import read_only_stopped
 from opstend.workloads.models import Workload
 
 if TYPE_CHECKING:
@@ -132,15 +133,22 @@ def routes(
         params: dict[str, Any] = {"workload": w.id, "runtime": body.runtime}
         if body.hold_days is not None:
             params["hold_days"] = body.hold_days
+        # The preview says whether it stands meanwhile; the reason must not say otherwise.
+        reason = tr(
+            "The data is copied while the service is stopped: a Proxmox container cannot be "
+            "read while it runs. If anything fails, it runs in its old place again."
+        )
+        if not read_only_stopped(backends.backend_for(w)):
+            reason = tr(
+                "Data is copied while the service runs; it stops only for the last changes. "
+                "If anything fails, it runs in its old place again."
+            )
         return await job(
             relocate_job.ACTION,
             params,
             f"workload/{w.id}",
             s.user,
-            tr(
-                "Data is copied while the service runs; it stops only for the last changes. "
-                "If anything fails, it runs in its old place again."
-            ),
+            reason,
         )
 
     @app.post("/api/workloads/{workload_id}/relocate/back", tags=["Workloads"])
