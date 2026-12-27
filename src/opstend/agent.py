@@ -20,7 +20,7 @@ import re
 import shutil
 import socket
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +29,11 @@ from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
 from opstend.core.inflight import counted
+
+
+class _Copying(Exception):
+    """A start on data that a copy is writing into."""
+
 
 log = logging.getLogger("opstend.agent")
 
@@ -174,6 +179,9 @@ class Agent:
     # /etc/opstend/opstend.yaml (owned by root) to forbid them on this host.
     consoles: bool = True
     _registry: Registry | None = None
+    # By volume: the key of the job writing into it now, and the task that does. Held only
+    # while an import runs; a restart of the agent ends its writing processes too.
+    imports: dict[str, tuple[str, asyncio.Task[Any]]] = field(default_factory=dict)
 
     @property
     def registry(self) -> Registry:
@@ -282,6 +290,8 @@ class Agent:
                         timeout=30,
                     )
                     agent_rules.check_renamed(name, seen.code, seen.stdout)
+                if self.imports and await self._starts_on_a_copy(argv, runner):
+                    raise _Copying
                 stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
                 if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
                     runner = TrackedRunner(
@@ -310,6 +320,9 @@ class Agent:
             out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
         except (TimeoutError, CommandError):
             out = {"code": 124, "stdout": "", "stderr": "timed out"}
+        except _Copying:
+            log.warning("agent refused a start: a copy writes into its data")
+            out = {"error": str(inflight.copying_here()), "busy": True}
         except (PermissionError, ValueError, KeyError) as exc:
             log.warning("agent refused request: %s", exc)
             out = {"error": str(exc)}
@@ -324,6 +337,40 @@ class Agent:
         from opstend.workloads.plan import OPSTEND
 
         return [OPSTEND, f"volume-{direction}", volume]
+
+    async def _starts_on_a_copy(self, argv: list[str], runner: Runner) -> bool:
+        """Whether the command would start a container on data a copy is writing."""
+        found = agent_rules.starts(argv)
+        if found is None:
+            return False
+        containers, words = found
+        busy = set(self.imports)
+        if "*" in containers or busy & set(words):
+            return True
+        if not containers:
+            return False
+        look = "{{range .Mounts}}{{.Name}} {{end}}"
+        seen = await runner.run(
+            [argv[0], "container", "inspect", "--format", look, *containers],
+            check=False,
+            timeout=30,
+        )
+        return bool(busy & set(seen.stdout.split()))
+
+    async def _take_volume(self, volume: str, key: str) -> bool:
+        """One import writes a volume at a time. The same job asking again (its connection
+        to this node broke off) replaces its own: that one is ended, and its writing
+        process is gone before the new one begins. Anybody else is turned away."""
+        while held := self.imports.get(volume):
+            if not key or held[0] != key:
+                return False
+            if not held[1].cancelling():
+                held[1].cancel()
+            await asyncio.wait([held[1]])
+        task = asyncio.current_task()
+        assert task is not None  # noqa: S101 - we are in one
+        self.imports[volume] = (key, task)  # no await since it was seen free
+        return True
 
     async def _volume(
         self,
@@ -348,6 +395,34 @@ class Agent:
         if not 0 < size <= MAX_ANSWER:
             raise ValueError("invalid options size")
         options = await reader.readexactly(size)
+        if direction == "export":
+            await self._copy(direction, volume, options, reader, writer)
+            return
+        if not await self._take_volume(volume, str(req.get("key") or "")):
+            log.warning("agent volume import %s refused: one is under way", volume)
+            reply = {"error": str(inflight.copying_here()), "busy": True}
+            writer.write(json.dumps(reply).encode() + b"\n")
+            await writer.drain()
+            await _discard(reader, IMPORT_LINGER)
+            return
+        try:
+            await self._copy(direction, volume, options, reader, writer)
+        except asyncio.CancelledError:
+            writer.close()  # whoever sent it is answered by the end of the connection
+            raise
+        finally:
+            # After the writing process is gone: `_copy` waits for it in any case.
+            if self.imports.get(volume, ("", None))[1] is asyncio.current_task():
+                del self.imports[volume]
+
+    async def _copy(
+        self,
+        direction: str,
+        volume: str,
+        options: bytes,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+    ) -> None:
         log.info("agent volume %s %s started", direction, volume)
         proc = await asyncio.create_subprocess_exec(
             *self.volume_command(direction, volume),
@@ -568,6 +643,8 @@ class AgentRunner(Runner):
             raise ConnectionError("the agent closed the connection without an answer")
         data = json.loads(line)
         writer.close()
+        if data.get("busy"):
+            raise PermissionError(inflight.copying_here())
         if "error" in data:
             raise PermissionError(data["error"])
         result = Result(

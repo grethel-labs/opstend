@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.core import inflight
+from opstend.workloads import copying
 
 CHUNK = 256 * 1024
 
@@ -79,6 +80,8 @@ async def import_stream(
     if not line:
         raise ConnectionError("the agent closed the connection without an answer")
     data: dict[str, Any] = json.loads(line)
+    if data.get("busy"):  # another copy writes there: asked again later
+        raise copying.BrokenOff(inflight.copying_here())
     if "error" in data:
         raise RuntimeError(data["error"])
     return data

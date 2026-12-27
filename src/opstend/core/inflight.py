@@ -23,6 +23,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from opstend.i18n import tr
+
 log = logging.getLogger("opstend.inflight")
 
 MAJORITY_PAUSE = 0.2  # seconds between looks while the majority is not heard
@@ -128,6 +130,15 @@ def led(leads: Callable[[], bool], heard: Callable[[], bool]) -> Iterator[None]:
 _KEY: ContextVar[str] = ContextVar("command_key", default="")
 _STOPPABLE: ContextVar[bool] = ContextVar("command_stoppable", default=False)
 _KEEP: ContextVar[bool] = ContextVar("command_keep_result", default=False)
+
+
+def copying_here() -> str:
+    """Said where an application's data is being written by a copy, to whoever asks for a
+    second one or wants to start it meanwhile (`agent`)."""
+    return tr(
+        "The data of this application is being copied here right now. Try again once the "
+        "copy is done."
+    )
 
 
 def key() -> str:

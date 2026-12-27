@@ -85,7 +85,10 @@ class ClusterRunner(Runner):
         async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
             resp = await client.post(f"{url}/cluster/exec", json=body)
         if resp.status_code == 403:
-            raise PermissionError(resp.json().get("detail", "refused"))
+            detail = resp.json().get("detail", "refused")
+            if detail == str(inflight.copying_here()):  # in the reader's language
+                detail = inflight.copying_here()
+            raise PermissionError(detail)
         if resp.status_code == 503:  # its agent is restarting: like a node out of reach
             raise ConnectionError(resp.json().get("detail", "the node's agent did not answer"))
         resp.raise_for_status()

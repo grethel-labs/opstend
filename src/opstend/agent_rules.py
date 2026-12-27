@@ -932,6 +932,34 @@ def _mounted_volume(value: str) -> None:
 SET_ASIDE = "-opstend-aside"
 
 
+def starts(argv: list[str]) -> tuple[list[str], list[str]] | None:
+    """What a command would start: (the containers it names, the words of a `run`, by which
+    a volume it mounts is named). None: it starts nothing. "*" stands for all containers."""
+    if argv[:1] not in (["podman"], ["docker"]):
+        return None
+    args = argv[1:]
+    if args[:1] == ["--module"]:
+        args = args[2:]
+    elif args and args[0].startswith("--module="):
+        args = args[1:]
+    if args[:1] == ["container"]:
+        args = args[1:]
+    command, rest = (args[0], args[1:]) if args else ("", [])
+    if command == "run":
+        words = [w for a in rest for w in re.split(r"[=:,]", a)]
+        return volume_sources(argv), words
+    if command not in ("start", "restart"):
+        return None
+    if "-a" in rest or "--all" in rest:
+        return ["*"], []
+    names = [
+        a
+        for i, a in enumerate(rest)
+        if not a.startswith("-") and (i == 0 or rest[i - 1] not in ("-t", "--time"))
+    ]
+    return names, []
+
+
 def renamed(argv: list[str]) -> str | None:
     """The container a `podman rename` renames. The agent looks at its labels before
     running it (`check_renamed`)."""
