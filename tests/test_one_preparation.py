@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ BUSY = hostprep.PackageFailure.BUSY
 def quiet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hostprep, "PREPARE_LOCK", tmp_path / "lock")
     monkeypatch.setattr(hostprep, "BUSY_PAUSE", 0.01)
-    monkeypatch.setattr(hostprep, "IN_USE", lambda: False)
+    monkeypatch.setattr(hostprep, "in_use", lambda: False)
 
 
 def _only(tool: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -43,7 +44,7 @@ def test_a_second_preparation_touches_nothing(monkeypatch: pytest.MonkeyPatch):
 
 def test_dpkg_in_use_is_waited_for_before_anything_runs(monkeypatch: pytest.MonkeyPatch):
     _only("apt-get", monkeypatch)
-    monkeypatch.setattr(hostprep, "IN_USE", lambda: True)
+    monkeypatch.setattr(hostprep, "in_use", lambda: True)
     monkeypatch.setattr(hostprep, "_run", lambda argv: pytest.fail("ran"))
     with pytest.raises(hostprep.PackagePreparationError) as said:
         hostprep.install(["podman"])
@@ -58,6 +59,7 @@ def test_dpkg_in_use_is_waited_for_before_anything_runs(monkeypatch: pytest.Monk
         ("apk", "add", 99, "ERROR: Unable to lock database: Resource temporarily unavailable"),
         ("pacman", "-S", 1, "error: failed to init transaction (unable to lock database)"),
         ("dnf", "install", 1, "Failed to obtain the transaction lock (logged in as: root)."),
+        ("dnf", "install", 1, "error: can't create transaction lock on /var/lib/rpm/.rpm.lock"),
         ("zypper", "install", 7, "System management is locked by the application with pid 12"),
     ],
 )
@@ -135,3 +137,27 @@ async def test_a_waiting_job_can_be_ended():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
+
+
+def test_a_writer_holding_the_rpm_lock_is_seen(tmp_path: Path):
+    """dnf 5 does not say it: found in a Fedora container, where the install failed at
+    once with "Rpm transaction failed"."""
+    lock = tmp_path / ".rpm.lock"
+    lock.write_text("")
+    holder = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys,time\nf=open(sys.argv[1],'a')\n"
+            "fcntl.lockf(f,fcntl.LOCK_EX)\nprint('held',flush=True)\ntime.sleep(60)",
+            str(lock),
+        ],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        assert holder.stdout and holder.stdout.readline()
+        assert hostprep.rpm_writing((lock,))
+    finally:
+        holder.kill()
+        holder.wait()
+    assert not hostprep.rpm_writing((lock, tmp_path / "none"))

@@ -66,7 +66,7 @@ def no_package_manager_of_this_machine(monkeypatch):
 
     # No tmp_path here: tests decide by whether they asked for one (test_entry_trust.py).
     monkeypatch.setattr(hostprep, "PREPARE_LOCK", Path("/dev/null/packages.lock"))
-    monkeypatch.setattr(hostprep, "IN_USE", lambda: False)
+    monkeypatch.setattr(hostprep, "in_use", lambda: False)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

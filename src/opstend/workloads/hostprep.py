@@ -13,10 +13,11 @@ import fcntl
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from enum import IntEnum
 from pathlib import Path
 
@@ -103,12 +104,33 @@ PREPARE_LOCK = Path("/run/opstend-packages.lock")
 # zypper says it with its exit status; dnf waits by itself.
 BUSY_SAID = re.compile(
     rb"Could not get lock|Unable to acquire the dpkg frontend lock|[Uu]nable to lock database"
-    rb"|Failed to obtain the transaction lock"
+    rb"|Failed to obtain the transaction lock|can't create transaction lock"
 )
 ZYPPER_LOCKED = 7
 BUSY_PAUSE = 5.0
-# Whether dpkg or apk is at work on this computer right now.
-IN_USE = packages.lock_held
+# What rpm locks while it changes packages. dnf 5 fails at once on it and says why only
+# in its own log, so the lock itself is looked at.
+RPM_LOCKS = (Path("/usr/lib/sysimage/rpm/.rpm.lock"), Path("/var/lib/rpm/.rpm.lock"))
+
+
+def rpm_writing(locks: Sequence[Path] = RPM_LOCKS) -> bool:
+    """Whether somebody changes rpm packages. Only looks, and only for a writer: a
+    query holds a read lock."""
+    asked = struct.pack("hhqqi0q", fcntl.F_RDLCK, os.SEEK_SET, 0, 0, 0)
+    for path in locks:
+        try:
+            with path.open("rb") as f:
+                answer = fcntl.fcntl(f, fcntl.F_GETLK, asked)
+        except OSError:
+            continue
+        if struct.unpack_from("h", answer)[0] != fcntl.F_UNLCK:
+            return True
+    return False
+
+
+def in_use() -> bool:
+    """Whether dpkg, apk or rpm is at work on this computer right now."""
+    return packages.lock_held() or rpm_writing()
 
 
 @contextlib.contextmanager
@@ -126,7 +148,7 @@ def only_one() -> Iterator[None]:
                 fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise PackagePreparationError(PackageFailure.BUSY) from None
-        if IN_USE():
+        if in_use():
             raise PackagePreparationError(PackageFailure.BUSY)
         yield
     finally:
@@ -191,7 +213,7 @@ def install(wanted: list[str], failure: PackageFailure = PackageFailure.INSTALL)
                 try:
                     _run([*argv, *wanted])
                 except (subprocess.CalledProcessError, OSError) as exc:
-                    if _locked_out(tool, exc):
+                    if _locked_out(tool, exc) or (tool == "dnf" and rpm_writing()):
                         raise PackagePreparationError(PackageFailure.BUSY) from None
                     raise PackagePreparationError(failure) from None
                 return f"{' and '.join(wanted)} installed"
