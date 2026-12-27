@@ -473,3 +473,33 @@ async def test_a_refused_restart_is_not_taken_for_one_that_happened():
     with pytest.raises(packages.Busy, match="installing or updating"):
         await hostpower.start(store, write, "host", "job", before, refused)
     assert written == ["put", "delete"]
+
+
+@pytest.mark.parametrize("comes_back", ["boot-2", "boot-1"])
+async def test_a_node_back_under_another_boot_is_not_waited_for(monkeypatch, comes_back):
+    """A computer that lost power closes no connection: its new boot id says that the
+    command is over. Under the same one it is waited for as before."""
+    boots = iter(["boot-1", None])
+    released = asyncio.Event()
+
+    async def answer(request):
+        body = json.loads(request.content)
+        if body["argv"][0] == "cat":
+            now = next(boots, comes_back)
+            if now is None:  # off
+                raise httpx.ConnectTimeout("off", request=request)
+            return httpx.Response(200, json={"code": 0, "stdout": now + "\n", "stderr": ""})
+        await released.wait()
+        return httpx.Response(200, json={"code": 0, "stdout": "done", "stderr": ""})
+
+    runner = node(monkeypatch, answer)
+    runner.look = 0.02
+    asked = asyncio.create_task(runner.run(["apk", "upgrade"], timeout=3600))
+    if comes_back == "boot-2":
+        with pytest.raises(ConnectionError, match="restarted while"):
+            await asyncio.wait_for(asked, 5)
+    else:
+        await asyncio.sleep(0.2)
+        assert not asked.done()
+        released.set()
+        assert (await asked).stdout == "done"

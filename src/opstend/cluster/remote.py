@@ -22,6 +22,8 @@ from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.core import inflight
 from opstend.core.inflight import counted
+from opstend.hostpower import BOOT_ID
+from opstend.i18n import tr
 
 ASK = 5.0  # seconds to reach a node, or to hear what runs there
 
@@ -88,8 +90,7 @@ class ClusterRunner(Runner):
             body["anyway"] = True
         package = packages.changes_packages(argv) is not None
         try:
-            async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
-                resp = await client.post(f"{url}/cluster/exec", json=body)
+            resp = await self._post(url, body, limit)
         except httpx.TransportError as exc:
             if not package or isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
                 raise  # never sent
@@ -113,6 +114,52 @@ class ClusterRunner(Runner):
         if check and result.code != 0 and not result.stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
+
+    # Commands that may take longer than this are watched for a restart of their computer,
+    # looked at this often.
+    watched = 120.0
+    look = 30.0
+
+    async def _post(self, url: str, body: dict[str, Any], limit: float) -> httpx.Response:
+        """Send a command and wait for its answer. A computer that lost power answers
+        nothing and closes nothing: the wait would last as long as the command may take.
+        Once it is back under another boot id, the command is certainly over."""
+        async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
+            sent = asyncio.ensure_future(client.post(f"{url}/cluster/exec", json=body))
+            if limit <= self.watched:
+                return await sent
+            restarted = asyncio.ensure_future(self._restarted())
+            try:
+                await asyncio.wait({sent, restarted}, return_when=asyncio.FIRST_COMPLETED)
+                if sent.done():
+                    return sent.result()
+                raise ConnectionError(
+                    tr("The computer restarted while this command ran on it, which ended it.")
+                )
+            finally:
+                for task in (sent, restarted):
+                    task.cancel()
+
+    async def _restarted(self) -> None:
+        """Returns once the computer runs under another boot id than at the first look."""
+        first = None
+        while True:
+            now = await self._boot()
+            if first and now and now != first:
+                return
+            first = first or now
+            await asyncio.sleep(self.look)
+
+    async def _boot(self) -> str | None:
+        """The boot id of the node's computer; None while it does not say."""
+        body = {"argv": ["cat", BOOT_ID], "env": {}, "timeout": 10, "stdin": None}
+        try:
+            async with httpx.AsyncClient(verify=self._context(), timeout=15) as client:
+                resp = await client.post(f"{self._url()}/cluster/exec", json=body)
+            data = resp.json() if resp.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            return None
+        return str(data.get("stdout") or "").strip() or None
 
     # Seconds to get back to a node that restarts while a package run is waited for.
     rejoin = 300.0

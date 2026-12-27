@@ -4431,6 +4431,7 @@
  "The command under way on a machine is stopped, and the job ends shortly.": "Der laufende Befehl auf einem Rechner wird angehalten, der Auftrag endet gleich.",
  "The command {command} is removed": "Der Befehl {command} entfällt",
  "The commented example": "Das kommentierte Beispiel",
+ "The computer restarted while this command ran on it, which ended it.": "Der Rechner wurde neu gestartet, während dieser Befehl darauf lief; damit ist er beendet.",
  "The configuration does not send {addresses} through the VPN. Add your network to the allowed IPs of this client on your WireGuard server.": "Die Konfiguration leitet {addresses} nicht durch das VPN. Ergänze dein Netz in den erlaubten IPs dieses Clients auf deinem WireGuard-Server.",
  "The configuration file of {node} says {address}; the node is still reached at its recorded address.": "In der Konfigurationsdatei von {node} steht {address}; erreicht wird der Knoten weiter unter seiner eingetragenen Adresse.",
  "The configuration is too large.": "Die Konfiguration ist zu groß.",
