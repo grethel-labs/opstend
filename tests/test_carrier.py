@@ -39,9 +39,9 @@ def test_only_the_recorded_server_may_run_openbao_as_a_managed_node(rt, bao):  #
 def test_the_join_code_is_only_given_at_the_servers_own_door(rt):  # noqa: F811
     body = {"node": "node-pve", "address": "192.0.2.5"}
     good = {carrier.HEADER: carrier.key(rt.data_dir)}
-    with TestClient(build_app(rt), client=("192.0.2.9", 5000)) as outside:
-        assert outside.post(PATH, json=body, headers=good).status_code == 403
     with TestClient(build_app(rt), client=("127.0.0.1", 5000)) as here:
+        outside = TestClient(here.app, client=("192.0.2.9", 5000))
+        assert outside.post(PATH, json=body, headers=good).status_code == 403
         assert here.post(PATH, json=body).status_code == 403
         assert here.post(PATH, json=body, headers={carrier.HEADER: "x"}).status_code == 403
         assert here.get(PATH).status_code == 403

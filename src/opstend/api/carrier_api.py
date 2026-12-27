@@ -34,7 +34,7 @@ def routes(app: FastAPI, rt: Runtime) -> None:
         ):
             raise HTTPException(403, tr("Only the server itself may ask this."))
 
-    @app.post(PATH)
+    @app.post(PATH, include_in_schema=False)
     async def join_code(body: Carrier, request: Request) -> dict[str, str]:
         at_the_door(request)
         try:
@@ -45,7 +45,7 @@ def routes(app: FastAPI, rt: Runtime) -> None:
         rt.audit.record("opstend", "carrier.join_code", f"node/{body.node}")
         return {"token": token}
 
-    @app.get(PATH)
+    @app.get(PATH, include_in_schema=False)
     async def joined(request: Request) -> dict[str, Any]:
         at_the_door(request)
         found = carrier.recorded(rt.store)
