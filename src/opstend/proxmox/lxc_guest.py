@@ -1071,7 +1071,8 @@ def ensure_starter(ctx: Ctx) -> Path:
     have = stamp.read_text().strip() if stamp.exists() else ""
     if binary.exists() and have == wanted and (not shipped or _sha256(binary) == wanted):
         return binary
-    binary.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.parent.chmod(0o755)
     if shipped:
         part = binary.with_name(binary.name + ".new")
         shutil.copy(shipped, part)
@@ -1101,6 +1102,8 @@ def ensure_starter(ctx: Ctx) -> Path:
 
 def ensure_hook(ctx: Ctx) -> Path:
     hook = ctx.state / "hooks" / "low-ports.sh"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.parent.chmod(0o755)
     if not hook.exists() or hook.read_text() != LOW_PORTS_HOOK:
         _write(hook, LOW_PORTS_HOOK, 0o755)
     return hook
@@ -1372,9 +1375,21 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
             _start(ctx, int(e["vmid"]))
 
 
+def _why_not(log: str) -> str:
+    """The first causes a failed start names in LXC's log, short enough to be passed on."""
+    said = [
+        line.split(" - ", 1)[1].split(" - ", 1)[1]
+        for line in log.splitlines()
+        if line.startswith("ERROR ") and line.count(" - ") >= 2
+    ]
+    return "; ".join(dict.fromkeys(said[:2]))[:260] or log.strip()[-260:]
+
+
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
-        ctx.run(["pct", "start", str(vmid)], timeout=300)
+        done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
+        if done.code != 0:
+            raise Failed(f"pct start {vmid}: {_why_not(done.err + done.out)}")
 
 
 # --- actions ------------------------------------------------------------------------------------
@@ -1775,13 +1790,16 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         if req.settings is None:
             raise ValueError("configure needs settings")
         return configure(ctx, req.settings)
+    # Not for backups: an archive holds the application's data and stays the server's own.
     if req.action == "deploy":
-        return deploy(ctx, req)
+        with pct.usual_umask():
+            return deploy(ctx, req)
     handlers: dict[str, Callable[[Ctx, Request], dict[str, Any]]] = {
         "power": power, "destroy": destroy, "state": state, "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
     }  # fmt: skip
-    return handlers[req.action](ctx, req)
+    with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():
+        return handlers[req.action](ctx, req)
 
 
 def cli(is_pve: Callable[[], bool] = lambda: Path("/etc/pve").is_dir()) -> int:

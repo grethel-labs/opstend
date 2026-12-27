@@ -408,6 +408,56 @@ def test_pct_runs_with_a_folder_its_unpacking_user_can_enter(host: Host, tmp_pat
     assert closed == [0o755] and after == 0o077
 
 
+def test_what_the_guest_reaches_is_open_to_it_although_the_agent_keeps_files_to_itself(
+    host: Host,
+):
+    """The guest's users are ordinary users to the server: every folder on the way to what
+    is mounted into it, and the names it looks up, must be open to them (agent: umask 0077)."""
+    left = host.ctx.state / "hooks"
+    before = os.umask(0o077)
+    try:
+        left.mkdir(parents=True)
+        deploy(host, unit(files=[g.File(path="/etc/app.conf", content="a=1")]))
+    finally:
+        os.umask(before)
+    rootfs = host.ctx.lxc_dir / "9700" / "rootfs"
+    trees = [rootfs, host.ctx.state / "bin", left, host.ctx.secrets_dir]
+    shut = [
+        str(d.relative_to(host.tmp))
+        for top in trees
+        for d in [top, *(x for x in top.rglob("*") if x.is_dir())]
+        if not d.stat().st_mode & 0o001
+    ]
+    assert shut == []
+    assert (rootfs / "etc" / "hosts").stat().st_mode & 0o004
+    assert (rootfs / "etc" / "resolv.conf").stat().st_mode & 0o004
+
+
+def test_a_container_that_does_not_start_says_why(host: Host):
+    run = host.run
+    log = (
+        "lxc_mkdir_p: 240 Permission denied - noise\n"
+        "ERROR    utils - ../src/lxc/utils.c:lxc_mkdir_p:240 - Permission denied - Failed to"
+        ' create directory "/usr/lib/lxc/rootfs/.opstend/env"\n'
+        "ERROR    conf - ../src/lxc/conf.c:lxc_setup:3820 - Failed to setup mount entries\n"
+        "ERROR    sync - ../src/lxc/sync.c:sync_wait:34 - An error occurred in another process\n"
+        "startup for container '9700' failed\n"
+    )
+
+    def failing(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            assert "--debug" in argv and kw.get("check") is False
+            return g.Out(1, "", log)
+        return run(argv, **kw)
+
+    host.ctx.run = failing
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    said = str(why.value)[-300:]
+    assert "pct start 9700" in said and "Failed to create directory" in said
+    assert "Failed to setup mount entries" in said and "../src/" not in said
+
+
 def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
     cache = host.tmp / "vz" / "template" / "cache"
     cache.mkdir(parents=True, exist_ok=True)
