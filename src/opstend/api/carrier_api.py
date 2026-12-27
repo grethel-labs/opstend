@@ -31,8 +31,11 @@ def routes(app: FastAPI, rt: Runtime) -> None:
     def at_the_door(request: Request) -> None:
         address = request.client.host if request.client else ""
         said = request.headers.get(carrier.HEADER, "")
-        if address not in ("127.0.0.1", "::1") or not hmac.compare_digest(
-            said.encode(), carrier.key(rt.data_dir).encode()
+        key = carrier.key(rt.data_dir)
+        if (
+            address not in ("127.0.0.1", "::1")
+            or not key  # never "nothing matches nothing"
+            or not hmac.compare_digest(said.encode(), key.encode())
         ):
             raise HTTPException(403, tr("Only the server itself may ask this."))
 

@@ -118,7 +118,8 @@ def test_the_server_joins_with_a_code_from_the_guest(tmp_path: Path, monkeypatch
     (tmp_path / "var/lib/opstend/cluster").mkdir(parents=True)
     (tmp_path / "var/lib/opstend/cluster/node.crt").write_text("x")
     did.clear()
-    assert cg.handle(cg.Request(action="join-server"), ctx)["already"] and not did
+    assert cg.handle(cg.Request(action="join-server"), ctx)["already"]
+    assert did == ["systemctl enable --now opstend.service"]
 
 
 def test_a_server_that_does_not_get_there_is_left_as_before(tmp_path: Path, monkeypatch):
@@ -138,6 +139,56 @@ def test_repair_ends_the_forward_and_never_goes_back_a_release(
     monkeypatch.setattr(cg, "gexec", lambda *a, **k: f"opstend {there}\n")
     monkeypatch.setattr(cg, "drop_forward", lambda ctx: done.append("forward"))
     monkeypatch.setattr(cg, "own_wheel", lambda ctx: tmp_path / "opstend-1.200.0-py3-none-any.whl")
-    monkeypatch.setattr(cg, "_install_in_guest", lambda *a: done.append("install"))
+    monkeypatch.setattr(cg, "_install_in_guest", lambda *a: done.extend(["install", *a[3]]))
     assert cg.handle(cg.Request(action="repair"), ctx)["updated"] is updated
     assert done == (["forward", "install"] if updated else ["forward"])
+
+
+@pytest.mark.parametrize("left", ["", "short"])
+def test_a_broken_key_file_lets_nobody_in(rt, left: str):  # noqa: F811
+    (rt.data_dir / carrier.KEY_FILE).parent.mkdir(parents=True, exist_ok=True)
+    (rt.data_dir / carrier.KEY_FILE).write_text(left)
+    body = {"node": "node-pve", "address": "192.0.2.5"}
+    with TestClient(build_app(rt), client=("127.0.0.1", 5000)) as here:
+        assert here.post(PATH, json=body).status_code == 403
+        assert here.post(PATH, json=body, headers={carrier.HEADER: left}).status_code == 403
+    path = rt.data_dir / carrier.KEY_FILE
+    assert len(carrier.key(rt.data_dir)) == 64 and path.stat().st_mode & 0o077 == 0
+    assert not list(rt.data_dir.glob(".local-key-*"))
+
+
+@pytest.mark.parametrize("said", ["", "Traceback ...", "opstend ?"])
+def test_repair_touches_nothing_in_a_guest_of_unknown_version(
+    tmp_path: Path, monkeypatch, said: str
+):
+    ctx, _, _ = _server(tmp_path, monkeypatch, joins=True)
+    done: list[str] = []
+    monkeypatch.setattr(cg, "gexec", lambda *a, **k: said)
+    monkeypatch.setattr(cg, "drop_forward", lambda ctx: None)
+    monkeypatch.setattr(cg, "own_wheel", lambda ctx: tmp_path / "opstend-1.200.0-py3-none-any.whl")
+    monkeypatch.setattr(cg, "_install_in_guest", lambda *a: done.append("install"))
+    with pytest.raises(cg.Refused):
+        cg.handle(cg.Request(action="repair"), ctx)
+    assert not done
+
+
+def test_a_join_given_up_after_the_server_became_a_member_keeps_it_running(
+    tmp_path: Path, monkeypatch
+):
+    ctx, did, _ = _server(tmp_path, monkeypatch, joins=False)
+    member = tmp_path / "var/lib/opstend/cluster/node.crt"
+    run = ctx.run
+
+    def joins_while_starting(argv, **kw):
+        if argv[:2] == ["systemctl", "restart"]:
+            member.parent.mkdir(parents=True)
+            member.write_text("x")
+        return run(argv, **kw)
+
+    ctx.run = joins_while_starting
+    with pytest.raises(cg.Refused):
+        cg.handle(cg.Request(action="join-server"), ctx)
+    assert not any("disable" in d for d in did)
+    did.clear()
+    assert cg.handle(cg.Request(action="join-server"), ctx)["already"]
+    assert did == ["systemctl enable --now opstend.service"]

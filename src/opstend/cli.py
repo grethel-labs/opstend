@@ -8,7 +8,6 @@ import json
 import logging
 import os
 import secrets
-import shutil
 import ssl
 import sys
 from collections.abc import Callable
@@ -842,11 +841,8 @@ def _carrier(args: argparse.Namespace) -> int:
     config = Config.load(args.config)
     port = config.listen.web.rpartition(":")[2]
     data = Path(config.data_dir)
-    made = not (data / carrier.KEY_FILE).exists()
     try:
         key = carrier.key(data)
-        if made:  # the service reads it as its own user
-            shutil.chown(data / carrier.KEY_FILE, "opstend", "opstend")
         context = ssl.create_default_context(cafile=str(Path(args.config).parent / "tls.crt"))
         with httpx.Client(verify=context, timeout=30, headers={carrier.HEADER: key}) as client:
             url = f"https://127.0.0.1:{port}{PATH}"

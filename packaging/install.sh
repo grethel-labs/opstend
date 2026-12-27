@@ -510,12 +510,14 @@ field() { "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).
 
 # This server joins the OpsTend in its guest, unless the person says no.
 join_server() {
-  if [ "$SERVER" = "ask" ] && [ -r /dev/tty ] && [ -t 2 ]; then
+  if [ "$SERVER" = "ask" ]; then
     say "OpsTend also adds this server to its fleet: its agent runs here as root. The store"
-    say "for passwords (OpenBao) and applications need it."
-    printf 'Add this server? [Y/n] ' >&2
-    ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
-    case "$ans" in n|N|no|No) SERVER="no" ;; esac
+    say "for passwords (OpenBao) and applications need it. --no-server leaves the server out."
+    if [ -r /dev/tty ] && [ -t 2 ]; then
+      printf 'Add this server? [Y/n] ' >&2
+      ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+      case "$ans" in n|N|no|No) SERVER="no" ;; esac
+    fi
   fi
   if [ "$SERVER" = "no" ]; then
     say "this server was left out. OpsTend works, but it has no place for its password store"

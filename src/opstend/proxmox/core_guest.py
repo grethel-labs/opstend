@@ -947,10 +947,16 @@ def repair(ctx: Ctx, req: Request) -> dict[str, Any]:
     st = carried(ctx, req.id)
     drop_forward(ctx)
     wheel = own_wheel(ctx)
-    there = gexec(ctx, st, [OWN, "--version"], check=False)
-    updated = _release(there) < _release(own_version(ctx))
+    there = _release(gexec(ctx, st, [OWN, "--version"], check=False))
+    if not there:
+        # not "older": it may well be newer, and putting ours over it would lose what it holds
+        raise Refused(
+            "the OpsTend in the guest does not say its version (is the guest running?); "
+            "nothing was changed in it"
+        )
+    updated = there < _release(own_version(ctx))
     if updated:
-        _install_in_guest(ctx, st, wheel, ["--lose-newer-settings"])
+        _install_in_guest(ctx, st, wheel, [])  # never over what a newer release kept
         st["version"] = own_version(ctx)
         note(st, f"updated to {st['version']} from the server", ctx.now())
         save(ctx, st)
@@ -967,7 +973,10 @@ def join_server(ctx: Ctx, req: Request) -> dict[str, Any]:
     root. When it does not get there, the server is left as before, to be tried again."""
     st = carried(ctx, req.id)
     lay = ctx.layout
-    if (lay.data / "cluster" / "node.crt").exists():
+    member = lay.data / "cluster" / "node.crt"
+    if member.exists():
+        # it may have got that far in a run that was given up: its service runs from now on
+        old_run(ctx, ["systemctl", "enable", "--now", lay.service], timeout=120)
         return {"joined": _has_joined(ctx, st), "already": True}
     node = read_config(lay).get("node") or {}
     code = gexec(
@@ -984,7 +993,8 @@ def join_server(ctx: Ctx, req: Request) -> dict[str, Any]:
         old_run(ctx, ["systemctl", "restart", lay.service], timeout=120)
         _wait(ctx, lambda: _has_joined(ctx, st), 120, "the server joining OpsTend")
     except BaseException:
-        old_run(ctx, ["systemctl", "disable", "--now", lay.service], check=False)
+        if not member.exists():  # once it is a member it stays one: keep it running
+            old_run(ctx, ["systemctl", "disable", "--now", lay.service], check=False)
         token.unlink(missing_ok=True)
         raise
     note(st, "the server joined as a managed node", ctx.now())

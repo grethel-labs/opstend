@@ -17,7 +17,9 @@ running and stays managed; nothing new of OpsTend's own services is placed there
 from __future__ import annotations
 
 import json
+import os
 import secrets
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -26,20 +28,43 @@ from opstend.core.models import Guest, Node, Trust, trust_of
 META = "carrier"
 CODE_MINUTES = 10
 KEY_FILE = "local.key"
+KEY_BYTES = 32
 HEADER = "x-opstend-local"
 
 
 def key(data_dir: Path) -> str:
-    """The key of the local door, made by whoever asks first (root or the service)."""
+    """The key of the local door, made by whoever asks first (root or the service). It is
+    complete the moment it is there; a file that holds no whole key is replaced."""
     path = data_dir / KEY_FILE
+    found = _whole(path)
+    if found:
+        return found
+    data_dir.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix=".local-key-", dir=data_dir)  # mode 0600
+    fresh = Path(name)
     try:
-        return path.read_text().strip()
+        with os.fdopen(handle, "w") as out:
+            out.write(secrets.token_hex(KEY_BYTES))
+        if os.geteuid() == 0:  # the service reads it as the owner of the data folder
+            owner = data_dir.stat()
+            os.chown(fresh, owner.st_uid, owner.st_gid)
+        try:
+            os.link(fresh, path)  # never over a key another one just made
+        except FileExistsError:
+            if not _whole(path):
+                fresh.replace(path)
+    finally:
+        fresh.unlink(missing_ok=True)
+    return _whole(path)
+
+
+def _whole(path: Path) -> str:
+    """The key in `path`, or "" when there is none that may be used."""
+    try:
+        value = path.read_text().strip()
     except FileNotFoundError:
-        value = secrets.token_hex(32)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch(mode=0o600)
-        path.write_text(value)
-        return value
+        return ""
+    return value if len(value) == 2 * KEY_BYTES else ""
 
 
 def recorded(store: Any) -> dict[str, str]:
