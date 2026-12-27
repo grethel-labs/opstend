@@ -19,6 +19,7 @@ ALLOWED_PODMAN = {
     "workloads/plan.py",
     # Root-side preparation and checks on the host (Podman's alone for now).
     "workloads/hostprep.py",
+    "workloads/app_rules.py",
     "workloads/isolation.py",
     "workloads/requirements.py",
     "workloads/transfer.py",

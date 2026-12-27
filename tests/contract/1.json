@@ -674,6 +674,12 @@
    ],
    "body": []
   },
+  "GET /api/workloads/{workload_id}/firewall": {
+   "required": [
+    "path:workload_id"
+   ],
+   "body": []
+  },
   "GET /api/workloads/{workload_id}/move-targets": {
    "required": [
     "path:workload_id"
@@ -1706,6 +1712,12 @@
   "POST /api/guests/{guest_id}/screen": {
    "required": [
     "path:guest_id"
+   ],
+   "body": []
+  },
+  "POST /api/hosts/{host_id}/app-firewall": {
+   "required": [
+    "path:host_id"
    ],
    "body": []
   },

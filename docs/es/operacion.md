@@ -251,6 +251,16 @@ la dirección fija de una aplicación; un programa en una sola dirección bloque
   por ejemplo `ListenAddress` en `sshd_config`. No se recorta nada: una aplicación nunca
   arranca en un puerto ocupado.
 
+### Un host con ufw
+
+ufw rechaza lo que se reenvía y lo que llega desde una red de contenedores: los puertos publicados no son accesibles desde otros equipos, y los contenedores no pueden resolver nombres ni acceder a nada exterior. firewalld no lo necesita: Podman le indica sus redes.
+
+Donde ufw está activo, el trabajo que instala una aplicación (o aplica sus reglas de red) indica qué abre para ella: la resolución de nombres, sus puertos publicados y, si tiene acceso a internet, su salida. Solo se abre si una persona aprueba el trabajo; una regla de aprobación no abre nada. En una aplicación instalada antes, su página dice qué no funciona y ofrece un trabajo que abarca todas las aplicaciones así del host.
+
+Lo aprobado es la aplicación y sus puertos, no una dirección: las reglas siguen a sus redes cuando se vuelven a crear y desaparecen con ellas. Llevan el comentario `opstend-app <application>`. Una regla propia, que permita o rechace lo mismo, queda como está, y solo se eliminan las reglas con ese comentario.
+
+La aprobación acompaña a la aplicación. Cuando se mueve o se restaura en otro host con ufw, el trabajo dice qué se abre allí; una recuperación tras el fallo de un host abre allí lo mismo, nunca más, y lo dice. En el host que dejó, las reglas desaparecen cuando allí se elimina la copia antigua.
+
 ## Mover aplicaciones
 
 En la página de una aplicación elige **Mover a otro host**. OpsTend prepara el host nuevo
