@@ -410,13 +410,12 @@ def login_agent(
 def ensure_restic() -> None:
     if shutil.which("restic"):
         return
-    for tool, argv in hostprep.INSTALL:
-        if shutil.which(tool):
-            if tool == "apt-get":
-                hostprep._run(["apt-get", "update", "-q"])
-            hostprep._run([*argv, "restic"])
-            return
-    raise OffsiteError("restic is not installed, and no known package manager can add it")
+    try:
+        hostprep.patiently(lambda: hostprep.install(["restic"]))
+    except hostprep.PackagePreparationError:
+        raise OffsiteError(
+            "restic is not installed, and no known package manager can add it"
+        ) from None
 
 
 def _no_repository(found: Any) -> bool:

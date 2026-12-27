@@ -1,0 +1,137 @@
+"""Two preparations of one computer do not meet in the package manager (#1009)."""
+
+from __future__ import annotations
+
+import asyncio
+import fcntl
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from opstend.adapters.runner import Result
+from opstend.core import inflight
+from opstend.workloads import hostprep, manager
+from opstend.workloads.plan import OPSTEND, Command
+
+BUSY = hostprep.PackageFailure.BUSY
+
+
+@pytest.fixture(autouse=True)
+def quiet(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hostprep, "PREPARE_LOCK", tmp_path / "lock")
+    monkeypatch.setattr(hostprep, "BUSY_PAUSE", 0.01)
+    monkeypatch.setattr(hostprep, "IN_USE", lambda: False)
+
+
+def _only(tool: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(hostprep.shutil, "which", lambda name: name == tool or None)
+
+
+def test_a_second_preparation_touches_nothing(monkeypatch: pytest.MonkeyPatch):
+    _only("apt-get", monkeypatch)
+    ran: list[list[str]] = []
+    monkeypatch.setattr(hostprep, "_run", ran.append)
+    with hostprep.PREPARE_LOCK.open("a") as first:
+        fcntl.flock(first, fcntl.LOCK_EX)
+        with pytest.raises(hostprep.PackagePreparationError) as said:
+            hostprep.install(["podman"])
+    assert said.value.failure == BUSY and ran == []
+    hostprep.install(["podman"])  # the first one is gone: so is its lock
+    assert ran
+
+
+def test_dpkg_in_use_is_waited_for_before_anything_runs(monkeypatch: pytest.MonkeyPatch):
+    _only("apt-get", monkeypatch)
+    monkeypatch.setattr(hostprep, "IN_USE", lambda: True)
+    monkeypatch.setattr(hostprep, "_run", lambda argv: pytest.fail("ran"))
+    with pytest.raises(hostprep.PackagePreparationError) as said:
+        hostprep.install(["podman"])
+    assert said.value.failure == BUSY
+
+
+@pytest.mark.parametrize(
+    ("tool", "failing", "code", "said"),
+    [
+        ("apt-get", "update", 100, "E: Could not get lock /var/lib/apt/lists/lock. It is held"),
+        ("apt-get", "install", 100, "E: Unable to acquire the dpkg frontend lock"),
+        ("apk", "add", 99, "ERROR: Unable to lock database: Resource temporarily unavailable"),
+        ("pacman", "-S", 1, "error: failed to init transaction (unable to lock database)"),
+        ("dnf", "install", 1, "Failed to obtain the transaction lock (logged in as: root)."),
+        ("zypper", "install", 7, "System management is locked by the application with pid 12"),
+    ],
+)
+def test_each_package_manager_that_is_busy_is_no_failure(
+    monkeypatch: pytest.MonkeyPatch, tool: str, failing: str, code: int, said: str
+):
+    _only(tool, monkeypatch)
+
+    def run(argv: list[str]) -> None:
+        if failing in argv:
+            raise subprocess.CalledProcessError(code, argv, stderr=said.encode())
+
+    monkeypatch.setattr(hostprep, "_run", run)
+    with pytest.raises(hostprep.PackagePreparationError) as raised:
+        hostprep.install(["podman"])
+    assert raised.value.failure == BUSY
+
+
+def test_a_caller_without_a_job_waits_and_gives_up(monkeypatch: pytest.MonkeyPatch):
+    answers = [BUSY, BUSY, None]
+
+    def call() -> str:
+        if failure := answers.pop(0):
+            raise hostprep.PackagePreparationError(failure)
+        return "done"
+
+    assert hostprep.patiently(call) == "done"
+    answers = [BUSY]
+    with pytest.raises(hostprep.PackagePreparationError):
+        hostprep.patiently(call, limit=0)
+
+
+class Host:
+    def __init__(self, codes: list[int]) -> None:
+        self.codes, self.ran = codes, 0
+
+    async def run(self, argv: list[str], **_: object) -> Result:
+        self.ran += 1
+        return Result(argv, self.codes.pop(0) if len(self.codes) > 1 else self.codes[0], "", "")
+
+
+PREPARE = [Command([OPSTEND, "prepare-containers"], "prepare")]
+
+
+def _job() -> tuple[inflight.Commands, list[str]]:
+    said: list[str] = []
+
+    async def say(text: str) -> None:
+        said.append(text)
+
+    return inflight.Commands(say=say), said
+
+
+async def test_the_job_says_what_it_waits_for_and_goes_on():
+    commands, said = _job()
+    token = inflight.CURRENT.set(commands)
+    try:
+        host = Host([int(BUSY), int(BUSY), 0])
+        await manager.execute(PREPARE, host, None, host_name="nas")  # type: ignore[arg-type]
+    finally:
+        inflight.CURRENT.reset(token)
+    assert host.ran == 3 and "nas" in said[0] and said[1:] == [""]
+
+
+async def test_the_wait_has_an_end_and_says_why(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(hostprep, "LOCK_WAIT_S", 0.05)
+    with pytest.raises(RuntimeError, match="still installing"):
+        await manager.execute(PREPARE, Host([int(BUSY)]), None, host_name="nas")  # type: ignore[arg-type]
+
+
+async def test_a_waiting_job_can_be_ended():
+    host = Host([int(BUSY)])
+    task = asyncio.create_task(manager.execute(PREPARE, host, None))  # type: ignore[arg-type]
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task

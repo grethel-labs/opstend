@@ -34,6 +34,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
 from opstend.resolver import NAME
+from opstend.workloads import hostprep
 
 DEFAULT_CONF = Path("/etc/ipa/default.conf")
 INSTALL = "ipa-client-install"
@@ -136,9 +137,14 @@ def _install_client() -> None:
     tool = _tool()
     if tool is None:
         raise RuntimeError("the FreeIPA client is not available for this system")
-    if tool == "apt-get":
-        _run(["apt-get", "update", "-q"])
-    _run([tool, "install", "-y", "-q", PACKAGES[tool]])
+
+    def add() -> None:
+        with hostprep.only_one():
+            if tool == "apt-get":
+                _run(["apt-get", "update", "-q"])
+            _run([tool, "install", "-y", "-q", PACKAGES[tool]])
+
+    hostprep.patiently(add)
 
 
 def keytab_works(name: str, realm: str) -> bool:

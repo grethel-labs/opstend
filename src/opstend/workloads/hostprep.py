@@ -8,12 +8,15 @@ container is an unprivileged user on the host.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import os
 import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 from enum import IntEnum
 from pathlib import Path
 
@@ -65,6 +68,8 @@ class PackageFailure(IntEnum):
     SOCKETS_REFUSED = 25
     # nft (the firewall around applications) is missing and could not be installed.
     FIREWALL = 26
+    # Another installation holds the package manager: it is waited for, nothing is wrong.
+    BUSY = 27
 
 
 class PackagePreparationError(RuntimeError):
@@ -91,41 +96,105 @@ def _run(argv: list[str]) -> None:
     subprocess.run(argv, check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
+# One preparation of this computer at a time: `apt-get update` does not wait for the
+# lock of a second one. The kernel drops it with the process, however that ends.
+PREPARE_LOCK = Path("/run/opstend-packages.lock")
+# What the package managers say (in the C locale) when somebody else holds their lock.
+# zypper says it with its exit status; dnf waits by itself.
+BUSY_SAID = re.compile(
+    rb"Could not get lock|Unable to acquire the dpkg frontend lock|[Uu]nable to lock database"
+    rb"|Failed to obtain the transaction lock"
+)
+ZYPPER_LOCKED = 7
+BUSY_PAUSE = 5.0
+# Whether dpkg or apk is at work on this computer right now.
+IN_USE = packages.lock_held
+
+
+@contextlib.contextmanager
+def only_one() -> Iterator[None]:
+    """Change this computer's packages only when nobody else does: not another
+    preparation by OpsTend, not the system's own updates or a person (`BUSY`). No lock
+    is ever removed."""
+    try:
+        held = PREPARE_LOCK.open("a")
+    except OSError:  # no /run to write to: the package manager's own locks still hold
+        held = None
+    try:
+        if held is not None:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise PackagePreparationError(PackageFailure.BUSY) from None
+        if IN_USE():
+            raise PackagePreparationError(PackageFailure.BUSY)
+        yield
+    finally:
+        if held is not None:
+            held.close()
+
+
+def patiently[T](call: Callable[[], T], limit: float = LOCK_WAIT_S) -> T:
+    """`call`, again for as long as somebody else is installing, at most `limit` seconds.
+    For callers with no job to tell; a job waits in `workloads.manager`."""
+    deadline = time.monotonic() + limit
+    while True:
+        try:
+            return call()
+        except PackagePreparationError as exc:
+            if exc.failure != PackageFailure.BUSY or time.monotonic() >= deadline:
+                raise
+        time.sleep(BUSY_PAUSE)
+
+
+def _locked_out(tool: str, exc: Exception) -> bool:
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return False
+    if tool == "zypper" and exc.returncode == ZYPPER_LOCKED:
+        return True
+    return bool(BUSY_SAID.search(exc.stderr or b""))
+
+
 def has_container_dns() -> bool:
     return any(path.exists() for path in DNS_PATHS) or bool(shutil.which("aardvark-dns"))
 
 
-def install(packages: list[str], failure: PackageFailure = PackageFailure.INSTALL) -> str:
-    """Install `packages` with the host's package manager (`INSTALL`). A failed install
+def install(wanted: list[str], failure: PackageFailure = PackageFailure.INSTALL) -> str:
+    """Install `wanted` with the host's package manager (`INSTALL`). A failed install
     raises `failure`; a host without a known package manager `NO_MANAGER`."""
     for tool, argv in INSTALL:
         if shutil.which(tool):
-            if tool == "apt-get":
+            with only_one():
+                if tool == "apt-get":
+                    try:
+                        _run(["apt-get", "update", "-q"])
+                    except subprocess.CalledProcessError as exc:
+                        if _locked_out(tool, exc):
+                            raise PackagePreparationError(PackageFailure.BUSY) from None
+                        # apt runs in the C locale. Keep only the classification: stderr
+                        # can contain private repository URLs and authentication details.
+                        denied = re.search(
+                            rb"\b(?:401\s+Unauthorized|403\s+Forbidden)\b",
+                            exc.stderr or b"",
+                            re.IGNORECASE,
+                        )
+                        reason = (
+                            PackageFailure.PROXMOX_SUBSCRIPTION
+                            if denied and PROXMOX_REFUSED.search(exc.stderr or b"")
+                            else PackageFailure.REPOSITORY_ACCESS
+                            if denied
+                            else PackageFailure.REPOSITORY_REFRESH
+                        )
+                        raise PackagePreparationError(reason) from None
+                    except OSError:
+                        raise PackagePreparationError(PackageFailure.REPOSITORY_REFRESH) from None
                 try:
-                    _run(["apt-get", "update", "-q"])
-                except subprocess.CalledProcessError as exc:
-                    # apt runs in the C locale. Keep only the classification: stderr
-                    # can contain private repository URLs and authentication details.
-                    denied = re.search(
-                        rb"\b(?:401\s+Unauthorized|403\s+Forbidden)\b",
-                        exc.stderr or b"",
-                        re.IGNORECASE,
-                    )
-                    reason = (
-                        PackageFailure.PROXMOX_SUBSCRIPTION
-                        if denied and PROXMOX_REFUSED.search(exc.stderr or b"")
-                        else PackageFailure.REPOSITORY_ACCESS
-                        if denied
-                        else PackageFailure.REPOSITORY_REFRESH
-                    )
-                    raise PackagePreparationError(reason) from None
-                except OSError:
-                    raise PackagePreparationError(PackageFailure.REPOSITORY_REFRESH) from None
-            try:
-                _run([*argv, *packages])
-            except (subprocess.CalledProcessError, OSError):
-                raise PackagePreparationError(failure) from None
-            return f"{' and '.join(packages)} installed"
+                    _run([*argv, *wanted])
+                except (subprocess.CalledProcessError, OSError) as exc:
+                    if _locked_out(tool, exc):
+                        raise PackagePreparationError(PackageFailure.BUSY) from None
+                    raise PackagePreparationError(failure) from None
+                return f"{' and '.join(wanted)} installed"
     raise PackagePreparationError(PackageFailure.NO_MANAGER)
 
 

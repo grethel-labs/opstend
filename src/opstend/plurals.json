@@ -22,6 +22,9 @@
   "An adapter has 1 service.",
   "max"
  ],
+ "Another program was still installing software there after {count} minutes. Try again when it is done. If nothing is installing, a lock was left behind; the package manager on that computer says which.": [
+  "Another program was still installing software there after {count} minute. Try again when it is done. If nothing is installing, a lock was left behind; the package manager on that computer says which."
+ ],
  "At most {max} actions.": [
   "At most {max} action.",
   "max"
@@ -160,6 +163,10 @@
  "The cluster has {n} votes (3 are needed).": [
   "The cluster has {n} vote (3 are needed).",
   "n"
+ ],
+ "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minutes. Try again once that copy is done.": [
+  "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minute. Try again once that copy is done.",
+  "minutes"
  ],
  "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minutes did not help.": [
   "The data could not be copied from {source} to {target}: the connection between the two broke off, and trying again for {minutes} minute did not help.",
@@ -389,9 +396,5 @@
  "{users} people": [
   "{users} person",
   "users"
- ],
- "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minutes. Try again once that copy is done.": [
-  "The data could not be copied from {source} to {target}: another copy still writes into this data on {target}, and it had not finished after {minutes} minute. Try again once that copy is done.",
-  "minutes"
  ]
 }
