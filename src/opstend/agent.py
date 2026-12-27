@@ -290,9 +290,9 @@ class Agent:
                         timeout=30,
                     )
                     agent_rules.check_renamed(name, seen.code, seen.stdout)
-                if self.imports and await self._starts_on_a_copy(argv, runner):
-                    raise _Copying
                 stdin = base64.b64decode(req["stdin"]) if req.get("stdin") else None
+                if self.imports and await self._starts_on_a_copy(argv, stdin, runner):
+                    raise _Copying
                 if self.runner is None and isinstance(req.get("key"), str) and req["key"]:
                     runner = TrackedRunner(
                         registry=self.registry,
@@ -338,24 +338,39 @@ class Agent:
 
         return [OPSTEND, f"volume-{direction}", volume]
 
-    async def _starts_on_a_copy(self, argv: list[str], runner: Runner) -> bool:
-        """Whether the command would start a container on data a copy is writing."""
+    async def _starts_on_a_copy(self, argv: list[str], stdin: bytes | None, runner: Runner) -> bool:
+        """Whether the command would start a container on data a copy is writing. Where
+        that cannot be said, it counts as if it would."""
+        if os.path.basename(argv[0]) == "opstend" and argv[1:] == ["lxc-guest"]:
+            return self._starts_a_guest_on_a_copy(stdin or b"")
         found = agent_rules.starts(argv)
         if found is None:
             return False
         containers, words = found
-        busy = set(self.imports)
-        if "*" in containers or busy & set(words):
+        if "*" in containers or set(self.imports) & set(words):
             return True
-        if not containers:
-            return False
+        mounted: set[str] = set()
         look = "{{range .Mounts}}{{.Name}} {{end}}"
-        seen = await runner.run(
-            [argv[0], "container", "inspect", "--format", look, *containers],
-            check=False,
-            timeout=30,
-        )
-        return bool(busy & set(seen.stdout.split()))
+        for name in containers:
+            seen = await runner.run(
+                [argv[0], "container", "inspect", "--format", look, name],
+                check=False,
+                timeout=30,
+            )
+            if seen.code == 0:
+                mounted |= set(seen.stdout.split())
+            elif not agent_rules.no_such_container(seen.stderr):
+                return bool(self.imports)
+        return bool(set(self.imports) & mounted)  # the copies under way now, not before
+
+    def _starts_a_guest_on_a_copy(self, stdin: bytes) -> bool:
+        """The same for the containers of Proxmox, which `opstend lxc-guest` starts. A
+        copy names the one it writes into (`lxc:<container>/<volume>`)."""
+        from opstend.workloads.transfer import LXC_VOLUME
+
+        held = {m[1] for volume in self.imports if (m := LXC_VOLUME.fullmatch(volume))}
+        starts = agent_rules.lxc_starts(stdin)
+        return bool(held) and ("*" in starts or bool(held & starts))
 
     async def _take_volume(self, volume: str, key: str) -> bool:
         """One import writes a volume at a time. The same job asking again (its connection

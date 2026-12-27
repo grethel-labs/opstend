@@ -3,9 +3,11 @@
 import asyncio
 import contextlib
 import getpass
+import json
 
 import pytest
 
+from opstend import agent_rules
 from opstend.adapters.runner import Result, Runner
 from opstend.agent import Agent, AgentRunner
 from opstend.core import inflight
@@ -188,3 +190,126 @@ async def test_what_does_not_touch_the_volume_runs_during_a_copy(served):
         await client.run(argv)
         assert argv in served.runner.ran
     await first.done()
+
+
+LXC = "lxc:web-db/data"
+
+
+def guest(request: dict) -> tuple[list[str], bytes]:
+    return ["/usr/bin/opstend", "lxc-guest"], json.dumps(request).encode()
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {"action": "power", "verb": "start", "names": ["web-db"]},
+        {"action": "power", "names": ["web-egress", "web-db"]},
+        {"action": "power", "verb": "restart", "names": ["web-db"]},
+        {"action": "power", "verb": "start", "workload": "web"},
+        {"action": "deploy", "workload": "web", "units": [{"name": "web-db"}]},
+        {"action": "deploy", "workload": "web", "units": [{"name": "web-db"}], "start": False},
+    ],
+)
+async def test_no_proxmox_container_starts_while_its_data_is_copied_to(served, request_):
+    client = AgentRunner(served.path)
+    argv, stdin = guest(request_)
+    first = Copy(served.path, "job-1", volume=LXC)
+    await under_way(served, LXC)
+    with pytest.raises(PermissionError, match="copied here"):
+        await client.run(argv, input_data=stdin)
+    assert argv not in served.runner.ran
+    await first.done()
+    await client.run(argv, input_data=stdin)
+    assert argv in served.runner.ran
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        {"action": "power", "verb": "start", "names": ["other-db"]},
+        {"action": "power", "verb": "stop", "names": ["web-db"]},
+        {"action": "state", "names": ["web-db"]},
+        {"action": "deploy", "workload": "other", "units": [{"name": "other-db"}]},
+    ],
+)
+async def test_the_rest_of_the_proxmox_helper_runs_during_a_copy(served, request_):
+    argv, stdin = guest(request_)
+    first = Copy(served.path, "job-1", volume=LXC)
+    await under_way(served, LXC)
+    await AgentRunner(served.path).run(argv, input_data=stdin)
+    assert argv in served.runner.ran
+    await first.done()
+
+
+class Deaf(Host):
+    """Podman cannot say what a container mounts."""
+
+    def __init__(self, stderr: str) -> None:
+        super().__init__()
+        self.stderr = stderr
+
+    async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+        if "inspect" in argv:
+            return Result(argv, 125, "", self.stderr)
+        return await super().run(argv, check=check)
+
+
+async def test_a_container_podman_cannot_look_at_does_not_start_during_a_copy(served):
+    served.runner = Deaf("Error: database is locked")
+    argv = ["podman", "start", "app-web"]
+    first = Copy(served.path, "job-1")
+    await under_way(served)
+    with pytest.raises(PermissionError, match="copied here"):
+        await AgentRunner(served.path).run(argv)
+    assert argv not in served.runner.ran
+    await first.done()
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        'Error: no such container "gone"',
+        "Error: no such object: gone",
+        "Error: No such container: x",
+    ],
+)
+async def test_a_container_that_is_not_there_holds_nothing_back(served, stderr):
+    served.runner = Deaf(stderr)
+    argv = ["podman", "start", "gone"]
+    first = Copy(served.path, "job-1")
+    await under_way(served)
+    await AgentRunner(served.path).run(argv)
+    assert argv in served.runner.ran
+    await first.done()
+
+
+async def test_a_copy_that_begins_while_podman_is_asked_is_seen(served):
+    second: list[Copy] = []
+
+    class Slow(Host):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            if "inspect" in argv:
+                second.append(Copy(served.path, "job-2"))
+                await under_way(served)
+            return await super().run(argv, check=check)
+
+    served.runner = Slow()
+    first = Copy(served.path, "job-1", volume="opstend-other-data")
+    await under_way(served, "opstend-other-data")
+    with pytest.raises(PermissionError, match="copied here"):
+        await AgentRunner(served.path).run(["podman", "start", "app-web"])
+    await second[0].done()
+    await first.done()
+
+
+@pytest.mark.parametrize(
+    ("argv", "expected"),
+    [
+        (["podman", "start", "--all=true"], (["*"], [])),
+        (["podman", "restart", "--all=false", "a"], (["a"], [])),
+        (["podman", "restart", "-s", "TERM", "a"], (["a"], [])),
+        (["podman", "restart", "--signal", "TERM", "a"], (["a"], [])),
+    ],
+)
+def test_what_a_start_names(argv, expected):
+    assert agent_rules.starts(argv) == expected

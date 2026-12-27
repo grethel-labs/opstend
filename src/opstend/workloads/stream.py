@@ -81,7 +81,7 @@ async def import_stream(
         raise ConnectionError("the agent closed the connection without an answer")
     data: dict[str, Any] = json.loads(line)
     if data.get("busy"):  # another copy writes there: asked again later
-        raise copying.BrokenOff(inflight.copying_here())
+        raise copying.Busy(inflight.copying_here())
     if "error" in data:
         raise RuntimeError(data["error"])
     return data

@@ -1630,6 +1630,7 @@ class Runtime:
         return await copying.persist(
             lambda: self._pull_once(target, volume, source, export_options, import_options),
             lambda minutes: copying.not_copied(name(source), name(target), minutes),
+            busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
         )
 
     async def _pull_once(
@@ -1679,8 +1680,9 @@ class Runtime:
             )
         if resp.status_code != 200:
             detail = str(resp.json().get("detail", resp.status_code))[:500]
-            if resp.status_code == 503:  # it lost the source
-                raise copying.BrokenOff(detail)
+            if resp.status_code == 503:  # it lost the source, or is busy
+                busy = copying.BUSY_HEADER in resp.headers
+                raise (copying.Busy if busy else copying.BrokenOff)(detail)
             raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result

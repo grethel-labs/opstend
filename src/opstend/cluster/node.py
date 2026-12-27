@@ -910,7 +910,8 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
                     str(body.get("ticket", "")),
                 )
         except copying.BrokenOff as exc:  # the leader may ask again
-            raise HTTPException(503, str(exc)[:500]) from exc
+            busy = {copying.BUSY_HEADER: "1"} if isinstance(exc, copying.Busy) else None
+            raise HTTPException(503, str(exc)[:500], headers=busy) from exc
         except (RuntimeError, ConnectionError, OSError, httpx.HTTPError) as exc:
             raise HTTPException(502, str(exc)[:500]) from exc
 
