@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -21,11 +22,12 @@ import shutil
 import signal
 import socket
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from opstend import agent_rules, distro_profiles
+from opstend import agent_rules, distro_profiles, packages
 from opstend.adapters.runner import ALLOWED, CommandError, Result, Runner
 from opstend.agent_commands import Registry, TrackedRunner, remove_folders
 from opstend.core import inflight
@@ -34,6 +36,10 @@ from opstend.core.inflight import counted
 
 class _Copying(Exception):
     """A start on data that a copy is writing into."""
+
+
+class _NotAttached(Exception):
+    """There is no package run to wait for."""
 
 
 log = logging.getLogger("opstend.agent")
@@ -184,6 +190,16 @@ class Agent:
     # By volume: the key of the job writing into it now, and the task that does. Held only
     # while an import runs; a restart of the agent ends its writing processes too.
     imports: dict[str, tuple[str, asyncio.Task[Any]]] = field(default_factory=dict)
+    # None: found out. False: there is no systemd (as in the tests).
+    systemd: bool | None = None
+    # So that two requests never both find nothing running and start side by side.
+    starting: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    @property
+    def runs(self) -> Path:
+        """What package runs leave; an agent on a socket of its own (tests) keeps them
+        beside it."""
+        return packages.RUNS if self.path == LISTEN else self.path.parent / "runs"
 
     @property
     def registry(self) -> Registry:
@@ -194,6 +210,7 @@ class Agent:
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         sock = writer.get_extra_info("socket")
+        fetched = ""  # a package run whose answer goes out here
         try:
             uid = peer_uid(sock)
             allowed = {0, pwd.getpwnam(self.user).pw_uid}
@@ -258,6 +275,22 @@ class Agent:
                     await self._volume(req, reader, writer)
                 writer.close()
                 return
+            if req.get("op") == "attach":
+                # Who lost the connection while waiting asks for the run it asked for,
+                # never for a new one. No `argv`: an agent of an earlier version, which
+                # does not know this, refuses it instead of running it.
+                command = list(req["command"])
+                check(command)
+                key = str(req.get("key") or "")
+                run_id = packages.find(command, key, self.runs, ended=True)
+                if run_id is None:
+                    raise _NotAttached
+                answer = await self._answer(run_id, command)
+                writer.write(json.dumps(answer).encode() + b"\n")
+                await writer.drain()
+                packages.delivered(run_id, self.runs)
+                writer.close()
+                return
             key = req.get("key")
             accepted = (
                 self.registry.accepting(key)
@@ -302,26 +335,27 @@ class Agent:
                         stoppable=req.get("stoppable") is True,
                         noted=noted,
                     )
-                result = await runner.run(
-                    argv,
-                    check=False,
-                    timeout=float(req.get("timeout") or 120),
-                    env=env,
-                    input_data=stdin,
-                )
-                log.info("agent ran %s -> %s", argv[:3], result.code)
-                out: dict[str, Any] = {
-                    "code": result.code,
-                    "stdout": result.stdout,
-                    "stderr": result.stderr,
-                }
-                if result.stopped:
-                    out["stopped"] = True
+                limit = float(req.get("timeout") or 120)
+                out: dict[str, Any] | None = None
+                if self.runner is None and stdin is None and packages.changes_packages(argv):
+                    job = key if isinstance(key, str) else ""
+                    out = await self._package_run(argv, env, limit, job, noted)
+                    fetched = out.pop("run", "") if out else ""
+                if out is None:
+                    result = await runner.run(
+                        argv, check=False, timeout=limit, env=env, input_data=stdin
+                    )
+                    out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+                    if result.stopped:
+                        out["stopped"] = True
+                log.info("agent ran %s -> %s", argv[:3], out["code"])
         except FileNotFoundError as exc:
             # Like a shell: a program that is not installed exits with 127.
             out = {"code": 127, "stdout": "", "stderr": f"{exc.filename}: not installed"}
         except (TimeoutError, CommandError):
             out = {"code": 124, "stdout": "", "stderr": "timed out"}
+        except _NotAttached:
+            out = {"error": "no package run to wait for", "unknown_run": True}
         except _Copying:
             log.warning("agent refused a start: a copy writes into its data")
             out = {"error": str(inflight.copying_here()), "busy": True}
@@ -333,7 +367,77 @@ class Agent:
             out = {"code": 1, "stdout": "", "stderr": f"agent error: {type(exc).__name__}"}
         writer.write(json.dumps(out).encode() + b"\n")
         await writer.drain()
+        if fetched:
+            packages.delivered(fetched, self.runs)
         writer.close()
+
+    async def _package_run(
+        self,
+        argv: list[str],
+        env: dict[str, str],
+        limit: float,
+        key: str,
+        noted: Callable[[], None] | None,
+    ) -> dict[str, Any] | None:
+        """A command that changes packages, run so that a restart of this agent does not
+        cut it off. None where that cannot be: then it runs like every other."""
+        manager = packages.changes_packages(argv) or ""
+        repaired = False
+        env = {"PATH": os.environ.get("PATH", "/usr/sbin:/usr/bin:/sbin:/bin"), **env}
+        async with self.starting:
+            run_id = await asyncio.to_thread(packages.find, argv, key, self.runs)
+            if run_id is None:
+                await packages.others_done(self.runs, min(limit, packages.WAIT_FOR_OTHERS))
+                try:
+                    repaired = await asyncio.to_thread(packages.repair, manager)
+                except packages.NotRepaired as exc:
+                    text = f"packages are half installed; run {exc}"
+                    about = {"unrepaired": str(exc)}
+                    return {"code": 1, "stdout": "", "stderr": text, "about": about}
+                packages.sweep(self.runs)
+                run_id = packages.new_id()
+                start = functools.partial(
+                    packages.start,
+                    run_id,
+                    argv,
+                    env,
+                    limit,
+                    self.runs,
+                    key=key,
+                    systemd=self.systemd,
+                )
+                if not await asyncio.to_thread(start):
+                    log.warning("no run of its own for %s: run like any command", argv[:3])
+                    return None
+            else:
+                log.info("agent waits for the run of %s that is under way", argv[:3])
+        out = await self._answer(run_id, argv, key=key, limit=limit, noted=noted)
+        if repaired:
+            out["about"] = {"repaired": True}
+        return out | {"run": run_id}
+
+    async def _answer(
+        self,
+        run_id: str,
+        argv: list[str],
+        *,
+        key: str = "",
+        limit: float = 0,
+        noted: Callable[[], None] | None = None,
+    ) -> dict[str, Any]:
+        """How a package run ended. For a job (`key`) it counts as its command while it
+        runs, also for an agent started anew."""
+        ident = ""
+        if key and (pid := await asyncio.to_thread(packages.main_pid, run_id, self.runs)):
+            ident = self.registry.add(key, pid, False, limit + packages.GENTLE_FOR)
+        if noted is not None:
+            noted()
+        try:
+            done = await packages.await_end(run_id, self.runs)
+        finally:
+            if ident:
+                self.registry.remove(ident)
+        return {"code": done.code, "stdout": done.stdout, "stderr": done.stderr}
 
     def volume_command(self, direction: str, volume: str) -> list[str]:
         from opstend.workloads.plan import OPSTEND
@@ -600,6 +704,11 @@ class AgentRunner(Runner):
     """Runner used by the unprivileged service: forwards commands to the agent."""
 
     patience = 10.0  # seconds to wait for an agent that is restarting
+    # Seconds to get back to a package run after the agent went while it was waited for.
+    rejoin = 180.0
+    # A node passing a command on for the leader: what is said about the run goes back
+    # as it is (`packages.heard`).
+    relay = False
 
     def __init__(self, path: Path = SOCKET, timeout: float = 120.0) -> None:
         super().__init__(timeout=timeout)
@@ -651,7 +760,6 @@ class AgentRunner(Runner):
         timeout: float | None = None,
         env: dict[str, str] | None = None,
     ) -> Result:
-        reader, writer = await self._connect()
         request = {
             "argv": argv,
             "env": env or {},
@@ -660,13 +768,12 @@ class AgentRunner(Runner):
         }
         if key := inflight.key():
             request |= {"key": key, "stoppable": inflight.is_stoppable()}
-        writer.write(json.dumps(request).encode() + b"\n")
-        await writer.drain()
-        line = await reader.readline()
-        if not line:
-            raise ConnectionError("the agent closed the connection without an answer")
-        data = json.loads(line)
-        writer.close()
+        try:
+            data = await self._ask(request)
+        except (ConnectionError, OSError) as exc:
+            if not packages.changes_packages(argv):
+                raise
+            data = await self.attach(argv, exc)
         if data.get("busy"):
             raise PermissionError(inflight.copying_here())
         if "error" in data:
@@ -674,9 +781,43 @@ class AgentRunner(Runner):
         result = Result(
             argv, int(data["code"]), data["stdout"], data["stderr"], bool(data.get("stopped"))
         )
+        result.about = data.get("about")
+        if not self.relay:
+            packages.heard(result.about)
         if check and result.code != 0 and not result.stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
+
+    async def _ask(self, request: dict[str, Any]) -> dict[str, Any]:
+        reader, writer = await self._connect()
+        try:
+            writer.write(json.dumps(request).encode() + b"\n")
+            await writer.drain()
+            line = await reader.readline()
+        finally:
+            writer.close()
+        if not line:
+            raise ConnectionError("the agent closed the connection without an answer")
+        data: dict[str, Any] = json.loads(line)
+        return data
+
+    async def attach(self, argv: list[str], lost: Exception) -> dict[str, Any]:
+        """The agent went while a package run was waited for; the run goes on. Get back
+        to it, or raise what happened."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.rejoin
+        request = {"op": "attach", "command": argv, "key": inflight.key()}
+        while True:
+            try:
+                data = await self._ask(request)
+            except (ConnectionError, OSError):
+                if loop.time() >= until:
+                    raise lost from None
+                await asyncio.sleep(1)
+                continue
+            if "error" in data:  # no such run, or an agent that cannot say
+                raise lost
+            return data
 
 
 def main() -> int:

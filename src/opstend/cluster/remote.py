@@ -9,6 +9,7 @@ No SSH keys are distributed between nodes.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import ssl
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -16,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from opstend import packages
 from opstend.adapters.linux import Linux
 from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.core import inflight
@@ -82,8 +84,17 @@ class ClusterRunner(Runner):
         }
         if key := inflight.key():
             body |= {"key": key, "stoppable": inflight.is_stoppable()}
-        async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
-            resp = await client.post(f"{url}/cluster/exec", json=body)
+        package = packages.changes_packages(argv) is not None
+        try:
+            async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
+                resp = await client.post(f"{url}/cluster/exec", json=body)
+        except httpx.TransportError as exc:
+            if not package or isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+                raise  # never sent
+            resp = await self._attach(argv, limit, exc)
+        if package and resp.status_code == 503:  # its agent went while it was waited for
+            lost = ConnectionError(resp.json().get("detail", "the node's agent did not answer"))
+            resp = await self._attach(argv, limit, lost)
         if resp.status_code == 403:
             detail = resp.json().get("detail", "refused")
             if detail == str(inflight.copying_here()):  # in the reader's language
@@ -96,9 +107,35 @@ class ClusterRunner(Runner):
         result = Result(
             argv, int(data["code"]), data["stdout"], data["stderr"], bool(data.get("stopped"))
         )
+        packages.heard(data.get("about"))
         if check and result.code != 0 and not result.stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
+
+    # Seconds to get back to a node that restarts while a package run is waited for.
+    rejoin = 300.0
+
+    async def _attach(self, argv: list[str], limit: float, lost: Exception) -> httpx.Response:
+        """The node's service or agent restarted: its package run goes on. Ask for the
+        result of that one; an earlier version has no such path, and nothing runs twice."""
+        loop = asyncio.get_running_loop()
+        until = loop.time() + self.rejoin
+        body = {"command": argv, "key": inflight.key()}
+        while True:
+            url = self._url()
+            try:
+                async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
+                    resp = await client.post(f"{url}/cluster/exec/attach", json=body)
+            except httpx.TransportError:  # still on its way back
+                pass
+            else:
+                if resp.status_code == 200:
+                    return resp
+                if resp.status_code != 503:  # nothing to wait for there
+                    raise lost
+            if loop.time() >= until:
+                raise lost
+            await asyncio.sleep(2)
 
     # The node reads a secret from OpenBao itself (secretstore), so its value never
     # passes through the node that leads.

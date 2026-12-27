@@ -1,14 +1,20 @@
 """A package run outlives who asked for it, and a half installed computer is repaired
 (#970). The runs here are real processes without systemd."""
 
+import asyncio
 import os
+import ssl
 import subprocess
 import sys
 import time
 
+import httpx
 import pytest
 
 from opstend import packages
+from opstend.agent import AgentRunner
+from opstend.cluster.remote import ClusterRunner
+from opstend.core import inflight
 
 ENV = {"PATH": os.environ["PATH"], "LC_ALL": "C"}
 
@@ -203,17 +209,177 @@ def dpkg(audit: bytes, configure: int, ran: list):
 
 def test_a_half_installed_computer_is_repaired_and_says_so():
     ran: list = []
-    said = packages.repair("apt-get", call=dpkg(b"half configured", 0, ran), held=lambda: False)
-    assert "half installed" in said and ran[-1][-2:] == ["--configure", "-a"]
-    assert packages.repair("apt-get", call=dpkg(b"", 0, ran), held=lambda: False) is None
+    assert packages.repair("apt-get", call=dpkg(b"half configured", 0, ran), held=lambda: False)
+    assert ran[-1][-2:] == ["--configure", "-a"]
+    assert not packages.repair("apt-get", call=dpkg(b"", 0, ran), held=lambda: False)
+    assert "half installed" in str(packages.repaired_note())
 
 
 def test_a_repair_that_fails_names_the_command():
-    with pytest.raises(packages.NotRepaired, match="--configure -a"):
+    with pytest.raises(packages.NotRepaired, match="--configure -a") as raised:
         packages.repair("apt-get", call=dpkg(b"broken", 1, []), held=lambda: False)
+    assert str(raised.value) in str(packages.not_repaired(str(raised.value)))
 
 
 def test_nothing_is_repaired_while_somebody_else_works_on_the_packages():
     ran: list = []
-    assert packages.repair("apt-get", call=dpkg(b"half", 0, ran), held=lambda: True) is None
+    assert not packages.repair("apt-get", call=dpkg(b"half", 0, ran), held=lambda: True)
     assert ran == []
+
+
+def test_the_same_command_is_waited_for_and_not_started_twice(tmp_path):
+    runs, run_id = tmp_path / "runs", packages.new_id()
+    argv = [sys.executable, "-c", "import time; time.sleep(1); print('once')"]
+    assert packages.start(run_id, argv, ENV, 60, runs, key="job", systemd=False)
+    # Whoever asks for the same command while it runs gets this one.
+    assert packages.find(argv, "another job", runs) == run_id
+    assert packages.find([*argv, "x"], "job", runs) is None
+    assert packages.wait(run_id, runs, pause=0.05).stdout.strip() == "once"
+    # Ended: only the job that lost the connection is given it.
+    assert packages.find(argv, "job", runs) is None
+    assert packages.find(argv, "job", runs, ended=True) == run_id
+    assert packages.find(argv, "another job", runs, ended=True) is None
+    assert packages.find(argv, "", runs, ended=True) is None
+
+
+def test_a_run_that_vanished_has_failed(tmp_path):
+    run_id = packages.new_id()
+    (tmp_path / run_id).mkdir()
+    (tmp_path / run_id / "run").write_text("{}")
+    (tmp_path / run_id / "pid").write_text("999999999 1")
+    assert packages.wait(run_id, tmp_path, pause=0.01).code == 1
+
+
+# -- through the agent: a real socket, a real agent process, a package manager that is a
+# script -----------------------------------------------------------------------------------
+
+AGENT = """
+import asyncio, getpass, sys
+from pathlib import Path
+from opstend.agent import Agent
+asyncio.run(Agent(path=Path(sys.argv[1]), user=getpass.getuser(), systemd=False).serve())
+"""
+
+
+@pytest.fixture
+def apk(tmp_path):
+    """An `apk` that writes down when it began and ended, and takes a while."""
+    log = tmp_path / "apk.log"
+    script = tmp_path / "bin" / "apk"
+    script.parent.mkdir()
+    script.write_text(
+        f'#!/bin/sh\necho "start $2" >> {log}\nsleep 2\necho "end $2" >> {log}\necho "added $2"\n'
+    )
+    script.chmod(0o755)
+    return log
+
+
+@pytest.fixture
+def agent(tmp_path, apk):
+    path = tmp_path / "agent.sock"
+    env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
+    started: list[subprocess.Popen] = []
+
+    def start():
+        if started:
+            started[-1].kill()
+            started[-1].wait()
+        path.unlink(missing_ok=True)
+        started.append(subprocess.Popen([sys.executable, "-c", AGENT, str(path)], env=env))
+        return path
+
+    yield start
+    for process in started:
+        process.kill()
+        process.wait()
+
+
+async def until(seen, within=20.0):
+    end = time.monotonic() + within
+    while not seen():
+        assert time.monotonic() < end
+        await asyncio.sleep(0.05)
+
+
+def lines(log):
+    return log.read_text().split("\n")[:-1] if log.exists() else []
+
+
+async def test_a_restart_of_the_agent_does_not_cut_a_package_run_off(tmp_path, apk, agent):
+    runner = AgentRunner(agent())
+    asked = asyncio.create_task(runner.run(["apk", "add", "one"]))
+    await until(lambda: lines(apk) == ["start one"])
+    agent()  # killed and started anew while the run goes on
+    done = await asked
+    assert (done.code, done.stdout) == (0, "added one\n")
+    assert lines(apk) == ["start one", "end one"]  # once, and to its end
+    await until(lambda: not list((tmp_path / "runs").iterdir()))  # nothing is kept
+
+
+async def test_the_same_run_is_not_started_beside_itself_and_another_waits(apk, agent):
+    runner = AgentRunner(agent())
+    first = asyncio.create_task(runner.run(["apk", "add", "one"]))
+    await until(lambda: lines(apk) == ["start one"])
+    again = asyncio.create_task(runner.run(["apk", "add", "one"]))
+    other = asyncio.create_task(runner.run(["apk", "add", "two"]))
+    assert [d.stdout for d in await asyncio.gather(first, again, other)] == [
+        "added one\n", "added one\n", "added two\n",
+    ]  # fmt: skip
+    assert lines(apk) == ["start one", "end one", "start two", "end two"]
+
+
+async def test_there_is_no_attaching_to_what_never_ran(apk, agent):
+    runner = AgentRunner(agent())
+    lost = ConnectionError("lost")
+    with pytest.raises(ConnectionError, match="lost"):
+        await runner.attach(["apk", "add", "never"], lost)
+    assert lines(apk) == []
+
+
+def test_what_the_agent_says_about_a_run_reaches_the_job():
+    commands = inflight.Commands()
+    token = inflight.CURRENT.set(commands)
+    try:
+        packages.heard({"repaired": True})
+        packages.heard(None)
+        assert [str(n) for n in commands.notes] == [str(packages.repaired_note())]
+        with pytest.raises(RuntimeError, match="dpkg --configure -a"):
+            packages.heard({"unrepaired": "dpkg --configure -a"})
+    finally:
+        inflight.CURRENT.reset(token)
+
+
+def node(monkeypatch, answer):
+    """A leader's runner for a node that answers with `answer(request)`."""
+    client = httpx.AsyncClient
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        lambda **kw: client(transport=httpx.MockTransport(answer), timeout=kw["timeout"]),
+    )
+    return ClusterRunner(lambda: "https://node-b", ssl.create_default_context, "node-b")
+
+
+@pytest.mark.parametrize("earlier", [False, True])
+async def test_a_node_that_restarts_is_asked_for_its_run_never_to_run_again(monkeypatch, earlier):
+    asked = []
+
+    def answer(request):
+        asked.append(request.url.path)
+        if request.url.path == "/cluster/exec":
+            raise httpx.ReadError("the node's service restarts", request=request)
+        if earlier:  # no such path: nothing is run a second time
+            return httpx.Response(404)
+        return httpx.Response(200, json={"code": 0, "stdout": "upgraded", "stderr": ""})
+
+    runner = node(monkeypatch, answer)
+    if earlier:
+        with pytest.raises(httpx.ReadError):
+            await runner.run(["apk", "upgrade"])
+    else:
+        assert (await runner.run(["apk", "upgrade"])).stdout == "upgraded"
+    assert asked == ["/cluster/exec", "/cluster/exec/attach"]
+    # Anything that does not change packages fails as before.
+    with pytest.raises(httpx.ReadError):
+        await runner.run(["uname"])
+    assert asked[-1] == "/cluster/exec"

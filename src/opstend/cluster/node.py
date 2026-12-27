@@ -777,9 +777,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         kept = backups.kept_by(data) if stores else ""
         key = body.get("key")
         mark = inflight.tagged(key if isinstance(key, str) else "", body.get("stoppable") is True)
+        agent = AgentRunner(timeout=timeout)
+        agent.relay = True
         try:
             with mark, rt.copies.of(kept) if kept else contextlib.nullcontext():
-                result = await AgentRunner(timeout=timeout).run(
+                result = await agent.run(
                     argv,
                     check=False,
                     input_data=data,
@@ -791,8 +793,33 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             # The agent is restarting (an update) or not running: the caller may try again.
             log.info("the agent did not answer: %s", exc)
             raise HTTPException(503, "the agent of this machine did not answer") from exc
-        out = {"code": result.code, "stdout": result.stdout, "stderr": result.stderr}
+        out: dict[str, Any] = {
+            "code": result.code,
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+        }
+        if result.about:
+            out["about"] = result.about
         return out | ({"stopped": True} if result.stopped else {})
+
+    @app.post("/cluster/exec/attach")
+    async def attach(body: dict[str, Any]) -> dict[str, Any]:
+        """The leader lost this node while it waited for a package run: the run goes on,
+        and this answers with its result. Never starts anything; open to the same nodes
+        as `/cluster/exec`."""
+        from opstend.agent import AgentRunner
+
+        if not rt.own_hosts():
+            raise HTTPException(403, "this node does not manage its machine")
+        argv, key = body.get("command"), body.get("key")
+        if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
+            raise HTTPException(422, "a command is needed")
+        lost = ConnectionError("no package run to wait for")
+        with inflight.tagged(key if isinstance(key, str) else "", False):
+            try:
+                return await AgentRunner().attach(argv, lost)
+            except (ConnectionError, OSError) as exc:
+                raise HTTPException(404, "no package run to wait for") from exc
 
     @app.post(guest_probe.PATH)
     async def guest_answers(body: dict[str, Any], request: Request) -> dict[str, bool]:

@@ -53,6 +53,8 @@ class Commands:
     leads: Callable[[], bool] | None = None
     heard: Callable[[], bool] | None = None
     job: str = ""
+    # What a command had to say that belongs in the job's result (`note`).
+    notes: list[str] = field(default_factory=list)
     # What the journal was told once: shared with the way back.
     told: set[str] = field(default_factory=set)
 
@@ -175,6 +177,13 @@ def apart() -> Iterator[None]:
         yield
     finally:
         CURRENT.reset(token)
+
+
+def note(sentence: str) -> None:
+    """Something a command did on the way that the job says when it is done."""
+    commands = CURRENT.get()
+    if commands is not None and sentence not in commands.notes:
+        commands.notes.append(sentence)
 
 
 def ended() -> bool:

@@ -14,7 +14,10 @@ by everybody on the computer, as any command is: it must hold no secret.
 
 from __future__ import annotations
 
+import asyncio
+import collections
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -29,9 +32,11 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from opstend.core import inflight
 from opstend.i18n import tr
 
-RUNS = Path("/run/opstend/runs")
+# Not inside /run/opstend: systemd removes that when the agent stops.
+RUNS = Path("/run/opstend-runs")
 UNIT = "opstend-pkg-"
 # An id is made here or by the leader and becomes a path and a unit name.
 ID = re.compile(r"[0-9a-f]{32}")
@@ -94,6 +99,10 @@ class Done:
     code: int
     stdout: str
     stderr: str
+
+
+def _digest(key: str) -> str:
+    return hashlib.sha256(key.encode()).hexdigest() if key else ""
 
 
 def _folder(run_id: str, runs: Path) -> Path:
@@ -213,6 +222,7 @@ def start(
     limit: float,
     runs: Path = RUNS,
     *,
+    key: str = "",
     systemd: bool | None = None,
     call: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
 ) -> bool:
@@ -224,7 +234,8 @@ def start(
     try:
         _private(runs)
         folder.mkdir(mode=0o700)
-        (folder / "run").write_text(json.dumps({"argv": list(argv), "since": time.time()}))
+        said = {"argv": list(argv), "since": time.time(), "key": _digest(key)}
+        (folder / "run").write_text(json.dumps(said))
         if systemd:
             with open(os.open(folder / "env", os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
                 f.write(environment_file(env))
@@ -387,7 +398,7 @@ def _listed_locked(path: Path) -> bool:
 
 
 class NotRepaired(RuntimeError):
-    pass
+    """Its text is the command a person can run."""
 
 
 def repair(
@@ -395,27 +406,148 @@ def repair(
     *,
     call: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
     held: Callable[[], bool] = lock_held,
-) -> str | None:
-    """Before a run: finish what an earlier one was cut off in. Returns what to tell in the
-    job's result, None when nothing was to do. Raises `NotRepaired` with what a person can
-    do. Never while somebody else works on the packages."""
+) -> bool:
+    """Before a run: finish what an earlier one was cut off in. True when something was
+    finished. Raises `NotRepaired` when it could not be. Never while somebody else works
+    on the packages."""
     env = {**os.environ, "LC_ALL": "C", "DEBIAN_FRONTEND": "noninteractive"}
 
     def run(argv: list[str], timeout: float) -> subprocess.CompletedProcess[bytes]:
         return call(argv, env=env, capture_output=True, timeout=timeout, check=False)
 
     if manager not in ("apt-get", "apt", "dpkg") or held():
-        return None
+        return False
     audit = run(["dpkg", "--audit"], 60)
     if audit.returncode or not audit.stdout.strip():
-        return None
+        return False
     argv = ["dpkg", "--force-confold", "--configure", "-a"]
     if run(argv, 1800).returncode:
-        raise NotRepaired(
-            tr(
-                "Packages on this computer were left half installed, and OpsTend could not "
-                "finish them. Run “{command}” on it, then try again.",
-                command=shlex.join(argv),
-            )
-        )
+        raise NotRepaired(shlex.join(argv))
+    return True
+
+
+def repaired_note() -> str:
     return tr("Packages on this computer were left half installed. OpsTend finished them first.")
+
+
+def not_repaired(command: str) -> str:
+    return tr(
+        "Packages on this computer were left half installed, and OpsTend could not finish "
+        "them. Run “{command}” on it, then try again.",
+        command=command,
+    )
+
+
+def heard(about: Mapping[str, object] | None) -> None:
+    """What an agent said about a run, told to the job that asked: that it repaired the
+    computer first goes into the job's result; that it could not ends the step."""
+    if not about:
+        return
+    if command := about.get("unrepaired"):
+        raise RuntimeError(not_repaired(str(command)[:200]))
+    if about.get("repaired"):
+        inflight.note(repaired_note())
+
+
+# How long a new run waits for somebody else's to be over before it tries all the same.
+WAIT_FOR_OTHERS = 300.0
+# Of each run: who waits for it here. The last one to have its answer takes it away.
+_WAITING: collections.Counter[str] = collections.Counter()
+
+
+def find(argv: Sequence[str], key: str, runs: Path = RUNS, *, ended: bool = False) -> str | None:
+    """A run of exactly this command to wait for instead of starting one beside it: one
+    that has not ended, whoever asked for it. With `ended`, for who lost the connection
+    while waiting: also one of the same job (`key`) that ended meanwhile."""
+    wanted, mine = shlex.join(argv), _digest(key)
+    live = {r.id for r in running(runs) if r.command == wanted}
+    newest: tuple[float, str] | None = None
+    for folder in runs.glob("*") if runs.is_dir() else []:
+        try:
+            said = json.loads((folder / "run").read_text())
+            matches = shlex.join(said["argv"]) == wanted
+            theirs = bool(mine) and said.get("key") == mine
+            since = float(said["since"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        done = ended and theirs and (folder / "ended").exists()
+        if matches and (folder.name in live or done) and (newest is None or since > newest[0]):
+            newest = (since, folder.name)
+    return newest[1] if newest else None
+
+
+def main_pid(run_id: str, runs: Path = RUNS) -> int | None:
+    """The process that watches a run, while it runs."""
+    try:
+        return int((_folder(run_id, runs) / "pid").read_text().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+    systemctl = shutil.which("systemctl") or "/usr/bin/systemctl"
+    unit = f"{UNIT}{run_id}.service"
+    done = subprocess.run(
+        [systemctl, "show", "--property=MainPID", "--value", unit],
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    found = done.stdout.decode(errors="replace").strip()
+    return int(found) if found.isdigit() and int(found) > 0 else None
+
+
+_GONE = Done(1, "", "the package run ended without saying how")
+
+
+def wait(run_id: str, runs: Path = RUNS, *, pause: float = 0.5) -> Done:
+    """Until a run ended. A run whose process is gone without a word has failed."""
+    folder, gone = _folder(run_id, runs), 0
+    while (done := result(run_id, runs)) is None:
+        gone = 0 if _alive(folder, _unit_state) else gone + 1
+        if gone > 3:
+            return _GONE
+        time.sleep(pause)
+    return done
+
+
+async def await_end(run_id: str, runs: Path = RUNS, *, pause: float = 0.5) -> Done:
+    """`wait`, without holding up the agent; cancelling it leaves the run as it is."""
+    folder, gone = _folder(run_id, runs), 0
+    _WAITING[run_id] += 1
+    try:
+        while (done := result(run_id, runs)) is None:
+            alive = await asyncio.to_thread(_alive, folder, _unit_state)
+            gone = 0 if alive else gone + 1
+            if gone > 3:
+                return _GONE
+            await asyncio.sleep(pause)
+        return done
+    finally:
+        _WAITING[run_id] -= 1
+
+
+def delivered(run_id: str, runs: Path = RUNS) -> None:
+    """Its answer reached who asked: nothing is kept once nobody else waits for it."""
+    if not _WAITING[run_id]:
+        del _WAITING[run_id]
+        forget(run_id, runs)
+
+
+async def others_done(runs: Path = RUNS, within: float = WAIT_FOR_OTHERS) -> None:
+    """Wait while another run, ours or not, works on the packages."""
+    until = time.monotonic() + within
+    while time.monotonic() < until:
+        if not await asyncio.to_thread(lambda: running(runs) or lock_held()):
+            return
+        await asyncio.sleep(1)
+
+
+def run_to_end(
+    argv: Sequence[str], env: Mapping[str, str], limit: float, runs: Path = RUNS
+) -> Done | None:
+    """For a command of OpsTend's own that runs as root: the run outlives who started it.
+    None where it cannot be: the caller runs it as before."""
+    run_id = new_id()
+    if not start(run_id, argv, env, limit, runs):
+        return None
+    done = wait(run_id, runs)
+    forget(run_id, runs)
+    return done

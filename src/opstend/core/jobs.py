@@ -1172,6 +1172,8 @@ class Engine:
         job.state = JobState.SUCCEEDED
         job.ended_by = ""  # it was done before the end took hold
         # Not a failure: the reason a step was skipped is what the job has to say.
+        under_way = self._commands.get(job.id)
+        noted += under_way.notes if under_way else []
         job.message = (skipped or noted or [tr("Done and confirmed by readback.")])[0]
         await self._save(job)
         self.audit.record("opstend", "job.succeeded", job.target, job_id=job.id)
