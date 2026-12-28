@@ -30,6 +30,11 @@ PROXY_FEATURE = "port-proxy-protocol"
 def ports(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
     if Egress(w.network.egress) == Egress.INTERNET:
         return []
+    return offered(w)
+
+
+def offered(w: Workload) -> list[tuple[ServiceSpec, PortSpec]]:
+    """The TCP ports meant to be reached from outside, whatever the way out is."""
     return [
         (service, port)
         for service in w.services
@@ -71,7 +76,10 @@ def config(
     connect = "3s\n  retries 1" if bind else "5s"
     only = ""
     if sources:
-        listed = " ".join(str(ipaddress.ip_address(a)) for a in sources)
+        # Addresses, or the networks a forwarder shares with an entry beside it.
+        listed = " ".join(
+            str(ipaddress.ip_network(a) if "/" in a else ipaddress.ip_address(a)) for a in sources
+        )
         only = f"\n  acl fleet src {listed}\n  tcp-request connection reject unless fleet"
     return f"""global
   nbthread 1

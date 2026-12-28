@@ -1289,13 +1289,6 @@ async def test_an_entry_beside_a_container_application_reaches_it_through_its_fo
     assert "--internal" in made and "opstend.link-to=media" in made
 
 
-async def test_without_a_forwarder_to_join_publishing_says_so():
-    world = World(entry(), in_a_container("media", EDGE, "internet"))
-    with pytest.raises(Exception, match="cannot be published through an entry on the same server"):
-        await world.publish()
-    assert not world.hosts.did("network", "connect")
-
-
 @pytest.mark.parametrize(("label", "anew"), [("", True), ("media", False)])
 async def test_a_link_network_from_before_gets_the_label_forwarders_are_made_by(label, anew):
     world = World(entry(), in_a_container("media", EDGE))

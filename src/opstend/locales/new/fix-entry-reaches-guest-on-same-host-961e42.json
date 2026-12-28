@@ -5,10 +5,10 @@
   "fr": "Ses ports sont injoignables un instant pendant que les redirecteurs sont recréés.",
   "it": "Le sue porte non sono raggiungibili per un momento mentre gli inoltratori vengono ricreati."
  },
- "{application} cannot be published through an entry on the same server yet: the entry has no way to it there.": {
-  "de": "{application} kann noch nicht über einen Eingang auf demselben Server veröffentlicht werden: Der Eingang hat dort keinen Weg zur Anwendung.",
-  "es": "{application} todavía no se puede publicar a través de una entrada en el mismo servidor: la entrada no tiene ningún camino hasta ella allí.",
-  "fr": "{application} ne peut pas encore être publiée par une entrée sur le même serveur : l'entrée n'a aucun chemin vers elle à cet endroit.",
-  "it": "{application} non può ancora essere pubblicata tramite un ingresso sullo stesso server: lì l'ingresso non ha alcun percorso per raggiungerla."
+ "Port {port} of {host} is used by {application}, so the entry cannot reach {name} there.": {
+  "de": "Port {port} von {host} wird von {application} verwendet, deshalb kann der Eingang {name} dort nicht erreichen.",
+  "es": "El puerto {port} de {host} lo usa {application}, así que la entrada no puede llegar a {name} allí.",
+  "fr": "Le port {port} de {host} est utilisé par {application}, l'entrée ne peut donc pas y joindre {name}.",
+  "it": "La porta {port} di {host} è usata da {application}, quindi l'ingresso non può raggiungere {name} lì."
  }
 }

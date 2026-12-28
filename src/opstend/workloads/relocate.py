@@ -41,6 +41,7 @@ from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
     apply_settings,
+    guest_forward,
     ingress,
     manager,
     plan,
@@ -578,6 +579,7 @@ async def relocate(
             old_address_removed = True
         if moved.address:
             await _address(target.side.runner, "add", moved.address)
+        await _free_ports(current, moved, source, target.side)
         if was_running:
             if starting is not None:
                 await starting()
@@ -689,6 +691,19 @@ def names_of(backend: Backend, w: Workload) -> list[str]:
     unit has an address of its own, they are left to the ingress code (#921)."""
     own = getattr(backend, "publishes_on_host", True)
     return [n for n in backend.units(w) if own or "-in-" not in n]
+
+
+async def _free_ports(current: Workload, moved: Workload, source: Side, to: Side) -> None:
+    """A Proxmox container with internet access has forwarders for what is published
+    (#1024); Podman on the same host listens there itself. The entry makes them again where
+    the move fails."""
+    from opstend.workloads.backends import publishes_on_host
+
+    same = to.host_id == source.host_id
+    if same and not publishes_on_host(current) and publishes_on_host(moved):
+        if not ingress.ports(current):
+            for cmd in guest_forward.removal_plan(current):
+                await to.runner.run(cmd.argv, check=False)
 
 
 async def keep_reach(w: Workload, side: Side) -> None:

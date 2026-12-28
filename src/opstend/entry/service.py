@@ -41,7 +41,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, paths, preflight, trust
+from opstend.entry import caddy, forward, guard, passed, paths, preflight, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -540,6 +540,8 @@ class Desired:
     forwards: dict[str, list[forward.Forward]] = field(default_factory=dict)  # host id -> L4
     # entry id -> what it serves (not part of the digests: `configs` holds the same)
     routes: dict[str, list[caddy.Route]] = field(default_factory=dict)
+    # "host/application" -> forwarders that follow publications (`entry.passed`)
+    forwarders: passed.Wanted = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
         # Named only where there are any, so that what was applied before TCP and UDP
@@ -556,6 +558,10 @@ class Desired:
                     [f.model_dump(mode="json") for f in sorted(v, key=forward.Forward.key)]
                 )
                 for k, v in sorted(self.forwards.items())
+            }
+        if self.forwarders:
+            out["forwarders"] = {
+                k: caddy.digest(passed.spec(v)) for k, v in sorted(self.forwarders.items())
             }
         return out
 
@@ -578,8 +584,9 @@ class Desired:
 
 def _compared(digests: dict[str, Any]) -> dict[str, Any]:
     out = {k: digests.get(k) for k in ("confirmed", "configs", "hosts", "links", "passages")}
-    if digests.get("forwards"):
-        out["forwards"] = digests["forwards"]
+    for part in ("forwards", "forwarders"):
+        if digests.get(part):
+            out[part] = digests[part]
     return out
 
 
@@ -806,17 +813,55 @@ def _toward(
         )
 
 
-def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None:
+def _beside(w: Workload, entry_host: str, port: int, service: str) -> str:
     """How an entry on `entry_host` reaches `w` beside it: the container `<id>-<this>` that
     joins a network with it (the service's own, or for an application in a Proxmox
     container its forwarder), "" when the way goes to an address like from any other
-    host, None when there is no way."""
-    if publishes_on_host(w):
-        return service if entry_host == w.host_id else ""
+    host."""
     if entry_host != w.host_id:
         return ""
-    forwarded = [spec.container for _, spec in ingress.ports(w)]  # where forwarders are made
-    return f"in-{port}" if port in forwarded else None
+    return service if publishes_on_host(w) else f"in-{port}"
+
+
+def _passes(out: Desired, w: Workload, port: int, sources: set[str] | None = None) -> None:
+    """A publication asks for the forwarder of this port; `sources`: an entry elsewhere,
+    so the server listens for it."""
+    ports = out.forwarders.setdefault(f"{w.host_id}/{w.id}", {})
+    before = ports.get(port, guest_forward.Passed())
+    ports[port] = guest_forward.Passed(
+        publish=before.publish or sources is not None,
+        beside=before.beside or sources is None,
+        sources=tuple(sorted({*before.sources, *(sources or ())})),
+    )
+
+
+def _taken(
+    w: Workload,
+    host: Host,
+    port: int,
+    workloads: dict[str, Workload],
+    hosts: dict[str, Host],
+    out: Desired,
+) -> str:
+    """Why the server cannot listen at `port` for `w`: another application does."""
+    for other in workloads.values():
+        if other.id == w.id or other.reached_on() != host.id or other.state in GONE:
+            continue
+        if passed.follows_publication(other):
+            asked = out.forwarders.get(f"{host.id}/{other.id}", {})
+            listens = [other.host_port(c) for c, p in asked.items() if p.publish]
+        else:
+            listens = [other.host_port(spec.container) for _, spec in ingress.ports(other)]
+        if port in listens:
+            return tr(
+                "Port {port} of {host} is used by {application}, so the entry cannot reach "
+                "{name} there.",
+                port=port,
+                host=host.name,
+                application=other.name,
+                name=w.name,
+            )
+    return ""
 
 
 def _guard_sources(addresses: set[str]) -> set[str]:
@@ -903,7 +948,10 @@ def _forward(
         if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
             w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
             port = _port(w, p.endpoint.service, p.endpoint.port)
-            if port is not None and port.exposure == Exposure.PUBLIC:
+            opened = passed.follows_publication(w)
+            if opened:
+                _passes(out, w, int(p.endpoint.port), _guard_sources(sources))
+            if port is not None and (opened or port.exposure == Exposure.PUBLIC):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
                 guards.setdefault(target.node_host, {}).setdefault(
                     (target.address, target.port), set()
@@ -1051,15 +1099,10 @@ def desired(
             if entry_host is None:
                 continue
             member = _beside(w, e.host_id or "", int(p.port or 0), str(p.service))
-            if member is None:
-                out.problems[p.id] = tr(
-                    "{application} cannot be published through an entry on the same server "
-                    "yet: the entry has no way to it there.",
-                    application=w.name,
-                )
-                break
             if member:
                 # Same host: a network of their own, nothing passes the host.
+                if passed.follows_publication(w):
+                    _passes(out, w, int(p.port or 0))
                 upstream = f"{w.id}-{member}:{p.port}"
                 out.links[e.id].append(
                     Connection(
@@ -1078,6 +1121,11 @@ def desired(
                 sources.add(entry_host.address)
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
+                if passed.follows_publication(w):
+                    if why := _taken(w, host, outside, workloads, hosts, out):
+                        out.problems[p.id] = why
+                        continue
+                    _passes(out, w, int(p.port or 0), {entry_host.address, *arriving})
                 if tunnel and _restricted(store, tunnel):
                     passages.add((tunnel, bind, outside))
             routes[e.id].append(
@@ -1095,8 +1143,13 @@ def desired(
                     sign_in_paths=_asked_paths(p),
                 )
             )
-        if port.exposure == Exposure.PUBLIC:
-            # Meant for the entry: nobody else opens this port while the entry serves it.
+        # Meant for the entry: nobody else opens this port while the entry serves it.
+        # A port opened for the entry alone is kept to it whatever it is meant for, and
+        # where nothing listens on the host there is nothing to keep.
+        keep = port.exposure == Exposure.PUBLIC
+        if passed.follows_publication(w):
+            keep = bool(sources)
+        if keep:
             valid = set()
             for s in sources:
                 try:
@@ -1145,7 +1198,10 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the hosts were given something else than what is stored now."""
     if not entries(store, adapters) and not applied(store):
         return False
-    return _compared(desired(store, adapters).digests()) != _compared(applied(store))
+    want = desired(store, adapters)
+    if passed.pending(store, want.forwarders):
+        return True  # a forwarder that could not be taken away, on a host that was away
+    return _compared(want.digests()) != _compared(applied(store))
 
 
 def serves(store: Store) -> dict[str, list[str]]:
@@ -1456,7 +1512,8 @@ async def _unmarked(runner: Runner, network: str) -> bool:
     return said.code == 0 and said.stdout.strip() in ("", "<no value>")
 
 
-async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+async def _link_networks(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+    """The networks the entry shares with an application beside it, closed to this host."""
     if not entry.host_id:
         return
     runner = ctx.runner(entry.host_id)
@@ -1506,6 +1563,13 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
                     reason=(res.stderr or res.stdout).strip()[-300:],
                 )
             )
+
+
+async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+    if not entry.host_id:
+        return
+    await _link_networks(ctx, entry, links)
+    runner = ctx.runner(entry.host_id)
     for c in links:
         link = _link(entry, c)
         for argv in (
@@ -1810,6 +1874,25 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
                     ) from exc
                 failed["vpn"] = i18n.said(exc, 300)
                 digests["passages"] = was.get("passages", "")
+    if ctx.live and (want.forwarders or passed.made(ctx.store)):
+        # Before the entry joins a network with one, and after the host's rules: a port
+        # is closed to everyone else before anything listens on it.
+        for entry in found.values():
+            # A forwarder is made in the networks it belongs in: they come first.
+            beside = [c for c in want.links.get(entry.id, []) if c.forwarder]
+            if beside:
+                await _link_networks(ctx, entry, beside)
+        for key, why in (await passed.converge(ctx, want.forwarders)).items():
+            if strict and key in want.forwarders:
+                raise EntryError(
+                    tr(
+                        "The forwarding on {host} could not be set: {reason}",
+                        host=key.partition("/")[0],
+                        reason=why,
+                    )
+                )
+            failed[key] = why
+            digests.get("forwarders", {}).pop(key, None)
     loaded: set[str] = set()
     errors: list[Exception] = []
     for entry in found.values():
@@ -1874,8 +1957,9 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
         for host_id in later:
             if legacy and host_id not in digests["hosts"]:
                 digests["hosts"][host_id] = ""
-    if digests.get("forwards") == {}:
-        del digests["forwards"]
+    for part in ("forwards", "forwarders"):
+        if digests.get(part) == {}:
+            del digests[part]
     if _compared(digests) != _compared(was):
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
