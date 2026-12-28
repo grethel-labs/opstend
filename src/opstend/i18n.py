@@ -24,6 +24,8 @@ from functools import cache, lru_cache
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 DEFAULT = "en"
 _PLACEHOLDER = re.compile(r"\{(?P<name>\w+)(![rsa])?(:[^{}]*)?\}")
 _ISO_TIME = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}")
@@ -251,7 +253,28 @@ def said(exc: BaseException, limit: int = 1500) -> str:
     template, so it is told in each reader's language; any other is cut to `limit`."""
     if len(exc.args) == 1 and isinstance(exc.args[0], I18nStr):
         return exc.args[0]
-    return str(exc)[:limit]
+    text = str(exc)[:limit]
+    # httpx often gives a time-out no message, or one that does not say who was asked.
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        if server := _asked(exc):
+            return tr("{server} does not answer (time-out).", server=server)
+        return text if text.strip() else tr("Nothing answered in time (time-out).")
+    if text.strip():
+        return text
+    kind = type(exc).__name__
+    if server := _asked(exc):
+        return tr("{server} does not answer ({kind}).", server=server, kind=kind)
+    return tr("It failed without saying why ({kind}).", kind=kind)
+
+
+def _asked(exc: BaseException) -> str:
+    """The server a request of httpx went to, or nothing."""
+    if not isinstance(exc, httpx.RequestError):
+        return ""
+    try:
+        return exc.request.url.host
+    except RuntimeError:  # no request was kept with it
+        return ""
 
 
 def in_one_line(exc: BaseException, limit: int) -> str:
