@@ -213,9 +213,10 @@ def keep_up() -> str:
 
 def report() -> list[str]:
     """The changes not yet written down, once (for the audit log)."""
-    if not PENDING.exists():
+    try:
+        with _locked():
+            lines = PENDING.read_text().splitlines()
+            PENDING.unlink()
+    except FileNotFoundError:  # nothing changed, or no such host
         return []
-    with _locked():
-        lines = PENDING.read_text().splitlines()
-        PENDING.unlink()
     return lines

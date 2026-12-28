@@ -4600,7 +4600,7 @@ class LiveBackend:
         from opstend.workloads.plan import OPSTEND
 
         try:
-            res = await runner.run([OPSTEND, "container-dns"], check=False, timeout=200)
+            res = await runner.run([OPSTEND, "container-dns-check"], check=False, timeout=200)
         except Exception:  # the failure at hand is said either way
             return ""
         for line in res.stdout.splitlines() if res.code == 0 else []:

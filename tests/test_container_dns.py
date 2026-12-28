@@ -147,3 +147,19 @@ def test_the_firewall_is_named_as_a_cause_only_where_it_is_on(
     (tmp_path / "firewall" / "cluster.fw").write_text(cluster)
     (dns.PVE / "host.fw").write_text(node)
     assert dns.said("no quorum").startswith(dns.BLOCKED if on else dns.FAILED)
+
+
+def test_a_look_at_what_stands_in_the_way_leaves_the_changes_for_the_audit_log(
+    tmp_path, monkeypatch, capsys
+):
+    from opstend import cli
+
+    monkeypatch.setattr(dns, "LOCK", tmp_path / "lock")
+    monkeypatch.setattr(dns, "PENDING", tmp_path / "changes")
+    monkeypatch.setattr(dns, "keep_up", lambda: "no quorum")
+    dns.PENDING.write_text("Names resolve for 10.89.1.0/24\n")
+    assert cli.main(["container-dns-check"]) == 0
+    assert "Names resolve" not in capsys.readouterr().out and dns.PENDING.exists()
+    assert cli.main(["container-dns"]) == 0
+    assert "Names resolve" in capsys.readouterr().out and not dns.PENDING.exists()
+    assert dns.report() == [], "a second reader finds nothing, and does not fail"

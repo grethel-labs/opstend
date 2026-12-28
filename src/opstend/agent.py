@@ -62,6 +62,7 @@ OPSTEND_COMMANDS = (
     "service-address",
     "isolate",
     "container-dns",
+    "container-dns-check",
     "router-apply",
     "entry-apply",
     "entry-forward-apply",
