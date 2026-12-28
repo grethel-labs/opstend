@@ -182,6 +182,15 @@ async def _hold(
     await comeback.put(rt.write, mark)
 
 
+async def _keep_ports(rt: Runtime, w: Workload) -> None:
+    """Before anything starts in the other place: a published application's ports are kept
+    to the entry there as well (`entry.service.keep_while_moving`)."""
+    from opstend.entry import service as entry_service
+
+    if _published(w, rt.store):
+        await entry_service.keep_while_moving(rt.entry_ctx(), w.id)
+
+
 async def over(write: comeback.Write, workload_id: str) -> None:
     """The change ended here, one way or the other: nothing is held any more. Not by a
     task another leader has taken over."""
@@ -354,6 +363,7 @@ class Relocate:
         async def placed(host: str) -> None:
             if new := getattr(target, "workload", None):  # by now with its VM, if any
                 await comeback.made(rt.write, rt.store, w.id, new.model_dump(mode="json"))
+            await _keep_ports(rt, w)
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
             if (new := getattr(target, "workload", None)) and new.guest:
                 if blind := await out_of_reach_text(rt, str(new.guest.get("node")), new.name):
@@ -535,6 +545,7 @@ class Back:
         await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
         await _hold(rt, ctx.job.id, w, record.before, back=True)
         try:
+            await _keep_ports(rt, w)
             before = await relocate.go_back(
                 record,
                 w,

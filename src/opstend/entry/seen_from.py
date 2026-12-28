@@ -28,7 +28,7 @@ def stored(store: Store) -> dict[str, str]:
         return {}
 
 
-def _server(store: Store, w: Workload) -> str:
+def server_of(store: Store, w: Workload) -> str:
     """The host of the Proxmox server that runs the virtual machine of `w`, or ""."""
     guest = w.guest or {}
     if w.runtime != "proxmox-vm" or not guest.get("server"):
@@ -39,7 +39,7 @@ def _server(store: Store, w: Workload) -> str:
 
 def toward(store: Store, entry_host: str, w: Workload, address: str) -> set[str]:
     """What an entry on `entry_host` comes from at `address` beyond its server's own."""
-    if not entry_host or _server(store, w) != entry_host:
+    if not entry_host or server_of(store, w) != entry_host:
         return set()
     found = stored(store).get(f"{entry_host}/{address}")
     return {found} if found else set()
@@ -70,7 +70,7 @@ async def look_up(ctx: Ctx, entry_hosts: set[str], published: list[Workload]) ->
     known = stored(ctx.store)
     now: dict[str, str] = {}
     for w in published:
-        server = _server(ctx.store, w)
+        server = server_of(ctx.store, w)
         host: dict[str, Any] = ctx.store.get("host", w.host_id or "") or {}
         address = str(host.get("address") or "")
         if server not in entry_hosts or not address:

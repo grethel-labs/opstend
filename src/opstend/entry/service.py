@@ -47,7 +47,7 @@ from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import UDP_GUARD, Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
-from opstend.workloads import guest_forward, ingress
+from opstend.workloads import comeback, guest_forward, ingress, isolation
 from opstend.workloads.backends import publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
@@ -659,10 +659,16 @@ async def look_up_seen_from(ctx: Ctx) -> None:
     """The addresses servers have toward their published virtual machines (`seen_from`)."""
     ids = {p.workload_id for p in publications(ctx.store)}
     docs = [ctx.store.get("workload", i) for i in ids if i]
+    published = [Workload.model_validate(d) for d in docs if d]
+    moving = [v for w in published for v in _moving(ctx.store, w)]
+    # Also a server that passes a port on beside the publication, or will: its forwarder
+    # comes from that address.
+    passing = [w for w in published if (w.guest or {}).get("forwarded")]
     await seen_from.look_up(
         ctx,
-        {str(e.host_id) for e in entries(ctx.store, ctx.adapters())},
-        [Workload.model_validate(d) for d in docs if d],
+        {str(e.host_id) for e in entries(ctx.store, ctx.adapters())}
+        | {seen_from.server_of(ctx.store, w) for w in [*passing, *moving] if w.guest},
+        [*published, *moving],
     )
 
 
@@ -895,6 +901,43 @@ def passed_on_from(hosts: dict[str, Host], w: Workload, port: int) -> tuple[str,
         return None
     # The address its forwarder is bound to (`guest_reach.reach`).
     return server.id, w.bind(server.address)
+
+
+def _moving(store: Store, w: Workload) -> list[Workload]:
+    """The other places a change of runtime under way has `w` at: the one it leaves or
+    the one it goes to. Something may listen there before `w` is stored as being there."""
+    found = store.get(comeback.RUNTIME, w.id)
+    if not found:
+        return []
+    mark = comeback.Mark.model_validate(found)
+    places = [Workload.model_validate(d) for d in (mark.before, mark.after)]
+    return [v for v in places if v.host_id != w.host_id]
+
+
+def _keep_while_moving(
+    store: Store,
+    p: Publication,
+    w: Workload,
+    found: list[Workload],
+    hosts: dict[str, Host],
+    guards: dict[str, dict[tuple[str, int, str], set[str]]],
+) -> None:
+    for v in _moving(store, w):
+        protocol = "udp" if p.protocol == "udp" else "tcp"
+        port = _port(v, p.endpoint.service, p.endpoint.port, protocol)
+        host = hosts.get(v.reached_on() or "")
+        if port is None or host is None or port.exposure != Exposure.PUBLIC:
+            continue
+        bind = v.bind(host.address)
+        # The server's forwarder to a new machine is checked before the change is over.
+        sources = seen_from.toward(store, seen_from.server_of(store, v), v, bind)
+        for e in found:
+            if entry_host := hosts.get(e.host_id or ""):
+                sources.add(entry_host.address)
+                sources.update(seen_from.toward(store, entry_host.id, v, bind))
+                sources.update(_tunnel_sources(store, entry_host.id, host.id)[1])
+        key = (bind, v.host_port(int(p.endpoint.port or 0)), protocol)
+        guards.setdefault(host.id, {}).setdefault(key, set()).update(_guard_sources(sources))
 
 
 def _guard_sources(addresses: set[str]) -> set[str]:
@@ -1135,6 +1178,8 @@ def desired(
     for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
+        if moved := workloads.get(p.workload_id or ""):
+            _keep_while_moving(store, p, moved, found, hosts, guards)
         if p.protocol != "http":
             _forward(store, p, found, hosts, out, guards, passages, udp)
             continue
@@ -1227,6 +1272,10 @@ def desired(
             guards.setdefault(host.id, {}).setdefault((bind, outside, "tcp"), set()).update(valid)
             if passed_by := passed_on_from(hosts, w, int(p.port or 0)):
                 server_id, address = passed_by
+                # The machine lets that server's forwarder in; the server keeps its own
+                # port to the entry below, so it leads nobody else there.
+                forwarder = seen_from.toward(store, server_id, w, bind)
+                guards[host.id][(bind, outside, "tcp")].update(forwarder)
                 key = (address, outside, "tcp")
                 guards.setdefault(server_id, {}).setdefault(key, set()).update(valid)
     for e in found:
@@ -2015,6 +2064,41 @@ def _left_open(store: Store, synced: dict[str, Any]) -> str:
         "trying until they are confirmed.",
         hosts=", ".join(names),
     )
+
+
+async def keep_while_moving(ctx: Ctx, workload_id: str) -> None:
+    """Before a change of runtime starts anything: a published application's ports are
+    kept to the entry at both places, and the hosts say so themselves. Raises else."""
+    if not any(
+        p.workload_id == workload_id and p.state == PublicationState.LIVE
+        for p in publications(ctx.store)
+    ):
+        return
+    doc = ctx.store.get("workload", workload_id)
+    if not doc:
+        return
+    w = Workload.model_validate(doc)
+    places = [w, *_moving(ctx.store, w)]
+    hosts = {v.reached_on() or "" for v in places}
+    await look_up_seen_from(ctx)
+    rules = desired(ctx.store, ctx.adapters()).rules
+    await sync(ctx, strict=True, only=hosts & set(rules))
+    if not ctx.live:
+        return  # the demo has no hosts to read back from
+    for host_id in hosts & set(rules):
+        shown = await ctx.runner(host_id).run(
+            ["nft", "list", "table", "inet", isolation.TABLE], check=False
+        )
+        for g in rules[host_id].guards:
+            line = f"ip daddr {g.address} {g.protocol} dport {g.port} "
+            if g.protocol == "tcp" and (shown.code != 0 or line not in shown.stdout):
+                raise EntryError(
+                    tr(
+                        "Port {port} of {host} is not seen to be kept to the public entry.",
+                        port=g.port,
+                        host=name_of(ctx.store, host_id),
+                    )
+                )
 
 
 async def keep_server_guards(ctx: Ctx) -> None:
