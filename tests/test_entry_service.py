@@ -1315,3 +1315,22 @@ async def test_a_link_network_from_before_gets_the_label_forwarders_are_made_by(
     world.hosts.run = run
     await world.publish()
     assert bool(world.hosts.did("network", "rm", "opstend-link-entry-media")) is anew
+
+
+async def test_the_network_of_a_podman_application_from_before_is_left_alone():
+    world = World(entry(), app("media", EDGE))
+    plain = world.hosts.run
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "network", "create"]:
+            world.hosts.calls.append((world.hosts.host, list(argv), None))
+            return Result(list(argv), 125, "", "Error: network already exists")
+        if argv[:3] == ["podman", "network", "inspect"] and "link-to" in argv[4]:
+            return Result(list(argv), 0, "\n", "")
+        return await plain(argv, **kw)
+
+    world.hosts.run = run
+    await world.publish()
+    assert not world.hosts.did("network", "rm") and not world.hosts.did("network", "disconnect")
+    (link,) = world.desired().links["entry"]
+    assert "forwarder" not in link.model_dump(mode="json"), "what was stored stays the same"

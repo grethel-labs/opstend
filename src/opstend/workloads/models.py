@@ -235,6 +235,9 @@ class Connection(Stored):
     to_service: str
     port: int
     reason: str = ""
+    # The other end is the forwarder `<to_workload>-<to_service>` of an application in a
+    # guest, not the service itself. Left out where false, as stored before.
+    forwarder: bool = Field(default=False, exclude_if=lambda v: not v)
 
 
 class Resources(Stored):

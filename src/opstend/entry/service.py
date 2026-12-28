@@ -1065,6 +1065,7 @@ def desired(
                     Connection(
                         to_workload=w.id,
                         to_service=member,
+                        forwarder=not publishes_on_host(w),
                         port=int(p.port or 0),
                         reason=LINK_REASON,
                     )
@@ -1471,7 +1472,8 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
         ]  # fmt: skip
         made = await runner.run(create, check=False, timeout=60)
         if made.code != 0 and "already exists" in made.stderr:
-            if await _unmarked(runner, _link(entry, c)):
+            # Only a forwarder is made by the label; other links stay as they are.
+            if c.forwarder and await _unmarked(runner, _link(entry, c)):
                 # Left by an earlier release: a forwarder made again would not know it
                 # belongs there. Both leave it (never `rm -f`, which removes them), then
                 # it is made anew.
