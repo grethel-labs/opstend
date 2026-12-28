@@ -926,8 +926,8 @@ def routes(
 
     def not_tried() -> str:
         return tr(
-            "It did not install: the change is stored and it is deployed again, without a "
-            "trial on a copy."
+            "It has failed: the change is stored and it is deployed again, without a trial "
+            "on a copy."
         )
 
     async def corrected(w: Workload, change: Step) -> list[Step]:

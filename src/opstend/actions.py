@@ -655,7 +655,7 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
 
     if p.get("failed"):
         return tr(
-            "Change settings of {workload}: {names}. It did not install, so nothing is tried on a copy",
+            "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy",
             workload=_name(store, "workload", p["workload"]),
             names=called(changed),
         )

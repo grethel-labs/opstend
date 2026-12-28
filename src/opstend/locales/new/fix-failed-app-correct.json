@@ -1,15 +1,15 @@
 {
- "Change settings of {workload}: {names}. It did not install, so nothing is tried on a copy": {
-  "de": "Einstellungen von {workload} ändern: {names}. Die Installation ist fehlgeschlagen, deshalb wird nichts an einer Kopie erprobt",
-  "es": "Cambiar los ajustes de {workload}: {names}. No llegó a instalarse, así que no se prueba nada en una copia",
-  "fr": "Modifier les réglages de {workload} : {names}. Son installation a échoué, rien n'est donc essayé sur une copie",
-  "it": "Modifica le impostazioni di {workload}: {names}. L'installazione non è riuscita, quindi non si prova nulla su una copia"
+ "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy": {
+  "de": "Einstellungen von {workload} ändern: {names}. Die App ist fehlgeschlagen, deshalb wird nichts an einer Kopie erprobt",
+  "es": "Cambiar los ajustes de {workload}: {names}. Ha fallado, así que no se prueba nada en una copia",
+  "fr": "Modifier les réglages de {workload} : {names}. Elle est en échec, rien n'est donc essayé sur une copie",
+  "it": "Modifica le impostazioni di {workload}: {names}. È in errore, quindi non si prova nulla su una copia"
  },
- "It did not install: the change is stored and it is deployed again, without a trial on a copy.": {
-  "de": "Die Installation ist fehlgeschlagen: Die Änderung wird gespeichert und die App neu bereitgestellt, ohne Erprobung an einer Kopie.",
-  "es": "No llegó a instalarse: el cambio se guarda y se vuelve a desplegar, sin prueba en una copia.",
-  "fr": "Son installation a échoué : la modification est enregistrée et l'application est redéployée, sans essai sur une copie.",
-  "it": "L'installazione non è riuscita: la modifica viene salvata e l'app distribuita di nuovo, senza prova su una copia."
+ "It has failed: the change is stored and it is deployed again, without a trial on a copy.": {
+  "de": "Die App ist fehlgeschlagen: Die Änderung wird gespeichert und sie wird neu bereitgestellt, ohne Erprobung an einer Kopie.",
+  "es": "Ha fallado: el cambio se guarda y se vuelve a desplegar, sin prueba en una copia.",
+  "fr": "Elle est en échec : la modification est enregistrée et elle est redéployée, sans essai sur une copie.",
+  "it": "È in errore: la modifica viene salvata e viene distribuita di nuovo, senza prova su una copia."
  },
  "Update and deploy again": {
   "de": "Aktualisieren und neu bereitstellen",
