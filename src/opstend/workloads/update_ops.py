@@ -107,6 +107,28 @@ def versions(images: dict[str, str]) -> str:
 _LEFT_HALF_WAY = frozenset({"updating", "moving", "deploying"})
 
 
+def _trial_said(done: str, no_trial: str, sealed: bool, *, stopped: bool = False) -> str:
+    """What a person reads at the end about the trial, "" where `done` says it all. A trial
+    in a sealed copy is named: it had no way to the internet."""
+    if no_trial:
+        if stopped:
+            return ""
+        return tr(
+            "{done} It was not tried on a copy first, as a person approved: {why}",
+            done=done,
+            why=no_trial,
+        )
+    if not sealed:
+        return ""
+    return tr("{done} It was tried on a copy that cannot reach the internet first.", done=done)
+
+
+def _noted(result: dict[str, Any], note: str) -> dict[str, Any]:
+    if note:
+        result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
+    return result
+
+
 class UpdateOps(BackupOps):
     # Asks whether a tag still points to what was approved (set by tests).
     registry: Registry | None = None
@@ -661,12 +683,15 @@ class UpdateOps(BackupOps):
         if stopped:
             await self._switch_stopped(current, target, done, failed)
             await self.prune(target)
-            return {
-                "backup": proof.id if proof else None,
-                "tried": not no_trial,
-                "not_staged": outcome.not_staged,
-                **self.kept_here(proof),
-            }
+            return _noted(
+                {
+                    "backup": proof.id if proof else None,
+                    "tried": not no_trial,
+                    "not_staged": outcome.not_staged,
+                    **self.kept_here(proof),
+                },
+                _trial_said(done, no_trial, sealed, stopped=True),
+            )
         final: Backup | None = None
         switching = False
         # While it still runs: what cannot be downloaded changes nothing.
@@ -721,14 +746,7 @@ class UpdateOps(BackupOps):
             "not_staged": outcome.not_staged,
             **self.kept_here(final),
         }
-        if no_trial:
-            note = tr(
-                "{done} It was not tried on a copy first, as a person approved: {why}",
-                done=done,
-                why=no_trial,
-            )
-            result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
-        return result
+        return _noted(result, _trial_said(done, no_trial, sealed))
 
     async def _start_again(self, current: Workload, side: Side) -> None:
         """Start what a change that did not begin had stopped."""

@@ -46,5 +46,11 @@
   "es": "{change}. Primero se prueba en una copia que no llega a internet. Donde eso no es posible, se cambia sin prueba, y la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
   "fr": "{change}. L'essai se fait d'abord sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, la modification se fait sans essai, et la sauvegarde faite juste avant reste le moyen de revenir en arrière",
   "it": "{change}. Prima si prova su una copia che non raggiunge internet. Dove non è possibile, si modifica senza prova, e il backup fatto subito prima resta la via per tornare indietro"
+ },
+ "{done} It was tried on a copy that cannot reach the internet first.": {
+  "de": "{done} Vorher wurde an einer Kopie erprobt, die das Internet nicht erreicht.",
+  "es": "{done} Antes se probó en una copia que no llega a internet.",
+  "fr": "{done} L'essai a d'abord été fait sur une copie qui n'atteint pas internet.",
+  "it": "{done} Prima è stato provato su una copia che non raggiunge internet."
  }
 }

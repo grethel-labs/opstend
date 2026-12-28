@@ -337,6 +337,7 @@ async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_
     if asked_for_it:
         result = await ops.update("notes", {"web": NEW}, untried=True, despite=True)
         assert result["tried"] is False and result["backup"]
+        assert "did not pass" in result["note"]
         assert store.get("workload", "notes")["services"][1]["image"] == NEW
         return
     with pytest.raises(Exception, match="1 check failed"):
@@ -344,3 +345,18 @@ async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_
     assert store.get("workload", "notes")["services"][1]["image"] == before
     (offer,) = store.list("app_update")
     assert [f["no_trial"] for f in offer["failed"].values()] == [True]
+
+
+async def test_the_end_of_an_update_names_the_sealed_trial(monkeypatch):
+    """A person reads that the copy had no way to the internet, not only "done"."""
+    _log, _copied, _said, _store, ops = updating(monkeypatch, allowlisted())
+
+    async def passed(*_a, **_kw):
+        return trials.Outcome(ok=True)
+
+    monkeypatch.setattr(ops, "rehearse", passed)
+    monkeypatch.setattr(ops, "_try_without_data", passed)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert result["tried"] is True
+    assert "tried on a copy that cannot reach the internet" in result["note"]
