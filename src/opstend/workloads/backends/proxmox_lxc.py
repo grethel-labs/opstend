@@ -785,6 +785,19 @@ class ProxmoxLxcBackend:
             check=check,
         )
 
+    async def stop_together(
+        self, runner: Runner, names: list[str], *, grace: int, timeout: int
+    ) -> set[str] | None:
+        """Stop `names`, in that order, in one call; which of them are off. None where the
+        answer does not say (a failed call, an older node): the caller looks itself."""
+        found = await self.call(
+            runner,
+            {"action": "power", "verb": "stop", "names": names, "grace": grace},
+            timeout=timeout,
+            check=False,
+        )
+        return set(found["down"]) if "down" in found else None
+
     async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
         argv = ["lxc-guest", "restart", *names]
         try:

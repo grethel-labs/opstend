@@ -294,9 +294,19 @@ def data_is_gone(names: list[str]) -> str:
 
 async def _stop(runner: Runner, w: Workload, names: list[str]) -> None:
     # Entry points first, so nothing new arrives while the services stop.
-    for name in reversed(names):
-        await backend_for(w).stop(runner, [name], grace=30, timeout=90)
-    if await _still_running(runner, w, names):
+    order = list(reversed(names))
+    backend: Any = backend_for(w)
+    down: set[str] | None = None
+    if together := getattr(backend, "stop_together", None):
+        down = await together(runner, order, grace=30, timeout=90 * len(order))
+    else:
+        for name in order:
+            await backend.stop(runner, [name], grace=30, timeout=90)
+    if down is not None:
+        running = not set(names) <= down  # what is not known to be off counts as running
+    else:
+        running = await _still_running(runner, w, names)
+    if running:
         raise RuntimeError(tr("The application did not stop."))
 
 

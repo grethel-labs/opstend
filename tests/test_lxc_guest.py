@@ -1846,3 +1846,73 @@ def test_working_folders_left_behind_go_and_one_in_use_stays(host: Host):
             os.utime(folder, (0, 0))
         g._clear_scratch(cache)
         assert running.exists() and not any(f.exists() for f in old)
+
+
+def _asked_proxmox(host: Host) -> bool:
+    return any(c[:2] == ["pvesh", "get"] for c in host.calls)
+
+
+def _listed(host: Host, line: str) -> set[int]:
+    (host.tmp / "pve" / "user.cfg").write_text(f"user:root@pam:1:0::::::\n{line}\n")
+    host.calls.clear()
+    return g.pool_members(host.ctx)
+
+
+def test_the_pool_is_read_from_its_file_where_that_names_every_guest(host: Host):
+    deploy(host, unit())
+    assert _listed(host, "pool:opstend:Guests made by OpsTend:9700:::") == {9700}
+    assert not _asked_proxmox(host)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pool:opstend:Guests made by OpsTend::::",  # the guest is not named: not believed
+        "pool:opstend:Guests made by OpsTend:9700,x:::",
+        "pool:opstend:a:comment:9700:::",
+        "pool:opstend:two:9700::\npool:opstend:of them:9700::",
+        "pool:other:Guests:9700::",
+        "",
+    ],
+)
+def test_that_a_guest_is_not_in_the_pool_is_only_believed_from_proxmox(host: Host, line: str):
+    deploy(host, unit())
+    assert _listed(host, line) == {9700}
+    assert _asked_proxmox(host)
+
+
+@pytest.mark.parametrize(
+    ("said", "conf", "status", "asked"),
+    [
+        (g.Out(0, "RUNNING\n"), True, "running", False),
+        (g.Out(0, "STOPPED\n"), True, "stopped", False),
+        (g.Out(0, "STOPPED\n"), False, "unknown", True),  # no container of this server
+        (g.Out(0, "FROZEN\n"), True, "running", True),
+        (g.Out(1, "9700 doesn't exist\n"), True, "running", True),
+        (g.Out(0, ""), True, "running", True),
+    ],
+)
+def test_a_guest_counts_as_stopped_only_on_a_clear_answer(
+    host: Host, said: g.Out, conf: bool, status: str, asked: bool
+):
+    if conf:
+        (host.tmp / "pve" / "lxc" / "9700.conf").write_text("arch: amd64\n")
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **_: Any) -> g.Out:
+        calls.append(argv)
+        if argv[0] == "lxc-info":
+            return said
+        return g.Out(0, "status: running\n") if conf else g.Out(2, "")
+
+    host.ctx.run = run
+    assert g.status_of(host.ctx, 9700) == status
+    assert any(c[0] == "pct" for c in calls) is asked
+
+
+def test_stopping_says_which_guests_are_off(host: Host):
+    deploy(host, unit())
+    done = g.handle(g.Request(action="power", verb="stop", names=["app-server"]), host.ctx)
+    assert done["down"] == ["app-server"] and not host.running
+    started = g.handle(g.Request(action="power", verb="start", names=["app-server"]), host.ctx)
+    assert "down" not in started
