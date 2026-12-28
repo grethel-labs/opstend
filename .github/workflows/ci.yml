@@ -82,32 +82,67 @@ jobs:
   trivy:
     name: Trivy (secrets and configuration)
     # Read-only and credential-free: no token is passed on, nothing is published or signed
-    # here. It reports findings sanitized (docs/ci-scanning.md); a scan that could not run
-    # fails on pull requests. On main (the release's own run) it never holds a release back
-    # while the baseline is being established.
-    continue-on-error: ${{ github.event_name != 'pull_request' }}
+    # here. HIGH and CRITICAL findings fail the job and with it "CI passed"; they are shown
+    # sanitized (docs/ci-scanning.md). A scan that could not run holds nothing back: it
+    # leaves `checked=false`, and "Trivy could not check" turns red.
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      checked: ${{ steps.verdict.outputs.checked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        continue-on-error: true
       - name: Install the pinned, verified Trivy
-        run: scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+        continue-on-error: true
+        run: |
+          for _ in 1 2 3; do
+            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0
+            sleep 30
+          done
+          exit 1
       - name: Scan the repository for secrets and misconfiguration
+        continue-on-error: true
         env:
           TRIVY_DISABLE_TELEMETRY: "true"
           TRIVY_SKIP_DIRS: web/node_modules,.git
         run: |
-          "$RUNNER_TEMP/trivy-bin/trivy" fs --scanners secret,misconfig --format json \
-            --output "$RUNNER_TEMP/trivy-source.json" --exit-code 0 --quiet .
-      - name: Sanitized summary
-        if: always()
+          for _ in 1 2 3; do
+            "$RUNNER_TEMP/trivy-bin/trivy" fs --scanners secret,misconfig --format json \
+              --output "$RUNNER_TEMP/trivy-source.json" --exit-code 0 --quiet . && exit 0
+            rm -f "$RUNNER_TEMP/trivy-source.json"
+            sleep 30
+          done
+          exit 1
+      - name: Sanitized summary and verdict
+        id: verdict
         run: |
-          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 \
-            --check source "$RUNNER_TEMP/trivy-source.json"
+          rc=0
+          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 --enforce HIGH \
+            --check source "$RUNNER_TEMP/trivy-source.json" || rc=$?
+          case "$rc" in
+            0) echo "checked=true" >> "$GITHUB_OUTPUT" ;;
+            2) echo "checked=false" >> "$GITHUB_OUTPUT"
+               echo "::warning title=Trivy could not check::The repository was not checked." ;;
+            *) exit "$rc" ;;
+          esac
+
+  # A red check of its own where the scan could not run, outside "CI passed": another
+  # server's outage must not hold back a fix. Not on a push to main, where this suite is
+  # the release's own.
+  trivy-unchecked:
+    name: Trivy could not check
+    needs: trivy
+    if: ${{ !cancelled() && github.event_name != 'push' && needs.trivy.outputs.checked == 'false' }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error title=Trivy could not check::Secrets and configuration were not checked."
+          exit 1
 
   # 3.15 lets OpsTend choose TLS groups per connection (tests/test_tls_groups.py checks
   # there that the cluster port refuses classical-only clients).
@@ -567,7 +602,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, browsers-more, package, install, python-move, installer-lint]
+    needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, browsers-more, package, install, python-move, installer-lint, trivy]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

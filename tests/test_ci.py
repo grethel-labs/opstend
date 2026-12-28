@@ -556,6 +556,7 @@ def release_runs(job, *, release="true", proven="false", event="push", **results
         "needs.ci.result": results.get("ci", "success"),
         "needs.build.result": results.get("build", "success"),
         "needs.publish.result": results.get("publish", "success"),
+        "needs.scan.result": results.get("scan", "success"),
     }
     for name, value in values.items():
         condition = condition.replace(name, repr(value))
@@ -882,10 +883,10 @@ def test_the_gate_waits_for_every_job():
 
     ci = jobs("ci.yml")
     waited_for = set(ci["ci-ok"]["needs"])
-    # "Dependency review" runs on pull requests only and is a check of its own. The two
-    # scans of published advisories do not hold a merge back (a release they do, through
-    # the run's result).
-    assert waited_for == set(ci) - {"ci-ok", "dependencies", "audit", "trivy"}
+    # "Dependency review" runs on pull requests only and is a check of its own. The scan
+    # of published advisories does not hold a merge back (a release it does, through the
+    # run's result), nor does the red mark for a Trivy scan that could not run.
+    assert waited_for == set(ci) - {"ci-ok", "dependencies", "audit", "trivy-unchecked"}
     said = runpy.run_path(str(GATE))
     assert said["EVERY"] == waited_for
     assert said["NOT_ON_PULL_REQUESTS"] == FOR_QUEUE

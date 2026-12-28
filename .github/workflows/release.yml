@@ -153,15 +153,17 @@ jobs:
     name: Trivy check of the release files
     # Looks at the exact files the build made, before they are published: no signing or
     # publishing credentials (read-only token only), pinned and verified scanner, a manifest
-    # check that binds the result to the bytes. In the baseline phase findings are only
-    # reported and the job cannot hold a release back (continue-on-error); a scan that could
-    # not run shows as a failed step. See docs/ci-scanning.md.
+    # check that binds the result to the bytes. HIGH and CRITICAL secrets and configuration
+    # findings fail the job and nothing is published. A scan that could not run holds no
+    # release back: the notes say "not checked" and "Trivy could not check" turns red.
+    # See docs/ci-scanning.md.
     needs: [plan, build]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
-    continue-on-error: true
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    outputs:
+      checked: ${{ steps.verdict.outputs.checked }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,8 +173,15 @@ jobs:
           name: release
           path: artifacts/release
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        continue-on-error: true
       - name: Install the pinned, verified Trivy
-        run: scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin"
+        continue-on-error: true
+        run: |
+          for _ in 1 2 3; do
+            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0
+            sleep 30
+          done
+          exit 1
       - name: The files are the ones in the manifest
         working-directory: artifacts/release
         run: sha256sum --check --strict SHA256SUMS
@@ -192,22 +201,44 @@ jobs:
           t="$RUNNER_TEMP/trivy-bin/trivy"; u="$RUNNER_TEMP/unpacked"; r="$RUNNER_TEMP/reports"; mkdir -p "$r"
           # Wheel, source distribution, Hermes plugin, Paperclip connector, installer:
           # secrets and configuration. The distributed SBOMs: known vulnerabilities of what they list.
+          # three tries each; a check without a report counts as not run
+          thrice() {
+            out="$1"; shift
+            for _ in 1 2 3; do
+              "$t" "$@" --format json --output "$out" --exit-code 0 --quiet && return 0
+              rm -f "$out"
+              sleep 30
+            done
+          }
           for d in wheel sdist hermes paperclip installer; do
-            "$t" fs --scanners secret,misconfig --format json --output "$r/$d.json" --exit-code 0 --quiet "$u/$d" || true
+            thrice "$r/$d.json" fs --scanners secret,misconfig "$u/$d"
           done
           for f in artifacts/release/*.cdx.json; do
-            "$t" sbom --scanners vuln --format json --output "$r/sbom-$(basename "$f" .cdx.json).json" --exit-code 0 --quiet "$f" || true
+            thrice "$r/sbom-$(basename "$f" .cdx.json).json" sbom --scanners vuln "$f"
           done
       - name: Sanitized summary and evidence bound to the manifest
+        id: verdict
         run: |
           set --
           for f in "$RUNNER_TEMP"/reports/*.json; do set -- "$@" --check "$(basename "$f" .json)" "$f"; done
           for d in wheel sdist hermes paperclip installer; do
             [ -f "$RUNNER_TEMP/reports/$d.json" ] || set -- "$@" --check "$d" "$RUNNER_TEMP/reports/$d.json"
           done
-          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 "$@" \
-            --evidence "$RUNNER_TEMP/reports/evidence.json" --assets artifacts/release/SHA256SUMS
+          for f in artifacts/release/*.cdx.json; do
+            s="$RUNNER_TEMP/reports/sbom-$(basename "$f" .cdx.json).json"
+            [ -f "$s" ] || set -- "$@" --check "$(basename "$s" .json)" "$s"
+          done
+          rc=0
+          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 --enforce HIGH "$@" \
+            --evidence "$RUNNER_TEMP/reports/evidence.json" --assets artifacts/release/SHA256SUMS || rc=$?
+          case "$rc" in
+            0) echo "checked=true" >> "$GITHUB_OUTPUT" ;;
+            2) echo "checked=false" >> "$GITHUB_OUTPUT"
+               echo "::warning title=Trivy could not check::These release files were not checked." ;;
+            *) exit "$rc" ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
         if: always()
         with:
           name: trivy-release-report
@@ -215,8 +246,8 @@ jobs:
 
   publish:
     needs: [plan, build, scan]
-    # scan only has to have finished (baseline phase), the build has to have succeeded
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    # A scan with findings fails and keeps the release out; one that could not run succeeds.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.scan.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -230,6 +261,21 @@ jobs:
         run: sha256sum --check --strict SHA256SUMS
       # The build signed and attested the files already (SHA256SUMS included), with
       # the identity self-update checks; publishing adds nothing to them.
+      - name: Release notes, saying so when the files were not checked
+        id: notes
+        env:
+          NOTES: ${{ needs.plan.outputs.notes }}
+          CHECKED: ${{ needs.scan.outputs.checked }}
+        run: |
+          end="NOTES-$(openssl rand -hex 16)"
+          {
+            echo "text<<$end"
+            printf '%s\n' "$NOTES"
+            if [ "$CHECKED" != "true" ]; then
+              printf '\n**Trivy: not checked.** The check of these release files could not run; they were published without it.\n'
+            fi
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
       - name: Create the GitHub release and move the major tag
         uses: grethel-labs/.github/actions/release-publish@83101af701bfceec136f5d0283677486af32466d # v1
         with:
@@ -237,12 +283,24 @@ jobs:
           tag: ${{ needs.plan.outputs.tag }}
           major-tag: ${{ needs.plan.outputs.major-tag }}
           prerelease: ${{ needs.plan.outputs.prerelease }}
-          notes: ${{ needs.plan.outputs.notes }}
+          notes: ${{ steps.notes.outputs.text }}
           title: OpsTend ${{ needs.plan.outputs.version }}
           files: artifacts/release/*
           checksums: "false"
           sign: "false"
           attest: "false"
+
+  scan-missing:
+    name: Trivy could not check
+    # The release is out; this keeps it visible that nobody looked at its files.
+    needs: [scan, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.scan.outputs.checked != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: |
+          echo "::error title=Released without a Trivy check::The release files were published unchecked."
+          exit 1
 
   architectures:
     name: Start the architecture install tests

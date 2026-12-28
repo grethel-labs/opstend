@@ -51,23 +51,26 @@ Trivy's `Match`, `Code` or `Layer` fields, which can contain the secret itself. 
 that is missing or unreadable is a *failed scan* (exit 2, an error annotation), shown
 apart from *findings* and *clean*; it is never counted as clean.
 
-## Baseline first, enforcement later
+## What blocks, and what does not
 
-Until a baseline exists findings are reported, not blocking. Policy before enforcement is
-switched on (`--enforce SEVERITY` of the script):
+| Result | Pull request and merge queue | Release |
+| --- | --- | --- |
+| `HIGH` or `CRITICAL` secret or configuration finding | the job fails and with it *CI passed* | nothing is published |
+| known vulnerability of an SBOM component | reported (the dependency audits are the blocking check) | reported |
+| lower severity | reported | reported |
+| the scan could not run (download, database or network, after three tries) | *Trivy could not check* is red; the merge is not held | published; the release notes say **Trivy: not checked** and *Trivy could not check* is red |
 
-- threshold: `HIGH` and `CRITICAL` secrets and configuration findings block; vulnerabilities
-  of SBOM components stay reported (the dependency audits are the blocking check for them);
-- exceptions: only in the repository, in a reviewed file with rule, path, reason and an
-  expiry date; never by hiding a finding in the CI setup;
-- the release job keeps `continue-on-error` until the first enforced run is green, then it
-  becomes a blocking gate of `publish`.
+An outage of somebody else's server must not hold back an urgent security fix. What a
+check that did run has found blocks all the same, also when another check could not run.
+A release file that does not match `SHA256SUMS` blocks too.
 
-On pull requests a scan that could not run fails the job. On `main` (the release's own
-run) the job never holds a release back in the baseline phase.
+**Findings are fixed in the code.** An exception is only for a proven false alarm: it
+stands in the repository, in a reviewed `.trivyignore.yaml` with rule, path, reason and an
+expiry date, approved one by one before it is added (the scan then names it with
+`--ignorefile`). A finding is never hidden in the CI setup. There is no exception today.
 
 ## Testing the paths
 
 `tests/test_trivy_report.py` feeds the script a synthetic secret, a synthetic
-configuration finding, a clean report and a broken report, in baseline and enforcing
-mode.
+configuration finding, a clean report and a broken report, with and without enforcing;
+`tests/test_trivy_gate.py` checks what the two workflows block.
