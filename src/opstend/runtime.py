@@ -194,6 +194,7 @@ from opstend.workloads import (
     entry_ports,
     fence,
     guest_door,
+    guest_network,
     guest_reach,
     guests,
     holdback,
@@ -721,6 +722,7 @@ class Runtime:
         self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
         # application -> (what was wanted, when to look again, failures in a row)
+        self._guest_network: dict[str, tuple[float, int]] = {}
         self._guest_fit: dict[str, tuple[set[tuple[str, str, int]] | None, float, int]] = {}
         self.started_at = datetime.now(UTC)
         self.engine.on_change(
@@ -1376,6 +1378,7 @@ class Runtime:
             # Short: an entry that starts again resumes what it had before.
             self._tasks.append(asyncio.create_task(self._loop(self._retract_entry, 5.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_ports, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_networks, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
@@ -3528,6 +3531,34 @@ class Runtime:
         ]
         await entry_ports.keep_note(self.store, self.write, workload_id, [*hint, *said])
         return off, said
+
+    async def _fit_guest_networks(self) -> None:
+        """The way out of Proxmox containers, as their network rules say (`guest_network`).
+        A node of an older release cannot be asked yet: tried again, and only logged."""
+        if self.demo:
+            return
+        busy = (
+            WorkloadState.DEPLOYING,
+            WorkloadState.UPDATING,
+            WorkloadState.MOVING,
+            WorkloadState.RESTORING,
+        )
+        for doc in self.store.list("workload"):
+            state = doc.get("state")
+            if doc.get("runtime") != "proxmox-lxc" or state in (*entry_service.GONE, *busy):
+                continue
+            wid = str(doc["id"])
+            again, failed = self._guest_network.get(wid, (0.0, 0))
+            now = time.monotonic()
+            if now < again:
+                continue
+            try:
+                runner = self.entry_ctx().runner(str(doc.get("host_id") or ""))
+                await guest_network.apply(self.store, self.write, runner, wid)
+                self._guest_network[wid] = (now + 600, 0)
+            except Exception as exc:
+                log.info("the way out of the containers of %s is not set yet: %s", wid, exc)
+                self._guest_network[wid] = (now + min(60 * 2**failed, 900), failed + 1)
 
     async def _fit_guest_ports(self) -> None:
         """The net below publishing: containers from before an update, or changed by hand.

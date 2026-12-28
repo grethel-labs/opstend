@@ -25,6 +25,7 @@ from opstend.core.models import Guest, Host, HostDevice, Platform
 from opstend.deploy.spec import Exposure, PortSpec, ServiceSpec
 from opstend.i18n import tr, trn
 from opstend.workloads import hashed, ingress, requirements
+from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
@@ -531,6 +532,7 @@ def _squid_config(
     ways: list[tuple[str, int]] | None = None,
     access_log: str = "stdio:/dev/stdout",
     pid_file: bool = True,
+    deny_local: bool = False,
 ) -> str:
     acl = " ".join(("." + h[2:]) if h.startswith("*.") else h for h in hosts) or "none.invalid"
     # The services an application uses: one address and one port each, nothing else
@@ -553,6 +555,16 @@ def _squid_config(
             "acl SSL_ports port 443",
             "acl CONNECT method CONNECT",
             *using,
+            # A name that is allowed may point into the local network. Podman's isolation
+            # table stops that; where there is none, the proxy does.
+            *(
+                [
+                    f"acl local_net dst {f'{PRIVATE_4} {PRIVATE_6}'.replace(',', '')}",
+                    "http_access deny local_net",
+                ]
+                if deny_local
+                else []
+            ),
             "http_access deny CONNECT !SSL_ports",
             "http_access allow allowed",
             "http_access deny all",
