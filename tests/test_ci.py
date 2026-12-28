@@ -30,7 +30,11 @@ def test_parallel_checks_are_required_and_each_browser_project_runs_once():
     )
     config = (ROOT / "web/playwright.config.ts").read_text()
     projects = re.findall(r'^\s*\{ name: "([^"]+)"', config, re.MULTILINE)
-    scheduled = ci["browsers"]["strategy"]["matrix"]["include"]
+    scheduled = [
+        row
+        for job in ("browsers", "browsers-more")
+        for row in ci[job]["strategy"]["matrix"]["include"]
+    ]
     # The prompt budget test reads the recordings made by the online demo server.
     assert any({"unit", "online-demo"} <= set(row["projects"].split()) for row in scheduled)
     assert Counter(projects) == Counter(
@@ -623,12 +627,31 @@ def test_a_queue_run_that_left_jobs_out_is_no_proof(tmp_path):
     assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
 
 
+@pytest.mark.parametrize(
+    "job", ["webkit (safari) / test", "Install on debian:13 (amd64)", "${{ matrix.browser }}"]
+)
+def test_a_run_that_left_work_for_later_is_no_proof(tmp_path, job):
+    listed = {"CI passed": "success", "Dependency review": "skipped", job: "skipped"}
+    done, output, _ = proof(tmp_path, lambda sha, tree: [queue_run(sha, tree)], jobs_of_run=listed)
+    assert done.returncode == 0 and output == "proven=false\n", done.stdout + done.stderr
+
+
 CHANGES = ROOT / "scripts/ci/changes.py"
 
 
-def changed(tmp_path, files, event="pull_request", renames=(), earlier=()):
+def changed(
+    tmp_path,
+    files,
+    event="pull_request",
+    renames=(),
+    earlier=(),
+    labels=(),
+    author="someone",
+    now=None,
+):
     """Run changes.py on a repository whose pull request (or queue group) changes `files`.
-    `earlier` is a commit ahead of it in the queue. Returns its two outputs."""
+    `earlier` is a commit ahead of it in the queue. `labels` are those of the event, `now`
+    those GitHub names today (None: it cannot be asked). Returns the outputs."""
     import subprocess
     import sys
 
@@ -660,9 +683,19 @@ def changed(tmp_path, files, event="pull_request", renames=(), earlier=()):
     if event == "pull_request":  # GitHub checks out the merge of the request into its base
         git("checkout", "-q", "main")
         git("merge", "-q", "--no-ff", "-m", "m", "change")
+    request = {"number": 7, "user": {"login": author}, "labels": [{"name": n} for n in labels]}
+    (tmp_path / ".event").write_text(json.dumps({"pull_request": request}))
+    bin_dir = tmp_path / ".bin"
+    bin_dir.mkdir()
+    said = json.dumps([{"name": n} for n in now or ()])
+    (bin_dir / "gh").write_text(f"#!/bin/sh\necho '{said}'\nexit {0 if now is not None else 1}\n")
+    (bin_dir / "gh").chmod(0o755)
     env = {
-        "PATH": "/usr/bin:/bin",
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
         "GITHUB_EVENT_NAME": event,
+        "GITHUB_EVENT_PATH": str(tmp_path / ".event"),
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / ".summary"),
         "GITHUB_OUTPUT": str(tmp_path / ".output"),
     }
     done = subprocess.run([sys.executable, "-I", str(CHANGES)], cwd=tmp_path, env=env,
@@ -671,8 +704,10 @@ def changed(tmp_path, files, event="pull_request", renames=(), earlier=()):
     return dict(line.split("=", 1) for line in (tmp_path / ".output").read_text().splitlines())
 
 
-FULL = {"docs_only": "false", "pythons": '["3.12", "3.13", "3.15"]'}
-REDUCED = {"docs_only": "true", "pythons": '["3.13"]'}
+EVERY_PYTHON = '["3.12", "3.13", "3.15"]'
+FULL = {"docs_only": "false", "full": "true", "pythons": EVERY_PYTHON}
+REDUCED = {"docs_only": "true", "full": "false", "pythons": '["3.13"]'}
+SHORT = {"docs_only": "false", "full": "false", "pythons": '["3.15"]'}
 DOCS = ["docs/concept.md", "docs/de/konzept.md", "mkdocs.yml", "ROADMAP.md"]
 
 
@@ -681,25 +716,63 @@ def test_only_documentation_runs_fewer_jobs(tmp_path, event):
     assert changed(tmp_path, DOCS, event) == REDUCED
 
 
+@pytest.mark.parametrize("files", [["src/a.py"], [*DOCS, "src/a.py"], []])
+def test_the_merge_queue_runs_everything_but_documentation(tmp_path, files):
+    assert changed(tmp_path, files, "merge_group") == FULL
+
+
 @pytest.mark.parametrize(
     "files",
     [
         [*DOCS, "src/opstend/app.py"],
-        [".github/workflows/ci.yml"],
-        [".github/pull_request_template.md"],
         ["docs/screenshots/overview.png"],
         ["docs/words.yaml"],
         ["src/opstend/prompt.md"],
         ["new-folder/page.md"],
-        [],
+        ["scripts/sort_locales.py"],
     ],
 )
-def test_anything_else_runs_everything(tmp_path, files):
-    assert changed(tmp_path, files) == FULL
+def test_code_leaves_some_systems_to_the_queue(tmp_path, files):
+    assert changed(tmp_path, files) == SHORT
+    assert "merge queue" in (tmp_path / ".summary").read_text()
+
+
+@pytest.mark.parametrize(
+    "file",
+    [
+        "web/src/App.tsx",
+        "packaging/install.sh",
+        ".github/workflows/ci.yml",
+        ".github/pull_request_template.md",
+        "scripts/ci/gate.py",
+        "pyproject.toml",
+        "uv.lock",
+        "integrations/x/package-lock.json",
+    ],
+)
+def test_what_the_queue_would_meet_first_runs_on_the_pull_request(tmp_path, file):
+    assert changed(tmp_path, ["src/opstend/app.py", file]) == FULL
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [{"labels": ["ci:full"]}, {"now": ["ci:full"]}, {"author": "dependabot[bot]"}],
+    ids=["label", "label-added-later", "dependabot"],
+)
+def test_a_pull_request_can_ask_for_everything(tmp_path, asked):
+    assert changed(tmp_path, DOCS, **asked) == FULL
+
+
+def test_other_labels_ask_for_nothing(tmp_path):
+    assert changed(tmp_path, ["src/a.py"], labels=["release:none"], now=["bug"]) == SHORT
+
+
+def test_a_change_that_cannot_be_listed_runs_everything(tmp_path):
+    assert changed(tmp_path, []) == FULL
 
 
 def test_a_file_moved_out_of_the_code_counts_as_code(tmp_path):
-    assert changed(tmp_path, [], renames=[("src/opstend/a.md", "docs/a.md")]) == FULL
+    assert changed(tmp_path, [], renames=[("src/opstend/a.md", "docs/a.md")]) == SHORT
 
 
 def test_in_the_queue_the_whole_group_counts(tmp_path):
@@ -712,40 +785,119 @@ def test_other_events_run_everything(tmp_path, event):
 
 
 GATE = ROOT / "scripts/ci/gate.py"
-LEFT_OUT = {"cluster", "entry", "rehearsal", "build-from-source", "browsers", "install",
-            "python-move"}  # fmt: skip
+LEFT_OUT = {"cluster", "entry", "rehearsal", "build-from-source", "browsers", "browsers-more",
+            "install", "python-move"}  # fmt: skip
+FOR_QUEUE = {"browsers-more", "install", "python-move"}
 
 
-def gate(docs_only="false", **results):
+def gate(
+    docs_only="false",
+    full="true",
+    pythons=EVERY_PYTHON,
+    event="pull_request",
+    jobs_given=None,
+    **results,
+):
     import json
     import subprocess
     import sys
 
-    needs = {name: {"result": "success"} for name in jobs("ci.yml")["ci-ok"]["needs"]}
-    needs["changes"]["outputs"] = {"docs_only": docs_only}
+    names = jobs_given or jobs("ci.yml")["ci-ok"]["needs"]
+    needs = {name: {"result": "success"} for name in names}
+    needs["changes"]["outputs"] = {"docs_only": docs_only, "full": full, "pythons": pythons}
     for name, result in results.items():
-        needs[name.replace("_", "-")]["result"] = result
-    done = subprocess.run([sys.executable, "-I", str(GATE)], env={"NEEDS": json.dumps(needs)},
+        needs.setdefault(name.replace("_", "-"), {})["result"] = result
+    env = {"NEEDS": json.dumps(needs), "GITHUB_EVENT_NAME": event}
+    done = subprocess.run([sys.executable, "-I", str(GATE)], env=env,
                           capture_output=True, text=True, check=False, timeout=60)  # fmt: skip
     return done.returncode == 0
 
 
+def left_out(names):
+    return {name.replace("-", "_"): "skipped" for name in names}
+
+
 def test_the_gate_accepts_a_left_out_job_only_for_documentation():
-    skipped = {name.replace("-", "_"): "skipped" for name in LEFT_OUT}
-    assert gate() and gate("true", **skipped)
+    skipped = left_out(LEFT_OUT)
+    assert gate() and gate("true", "false", **skipped)
     assert not gate("false", **skipped)
     assert not gate("", cluster="skipped")
-    assert not gate("true", cluster="failure")
+    assert not gate("true", "false", cluster="failure")
     for needed in ("checks", "docs", "python", "package", "changes"):
-        assert not gate("true", **{needed: "skipped"}), needed
-    assert not gate("true", changes="failure")
+        assert not gate("true", "false", **{needed: "skipped"}), needed
+    assert not gate("true", "false", changes="failure")
+    queue = {"event": "merge_group", "pythons": '["3.13"]'}
+    assert gate("true", "false", **queue, **skipped)
+    assert not gate("true", "false", event="merge_group", pythons="[]", **skipped)
+    assert not gate("true", "false", **queue, cluster="failure")
+    assert not gate("true", "false", **queue, cluster="cancelled")
+    for needed in ("checks", "docs", "python", "package", "changes"):
+        assert not gate("true", "false", **queue, **{needed: "skipped"}), needed
+    assert not gate("true", "false", event="push", pythons='["3.13"]', **skipped)
+
+
+def test_a_pull_request_may_leave_only_the_listed_jobs_to_the_queue():
+    assert gate(full="false", pythons='["3.15"]', **left_out(FOR_QUEUE))
+    assert not gate(full="true", **left_out(FOR_QUEUE))
+    assert not gate(full="", **left_out(FOR_QUEUE))
+    for name in set(jobs("ci.yml")["ci-ok"]["needs"]) - FOR_QUEUE:
+        assert not gate(full="false", **left_out({name})), name
+    for result in ("failure", "cancelled"):
+        assert not gate(full="false", install=result)
+
+
+@pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch", ""])
+def test_outside_a_pull_request_every_job_must_have_run(event):
+    assert gate(event=event)
+    # Documentation alone is the merge queue's only reason to leave a job out.
+    reasons = [("false", "true"), ("false", "false")]
+    if event != "merge_group":
+        reasons.append(("true", "false"))
+    for name in jobs("ci.yml")["ci-ok"]["needs"]:
+        for result in ("skipped", "cancelled", "failure"):
+            # whatever the script said, also when it claims a reason to leave jobs out
+            for said in reasons:
+                assert not gate(*said, event=event, **{name.replace("-", "_"): result}), name
+    assert not gate(full="false", event=event)
+    assert not gate(pythons='["3.15"]', event=event)
+    assert not gate(pythons="", event=event)
+
+
+def test_a_job_the_gate_does_not_know_is_required():
+    assert not gate(full="false", brand_new="skipped")
+    assert not gate("true", "false", brand_new="skipped")
+    assert not gate(event="merge_group", brand_new="failure")
+
+
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_a_renamed_or_dropped_job_is_red(event):
+    names = [n for n in jobs("ci.yml")["ci-ok"]["needs"] if n != "install"]
+    assert not gate(event=event, jobs_given=names)
+    assert not gate(event=event, jobs_given=[*names, "installation"])
+
+
+def test_the_gate_waits_for_every_job():
+    """A new job has to be put into `needs` and into the gate's list, and is then required."""
+    import runpy
+
+    ci = jobs("ci.yml")
+    waited_for = set(ci["ci-ok"]["needs"])
+    # "Dependency review" runs on pull requests only and is a check of its own. The two
+    # scans of published advisories do not hold a merge back (a release they do, through
+    # the run's result).
+    assert waited_for == set(ci) - {"ci-ok", "dependencies", "audit", "trivy"}
+    said = runpy.run_path(str(GATE))
+    assert said["EVERY"] == waited_for
+    assert said["NOT_ON_PULL_REQUESTS"] == FOR_QUEUE
+    assert said["NOT_FOR_DOCUMENTATION"] == LEFT_OUT
 
 
 def test_only_the_listed_jobs_depend_on_the_kind_of_change():
     ci = jobs("ci.yml")
-    left_out = {n for n, j in ci.items() if "docs_only != 'true'" in str(j.get("if", ""))}
-    assert left_out == LEFT_OUT
-    for name in left_out | {"python"}:
+    by_docs = {n for n, j in ci.items() if "docs_only != 'true'" in str(j.get("if", ""))}
+    assert by_docs == LEFT_OUT
+    assert {n for n, j in ci.items() if "full != 'false'" in str(j.get("if", ""))} == FOR_QUEUE
+    for name in by_docs | {"python"}:
         assert "!cancelled()" in ci[name]["if"] and "changes" in ci[name]["needs"], name
     assert {*LEFT_OUT, "changes", "python", "checks", "docs", "package"} <= set(
         ci["ci-ok"]["needs"]

@@ -36,13 +36,15 @@ jobs:
       - run: scripts/ci/retry.sh 300 3 uv sync --locked --all-extras
       - run: uv run mypy
 
-  # Only documentation changed? Then the jobs that cannot be affected are left out
-  # (scripts/ci/changes.py); "CI passed" checks that nothing else was.
+  # A pull request may run less, to keep the runners free: documentation leaves out what it
+  # cannot affect, other changes leave some systems to the merge queue (scripts/ci/changes.py).
+  # The queue runs everything (unless its whole group is documentation), and "CI passed" checks that (scripts/ci/gate.py).
   changes:
     name: What changed
     runs-on: ubuntu-24.04
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      full: ${{ steps.changes.outputs.full }}
       pythons: ${{ steps.changes.outputs.pythons }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,6 +52,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}  # to read the labels as they are now
         run: python3 -I scripts/ci/changes.py
 
   audit:
@@ -331,6 +335,24 @@ jobs:
           - { browser: chromium, projects: "accessibility online-demo unit" }
           # Measures times: alone on its runner, or what runs beside it is measured too.
           - { browser: chromium, projects: "large" }
+    uses: grethel-labs/repo-guard/.github/workflows/playwright.yml@36b57d487a965bfc892c6567398af9a06910679b
+    with:
+      node-version: "26"
+      browser: ${{ matrix.browser }}
+      projects: ${{ matrix.projects }}
+
+  # Safari's and Firefox's engines: in the merge queue, and on a pull request that asks for
+  # everything (scripts/ci/changes.py).
+  browsers-more:
+    needs: changes
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' &&
+      needs.changes.outputs.full != 'false' }}
+    name: ${{ matrix.browser }} (${{ matrix.projects }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { browser: firefox, projects: "firefox firefox-management firefox-narrow" }
           # Two jobs: together they were the longest one, and so the whole run's length.
           - { browser: webkit, projects: "safari" }
@@ -380,7 +402,7 @@ jobs:
     needs: [package, changes]
     if: >-
       ${{ !cancelled() && needs.package.result == 'success' &&
-      needs.changes.outputs.docs_only != 'true' }}
+      needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.full != 'false' }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -458,7 +480,7 @@ jobs:
     needs: [package, changes]
     if: >-
       ${{ !cancelled() && needs.package.result == 'success' &&
-      needs.changes.outputs.docs_only != 'true' }}
+      needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -545,7 +567,7 @@ jobs:
   ci-ok:
     name: CI passed
     if: always()
-    needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, package, install, python-move, installer-lint]
+    needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, browsers-more, package, install, python-move, installer-lint]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
