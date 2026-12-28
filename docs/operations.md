@@ -415,7 +415,8 @@ deploy it again on its page. The same holds for a fleet of one node. Services yo
 use, the public entry and the Directory's names follow the new address. An address you typed
 yourself (in a setting of an application or as the target of a publication) stays as you wrote
 it.
-Those applications the job named run with its approval. One that had already failed, or that was installed after the approval, gets a job that waits for you.
+Those applications the job named run with its approval. One that had already failed, or that was installed after the approval, gets a job that waits for you. So does one whose settings, or
+anything else in its record that setting it up takes over, changed after the approval.
 
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that

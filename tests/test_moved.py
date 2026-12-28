@@ -652,3 +652,70 @@ async def test_the_entry_lets_the_hub_in_from_its_new_address(fleet):
     assert _tunnel_sources(f.rt.store, "linux:c", "linux:a")[1] == ["10.9.0.3", B]
     await follow._record(f.rt, "node-b", B2)
     assert _tunnel_sources(f.rt.store, "linux:c", "linux:a")[1] == ["10.9.0.3", B2]
+
+
+@pytest.mark.parametrize("by", ["admin", "policy"])
+async def test_what_changed_since_the_approval_does_not_run_with_it(fleet, by):
+    f = fleet()
+    _apps(f)
+    job = await _followed(f, by)
+    f.docs["workload"][0]["settings"] = {"token": "stored since, approved by nobody"}
+    await follow.rebind(f.rt)
+    jobs = {j.target.split("/")[1]: (j, auto) for j, auto in f.jobs[1:]}
+    one, auto = jobs["one"]
+    assert not auto and one.id not in {i for i, _ in f.approved}
+    assert (
+        one.reason == f"Its settings changed since job {job.id} was approved, so it waits for you."
+    )
+    if by == "admin":
+        assert {i for i, _ in f.approved} == {jobs[n][0].id for n in ("two", "three")}
+    else:
+        assert jobs["two"][1] and jobs["three"][1]
+
+
+async def test_a_later_try_does_not_take_a_change_made_in_between(fleet):
+    f = fleet()
+    _apps(f)
+    await _followed(f, "admin")
+    await follow.rebind(f.rt)
+    _again(f)[0].state = JobState.FAILED
+    await follow.rebind(f.rt)
+    f.docs["workload"][0]["services"] = [{"ports": [{"container": 81}]}]
+    pending = json.loads(f.metas[follow.REBINDS])
+    pending["one"]["after"] = 0
+    f.metas[follow.REBINDS] = json.dumps(pending)
+    before = len(f.approved)
+    await follow.rebind(f.rt)
+    assert _again(f)[-1].target == "workload/one" and len(f.approved) == before
+
+
+async def test_what_opstend_notes_on_its_own_is_no_change(fleet):
+    f = fleet()
+    _apps(f)
+    await _followed(f, "admin")
+    f.docs["workload"][0].update(message="failed once", tests=[{"ok": False}], state="testing")
+    await follow.rebind(f.rt)
+    assert len(f.approved) == 3
+
+
+@pytest.mark.parametrize("state", [JobState.AWAITING_APPROVAL, JobState.SUCCEEDED])
+async def test_the_next_leader_makes_no_second_job(fleet, state):
+    f = fleet()
+    _apps(f)
+    await _followed(f, "policy")
+    unsaved = f.metas[follow.REBINDS]
+    await follow.rebind(f.rt)
+    for job in _again(f):
+        job.state = state
+    f.metas[follow.REBINDS] = unsaved  # the leader went before it could note its jobs
+    preview = f.rt.engine.preview
+
+    async def once(job, auto_approve=False):
+        for known in f.listed(open_only=True):  # what the engine does with the same key
+            if job.idempotency_key and known.idempotency_key == job.idempotency_key:
+                return known
+        return await preview(job, auto_approve)
+
+    f.rt.engine.preview = once
+    await follow.rebind(f.rt)
+    assert len(_again(f)) == 3

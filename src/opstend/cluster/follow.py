@@ -5,6 +5,7 @@ only where every check passes and the owner's rule for following addresses allow
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import logging
@@ -41,6 +42,8 @@ TRIES = 3  # per application, before it is left to a person
 RETRY = 600.0  # seconds between two of them
 READY = ("running", "testing")  # listens, and can be set up again at once
 BUSY = ("deploying", "moving", "backing-up", "restoring", "updating")  # waited for
+_OVER = (JobState.SUCCEEDED, JobState.FAILED, JobState.ROLLED_BACK, JobState.REJECTED,
+         JobState.CANCELLED)  # fmt: skip
 FLAPS = 3  # follows within an hour after which a person says
 SETTLED = 180.0  # seconds a fleet of one has to find the same before it acts on it
 
@@ -318,6 +321,8 @@ async def _propose(
         )
         if apps:
             params["apps"] = apps
+            # As they are now: the approval holds for this and nothing stored later.
+            params["definitions"] = {a: _definition(rt.store.get("workload", a)) for a in apps}
     decision = rt.governor.decide(Category.ADDRESS, f"node/{node_id}", urgent=True)
     if decision.verdict == Verdict.RECORD_ONLY:
         log.info("%s now answers at %s", one_line(node_id), one_line(params["new"]))
@@ -350,6 +355,20 @@ async def _propose(
     )
     if auto:
         rt.governor.spend(Category.ADDRESS, f"node/{node_id}")
+
+
+# What OpsTend notes about an application on its own, or changes by following it.
+_NOTED = ("state", "message", "tests", "i18n", "started_at", "cut_off",
+          "recovery_failed", "abandoned_on")  # fmt: skip
+_FOLLOWED = ("address", "every_address", "forwarded")  # of its machine's record
+
+
+def _definition(doc: dict[str, Any] | None) -> str:
+    """A checksum of what setting an application up again would take from its record."""
+    found = {k: v for k, v in (doc or {}).items() if k not in _NOTED}
+    if guest := found.get("guest"):
+        found["guest"] = {k: v for k, v in guest.items() if k not in _FOLLOWED}
+    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
 
 
 def listening(store: Any, node_ids: Iterable[str]) -> list[dict[str, Any]]:
@@ -391,6 +410,7 @@ async def moved_machines(
     if not due:
         return
     named = params.get("apps") or []
+    definitions = params.get("definitions") or {}
     async with rt.rebinding:
         pending = _rebinds(rt)
         for w in due:
@@ -400,6 +420,7 @@ async def moved_machines(
                 "tries": 0,
                 "after": 0.0,
                 "listed": w["id"] in named,
+                "definition": definitions.get(w["id"], ""),
                 # Failed by itself, before any job of ours: a person looks, and it stays so.
                 "broken": w.get("state") == "failed",
                 "by": approved_by,
@@ -476,6 +497,14 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
     by, follow = str(entry["by"]), str(entry["follow"])
     broken = bool(entry.get("broken"))
     listed = bool(entry["listed"]) and not broken
+    # A later change has no approval of its own yet: a person looks at it.
+    changed = listed and entry.get("definition") != _definition(doc)
+    listed = listed and not changed
+    # The same try keeps its job, also for a leader that did not get to note it.
+    key = f"set-up-again:{follow}:{doc['id']}:{entry['tries']}" if follow else None
+    for known in rt.engine.list():
+        if key and known.idempotency_key == key and known.state in _OVER:
+            return str(known.id)
     target = f"workload/{doc['id']}"
     job = Job(
         title=tr(
@@ -485,6 +514,7 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
         category=Category.ADDRESS.value,
         target=target,
         requested_by="opstend",
+        idempotency_key=key,
         steps=[
             Step(action="workload.deploy", params={"workload": doc["id"], "host": doc["host_id"]})
         ],
@@ -492,6 +522,10 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
     may = listed and by != "policy" and _may_still_approve(rt, by, job)
     if broken:
         job.reason = tr("It has failed, so it waits for you.")
+    elif changed:
+        job.reason = tr(
+            "Its settings changed since job {job} was approved, so it waits for you.", job=follow
+        )
     elif not listed:
         job.reason = tr(
             "Job {job} did not name it when it was approved, so it waits for you.", job=follow
@@ -512,7 +546,7 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
     said = {"follow": follow}
     if by == "policy":
         rt.audit.record(by, "cluster.set_up_again", target, detail=said)
-    elif may:
+    elif may and job.state in (JobState.PREVIEWED, JobState.AWAITING_APPROVAL):
         try:
             await rt.engine.approve(job.id, by, detail=said)
             rt.audit.record(by, "cluster.set_up_again", target, detail=said)
