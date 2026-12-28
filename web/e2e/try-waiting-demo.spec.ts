@@ -8,9 +8,9 @@ test.use({ serviceWorkers: "block" });
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreErrors" }); });
 
 test("a waiting version of a built-in service is tried in a sandbox that runs", async ({ page }) => {
-  await page.goto("/#/apps");
+  // Before the first page: its own first request would make a second demo session beside this one.
   const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
-  const made = `whoami-try-${Date.now() % 100000}`;
+  const made = `whoami-try-${Date.now() % 100000}-${test.info().parallelIndex}`; // workers share the demo
   const builtin = (await (await page.request.get("/api/catalog/whoami/yaml")).json()).adapter_yaml as string;
   const newer = builtin.replace(/^id: .*$/m, `id: ${made}`).replace(/^version: .*$/m, 'version: "9.0.0"')
     .replace(/^name: .*$/m, `name: Tried ${made}`).replace(/^program:.*\n( .*\n)*/m, ""); // a tile of its own: the demo is shared
@@ -26,7 +26,6 @@ test("a waiting version of a built-in service is tried in a sandbox that runs", 
   await page.route("**/api/catalog/published/take", (route) => route.fulfill({ json: { saved: made, pending: null } }));
 
   await page.goto("/#/apps/program/whoami");
-  await page.reload(); // the page signs its own requests with the session it now has
   await page.getByTestId("waiting-item").getByRole("button", { name: "Try version 9.0.0 in a sandbox" }).click();
   await expect(page).toHaveURL(new RegExp(`install/${made}$`));
   await page.locator('[name="app-id"]').fill(made);
