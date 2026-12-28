@@ -2314,23 +2314,27 @@ async def test_a_container_is_started_again_when_its_copy_breaks_off(monkeypatch
     assert fake.up and "start" in log
 
 
-async def test_a_container_of_proxmox_is_never_tried_on_a_copy(monkeypatch):
-    """There is no sealed sandbox for them yet: nothing may count as tried or tested."""
+async def test_an_application_of_a_kind_without_a_sandbox_is_never_tried(monkeypatch):
+    """Where there is no sealed sandbox, nothing may count as tried or tested."""
     log = []
     containers(monkeypatch, log)
     source, _storage = sides(log)
-    w = app(runtime="proxmox-lxc")
-    assert "not possible" in backups.no_sandbox(w) and backups.no_sandbox(app()) == ""
+    w = app(runtime="jails")
+    assert "not possible" in backups.no_sandbox(w)
+    assert backups.no_sandbox(app()) == backups.no_sandbox(app(runtime="proxmox-lxc")) == ""
     with pytest.raises(RuntimeError, match="not possible"):
         await backups.try_out(w, source, None, puller(log))
     assert not log
 
 
-def test_no_restore_test_is_proposed_for_a_container_of_proxmox():
-    w = app(runtime="proxmox-lxc", backup={"enabled": True})
-    record = new_record(w)
-    record.state = "complete"
-    assert planner._tests(w, [record], datetime.now(UTC), str) == []
+def test_a_restore_test_is_proposed_for_a_proxmox_container_that_needs_no_internet():
+    """Its sealed sandbox has no way out: a test of an application that needs one would
+    fail every time."""
+    for egress, proposed in (("none", 1), ("internet", 0)):
+        w = app(runtime="proxmox-lxc", backup={"enabled": True}, network={"egress": egress})
+        record = new_record(w)
+        record.state = "complete"
+        assert len(planner._tests(w, [record], datetime.now(UTC), str)) == proposed
 
 
 async def test_a_server_of_an_earlier_release_is_updated_before_its_containers_are_copied(

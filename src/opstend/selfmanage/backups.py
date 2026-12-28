@@ -29,7 +29,7 @@ from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, data_volumes, images
-from opstend.workloads.models import Environment, Workload, WorkloadState
+from opstend.workloads.models import Egress, Environment, Workload, WorkloadState
 
 NIGHT = range(1, 5)  # local hours
 RETRY = timedelta(hours=6)  # after a backup that did not work
@@ -410,7 +410,9 @@ def _tests(
     )
     if newest is None or newest.restore_test is not None:
         return []
-    if newest.workload.get("runtime") == "proxmox-lxc":  # no sandbox for it yet
+    # The sealed sandbox of a Proxmox container has no way to the internet: a test of an
+    # application that needs it would fail again and again. A person still can run one.
+    if newest.workload.get("runtime") == "proxmox-lxc" and w.network.egress != Egress.NONE:
         return []
     if tested and now - tested[0].at < timedelta(days=w.backup.test_every_days):
         return []

@@ -66,7 +66,7 @@ from pydantic import (
 )
 
 from opstend.logtext import one_line
-from opstend.proxmox import pct
+from opstend.proxmox import lxc_seal, pct
 from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 
 log = logging.getLogger(__name__)
@@ -88,6 +88,9 @@ PROXY_PORT = 3128
 PROXY_WAIT = 60
 LOW_PORTS_HOOK = "#!/bin/sh\necho 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start\n"
 STARTER_DIR = Path(__file__).resolve().parent / "starter"
+TRIAL_TAG = "opstend-trial"
+TRIAL_MEMORY_KEPT_MB = 1024  # what a trial leaves free for the server itself
+TRIAL_MAX_AGE = 2 * 3600  # as long as a sandbox may live
 SCRATCH = "tmp"  # the writable scratch place of a guest with a read-only root
 SCRATCH_OPTIONS = "rw,nosuid,nodev,size=64m"
 SCRATCH_FOLDERS = 16  # folders an image brings in /run that are made there again
@@ -164,6 +167,7 @@ class Ctx:
     starter_dir: Path = field(default=STARTER_DIR)
     etc: Path = Path("/etc")
     lxc_dir: Path = Path("/var/lib/lxc")
+    meminfo: Path = Path("/proc/meminfo")
     log_dir: Path = Path("/var/log/lxc")
     has: Callable[[str], bool] = lambda program: shutil.which(program) is not None
     chown: Callable[[str, int, int], None] = field(default=lambda *_: None)
@@ -551,6 +555,17 @@ class Request(BaseModel):
     kept: bool = False  # state: the volumes in guests that were taken away without data too
     lan: bool = False  # network: the application may reach the local network
     ways: list[tuple[str, int]] = Field(default_factory=list, max_length=64)  # network
+    # deploy: a trial in the sealed sandbox (`lxc_seal`) with `workload` as its own id.
+    sealed: bool = False
+    of: str = ""  # sealed: the application that is tried, whose volumes must stay as they are
+    data_bytes: int = Field(default=0, ge=0)  # sealed: what the trial will be filled with
+
+    @field_validator("of")
+    @classmethod
+    def _of(cls, v: str) -> str:
+        if v and not NAME.fullmatch(v):
+            raise ValueError("not an application name")
+        return v
 
     @field_validator("ways")
     @classmethod
@@ -1859,6 +1874,7 @@ class Plan:
     base: int
     old: dict[str, Any] | None = None  # the guest this one replaces
     ran: bool = False  # the replaced guest ran when this call began
+    trial: str = ""  # the trial it belongs to: sealed, without a network card
 
 
 def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
@@ -1880,18 +1896,21 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             f"name=eth0,bridge={net.bridge},ip={address}/{net.prefix},gw={net.gateway},"
             "firewall=1" + (f",tag={net.vlan}" if net.vlan else "")
         )
+        card = [] if plan.trial else ["--net0", netspec]
+        tags = f"{TAG};wl-{workload}" + (f";{TRIAL_TAG}" if plan.trial else "")
         argv = ["pct", "create", str(vmid), volid, "--hostname", unit.name, "--unprivileged", "1",
                 "--ostype", "unmanaged",  # the image is not set up by Proxmox: root may be read-only
                 "--pool", POOL, "--memory", str(unit.memory_mb), "--swap", "0",
                 "--cores", str(max(1, math.ceil(unit.cpus))), "--cpulimit", str(unit.cpus),
-                "--rootfs", f"{settings.storage}:{unit.disk_gb}", "--net0", netspec,
-                "--tags", f"{TAG};wl-{workload}", "--onboot", "1" if boot else "0",
+                "--rootfs", f"{settings.storage}:{unit.disk_gb}", *card,
+                "--tags", tags, "--onboot", "1" if boot else "0",
                 "--startup", f"order={order}",
                 "--description", f"OpsTend: {unit.name}"]  # fmt: skip
         mp: list[tuple[str, str]] = []
         for i, v in enumerate(fresh):
             at = places[v.name]
-            spec = f"{settings.storage}:{v.size_gb},mp={at},backup={1 if v.backup else 0}"
+            backup = 1 if v.backup and not plan.trial else 0
+            spec = f"{settings.storage}:{v.size_gb},mp={at},backup={backup}"
             argv += [f"--mp{i}", spec]
             mp.append((f"mp{i}", v.name))
         with pct.open_to_guest(ctx.lxc_dir, vmid):
@@ -2001,6 +2020,8 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         "lxc.mount.entry": entries,
         "lxc.environment.runtime": [f"{k}={v}" for k, v in env.items()],
     }
+    if plan.trial:
+        raw["lxc.include"] = [str(_seal_files(ctx, vmid, plan.trial, address))]
     if unit.user:
         raw["lxc.init.uid"] = [str(uid)]
         raw["lxc.init.gid"] = [str(gid)]
@@ -2013,7 +2034,38 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     conf_path.write_text(set_raw(text, raw))
     for n, device in enumerate(unit.devices):
         ctx.run(["pct", "set", str(vmid), f"--dev{n}", f"{device},uid={uid},gid={gid},mode=0660"])
-    # The firewall of the guest.
+    firewall = None  # a trial container has no network card: nothing to open or close
+    if not plan.trial:
+        firewall = _guest_firewall(ctx, settings, unit, vmid, address, peers, proxy)
+    meta = {
+        "vmid": vmid,
+        "unit": unit.name,
+        "workload": workload,
+        "service": unit.service,
+        "role": unit.role,
+        "address": address,
+        "base": base,
+        "uid": uid,
+        "gid": gid,
+        "image": unit.image,
+        "pin": digests[0],
+        "manifest": digests[1],
+        "allowed": unit.allowed,
+        "check": unit.check,
+        "volumes": [{"key": key, "name": name} for key, name in mp],
+        "firewall": firewall,
+        **({"trial": plan.trial} if plan.trial else {}),
+        "files": len(unit.files),
+        "secret_env": sorted(unit.secret_env),
+        "made": datetime.fromtimestamp(ctx.now(), UTC).isoformat(timespec="seconds"),
+    }
+    _write(meta_path(ctx, vmid), json.dumps(meta, indent=1), 0o600)
+    return meta
+
+
+def _guest_firewall(ctx: Ctx, settings: Settings, unit: Unit, vmid: int, address: str,
+                    peers: dict[str, str], proxy: str | None) -> dict[str, Any]:  # fmt: skip
+    """The first rules of a guest, and what the rest of them are made from."""
     host_addresses = [settings.host_address] if settings.host_address else []
     peer_addresses = sorted(a for n, a in plan_peers(peers, unit) if a != address)
     # Closed to begin with; the rules of its application come next, from OpsTend, through
@@ -2035,29 +2087,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         address=address, host_addresses=host_addresses, internet=unit.internet, facts=firewall
     )
     _write(ctx.fw(vmid), fw, 0o640)
-    meta = {
-        "vmid": vmid,
-        "unit": unit.name,
-        "workload": workload,
-        "service": unit.service,
-        "role": unit.role,
-        "address": address,
-        "base": base,
-        "uid": uid,
-        "gid": gid,
-        "image": unit.image,
-        "pin": digests[0],
-        "manifest": digests[1],
-        "allowed": unit.allowed,
-        "check": unit.check,
-        "volumes": [{"key": key, "name": name} for key, name in mp],
-        "firewall": firewall,
-        "files": len(unit.files),
-        "secret_env": sorted(unit.secret_env),
-        "made": datetime.fromtimestamp(ctx.now(), UTC).isoformat(timespec="seconds"),
-    }
-    _write(meta_path(ctx, vmid), json.dumps(meta, indent=1), 0o600)
-    return meta
+    return firewall
 
 
 def plan_peers(peers: dict[str, str], unit: Unit) -> list[tuple[str, str]]:
@@ -2123,11 +2153,23 @@ def destroy_guest(ctx: Ctx, vmid: int, purge: bool) -> None:
                 (ctx.secrets_dir / str(meta["workload"])).rmdir()
     meta_path(ctx, vmid).unlink(missing_ok=True)
     ctx.log(vmid).unlink(missing_ok=True)
+    lxc_seal.include_path(seal_folder(ctx), vmid).unlink(missing_ok=True)
+    lxc_seal.hook_path(seal_folder(ctx), vmid).unlink(missing_ok=True)
 
 
-def wait_proxy(ctx: Ctx, address: str) -> None:
+def reaches(ctx: Ctx, entry: dict[str, Any], port: int, timeout: float) -> bool:
+    """Whether a port of a guest answers: asked from the server, for a trial container from
+    inside the trial's own network."""
+    if trial := entry.get("trial"):
+        found = lxc_seal.probe(ctx.run, lxc_seal.netns(str(trial)), "tcp",
+                               str(entry["address"]), port, "/", timeout)  # fmt: skip
+        return bool(found.get("open"))
+    return ctx.connect(str(entry["address"]), port, timeout)
+
+
+def wait_proxy(ctx: Ctx, entry: dict[str, Any]) -> None:
     for _ in range(PROXY_WAIT):
-        if ctx.connect(address, PROXY_PORT, 2.0):
+        if reaches(ctx, entry, PROXY_PORT, 2.0):
             return
         ctx.sleep(1)
 
@@ -2137,7 +2179,7 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
     proxy = [e for e in entries if e.get("role") == "egress"]
     for e in proxy:
         _start(ctx, int(e["vmid"]))
-        wait_proxy(ctx, str(e["address"]))
+        wait_proxy(ctx, e)
     for e in entries:
         if e.get("role") != "egress":
             _start(ctx, int(e["vmid"]))
@@ -2181,17 +2223,31 @@ def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
 
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
+        meta = read_meta(ctx, vmid) or {}
+        name = lxc_seal.netns(str(meta["trial"])) if meta.get("trial") else ""
+        if name:  # no trial container starts where its seal cannot be shown
+            try:
+                config = ctx.conf(vmid).read_text()
+                lxc_seal.check_before(ctx.run, seal_folder(ctx), vmid, name, config)
+            except (lxc_seal.Broken, Failed, OSError) as exc:
+                raise Refused(f"{lxc_seal.NOT_SHOWN}: {exc}") from exc
         printed = ctx.log(vmid).stat().st_size if ctx.log(vmid).exists() else 0
         done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
         if done.code != 0:
             raise Failed(f"pct start {vmid}: {_why_not(ctx, vmid, done.err + done.out, printed)}")
+        if name:
+            try:
+                lxc_seal.check_running(ctx.run, vmid, name)
+            except (lxc_seal.Broken, Failed) as exc:
+                stop_guest(ctx, vmid, 0)
+                raise Refused(f"{lxc_seal.NOT_SHOWN}: {exc}") from exc
 
 
 # --- actions ------------------------------------------------------------------------------------
 
 
 def probe(ctx: Ctx) -> dict[str, Any]:
-    out: dict[str, Any] = {"node": ctx.node, "arch": ctx.arch}
+    out: dict[str, Any] = {"node": ctx.node, "arch": ctx.arch, "features": ["lxc-seal"]}
     pools = json.loads(
         ctx.run(["pvesh", "get", "/pools", "--output-format", "json"], check=False).out or "[]"
     )
@@ -2254,6 +2310,8 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
     ensure_pool(ctx)
     if not ctx.has("skopeo"):
         raise Refused("skopeo is not installed on this server")
+    if req.sealed:
+        return deploy_trial(ctx, settings, req)
     with _locked(ctx):
         olds = {u.name: old for u in req.units if (old := holder(ctx, u.name))}
         new = [u for u in req.units if u.name not in olds]
@@ -2313,6 +2371,156 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
     return {"units": {m["unit"]: {"vmid": m["vmid"], "address": m["address"],
                                   "pin": m["pin"], "firewall": m["firewall"]}
                       for m in made}, "node": ctx.node}  # fmt: skip
+
+
+# --- trials in the sealed sandbox -------------------------------------------------------------
+
+
+def seal_folder(ctx: Ctx) -> Path:
+    """What LXC reads for trial containers: root's, and in no container's view."""
+    return ctx.state / "seal"
+
+
+def _seal_files(ctx: Ctx, vmid: int, trial: str, address: str) -> Path:
+    folder = seal_folder(ctx)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    hook = lxc_seal.hook_text(lxc_seal.netns(trial), vmid, address)
+    _write(lxc_seal.hook_path(folder, vmid), hook, 0o700)
+    include = lxc_seal.include_path(folder, vmid)
+    _write(include, lxc_seal.include_text(folder, vmid), 0o600)
+    return include
+
+
+def _volume_lines(ctx: Ctx, workload: str) -> dict[str, list[str]]:
+    """The data volumes of the containers of one application, as their settings name them."""
+    out = {}
+    for m in all_meta(ctx):
+        if m.get("workload") == workload and not m.get("trial"):
+            with contextlib.suppress(OSError):
+                text = ctx.conf(int(m["vmid"])).read_text().split("\n[", 1)[0]
+                out[str(m["vmid"])] = sorted(re.findall(r"(?m)^mp\d+: .*$", text))
+    return out
+
+
+def _room_for_a_trial(ctx: Ctx, settings: Settings, req: Request) -> None:
+    """A trial takes what the application takes, a second time, beside it. It does not
+    start where that would leave the server short."""
+    wanted = sum(u.memory_mb for u in req.units)
+    found = re.search(r"(?m)^MemAvailable:\s+(\d+) kB", ctx.meminfo.read_text())
+    free = int(found.group(1)) // 1024 if found else 0
+    if free - wanted < TRIAL_MEMORY_KEPT_MB:
+        raise Refused(
+            f"not enough free memory for a second copy: it needs {wanted} MB, {free} MB are "
+            f"free and {TRIAL_MEMORY_KEPT_MB} MB stay free"
+        )
+    listed = ctx.run(["pvesm", "status", "--storage", settings.storage]).out
+    row = next(
+        (x.split() for x in listed.splitlines() if x.split()[:1] == [settings.storage]), None
+    )
+    if row is None or len(row) < 6:
+        raise Refused(f"how much room the storage {settings.storage} has could not be read")
+    total, avail = int(row[3]) * 1024, int(row[5]) * 1024
+    needed = req.data_bytes + sum(u.disk_gb for u in req.units) * 10**9
+    keep = max(2 * 10**9, total // 10)
+    if avail - needed < keep:
+        raise Refused(
+            f"not enough room on the storage {settings.storage}: the copy needs "
+            f"{needed // 10**9} GB, {avail // 10**9} GB are free and {keep // 10**9} GB stay free"
+        )
+
+
+def trial_records(ctx: Ctx) -> Path:
+    return ctx.state / "trials"
+
+
+def deploy_trial(ctx: Ctx, settings: Settings, req: Request) -> dict[str, Any]:
+    """Containers of a trial: numbers, ID ranges and addresses of their own, no network card,
+    empty volumes, never started with the server. One trial at a time on a server."""
+    if req.start or any(u.devices for u in req.units):
+        raise Refused("a trial container gets no device and is started on its own")
+    if any(holder(ctx, u.name) for u in req.units):
+        raise Refused("a trial container cannot take the place of a container that exists")
+    clear_trials(ctx, older_than=TRIAL_MAX_AGE)
+    name = lxc_seal.netns(req.workload)
+    with _locked(ctx):
+        if any(m.get("trial") for m in all_meta(ctx)):
+            raise Refused("another trial is running on this server")
+        _room_for_a_trial(ctx, settings, req)
+        record = trial_records(ctx) / f"{req.workload}.json"
+        record.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        noted = {"of": req.of, "volumes": _volume_lines(ctx, req.of), "made": ctx.now()}
+        _write(record, json.dumps(noted), 0o600)
+        ids = pick_vmids(ctx, settings, len(req.units))
+        taken = taken_ranges(ctx)
+        plans = []
+        for i, (u, vmid) in enumerate(zip(req.units, ids, strict=True)):
+            base = free_base(vmid, taken)
+            taken.append((base, ID_RANGE))
+            plans.append(Plan(u, vmid, lxc_seal.address(i), base, trial=req.workload))
+        by_service = {p.unit.service: p.address for p in plans}
+        proxy = next((p.address for p in plans if p.unit.role == "egress"), None)
+        made: list[dict[str, Any]] = []
+        try:
+            lxc_seal.close_network(ctx.run, name)  # one an ended trial left behind
+            lxc_seal.open_network(ctx.run, name)
+            for i, p in enumerate(plans):
+                peers = {s: a for s, a in by_service.items() if s != p.unit.service}
+                made.append(make_guest(ctx, settings, req.workload, p, peers, proxy,
+                                       1 if p.unit.role == "egress" else 2 + i, False))  # fmt: skip
+        except BaseException:
+            for m in made:
+                with contextlib.suppress(Exception):
+                    destroy_guest(ctx, int(m["vmid"]), purge=True)
+            with contextlib.suppress(Exception):
+                end_trial(ctx, req.workload)
+            raise
+    audit(ctx, "trial made", trial=req.workload, of=req.of, guests=[m["vmid"] for m in made])
+    return {"units": {m["unit"]: {"vmid": m["vmid"], "address": m["address"], "pin": m["pin"],
+                                  "firewall": None}
+                      for m in made}, "node": ctx.node, "sealed": True}  # fmt: skip
+
+
+def end_trial(ctx: Ctx, trial: str) -> list[str]:
+    """What is left of a trial once its containers are gone: its network and notes. Says
+    which containers of the application that was tried do not have the volumes they had."""
+    if any(m.get("trial") == trial for m in all_meta(ctx)):
+        return []
+    lxc_seal.close_network(ctx.run, lxc_seal.netns(trial))
+    record = trial_records(ctx) / f"{trial}.json"
+    try:
+        noted = json.loads(record.read_text())
+    except (OSError, ValueError):
+        return []
+    now = _volume_lines(ctx, str(noted.get("of") or ""))
+    changed = sorted(v for v, lines in noted.get("volumes", {}).items() if now.get(v) != lines)
+    if changed:
+        audit(ctx, "trial: volumes changed", trial=trial, of=noted.get("of"), guests=changed)
+    record.unlink(missing_ok=True)
+    return changed
+
+
+def clear_trials(ctx: Ctx, older_than: float = 0) -> list[int]:
+    """Remove what trials left behind: all of it, or what is older than `older_than`."""
+    members = pool_members(ctx)
+    removed: list[int] = []
+    trials: set[str] = set()
+    records = trial_records(ctx)
+    for path in sorted(records.glob("*.json")) if records.is_dir() else []:
+        try:
+            made = float(json.loads(path.read_text())["made"])
+        except (OSError, ValueError, KeyError, TypeError):
+            made = 0
+        if ctx.now() - made >= older_than:
+            trials.add(path.stem)
+    for m in all_meta(ctx):
+        if m.get("trial") in trials and int(m["vmid"]) in members:
+            destroy_guest(ctx, int(m["vmid"]), purge=True)
+            removed.append(int(m["vmid"]))
+    for trial in sorted(trials):
+        end_trial(ctx, trial)
+    for vmid in removed:
+        log.warning("container %s of an ended trial was removed", vmid)
+    return removed
 
 
 def _carried_paths(ctx: Ctx, p: Plan) -> dict[str, str]:
@@ -2419,7 +2627,7 @@ def power(ctx: Ctx, req: Request) -> dict[str, Any]:
         restore_ranges(ctx)
     entries = _entries(ctx, req)
     if req.verb in ("onboot", "noboot"):
-        for e in entries:
+        for e in [e for e in entries if not e.get("trial")]:  # a trial never does
             ctx.run(
                 ["pct", "set", str(e["vmid"]), "--onboot", "1" if req.verb == "onboot" else "0"]
             )
@@ -2445,13 +2653,20 @@ def _entries(ctx: Ctx, req: Request) -> list[dict[str, Any]]:
 
 def destroy(ctx: Ctx, req: Request) -> dict[str, Any]:
     removed = []
+    trials: set[str] = set()
     members = pool_members(ctx)
     for m in all_meta(ctx):
         wanted = m.get("unit") in req.names or (req.workload and m.get("workload") == req.workload)
         if wanted and int(m["vmid"]) in members:
-            destroy_guest(ctx, int(m["vmid"]), req.purge)
+            destroy_guest(ctx, int(m["vmid"]), req.purge or bool(m.get("trial")))
             removed.append(m["unit"])
-    return {"removed": removed}
+            if m.get("trial"):
+                trials.add(str(m["trial"]))
+    records = trial_records(ctx)
+    if req.workload and (records / f"{req.workload}.json").is_file():
+        trials.add(req.workload)
+    changed = [v for t in sorted(trials) for v in end_trial(ctx, t)]
+    return {"removed": removed, **({"changed": changed} if changed else {})}
 
 
 def network(ctx: Ctx, req: Request) -> dict[str, Any]:
@@ -2486,6 +2701,8 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
             continue
         if not req.names and req.workload and m.get("workload") != req.workload:
             continue
+        if m.get("trial") and not (req.names or req.workload):
+            continue  # a trial is nobody's application: only who asks for it sees it
         volumes = [v["name"] for v in m.get("volumes", [])]
         if m.get("replaced") and not (volumes := _keeps(ctx, m)):
             continue
@@ -2581,12 +2798,17 @@ def exec_(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 def probe_tcp(ctx: Ctx, req: Request) -> dict[str, Any]:
     entry = guest_of(ctx, req.names[0])
-    return {"open": ctx.connect(str(entry["address"]), req.port, min(req.timeout, 30))}
+    return {"open": reaches(ctx, entry, req.port, min(req.timeout, 30))}
 
 
 def probe_http(ctx: Ctx, req: Request) -> dict[str, Any]:
     entry = guest_of(ctx, req.names[0])
-    status, body = ctx.http(str(entry["address"]), req.port or 80, req.path, min(req.timeout, 30))
+    port, timeout = req.port or 80, min(req.timeout, 30)
+    if trial := entry.get("trial"):
+        found = lxc_seal.probe(ctx.run, lxc_seal.netns(str(trial)), "http",
+                               str(entry["address"]), port, req.path, timeout)  # fmt: skip
+        return {"status": int(found.get("status") or 0), "body": str(found.get("body") or "")}
+    status, body = ctx.http(str(entry["address"]), port, req.path, timeout)
     return {"status": status, "body": body}
 
 

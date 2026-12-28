@@ -65,7 +65,7 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes, no_sandbox
+from opstend.workloads.backups import Backup, data_volumes, yes_needed
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -231,12 +231,13 @@ class DeployFromSpec(BaseModel):
 
 
 def tried_reason(w: Workload, said: str) -> str:
-    """`said` of a trial on a copy, unless none is possible for this application."""
-    if not no_sandbox(w):
+    """`said` of a trial on a copy, with what is different in Proxmox containers."""
+    if not yes_needed(w):
         return said
     return tr(
-        "A backup first. A trial on a copy beforehand is not possible for applications in "
-        "Proxmox containers yet. If the change fails, the application goes back to how it was."
+        "A backup first, then a trial on a copy that cannot reach the internet. Where that "
+        "is not possible, it is changed without one. If the change fails, the application "
+        "goes back to how it was."
     )
 
 

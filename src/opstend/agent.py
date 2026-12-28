@@ -864,7 +864,7 @@ class AgentRunner(Runner):
 
 def release_container_mounts(pve: Path = Path("/etc/pve")) -> None:
     """A copy of a container's data that was ended with the agent leaves the container
-    mounted and locked: it could not be started."""
+    mounted and locked: it could not be started. A trial that ran leaves its containers."""
     if not pve.is_dir():
         return
     from opstend.proxmox import lxc_guest
@@ -874,6 +874,10 @@ def release_container_mounts(pve: Path = Path("/etc/pve")) -> None:
             log.warning("container %s was left mounted by an ended copy; let go", vmid)
     except Exception as exc:  # the agent serves anyway
         log.warning("mounts of containers not checked: %s", exc)
+    try:  # a trial that was running ended with the agent
+        lxc_guest.clear_trials(lxc_guest.real_ctx())
+    except Exception as exc:
+        log.warning("containers of ended trials not removed: %s", exc)
     try:
         # Here, so that it is mended before the server is next restarted.
         if given := lxc_guest.restore_ranges(lxc_guest.real_ctx()):

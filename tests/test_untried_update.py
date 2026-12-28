@@ -308,7 +308,8 @@ def test_a_change_that_cannot_be_tried_needs_a_yes_and_says_so(action, params):
 
     assert asked.params["untried"] is True and asked.params[PERSON] is True
     assert "tried on a copy of its data" not in said
-    assert "A trial on a copy is not possible" in said
+    assert "tried on a copy that cannot reach the internet" in said
+    assert "Where that is not possible, it is changed without a trial" in said
 
     store.put("workload", "notes", app())
     assert with_a_yes(store, step) == step

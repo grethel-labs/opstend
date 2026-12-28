@@ -889,6 +889,8 @@ class BackupOps:
             raise RuntimeError(gap)
         self.restore_checks(snapshot)
         outcome = await self.rehearse(record, snapshot, partial=True)
+        if outcome.impossible:  # neither passed nor failed: nothing is noted
+            raise RuntimeError(outcome.impossible)
         side = self.side(w.host_id or "")[0]
         detail = backups.partly(outcome) if outcome.not_staged else explain(outcome)
         test = RestoreTest(

@@ -1087,11 +1087,14 @@ TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "work
 
 def _trial_gap(store: Store, p: dict[str, Any]) -> str:
     """Why the change of this step cannot be tried on a copy, "" where it can."""
-    from opstend.workloads.backups import no_sandbox
+    from opstend.workloads.backups import no_sandbox, yes_needed
     from opstend.workloads.models import Workload
 
     doc = store.get("workload", str(p.get("workload")))
-    return no_sandbox(Workload.model_validate(doc)) if doc else ""
+    if not doc:
+        return ""
+    w = Workload.model_validate(doc)
+    return no_sandbox(w) or yes_needed(w)
 
 
 def with_a_yes(store: Store, step: Step) -> Step:
@@ -1106,8 +1109,9 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
     if not _trial_gap(store, p):
         return said
     return tr(
-        "{change}. A trial on a copy is not possible for applications in Proxmox containers "
-        "yet: it is changed without one, and the backup made right before stays the way back",
+        "{change}. It is tried on a copy that cannot reach the internet first. Where that "
+        "is not possible, it is changed without a trial, and the backup made right before "
+        "stays the way back",
         change=said,
     )
 

@@ -624,6 +624,8 @@ class UpdateOps(BackupOps):
         if outcome.interrupted:
             raise NotTried(outcome.error)
         no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
+        if outcome.impossible:  # nothing was proven either way: `no_trial` says so
+            no_trial, outcome = outcome.impossible, trials.Outcome(ok=True)
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
         if no_trial and not untried:

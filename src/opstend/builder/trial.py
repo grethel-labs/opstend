@@ -55,6 +55,9 @@ class Outcome:
     # and stayed away (`workloads.copying`): the copy never ran, and `error` says nothing
     # about it.
     interrupted: bool = False
+    # A sealed copy of Proxmox containers that could not be made, or did not pass only
+    # without the internet: why. No verdict on the application.
+    impossible: str = ""
     # What `Inspect` found while the copy ran (the probes of a review).
     inspected: Any = None
 
