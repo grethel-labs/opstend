@@ -44,14 +44,14 @@ from opstend.deploy.spec import Exposure
 from opstend.entry import caddy, forward, guard, passed, paths, preflight, seen_from, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
-from opstend.entry.hostside import Guard, HostRules, Reach
+from opstend.entry.hostside import UDP_GUARD, Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
 from opstend.workloads import guest_forward, ingress
 from opstend.workloads.backends import publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
-from opstend.workloads.models import Connection, Workload, WorkloadState
+from opstend.workloads.models import Connection, Egress, Workload, WorkloadState
 
 log = logging.getLogger("opstend.entry")
 
@@ -243,10 +243,10 @@ def offered(w: Workload) -> list[dict[str, Any]]:
     ]
 
 
-def target_of(w: Workload, host: Host | None, port: int) -> str:
+def target_of(w: Workload, host: Host | None, port: int, protocol: str = "tcp") -> str:
     """Where a reverse proxy sends requests for this port: the port it is published on
     at its host, which beside the public entry is not its own (`Workload.host_ports`)."""
-    return f"{w.bind(host.address) if host else '?'}:{w.host_port(port)}"
+    return f"{w.bind(host.address) if host else '?'}:{w.host_port(port, protocol)}"
 
 
 def new_id(store: Store, hostname: str) -> str:
@@ -429,7 +429,7 @@ def document(
         # Where an application's port is reached from another host; on the entry's own
         # host the entry reaches it over a network of their own.
         host = _hosts(store).get(workload.reached_on() or "")
-        target_text = target_of(workload, host, endpoint.port)
+        target_text = target_of(workload, host, endpoint.port, offered_as)
     else:
         found = resolve(store, endpoint)
         if isinstance(found, Problem):
@@ -905,7 +905,7 @@ def _forward(
     found: list[Workload],
     hosts: dict[str, Host],
     out: Desired,
-    guards: dict[str, dict[tuple[str, int], set[str]]],
+    guards: dict[str, dict[tuple[str, int, str], set[str]]],
     passages: set[tuple[str, str, int]],
     udp: set[tuple[str, str, int]],
 ) -> None:
@@ -981,14 +981,18 @@ def _forward(
         )
         if passage:
             (udp if p.protocol == "udp" else passages).add(passage)
-        if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
+        if p.endpoint.kind == "workload" and target.node_host:
             w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
-            port = _port(w, p.endpoint.service, p.endpoint.port)
-            if port is not None and (opened is not None or port.exposure == Exposure.PUBLIC):
+            port = _port(w, p.endpoint.service, p.endpoint.port, p.protocol)
+            if (
+                port is not None
+                and (opened is not None or port.exposure == Exposure.PUBLIC)
+                and (p.protocol != "udp" or _takes_udp_guards(store, target.node_host))
+            ):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
                 beside = seen_from.toward(store, entry_host.id, w, target.address)
                 guards.setdefault(target.node_host, {}).setdefault(
-                    (target.address, target.port), set()
+                    (target.address, target.port, p.protocol), set()
                 ).update(_guard_sources(sources | beside))
 
 
@@ -1068,7 +1072,7 @@ def desired(
     workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
     routes: dict[str, list[caddy.Route]] = {e.id: [] for e in found}
     reach: dict[str, set[Reach]] = {}
-    guards: dict[str, dict[tuple[str, int], set[str]]] = {}
+    guards: dict[str, dict[tuple[str, int, str], set[str]]] = {}
     passages: set[tuple[str, str, int]] = set()
     udp: set[tuple[str, str, int]] = set()
     looked_up = authority_addresses(store)
@@ -1202,7 +1206,7 @@ def desired(
                     valid.add(str(ipaddress.IPv4Address(s)))
                 except ValueError:
                     continue
-            guards.setdefault(host.id, {}).setdefault((bind, outside), set()).update(valid)
+            guards.setdefault(host.id, {}).setdefault((bind, outside, "tcp"), set()).update(valid)
     for e in found:
         # Unique per (application, service): one path carries every port of it.
         seen: set[tuple[str, str]] = set()
@@ -1217,8 +1221,13 @@ def desired(
         out.rules[host_id] = HostRules(
             reach=sorted(reach.get(host_id, set()), key=lambda r: (r.network, r.address, r.port)),
             guards=[
-                Guard(address=address, port=port, sources=tuple(sorted(allowed)))
-                for (address, port), allowed in sorted(guards.get(host_id, {}).items())
+                Guard(
+                    address=address,
+                    port=port,
+                    protocol="udp" if protocol == "udp" else "tcp",
+                    sources=tuple(sorted(allowed)),
+                )
+                for (address, port, protocol), allowed in sorted(guards.get(host_id, {}).items())
             ],
         )
     out.passages = sorted(passages)
@@ -1230,7 +1239,49 @@ def desired(
 def plan_problem(store: Store, adapters: dict[str, Any], pub: Publication) -> str | None:
     """Why the entries could not serve this publication, as planning finds it (the VPN
     does not lead to its target, the target is gone, ...), before anything is stored."""
-    return desired(store, adapters, adding=pub).problems.get(pub.id)
+    return desired(store, adapters, adding=pub).problems.get(pub.id) or _udp_problem(store, pub)
+
+
+def _takes_udp_guards(store: Store, host_id: str) -> bool:
+    return all(
+        UDP_GUARD in (n.get("features") or [])
+        for n in store.list("node")
+        if n.get("host_id") == host_id
+    )
+
+
+def _udp_problem(store: Store, pub: Publication) -> str | None:
+    """Why a UDP publication is not to be made now: nothing would listen, or its
+    application's server could not keep the port for the entry. One that is published
+    already stays in operation."""
+    if pub.protocol != "udp" or pub.endpoint.kind != "workload":
+        return None
+    if any(p.id == pub.id and p.state == PublicationState.LIVE for p in publications(store)):
+        return None
+    target = resolve(store, pub.endpoint, pub.protocol)
+    doc = store.get("workload", pub.endpoint.workload or "")
+    if isinstance(target, Problem) or not doc or not target.node_host:
+        return None
+    w = Workload.model_validate(doc)
+    port = _port(w, pub.endpoint.service, pub.endpoint.port, "udp")
+    if port is None:
+        return None
+    if w.runtime == "libvirt-vm":
+        return tr("OpsTend cannot pass a UDP port on to a virtual machine on libvirt yet.")
+    if publishes_on_host(w) and Egress(w.network.egress) != Egress.INTERNET:
+        return tr(
+            "{name} has no internet access, so its UDP port is not open on its server. "
+            "Give it internet access under its network rules, then publish.",
+            name=w.name,
+        )
+    if port.exposure != Exposure.PUBLIC:
+        return None
+    if _takes_udp_guards(store, target.node_host):
+        return None
+    return tr(
+        "Update OpsTend on {node} first: it cannot keep a UDP port for the public entry alone yet.",
+        node=name_of(store, target.node_host),
+    )
 
 
 def applied(store: Store) -> dict[str, Any]:
@@ -1806,14 +1857,14 @@ async def _note_guards(ctx: Ctx, host_id: str, guards: list[Guard]) -> None:
 def _holding(rules: HostRules, before: list[Guard]) -> HostRules:
     """`rules` without opening anything yet that `before` kept closed: an entry may
     still serve what the guards were for."""
-    out = {(g.address, g.port): g for g in rules.guards}
+    out = {(g.address, g.port, g.protocol): g for g in rules.guards}
     for old in before:
-        key = (old.address, old.port)
+        key = (old.address, old.port, old.protocol)
         new = out.get(key)
         out[key] = (
             old
             if new is None
-            else Guard(address=key[0], port=key[1], sources=(*{*old.sources, *new.sources},))
+            else new.model_copy(update={"sources": tuple(sorted({*old.sources, *new.sources}))})
         )
     return HostRules(reach=rules.reach, guards=[out[k] for k in sorted(out)])
 
@@ -2778,18 +2829,19 @@ def _fill(ctx: Ctx, doc: dict[str, Any]) -> dict[str, Any]:
     """Where a publication leads, from where its application is now."""
     adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
-    endpoint = Publication.model_validate(doc).endpoint
+    pub = Publication.model_validate(doc)
+    endpoint, offered_as = pub.endpoint, "udp" if pub.protocol == "udp" else "tcp"
     if endpoint.kind == "workload":
         w_doc = ctx.store.get("workload", endpoint.workload or "")
         if w_doc is None:
             raise EntryError(tr("The application no longer exists."))
         w = Workload.model_validate(w_doc)
-        if _port(w, endpoint.service, endpoint.port) is None:
+        if _port(w, endpoint.service, endpoint.port, offered_as) is None:
             raise EntryError(tr("The application does not offer this port."))
         host = _hosts(ctx.store).get(w.reached_on() or "")
-        doc["target"] = target_of(w, host, endpoint.port)
+        doc["target"] = target_of(w, host, endpoint.port, offered_as)
     else:
-        target = resolve(ctx.store, endpoint)
+        target = resolve(ctx.store, endpoint, offered_as)
         if isinstance(target, Problem):
             raise EntryError(target.text)
         doc["target"] = f"{target.address}:{target.port}"

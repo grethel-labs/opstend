@@ -276,7 +276,7 @@ your local network. For each publication OpsTend opens exactly one way:
   network reach that one address and port. If the port is one the adapter marks as for
   the public (`exposure: public`), the application's host accepts new connections to it
   only from the entry while the publication is live - the local network no longer
-  reaches it directly. A port for the local network (`exposure: lan`) stays reachable
+  reaches it directly. That is the same for a UDP port as for a TCP port. A port for the local network (`exposure: lan`) stays reachable
   there.
 - **Application with internet access in a Proxmox container**: the server passes none of
   its ports on by itself. A publication makes the forwarder for exactly its port, and
@@ -394,6 +394,8 @@ to everyone. Only the entry OpsTend runs can do this.
   connection the job says so and the page shows *target cannot be reached*; the name stays
   published. UDP has no connection to ask for, so only the forward itself is checked.
 - The target sees the entry's host as the sender, so its answers go back the same way.
+- An application's UDP port is open on its server only while the application has internet
+  access; publishing it without says so.
 - Ports 22, 80, 443, 8443 and the VPN's port are never forwarded, and a public port is
   forwarded for one public entry only; TCP and UDP of the same number are two ports.
 - For an entry at another site, the VPN hub gets a passage of the same protocol to the

@@ -138,6 +138,7 @@ from opstend.disaster import audit_archive, auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
+from opstend.entry import hostside as entry_hostside
 from opstend.entry import passed as entry_passed
 from opstend.entry import paths as entry_paths
 from opstend.entry import service as entry_service
@@ -275,6 +276,7 @@ FEATURES = [
     subscribed.HIDDEN_NAMES_FEATURE,
     refile.FEATURE,
     entry_forward.FEATURE,
+    entry_hostside.UDP_GUARD,
     entry_guard.FEATURE,
     quorum.FEATURE,
     PROGRAMS_FEATURE,
