@@ -21,7 +21,7 @@ from opstend.core.jobs import ActionRegistry, Engine, JobState, Step
 from opstend.proxmox import firewall, firewall_confirm, firewall_job
 from opstend.proxmox.firewall import Place
 from opstend.proxmox.firewall_write import Change, ChangeError
-from test_proxmox_firewall_job import CLUSTER, dropped, world
+from test_proxmox_firewall_job import CLUSTER, dropped, on_enabling, world
 
 ME = "198.51.100.7"
 
@@ -154,7 +154,7 @@ async def test_it_stays_on_once_the_person_says_that_they_get_in(tmp_path):
     task = house.run(job)
     wait = await house.until_ready(job)
     assert wait["nodes"] == [{"name": "cn-1", "address": "192.0.2.2"}]
-    assert house.agent.requests[0]["seconds"] == 600
+    assert next(r for r in house.agent.requests if r["op"] == "arm")["seconds"] == 600
     assert "confirm" not in [r["op"] for r in house.agent.requests], "OpsTend waits"
     await firewall_confirm.confirm(house.rt, CLUSTER, job, "anna")
     done = await task
@@ -444,12 +444,11 @@ async def test_a_node_whose_log_level_was_not_noted_may_still_log(tmp_path):
     assert not clean(await house.run(job))
 
 
-async def test_without_a_person_it_says_the_same(tmp_path):
+async def test_without_a_person_it_says_the_same(tmp_path, monkeypatch):
     house = House(tmp_path)
     house.action.watch_seconds = house.action.poll_seconds = 0
-    dropped_at_once = house.agent.on_arm
     job = await house.approved(turn_on(confirm="opstend"), person="")
-    dropped_at_once.append(lambda: dropped(house.agent, ME, 8006))
+    on_enabling(monkeypatch, lambda: dropped(house.agent, ME, 8006))  # dropped at once
     assert clean(await house.run(job))
 
 

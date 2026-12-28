@@ -28,6 +28,7 @@ import json
 import logging
 import secrets
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -631,6 +632,23 @@ def deadline_of(params: dict[str, Any], kind: str) -> int:
     return max(seconds, least) if seconds else 0
 
 
+def _beyond(now: list[dict[str, Any]], held: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The drops of `now` that are not among those `held`, each counted as often as the
+    log has it."""
+
+    def key(drop: dict[str, Any]) -> tuple[str, ...]:
+        return tuple(str(drop.get(k)) for k in ("at", "src", "dst", "proto", "dport", "iface"))
+
+    left = Counter(key(d) for d in held)
+    new: list[dict[str, Any]] = []
+    for drop in now:
+        if left[key(drop)] > 0:
+            left[key(drop)] -= 1
+        else:
+            new.append(drop)
+    return new
+
+
 class FirewallWrite:
     """Set what a `Change` says on one level of the Proxmox firewall."""
 
@@ -1170,9 +1188,15 @@ class FirewallWrite:
         connected = await self._connections(runner) if watched else ""
         guard_id = wait["guard"] if wait is not None else secrets.token_hex(6)
         restore = {k: was for k, (was, _now) in plan.options.items()}
+        # What the logs hold already. Their lines carry the hosts' clocks, which may differ
+        # from OpsTend's: what is new is told by comparing, never by the time.
+        readers = self._readers(params, resolved, runner) if watched and runner else {}
+        held = {
+            node: await self._held(node, reader, guard_id, resolved)
+            for node, reader in readers.items()
+        }
         if runner is not None:
             await self._guard(runner, "arm", guard_id, deadline, resolved, restore)
-        since = time.time() - 1
         seen: dict[str, Any] = {}
         try:
             await apply(pve, plan.enable)
@@ -1184,7 +1208,7 @@ class FirewallWrite:
             if not await self._holds(pve, params, resolved):
                 raise JobError(tr("Proxmox does not hold what was written."))
             if watched and runner is not None and resolved.needs is not None:
-                seen = await self._watch(runner, guard_id, resolved, since, connected)
+                seen = await self._watch(runner, guard_id, resolved, readers, held, connected)
             if wait is not None:
                 # From here on a restart waits on. The timer stays armed: a person decides.
                 wait |= {
@@ -1230,9 +1254,15 @@ class FirewallWrite:
         return str(answer.stdout) if answer.code == 0 else ""
 
     async def _watch(
-        self, runner: Any, guard_id: str, resolved: Resolved, since: float, connected: str
+        self,
+        runner: Any,
+        guard_id: str,
+        resolved: Resolved,
+        readers: dict[str, Any],
+        held: dict[str, list[dict[str, Any]]],
+        connected: str,
     ) -> dict[str, Any]:
-        """Watch what the firewall drops for `watch_seconds`; raise at the first drop of
+        """Watch what the firewalls drop beyond what their logs `held`, for `watch_seconds`; raise at the first drop of
         what must get through. Returns what was seen, for the result."""
         needs, served = resolved.needs or Needs(), resolved.served
         end = time.monotonic() + self.watch_seconds
@@ -1241,8 +1271,11 @@ class FirewallWrite:
         reached: set[str] = set()
         drops: list[dict[str, Any]] = []
         while True:
-            answer = await self._guard(runner, "drops", guard_id, 0, resolved, {}, since=since)
-            drops = [d for d in answer.get("drops") or [] if isinstance(d, dict)]
+            drops = [
+                drop
+                for node, reader in readers.items()
+                for drop in _beyond(await self._drops(reader, guard_id, resolved), held[node])
+            ]
             cut = firewall_watch.unintended(drops, needs, served)
             if cut:
                 raise JobError(
@@ -1285,6 +1318,39 @@ class FirewallWrite:
             "note": note,
         }
 
+    def _readers(self, params: dict[str, Any], resolved: Resolved, runner: Any) -> dict[str, Any]:
+        """Node -> the agent that reads its firewall log: every node of the change that
+        OpsTend has an agent on. One the preview names as unreadable is left out."""
+        nodes = [resolved.place.node] if resolved.place.node else resolved.nodes
+        readers: dict[str, Any] = {}
+        for node in nodes:
+            host = _host_of(self.rt.store, str(params["cluster"]), node)
+            found = self.rt.host_runner(host) if host and node not in resolved.unread else None
+            if found is not None:
+                readers[node] = found
+        return readers or {nodes[0]: runner}
+
+    async def _held(
+        self, node: str, runner: Any, guard_id: str, resolved: Resolved
+    ) -> list[dict[str, Any]]:
+        """What a node's firewall log holds before the enabling."""
+        try:
+            return await self._drops(runner, guard_id, resolved)
+        except (JobError, OSError, TimeoutError, ValueError) as exc:
+            raise JobError(
+                tr(
+                    "The firewall log of {node} could not be read, so what the firewall "
+                    "drops could not be watched. Nothing was turned on: {reason}",
+                    node=node,
+                    reason=i18n.said(exc, 200),
+                )
+            ) from exc
+
+    async def _drops(self, runner: Any, guard_id: str, resolved: Resolved) -> list[dict[str, Any]]:
+        """Every dropped packet the host's firewall log holds, the newest ones at most."""
+        answer = await self._guard(runner, "drops", guard_id, 0, resolved, {})
+        return [d for d in answer.get("drops") or [] if isinstance(d, dict)]
+
     async def _guard(
         self,
         runner: Any,
@@ -1293,12 +1359,9 @@ class FirewallWrite:
         seconds: int,
         resolved: Resolved,
         restore: dict[str, str | None],
-        since: float = 0.0,
     ) -> dict[str, Any]:
         place = resolved.place
         body: dict[str, Any] = {"op": op, "id": id_}
-        if op == "drops":
-            body["since"] = since
         if op == "arm":
             body |= {
                 "seconds": seconds,
