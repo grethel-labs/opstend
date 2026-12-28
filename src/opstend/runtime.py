@@ -1344,6 +1344,8 @@ class Runtime:
                 )
             )
             self._tasks.append(asyncio.create_task(self._loop(self._watch_entry, 60.0)))
+            # Short: an entry that starts again resumes what it had before.
+            self._tasks.append(asyncio.create_task(self._loop(self._retract_entry, 5.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_ports, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
@@ -3350,6 +3352,10 @@ class Runtime:
     async def _watch_model_table(self) -> None:
         """Bring the model table of this release into the live one (`model_table`)."""
         await model_table.import_suggested(self)
+
+    async def _retract_entry(self) -> None:
+        if not self.demo:
+            await entry_service.retract(self.entry_ctx(), self.raft.term)
 
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):

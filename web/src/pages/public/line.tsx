@@ -46,6 +46,7 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
             : <Pill state="ok">{t("limited")}</Pill>}
       </div>
       {live && <Way id={id} row={row} external={external} />}
+      {(row.still_served_by?.length ?? 0) > 0 && <Warning id={`${id}/lingering`} name={t("May still be served")} testid="still-served" said={t("{name} is not published, but may still be served by {entries}. OpsTend keeps trying to take it away.", { name: row.hostname, entries: row.still_served_by!.join(", ") })} />}
       {!live && (
         <span className="muted public-name">
           {row.workload_id ? <Link id={`${id}/target`} name={row.workload_name ?? row.workload_id} to={`/apps/${row.workload_id}`} />

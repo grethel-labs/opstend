@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import ipaddress
 import json
 import re
 import secrets as pysecrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any
 
 from pydantic import Field
@@ -76,6 +77,8 @@ class InstallRequest(Model):
     sandbox_hours: int = 4
     host: str | None = None
     address: str | None = None
+    # Of a VM's fixed address; none: the gateway of its server.
+    gateway: str = Field(default="", max_length=15)
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # The new version of an approved adapter that waits for approval (sandbox only).
     pending: bool = False
@@ -120,8 +123,59 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     # person gives here is the sandbox's, the way past ports the host already uses.
     if req.address:
         w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
+    if req.gateway:
+        w.gateway = str(ipaddress.IPv4Address(req.gateway))
     w.host_id = req.host
     return w
+
+
+def address_refusal(w: Workload, server: Iterable[str] = ()) -> str:
+    """Why the fixed address or gateway asked for would not be used; "" when it will be.
+    What a person typed is never dropped in silence, and what can be told from the numbers
+    alone (with the `server`'s own addresses) is told before a job is made."""
+    if w.runtime == "libvirt-vm" and w.address:
+        return tr(
+            "A fixed address is not possible for this virtual machine: it is behind "
+            "libvirt's network, where other computers would not reach it. Leave the address "
+            "empty, or run {name} as a container.",
+            name=w.name,
+        )
+    if w.gateway and not (w.runtime == "proxmox-vm" and w.address):
+        return tr(
+            "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
+            "Leave the gateway empty."
+        )
+    if w.runtime != "proxmox-vm" or not w.address:
+        return ""
+    face = ipaddress.IPv4Interface(w.address)
+    own = [ipaddress.IPv4Address(a) for a in server if _is_ipv4(a)]
+    if w.gateway and ipaddress.IPv4Address(w.gateway) not in face.network:
+        return tr(
+            "The gateway {gateway} is not in the network of the address {address}.",
+            gateway=w.gateway,
+            address=w.address,
+        )
+    if face.ip in own or str(face.ip) == w.gateway:
+        return tr(
+            "The address {address} is already in use. Choose a free one and install again.",
+            address=w.address,
+        )
+    if not w.gateway and own and not any(a in face.network for a in own):
+        return tr(
+            "{address} is not in the network of this server. Take a free address like "
+            "{own}, or name the gateway of that network.",
+            address=w.address,
+            own=own[0],
+        )
+    return ""
+
+
+def _is_ipv4(value: str) -> bool:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def secret_placeholders(adapter: Adapter) -> dict[str, str]:

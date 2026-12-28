@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
 import { devices, expect, test, type Page } from "@playwright/test";
+import { catalog } from "../scripts/catalog.mjs";
 import { violations } from "./pages";
 
 // The small model in the visitor's browser, offered by Zorec in the online demo for a
@@ -7,8 +7,6 @@ import { violations } from "./pages";
 // download (window.opstendBrowserModel); one test runs the real download path against
 // a refused file.
 
-const catalog = (code: string): Record<string, string> =>
-  JSON.parse(readFileSync(new URL(`../../src/opstend/locales/${code}.json`, import.meta.url), "utf8"));
 
 /** The stand-in: download steps every `fakeDelay` ms, an answer in four pieces. */
 async function standIn(page: Page, delay = 120) {

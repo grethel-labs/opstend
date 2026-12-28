@@ -1,7 +1,7 @@
 // A call that only asks or tests: a person's press sends it at once, Zorec's opens a
 // confirmation and sends nothing until a person says yes (issue #776).
-import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { catalog } from "../scripts/catalog.mjs";
 import { settled } from "./pages";
 
 declare const page: NonNullable<Window["page"]>; // in the browser
@@ -145,8 +145,8 @@ test.describe("in German", () => {
   test("the whole question is in the reader's language", async ({ page: tab }) => {
     await settled(tab, "/security");
     await press(tab, "security/scan");
-    const catalog: Record<string, string> = JSON.parse(readFileSync(new URL("../../src/opstend/locales/de.json", import.meta.url), "utf8"));
+    const german = catalog("de");
     for (const text of ["It only asks or tests and changes nothing that lasts.", "Cancel", "Yes, do it", "OpsTend looks for vulnerabilities on your systems."])
-      await expect(dialog(tab)).toContainText(catalog[text]);
+      await expect(dialog(tab)).toContainText(german[text]);
   });
 });

@@ -355,6 +355,13 @@ An application moved into a Proxmox VE virtual machine keeps its ports on that s
 same way. The machine gets its address by DHCP: reserve it in your router, otherwise the
 application can no longer be reached after the address changes.
 
+**Installing into a Proxmox VE virtual machine** takes some minutes; the job's page says what
+it waits for, and after three minutes without an answer what the common reasons are. The machine
+gets its address by DHCP unless you give a fixed one with its prefix; the gateway is the server's
+own unless you name another. An address that is in use or does not fit the network is refused
+before anything is made. When such a first installation fails and nothing of it is left, install
+again under the same name.
+
 **Following a new address.** A virtual machine that OpsTend made with libvirt gets its
 address by DHCP. When the address changes, the fleet follows: the machine's server must have
 seen the new address on the machine's network card, and the node must answer there with its
