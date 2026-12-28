@@ -87,6 +87,8 @@
       "PUT /api/workloads/{}/update-policy"
     ],
     "person-only": [
+      "POST /api/people/mine/decline",
+      "POST /api/people/sign-ins/release",
       "DELETE /api/ai-keys/{}",
       "DELETE /api/secrets/apps/{}",
       "DELETE /api/session",

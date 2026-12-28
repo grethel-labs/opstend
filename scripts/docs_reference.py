@@ -165,6 +165,7 @@ GROUPS = [
         (
             "/api/identity/oidc",
             "/api/users",
+            "/api/people",
         ),
     ),
     ("System services", ("/api/system-services", "/api/directory")),

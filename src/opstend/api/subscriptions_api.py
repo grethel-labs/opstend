@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import ai_keys, openbao
+from opstend import openbao, person_binding
 from opstend.ai_tools import bridge
 from opstend.api.auth import Role, Session
 from opstend.i18n import tr
@@ -84,7 +84,7 @@ def person_of(rt: Runtime, s: Session) -> str | None:
     """The Directory person of a session; the demo's own account counts as person `demo`."""
     if rt.demo and s.user == "demo":
         return "demo"
-    return ai_keys.person_of(rt.store.get("user", s.user))
+    return person_binding.person_of(rt, rt.store.get("user", s.user))
 
 
 def person_behind(rt: Runtime, s: Session) -> str | None:
@@ -193,13 +193,12 @@ def routes(
     def me(s: Session) -> str:
         who = person_of(rt, s)
         if who is None:
-            raise HTTPException(
-                409,
-                tr(
-                    "Subscriptions of your own are for people from the Directory. Sign in "
-                    "with your Directory account to keep them here."
-                ),
+            otherwise = tr(
+                "Subscriptions of your own are for people from the Directory. Sign in "
+                "with your Directory account to keep them here."
             )
+            user = rt.store.get("user", s.user)
+            raise HTTPException(409, person_binding.refusal(rt, user, otherwise))
         return f"person:{who}"
 
     braked = [float("-inf")]  # when a model last had the password manager read
@@ -257,9 +256,13 @@ def routes(
         the Directory: such an account has no subscriptions of its own."""
         who = person_of(rt, s)
         me = f"person:{who}" if who else None
+        blocked = who is None and bool(
+            person_binding.about(rt, rt.store.get("user", s.user))["blocked"]
+        )
         return {
             **view(rt, await vault.status(rt), me, only_mine=True),
             "person": who,
+            "blocked": blocked,
             "agreements": [asked(d) for d in agreements.of(rt.store, who)] if who else [],
         }
 

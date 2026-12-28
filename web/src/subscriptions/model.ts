@@ -16,7 +16,7 @@ export type Agreement = {
 };
 export type Subscriptions = {
   services: Service[]; categories: string[]; vault: { connected: boolean; last_sync: string | null; state?: VaultState };
-  person?: string | null; // only in /mine: the Directory person, empty for an account outside the Directory
+  person?: string | null; blocked?: boolean; // only in /mine: the Directory person, empty for an account outside the Directory
   agreements?: Agreement[]; // only in /mine: what waits for your answer, and what you agreed to
 };
 

@@ -2,11 +2,12 @@ import { useState } from "react";
 import { api } from "../api";
 import { Copy } from "../components/Copy";
 import { Loading } from "../components/Loading";
+import { NameNotice } from "../components/NameAccess";
 import { Button, Field, Section, State, Table, Text, type ActionResult } from "../elements";
 import { useData, useLang, useT, when } from "../lib";
 
 type Key = { id: string; person: string; name: string; created: string | null; last_used: string | null; requests_today: number | null };
-type Page = { person: string | null; admin: boolean; gateway: string | null; address: string | null; keys: Key[]; problem: string | null };
+type Page = { person: string | null; admin: boolean; gateway: string | null; address: string | null; keys: Key[]; problem: string | null; blocked?: boolean };
 type Made = Key & { key: string };
 type Published = { workload: string | null; service: string | null; port: number | null; publications: { id: string; hostname: string; state: string }[] };
 
@@ -65,6 +66,7 @@ export function AiKeys() {
       <div className="page-head"><div><h1>{t("My API keys")}</h1>
         <Text id="keys/about" name={t("My API keys")} value={about} quiet>{about}</Text>
       </div></div>
+      <NameNotice />
       {data.problem && <Text id="keys/problem" name={t("Problem")} value={data.problem}><div className="banner warn" role="alert">{data.problem}</div></Text>}
       {error && <Text id="keys/why" name={t("Why nothing changed")} value={error}><div className="banner warn" role="alert">{error}</div></Text>}
       {made && (
@@ -77,7 +79,7 @@ export function AiKeys() {
           <Button id="keys/made/done" name={t("Done")} effect="look" onPress={() => setMade(null)} />
         </Section>
       )}
-      {data.person === null && !everyone ? (
+      {data.blocked && !everyone ? null : data.person === null && !everyone ? (
         <Section id="keys/none" name={t("No keys for this account")}>
           <Text id="keys/none/why" name={t("No keys for this account")} quiet>{t("API keys are for people from the Directory. Sign in with your Directory account to make one.")}</Text>
         </Section>

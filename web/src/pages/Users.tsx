@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Loading } from "../components/Loading";
+import { NameReleases } from "../components/NameAccess";
 import { Button, Choice, Dialog, Field, List, Section, State, Switch, useElement, type ActionResult } from "../elements";
 import { useCan, useData, useSession, useT, useTn } from "../lib";
 import "./people.css";
@@ -102,6 +103,7 @@ export function Users() {
           </div>
         </Dialog>
       )}
+      <NameReleases />
       <OidcSettings />
     </>
   );

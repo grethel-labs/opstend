@@ -48,6 +48,7 @@ from opstend import (
     model_service,
     model_table,
     notify,
+    person_binding,
     secrets_carry,
     secrets_wait,
     secretstore,
@@ -307,6 +308,7 @@ FEATURES = [
     settings_change.CONNECTIONS_FEATURE,
     settings_change.PROOF_FEATURE,
     LXC_DATA_FEATURE,
+    person_binding.FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -1421,6 +1423,7 @@ class Runtime:
             )
             self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_person_binding, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._keep_sign_in, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
@@ -2958,6 +2961,11 @@ class Runtime:
         if not self.island.active:
             await ai_keys.keep(self)
 
+    async def _keep_person_binding(self) -> None:
+        """A person's name stays with its sign-in (see person_binding)."""
+        if not self.island.active:
+            await person_binding.keep(self)
+
     async def _keep_sign_in(self) -> None:
         """The sign-in reads the Directory after a change OpsTend made (see identity.sync)."""
         from opstend.identity import sync
@@ -3064,8 +3072,16 @@ class Runtime:
         )
         items += notify.sandbox_items(self._ended(), lang, now)
         asked = self.store.list(agreements.KIND)
-        whose = {d["person"]: agreements.accounts(self.store, d["person"]) for d in asked}
+        whose = {  # the question goes to the account that has the name, no other
+            name: [
+                uid for uid in agreements.accounts(self.store, name)
+                if person_binding.person_of(self, self.store.get("user", uid)) == name
+            ]
+            for name in {d["person"] for d in asked}
+        }  # fmt: skip
         items += notify.agreement_items(asked, whose, lang, now)
+        waiting = person_binding.waiting(self) if person_binding.enforced(self) else []
+        items += notify.binding_items(waiting, person_binding.releases(self), lang, now)
         start = datetime.fromisoformat(since)
         recent = max(start, now - notify.RECENT)  # older ones are told no more
         items += notify.ended_items(self._ended_since(recent, "failed", "rolled_back"),

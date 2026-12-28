@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from opstend import i18n
+from opstend import i18n, person_binding
 from opstend.api.auth import Role, Session, Sessions
 from opstend.api.confirm import confirm
 from opstend.i18n import tr
@@ -243,6 +243,7 @@ def routes(
                     directory_name=oidc.directory_name(claims))  # fmt: skip
         if not rt.island.cut_off:
             await rt.write({"op": "put", "kind": "user", "id": uid, "data": user})
+            await person_binding.note(rt, user)
         s = sessions.create(
             uid,
             name,

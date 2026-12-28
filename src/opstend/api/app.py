@@ -65,6 +65,7 @@ from opstend.api import (
     network_sources_api,
     onboarding_api,
     panel_api,
+    person_binding_api,
     proof,
     proxmox_api,
     relocate_api,
@@ -998,6 +999,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     tokens_allowed = token_settings.routes(app, rt, admin, interactive)
     account_api.routes(app, rt, sessions, person)
     ai_keys_api.routes(app, rt, person)
+    person_binding_api.routes(app, rt, sessions, interactive, person)
     subscriptions_api.routes(app, rt, viewer, operator, admin, interactive, person)
     users_api.routes(app, rt, sessions, interactive, person)
     disaster_api.routes(app, rt, sessions, admin, interactive)

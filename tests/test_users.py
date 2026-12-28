@@ -72,6 +72,9 @@ VIEWER_MAY = {
     ("PUT", "/api/subscriptions/mine/{service}"),
     ("DELETE", "/api/subscriptions/mine/{service}"),
     ("POST", "/api/subscriptions/mine/{service}/reveal"),
+    # Saying no to handing one's own user name to another account (only the account that
+    # has the name, else 404: test_person_binding_api.py).
+    ("POST", "/api/people/mine/decline"),
     # That one saw how a firewall enabling ended: hides it for this account only.
     ("POST", "/api/proxmox/firewall/{cluster_id}/jobs/{job_id}/seen"),
     # Notifications in one's own browser.

@@ -228,6 +228,42 @@ def review_items(
     return out
 
 
+def binding_items(
+    waiting: list[dict[str, Any]], releases: list[dict[str, Any]], lang: str, now: datetime
+) -> list[Item]:
+    """A sign-in that carries a name without owning its entries, and a name asked for
+    (see person_binding): over the channel, again each day until it takes effect, and to
+    the browsers of the account that has the name."""
+    out = []
+    asked = {r["id"] for r in releases}
+    for w in waiting:
+        if w["name"] in asked:
+            continue
+        title = _in(lang, "A sign-in called {name} does not get the entries of that name",
+                    name=w["name"])  # fmt: skip
+        detail = _in(lang, "They belong to another account. An administrator can hand the "
+                     "name over under Settings, Accounts.")  # fmt: skip
+        out.append(
+            Item(f"name:{w['name']}:{w['uid']}", title, detail, "/settings?tab=users", urgent=False)
+        )
+    for r in releases:
+        day = str(r["due_at"])[:10]
+        title = _in(lang, "The entries and keys of {name} go to another sign-in on {day}",
+                    name=r["id"], day=day)  # fmt: skip
+        detail = _in(lang, "The account that has them now can decline: sign in with it and "
+                     "open My subscriptions.")  # fmt: skip
+        out.append(Item(
+            f"name-release:{r['id']}:{r['asked_at']}", title, detail, "/subscriptions/mine",
+            urgent=True, about=now.date().isoformat(), renew=timedelta(days=1),
+        ))  # fmt: skip
+        if r.get("owner"):
+            out.append(Item(
+                f"name-release-mine:{r['id']}:{r['asked_at']}", title, detail,
+                "/subscriptions/mine", urgent=True, person=r["owner"],
+            ))  # fmt: skip
+    return out
+
+
 # The reason a sandbox's start ends with when its draft ran out of time (selfmanage).
 SANDBOX_EXPIRED = "The sandbox expired before it was approved."
 

@@ -368,6 +368,39 @@ text it read could make it do that, and a policy approve the job. The person pre
 button, which names whose entry goes into which application; so does the job.
 "Removed on purpose" (`lost/confirm`) has no tool.
 
+### Whose entries a name holds
+
+A person's entries, AI keys and approvals lie under their user name at the identity
+provider. The OpsTend account is the provider's issuer and subject. They stay with the
+sign-in they were made with (`opstend.person_binding`):
+
+- With one provider and unchanged accounts nothing is to be done: the account that made
+  what a name holds is its account, also right after an update.
+- A sign-in that carries the name otherwise, or a name whose data comes from several
+  sign-ins, gets nothing of it and is told why. Applications keep what they have.
+- An administrator hands a name over under Settings, Accounts, and says whether the same
+  person made what it holds (kept) or somebody else (entries thrown away unread, keys
+  revoked, approvals withdrawn). An answer to "may this application use your entry" is
+  the answering account's, and the question goes only to the account that has the name.
+  With the fleet's recovery code it counts at once; without it after 72 hours, in which
+  the account that has the name can decline. The wait is no setting.
+- authentik's subject (its default, a hash of the user's number and the installation)
+  stays when authentik is restored from a backup, and is new when authentik is set up
+  anew: then the names are handed over once, all together.
+- A no holds for seven days: no handover of that name is asked again before that, to
+  whichever account (the recovery code still works).
+- The rule counts once every controller knows it; until then a difference is recorded.
+  Once it has counted it stays so.
+
+This does not protect against root on a controller, against an administrator of the
+provider who resets the password of the same account, against who has a terminal on an
+application's host (they see what that application was given), against who controls
+OpsTend's updates, or against a recovery code in the wrong hands. Who controls the
+address and certificate of the provider in use can issue the same subject. The warning
+during the 72 hours is only as good as its way: who switches notifications off or sends
+them elsewhere takes it from the person, and who has already changed the provider also
+takes from them the sign-in to decline with (a session that is still open can).
+
 ### Order
 
 1. **Proof first**: on a throwaway machine, OpsTend's account reads an entry of a shared

@@ -59,6 +59,7 @@ def _record(
         "by_name": "",
         "asked_at": datetime.now(UTC).isoformat(),
         "answered_at": "",
+        "answered_by": "",  # the account that said yes or no
         "installed": False,
         **more,
     }
@@ -177,6 +178,7 @@ async def answer(rt: Runtime, ident: str, person: str, user: str, agree: bool) -
         **doc,
         "state": AGREED if agree else DECLINED,
         "answered_at": datetime.now(UTC).isoformat(),
+        "answered_by": user,
     }
     await _put(rt, doc)
     rt.audit.record(

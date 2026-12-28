@@ -24,7 +24,7 @@ const RULES: Rule[] = [
   },
   {
     names: ["give-role", "take-role", "create-user", "remove-user", "create-token", "remove-token"],
-    calls: /^(POST|PUT|DELETE) \/api\/(users|tokens|ai-keys|cluster\/tokens|identity\/oidc)(\/|$)|^POST \/api\/directory\/account$/,
+    calls: /^(POST|PUT|DELETE) \/api\/(users|tokens|ai-keys|people|cluster\/tokens|identity\/oidc)(\/|$)|^POST \/api\/directory\/account$/,
     reason: t("Only you can change people, their roles and their keys."),
   },
   {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, onLive } from "../api";
 import { Loading } from "../components/Loading";
+import { NameNotice } from "../components/NameAccess";
 import { Button, Choice, Dialog, Field, Section, type ActionResult } from "../elements";
 import { useCan, useLang, useT, useTn, when } from "../lib";
 import { AddService } from "./AddService";
@@ -60,7 +61,8 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
         </div>
       } />
       {error && <div className="banner warn" role="alert">{error}</div>}
-      {noPerson && <div className="banner" data-testid="sub-no-person">{t("Subscriptions of your own are for people from the Directory. Sign in with your Directory account to keep them here.")}</div>}
+      {mine && <NameNotice />}
+      {noPerson && !data.blocked && <div className="banner" data-testid="sub-no-person">{t("Subscriptions of your own are for people from the Directory. Sign in with your Directory account to keep them here.")}</div>}
       {mine && !!data.agreements?.length && <Agreements list={data.agreements} reload={load} />}
       <Section id="subscriptions/order" name={t("Where an entry is looked for")}>
         <div className="stack">

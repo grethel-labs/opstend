@@ -479,6 +479,14 @@
    "required": [],
    "body": []
   },
+  "GET /api/people/mine": {
+   "required": [],
+   "body": []
+  },
+  "GET /api/people/sign-ins": {
+   "required": [],
+   "body": []
+  },
   "GET /api/policy": {
    "required": [],
    "body": []
@@ -2203,6 +2211,22 @@
    "required": [],
    "body": [
     "networks"
+   ]
+  },
+  "POST /api/people/mine/decline": {
+   "required": [],
+   "body": []
+  },
+  "POST /api/people/sign-ins/release": {
+   "required": [
+    "body:accounts",
+    "body:fresh"
+   ],
+   "body": [
+    "accounts",
+    "fresh",
+    "recovery_code",
+    "your_password"
    ]
   },
   "POST /api/policy/preset": {
