@@ -12,12 +12,13 @@ from typing import Any
 
 import pytest
 
+from opstend import actions, directory_vm, i18n
 from opstend.core import jobs
 from opstend.core.jobs import JobError, Step
 from opstend.core.store import Store
 from opstend.proxmox import guest_vm as hostside
 from opstend.workloads import declined
-from opstend.workloads.backends import vm
+from opstend.workloads.backends import proxmox_vm, vm
 from opstend.workloads.models import Workload
 from test_guest_vm import (  # noqa: F401  (`image` is a fixture)
     MEMINFO,
@@ -255,3 +256,47 @@ def test_only_an_unfinished_machine_is_advised_to_be_removed(unfinished, advice)
 def test_a_finished_machine_is_named_before_an_unfinished_one(tmp_path, image):  # noqa: F811
     pve = Cluster(tmp_path, v105={"unfinished": True}, v106={"status": "running"})
     assert create(pve)["vmid"] == 106
+
+
+def test_the_machine_notes_which_job_made_it(tmp_path, image):  # noqa: F811
+    pve = Cluster(tmp_path)
+    request = req().model_copy(update={"job": "j-1"})
+    hostside.handle(request, pve, lambda: MEMINFO)
+    said = next(c for c in pve.calls if c[:2] == ["qm", "create"])
+    assert said[said.index("--description") + 1].splitlines()[-1] == "Job: j-1"
+
+
+async def test_a_server_that_does_not_know_the_job_yet_is_asked_without_it(monkeypatch):
+    asked = []
+
+    async def on_server(rt, server, request, timeout, command):
+        asked.append(request)
+        if "job" in request:
+            raise JobError("The Proxmox VE server n refused: invalid request: job")
+        return {"vmid": 1}
+
+    monkeypatch.setattr(directory_vm, "on_server", on_server)
+    fleet = proxmox_vm.RuntimeFleet(None)
+    assert await fleet.on_server("n", {"action": "create", "job": "j"}, 1) == {"vmid": 1}
+    assert asked == [{"action": "create", "job": "j"}, {"action": "create"}]
+    with pytest.raises(JobError):
+        monkeypatch.setattr(directory_vm, "on_server", _refuses)
+        await fleet.on_server("n", {"action": "create", "job": "j"}, 1)
+
+
+async def _refuses(*_a):
+    raise JobError("The Proxmox VE server n refused: out of memory")
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_who_approves_the_deletion_reads_it_whole_in_their_language(lang):
+    store = Store(":memory:")
+    w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm")
+    store.put("workload", "adminer", w.model_dump(mode="json"))
+    store.put("host", "h", {"id": "h", "name": "pve1"})
+    said = actions.descriptions(store)["workload.deploy"][1](
+        {"workload": "adminer", "host": "h", "replaces_vm": 105}
+    )
+    out = i18n.render(said.meta(), lang)
+    assert "105" in out and NAME in out
+    assert "virtual machine" not in out and "Deploy" not in out

@@ -65,6 +65,8 @@ class Request(BaseModel):
     host_key_public: str = ""
     setup_key: str = ""
     mac: str = ""  # remove: the network card of the VM that is meant
+    # create: the job that asks, noted on the VM so that a later leader knows its own (#966)
+    job: str = Field(default="", pattern=r"^[A-Za-z0-9._:-]{0,64}$")
     # Where the data disk is mounted: Podman's folder for an application, or the data folder
     # of OpsTend's own core.
     data_mount: Literal["/var/lib/containers", "/var/lib/opstend"] = "/var/lib/containers"
@@ -211,7 +213,7 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str],
     try:
         run([
             "qm", "create", str(vmid), "--name", req.name, "--tags", TAG,
-            "--description", "A service's own VM, made and run by OpsTend.",
+            "--description", _notes(req.job),
             "--memory", str(req.memory_mb), "--cores", str(req.cores), "--cpu", "host",
             "--machine", "q35", "--bios", "ovmf",
             "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0",
@@ -324,6 +326,11 @@ def _unfinished(run: Run, held: dict[str, Any]) -> bool:
     """`finish` takes the start file away before the machine joins the fleet and gets an
     application, so one that still has it never held any data."""
     return bool(_config(run, int(held["vmid"]), str(held.get("node") or "")).get("cicustom"))
+
+
+def _notes(job: str) -> str:
+    said = "A service's own VM, made and run by OpsTend."
+    return f"{said}\nJob: {job}" if job else said
 
 
 def create_one(req: Request, run: Run, read_meminfo: Callable[[], str],
