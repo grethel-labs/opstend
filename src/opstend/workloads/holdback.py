@@ -15,6 +15,7 @@ from opstend.i18n import tr
 from opstend.workloads import engines, ingress, panel, pending, requirements, uses
 
 if TYPE_CHECKING:
+    from opstend.core.store import Store
     from opstend.runtime import Runtime
 
 
@@ -197,17 +198,28 @@ def silent_hosts(rt: Runtime) -> set[str]:
     return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
 
 
+def asleep(store: Store) -> set[str]:
+    """The names of the nodes that are machines OpsTend keeps switched off with their data.
+    They cannot be updated before the data is taken up, and without a vote they decide
+    nothing: they hold nothing back."""
+    from opstend.workloads import kept
+
+    return {str(n.get("name")) for n in kept.off(store) if not n.get("voter")}
+
+
 def old_nodes(rt: Runtime, feature: str, *, up_only: bool = False) -> list[str]:
     """Nodes that do not know `feature`. Empty in the demo. `up_only` leaves out those that
     are down: for what only the leader carries out."""
     if rt.demo:
         return []
+    resting = asleep(rt.store)
     return sorted(
         n.name
         for n in rt.fleet().nodes()
         if NodeState(n.state) != NodeState.LEFT
         and not (up_only and NodeState(n.state) == NodeState.DOWN)
         and feature not in n.features
+        and n.name not in resting
     )
 
 

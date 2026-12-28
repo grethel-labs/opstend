@@ -1300,11 +1300,7 @@ def routes(
             for env, i in w.secrets.items()
         }
         if older := kept.old_nodes(rt):
-            raise HTTPException(
-                409,
-                tr("Update OpsTend on these nodes first: {names}. An older one could lose the "
-                   "passwords of the old data.", names=", ".join(older)),
-            )  # fmt: skip
+            raise HTTPException(409, kept.behind_text(rt, older))
         await kept.hold(rt.write, w.id, sorted(found.secrets.values()))
         w.guest, w.host_id = found.guest, str(found.guest["host"])
         w.has_data, w.never_held_data = True, False
