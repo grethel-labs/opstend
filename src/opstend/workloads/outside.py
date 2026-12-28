@@ -133,9 +133,12 @@ async def call(
             said = result.stderr or (
                 "" if _json(result.stdout or "") is not None else result.stdout
             )
+            reason = said.strip()[-500:] or tr(
+                "the copy ended without saying why: it was stopped, or the machine ran "
+                "short of memory"
+            )
             refused = Failed(
-                tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
-                remote,
+                tr("The storage outside could not be used: {reason}", reason=reason), remote
             )
         refused.stopped = getattr(result, "stopped", False)
         raise refused
