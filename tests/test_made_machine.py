@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.settings_jobs import client  # noqa: F401  (a fixture)
 
 from opstend.core.jobs import Job, JobState, Step, StepState
 from opstend.workloads import declined, guests, made_machine, manager
 from opstend.workloads.models import Workload
+from settings_jobs import client  # noqa: F401  (a fixture)
 
 NAME = "vm-adminer"
 
