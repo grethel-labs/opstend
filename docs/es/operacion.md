@@ -58,7 +58,7 @@ Mirar no cambia nada en la máquina. No se leen las líneas de órdenes. Lo que 
 
 ### Fijar el orden
 
-**Fijar el orden de OpsTend** en la página (y la tarea que OpsTend ofrece una vez por máquina entre los hallazgos) fija qué termina primero el kernel cuando falta memoria: los servicios necesarios y los servicios básicos de la máquina al final, luego la producción, los equipos de personas, lo que OpsTend no conoce (queda como lo tiene el kernel), las pruebas, y primero el trabajo desechable. La tarea siempre espera a una persona, también con aprobación automática. Si la rechazas, no se vuelve a ofrecer. Deshacer, o **Quitar el orden de OpsTend**, devuelve los valores anteriores.
+**Fijar el orden de OpsTend** en la página (y la tarea que OpsTend ofrece una vez por máquina entre los hallazgos) fija qué termina primero el kernel cuando falta memoria: los servicios necesarios y los servicios básicos de la máquina al final, luego la producción, los equipos de personas, lo que OpsTend no conoce (queda como lo tiene el kernel), las pruebas, y primero el trabajo desechable. La tarea siempre espera a una persona, también con aprobación automática. Si la rechazas, no se vuelve a ofrecer. Deshacer, o **Quitar el orden de OpsTend**, devuelve los valores anteriores. Mientras está fijado, OpsTend mantiene al día, sin una tarea nueva, la lista de lo que él mismo creó (aplicaciones, sandboxes); cada cambio queda en el registro.
 
 Un servicio básico es uno que trajo un paquete (sin lista de nombres), por ejemplo cron, el journal o los servicios de Proxmox. Si ocupa más del 5 % de la memoria y más de 512 MiB, o usa la tarjeta gráfica, se deja como está, para que un servicio desbocado se siga encontrando.
 

@@ -98,3 +98,33 @@ async def test_the_order_is_offered_once_per_host_and_a_no_stays_a_no() -> None:
     await r.act(r.propose(seen, now), now)
     r.engine.store.delete("job", made.id)  # thinned out
     assert offers(now + timedelta(days=30)) == []
+
+
+def fleet(*workloads: dict[str, Any]) -> Memory:
+    store = Memory()
+    for w in workloads:
+        store.put("workload", w["id"], w)
+    return store
+
+
+def test_the_list_is_kept_current_on_the_hosts_that_are_on_and_recorded() -> None:
+    store, sent, recorded = fleet(), list[Any](), list[Any]()
+
+    def record(*args: Any, **kwargs: Any) -> None:
+        recorded.append((args, kwargs))
+
+    on = runner(sent=sent)
+    asyncio.run(job.keep(store, {"linux:a": on}, record))
+    assert sent == []  # nowhere switched on
+    store.put(job.SWITCHED, "linux:a", {"id": "linux:a", "on": True, "config": job.settings(store)})
+    asyncio.run(job.keep(store, {"linux:a": on}, record))
+    assert sent == []  # nothing changed
+    store.put("workload", "try", {"id": "try", "environment": "sandbox", "services": []})
+    asyncio.run(job.keep(store, {"linux:a": on}, record))
+    ((argv, request),) = sent
+    assert argv == job.COMMAND and list(request) == ["classes"]
+    ((args, kwargs),) = recorded
+    assert args[:3] == ("opstend", "host.memory_guard.classes", "linux:a")
+    assert "wl-try" in kwargs["detail"]["changed"]
+    asyncio.run(job.keep(store, {"linux:a": on}, record))
+    assert len(sent) == 1  # once

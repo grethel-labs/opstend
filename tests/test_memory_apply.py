@@ -119,3 +119,36 @@ def test_settings_that_are_not_plain_are_refused(tmp_path: Path, bad: dict[str, 
     with pytest.raises(ValueError):
         on(root, Commands(), {**CONFIG, **bad})
     assert files(root) == []
+
+
+def test_the_classes_follow_without_anything_else_changing(tmp_path: Path) -> None:
+    root, run = host(tmp_path), Commands()
+    on(root, run, {**CONFIG, "services": [["opstend", -949]]})
+    run.ran.clear()
+    later = {**CONFIG, "services": [["opstend", -949]], "names": {"new-web": 400}}
+    assert apply.apply({"classes": later}, root, run)["refused"] == ""
+    assert json.loads((root / apply.CONFIG).read_text()) == later
+    assert run.ran == []  # the ranker reads it with its next run
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"names": {"new-web": -899}, "tags": [["x", 5]]},  # not one of the fixed classes
+        {"services": [["ssh", -949]]},  # which services are named does not change
+    ],
+)
+def test_only_classes_change_that_way(tmp_path: Path, bad: dict[str, Any]) -> None:
+    root = host(tmp_path)
+    first = {**CONFIG, "services": [["opstend", -949]]}
+    on(root, Commands(), first)
+    with pytest.raises(ValueError):
+        apply.apply({"classes": {**first, **bad}}, root, Commands())
+    assert json.loads((root / apply.CONFIG).read_text()) == first
+
+
+def test_classes_are_not_written_where_the_order_is_off(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    config = {**CONFIG, "services": [["opstend", -949]]}
+    assert apply.apply({"classes": config}, root, Commands())["refused"] == "off"
+    assert files(root) == []

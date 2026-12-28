@@ -58,7 +58,7 @@ Guardare non cambia nulla sulla macchina. Le righe di comando non vengono lette.
 
 ### Impostare l'ordine
 
-**Impostare l'ordine di OpsTend** nella pagina (e il lavoro che OpsTend propone una volta per macchina tra i rilievi) stabilisce che cosa il kernel termina per primo quando la memoria finisce: i servizi necessari e i servizi di base della macchina per ultimi, poi la produzione, i computer delle persone, ciò che OpsTend non conosce (resta come lo ha il kernel), il lavoro di prova, e per primo il lavoro usa e getta. Il lavoro aspetta sempre una persona, anche con l'approvazione automatica. Se rifiutato, non viene riproposto. Annulla, o **Togliere l'ordine di OpsTend**, rimette i valori di prima.
+**Impostare l'ordine di OpsTend** nella pagina (e il lavoro che OpsTend propone una volta per macchina tra i rilievi) stabilisce che cosa il kernel termina per primo quando la memoria finisce: i servizi necessari e i servizi di base della macchina per ultimi, poi la produzione, i computer delle persone, ciò che OpsTend non conosce (resta come lo ha il kernel), il lavoro di prova, e per primo il lavoro usa e getta. Il lavoro aspetta sempre una persona, anche con l'approvazione automatica. Se rifiutato, non viene riproposto. Annulla, o **Togliere l'ordine di OpsTend**, rimette i valori di prima. Finché è impostato, OpsTend tiene aggiornato, senza un nuovo lavoro, l'elenco di ciò che ha creato esso stesso (applicazioni, sandbox); ogni modifica è nel registro.
 
 Un servizio di base è uno portato da un pacchetto (senza elenco di nomi), per esempio cron, il journal o i servizi di Proxmox. Se occupa più del 5 % della memoria e più di 512 MiB, o usa la scheda grafica, viene lasciato com'è, così un servizio fuori controllo si trova comunque.
 

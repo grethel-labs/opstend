@@ -1,6 +1,7 @@
 """`opstend memory-guard-apply`: switches the order of the memory guard on or off.
 
-Root, JSON on stdin: {"on": true, "config": {...}} or {"on": false}. It writes only files
+Root, JSON on stdin: {"on": true, "config": {...}}, {"on": false}, or {"classes": {...}} to
+keep the list of classes current where it is on. It writes only files
 of its own (`FILES`): the settings, a copy of the ranker that needs nothing of OpsTend, a
 timer for it and the order of OpsTend's own services. A host with a guard of its own is
 left alone. Switching off removes the files and gives back the values that were there.
@@ -27,7 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import inspect, rank
+from opstend.memory_guard import inspect, order, rank
 
 CONFIG = "etc/opstend/memory-guard.json"
 RANKER = "usr/local/lib/opstend-memory-guard/rank.py"
@@ -139,7 +140,24 @@ def _off(root: Path, run: Run) -> None:
     run(["/usr/bin/systemctl", "daemon-reload"])
 
 
+def _classes(config: object, root: Path) -> dict[str, Any]:
+    """Which of OpsTend's own things has which class, on a host where a person switched the
+    order on. Nothing else of what was agreed then can change this way."""
+    try:
+        now = json.loads((root / CONFIG).read_text())
+    except FileNotFoundError:
+        return {"refused": "off"}
+    new = checked(config)
+    values = [v for key in ("tags", "prefixes") for _, v in new[key]] + [*new["names"].values()]
+    if new["services"] != now["services"] or not set(values) <= set(order.ADJ.values()):
+        raise ValueError("settings: more than classes would change")
+    _write(root / CONFIG, json.dumps(new))
+    return {"refused": ""}
+
+
 def apply(request: dict[str, Any], root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
+    if "classes" in request:
+        return _classes(request["classes"], root)
     if request.get("on") is not True:
         _off(root, run)
         return {"refused": ""}
