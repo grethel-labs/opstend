@@ -16,5 +16,11 @@
   "es": "El puerto {port} de {host} lo usa {application}, así que la entrada no puede llegar a {name} allí.",
   "fr": "Le port {port} de {host} est utilisé par {application}, l'entrée ne peut donc pas y joindre {name}.",
   "it": "La porta {port} di {host} è usata da {application}, quindi l'ingresso non può raggiungere {name} lì."
+ },
+ "{name} is stopped, so nothing would answer at the address. Start it first, then publish it.": {
+  "de": "{name} ist gestoppt, unter der Adresse würde also nichts antworten. Zuerst starten, dann veröffentlichen.",
+  "es": "{name} está detenida, así que nada respondería en la dirección. Iníciala primero y luego publícala.",
+  "fr": "{name} est arrêtée, rien ne répondrait donc à l'adresse. Démarrez-la d'abord, puis publiez-la.",
+  "it": "{name} è arrestata, quindi all'indirizzo non risponderebbe nulla. Avviala prima e poi pubblicala."
  }
 }

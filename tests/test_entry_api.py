@@ -1022,3 +1022,22 @@ def test_the_job_for_network_rules_says_what_is_published(client):
     assert response.status_code == 200, response.text
     reason = response.json()["reason"]
     assert "status.workshop.example" in reason and "nothing is published" not in reason
+
+
+def test_a_stopped_application_is_not_published_at_a_name_nothing_would_answer(client):
+    def stopped(workload_id):
+        doc = client.rt.store.get("workload", workload_id)
+        doc["state"] = "stopped"
+        client.rt.store.put("workload", workload_id, doc)
+
+    finish(client, client.post(f"/api/publications/{STATUS}/withdraw"))
+    stopped("kuma")
+    for r in (
+        client.post("/api/publications", json=KUMA),
+        client.post(f"/api/publications/{STATUS}/restore"),
+    ):
+        assert r.status_code == 409 and "is stopped" in r.text, r.text
+    # A forwarded port needs no answer to be given out.
+    tcp = {**KUMA, "protocol": "tcp", "public_port": 2222, "access": ["192.0.2.0/24"]}
+    r = client.post("/api/publications", json={**tcp, "hostname": "raw.workshop.example"})
+    assert r.status_code == 200, r.text
