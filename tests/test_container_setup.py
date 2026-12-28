@@ -175,3 +175,19 @@ async def test_settings_made_in_the_meantime_are_not_overwritten(
     assert written == ([SETTINGS] if there is None else [])
     # what the server says afterwards is kept at once, not after the next look
     assert [op["kind"] for op in stored] == ([proxmox_lxc.HOST_KIND] if there is None else [])
+
+
+def test_an_address_that_is_on_no_bridge_is_said_to_be_no_network(tmp_path: Path) -> None:
+    server = Server(tmp_path)
+    run = server.ctx.run
+
+    def plain_nic(argv: list[str], **kwargs: Any) -> g.Out:
+        if "link" in argv and "show" in argv:
+            return g.Out(0, "[{}]")
+        return run(argv, **kwargs)
+
+    server.ctx.run = plain_nic
+    assert g.handle(g.Request(action="suggest"), server.ctx) == {
+        "settings": None,
+        "missing": ["network"],
+    }
