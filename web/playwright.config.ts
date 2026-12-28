@@ -97,8 +97,9 @@ export default defineConfig({
   timeout: 45_000,
   retries: process.env.CI ? 1 : 0,
   // On a runner every core gets a worker (Playwright's own choice is half of them): the
-  // tests mostly wait for the page. The projects that measure times stay at one.
-  workers: process.env.CI ? "100%" : undefined,
+  // tests mostly wait for the page. The projects that measure times stay at one. WebKit
+  // stays at Playwright's choice: with every core busy its tests failed more often.
+  workers: process.env.CI && process.env.E2E_BROWSER !== "webkit" ? "100%" : undefined,
   // A trace only on the first retry of a failed test (recording every test costs a third of the run), so a failure that shows only in CI can be looked at.
   use: { baseURL: `http://127.0.0.1:${port}`, locale: "en-US", trace: "on-first-retry", screenshot: "only-on-failure" },
   projects,
