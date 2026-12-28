@@ -281,6 +281,7 @@ FEATURES = [
     refile.FEATURE,
     entry_forward.FEATURE,
     entry_hostside.UDP_GUARD,
+    entry_forward.LOOK_FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
     PROGRAMS_FEATURE,
