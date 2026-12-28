@@ -1440,17 +1440,16 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
-                problems.append(_reason(exc))
+                said = _check_reason(exc, loc)
+                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": said}
+                problems.append(said)
             else:
                 self._mark_verified(sent, done)
-            record = self.record(backup_id)
-            record.outside = {**self._copies(record), loc.id: sent}
-            await self.save(record)
+            await self._keep_check(backup_id, loc.id, sent)
         try:
             state = await self.verify_state_outside(runner, loc, force=thorough)
         except Exception as exc:
-            problems.append(_reason(exc))
+            problems.append(_check_reason(exc, loc))
             state = {}
         if problems:
             raise RuntimeError(
@@ -1458,6 +1457,22 @@ class BackupOps:
             )
         verified = state if state_only else done
         return {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+
+    async def _keep_check(self, backup_id: str, location_id: str, sent: dict[str, Any]) -> None:
+        """What a check found holds for every record of the same copy: one fetched back
+        from a location and the one it was made of name one snapshot there."""
+        checked = self.record(backup_id)
+        before = self._copies(checked)[location_id]["snapshot"]
+        for record in self.records(checked.workload_id):
+            copy = self._copies(record).get(location_id, {})
+            if record.id != backup_id and copy.get("snapshot") != before:
+                continue
+            found = {**copy, **{k: sent[k] for k in ("snapshot", "verified") if k in sent}}
+            found.pop("verify_failed", None)
+            if "verify_failed" in sent:
+                found["verify_failed"] = sent["verify_failed"]
+            record.outside = {**self._copies(record), location_id: found}
+            await self.save(record)
 
     @staticmethod
     def _mark_verified(sent: dict[str, Any], done: dict[str, Any]) -> None:
@@ -1497,7 +1512,10 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
+                sent["verify_failed"] = {
+                    "at": utcnow().isoformat(),
+                    "error": _check_reason(exc, loc),
+                }
                 raise
             else:
                 self._mark_verified(sent, done)
@@ -2048,6 +2066,26 @@ def restored(current: Workload, record: Backup) -> Workload:
     data.update(runtime=current.runtime, guest=current.guest)
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
     return Workload.model_validate(data)
+
+
+# What restic says when the repository or what it gave back is broken, not merely out of reach.
+_DAMAGE = re.compile(
+    r"[Dd]amaged pack|repository contains errors|ciphertext verification failed|hash mismatch"
+    r"|invalid data returned|may be damaged"
+)
+
+
+def _check_reason(exc: BaseException, loc: Location) -> str:
+    """Why a check did not pass. Damage is said in words a person can act on."""
+    if getattr(exc, "kind", "") not in ("corrupt", "damaged") or not _DAMAGE.search(str(exc)):
+        return _reason(exc)
+    return tr(
+        "The copy in {place} is damaged and cannot be read back whole. Other backups kept "
+        "there may be damaged too; other storage locations are not affected. Add an empty "
+        "folder or bucket as a new storage location, or repair this repository with restic, "
+        "then check again.",
+        place=loc.name,
+    )
 
 
 def _reason(exc: BaseException) -> str:

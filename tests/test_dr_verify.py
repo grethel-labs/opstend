@@ -280,3 +280,60 @@ def test_only_the_last_drills_are_kept_and_a_failed_one_is_a_problem():
     _drill(status, {"at": "2026-12-12T10:00:00+00:00", "ok": False, "from": "offsite"})
     assert status.latest_restore_test_ok is False and status.latest_restore_from_offsite is None
     assert any("drill failed" in p for p in status.problems)
+
+
+RESTIC_DAMAGED = (
+    "Damaged pack files can be caused by backend problems, hardware problems or bugs in "
+    "restic. Please open an issue at https://github.com/restic/restic/issues/new/choose"
+)
+
+
+class Damaged(Runner):
+    """A machine whose `opstend offsite` refuses a check, as for a damaged repository."""
+
+    def __init__(self, said: str = ""):
+        super().__init__()
+        self.said = said or RESTIC_DAMAGED
+
+    async def run(self, argv, **kwargs):
+        body = json.loads(kwargs["input_data"])
+        if body["op"] != "verify":
+            return await super().run(argv, **kwargs)
+        out = json.dumps({"refused": "corrupt"})
+        return type("R", (), {"code": 1, "stdout": out, "stderr": self.said})()
+
+
+async def test_a_damaged_copy_is_said_in_words_a_person_can_act_on():
+    made, _ = ops(Damaged())
+    with pytest.raises(RuntimeError) as failed:
+        await made.verify_outside("0123456789ab", "l1")
+    said = made.record("0123456789ab").outside["l1"]["verify_failed"]["error"]
+    assert "copy in l1 is damaged" in said and "github" not in said + str(failed.value)
+
+
+async def test_what_a_check_finds_holds_for_every_record_of_the_same_copy():
+    """A copy fetched back after losing a machine is the same copy as the one it was made
+    of: the newest backup the planner looks at must say what the check found."""
+    made, store = ops(Damaged())
+    first = made.record("0123456789ab")
+    twin = first.model_copy(update={"id": "fedcba987654", "kind": "fetched"})
+    store.apply(
+        {"op": "put", "kind": "backup", "id": twin.id, "data": twin.model_dump(mode="json")}
+    )
+    with pytest.raises(RuntimeError):
+        await made.verify_outside(twin.id, "l1")
+    assert "verify_failed" in made.record(first.id).outside["l1"]
+    assert "verify_failed" not in made.record(first.id).outside["l2"], "another copy"
+    made.storage = lambda record: type("S", (), {"runner": Runner()})()  # type: ignore[method-assign]
+    await made.verify_outside(twin.id, "l1")
+    held = made.record(first.id).outside["l1"]
+    assert "verify_failed" not in held and held["verified"]["snapshot"] == NEW
+
+
+async def test_a_check_that_lost_its_connection_does_not_call_the_copy_damaged():
+    lost = "Load(<data/c1b8>): connect: connection refused"
+    made, _ = ops(Damaged(lost))
+    with pytest.raises(RuntimeError):
+        await made.verify_outside("0123456789ab", "l1")
+    said = made.record("0123456789ab").outside["l1"]["verify_failed"]["error"]
+    assert "connection refused" in said and "damaged" not in said
