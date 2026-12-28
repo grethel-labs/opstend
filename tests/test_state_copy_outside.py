@@ -198,6 +198,17 @@ async def test_a_machine_without_the_copy_does_not_leave_it_behind():
         await ops.push_outside(kept["id"], "l1", state_only=True)
 
 
+async def test_a_lost_machine_keeping_the_backup_does_not_keep_the_copy_inside():
+    ops, store, asked = ops_with({"a": SENT, "b": SENT})
+    gone = {"id": "node-a", "name": "a", "address": "192.0.2.1", "host_id": "a", "state": "down"}
+    store.apply({"op": "put", "kind": "node", "id": "node-a", "data": gone})
+    kept = record(node_id="node-a", stored_on="a", host_id="a")
+    store.apply({"op": "put", "kind": "backup", "id": kept["id"], "data": kept})
+    await ops.push_outside(kept["id"], "l1", state_only=True)
+    assert copies.outside_copies(store)["l1"]["name"] == NAME
+    assert asked == [("b", "state"), ("b", "verify")]
+
+
 @pytest.fixture
 def web():
     rt = Runtime(Config(), demo=True, demo_delay=0.0)

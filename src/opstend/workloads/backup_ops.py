@@ -1261,6 +1261,14 @@ class BackupOps:
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
         loc = self.location(location_id)
+        if state_only:
+            # OpsTend's own copy is on every node: the machine keeping this backup goes
+            # first, and another one sends it when that one is lost or has not got it yet.
+            await self.send_state(
+                loc.id, sorted(self.reaching(loc), key=lambda n: n != record.node_id)
+            )
+            return {"snapshot": self._copies(record).get(loc.id, {}).get("snapshot", ""),
+                    "added_bytes": 0}  # fmt: skip
         node = self.store.get("node", record.node_id)
         if not outside.may_copy(Node.model_validate(node) if node else None):
             raise RuntimeError(
@@ -1271,14 +1279,6 @@ class BackupOps:
             )
         runner = self.storage(record).runner
         copies_now = self._copies(record)
-        if state_only:
-            await self.state_outside(runner, loc)
-            newest = json.loads(self.store.meta(copies.LATEST) or "{}").get("name")
-            held = copies.outside_copies(self.store).get(loc.id) or {}
-            if newest and (held.get("name"), held.get("state")) != (newest, "copied"):
-                # The machine keeping the backup has not fetched the newest copy yet.
-                await self.send_state(loc.id, self.reaching(loc))
-            return {"snapshot": copies_now.get(loc.id, {}).get("snapshot", ""), "added_bytes": 0}
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
             async with backups.opened(
