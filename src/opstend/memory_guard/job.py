@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from opstend.core.jobs import JobError
@@ -64,7 +65,12 @@ def _changed(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
     return sorted(k for k in old.keys() | new.keys() if old.get(k) != new.get(k))
 
 
-async def keep(store: Any, runners: dict[str, Any], record: Callable[..., Any]) -> None:
+async def keep(
+    store: Any,
+    runners: dict[str, Any],
+    record: Callable[..., Any],
+    write: Callable[[dict[str, Any]], Awaitable[Any]],
+) -> None:
     """What the job said it would: where the order is on, the hosts learn which class what
     OpsTend made since has. A host that cannot be reached is tried again the next time."""
     for doc in store.list(SWITCHED):
@@ -74,21 +80,27 @@ async def keep(store: Any, runners: dict[str, Any], record: Callable[..., Any]) 
         config = settings(store)
         if config == doc["config"]:
             continue
+        # "config": null makes a version that does not know "classes" refuse the request.
+        request = {"on": True, "config": None, "classes": config}
         try:
-            done = await runner.run(
-                COMMAND, input_data=json.dumps({"classes": config}).encode(), timeout=60
-            )
-            if json.loads(done.stdout.strip().splitlines()[-1])["refused"]:
-                continue
+            done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=60)
+            refused = json.loads(done.stdout.strip().splitlines()[-1])["refused"]
         except (PermissionError, RuntimeError, OSError, ValueError, IndexError, KeyError):
             continue
-        record(
-            "opstend",
-            "host.memory_guard.classes",
-            doc["id"],
-            detail={"changed": _changed(doc["config"], config)},
-        )
-        store.put(SWITCHED, doc["id"], {**doc, "config": config})
+        if refused == "off":  # its settings were removed there: not asked again
+            record("opstend", "host.memory_guard.gone", doc["id"])
+            await write(switched(doc["id"], False, None))
+        elif not refused:
+            changed = {"changed": _changed(doc["config"], config)}
+            record("opstend", "host.memory_guard.classes", doc["id"], detail=changed)
+            await write(switched(doc["id"], True, config))
+
+
+def switched(host_id: str, on: bool, config: dict[str, Any] | None) -> dict[str, Any]:
+    """The replicated write of what a host has now: every node knows it, so a new leader
+    goes on where the old one was."""
+    data = {"id": host_id, "on": on, "at": time.time(), "config": config}
+    return {"op": "put", "kind": SWITCHED, "id": host_id, "data": data}
 
 
 async def is_on(runner: Any) -> bool:

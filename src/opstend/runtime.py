@@ -2180,7 +2180,7 @@ class Runtime:
 
         if isinstance(self.backend, LiveBackend):
             runners = {i: m.runner for i, m in self.backend.linux.items()}
-            await memory_guard.keep(self.store, runners, self.audit.record)
+            await memory_guard.keep(self.store, runners, self.audit.record, self.write)
 
     async def _container_dns(self) -> None:
         """On a Proxmox host with applications of its own: the rule that lets their

@@ -4056,8 +4056,7 @@ class LiveBackend:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
         config = await memory_guard.switch(machine.runner, self.store, on, name)
-        kept = {"id": host_id, "on": on, "at": time.time(), "config": config}
-        self.store.put(memory_guard.SWITCHED, host_id, kept)
+        await self.write(memory_guard.switched(host_id, on, config))
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)

@@ -1,7 +1,8 @@
 """`opstend memory-guard-apply`: switches the order of the memory guard on or off.
 
-Root, JSON on stdin: {"on": true, "config": {...}}, {"on": false}, or {"classes": {...}} to
-keep the list of classes current where it is on. It writes only files
+Root, JSON on stdin: {"on": true, "config": {...}}, {"on": false}, or, to keep the list of
+classes current where it is on, {"on": true, "config": null, "classes": {...}}. An earlier
+version refuses that last form and changes nothing. It writes only files
 of its own (`FILES`): the settings, a copy of the ranker that needs nothing of OpsTend, a
 timer for it and the order of OpsTend's own services. A host with a guard of its own is
 left alone. Switching off removes the files and gives back the values that were there.
@@ -158,9 +159,12 @@ def _classes(config: object, root: Path) -> dict[str, Any]:
 def apply(request: dict[str, Any], root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
     if "classes" in request:
         return _classes(request["classes"], root)
-    if request.get("on") is not True:
+    # Only a clear no switches it off: a request this version does not know changes nothing.
+    if request.get("on") is False:
         _off(root, run)
         return {"refused": ""}
+    if request.get("on") is not True:
+        raise ValueError("neither on nor off")
     config = checked(request.get("config"))
     if reason := _refused(root):
         return {"refused": reason}
