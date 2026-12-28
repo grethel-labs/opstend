@@ -90,3 +90,15 @@ async def test_a_machine_that_is_up_to_date_is_not_updated(monkeypatch):
     backend._self_update = update
     await take_up(backend)
     assert "update" not in log
+
+
+def test_the_job_says_that_the_machine_is_brought_up_to_date(demo):
+    from opstend import actions, i18n
+
+    removed_with_data(demo, guest=MACHINE)
+    node(demo, "vm-safe", "linux:vm-safe")
+    said = actions.descriptions(demo.rt.store)["workload.deploy"][1](
+        {"workload": "safe", "host": "linux:vm-safe", "kept": True}
+    )
+    assert "brought up to date first" in i18n.render(said.meta(), "en")
+    assert "zuerst" in i18n.render(said.meta(), "de").lower()

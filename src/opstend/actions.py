@@ -778,7 +778,7 @@ def _updates_machine(store: Store, p: dict[str, Any]) -> str:
     doc = store.get("workload", str(p.get("workload"))) or {}
     if not p.get("kept") or _old_machine(store, doc.get("guest")) is None:
         return ""
-    return ". " + tr(
+    return tr(
         "OpsTend on its virtual machine is brought up to date first. If that does not "
         "work, the application is installed all the same."
     )
@@ -903,6 +903,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
         )
         # A sentence of its own: jobs stored before keep the one above in every language.
         more.append(tr("That virtual machine is named {name}.", name=vm.guest_name(w)))
+    more.append(_updates_machine(store, p))
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 
@@ -2224,22 +2225,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.deploy": (
             Category.DEPLOY,
-            lambda p: (
-                _and_passed_on(
-                    store,
-                    p,
-                    tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
-                    if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
-                    else tr(
-                        "Deploy {workload} on {host}; its own checks follow once its first start "
-                        "is complete",
-                        workload=w(p),
-                        host=wh(p),
-                    )
-                    if p.get("later")
-                    else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
+            lambda p: _and_passed_on(
+                store,
+                p,
+                tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
+                if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
+                else tr(
+                    "Deploy {workload} on {host}; its own checks follow once its first start "
+                    "is complete",
+                    workload=w(p),
+                    host=wh(p),
                 )
-                + _updates_machine(store, p)
+                if p.get("later")
+                else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
             ),
         ),
         "containers.configure": (

@@ -198,13 +198,21 @@ def silent_hosts(rt: Runtime) -> set[str]:
     return {h for h, states in by_host.items() if all(s == NodeState.DOWN for s in states)}
 
 
+# A node that does not answer. One that is joining is on its way and counts again.
+SILENT = (NodeState.SUSPECT, NodeState.DOWN)
+
+
 def asleep(store: Store) -> set[str]:
     """The names of the nodes that are machines OpsTend keeps switched off with their data.
     They cannot be updated before the data is taken up, and without a vote they decide
     nothing: they hold nothing back."""
     from opstend.workloads import kept
 
-    return {str(n.get("name")) for n in kept.off(store) if not n.get("voter")}
+    return {
+        str(n.get("name"))
+        for n in kept.off(store)
+        if not n.get("voter") and n.get("state") in SILENT
+    }
 
 
 def old_nodes(rt: Runtime, feature: str, *, up_only: bool = False) -> list[str]:
@@ -212,15 +220,17 @@ def old_nodes(rt: Runtime, feature: str, *, up_only: bool = False) -> list[str]:
     are down: for what only the leader carries out."""
     if rt.demo:
         return []
-    resting = asleep(rt.store)
-    return sorted(
-        n.name
+    behind = [
+        n
         for n in rt.fleet().nodes()
         if NodeState(n.state) != NodeState.LEFT
         and not (up_only and NodeState(n.state) == NodeState.DOWN)
         and feature not in n.features
-        and n.name not in resting
-    )
+    ]
+    resting: set[str] = set()
+    if any(NodeState(n.state) in SILENT and not n.voter for n in behind):
+        resting = asleep(rt.store)
+    return sorted(n.name for n in behind if n.name not in resting)
 
 
 def _check_services(rt: Runtime, data: dict[str, Any]) -> None:
