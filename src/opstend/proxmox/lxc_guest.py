@@ -1163,16 +1163,12 @@ def inside(rootfs: Path, path: str) -> str:
     return follow(path, link)
 
 
-def volume_places(
-    unit: Unit, links: dict[str, str], carried: dict[str, str]
-) -> dict[str, str]:
+def volume_places(unit: Unit, links: dict[str, str], carried: dict[str, str]) -> dict[str, str]:
     """Where each volume of `unit` is mounted: where its path leads in the image, so that
     `pct create` does not stumble over a link. `carried` are the places of the volumes
     taken over, which stay. Refused where the links lead two volumes onto each other."""
     declared = {v.name: follow(v.path, lambda at: None) for v in unit.volumes}
-    real = {
-        v.name: follow(carried.get(v.name, v.path), links.get) for v in unit.volumes
-    }
+    real = {v.name: follow(carried.get(v.name, v.path), links.get) for v in unit.volumes}
 
     def nested(a: str, b: str) -> bool:
         return a == b or b.startswith(f"{a}/")
