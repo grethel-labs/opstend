@@ -33,7 +33,6 @@ import "./shop.css";
 type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean };
 
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
-/** The one colour of an application's state, on this page. */
 /** For an application that did not install: a newer version of its adapter may be what it needs. */
 function NewerAdapter({ id, base, off, onUpdate }: { id: string; base: string; off: string | false | undefined; onUpdate: (version: string) => Promise<ActionResult> }) {
   const t = useT();
@@ -43,6 +42,7 @@ function NewerAdapter({ id, base, off, onUpdate }: { id: string; base: string; o
   return <Button id={`${base}/actions/update-deploy`} name={t("Update and deploy again")} icon="refresh" effect="change" disabled={off} onPress={() => onUpdate(version)} />;
 }
 
+/** The one colour of an application's state, on this page. */
 const stateTone = (state: string): Tone => (state === "running" ? "ok" : state === "failed" ? "bad" : state === "stopped" || state === "expired" || state === "draft" ? "plain" : "info");
 const guestTone = (state: string): Tone => (state === "running" ? "ok" : state === "stopped" ? "plain" : "bad");
 
