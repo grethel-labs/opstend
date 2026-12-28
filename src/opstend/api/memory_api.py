@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
 from opstend.memory_guard import classes
-from opstend.memory_guard.apply import TUNED
+from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.memory_guard.job import SWITCHED
 from opstend.workloads.backups import SANDBOX
 from opstend.workloads.plan import OPSTEND
@@ -50,7 +50,7 @@ def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     ours = bool(found.get("ours"))
     tuned = (found.get("earlyoom") or {}).get("settings") or ""
-    taken = bool(found.get("writers")) or bool(TUNED.search(tuned))
+    taken = bool(found.get("writers")) or own_setup(tuned)
     return {**found, "ours": ours, "can": ours or (bool(found.get("systemd")) and not taken)}
 
 

@@ -14,6 +14,8 @@ from typing import Any
 from opstend.memory_guard.collect import _name, _read
 
 MOST_FILES = 500
+# What makes earlyoom somebody's own setup: levels and choices, not the package's defaults.
+TUNED = re.compile(r"(^|\s)(-[msMS]\b|-[msMS]\d|--prefer|--avoid|--ignore)")
 MOST_FOUND = 40
 SETTINGS = ("etc/default/earlyoom", "etc/sysconfig/earlyoom", "etc/conf.d/earlyoom")
 UNITS = ("etc/systemd/system", "etc/systemd/system.control")
@@ -86,6 +88,10 @@ def _earlyoom(root: Path) -> dict[str, Any]:
     return {"installed": installed, "settings": settings}
 
 
+def tuned(settings: str | None) -> bool:
+    return bool(TUNED.search(settings or ""))
+
+
 def inspect(root: Path = Path("/")) -> dict[str, Any]:
     return {
         "format": 1,
@@ -93,6 +99,8 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
         "systemd": (root / "run/systemd/system").is_dir(),
         "ours": (root / "etc/opstend/memory-guard.json").is_file(),
         "earlyoom": _earlyoom(root),
+        # OpsTend's early guard is switched on here.
+        "early": (root / "etc/opstend/memory-guard-early.json").is_file(),
         "writers": _adjusts(root),
         "slices": _slices(root),
     }

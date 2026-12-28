@@ -24,7 +24,7 @@ from typing import Any
 from opstend import __version__, agent_rules
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import I18nStr, joined, tr, trn
-from opstend.memory_guard.apply import TUNED
+from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.updates import versions
 
 # Who asks: the public services can tell OpsTend apart and limit it on its own.
@@ -441,7 +441,7 @@ def memory_guard_findings(target: str, found: dict[str, Any]) -> list[Finding]:
     """A machine without an order for running out of memory, where OpsTend can set one:
     `found` is what `opstend memory-guard-apply --inspect` says there."""
     tuned = found.get("earlyoom", {}).get("settings") or ""
-    if found.get("ours") or not found.get("systemd") or found.get("writers") or TUNED.search(tuned):
+    if found.get("ours") or not found.get("systemd") or found.get("writers") or own_setup(tuned):
         return []
     digest = hashlib.sha1(target.encode(), usedforsecurity=False).hexdigest()[:8]
     return [
