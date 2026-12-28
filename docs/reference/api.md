@@ -74,6 +74,10 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/ai-keys` | signed-in person (web app only) | Make an API key for yourself |
 | `DELETE /api/ai-keys/{key_id}` | signed-in person (web app only) | Revoke a key: it is refused from the next request on |
 | `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
+| `GET /api/people/sign-ins` | admin (web app only) | Accounts that carry a person's name but do not get its entries and keys, because those belong to another account (`reason` other) or point at several (`several`) |
+| `POST /api/people/sign-ins/release` | admin (web app only) | Hand names over to the accounts listed |
+| `GET /api/people/mine` | signed-in person (web app only) | Whether your own sign-in gets what your name holds (`blocked` is empty then), and a release of your name to another account that you can decline |
+| `POST /api/people/mine/decline` | signed-in person (web app only) | Say no to handing your name to another account |
 | `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `own_entry` says whether you have an entry of your own (also to Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
 | `POST /api/subscriptions/agreements/{ident}` | signed-in person (web app only) | Say yes or no to an application that is to get your entry |
@@ -762,6 +766,44 @@ The state of the fleet in the Prometheus text format. Read it with an API token
 Role: **viewer**.
 
 ## Accounts
+
+### `GET /api/people/sign-ins`
+
+Accounts that carry a person's name but do not get its entries and keys,
+because those belong to another account (`reason` other) or point at several
+(`several`). `due_at`: a release is asked and takes effect then.
+
+Role: **admin (web app only)**.
+
+### `POST /api/people/sign-ins/release`
+
+Hand names over to the accounts listed. With the fleet's recovery code at
+once; without it after 72 hours, in which the account a name belongs to can say
+no. Needs your password.
+
+Role: **admin (web app only)**.
+
+Body (`Release`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `accounts` | list of Account | **required** |  |
+| `fresh` | boolean | **required** | Somebody else made what the name holds: throw it away unread |
+| `recovery_code` | string |  | With it the release counts at once |
+| `your_password` | string |  | To confirm |
+
+### `GET /api/people/mine`
+
+Whether your own sign-in gets what your name holds (`blocked` is empty then),
+and a release of your name to another account that you can decline.
+
+Role: **signed-in person (web app only)**.
+
+### `POST /api/people/mine/decline`
+
+Say no to handing your name to another account.
+
+Role: **signed-in person (web app only)**.
 
 ### `GET /api/users`
 
