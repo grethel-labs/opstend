@@ -67,14 +67,17 @@ def pending(store: Store, wanted: Wanted) -> bool:
     return bool(unfinished(store, wanted))
 
 
-async def converge(ctx: Ctx, wanted: Wanted, look: str | None = None) -> dict[str, str]:
+async def converge(
+    ctx: Ctx, wanted: Wanted, look: str | None = None, only: set[str] | None = None
+) -> dict[str, str]:
     """Make what is wanted and take away what is not. With `look`, only that application,
     and its forwarders are checked on the host even where the note says they are there.
+    With `only`, the keys that are not in it are left as they are.
     Returns "host/application" -> why it did not work."""
     failed: dict[str, str] = {}
     for key in sorted(set(made(ctx.store)) | set(wanted)):
         host_id, _, workload_id = key.partition("/")
-        if look is not None and workload_id != look:
+        if (look is not None and workload_id != look) or (only is not None and key not in only):
             continue
         try:
             if key in wanted:

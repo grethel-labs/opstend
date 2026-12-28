@@ -1417,7 +1417,9 @@ async def retract(ctx: Ctx, term: int = 0) -> None:
         retry.seen, retry.delay = seen, 0.0
     held_for = lingering(ctx.store, ctx.adapters())
     waiting = {p.workload_id for p in publications(ctx.store) if p.hostname in held_for}
-    why = await _again(ctx)
+    # An entry that has to be asked again is loaded with everything; otherwise only
+    # what a job left open is set, so that nothing else goes without its approval.
+    why = await _again(ctx, None if behind else set(left))
     adapters = ctx.adapters()
     if not _unconfirmed(ctx.store, adapters) and not _still_open(ctx.store, adapters):
         _RETRIES.pop(ctx.store, None)
@@ -1435,11 +1437,11 @@ async def retract(ctx: Ctx, term: int = 0) -> None:
                 log.warning("the rules of %s are not yet as before: %s", workload_id, exc)
 
 
-async def _again(ctx: Ctx) -> str:
+async def _again(ctx: Ctx, only: set[str] | None = None) -> str:
     """Make the hosts match what is stored once more; what does not work stays recorded.
     Gives why it did not."""
     try:
-        result = await sync(ctx, strict=False, behind=True)
+        result = await sync(ctx, strict=False, behind=True, only=only)
     except Exception as exc:
         return str(exc) or type(exc).__name__
     return "; ".join(f"{k}: {v}" for k, v in sorted(result["failed"].items()))
@@ -1872,6 +1874,7 @@ async def sync(
     without: str | None = None,
     behind: bool = False,
     about: str | None = None,
+    only: set[str] | None = None,
 ) -> dict[str, Any]:
     """Make the hosts match what is stored. With `strict` off, a host that cannot be
     given its firewall rules does not stop the entry from loading its configuration
@@ -1884,14 +1887,20 @@ async def sync(
     A strict change of one publication names it as `about`: it is stopped only by what
     that publication needs, on its application's host, the entries' hosts and the way
     through the VPN. Everything else is noted as failed and tried again.
+    With `only` (hosts, forwarders, "vpn"), nothing else is touched and no entry loaded.
     """
     # One at a time: a slower one must not load what a newer one has taken away.
     async with _SYNCING.setdefault(ctx.store, asyncio.Lock()):
-        return await _sync(ctx, strict, without, behind, about)
+        return await _sync(ctx, strict, without, behind, about, only)
 
 
 async def _sync(
-    ctx: Ctx, strict: bool, without: str | None, behind: bool, about: str | None
+    ctx: Ctx,
+    strict: bool,
+    without: str | None,
+    behind: bool,
+    about: str | None,
+    only: set[str] | None,
 ) -> dict[str, Any]:
     adapters = ctx.adapters()
     await look_up_authority(ctx)
@@ -1936,7 +1945,7 @@ async def _sync(
         hosts = set(want.rules) | set(was.get("hosts", {})) | set(given)
         if legacy:
             hosts |= _publication_hosts(ctx.store)
-        for host_id in sorted(hosts):
+        for host_id in sorted(hosts if only is None else hosts & only):
             wanted_rules = want.rules.get(host_id, HostRules())
             rules = _holding(wanted_rules, given.get(host_id, []))
             if legacy and not rules.guards:
@@ -1967,7 +1976,11 @@ async def _sync(
             _note_rules(digests, host_id, rules)
         # A host that still holds a forward is given its table, whatever was recorded.
         holding = {h for h, table in held(ctx.store).items() if table}
-        for host_id in sorted(set(want.forwards) | set(was.get("forwards") or {}) | holding):
+        tables = set(want.forwards) | set(was.get("forwards") or {}) | holding
+        if only is not None:
+            forwarded = dict(held(ctx.store))
+            tables &= only
+        for host_id in sorted(tables):
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
             except Exception as exc:
@@ -1985,7 +1998,11 @@ async def _sync(
                 digests.setdefault("forwards", {}).pop(host_id, None)
                 if host_id in (was.get("forwards") or {}):
                     digests["forwards"][host_id] = was["forwards"][host_id]
-        if ctx.vpn is not None and (want.passages or want.udp_passages or was.get("passages")):
+        if (
+            ctx.vpn is not None
+            and (only is None or "vpn" in only)
+            and (want.passages or want.udp_passages or was.get("passages"))
+        ):
             from opstend.vpn.manager import Passage
 
             wanted = [Passage(peer=a, target=b, port=c) for a, b, c in want.passages]
@@ -2007,7 +2024,7 @@ async def _sync(
     if ctx.live and (want.forwarders or passed.made(ctx.store)):
         # Before the entry joins a network with one, and after the host's rules: a port
         # is closed to everyone else before anything listens on it.
-        for entry in found.values():
+        for entry in found.values() if only is None or only & set(want.forwarders) else []:
             # A forwarder is made in the networks it belongs in: they come first.
             beside = [c for c in want.links.get(entry.id, []) if c.forwarder]
             if beside:
@@ -2015,7 +2032,7 @@ async def _sync(
                 # others are still loaded.
                 with contextlib.suppress(Exception):
                     await _link_networks(ctx, entry, beside)
-        for key, why in (await passed.converge(ctx, want.forwarders)).items():
+        for key, why in (await passed.converge(ctx, want.forwarders, only=only)).items():
             its_own = own is None or key in own.forwarders
             if strict and key in want.forwarders and its_own:
                 raise EntryError(
@@ -2029,7 +2046,7 @@ async def _sync(
             digests.get("forwarders", {}).pop(key, None)
     loaded: set[str] = set()
     errors: list[Exception] = []
-    for entry in found.values():
+    for entry in found.values() if only is None else []:
         before = [c for c in entry.connections if c.reason == LINK_REASON]
         now = want.links.get(entry.id, [])
         confirmed_now = applied(ctx.store).get("configs", {}).get(entry.id)
@@ -2077,7 +2094,11 @@ async def _sync(
         digests["links"].pop(entry_id, None)
         if entry_id in was.get("links", {}):
             digests["links"][entry_id] = was["links"][entry_id]
-    if ctx.live and set(found) <= loaded:
+    if only is None:
+        let_go = set(found) <= loaded
+    else:  # no entry was loaded: they must all have what is stored already
+        let_go = _compared(want.digests()).get("configs") == _compared(was).get("configs")
+    if ctx.live and let_go:
         for host_id in later:
             rules = want.rules.get(host_id, HostRules())
             try:
@@ -2091,6 +2112,8 @@ async def _sync(
         for host_id in later:
             if legacy and host_id not in digests["hosts"]:
                 digests["hosts"][host_id] = ""
+    if only is not None:
+        _keep_rest(digests, was, only)
     for part in ("forwards", "forwarders"):
         if digests.get(part) == {}:
             del digests[part]
@@ -2099,12 +2122,13 @@ async def _sync(
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
         await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})
-    for pub_id, target in want.targets.items():
+    for pub_id, target in want.targets.items() if only is None else ():
         # A guest that got another address: what is shown is where it leads now.
         doc = ctx.store.get("publication", pub_id)
         if doc is not None and doc.get("target") != target:
             await _put(ctx, {**doc, "target": target})
-    await note_versions(ctx, list(found.values()))
+    if only is None:
+        await note_versions(ctx, list(found.values()))
     if errors:
         raise errors[0]
     # What failed and is not as wanted; a host that only kept what it confirmed is not.
@@ -2120,6 +2144,19 @@ async def _sync(
         or key in want.forwarders
     ]
     return {"entries": sorted(found), "failed": failed, "open": unset, "problems": want.problems}
+
+
+def _keep_rest(digests: dict[str, Any], was: dict[str, Any], only: set[str]) -> None:
+    """After a run over `only`: what is recorded of everything else stays as it was."""
+    for part in ("hosts", "forwards", "forwarders"):
+        new, old = dict(digests.get(part) or {}), was.get(part) or {}
+        for key in {*new, *old} - only:
+            new.pop(key, None)
+            if key in old:
+                new[key] = old[key]
+        digests[part] = new
+    if "vpn" not in only:
+        digests["passages"] = was.get("passages", "")
 
 
 # --- the image an entry runs ---------------------------------------------------------------

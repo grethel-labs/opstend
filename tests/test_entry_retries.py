@@ -33,13 +33,21 @@ async def test_a_server_that_stays_away_is_asked_less_and_less(monkeypatch):
     now = [0.0]
     monkeypatch.setattr(service, "_clock", lambda: now[0])
     world, _ = await left_open()
+    asked, refused = [], world.hosts.run
+
+    async def run(argv, **kw):
+        asked.append(world.hosts.host)
+        return await refused(argv, **kw)
+
+    world.hosts.run = run
     await service.retract(world.ctx)
-    world.hosts.calls.clear()
+    assert asked
+    asked.clear()
     await service.retract(world.ctx)
-    assert not world.hosts.calls, "not before the pause is over"
+    assert not asked, "not before the pause is over"
     now[0] = service.RETRY_FIRST + 1
     await service.retract(world.ctx)
-    assert world.hosts.calls
+    assert asked
     assert service.stale(world.store, CATALOG)
 
 
@@ -61,3 +69,21 @@ async def test_a_load_that_changes_nothing_keeps_what_was_confirmed():
     result = await service.run(world.ctx, "entry.apply", {})
     assert service.applied(world.store)["configs"], "what the entry confirmed is kept"
     assert await service.verify(world.ctx, "entry.apply", {}, result)
+
+
+async def test_the_background_touches_nothing_but_what_was_noted():
+    world, back = await left_open()
+    back()
+    record = service.applied(world.store)
+    record["hosts"][EDGE] = "before an upgrade of OpsTend"  # no job left this open
+    world.store.set_meta(service.APPLIED, json.dumps(record))
+    # A newer OpsTend would also load the entry with something else: not by itself.
+    record["configs"]["entry"] = "as an older OpsTend wrote it"
+    world.store.set_meta(service.APPLIED, json.dumps(record))
+    world.hosts.calls.clear()
+    await service.retract(world.ctx)
+    now = service.applied(world.store)
+    assert now["hosts"][HOME], "the noted server has its rules"
+    assert now["hosts"][EDGE] == "before an upgrade of OpsTend"
+    assert now["configs"]["entry"] == "as an older OpsTend wrote it"
+    assert {host for host, _, _ in world.hosts.calls} == {HOME}
