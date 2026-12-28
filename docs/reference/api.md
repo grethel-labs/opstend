@@ -76,6 +76,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/ai-keys/publication` | signed-in person (web app only) | Administrators: the AI gateway's public port (it takes person keys only) and where it is published |
 | `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `own_entry` says whether you have an entry of your own (also to Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
+| `POST /api/subscriptions/agreements/{ident}` | signed-in person (web app only) | Say yes or no to an application that is to get your entry |
 | `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
 | `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
 | `POST /api/subscriptions/household/{service}/reveal` | admin (web app only) | One field of the household's credentials, for an administrator in the web app |
@@ -2062,6 +2063,23 @@ applications that use them. `person` is empty for an account that is not from
 the Directory: such an account has no subscriptions of its own.
 
 Role: **signed-in person (web app only)**.
+
+### `POST /api/subscriptions/agreements/{ident}`
+
+Say yes or no to an application that is to get your entry. Only the person
+themself, signed in to the web app: never an API token, a link or an AI.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `ident` | path | string | yes |
+
+Body (`Answer`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `agree` | boolean | **required** |  |
 
 ### `PUT /api/subscriptions/household/{service}`
 

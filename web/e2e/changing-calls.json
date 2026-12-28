@@ -144,6 +144,7 @@
       "POST /api/storage/locations",
       "POST /api/storage/locations/{}/sign-in",
       "POST /api/subscriptions/{}/{}/reveal",
+      "POST /api/subscriptions/agreements/{}",
       "POST /api/tokens",
       "POST /api/users",
       "POST /api/users/{}/remove",

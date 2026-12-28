@@ -2681,6 +2681,15 @@
     "your_password"
    ]
   },
+  "POST /api/subscriptions/agreements/{ident}": {
+   "required": [
+    "path:ident",
+    "body:agree"
+   ],
+   "body": [
+    "agree"
+   ]
+  },
   "POST /api/subscriptions/follow/{workload_id}": {
    "required": [
     "path:workload_id"

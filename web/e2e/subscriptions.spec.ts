@@ -224,6 +224,18 @@ test("My subscriptions: a person sets, reveals and removes their own entry", asy
   await expect(page.getByRole("button", { name: "Set for the household" })).toHaveCount(0);
 });
 
+test("a person is asked before an application gets their entry, and answers", async ({ page }) => {
+  const own = { ...mine(), agreements: [{ id: "demo:films:netflix", application: "films", name: "Films", service: "netflix", service_name: "Netflix", state: "asked" as const, by_name: "carl" }] };
+  await mock(page, "viewer", { own });
+  const answers: unknown[] = [];
+  await page.route("**/api/subscriptions/agreements/*", (r) => { answers.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+  await page.goto("/#/subscriptions/mine");
+  await expect(page.getByTestId("sub-agreement-asked")).toContainText("May Films use your Netflix entry?");
+  await expect(page.getByTestId("sub-agreement-asked")).toContainText("carl asked.");
+  await page.getByRole("button", { name: "Agree", exact: true }).click();
+  await expect.poll(() => answers).toEqual([{ agree: true }]);
+});
+
 test("an account outside the Directory is told how to get subscriptions of its own", async ({ page }) => {
   await mock(page, "operator", { own: mine("") });
   await page.goto("/#/subscriptions/mine");

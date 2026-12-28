@@ -314,7 +314,7 @@ async def test_an_adapter_without_a_mix_asks_as_before(client, monkeypatch, requ
         s.model_copy(update={"required": required}) for s in base.settings if s.subscription
     ]
     adapter = base.model_copy(update={"settings": settings})
-    await subscribed.take(client.rt, adapter, {"internxt": "household"})
+    await subscribed.take(client.rt, adapter, {"internxt": "household"}, "app")
     assert asked == [("internxt", ["username", "password", "totp"])]
 
 
