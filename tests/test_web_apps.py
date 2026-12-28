@@ -213,7 +213,7 @@ def test_the_answer_holds_no_secret_and_no_internal_id(rt, client):
 
 def test_every_declaration_in_the_catalog_is_a_port_it_offers():
     catalog = load_builtin()
-    declared = {a.id: web_apps.declared(a) for a in catalog.values()}
+    declared = {a.id: a.web for a in catalog.values()}
     assert {k for k, v in declared.items() if v} == {
         "gitea",
         "home-assistant",
