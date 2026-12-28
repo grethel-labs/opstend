@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -1400,3 +1401,55 @@ def test_an_image_whose_links_cannot_be_read_is_used_as_before(host: Host):
     with pytest.raises(g.Failed, match=r"Permission denied.*links.*/var/run/app"):
         deploy(host, unit(volumes=[{"name": "data", "path": "/var/run/app"}]))
     assert "mp=/var/run/app" in " ".join(created(host))
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["../run,mountoptions=noatime,x=y", "../run\nlxc.apparmor.profile: unconfined", "../r un",
+     "/" + "a" * 300, "/proc/1", "/.opstend"],
+)  # fmt: skip
+def test_what_a_link_says_never_adds_to_the_settings_of_the_guest(host: Host, target: str):
+    linked_image(host, {}, ())
+    host.layers = [_layer([("var/run", f"-> {target}")], "w:gz")]
+    with pytest.raises(g.Refused, match="cannot be used"):
+        deploy(host, unit(volumes=[{"name": "data", "path": "/var/run/app"}]))
+    assert not any(c[:2] == ["pct", "create"] for c in host.calls)
+
+
+def one_big_file(tmp_path: Path) -> Path:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        info = tarfile.TarInfo("big")
+        info.size = 8 << 20
+        tar.addfile(info, io.BytesIO(bytes(info.size)))
+    path = tmp_path / "big.tar"
+    _archive(path, layers=[out.getvalue()])
+    return path
+
+
+def test_one_huge_packed_entry_does_not_get_past_the_limits(tmp_path: Path, monkeypatch):
+    archive = one_big_file(tmp_path)
+    assert g.image_links(archive) == {}
+    monkeypatch.setattr(g, "IMAGE_BYTES", 1 << 20)
+    assert g.image_links(archive) is None
+    monkeypatch.setattr(g, "IMAGE_BYTES", 1 << 30)
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(g.time, "monotonic", lambda: next(ticks))  # a second each look
+    monkeypatch.setattr(g, "IMAGE_SECONDS", 20)
+    assert g.image_links(archive) is None
+
+
+def test_a_header_that_would_fill_the_memory_is_not_read(tmp_path: Path):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
+        info = tarfile.TarInfo("x")
+        info.pax_headers = {"comment": "a" * (2 << 20)}
+        tar.addfile(info)
+    path = tmp_path / "pax.tar"
+    _archive(path, layers=[out.getvalue()])
+    assert g.image_links(path) is None
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="zstd comes with Python 3.14")
+def test_a_layer_packed_with_zstd_is_read(tmp_path: Path):
+    assert g.image_links(archive_of(tmp_path, [("a", "-> b")], mode="w:zst")) == {"a": "b"}

@@ -32,7 +32,9 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
+import gzip
 import hashlib
+import importlib
 import ipaddress
 import json
 import logging
@@ -911,6 +913,45 @@ IMAGE_ENTRIES = 2_000_000
 IMAGE_LINKS = 100_000
 IMAGE_PATH = 4096
 IMAGE_SECONDS = 120
+IMAGE_BYTES = 64 << 30  # of a layer unpacked, however small it is packed
+IMAGE_HEADER = 1 << 20  # of an entry's own header, which is held in memory
+
+
+class _Entry(tarfile.TarInfo):
+    """An entry of a layer: a long name or other extra header of it is read whole into
+    memory, so only a small one is."""
+
+    def _proc_member(self, tar: tarfile.TarFile) -> tarfile.TarInfo:
+        extra = (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                 tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)  # fmt: skip
+        if self.type in extra and self.size > IMAGE_HEADER:
+            raise ValueError("a header that is too long")
+        return super()._proc_member(tar)  # type: ignore[misc]
+
+
+class _Limited:
+    """The unpacked bytes of a layer, looked at piece by piece: the limits hold also
+    inside one huge entry that is small when packed."""
+
+    def __init__(self, packed: Any, until: float) -> None:
+        magic = packed.read(4)
+        packed.seek(0)
+        if magic.startswith(b"\x1f\x8b"):
+            self.source: Any = gzip.GzipFile(fileobj=packed)
+        elif magic == b"\x28\xb5\x2f\xfd":  # not before Python 3.14: not read there
+            self.source = importlib.import_module("compression.zstd").ZstdFile(packed)
+        else:
+            self.source = packed
+        self.until, self.left = until, IMAGE_BYTES
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0 or size > IMAGE_HEADER:
+            size = IMAGE_HEADER
+        data: bytes = self.source.read(size)
+        self.left -= len(data)
+        if self.left < 0 or time.monotonic() > self.until:
+            raise ValueError("too much to read")
+        return data
 
 
 def image_links(archive: Path) -> dict[str, str] | None:
@@ -929,7 +970,8 @@ def image_links(archive: Path) -> dict[str, str] | None:
                     return None
                 above: dict[str, str] = {}
                 holding = _folders(links)
-                with tarfile.open(fileobj=blob, mode="r|*") as entries:
+                unpacked: Any = _Limited(blob, until)
+                with tarfile.open(fileobj=unpacked, mode="r|", tarinfo=_Entry) as entries:
                     for entry in entries:
                         seen += 1
                         if seen > IMAGE_ENTRIES or time.monotonic() > until:
@@ -1187,7 +1229,20 @@ def volume_places(unit: Unit, links: dict[str, str], carried: dict[str, str]) ->
                     f"{unit.name}: the volumes {name} and {other} lead to the same place in "
                     f"the image (/{real[name]} and /{real[other]}); one would cover the other"
                 )
-    return {name: f"/{place}" for name, place in real.items()}
+    places = {name: f"/{place}" for name, place in real.items()}
+    for v in unit.volumes:
+        # A link of the image says where, and the image is nobody's to trust: the place
+        # goes into the settings of the guest, so it is checked like a declared one.
+        at = places[v.name]
+        if v.name not in carried and (
+            not PATH.fullmatch(at)
+            or (at != v.path and at.startswith(("/proc", "/sys", "/dev", "/.opstend")))
+        ):
+            raise Refused(
+                f"{unit.name}: the volume {v.name} leads, through a link of the image, to "
+                "a place that cannot be used"
+            )
+    return places
 
 
 def scratch_entries(ctx: Ctx, rootfs: Path, base: int, volumes: list[str]) -> list[str]:
