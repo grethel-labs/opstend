@@ -1781,7 +1781,11 @@ _SYNCING: weakref.WeakKeyDictionary[Store, asyncio.Lock] = weakref.WeakKeyDictio
 
 
 async def sync(
-    ctx: Ctx, strict: bool = True, without: str | None = None, behind: bool = False
+    ctx: Ctx,
+    strict: bool = True,
+    without: str | None = None,
+    behind: bool = False,
+    about: str | None = None,
 ) -> dict[str, Any]:
     """Make the hosts match what is stored. With `strict` off, a host that cannot be
     given its firewall rules does not stop the entry from loading its configuration
@@ -1791,13 +1795,17 @@ async def sync(
     the others from being loaded (with `strict` on, publishing, it stops there: the name
     is taken back anyway), and nothing is opened on a host before every entry has let go.
     With `behind`, only the entries that have not confirmed what is stored are loaded.
+    A strict change of one publication gives its application as `about`: a forwarder of
+    another one that cannot be made does not stop it, and is tried again.
     """
     # One at a time: a slower one must not load what a newer one has taken away.
     async with _SYNCING.setdefault(ctx.store, asyncio.Lock()):
-        return await _sync(ctx, strict, without, behind)
+        return await _sync(ctx, strict, without, behind, about)
 
 
-async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> dict[str, Any]:
+async def _sync(
+    ctx: Ctx, strict: bool, without: str | None, behind: bool, about: str | None
+) -> dict[str, Any]:
     adapters = ctx.adapters()
     await look_up_authority(ctx)
     want = desired(ctx.store, adapters, without)
@@ -1908,9 +1916,13 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
             # A forwarder is made in the networks it belongs in: they come first.
             beside = [c for c in want.links.get(entry.id, []) if c.forwarder]
             if beside:
-                await _link_networks(ctx, entry, beside)
+                # An entry that cannot be reached is found and named below, where the
+                # others are still loaded.
+                with contextlib.suppress(Exception):
+                    await _link_networks(ctx, entry, beside)
         for key, why in (await passed.converge(ctx, want.forwarders)).items():
-            if strict and key in want.forwarders:
+            its_own = about is None or key.partition("/")[2] == about
+            if strict and key in want.forwarders and its_own:
                 raise EntryError(
                     tr(
                         "The forwarding on {host} could not be set: {reason}",
@@ -2841,7 +2853,7 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
     await _put(ctx, doc)
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            await sync(ctx, about=pub.workload_id or "")
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2882,7 +2894,7 @@ async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     await _put(ctx, doc)
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            await sync(ctx, about=pub.workload_id or "")
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2907,7 +2919,7 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     await _put(ctx, {**before, "upstream_trust": wanted.model_dump(mode="json")})
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            await sync(ctx, about=pub.workload_id or "")
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -3048,7 +3060,7 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
     if managed:
         hostname = str((before or doc if action != "publication.publish" else doc)["hostname"])
         try:
-            await sync(ctx, strict=action == "publication.publish")
+            await sync(ctx, strict=action == "publication.publish", about=target)
             # Published only once the containers keep the port to the entry, read back.
             if action == "publication.publish" and target and ctx.guest_ports:
                 off, said = await ctx.guest_ports(target)

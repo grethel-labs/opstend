@@ -283,7 +283,7 @@ async def test_the_note_stays_while_the_hosts_rules_could_not_be_updated():
 
     async def run(argv, **kw):
         if broken["on"] and argv == [OPSTEND, "isolate"]:
-            return Result(1, "", "nft failed")
+            return Result(list(argv), 1, "", "nft failed")
         return await plain(argv, **kw)
 
     w.hosts.run = run
@@ -292,3 +292,67 @@ async def test_the_note_stays_while_the_hosts_rules_could_not_be_updated():
     broken["on"] = False
     await service.sync(w.ctx)
     assert passed.made(w.store) == {}
+
+
+def breaking(w: World, when):
+    plain = w.hosts.run
+
+    async def run(argv, **kw):
+        if when(w.hosts.host, argv):
+            raise ConnectionError("away")
+        return await plain(argv, **kw)
+
+    w.hosts.run = run
+    return lambda: setattr(w.hosts, "run", plain)
+
+
+async def unfinished_elsewhere() -> World:
+    """media is published, and its host does not get its forwarder made."""
+    w = world(HOME, app("other", EDGE))
+    await w.publish()
+    await w.ctx.write({"op": "delete", "kind": passed.MADE, "id": f"{HOME}/media"})
+    breaking(w, lambda host, argv: host == HOME and argv[:2] == ["podman", "run"])
+    return w
+
+
+OTHER = {"workload_id": "other", "hostname": "other.example.org"}
+
+
+async def test_a_forwarder_that_cannot_be_made_does_not_stop_another_publication():
+    w = await unfinished_elsewhere()
+    p = (await w.publish(**OTHER))["p"]
+    assert w.stored(p["publication"])["state"] == "live"
+    assert service.stale(w.store, w.ctx.adapters()), "and it is tried again"
+    await service.run(w.ctx, "publication.access", {**p, "access": ["10.0.0.0/8"]})
+    assert w.stored(p["publication"])["access"] == ["10.0.0.0/8"]
+
+
+async def test_it_still_stops_the_publication_it_belongs_to():
+    w = await unfinished_elsewhere()
+    with pytest.raises(service.EntryError, match="forwarding on"):
+        await service.run(
+            w.ctx,
+            "publication.access",
+            {"publication": "pub-media-example-org", "access": ["10.0.0.0/8"]},
+        )
+    assert w.stored()["access"] == []
+
+
+async def test_a_link_network_on_an_entry_that_is_away_stops_no_withdrawal_elsewhere():
+    far = "linux:far"
+    hosts = ((EDGE, "192.168.1.20"), (HOME, "192.168.1.21"), (far, "192.168.1.22"))
+    w = World(
+        entry(),
+        entry("entry-2", far),
+        in_a_container("media", far, "internet"),
+        app("other", HOME),
+        hosts=hosts,
+    )
+    w.hosts.split = True
+    await w.publish()
+    p = (await w.publish(**OTHER))["p"]
+    breaking(w, lambda host, argv: host == far)
+    with pytest.raises(service.EntryError, match="may still be served by"):
+        await withdraw(w, p)
+    assert w.stored(p["publication"])["state"] == "withdrawn"
+    assert "other.example.org" not in w.hosts.per_host[EDGE], "the reachable entry let go"
