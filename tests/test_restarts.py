@@ -10,6 +10,7 @@ from opstend.selfmanage import restarts
 
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 HOUR = timedelta(hours=1)
+STEP = timedelta(minutes=10)
 
 
 def service(**kw):
@@ -52,12 +53,12 @@ def test_what_did_not_run_is_not_counted():
 
 
 def test_jobs_that_were_cleared_away_do_not_lower_the_step():
-    svc = follow(service(), [job(n * HOUR) for n in (5, 4, 3, 2, 1)])
-    assert follow(svc, [job(HOUR)]).restarts == 5 == follow(svc, []).restarts
+    svc = follow(service(), [job(n * STEP) for n in (5, 4, 3, 2, 1)])
+    assert follow(svc, [job(STEP)]).restarts == 5 == follow(svc, []).restarts
 
 
 def test_healthy_for_long_enough_starts_over_and_since_when_is_written_once():
-    jobs = [job(n * HOUR) for n in (3, 2, 1)]
+    jobs = [job(n * STEP) for n in (3, 2, 1)]
     svc = follow(follow(service(), jobs), jobs, Health.OK)
     assert svc.healthy_since == NOW and svc.restarts == 3
     later = follow(svc, jobs, Health.OK, NOW + timedelta(minutes=29))
@@ -69,7 +70,7 @@ def test_healthy_for_long_enough_starts_over_and_since_when_is_written_once():
 
 
 def test_a_change_to_the_application_starts_over_and_a_backup_does_not():
-    jobs = [job(n * HOUR) for n in (4, 3, 2)]
+    jobs = [job(n * STEP) for n in (4, 3, 2)]
     svc = follow(service(), jobs)
     backup = job(timedelta(minutes=5), key="backup:notes", action="workload.backup")
     assert follow(svc, [*jobs, backup]).restarts == 3
@@ -78,7 +79,7 @@ def test_a_change_to_the_application_starts_over_and_a_backup_does_not():
 
 
 def test_a_used_service_that_came_back_gets_one_try_at_once_and_at_most_one_an_hour():
-    jobs = [job(n * HOUR) for n in (3, 2, 1)]
+    jobs = [job(n * STEP) for n in (3, 2, 1)]
     held = follow(service(), jobs, now=NOW - timedelta(minutes=50))
     back = NOW - timedelta(minutes=5)
     freed = follow(held, jobs, came_back=[back])
@@ -104,3 +105,11 @@ def test_a_held_application_gets_no_restart_and_a_system_service_keeps_its_own_r
     obs = Observations(services=[held, system], probes={held.id: bad, system.id: bad})
     targets = [p.target for p in reconciler.propose(obs) if p.key.startswith("restart:")]
     assert targets == ["service/system-x"]
+
+
+def test_restarts_of_long_ago_are_not_counted_when_counting_begins():
+    """Seen live: the first round after an update counted a day of restarts that had
+    helped, and an application that just failed waited twelve hours."""
+    old = [job(n * HOUR) for n in (20, 10, 5, 2)]
+    assert follow(service(), old).restarts == 0
+    assert follow(service(), [*old, job(timedelta(minutes=20))]).restarts == 1

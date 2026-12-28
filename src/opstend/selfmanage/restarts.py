@@ -24,6 +24,7 @@ FREE = 3  # restarts before they become rarer
 WAITS = tuple(timedelta(hours=h) for h in (1, 3, 6, 12))
 STEADY = timedelta(minutes=30)  # healthy for this long: it is over
 FREED_EVERY = timedelta(hours=1)
+FIRST_LOOK = timedelta(hours=1)
 _RAN = (JobState.SUCCEEDED, JobState.FAILED, JobState.ROLLED_BACK)
 # Steps on an application that leave it as it was.
 _LOOKS = ("backup", "verify", "test", "forwarders")
@@ -85,6 +86,11 @@ def follow(
         if healthy_since and now - healthy_since >= STEADY:
             reset = now
     over = reset != old.restarts_reset_at
+    # Where counting begins (a new application, an update of OpsTend), restarts of long
+    # ago say nothing: they may well have helped.
+    since_when = reset
+    if reset is None and old.restarted_at is None:
+        since_when = now - FIRST_LOOK
     count, since, last = (0, None, None) if over else (
         old.restarts, old.restarting_since, old.restarted_at)  # fmt: skip
     ran = sorted(
@@ -92,7 +98,7 @@ def follow(
         for j in jobs
         if j.idempotency_key == key
         and j.state in _RAN
-        and (reset is None or j.updated_at > reset)
+        and (since_when is None or j.updated_at > since_when)
         and (last is None or j.updated_at > last)
     )
     if ran:
