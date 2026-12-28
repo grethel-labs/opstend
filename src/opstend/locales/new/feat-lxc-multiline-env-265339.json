@@ -1,0 +1,8 @@
+{
+ "A setting of this application with several lines goes into the program through a small starter, and this server cannot build it (install gcc and libc6-dev).": {
+  "de": "Eine Einstellung dieser Anwendung mit mehreren Zeilen geht über ein kleines Startprogramm an das Programm, und dieser Server kann es nicht bauen (installiere gcc und libc6-dev).",
+  "es": "Un ajuste de esta aplicación con varias líneas llega al programa a través de un pequeño lanzador, y este servidor no puede compilarlo (instala gcc y libc6-dev).",
+  "fr": "Un réglage de cette application sur plusieurs lignes passe au programme par un petit lanceur, et ce serveur ne peut pas le compiler (installez gcc et libc6-dev).",
+  "it": "Un'impostazione di questa applicazione su più righe arriva al programma tramite un piccolo avviatore, e questo server non può compilarlo (installa gcc e libc6-dev)."
+ }
+}

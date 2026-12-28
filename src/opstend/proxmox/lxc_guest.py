@@ -111,6 +111,9 @@ IMAGE = re.compile(
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 ENV_VALUE = re.compile(r"^[^\x00\n\r]{0,4096}$")
+# The configuration of a container holds one line for each value. What does not fit there
+# goes in as a file through the starter, which reads at most this and the newline after it.
+FILED_MAX = 65534
 PATH = re.compile(r"^/[A-Za-z0-9_./@+=-]{0,254}$")
 DEVICE = re.compile(r"^/dev/[A-Za-z0-9_./-]{1,60}$")
 PROGRAM = re.compile(r"^[A-Za-z0-9_./@+-]{1,200}$")
@@ -549,7 +552,7 @@ class Unit(BaseModel):
     @classmethod
     def _env(cls, v: dict[str, str]) -> dict[str, str]:
         for key, value in v.items():
-            if not ENV_NAME.fullmatch(key) or not ENV_VALUE.fullmatch(value):
+            if not ENV_NAME.fullmatch(key) or "\x00" in value or len(value.encode()) > FILED_MAX:
                 raise ValueError("not an environment variable")
         return v
 
@@ -1875,10 +1878,23 @@ def secret_dir(ctx: Ctx, workload: str, unit: str) -> Path:
     return ctx.secrets_dir / workload / unit
 
 
+def filed_env(env: dict[str, str]) -> dict[str, str]:
+    """The settings that do not fit on a line of the container's configuration."""
+    return {k: v for k, v in env.items() if not ENV_VALUE.fullmatch(v)}
+
+
+def _starter_values(unit: Unit) -> dict[str, str]:
+    """What reaches the program through the starter: each value as its file holds it."""
+    # The starter takes one newline off again: the value arrives byte for byte.
+    values = {k: f"{v}\n" for k, v in filed_env(unit.env).items()}
+    return values | {k: v.get_secret_value() for k, v in unit.secret_env.items()}
+
+
 def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int, gid: int
                        ) -> tuple[list[str], list[str]]:  # fmt: skip
-    """The unit's secrets as files only root can reach on this server. Returns the
-    mount entries and the file targets that need to be there in the guest."""
+    """The unit's secrets and settings of several lines as files only root can reach on this
+    server. Returns the mount entries and the file targets that need to be there in the
+    guest."""
     root = secret_dir(ctx, workload, unit.name)
     if root.exists():
         shutil.rmtree(root)
@@ -1889,13 +1905,13 @@ def write_secret_files(ctx: Ctx, workload: str, unit: Unit, base: int, uid: int,
         folder.chmod(0o711)
     entries: list[str] = []
     targets: list[str] = []
-    if unit.secret_env:
+    if values := _starter_values(unit):
         env = root / "env"
         env.mkdir()
         env.chmod(0o755)
         ctx.chown(str(env), base, base)
-        for name, value in unit.secret_env.items():
-            _write(env / name, value.get_secret_value(), 0o400)
+        for name, value in values.items():
+            _write(env / name, value, 0o400)
             ctx.chown(str(env / name), base + uid, base + gid)
         entries.append(f"{env} {ENV_TARGET.lstrip('/')} none bind,ro,create=dir 0 0")
         targets.append(ENV_TARGET)
@@ -2086,6 +2102,8 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         entries: list[str] = []
         env: dict[str, str] = base_env(text)
         env.update(unit.env)
+        for name in _starter_values(unit):  # also over a value the image brings
+            env.pop(name, None)
         if unit.read_only:
             ensure_target(ctx, rootfs, "/" + SCRATCH, "dir", base)
             ctx.chown(str(rootfs / SCRATCH), base, base)
@@ -2098,7 +2116,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         for target in targets:
             kind: Literal["dir", "file"] = "dir" if target == ENV_TARGET else "file"
             ensure_target(ctx, rootfs, target, kind, base, uid, gid)
-        if unit.secret_env:
+        if _starter_values(unit):
             binary = ensure_starter(ctx)
             ensure_target(ctx, rootfs, STARTER_TARGET, "file", base)
             entries.append(f"{binary} {STARTER_TARGET.lstrip('/')} none bind,ro,create=file 0 0")
@@ -2132,7 +2150,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     hook = ensure_hook(ctx)
     ensure_logrotate(ctx)
     program = [*image["entrypoint"], *(unit.command or image["cmd"])]
-    if (unit.secret_env or unit.command) and not program:
+    if (_starter_values(unit) or unit.command) and not program:
         raise Failed(f"{unit.name}: the image names no program to start")
     raw: dict[str, list[str]] = {
         "lxc.cap.keep": [" ".join(caps)],
@@ -2149,7 +2167,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         raw["lxc.init.uid"] = [str(uid)]
         raw["lxc.init.gid"] = [str(gid)]
     text = conf_path.read_text()
-    if unit.secret_env:
+    if _starter_values(unit):
         text = _with_entrypoint(text, [STARTER_TARGET, ENV_TARGET, "--", *program])
     elif unit.command:
         text = _with_entrypoint(text, program)
