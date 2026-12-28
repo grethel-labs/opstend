@@ -23,11 +23,17 @@
   "fr": "La machine virtuelle de {name} ne répond pas au nœud principal. À {time} UTC, OpsTend l'éteint et remet {name} à son ancienne place.",
   "it": "La macchina virtuale di {name} non risponde al nodo principale. Alle {time} UTC OpsTend la spegne e riporta {name} al posto di prima."
  },
- "The virtual machine {name} is still running after it was told to shut down.": {
-  "de": "Die virtuelle Maschine {name} läuft noch, obwohl sie heruntergefahren werden sollte.",
-  "es": "La máquina virtual {name} sigue en marcha aunque se le ha pedido que se apague.",
-  "fr": "La machine virtuelle {name} fonctionne encore alors qu'il lui a été demandé de s'arrêter.",
-  "it": "La macchina virtuale {name} è ancora in esecuzione anche se le è stato chiesto di spegnersi."
+ "The virtual machine {name} is not seen to be off after it was told to shut down.": {
+  "de": "Die virtuelle Maschine {name} wurde zum Herunterfahren aufgefordert, ist aber nicht als ausgeschaltet zu sehen.",
+  "es": "Se ha pedido a la máquina virtual {name} que se apague, pero no se ve que esté apagada.",
+  "fr": "Il a été demandé à la machine virtuelle {name} de s'arrêter, mais rien ne montre qu'elle est éteinte.",
+  "it": "È stato chiesto alla macchina virtuale {name} di spegnersi, ma non risulta spenta."
+ },
+ "{name} could not be started in its virtual machine: {why} Nothing runs at its old place. Try again when another node leads, or take it back to its old place.": {
+  "de": "{name} konnte in der virtuellen Maschine nicht gestartet werden: {why} Am alten Platz läuft nichts. Versuche es erneut, wenn ein anderer Knoten führt, oder bringe die Anwendung an den alten Platz zurück.",
+  "es": "No se ha podido iniciar {name} en su máquina virtual: {why} En el sitio anterior no funciona nada. Vuelve a intentarlo cuando lidere otro nodo, o devuelve la aplicación a su sitio anterior.",
+  "fr": "{name} n'a pas pu démarrer dans sa machine virtuelle : {why} Rien ne fonctionne à l'ancienne place. Réessayez quand un autre nœud dirigera, ou remettez l'application à son ancienne place.",
+  "it": "Non è stato possibile avviare {name} nella sua macchina virtuale: {why} Al vecchio posto non è in esecuzione nulla. Riprova quando guiderà un altro nodo, oppure riporta l'applicazione al vecchio posto."
  },
  "{nodes} cannot reach the new virtual machine. While one of them leads, OpsTend cannot manage {name}.": {
   "de": "{nodes} erreicht die neue virtuelle Maschine nicht. Solange einer dieser Knoten führt, kann OpsTend {name} nicht verwalten.",

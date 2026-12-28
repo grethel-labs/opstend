@@ -137,20 +137,45 @@ async def test_the_removal_says_that_the_kept_machine_still_starts_with_its_serv
     assert "starts with its server" in out["note"]
 
 
-async def test_a_machine_to_keep_is_read_back_as_off():
+GONE = "GET /x: 500 Configuration file 'nodes/a/qemu-server/9.conf' does not exist"
+
+
+@pytest.mark.parametrize("state", ["running", "unknown", None], ids=["runs", "unknown", "empty"])
+async def test_a_machine_to_keep_is_only_taken_for_off_when_read_as_stopped(state):
     """Whoever takes an application back to its old place relies on it (#1083)."""
 
     async def get(path, **kw):
-        return {"status": "running"}
+        return {"status": state} if state else {}
 
+    with pytest.raises(JobError, match="not seen to be off"):
+        await _keeping(get).deprovision(_guest(), purge=False)
+
+
+async def test_a_machine_that_is_gone_is_in_nobodys_way():
+    async def get(path, **kw):
+        raise RuntimeError(GONE)
+
+    assert await _keeping(get).deprovision(_guest(), purge=False) is False
+
+
+async def test_a_server_that_does_not_answer_says_nothing_about_the_machine():
+    async def get(path, **kw):
+        raise ConnectionError("no answer")
+
+    with pytest.raises(ConnectionError):
+        await _keeping(get).deprovision(_guest(), purge=False)
+
+
+def _keeping(get):
     async def nothing(*args, **kw):
         return None
 
     api = SimpleNamespace(get=get, post=nothing, put=nothing, wait_task=nothing)
-    guest = proxmox_vm.Guest.from_doc(
+    return proxmox_vm.ProxmoxVmBackend(api, None, rt=None)
+
+
+def _guest():
+    return proxmox_vm.Guest.from_doc(
         {"server": "n", "pve_node": "a", "vmid": 9, "name": "vm-x", "mac": "", "address": "",
          "node": "m", "host": "h", "storage": ""}
     )  # fmt: skip
-    backend = proxmox_vm.ProxmoxVmBackend(api, None, rt=None)
-    with pytest.raises(JobError, match="still running"):
-        await backend.deprovision(guest, purge=False)

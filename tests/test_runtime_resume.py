@@ -213,6 +213,15 @@ async def test_a_machine_without_data_does_not_keep_the_name_taken(monkeypatch, 
         assert "Clean up" in store.get("workload", "notes")["message"]
 
 
+async def test_keeping_a_machine_the_leader_does_not_reach_says_what_to_do(monkeypatch):
+    _store, world, found = change(monkeypatch, running=set(), ran=True, ran_min=11)
+    found = found.model_copy(update={"after": {**found.after, "guest": {"host": "linux:vm"}}})
+    world.away = {"linux:vm"}
+    with pytest.raises(RuntimeError, match="when another node leads"):
+        await runtime_resume.finish(world, found, force=True)
+    assert world.running == set()
+
+
 async def test_a_switched_change_without_its_record_gets_one(monkeypatch):
     current = {"runtime": VM, "host_id": "linux:vm", "state": "running"}
     store, world, found = change(monkeypatch, running={"linux:vm"}, ran=True, current=current)

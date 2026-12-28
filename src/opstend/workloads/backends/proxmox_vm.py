@@ -147,6 +147,12 @@ def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
     )
 
 
+def _is_gone(exc: Exception, guest: Guest) -> bool:
+    """Proxmox VE says of this very number that there is no such machine."""
+    said = str(exc)
+    return f"{guest.vmid}.conf" in said and "does not exist" in said
+
+
 class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
@@ -289,12 +295,18 @@ class ProxmoxVmBackend(vm.GuestBackend):
         leaves the fleet and the VM and both disks are destroyed. The server stops it for
         that itself, so a VM that does not answer goes too."""
         if not purge:
-            await self.shutdown(guest)
-            if await self.state(guest) == "running":
+            try:
+                await self.shutdown(guest)
+                state = await self.state(guest)
+            except Exception as exc:
+                if _is_gone(exc, guest):
+                    return False  # nothing of it can run or start
+                raise
+            if state != "stopped":
                 raise JobError(
                     tr(
-                        "The virtual machine {name} is still running after it was told to "
-                        "shut down.",
+                        "The virtual machine {name} is not seen to be off after it was told "
+                        "to shut down.",
                         name=guest.name,
                     )
                 )

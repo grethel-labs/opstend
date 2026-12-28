@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.core.host_names import name_of
 from opstend.core.jobs import PERSON, Context, JobError, Step
 from opstend.core.policy import Category
-from opstend.i18n import joined, tr
+from opstend.i18n import joined, said, tr
 from opstend.workloads import comeback, relocate
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, runtime_of, vm
 from opstend.workloads.models import Workload, WorkloadState
@@ -266,12 +266,7 @@ async def _keep(ops: Any, record: relocate.Relocation) -> None:
     await ops.write({"op": "put", "kind": relocate.KIND, "id": record.workload, "data": data})
 
 
-async def finish(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
-    """A person keeps the new place: it is started there, and the old copy noted."""
-    before, after = _sides(mark)
-    if not _made(mark):
-        raise RuntimeError(tr("The new place was never made: take it back to the old one."))
-    await _stop(ops, before, force=force)
+async def _start_new(ops: Any, mark: comeback.Mark, after: Workload) -> None:
     if after.guest and ops.guests is not None:
         definition = after.model_dump(mode="json")
         await ops.guests("boot", {"workload": after.id, "definition": definition})
@@ -279,6 +274,28 @@ async def finish(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     if after.guest and ops.guests is not None and mark.was_running:
         definition = after.model_dump(mode="json")
         await ops.guests("forward", {"workload": after.id, "definition": definition})
+
+
+async def finish(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
+    """A person keeps the new place: it is started there, and the old copy noted."""
+    before, after = _sides(mark)
+    if not _made(mark):
+        raise RuntimeError(tr("The new place was never made: take it back to the old one."))
+    await _stop(ops, before, force=force)
+    try:
+        await _start_new(ops, mark, after)
+    except Exception as exc:
+        if not after.guest:
+            raise
+        raise RuntimeError(
+            tr(
+                "{name} could not be started in its virtual machine: {why} Nothing runs at "
+                "its old place. Try again when another node leads, or take it back to its "
+                "old place.",
+                name=before.name,
+                why=said(exc, 200),
+            )
+        ) from exc
     after.state = WorkloadState.RUNNING if mark.was_running else WorkloadState.STOPPED
     after.message = tr("Moved.")
     after.i18n.pop("message", None)
@@ -316,14 +333,14 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
             "back again afterwards.",
             host=name_of(rt.store, before.host_id or ""),
         )
-    said = [
+    told = [
         tr(
             "A change of its runtime was cut off. The place it was not meant to stay in is "
             "stopped first; a virtual machine that does not answer is switched off."
         )
     ]
     if keep == NEW:
-        said.append(
+        told.append(
             tr(
                 "It then runs on {host}, with what was copied or written there. The old copy "
                 "is kept.",
@@ -331,7 +348,7 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
             )
         )
     elif _made(mark) and (mark.ran or not mark.since):
-        said.append(
+        told.append(
             tr(
                 "It then runs on {host} again with the data it had before the change. What was "
                 "written in the new place since is missing there; it is kept in the new place.",
@@ -339,20 +356,20 @@ def _what(rt: Runtime, mark: comeback.Mark, keep: str) -> str:
             )
         )
     else:
-        said.append(
+        told.append(
             tr(
                 "It then runs on {host} again with the data it had before the change.",
                 host=name_of(rt.store, before.host_id or ""),
             )
         )
         if not _made(mark) and runtime_of(after) in VM_RUNTIMES:
-            said.append(
+            told.append(
                 tr(
                     "A half made virtual machine or system container may be left on {host}.",
                     host=name_of(rt.store, before.host_id or ""),
                 )
             )
-    return joined(said, " ")
+    return joined(told, " ")
 
 
 def wanted(rt: Runtime) -> list[dict[str, Any]]:
