@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
+from opstend.builder import trial as trials
 from opstend.config import Config
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
@@ -22,6 +23,7 @@ from opstend.core.jobs import (
     JobError,
     JobState,
     Step,
+    Untouched,
 )
 from opstend.core.store import Store
 from opstend.runtime import Runtime
@@ -308,7 +310,86 @@ def test_a_change_that_cannot_be_tried_needs_a_yes_and_says_so(action, params):
 
     assert asked.params["untried"] is True and asked.params[PERSON] is True
     assert "tried on a copy of its data" not in said
-    assert "A trial on a copy is not possible" in said
+    assert "tried on a copy that cannot reach the internet" in said
+    assert "Where that is not possible, it is changed without a trial" in said
 
     store.put("workload", "notes", app())
     assert with_a_yes(store, step) == step
+
+
+@pytest.mark.parametrize("asked_for_it", [False, True])
+async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_a_trial(
+    monkeypatch, asked_for_it
+):
+    """The copy of a Proxmox container has no way out: what it does not pass stops the
+    update, and the offer then has the button to update without a trial."""
+    _log, _copied, _said, store, ops = updating(monkeypatch, allowlisted())
+
+    tries: list[str] = []
+
+    async def rehearse(*_a, **_kw):
+        tries.append("copy")
+        return trials.Outcome(error="1 check failed")
+
+    async def try_without_data(*_a, **_kw):
+        tries.append("copy")
+        return trials.Outcome(error="1 check failed")
+
+    monkeypatch.setattr(ops, "rehearse", rehearse)
+    monkeypatch.setattr(ops, "_try_without_data", try_without_data)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    before = store.get("workload", "notes")["services"][1]["image"]
+    if asked_for_it:
+        result = await ops.update("notes", {"web": NEW}, untried=True, without_trial=True)
+        assert result["tried"] is False and result["backup"] and not tries
+        assert "asked for without a trial" in result["note"]
+        assert store.get("workload", "notes")["services"][1]["image"] == NEW
+        return
+    with pytest.raises(Untouched, match="1 check failed"):  # the job ends "nothing changed"
+        await ops.update("notes", {"web": NEW}, untried=True)
+    assert store.get("workload", "notes")["services"][1]["image"] == before
+    (offer,) = store.list("app_update")
+    assert [f["no_trial"] for f in offer["failed"].values()] == [True]
+
+
+async def test_the_end_of_an_update_names_the_sealed_trial(monkeypatch):
+    """A person reads that the copy had no way to the internet, not only "done"."""
+    _log, _copied, _said, _store, ops = updating(monkeypatch, allowlisted())
+
+    async def passed(*_a, **_kw):
+        return trials.Outcome(ok=True)
+
+    monkeypatch.setattr(ops, "rehearse", passed)
+    monkeypatch.setattr(ops, "_try_without_data", passed)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert result["tried"] is True
+    assert "tried on a copy that cannot reach the internet" in result["note"]
+
+
+async def test_the_end_of_an_update_after_a_copy_without_the_internet(monkeypatch):
+    """A copy did run: the end says so, that it did not pass, and why that proves nothing."""
+    _log, _copied, _said, _store, ops = updating(monkeypatch, allowlisted())
+
+    async def failed_offline(*_a, **_kw):
+        return trials.Outcome(impossible="It was tried offline.", offline="1 check failed.")
+
+    monkeypatch.setattr(ops, "rehearse", failed_offline)
+    monkeypatch.setattr(ops, "_try_without_data", failed_offline)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert result["tried"] is False
+    assert "the copy did not pass (1 check failed). This application needs" in result["note"]
+    assert "not tried" not in result["note"]
+
+
+def test_the_preview_of_an_update_asked_without_a_trial_says_so():
+    from opstend.actions import descriptions
+
+    store = Store()
+    store.put("workload", "notes", app(runtime="proxmox-lxc"))
+    params = {"workload": "notes", "images": {"web": NEW}, "untried": True, PERSON: True}
+    said = descriptions(store)["workload.update"][1]
+    assert "tried on a copy that cannot reach the internet" in said(params)
+    asked = said({**params, "skip_trial": True})
+    assert "Without a trial on a copy, as asked" in asked and "cannot reach" not in asked

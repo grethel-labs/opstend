@@ -1113,13 +1113,35 @@ def _untried(p: dict[str, Any]) -> bool:
 TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "workload.rewire")
 
 
-def _trial_gap(store: Store, p: dict[str, Any]) -> str:
-    """Why the change of this step cannot be tried on a copy, "" where it can."""
-    from opstend.workloads.backups import no_sandbox
+def _without_trial(p: dict[str, Any]) -> dict[str, bool]:
+    """A person's own "update without a trial" (`api.workloads.untried`): in Proxmox
+    containers no copy is made then (`UpdateOps.change`)."""
+    return {"without_trial": True} if _asked_without_trial(p) else {}
+
+
+def _asked_without_trial(p: dict[str, Any]) -> bool:
+    return _untried(p) and p.get("skip_trial") is True
+
+
+def _no_copy_asked(store: Store, p: dict[str, Any]) -> bool:
+    """Whether this update makes no copy because a person asked for it so."""
+    from opstend.workloads.backups import sealed_copy
     from opstend.workloads.models import Workload
 
     doc = store.get("workload", str(p.get("workload")))
-    return no_sandbox(Workload.model_validate(doc)) if doc else ""
+    return bool(doc) and _asked_without_trial(p) and sealed_copy(Workload.model_validate(doc))
+
+
+def _trial_gap(store: Store, p: dict[str, Any]) -> str:
+    """Why the change of this step cannot be tried on a copy, "" where it can."""
+    from opstend.workloads.backups import no_sandbox, yes_needed
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    if not doc:
+        return ""
+    w = Workload.model_validate(doc)
+    return no_sandbox(w) or yes_needed(w)
 
 
 def with_a_yes(store: Store, step: Step) -> Step:
@@ -1133,13 +1155,19 @@ def with_a_yes(store: Store, step: Step) -> Step:
 
 
 def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
+    from opstend.workloads.backups import unproven_goes_on
+    from opstend.workloads.models import Workload
+
     if p.get("failed") or not _trial_gap(store, p):
         return said
-    return tr(
-        "{change}. A trial on a copy is not possible for applications in Proxmox containers "
-        "yet: it is changed without one, and the backup made right before stays the way back",
+    text = tr(
+        "{change}. It is tried on a copy that cannot reach the internet first. Where that "
+        "is not possible, it is changed without a trial, and the backup made right before "
+        "stays the way back",
         change=said,
     )
+    note = unproven_goes_on(Workload.model_validate(store.get("workload", str(p.get("workload")))))
+    return f"{text}. {note}" if note else text
 
 
 def power_text(action: str, workload: str) -> str:
@@ -1249,6 +1277,16 @@ def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
     """The text of an update; of a stopped application it says that nothing starts."""
     if _is_stopped(store, p):
         text = tr("{update}. It is stopped and stays stopped", update=text)
+    if _no_copy_asked(store, p):
+        return _pause(
+            store,
+            p,
+            tr(
+                "{update}. Without a trial on a copy, as asked: the backup made right "
+                "before stays the way back",
+                update=text,
+            ),
+        )
     if _trial_gap(store, p):
         return _pause(store, p, _without_trial_said(store, p, text))
     return _pause(store, p, _untried_text(p, text))
@@ -3623,6 +3661,8 @@ def _failed_like(exc: BaseException, message: str) -> RuntimeError:
     """`message` as the error of the step, keeping what `exc` had to show."""
     if isinstance(exc, StepFailed):
         return StepFailed(message, exc.output)
+    if isinstance(exc, Untouched):
+        return Untouched(message, exc.output)
     return RuntimeError(message)
 
 
@@ -5086,10 +5126,14 @@ class LiveBackend:
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},
                     untried=_untried(p), define_only=bool(p.get("failed")),
+                    **_without_trial(p),
                 )
             )  # fmt: skip
         if action == "workload.update":
-            return dict(await ops.update(p["workload"], p["images"], untried=_untried(p)))
+            done = await ops.update(
+                p["workload"], p["images"], untried=_untried(p), **_without_trial(p)
+            )
+            return dict(done)
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":

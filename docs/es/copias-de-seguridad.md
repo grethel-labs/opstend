@@ -308,10 +308,17 @@ cambio de entorno de ejecución; la vista previa dice cuánto tiempo aproximadam
 copia automática espera a la noche. Si la copia se interrumpe, la aplicación vuelve a
 arrancar.
 
-Todavía no hay un entorno aislado y sellado para estas aplicaciones. Para ellas no se ejecuta
-ni cuenta ninguna prueba de restauración, y una actualización no se puede probar antes en una
-copia: espera a una persona y solo se hace con una copia recién tomada, que es el camino de
-vuelta.
+Una actualización se prueba primero en una copia, y la prueba de restauración funciona, en un **entorno aislado y sellado**: los contenedores de prueba no tienen tarjeta de red. LXC da a cada uno una red vacía propia y un cable a un espacio de nombres de red creado para esa prueba, que contiene un puente y nada más: ninguna interfaz del servidor, ninguna ruta, ningún reenvío. Así que se alcanzan entre ellos y nada más, aunque el cortafuegos de Proxmox esté apagado. Esto se comprueba antes y después de cada arranque; donde no se puede demostrar, no arranca nada. Un contenedor de prueba recibe su propio rango de ID, número y dirección, los límites de memoria, CPU y procesos de la aplicación, y nunca aparece en listas ni copias de seguridad. En un servidor solo corre una prueba a la vez, y ninguna si dejara al servidor escaso de memoria o disco.
+
+Los volúmenes que el adaptador deja fuera de las copias de seguridad (descargas como modelos o archivos multimedia) no se pueden leer mientras la aplicación está en marcha. En una copia aislada empiezan vacíos; si la copia falla entonces, eso tampoco es un veredicto.
+
+Una copia así **no llega a internet**, sea lo que sea que la aplicación pueda hacer:
+
+- Una aplicación sin salida se prueba como cualquier otra: si la copia falla, la actualización se detiene, y la prueba de restauración cuenta. La oferta permite entonces actualizar **sin prueba**: no se crea ninguna copia, y así se dice.
+- Una aplicación que necesita internet puede fallar solo por eso. Un fallo así no es un veredicto: el cambio sigue adelante y la tarea dice que se probó sin salida a internet. Para ella no se propone sola ninguna prueba de restauración.
+- Si no se puede crear ninguna copia (poco sitio, un servidor con un OpsTend más antiguo), la tarea dice por qué.
+
+Por eso un cambio en una aplicación en un contenedor de Proxmox sigue esperando a una persona, que lo aprueba sabiendo que sigue sin prueba donde no es posible. La copia de seguridad hecha justo antes sigue siendo el camino de vuelta.
 
 ## Límites hoy
 

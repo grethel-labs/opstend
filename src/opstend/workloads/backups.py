@@ -40,10 +40,11 @@ from opstend.builder import trial
 from opstend.core import inflight
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
+from opstend.proxmox import lxc_seal
 from opstend.secrets import Vault
 from opstend.workloads import copying, first_start, manager, transfer
 from opstend.workloads.backends import Unknown, backend_for, publishes_on_host
-from opstend.workloads.models import NetworkPolicy, Workload, WorkloadState
+from opstend.workloads.models import Egress, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
 from opstend.workloads.plan import (
     OPSTEND,
@@ -544,12 +545,42 @@ async def restore(
         )
 
 
+# The runtimes that have a sealed sandbox. Of any other nothing counts as tried or tested.
+SANDBOXED = ("", "podman", "proxmox-lxc", "proxmox-vm", "libvirt-vm")
+
+
 def no_sandbox(w: Workload) -> str:
-    """Why `w` cannot be tried on a copy of its data, "" where it can. There is no sealed
-    sandbox for Proxmox containers yet: nothing of them counts as tried or tested."""
+    """Why `w` cannot be tried on a copy of its data, "" where it can."""
+    if w.runtime in SANDBOXED:
+        return ""
+    return tr("A trial on a copy is not possible for this kind of application yet.")
+
+
+def sealed_copy(w: Workload) -> bool:
+    """Whether a copy of `w` is one without a network card and without any way out."""
+    return w.runtime == "proxmox-lxc"
+
+
+def unproven_goes_on(w: Workload) -> str:
+    """What a person has to know before saying yes, "" where it does not apply: the copy
+    of `w` has no way out, so for an application that uses one a failure there is no
+    verdict (`_no_verdict`) and the change goes on."""
+    if not sealed_copy(w) or w.network.egress == Egress.NONE:
+        return ""
+    return tr("An application that uses the internet is also changed if it does not pass there")
+
+
+def yes_needed(w: Workload) -> str:
+    """Why a change of `w` waits for a person although it is tried on a copy first, ""
+    where it does not. The sealed sandbox of Proxmox containers has no way out and is not
+    possible everywhere (an older release on the server, too little room): a change of
+    them goes on without a trial then, so a person says yes to that when it is asked for."""
     if w.runtime != "proxmox-lxc":
         return ""
-    return tr("A trial on a copy is not possible for applications in Proxmox containers yet.")
+    return tr(
+        "Applications in Proxmox containers are tried on a copy that cannot reach the "
+        "internet. Where that is not possible, they are changed without a trial."
+    )
 
 
 def rehearsal(
@@ -776,6 +807,10 @@ async def try_out(
     of the data only; an update refused, or approved by a person without its trial). The application in operation is
     never given to the sandbox, not even to read.
     """
+    # Proxmox containers: no network card and no way out (`proxmox.lxc_seal`), so what
+    # fails there may only have failed for that, or for a server that cannot hold a copy.
+    sealed = sealed_copy(copy)
+    stage = "make"  # then "start" and "run": what a failure says depends on it
     if gap := no_sandbox(copy):
         raise RuntimeError(gap)
     # In a thread: a secret may be in OpenBao, across the network.
@@ -783,9 +818,15 @@ async def try_out(
     try:
         restored: list[dict[str, Any]] = []
         staging = Staging()
+        emptied: list[str] = []
         try:
             backend = backend_for(copy)
-            plan = backend.create_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
+            if sealed:
+                plan = backend.sealed_plan(  # type: ignore[attr-defined]
+                    copy, production.id if production else "", record.bytes if record else 0
+                )
+            else:
+                plan = backend.create_plan(copy, "127.0.0.1", [], start=False, dns=side.dns)
             try:
                 await backend.execute(plan, side.runner, vault)
             except RuntimeError as exc:
@@ -799,6 +840,10 @@ async def try_out(
                     restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
                 staging = await copy_caches(copy, production, side, pull)
+            if sealed and staging.left:
+                # They cannot be read while the application runs, and a copy without a way
+                # out downloads nothing into them: they start empty.
+                emptied, staging.left = [str(v["volume"]) for v in staging.left], []
             if staging.left and not partial:
                 raise RuntimeError(not_staged(staging.left))
             if staging.left:
@@ -806,22 +851,52 @@ async def try_out(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
                 )
             await keep_secrets(plan, side.runner, vault)  # the copy may have waited long
+            stage = "start"
             await _start(side.runner, copy)
+            stage = "run"
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
             said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
             outcome = await trial.failed(copy, side.runner, hidden, said)
             outcome.interrupted = isinstance(exc, copying.Interrupted)
+            if sealed and (stage == "make" or lxc_seal.NOT_SHOWN in str(exc)):
+                outcome.impossible = tr("No sealed copy could be made: {error}", error=said)
+            elif sealed and stage == "run":
+                # A container that does not start at all is not short of the internet.
+                _no_verdict(copy, outcome, emptied)
             return outcome
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
+        outcome.emptied = emptied
+        if sealed and not outcome.ok:
+            _no_verdict(copy, outcome, emptied)
         if inspect is not None and outcome.ok:
             # While it still runs, before everything of it is removed (probes of a review).
             outcome.inspected = await inspect(copy, side.runner)
         return outcome
     finally:
         await trial.discard(copy, side.runner)
+
+
+def _no_verdict(copy: Workload, outcome: trial.Outcome, emptied: list[str]) -> None:
+    """A sealed copy that did not pass without what the application has, the way out or
+    its downloads: that says nothing about the application."""
+    reason = outcome.error or tr("the copy did not start")
+    if copy.network.egress != Egress.NONE:
+        outcome.offline = reason
+        outcome.impossible = tr(
+            "It was tried without a way to the internet and did not pass: {reason}. With "
+            "the internet it may well work.",
+            reason=reason,
+        )
+    elif emptied:
+        outcome.impossible = tr(
+            "It was tried with empty volumes for downloads ({volumes}) and did not pass: "
+            "{reason}. With them it may well work.",
+            volumes=", ".join(emptied),
+            reason=reason,
+        )
 
 
 async def rehearse(

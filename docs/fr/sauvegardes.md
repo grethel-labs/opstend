@@ -322,10 +322,17 @@ application **reste donc arrêtée pendant toute la copie** d'une sauvegarde ou 
 d'environnement d'exécution ; l'aperçu indique pour combien de temps environ. Sa première
 sauvegarde automatique attend la nuit. Si la copie s'interrompt, l'application est redémarrée.
 
-Il n'existe pas encore de bac à sable étanche pour ces applications. Aucun test de
-restauration n'est lancé ni compté pour elles, et une mise à jour ne peut pas être essayée
-d'abord sur une copie : elle attend une personne et ne s'exécute qu'avec une sauvegarde faite
-juste avant, qui est le moyen de revenir en arrière.
+Une mise à jour est d'abord essayée sur une copie, et le test de restauration fonctionne, dans un **bac à sable étanche** : les conteneurs d'essai n'ont pas de carte réseau. LXC donne à chacun un réseau vide à lui et un câble vers un espace de noms réseau créé pour cet essai, qui contient un pont et rien d'autre : aucune interface du serveur, aucune route, aucun transfert. Ils se joignent donc entre eux et rien d'autre, même si le pare-feu Proxmox est désactivé. Cela est vérifié avant et après chaque démarrage ; si on ne peut pas le montrer, rien ne démarre. Un conteneur d'essai reçoit sa propre plage d'identifiants, son numéro et son adresse, les limites de mémoire, de processeur et de processus de l'application, et n'apparaît jamais dans les listes ni les sauvegardes. Un seul essai tourne à la fois sur un serveur, et aucun s'il laissait le serveur à court de mémoire ou de disque.
+
+Les volumes que l'adaptateur exclut des sauvegardes (des téléchargements comme des modèles ou des médias) ne peuvent pas être lus pendant que l'application tourne. Dans une copie isolée, ils démarrent vides ; si la copie échoue alors, ce n'est pas non plus un verdict.
+
+Une telle copie **n'atteint pas internet**, quels que soient les droits de l'application :
+
+- Une application sans sortie est essayée comme les autres : si la copie échoue, la mise à jour s'arrête, et le test de restauration compte. L'offre propose alors de mettre à jour **sans essai** : aucune copie n'est créée, et c'est dit clairement.
+- Une application qui a besoin d'internet peut échouer pour cette seule raison. Un tel échec n'est pas un verdict : la modification se poursuit, et la tâche dit que l'essai s'est fait sans accès à internet. Aucun test de restauration n'est proposé d'office pour elle.
+- Si aucune copie ne peut être créée (pas assez de place, un serveur avec un OpsTend plus ancien), la tâche dit pourquoi.
+
+C'est pourquoi la modification d'une application dans un conteneur Proxmox attend toujours une personne, qui l'approuve en sachant qu'elle se poursuit sans essai là où il n'est pas possible. La sauvegarde faite juste avant reste le moyen de revenir en arrière.
 
 ## Limites aujourd'hui
 

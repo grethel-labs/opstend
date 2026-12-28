@@ -32,7 +32,7 @@ from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, StepFailed, TookBack, Untouched
+from opstend.core.jobs import NOTE, TookBack, Untouched
 from opstend.core.models import NodeState
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
@@ -105,6 +105,51 @@ def versions(images: dict[str, str]) -> str:
 
 # States only a job at work gives an application.
 _LEFT_HALF_WAY = frozenset({"updating", "moving", "deploying"})
+
+
+def _trial_said(
+    done: str,
+    no_trial: str,
+    sealed: bool,
+    *,
+    unproven: bool = False,
+    offline: str = "",
+    stopped: bool = False,
+) -> str:
+    """What a person reads at the end about the trial, "" where `done` says it all. A trial
+    in a sealed copy is named: it had no way to the internet."""
+    if no_trial:
+        if stopped:
+            return ""
+        if offline:
+            return tr(
+                "{done} It was tried on a copy without the internet first; the copy did not "
+                "pass ({reason}). This application needs the internet, so that says nothing "
+                "certain, and it was updated as approved.",
+                done=done,
+                reason=offline.rstrip("."),
+            )
+        if unproven:  # there was a copy, and what it showed does not count
+            return tr(
+                "{done} No trial on a copy showed that it works; it was changed as a person "
+                "approved: {why}",
+                done=done,
+                why=no_trial,
+            )
+        return tr(
+            "{done} It was not tried on a copy first, as a person approved: {why}",
+            done=done,
+            why=no_trial,
+        )
+    if not sealed:
+        return ""
+    return tr("{done} It was tried on a copy that cannot reach the internet first.", done=done)
+
+
+def _noted(result: dict[str, Any], note: str) -> dict[str, Any]:
+    if note:
+        result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
+    return result
 
 
 class UpdateOps(BackupOps):
@@ -213,8 +258,9 @@ class UpdateOps(BackupOps):
         *,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
+        without_trial: bool = False,
     ) -> dict[str, Any]:
-        """Update to `images`, tried on a copy first. `untried`: see `change`. `only_try`:
+        """Update to `images`, tried on a copy first. `untried`, `without_trial`: see `change`. `only_try`:
         a review (`workloads.reviews`): only the copy, see `change`."""
         current = self.updatable(workload_id)
         built, pulled = await self._from_source(current, images)
@@ -253,6 +299,8 @@ class UpdateOps(BackupOps):
             untried=untried,
             only_try=only_try,
             inspect=inspect,
+            without_trial=without_trial,
+            blocks=True,
         )
         if not only_try:
             await self._installed(current.id, images)
@@ -270,6 +318,7 @@ class UpdateOps(BackupOps):
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
         define_only: bool = False,
+        without_trial: bool = False,
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -358,6 +407,8 @@ class UpdateOps(BackupOps):
                 untried=untried,
                 only_try=only_try,
                 inspect=inspect,
+                without_trial=without_trial,
+                blocks=True,
             )
         except Exception:
             for secret_id in made.values():
@@ -570,6 +621,8 @@ class UpdateOps(BackupOps):
         untried: bool = False,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
+        without_trial: bool = False,
+        blocks: bool = False,
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
@@ -581,6 +634,11 @@ class UpdateOps(BackupOps):
         a second time) cannot be tried. Then nothing changes, and `failed` hears that no
         trial was possible, unless `untried`: a person approved the change without its
         trial (`jobs.PERSON`). The backup right before the switch stays the way back.
+
+        In Proxmox containers, `without_trial` (the button of that name, pressed by a
+        person) makes no copy at all. A sealed copy that did not pass stops an update
+        (`blocks`); other changes have no such button, so they go on and say so. The backup
+        right before is the way back.
 
         `only_try` (a review): the copy only, and nothing else changes. `inspect` runs
         while the copy is up (probes). Returns `{"outcome", "no_trial"}`; `failed` is not
@@ -608,6 +666,9 @@ class UpdateOps(BackupOps):
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
         gap = backups.no_sandbox(current)
+        sealed = backups.sealed_copy(current)
+        if sealed and without_trial and untried and not only_try:
+            gap = tr("It was asked for without a trial.")
 
         proof: Backup | None = None
         # Without a trial a copy is only the way back of a stopped application: a running
@@ -633,12 +694,22 @@ class UpdateOps(BackupOps):
             if proof is not None and not only_try:
                 await self.discard(proof.id)
             await failed(i18n.said(exc), False)
-            raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
+            raise Untouched(not_on_copy(i18n.said(exc))) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
         no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
+        unproven = bool(outcome.impossible)
+        offline = outcome.offline if blocks else ""  # an update is told in its own words
+        if outcome.impossible:  # nothing was proven either way: `no_trial` says so
+            no_trial, outcome = outcome.impossible, trials.Outcome(ok=True)
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
+        if sealed and not blocks and untried and not outcome.ok:
+            unproven = True
+            no_trial = tr(
+                "The trial on a sealed copy did not pass: {reason}", reason=explain(outcome)
+            )
+            outcome = trials.Outcome(ok=True)
         if no_trial and not untried:
             await failed(no_trial, True)
             raise RuntimeError(
@@ -649,20 +720,25 @@ class UpdateOps(BackupOps):
             )
         if not outcome.ok:
             reason = explain(outcome)
-            await failed(reason, False)
-            raise StepFailed(not_on_copy(reason), {"trial": self._kept(outcome, target)})
+            await failed(reason, sealed)  # sealed: offers "Update without a trial"
+            raise Untouched(not_on_copy(reason), {"trial": self._kept(outcome, target)})
         if no_trial:
             log.info("%s changes without a trial on a copy, as approved: %s", current.id, no_trial)
 
         if stopped:
             await self._switch_stopped(current, target, done, failed)
             await self.prune(target)
-            return {
-                "backup": proof.id if proof else None,
-                "tried": not no_trial,
-                "not_staged": outcome.not_staged,
-                **self.kept_here(proof),
-            }
+            return _noted(
+                {
+                    "backup": proof.id if proof else None,
+                    "tried": not no_trial,
+                    "not_staged": outcome.not_staged,
+                    **self.kept_here(proof),
+                },
+                _trial_said(
+                    done, no_trial, sealed, unproven=unproven, offline=offline, stopped=True
+                ),
+            )
         final: Backup | None = None
         switching = False
         # While it still runs: what cannot be downloaded changes nothing.
@@ -717,14 +793,8 @@ class UpdateOps(BackupOps):
             "not_staged": outcome.not_staged,
             **self.kept_here(final),
         }
-        if no_trial:
-            note = tr(
-                "{done} It was not tried on a copy first, as a person approved: {why}",
-                done=done,
-                why=no_trial,
-            )
-            result[NOTE] = joined([note, result[NOTE]], " ") if NOTE in result else note
-        return result
+        said = _trial_said(done, no_trial, sealed, unproven=unproven, offline=offline)
+        return _noted(result, said)
 
     async def _start_again(self, current: Workload, side: Side) -> None:
         """Start what a change that did not begin had stopped."""

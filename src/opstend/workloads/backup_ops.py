@@ -19,7 +19,7 @@ from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job
+from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job, Untouched
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
@@ -869,8 +869,7 @@ class BackupOps:
             "staged": outcome.staged,
             "not_staged": outcome.not_staged,
         }
-        if not test.started:
-            result[NOTE] = test.detail
+        result[NOTE] = test.detail  # what the test showed, and what was not as in operation
         return result
 
     async def verify(self, backup_id: str) -> RestoreTest:
@@ -889,8 +888,24 @@ class BackupOps:
             raise RuntimeError(gap)
         self.restore_checks(snapshot)
         outcome = await self.rehearse(record, snapshot, partial=True)
+        if outcome.impossible:  # neither passed nor failed: nothing is noted
+            raise Untouched(outcome.impossible)
         side = self.side(w.host_id or "")[0]
         detail = backups.partly(outcome) if outcome.not_staged else explain(outcome)
+        if outcome.emptied and outcome.ok:
+            detail = tr(
+                "The application started on the data of the backup and passed its checks. "
+                "Volumes for downloads started empty: {volumes}.",
+                volumes=", ".join(outcome.emptied),
+            )
+        elif outcome.ok and not outcome.not_staged:
+            detail = tr("The application started on the data of the backup and passed its checks.")
+        elif outcome.emptied:
+            detail = tr(
+                "{result} Volumes for downloads started empty: {volumes}.",
+                result=detail,
+                volumes=", ".join(outcome.emptied),
+            )
         test = RestoreTest(
             ok=outcome.ok,
             detail=detail,
@@ -900,10 +915,8 @@ class BackupOps:
         record.restore_test = test
         test.remember_texts("detail")
         await self.save(record)
-        if not outcome.ok:
-            raise RuntimeError(
-                tr("The backup could not be restored: {reason}", reason=detail or "–")
-            )
+        if not outcome.ok:  # a test changes nothing in the application
+            raise Untouched(tr("The backup could not be restored: {reason}", reason=detail or "–"))
         if outcome.not_staged:
             log.info("restore test of %s: data only: %s", record.id, detail)
         return test, outcome

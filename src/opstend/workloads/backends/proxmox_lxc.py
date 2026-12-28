@@ -22,7 +22,9 @@ import asyncio
 import base64
 import contextlib
 import json
+import logging
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -52,6 +54,8 @@ HOST_KIND = "lxc_host"  # store: what a Proxmox host last said about containers 
 STORED_PREFIX = "@stored:"
 HASHED_PREFIX = "@stored-hash:"  # the same, handed over as its hash (`workloads.hashed`)
 SYSTEM = "opstend-"  # the prefix of what Podman calls a secret (`opstend-<id>-<name>`)
+
+logger = logging.getLogger(__name__)
 
 
 class LxcError(RuntimeError):
@@ -533,6 +537,15 @@ class ProxmoxLxcBackend:
             ),
         ]
 
+    def sealed_plan(self, w: Workload, of: str, data_bytes: int) -> list[Command]:
+        """`create_plan` for a trial: containers without a network card, in the server's
+        sealed sandbox (`proxmox.lxc_seal`), never started with the server. A server with
+        an older release refuses it, and makes nothing."""
+        fetch, make = self.create_plan(w, "127.0.0.1", [], start=False, restart="no")
+        payload = {**json.loads(make.stdin_text or "{}"), "sealed": True, "of": of,
+                   "data_bytes": data_bytes, "hosts": {}}  # fmt: skip
+        return [fetch, replace(make, stdin_text=json.dumps(payload))]
+
     def removal_plan(self, w: Workload, purge_data: bool = False) -> list[Command]:
         request = {"action": "destroy", "workload": w.id, "purge": purge_data}
         remember = []
@@ -595,6 +608,11 @@ class ProxmoxLxcBackend:
                 continue  # an older release on the server fetches while it makes them
             if result.code != 0 and cmd.check:
                 raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
+            if payload.get("action") == "destroy" and '"changed"' in (result.stdout or ""):
+                logger.error(
+                    "after a trial, data volumes are not as before it: %s",
+                    result.stdout.strip()[-500:],
+                )
             if result.code == 0 and payload.get("action") == "deploy":
                 await self.make_firewalls(result.stdout, str(payload["workload"]), runner)
             done.append(cmd.argv)

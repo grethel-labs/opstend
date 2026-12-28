@@ -274,6 +274,9 @@ token or by a link in a message: only a person signed in to OpsTend can approve 
 backups before the update (step 1 and step 3) and going back on failure (step 5) stay as
 they are. Where the downloads fit by the time it runs, the trial runs all the same.
 
+**Proxmox containers** are tried on a copy that cannot reach the internet, and their
+updates wait for a person ([how](backups.md#applications-in-proxmox-containers)).
+
 **The data stays the application's to write.** Every container runs in a user namespace
 of its own (`--userns=auto`), and its files belong to host IDs of the range Podman gave
 it. A container made again (an update, going back, a stop and start, a rebuild) may get

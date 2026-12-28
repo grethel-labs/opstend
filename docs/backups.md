@@ -281,9 +281,34 @@ application therefore **stands for the whole copy** of a backup or of a change o
 the preview says for about how long. Its first automatic backup waits for the night. If the
 copy breaks off, the application is started again.
 
-There is no sealed sandbox for these applications yet. No restore test runs or counts for
-them, and an update cannot be tried on a copy first: it waits for a person, and only goes
-ahead with a fresh backup from right before, which is the way back.
+An update is tried on a copy first, and the restore test works, in a **sealed sandbox**:
+the trial containers have no network card. LXC gives each an empty network of its own and
+one cable into a network namespace made for that trial, which holds a bridge and nothing
+else: no interface of the server, no route, no forwarding. So they reach each other and
+nothing else, also where the Proxmox firewall is off. This is checked before and after each
+start; where it cannot be shown, nothing starts. A trial container gets an ID range, a
+number and an address of its own, the memory, CPU and process limits of the application,
+and it never appears in lists or backups. Only one trial runs on a server at a time, and
+none where it would leave the server short of memory or disk space.
+
+Volumes the adapter leaves out of backups (downloads such as models or media) cannot be
+read while the application runs. In a sealed copy they start empty; a copy that then fails
+is no verdict either.
+
+Such a copy **cannot reach the internet**, whatever the application may:
+
+- An application without a way out is tried like any other: a copy that fails stops the
+  update, and the restore test counts. The offer then has **Update without a trial**,
+  which makes no copy at all and says so.
+- One that needs the internet may fail only for that. Such a failure is no verdict: the
+  change goes on, and the job says that it was tried without a way to the internet. No restore test is proposed
+  for it by itself.
+- Where no copy can be made (too little room, a server with an older release of OpsTend),
+  the job says why.
+
+Because of this, a change of an application in a Proxmox container still waits for a
+person, who approves it knowing that it goes on without a trial where none is possible.
+The backup right before stays the way back.
 
 ## Limits today
 

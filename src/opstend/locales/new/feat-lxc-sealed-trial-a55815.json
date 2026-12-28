@@ -1,0 +1,116 @@
+{
+ "A backup first, then a trial on a copy that cannot reach the internet. Where that is not possible, it is changed without one. If the change fails, the application goes back to how it was.": {
+  "de": "Zuerst eine Sicherung, dann eine Probe an einer Kopie, die das Internet nicht erreicht. Wo das nicht möglich ist, wird ohne Probe geändert. Scheitert die Änderung, geht die Anwendung zum vorherigen Stand zurück.",
+  "es": "Primero una copia de seguridad y después una prueba en una copia que no llega a internet. Donde eso no es posible, se cambia sin prueba. Si el cambio falla, la aplicación vuelve a como estaba.",
+  "fr": "D'abord une sauvegarde, puis un essai sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, la modification se fait sans essai. Si elle échoue, l'application revient à son état précédent.",
+  "it": "Prima un backup, poi una prova su una copia che non raggiunge internet. Dove non è possibile, si modifica senza prova. Se la modifica fallisce, l'applicazione torna com'era."
+ },
+ "A backup first, then the change, without a trial on a copy, as you asked. If it fails, the application goes back to how it was.": {
+  "de": "Zuerst eine Sicherung, dann die Änderung, ohne Probe an einer Kopie, wie von dir verlangt. Scheitert sie, geht die Anwendung zum vorherigen Stand zurück.",
+  "es": "Primero una copia de seguridad y después el cambio, sin prueba en una copia, como pediste. Si falla, la aplicación vuelve a como estaba.",
+  "fr": "D'abord une sauvegarde, puis la modification, sans essai sur une copie, comme vous l'avez demandé. Si elle échoue, l'application revient à son état précédent.",
+  "it": "Prima un backup, poi la modifica, senza prova su una copia, come hai richiesto. Se fallisce, l'applicazione torna com'era."
+ },
+ "A trial on a copy is not possible for this kind of application yet.": {
+  "de": "Für diese Art von Anwendung ist eine Probe an einer Kopie noch nicht möglich.",
+  "es": "Para este tipo de aplicación todavía no es posible probar en una copia.",
+  "fr": "Pour ce type d'application, un essai sur une copie n'est pas encore possible.",
+  "it": "Per questo tipo di applicazione non è ancora possibile una prova su una copia."
+ },
+ "An application that uses the internet is also changed if it does not pass there": {
+  "de": "Eine Anwendung, die das Internet nutzt, wird auch geändert, wenn sie dort nicht besteht",
+  "es": "Una aplicación que usa internet se modifica también si allí no supera la prueba",
+  "fr": "Une application qui utilise internet est modifiée même si elle n'y réussit pas",
+  "it": "Un'applicazione che usa internet viene modificata anche se lì non supera la prova"
+ },
+ "Applications in Proxmox containers are tried on a copy that cannot reach the internet. Where that is not possible, they are changed without a trial.": {
+  "de": "Anwendungen in Proxmox-Containern werden an einer Kopie erprobt, die das Internet nicht erreicht. Wo das nicht möglich ist, werden sie ohne Probe geändert.",
+  "es": "Las aplicaciones en contenedores de Proxmox se prueban en una copia que no llega a internet. Donde eso no es posible, se cambian sin prueba.",
+  "fr": "Les applications en conteneurs Proxmox sont essayées sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, elles sont modifiées sans essai.",
+  "it": "Le applicazioni in container Proxmox vengono provate su una copia che non raggiunge internet. Dove non è possibile, vengono modificate senza prova."
+ },
+ "It was asked for without a trial.": {
+  "de": "Die Änderung wurde ohne Probe verlangt.",
+  "es": "Se pidió sin prueba.",
+  "fr": "La modification a été demandée sans essai.",
+  "it": "È stata richiesta senza prova."
+ },
+ "It was tried with empty volumes for downloads ({volumes}) and did not pass: {reason}. With them it may well work.": {
+  "de": "Die Probe lief mit leeren Volumes für Downloads ({volumes}) und bestand nicht: {reason}. Mit ihnen kann es durchaus funktionieren.",
+  "es": "Se probó con volúmenes de descargas vacíos ({volumes}) y no superó la prueba: {reason}. Con ellos puede que funcione.",
+  "fr": "L'essai s'est fait avec des volumes de téléchargements vides ({volumes}) et a échoué : {reason}. Avec eux, cela peut très bien fonctionner.",
+  "it": "La prova è avvenuta con volumi dei download vuoti ({volumes}) e non è riuscita: {reason}. Con essi potrebbe funzionare."
+ },
+ "It was tried without a way to the internet and did not pass: {reason}. With the internet it may well work.": {
+  "de": "Die Probe lief ohne Weg ins Internet und bestand nicht: {reason}. Mit Internet kann es durchaus funktionieren.",
+  "es": "Se probó sin salida a internet y no superó la prueba: {reason}. Con internet puede que funcione.",
+  "fr": "L'essai s'est fait sans accès à internet et a échoué : {reason}. Avec internet, cela peut très bien fonctionner.",
+  "it": "La prova è avvenuta senza accesso a internet e non è riuscita: {reason}. Con internet potrebbe funzionare."
+ },
+ "No sealed copy could be made: {error}": {
+  "de": "Es ließ sich keine abgeschottete Kopie anlegen: {error}",
+  "es": "No se pudo crear una copia aislada: {error}",
+  "fr": "Impossible de créer une copie isolée : {error}",
+  "it": "Non è stato possibile creare una copia isolata: {error}"
+ },
+ "The application started on the data of the backup and passed its checks.": {
+  "de": "Die Anwendung startete mit den Daten des Backups und bestand ihre Prüfungen.",
+  "es": "La aplicación arrancó con los datos de la copia de seguridad y superó sus comprobaciones.",
+  "fr": "L'application a démarré avec les données de la sauvegarde et a réussi ses vérifications.",
+  "it": "L'applicazione si è avviata con i dati del backup e ha superato i suoi controlli."
+ },
+ "The application started on the data of the backup and passed its checks. Volumes for downloads started empty: {volumes}.": {
+  "de": "Die Anwendung startete mit den Daten des Backups und bestand ihre Prüfungen. Volumes für Downloads starteten leer: {volumes}.",
+  "es": "La aplicación arrancó con los datos de la copia de seguridad y superó sus comprobaciones. Los volúmenes de descargas empezaron vacíos: {volumes}.",
+  "fr": "L'application a démarré avec les données de la sauvegarde et a réussi ses vérifications. Les volumes de téléchargements ont démarré vides : {volumes}.",
+  "it": "L'applicazione si è avviata con i dati del backup e ha superato i controlli. I volumi dei download sono partiti vuoti: {volumes}."
+ },
+ "The trial on a sealed copy did not pass: {reason}": {
+  "de": "Die Probe an einer abgeschotteten Kopie bestand nicht: {reason}",
+  "es": "La prueba en una copia aislada no se superó: {reason}",
+  "fr": "L'essai sur une copie isolée a échoué : {reason}",
+  "it": "La prova su una copia isolata non è riuscita: {reason}"
+ },
+ "the copy did not start": {
+  "de": "die Kopie ist nicht gestartet",
+  "es": "la copia no arrancó",
+  "fr": "la copie n'a pas démarré",
+  "it": "la copia non si è avviata"
+ },
+ "{change}. It is tried on a copy that cannot reach the internet first. Where that is not possible, it is changed without a trial, and the backup made right before stays the way back": {
+  "de": "{change}. Zuerst wird an einer Kopie erprobt, die das Internet nicht erreicht. Wo das nicht möglich ist, wird ohne Probe geändert, und die direkt davor erstellte Sicherung bleibt der Weg zurück",
+  "es": "{change}. Primero se prueba en una copia que no llega a internet. Donde eso no es posible, se cambia sin prueba, y la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
+  "fr": "{change}. L'essai se fait d'abord sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, la modification se fait sans essai, et la sauvegarde faite juste avant reste le moyen de revenir en arrière",
+  "it": "{change}. Prima si prova su una copia che non raggiunge internet. Dove non è possibile, si modifica senza prova, e il backup fatto subito prima resta la via per tornare indietro"
+ },
+ "{done} It was tried on a copy that cannot reach the internet first.": {
+  "de": "{done} Vorher wurde an einer Kopie erprobt, die das Internet nicht erreicht.",
+  "es": "{done} Antes se probó en una copia que no llega a internet.",
+  "fr": "{done} L'essai a d'abord été fait sur une copie qui n'atteint pas internet.",
+  "it": "{done} Prima è stato provato su una copia che non raggiunge internet."
+ },
+ "{done} It was tried on a copy without the internet first; the copy did not pass ({reason}). This application needs the internet, so that says nothing certain, and it was updated as approved.": {
+  "de": "{done} Vorher an einer Kopie ohne Internet geprobt; sie bestand nicht ({reason}). Weil diese Anwendung das Internet braucht, sagt das nichts Sicheres, und es wurde wie freigegeben aktualisiert.",
+  "es": "{done} Antes se probó en una copia sin internet; no superó la prueba ({reason}). Como esta aplicación necesita internet, eso no dice nada seguro, y se actualizó como se aprobó.",
+  "fr": "{done} Un essai a d'abord eu lieu sur une copie sans internet ; elle n'a pas réussi ({reason}). Cette application ayant besoin d'internet, cela ne dit rien de sûr, et la mise à jour a été faite comme approuvé.",
+  "it": "{done} Prima è stata fatta una prova su una copia senza internet; non l'ha superata ({reason}). Poiché questa applicazione ha bisogno di internet, ciò non dice nulla di certo, ed è stata aggiornata come approvato."
+ },
+ "{done} No trial on a copy showed that it works; it was changed as a person approved: {why}": {
+  "de": "{done} Keine Probe an einer Kopie hat gezeigt, dass es funktioniert; geändert wurde es, wie eine Person freigegeben hat: {why}",
+  "es": "{done} Ninguna prueba en una copia demostró que funciona; se modificó como aprobó una persona: {why}",
+  "fr": "{done} Aucun essai sur une copie n'a montré que cela fonctionne ; la modification a été faite comme une personne l'a approuvé : {why}",
+  "it": "{done} Nessuna prova su una copia ha dimostrato che funziona; è stato modificato come approvato da una persona: {why}"
+ },
+ "{result} Volumes for downloads started empty: {volumes}.": {
+  "de": "{result} Volumes für Downloads starteten leer: {volumes}.",
+  "es": "{result} Los volúmenes de descargas empezaron vacíos: {volumes}.",
+  "fr": "{result} Les volumes de téléchargements ont démarré vides : {volumes}.",
+  "it": "{result} I volumi dei download sono partiti vuoti: {volumes}."
+ },
+ "{update}. Without a trial on a copy, as asked: the backup made right before stays the way back": {
+  "de": "{update}. Ohne Probe an einer Kopie, wie verlangt: Die direkt davor erstellte Sicherung bleibt der Weg zurück",
+  "es": "{update}. Sin prueba en una copia, como se pidió: la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
+  "fr": "{update}. Sans essai sur une copie, comme demandé : la sauvegarde faite juste avant reste le moyen de revenir en arrière",
+  "it": "{update}. Senza prova su una copia, come richiesto: il backup fatto subito prima resta la via per tornare indietro"
+ }
+}

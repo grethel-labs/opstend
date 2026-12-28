@@ -65,7 +65,13 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes, no_sandbox
+from opstend.workloads.backups import (
+    Backup,
+    data_volumes,
+    sealed_copy,
+    unproven_goes_on,
+    yes_needed,
+)
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -230,22 +236,33 @@ class DeployFromSpec(BaseModel):
     secrets: dict[str, str] = Field(default_factory=dict)
 
 
-def tried_reason(w: Workload, said: str) -> str:
-    """`said` of a trial on a copy, unless none is possible for this application."""
-    if not no_sandbox(w):
+def tried_reason(w: Workload, said: str, without_trial: bool = False) -> str:
+    """`said` of a trial on a copy, with what is different in Proxmox containers."""
+    if without_trial and sealed_copy(w):
+        return tr(
+            "A backup first, then the change, without a trial on a copy, as you asked. If "
+            "it fails, the application goes back to how it was."
+        )
+    if not yes_needed(w):
         return said
-    return tr(
-        "A backup first. A trial on a copy beforehand is not possible for applications in "
-        "Proxmox containers yet. If the change fails, the application goes back to how it was."
+    text = tr(
+        "A backup first, then a trial on a copy that cannot reach the internet. Where that "
+        "is not possible, it is changed without one. If the change fails, the application "
+        "goes back to how it was."
     )
+    note = unproven_goes_on(w)
+    return f"{text} {note}." if note else text
 
 
 def untried(step: Step) -> Step:
     """An update step a person allowed to run without its trial on a copy, when none is
-    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`)."""
+    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`).
+    `skip_trial`: the person asked for it, so in a Proxmox container no copy is made
+    (`UpdateOps.change`)."""
     if step.action != "workload.update":
         return step
-    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
+    params = {**step.params, "untried": True, "skip_trial": True, PERSON: True}
+    return step.model_copy(update={"params": params})
 
 
 def routes(
@@ -2343,6 +2360,7 @@ def routes(
                             tr(
                                 "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
                             ),
+                            body.allow_without_trial,
                         ),
                     ]
                 ),
@@ -2363,6 +2381,7 @@ def routes(
                     tr(
                         "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
                     ),
+                    body.allow_without_trial,
                 ),
             )
         if body.action == "backup":
