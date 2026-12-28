@@ -466,6 +466,17 @@ async def create(
     return record
 
 
+def stood_said(record: Backup) -> str:
+    """How long the application stood for its backup, "" where it was not stopped for it."""
+    if not record.downtime_s:
+        return ""
+    return trn(
+        "It stood for {count} second for the backup.",
+        "It stood for {count} seconds for the backup.",
+        count=max(1, round(record.downtime_s)),
+    )
+
+
 async def delete(record: Backup, runner: Runner, key: str = "") -> None:
     """Remove a backup from the host that keeps it: its files, and any snapshot of it in
     the repository there (also of one that was cut off, or brought back from outside).

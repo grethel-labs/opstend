@@ -2637,3 +2637,17 @@ async def test_a_restore_leaves_a_stopped_application_stopped(monkeypatch, faili
     last = max(i for i, line in enumerate(log) if "podman start" in line)
     assert [line for line in log[last:] if "podman stop" in line], log[last:]
     assert [line for line in log[last:] if "--restart=no" in line], log[last:]
+
+
+@pytest.mark.parametrize(
+    ("downtime", "said"),
+    [
+        (0, ""),  # it was not stopped for the backup
+        (0.4, "It stood for 1 second for the backup."),
+        (3.5, "It stood for 4 seconds for the backup."),
+    ],
+)
+def test_a_person_reads_how_long_the_application_stood(downtime, said):
+    record = new_record(app())
+    record.downtime_s = downtime
+    assert str(backups.stood_said(record)) == said
