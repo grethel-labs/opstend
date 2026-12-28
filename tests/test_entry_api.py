@@ -1010,3 +1010,15 @@ def test_opening_a_publication_asks_the_same_as_publishing_it(client, monkeypatc
     finish(client, client.post("/api/publications", json=management))
     r = client.put("/api/publications/pub-gw-workshop-example/access", json={"access": []})
     assert r.status_code == 422 and "only the port for API keys" in r.text
+
+
+def test_the_job_for_network_rules_says_what_is_published(client):
+    published = names(client)["status.workshop.example"]["workload_id"]
+    shown = client.get(f"/api/workloads/{published}").json()["workload"]
+    response = client.put(
+        f"/api/workloads/{published}/network",
+        json={"network": shown["network"], "connections": shown["connections"]},
+    )
+    assert response.status_code == 200, response.text
+    reason = response.json()["reason"]
+    assert "status.workshop.example" in reason and "nothing is published" not in reason
