@@ -594,6 +594,9 @@ def main(argv: list[str] | None = None) -> int:
 
         forwards = forward.Forwards.model_validate_json(sys.stdin.read(256 * 1024))
         try:
+            if forwards.look:
+                print(json.dumps({"bridged": hostside.bridged(forwards.forwards)}))
+                return 0
             applied = hostside.apply_forwards(forwards)
         except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
             print(getattr(exc, "stderr", None) or exc, file=sys.stderr)
