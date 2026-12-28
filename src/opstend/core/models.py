@@ -507,6 +507,8 @@ class PublicationStatus(Localized):
     target_reached: bool | None = None
     target_unreached: Literal["", "timeout", "refused", "no_route"] = ""
     error: str = ""
+    # Good to know about a publication that works, only not for everyone.
+    note: str = ""
 
 
 class Publication(Stored):

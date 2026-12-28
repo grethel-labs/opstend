@@ -100,10 +100,20 @@ async def test_the_page_keeps_saying_it():
     await publish(w)
     await service.observe(w.ctx, force=True)
     [pub] = service.publications(w.store)
-    assert "From the local network of" in pub.status.error
+    assert "From the local network of" in pub.status.note and not pub.status.error
 
 
 @pytest.mark.parametrize("lost,knows", [([], True), (["tcp 2301"], False)])
 async def test_nothing_is_said_where_it_answers_or_the_host_cannot_tell(lost, knows):
     result = await publish(world(lost, knows=knows))
     assert "local network of" not in result.get("note", "")
+
+
+async def test_a_host_is_asked_once_in_a_round():
+    w = world(["tcp 2301"])
+    await publish(w)
+    asked: dict[str, list[str]] = {}
+    [pub] = service.publications(w.store)
+    assert await service.out_of_reach(w.ctx, pub, asked)
+    w.hosts.run = None  # asking again would fail
+    assert await service.out_of_reach(w.ctx, pub, asked)
