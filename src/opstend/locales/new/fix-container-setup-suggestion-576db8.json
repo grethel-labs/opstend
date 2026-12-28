@@ -17,6 +17,12 @@
   "fr": "Dernière adresse pour les conteneurs",
   "it": "Ultimo indirizzo per i container"
  },
+ "Look at the server again": {
+  "de": "Server erneut ansehen",
+  "es": "Revisar el servidor de nuevo",
+  "fr": "Examiner à nouveau le serveur",
+  "it": "Controlla di nuovo il server"
+ },
  "Looking at the server…": {
   "de": "Der Server wird angesehen…",
   "es": "Revisando el servidor…",
@@ -59,6 +65,12 @@
   "fr": "Ouvrir le pare-feu Proxmox",
   "it": "Apri il firewall di Proxmox"
  },
+ "OpsTend asks this server what it offers for containers.": {
+  "de": "OpsTend fragt diesen Server, was er für Container bietet.",
+  "es": "OpsTend pregunta a este servidor qué ofrece para contenedores.",
+  "fr": "OpsTend demande à ce serveur ce qu'il offre pour les conteneurs.",
+  "it": "OpsTend chiede a questo server cosa offre per i container."
+ },
  "OpsTend could not read the network of this server: it needs a bridge with an address and a gateway.": {
   "de": "OpsTend konnte das Netz dieses Servers nicht lesen: Er braucht eine Bridge mit Adresse und Gateway.",
   "es": "OpsTend no pudo leer la red de este servidor: necesita un puente con una dirección y una puerta de enlace.",
@@ -76,6 +88,12 @@
   "es": "OpsTend revisa la red y los almacenamientos de este servidor.",
   "fr": "OpsTend examine le réseau et les stockages de ce serveur.",
   "it": "OpsTend controlla la rete e gli archivi di questo server."
+ },
+ "Set up Proxmox containers": {
+  "de": "Proxmox-Container einrichten",
+  "es": "Configurar contenedores de Proxmox",
+  "fr": "Configurer les conteneurs Proxmox",
+  "it": "Configura i container Proxmox"
  },
  "Set up containers": {
   "de": "Container einrichten",

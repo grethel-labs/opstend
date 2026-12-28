@@ -160,7 +160,12 @@ async def test_settings_made_in_the_meantime_are_not_overwritten(
             written.append(settings)
 
     monkeypatch.setattr(proxmox_lxc, "backend", lambda _cfg: Backend())
-    live: Any = SimpleNamespace(linux={"h": SimpleNamespace(runner=None)})
+    stored: list[dict[str, Any]] = []
+
+    async def write(op: dict[str, Any]) -> None:
+        stored.append(op)
+
+    live: Any = SimpleNamespace(linux={"h": SimpleNamespace(runner=None)}, write=write)
     job = actions.LiveBackend._containers_configure(live, {"host": "h", "settings": SETTINGS})
     if there is None:
         await job
@@ -168,3 +173,5 @@ async def test_settings_made_in_the_meantime_are_not_overwritten(
         with pytest.raises(RuntimeError, match="left as they are"):
             await job
     assert written == ([SETTINGS] if there is None else [])
+    # what the server says afterwards is kept at once, not after the next look
+    assert [op["kind"] for op in stored] == ([proxmox_lxc.HOST_KIND] if there is None else [])

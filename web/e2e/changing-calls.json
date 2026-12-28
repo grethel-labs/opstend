@@ -191,6 +191,7 @@
       "POST /api/catalog/draft",
       "POST /api/catalog/published/look",
       "POST /api/guests/{}/host-key",
+      "POST /api/hosts/{}/containers/check",
       "POST /api/hosts/{}/containers/suggest",
       "POST /api/hosts/{}/read",
       "POST /api/images/{}/licenses",

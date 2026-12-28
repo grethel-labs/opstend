@@ -258,7 +258,7 @@ function Where({ preview, error, host, setHost, assessedHost, onRead, name, envi
               <Choice id="install/runtime" name={t("Runs as")} look="list" field="runtime" value={runtime ?? (preview.runtime || "podman")} onChange={setRuntime}
                 options={Object.entries(preview.runtimes).map(([key, why]) => ({ value: key, name: RUNTIME_NAMES[key] ? t(RUNTIME_NAMES[key]) : key, disabled: !!why, help: why || (RUNTIME_HELP[key] ? t(RUNTIME_HELP[key]) : undefined) }))} />
             )}
-            {preview?.containers && preview.host && (
+            {preview?.containers && preview.host && preview.runtimes?.["proxmox-lxc"] && (
               <ContainerSetup key={preview.host} host={preview.host} missing={preview.containers} onRead={onRead} />
             )}
             {fixed && <>

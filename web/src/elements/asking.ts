@@ -8,6 +8,7 @@ export const ASKING: Record<string, string> = {
   "POST /api/catalog/draft": t("OpsTend reads the repository to draft an adapter."),
   "POST /api/catalog/published/look": t("OpsTend asks the sources for new versions. Nothing is installed."),
   "POST /api/guests/{}/host-key": t("OpsTend asks this guest for its key."),
+  "POST /api/hosts/{}/containers/check": t("OpsTend asks this server what it offers for containers."),
   "POST /api/hosts/{}/containers/suggest": t("OpsTend looks at this server's network and storages."),
   "POST /api/hosts/{}/read": t("OpsTend reads the hosts again."),
   "POST /api/images/{}/licenses": t("OpsTend reads the licenses in this image."),

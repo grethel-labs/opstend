@@ -14,7 +14,7 @@ const SETTINGS = {
 test("the installation offers the settings for containers, a person corrects them, and a job is asked for", async ({ page }) => {
   await page.route("**/api/workloads/preview", async (route) => {
     const answer = await route.fetch();
-    await route.fulfill({ json: { ...(await answer.json()), containers: { settings: true, firewall: true } } });
+    await route.fulfill({ json: { ...(await answer.json()), containers: { settings: true, firewall: true }, runtimes: { podman: "", "proxmox-lxc": "Not set up yet." } } });
   });
   await page.route("**/containers/suggest", (route) => route.fulfill({ json: { settings: SETTINGS, missing: [] } }));
   let sent: unknown;
@@ -28,7 +28,10 @@ test("the installation offers the settings for containers, a person corrects the
   await page.getByLabel("Password of the mail account").fill("made-up-lab-password");
   await page.getByRole("button", { name: "Next" }).click();
 
+  // Podman is chosen: only one quiet line, which opens on a press.
   const setup = page.getByTestId("container-setup");
+  await expect(setup.getByText("The Proxmox firewall of this server is off.")).toBeHidden({ timeout: 15_000 });
+  await setup.getByText("Set up Proxmox containers").click();
   await expect(setup).toContainText("The Proxmox firewall of this server is off.", { timeout: 15_000 });
   await setup.getByRole("button", { name: "Suggest settings" }).click();
   await expect(setup.locator('[name="ct-first"]')).toHaveValue("192.0.2.235");

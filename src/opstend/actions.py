@@ -4068,6 +4068,11 @@ class LiveBackend:
                 tr("This server already has container settings. They were left as they are.")
             )
         await backend.configure(self.linux[p["host"]].runner, p["settings"])
+        # What the server says now replaces what it said before, so that pages show it at once.
+        found: dict[str, Any] = {"probe": await backend.probe(self.linux[p["host"]].runner)}
+        found["checked_at"] = time.time()
+        kind = proxmox_lxc.HOST_KIND
+        await self.write({"op": "put", "kind": kind, "id": p["host"], "data": found})
         return {}
 
     async def _app_firewall(self, p: dict[str, Any]) -> dict[str, Any]:

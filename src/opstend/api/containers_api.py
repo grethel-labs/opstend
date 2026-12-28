@@ -21,7 +21,6 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 FRESH_SECONDS = 120.0  # how long what a host said about containers is believed
-UNREADY_SECONDS = 5.0  # the same, while something is still missing there
 
 
 async def check_host(
@@ -86,9 +85,7 @@ async def fresh(rt: Runtime, host_id: str) -> None:
     if doc is None or not proxmox_lxc.is_proxmox(doc):
         return
     last = (rt.store.get(proxmox_lxc.HOST_KIND, host_id) or {}).get("checked_at", 0)
-    # A server that still lacks something is asked again soon: a person is setting it up.
-    believed = UNREADY_SECONDS if setup_of(rt, host_id) else FRESH_SECONDS
-    if time.time() - float(last) < believed:
+    if time.time() - float(last) < FRESH_SECONDS:
         return
     try:
         await check_host(rt, host_id)
