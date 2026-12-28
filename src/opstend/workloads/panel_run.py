@@ -299,7 +299,7 @@ class PanelAction:
             said = await run(self.rt, params["workload"], found, params.get("input"))
         except PanelError as exc:
             raise JobError(exc.message) from None
-        await _people_may_have_changed(self.rt, params["workload"])
+        await _people_may_have_changed(self.rt, params["workload"], ctx.job.id)
         data = said.data
         hidden = [k for k in found.secret if isinstance(data, dict) and k in data]
         out: dict[str, Any] = {"secret": hidden}
@@ -336,10 +336,12 @@ class PanelAction:
         return None
 
 
-async def _people_may_have_changed(rt: Runtime, workload_id: str) -> None:
+async def _people_may_have_changed(rt: Runtime, workload_id: str, job_id: str) -> None:
     """An application that manages people in the Directory changed something: the owners
-    of AI keys are checked at once, not only at the next regular check."""
+    of AI keys are checked at once and the sign-in reads the Directory, not only at
+    their next regular times."""
     from opstend import ai_keys
+    from opstend.identity import sync
 
     doc = rt.store.get("workload", workload_id) or {}
     if any(u.get("slot") == "directory" for u in doc.get("uses") or []):
@@ -347,6 +349,12 @@ async def _people_may_have_changed(rt: Runtime, workload_id: str) -> None:
             await ai_keys.request_check(rt)
         except Exception:  # the regular check follows within minutes
             log.warning("could not ask for a check of AI key owners", exc_info=True)
+        # The sign-in uses the Directory too, but its own actions change nothing there.
+        if workload_id not in sync.identity_apps(rt):
+            try:
+                await sync.request(rt, job_id)
+            except Exception:  # its own next sync follows
+                log.warning("could not ask the sign-in to read the Directory", exc_info=True)
 
 
 async def forget_unseen(rt: Runtime, now: datetime | None = None) -> None:

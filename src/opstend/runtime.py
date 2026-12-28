@@ -1419,6 +1419,7 @@ class Runtime:
             )
             self._tasks.append(asyncio.create_task(self._loop(self._keep_emergency, 30.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._keep_ai_keys, 10.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._keep_sign_in, 10.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._check_app_updates, 120.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
@@ -2954,6 +2955,13 @@ class Runtime:
 
         if not self.island.active:
             await ai_keys.keep(self)
+
+    async def _keep_sign_in(self) -> None:
+        """The sign-in reads the Directory after a change OpsTend made (see identity.sync)."""
+        from opstend.identity import sync
+
+        if not self.island.active:
+            await sync.keep(self)
 
     async def _keep_emergency(self) -> None:
         """Exactly one local administrator is the emergency account (see accounts)."""
