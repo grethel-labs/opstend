@@ -31,6 +31,7 @@ from opstend import (
     accounts,
     actions,
     ai_keys,
+    appaccess,
     approval_links,
     core_move,
     directory,
@@ -646,6 +647,7 @@ class Runtime:
         self.backend.zorec = partial(zorec_settings.switch, self)
         self.backend.model_service = partial(model_service.action, self)
         self.backend.secret_access = lambda: secretstore.keep_nodes(self)
+        self.backend.client_address = partial(appaccess.client_address_problem, self)
         self.backend.vulnerability = partial(vulndata.action, self)
         self._scan_lock = asyncio.Lock()
         self._rescans: set[asyncio.Task[None]] = set()  # hosts looked at again after updates

@@ -156,6 +156,10 @@ class UpdateOps(BackupOps):
     # Asks whether a tag still points to what was approved (set by tests).
     registry: Registry | None = None
 
+    # Why a changed secrets store does not take client addresses as it claims to
+    # (`appaccess.client_address_problem`); set by the backend.
+    client_address: Callable[[Workload], Awaitable[str]] | None = None
+
     def known(self, workload_id: str) -> AppUpdates | None:
         doc = self.store.get(KIND, workload_id)
         return AppUpdates.model_validate(doc) if doc else None
@@ -1343,6 +1347,10 @@ class UpdateOps(BackupOps):
         # Every start: also going back passes the values it had on again.
         await apply_settings.apply_all(target, side.runner, self.vault)
         await manager.verify_ingress(target, side.runner, target.bind(host.address))
+        # Going back is to the version that ran before.
+        if not back and self.client_address is not None:
+            if problem := await self.client_address(target):
+                raise RuntimeError(problem)
         await self._pass_on(target)
 
     async def _hidden(self, w: Workload) -> list[str]:

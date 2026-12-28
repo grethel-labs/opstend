@@ -73,6 +73,12 @@ def networks_command(name: str) -> list[str]:
     return ["podman", "inspect", "--format", "{{json .NetworkSettings.Networks}}", name]
 
 
+def gateways_command(network: str) -> list[str]:
+    """Read the host's own addresses on one network."""
+    shown = "{{range .Subnets}}{{.Gateway}} {{end}}"
+    return ["podman", "network", "inspect", "--format", shown, network]
+
+
 def parse_states(text: str) -> dict[str, UnitState]:
     """The lines of `podman inspect --format STATES`; lines it cannot read are left out
     (a missing container gives none, the others still do)."""
