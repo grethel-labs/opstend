@@ -369,7 +369,7 @@ def test_an_application_has_one_outbound_proxy():
         {"image": "ghcr.io/x/y:1; rm -rf /"},
         {"digest": "md5:abc"},
         {"env": {"A B": "1"}},
-        {"env": {"A": "line\nbreak"}},
+        {"env": {"A": "nul\x00byte"}},
         {"devices": ["/etc/passwd"]},
         {"devices": ["/dev/../etc/passwd"]},
         {"capabilities": ["sys_admin"]},

@@ -86,6 +86,15 @@ def firewall_enforces(probe: dict[str, Any]) -> bool:
 
 
 def needs_starter(w: Workload) -> bool:
+    """A secret, or a setting that does not fit on a line of the container's configuration."""
+    return _has_secret_env(w) or any(
+        not e.secret and e.value is not None and not lxc_guest.ENV_VALUE.fullmatch(e.value)
+        for s in w.services
+        for e in s.env
+    )
+
+
+def _has_secret_env(w: Workload) -> bool:
     return any(e.secret and e.name in w.secrets for s in w.services for e in s.env)
 
 
@@ -127,6 +136,12 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
                 "A secret of this application goes into the program as an environment "
                 "variable; that needs a small starter, and this server cannot build it "
                 "(install gcc and libc6-dev)."
+            )
+            if _has_secret_env(w)
+            else tr(
+                "A setting of this application with several lines goes into the program "
+                "through a small starter, and this server cannot build it (install gcc and "
+                "libc6-dev)."
             )
         )
     for s in w.services:
