@@ -48,11 +48,11 @@ def interrupted(rt: Any, call: Any, *, state: str, vmid: int | None, after: int 
 
 
 def judged(
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     api: Any,
     *,
-    ok: bool = True,  # noqa: F811
+    ok: bool = True,
     **how: Any,
 ) -> Job:
     rt = client.rt  # type: ignore[attr-defined]
@@ -74,8 +74,8 @@ def judged(
 
 
 def test_the_job_counts_as_finished_where_its_own_machine_runs_the_application(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     job = judged(client, monkeypatch, Api(notes="A VM.\nJob: $JOB"))
     assert job.state == JobState.SUCCEEDED and job.steps[0].state == StepState.DONE
@@ -109,17 +109,17 @@ def test_what_is_not_certain_leaves_the_job_failed_with_a_sentence(
 
 @pytest.mark.parametrize("notes", ["A VM.", "A VM.\nJob: somebody-else"])
 def test_a_machine_of_the_name_that_this_job_did_not_make_says_nothing(
-    client: TestClient,
+    client: TestClient,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
-    notes: str,  # noqa: F811
+    notes: str,
 ) -> None:
     job = judged(client, monkeypatch, Api(notes=notes))
     assert job.state == JobState.FAILED and job.message == ""
 
 
 def test_discarding_with_an_unfinished_machine_is_a_job_for_a_person(
-    client: TestClient,
-    monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rt = client.rt  # type: ignore[attr-defined]
     doc = Workload(id="adminer", name="Adminer", runtime="proxmox-vm", host_id="h")
