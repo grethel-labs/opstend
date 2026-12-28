@@ -88,8 +88,11 @@ def _redefine(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
                 "The preview is out of date: the catalog has another version of the adapter by now. Nothing was changed; check for updates again and approve the new offer."
             )
         )
-    before = make(store, w, BackupKind.BEFORE_UPDATE)
     new, _notes = redefine.rebuilt(w, found, redefine.stored(w))
+    if p.get("failed"):  # not installed: only described anew, the deploy step follows
+        store.put("workload", w.id, new.model_dump(mode="json"))
+        return {}
+    before = make(store, w, BackupKind.BEFORE_UPDATE)
     new.message = tr("Updated to version {version} of its adapter.", version=found.version)
     new.i18n.pop("message", None)
     new.remember_texts("message")
@@ -103,6 +106,9 @@ def _configure(store: Store, w: Workload, p: dict[str, Any]) -> dict[str, Any]:
     new = configure.reconfigured(
         w, running_adapter(store, w.id), p["settings"], p["secrets"], p.get("subscriptions")
     )
+    if p.get("failed"):
+        store.put("workload", w.id, new.model_dump(mode="json"))
+        return {}
     new.message = tr("The new settings are in use.")
     new.i18n.pop("message", None)
     new.remember_texts("message")

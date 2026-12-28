@@ -24,6 +24,7 @@ from typing import Any, Protocol
 
 import httpx
 
+import opstend
 from opstend import (
     directory_resolver,
     hostpower,
@@ -653,6 +654,12 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         """The settings' labels, each translated for whoever reads; else the technical name."""
         return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
 
+    if p.get("failed"):
+        return tr(
+            "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy",
+            workload=_name(store, "workload", p["workload"]),
+            names=called(changed),
+        )
     said = tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data"
         if not _trial_gap(store, p)
@@ -761,6 +768,26 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     if doc.get("upstream_https"):
         said = tr("{said}. Certificate of the target: {how}", said=said, how=_target_check(doc))
     return said
+
+
+def _old_machine(store: Store, guest: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The node of this virtual machine, where it runs an earlier OpsTend than this one."""
+    host = (guest or {}).get("host")
+    for node in store.list("node"):
+        if host and node.get("host_id") == host and node.get("state") != "left":
+            return None if LiveBackend._has_version(node, opstend.__version__) else node
+    return None
+
+
+def _updates_machine(store: Store, p: dict[str, Any]) -> str:
+    """For taking up kept data: that OpsTend on the machine is brought up to date first."""
+    doc = store.get("workload", str(p.get("workload"))) or {}
+    if not p.get("kept") or _old_machine(store, doc.get("guest")) is None:
+        return ""
+    return tr(
+        "OpsTend on its virtual machine is brought up to date first. If that does not "
+        "work, the application is installed all the same."
+    )
 
 
 def _names_opening(
@@ -882,6 +909,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
         )
         # A sentence of its own: jobs stored before keep the one above in every language.
         more.append(tr("That virtual machine is named {name}.", name=vm.guest_name(w)))
+    more.append(_updates_machine(store, p))
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 
@@ -1119,7 +1147,9 @@ def _trial_gap(store: Store, p: dict[str, Any]) -> str:
 def with_a_yes(store: Store, step: Step) -> Step:
     """Where no trial is possible, that is known when the job is made: the step then waits
     for a person, whose approval is the yes to a change without one (`_untried`)."""
-    if step.action not in TRIED_FIRST or not _trial_gap(store, step.params):
+    if step.action not in TRIED_FIRST or step.params.get("failed"):
+        return step  # nothing that did not install is tried on a copy
+    if not _trial_gap(store, step.params):
         return step
     return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
 
@@ -1128,7 +1158,7 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
     from opstend.workloads.backups import unproven_goes_on
     from opstend.workloads.models import Workload
 
-    if not _trial_gap(store, p):
+    if p.get("failed") or not _trial_gap(store, p):
         return said
     text = tr(
         "{change}. It is tried on a copy that cannot reach the internet first. Where that "
@@ -1832,7 +1862,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                         _and_new_ports(
                             store,
                             p,
-                            _adapter_update_text(p, w(p), not _trial_gap(store, p))
+                            _adapter_update_text(
+                                p, w(p), not (_trial_gap(store, p) or p.get("failed"))
+                            )
                             if p.get("adapter")
                             else tr(
                                 "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
@@ -3480,6 +3512,7 @@ class DemoBackend:
                 return {"later": True}
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
             doc["state"] = "testing" if doc.get("environment") == "sandbox" else "running"
+            doc["unproven"] = False
             s.put("workload", doc["id"], doc)
             return {}
         if action == "workload.power":
@@ -4168,6 +4201,23 @@ class LiveBackend:
                 return {"python": was, "python_kept": str(told.get("message", ""))[:300]}
         return {"python": was, "python_kept": "the node did not report a new Python in time"}
 
+    async def _bring_up_to_date(self, wl: Any, job_id: str | None) -> str:
+        """Update OpsTend on a machine taken up again, which could not be updated while it
+        was off. The application is taken up either way: why it did not work, or ""."""
+        node = _old_machine(self.store, wl.guest)
+        if node is None:
+            return ""
+        if job_id and self.progress is not None:
+            await self.progress(
+                job_id, tr("Updating OpsTend on the virtual machine of {name}", name=wl.name)
+            )
+        try:
+            await self._self_update(node["id"], opstend.__version__, job_id)
+        except Exception as exc:
+            log.warning("the machine of %s was not updated: %s", wl.id, one_line(str(exc)))
+            return i18n.said(exc, 300)
+        return ""
+
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
 
@@ -4177,6 +4227,8 @@ class LiveBackend:
         return {**load_builtin(), **drafted}
 
     async def _save_workload(self, doc: dict[str, Any]) -> None:
+        if doc.get("unproven") and doc.get("state") in ("running", "testing"):
+            doc["unproven"] = False
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
 
     async def _containers_configure(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -4314,11 +4366,14 @@ class LiveBackend:
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
             partly = bool(doc.get("kept_volumes"))  # an installation over them is not done
+            stale = ""  # why a machine taken up again kept its earlier OpsTend
             never_ran = bool(p.get("fresh") or doc.get("never_held_data")) or partly
             if (
                 never_ran and not partly
             ):  # saved before anything can fail: a removal has to know too
                 doc["never_held_data"] = True
+                if p.get("fresh"):
+                    doc["unproven"] = True
                 await self._save_workload(doc)
             if sandbox_start(doc):
                 await self._save_workload(doc)
@@ -4351,6 +4406,8 @@ class LiveBackend:
                 runner = self.linux[host_id].runner
             elif wl.guest and self.guests is not None:
                 await self.guests("boot", {"workload": wl.id})  # kept stopped by a removal
+                if p.get("kept"):
+                    stale = await self._bring_up_to_date(wl, p.get("job"))
             host = shown(self.store, Host.model_validate(self.store.get("host", host_id)))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -4381,7 +4438,8 @@ class LiveBackend:
                     raise
             if never_ran and not partly and (had := await manager.own_data(wl, runner)):
                 # Kept data taken over: from here on it counts, however this try ends.
-                doc.update(host_id=host_id, has_data=True, never_held_data=False)
+                # Data kept from before: something does rely on it.
+                doc.update(host_id=host_id, has_data=True, never_held_data=False, unproven=False)
                 every = {v.name for s in wl.services for v in s.volumes}
                 doc["kept_volumes"] = [] if len(had) == len(every) else had
                 await self._save_workload(doc)
@@ -4469,6 +4527,7 @@ class LiveBackend:
                     )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
+                await self._not_again_by_itself(doc, wl, runner)
                 if seen is not None:
                     from opstend.builder import trial as trials
 
@@ -4501,8 +4560,19 @@ class LiveBackend:
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
+            if stale and not failed and not later:
+                doc = i18n.with_text(
+                    doc,
+                    "message",
+                    tr(
+                        "OpsTend on its virtual machine could not be brought up to date, so "
+                        "update it under Updates: {reason}",
+                        reason=stale,
+                    ),
+                )
             await self._save_workload(doc)
             if failed:
+                await self._not_again_by_itself(doc, wl, runner)
                 raise RuntimeError(manager.checks_failed(failed))
             result: dict[str, Any] = {"later": True} if later else {}
             if grant and grant.new:
@@ -4785,8 +4855,13 @@ class LiveBackend:
             await self._save_workload(doc)
             raise
         failed = [t for t in doc["tests"] if not t["ok"]]
+        was_unproven = bool(doc.get("unproven"))
         doc["state"] = "failed" if failed else "running"
         await self._save_workload(doc)
+        if was_unproven and not failed:
+            with contextlib.suppress(Exception):
+                backend = backend_for(wl)
+                await self._restart_policy(wl, runner, backend.units(wl), "always")
         if failed:
             raise RuntimeError(
                 trn("{count} check failed", "{count} checks failed", count=len(failed))
@@ -4852,6 +4927,18 @@ class LiveBackend:
             await backend.restart(runner, names)
         else:
             await backend.start_all(runner, names, wl.network_name)
+
+    async def _not_again_by_itself(self, doc: dict[str, Any], wl: Any, runner: Any) -> None:
+        """A first installation that failed stays up, so that its log can be read, but no
+        restart of its machine starts it again: it counts as failed, and nothing relies on
+        it. Deploying it again or starting it brings the restart policy back."""
+        if not doc.get("unproven"):
+            return
+        backend = backend_for(wl)
+        for name in backend.units(wl):
+            # In place or not at all: making them again would take their logs away.
+            with contextlib.suppress(Exception):
+                await backend.set_restart_policy(runner, name, "no")
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
         """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
@@ -5038,7 +5125,8 @@ class LiveBackend:
             return dict(
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},
-                    untried=_untried(p), **_without_trial(p),
+                    untried=_untried(p), define_only=bool(p.get("failed")),
+                    **_without_trial(p),
                 )
             )  # fmt: skip
         if action == "workload.update":
@@ -5054,7 +5142,7 @@ class LiveBackend:
             return {"output": output}
         if action == "workload.configure":
             own_secrets(self.store, p["workload"], p["secrets"])
-            current = ops.running(p["workload"])
+            current = (ops.failed if p.get("failed") else ops.running)(p["workload"])
             adapter = running_adapter(self.store, current.id)
             settings, secret_ids = await subscribed.seal_waiting(
                 self.vault, ops.write, current, adapter, p
@@ -5062,6 +5150,9 @@ class LiveBackend:
             target = configure.reconfigured(
                 current, adapter, settings, secret_ids, p.get("subscriptions")
             )
+            if p.get("failed"):
+                await self._save_workload(target.model_dump(mode="json"))
+                return {}
             return dict(await ops.configure(current, target, untried=_untried(p)))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend

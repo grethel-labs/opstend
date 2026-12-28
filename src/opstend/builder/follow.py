@@ -176,6 +176,25 @@ def forgiven(item: Found, entry: Adapter) -> set[str] | None:
     return known if all(p.text in known for p in item.problems) else None
 
 
+def forgiven_to_try(
+    item: Found, text: str, adapters: dict[str, Adapter], taken: Mapping[str, str]
+) -> set[str]:
+    """What a person may try in a sandbox although the rules for found adapters refuse it:
+    what the version in use has already (`known_problems`), with verified signatures, and
+    only while the newer version reaches nothing more than that one."""
+    entry = entry_of(item, adapters, taken) or _unnoted(item, adapters, taken)
+    if entry is None or not newer(item.version, entry.version):
+        return set()
+    if not item.images or any(c.signature != "verified" for c in item.images):
+        return set()
+    known = known_problems(entry, item.repository)
+    try:
+        made = adapter_from(item, text, entry.id, known)
+    except ValueError:
+        return set()
+    return set() if widens(entry, made) else known
+
+
 def judge(
     item: Found,
     text: str | None,

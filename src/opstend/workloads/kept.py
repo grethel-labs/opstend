@@ -66,14 +66,40 @@ def off(store: Store) -> list[dict[str, Any]]:
 
 
 def old_nodes(rt: Runtime) -> list[str]:
-    """The nodes that do not know kept data and so could lose its passwords. The machine
-    of kept data is not one while it is off: it cannot be updated before the data is taken
-    up, and without a vote it decides nothing."""
-    behind = holdback.old_nodes(rt, FEATURE)
-    if not behind:
-        return []
-    asleep = {str(n.get("name")) for n in off(rt.store) if not n.get("voter")}
-    return [name for name in behind if name not in asleep]
+    """The nodes that do not know kept data and so could lose its passwords."""
+    resting = holdback.asleep(rt.store)
+    return [name for name in holdback.old_nodes(rt, FEATURE) if name not in resting]
+
+
+def behind_text(rt: Runtime, names: list[str]) -> str:
+    """Why the old data is left alone while `names` are older, and what helps."""
+    text = tr(
+        "Update OpsTend on these nodes first: {names}. An older one could lose the "
+        "passwords of the old data.",
+        names=", ".join(names),
+    )
+    if not (gone := removable(rt.store, names)):
+        return text
+    also = tr(
+        "A node that will not come back can be removed from the fleet instead: {names}.",
+        names=", ".join(gone),
+    )
+    return f"{text} {also}"
+
+
+def removable(store: Store, names: list[str]) -> list[str]:
+    """Those of `names` that are down and hold no application and no data."""
+    used: set[str] = set()
+    for d in store.list("workload"):
+        if d.get("state") != "removed" or holds(d):
+            used |= {str(d.get("host_id")), str((d.get("guest") or {}).get("host"))}
+    return [
+        str(n.get("name"))
+        for n in store.list("node")
+        if n.get("name") in names
+        and n.get("state") == NodeState.DOWN
+        and str(n.get("host_id")) not in used
+    ]
 
 
 async def remember(write: Write, store: Store, doc: dict[str, Any] | None) -> None:
@@ -238,13 +264,7 @@ def missing(rt: Runtime, w: Workload) -> list[str]:
             )
         )
     if old := old_nodes(rt):
-        out.append(
-            tr(
-                "Update OpsTend on these nodes first: {names}. An older one could lose the "
-                "passwords of the old data.",
-                names=", ".join(old),
-            )
-        )
+        out.append(behind_text(rt, old))
     return out
 
 
