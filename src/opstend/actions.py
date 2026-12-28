@@ -4164,6 +4164,10 @@ class LiveBackend:
                     message = tr(
                         "{problem}. {cause}", problem=str(message).rstrip("."), cause=explain(seen)
                     )
+                if blocked := await self._names_blocked(runner):
+                    message = tr(
+                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=blocked
+                    )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
                 if seen is not None:
@@ -4589,6 +4593,24 @@ class LiveBackend:
                 kept.append(cmd)
             plan = kept
         await backend.execute(plan, runner, self.vault, host_name=host.name)
+
+    async def _names_blocked(self, runner: Any) -> str:
+        """Why containers of a Proxmox host may not resolve names, or nothing."""
+        from opstend.workloads import container_dns
+        from opstend.workloads.plan import OPSTEND
+
+        try:
+            res = await runner.run([OPSTEND, "container-dns"], check=False, timeout=200)
+        except Exception:  # the failure at hand is said either way
+            return ""
+        for line in res.stdout.splitlines() if res.code == 0 else []:
+            if line.startswith(container_dns.FAILED):
+                return tr(
+                    "The Proxmox firewall rule that lets containers resolve names could not "
+                    "be written, so names may not resolve: {reason}",
+                    reason=line.removeprefix(container_dns.FAILED),
+                )
+        return ""
 
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone

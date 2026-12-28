@@ -859,7 +859,11 @@ def _isolate_first(plan: list[Command]) -> list[Command]:
     networks = [c for c in plan[start:] if c.argv[:3] == ["podman", "network", "create"]]
     others = [c for c in plan[start:] if c.argv[:3] != ["podman", "network", "create"]]
     isolate = Command(
-        [OPSTEND, "isolate"], tr("Close the new networks off from this host and your network")
+        [OPSTEND, "isolate"],
+        tr(
+            "Close the new networks off from this host and your network; on a Proxmox host its "
+            "firewall lets them resolve names"
+        ),
     )
     return [*plan[:start], *networks, isolate, *others]
 

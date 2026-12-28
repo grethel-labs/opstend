@@ -61,6 +61,7 @@ OPSTEND_COMMANDS = (
     "vpn-keygen",
     "service-address",
     "isolate",
+    "container-dns",
     "router-apply",
     "entry-apply",
     "entry-forward-apply",

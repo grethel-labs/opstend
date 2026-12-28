@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.entry import hostside
-from opstend.workloads import app_rules, hostprep
+from opstend.workloads import app_rules, container_dns, hostprep
 
 TABLE = "opstend_isolation"
 LABEL = "opstend.workload"
@@ -185,7 +185,10 @@ def apply(install: bool = True) -> str:
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
     with locked():
-        return apply_locked(install)
+        done = apply_locked(install)
+    if install:  # not at boot: Proxmox may still be starting, the agent calls again
+        container_dns.keep_up()
+    return done
 
 
 def apply_locked(install: bool = True) -> str:

@@ -254,6 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("isolate", help="rebuild the firewall around workload networks (root)")
     sub.add_parser(
+        "container-dns",
+        help="let containers resolve names on a Proxmox host; print what changed (root)",
+    )
+    sub.add_parser(
         "router-apply", help="set the blocks between networks of this router (JSON on stdin, root)"
     )
     sub.add_parser(
@@ -541,6 +545,15 @@ def main(argv: list[str] | None = None) -> int:
         return _newer_settings(args)
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
+    if args.command == "container-dns":
+        from opstend.workloads import container_dns
+
+        problem = container_dns.keep_up()
+        for line in container_dns.report():
+            print(line)
+        if problem:
+            print(f"{container_dns.FAILED}{problem}")
+        return 0
     if args.command == "isolate":
         import socket
         import subprocess
