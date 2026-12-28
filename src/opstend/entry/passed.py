@@ -10,7 +10,6 @@ first, so that what is no longer wanted is taken away, also after a host was awa
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -25,9 +24,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("opstend.entry")
 
-# store meta: "host/application" ->
+# store kind, one document per "host/application" (the leader and the node that looks
+# after it write their own):
 # {"ports": {port: [publish, beside, [sources]]}, "address": {service: address}}
-MADE = "entry-forwarders"
+MADE = "entry-forwarder"
 
 
 def follows_publication(w: Workload) -> bool:
@@ -36,10 +36,11 @@ def follows_publication(w: Workload) -> bool:
 
 
 def made(store: Store) -> dict[str, dict[str, Any]]:
-    try:
-        return {str(k): dict(v) for k, v in json.loads(store.meta(MADE) or "{}").items()}
-    except (ValueError, AttributeError, TypeError):
-        return {}
+    return {
+        str(d["key"]): {k: v for k, v in d.items() if k != "key"}
+        for d in store.list(MADE)
+        if d.get("key")
+    }
 
 
 def spec(ports: dict[int, guest_forward.Passed]) -> dict[str, Any]:
@@ -82,12 +83,10 @@ async def converge(ctx: Ctx, wanted: Wanted, look: str | None = None) -> dict[st
 
 
 async def _note(ctx: Ctx, key: str, value: dict[str, Any] | None) -> None:
-    held = made(ctx.store)
     if value is None:
-        held.pop(key, None)
+        await ctx.write({"op": "delete", "kind": MADE, "id": key})
     else:
-        held[key] = value
-    await ctx.write({"op": "meta", "key": MADE, "value": json.dumps(held, sort_keys=True)})
+        await ctx.write({"op": "put", "kind": MADE, "id": key, "data": {"key": key, **value}})
 
 
 async def _make(

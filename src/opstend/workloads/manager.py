@@ -897,6 +897,8 @@ async def make_forwarders(
     if said.code != 0:
         raise RuntimeError((said.stderr or said.stdout).strip()[-300:] or "network ls failed")
     links = tuple(said.stdout.split())
+    if passed and any(p.publish and not p.sources for p in passed.values()):
+        raise ValueError(guest_forward.unknown_entry())  # the networks beside are no list
     if passed and links and any(p.publish for p in passed.values()):
         # An entry beside it comes over a link network: the forwarder lets that in too.
         near: list[str] = []

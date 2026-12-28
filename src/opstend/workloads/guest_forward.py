@@ -159,6 +159,13 @@ def _network_create(
     ]  # fmt: skip
 
 
+def unknown_entry() -> str:
+    return tr(
+        "No IPv4 address of the entry is known, so its server cannot be let in and "
+        "nothing is opened."
+    )
+
+
 def forward_plan(
     w: Workload,
     bind: str,
@@ -191,6 +198,8 @@ def forward_plan(
     ]
     for way in ways:
         only = None if passed is None else passed[way.port]
+        if only and only.publish and not only.sources:
+            raise ValueError(unknown_entry())  # never a port without a list of who may
         sources = only.sources if only and only.publish else ()
         publish = only is None or only.publish
         cfg = ingress.config_name(w.id, way.port)

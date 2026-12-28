@@ -836,28 +836,36 @@ def _passes(out: Desired, w: Workload, port: int, sources: set[str] | None = Non
 
 
 def _taken(
+    store: Store,
     w: Workload,
-    host: Host,
+    server: Host,
     port: int,
     workloads: dict[str, Workload],
-    hosts: dict[str, Host],
     out: Desired,
 ) -> str:
-    """Why the server cannot listen at `port` for `w`: another application does."""
+    """Why `server` cannot listen for port `port` of `w`: another application does. Where
+    a forwarder was made already, it stays with its application: a new publication never
+    takes a port from a running one."""
+    outside = w.host_port(port)
+    held = passed.made(store)
+    mine = held.get(f"{server.id}/{w.id}", {}).get("ports", {}).get(str(port))
     for other in workloads.values():
-        if other.id == w.id or other.reached_on() != host.id or other.state in GONE:
+        if other.id == w.id or other.reached_on() != server.id or other.state in GONE:
             continue
         if passed.follows_publication(other):
-            asked = out.forwarders.get(f"{host.id}/{other.id}", {})
-            listens = [other.host_port(c) for c, p in asked.items() if p.publish]
+            noted = held.get(f"{server.id}/{other.id}", {}).get("ports", {})
+            listens = [other.host_port(int(c)) for c, v in noted.items() if v[0]]
+            if not (mine and mine[0]):
+                asked = out.forwarders.get(f"{server.id}/{other.id}", {})
+                listens += [other.host_port(c) for c, p in asked.items() if p.publish]
         else:
             listens = [other.host_port(spec.container) for _, spec in ingress.ports(other)]
-        if port in listens:
+        if outside in listens:
             return tr(
                 "Port {port} of {host} is used by {application}, so the entry cannot reach "
                 "{name} there.",
-                port=port,
-                host=host.name,
+                port=outside,
+                host=server.name,
                 application=other.name,
                 name=w.name,
             )
@@ -928,6 +936,21 @@ def _forward(
             )
             return
         plans.append((entry_host, passage, {entry_host.address, *arriving}))
+    opened: Workload | None = None
+    if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
+        w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
+        if passed.follows_publication(w) and plans:
+            let_in = _guard_sources({s for _, _, sources in plans for s in sources})
+            workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
+            server = hosts.get(target.node_host)
+            why = guest_forward.unknown_entry()
+            if let_in and server:
+                why = _taken(store, w, server, int(p.endpoint.port), workloads, out)
+            if why:
+                out.problems[p.id] = why
+                return
+            opened = w
+            _passes(out, w, int(p.endpoint.port), let_in)
     ranges = []
     for r in p.access:
         with contextlib.suppress(ValueError):
@@ -948,10 +971,7 @@ def _forward(
         if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
             w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
             port = _port(w, p.endpoint.service, p.endpoint.port)
-            opened = passed.follows_publication(w)
-            if opened:
-                _passes(out, w, int(p.endpoint.port), _guard_sources(sources))
-            if port is not None and (opened or port.exposure == Exposure.PUBLIC):
+            if port is not None and (opened is not None or port.exposure == Exposure.PUBLIC):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
                 guards.setdefault(target.node_host, {}).setdefault(
                     (target.address, target.port), set()
@@ -1114,6 +1134,18 @@ def desired(
                     )
                 )
             else:
+                if passed.follows_publication(w):
+                    let_in = _guard_sources({entry_host.address, *_tunnel_sources(
+                        store, entry_host.id, host.id)[1]})  # fmt: skip
+                    why = (
+                        _taken(store, w, host, int(p.port or 0), workloads, out)
+                        if let_in
+                        else guest_forward.unknown_entry()
+                    )
+                    if why:
+                        out.problems[p.id] = why
+                        continue
+                    _passes(out, w, int(p.port or 0), let_in)
                 upstream = f"{bind}:{outside}"
                 reach.setdefault(entry_host.id, set()).add(
                     Reach(network=e.network_name, address=bind, port=outside)
@@ -1121,11 +1153,6 @@ def desired(
                 sources.add(entry_host.address)
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
-                if passed.follows_publication(w):
-                    if why := _taken(w, host, outside, workloads, hosts, out):
-                        out.problems[p.id] = why
-                        continue
-                    _passes(out, w, int(p.port or 0), {entry_host.address, *arriving})
                 if tunnel and _restricted(store, tunnel):
                     passages.add((tunnel, bind, outside))
             routes[e.id].append(

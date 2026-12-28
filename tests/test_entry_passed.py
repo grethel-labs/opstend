@@ -189,3 +189,84 @@ async def test_a_tcp_port_is_let_through_to_the_forwarding_host_alone():
     ((host, argv),) = forwarder_runs(w)
     assert host == HOME and "--publish" in argv
     assert w.desired().forwarders[f"{HOME}/media"][port].sources == ("203.0.113.7",)
+
+
+async def test_without_an_address_of_the_entry_nothing_is_opened():
+    w = World(
+        entry(),
+        in_a_container("media", HOME, "internet"),
+        hosts=((EDGE, "edge.lan"), (HOME, "192.168.1.21")),
+    )
+    with pytest.raises(Exception, match="No IPv4 address of the entry is known"):
+        await w.publish()
+    assert not forwarder_runs(w)
+
+
+def test_no_forwarder_listens_without_a_list_of_who_may():
+    from opstend.workloads import guest_forward
+    from opstend.workloads.models import Workload
+
+    w = Workload.model_validate(in_a_container("media", HOME, "internet"))
+    way = guest_forward.Way("web", PORT, GUEST, PORT)
+    with pytest.raises(ValueError, match="nothing is opened"):
+        guest_forward.forward_plan(
+            w, "192.168.1.21", [way], passed={PORT: guest_forward.Passed(publish=True)}
+        )
+
+
+def live(w: World, p: dict) -> None:
+    """A publication that is stored as live, as one from before the update."""
+    w.store.put("publication", p["publication"], {**p["document"], "state": "live"})
+
+
+@pytest.mark.parametrize("protocol", ["http", "tcp"])
+async def test_a_publication_from_before_never_closes_the_port_another_application_has(protocol):
+    from test_entry_forward import l4, l4_world
+
+    if protocol == "http":
+        w = world(HOME, app("other", HOME))
+        live(w, p=w.new())
+    else:
+        from opstend.entry.endpoint import Endpoint
+
+        w = l4_world()
+        w.store.put("workload", "media", in_a_container("media", HOME, "internet"))
+        w.store.put("workload", "other", app("other", HOME))
+        at = Endpoint(kind="workload", workload="media", service="web", port=PORT)
+        live(w, p=l4(w, public_port=25565, endpoint=at))
+    want = w.desired()
+    (why,) = want.problems.values()
+    assert "is used by Other" in str(why)
+    assert not want.forwarders and not want.forwards.get(EDGE)
+    assert not (want.rules.get(HOME) and want.rules[HOME].guards)
+
+
+async def test_a_new_publication_does_not_take_the_port_of_a_forwarder_that_runs():
+    w = world(HOME)
+    await w.publish()
+    w.store.put("workload", "aaa", {**in_a_container("aaa", HOME, "internet"), "id": "aaa"})
+    with pytest.raises(Exception, match="is used by Media"):
+        await service.run(w.ctx, "publication.publish", w.new("aaa", "aaa.example.org"))
+    assert list(w.desired().forwarders) == [f"{HOME}/media"]
+    assert list(passed.made(w.store)) == [f"{HOME}/media"]
+
+
+async def test_published_while_its_container_is_stopped_the_way_is_made_once_it_runs():
+    w = world()
+    there = {"guest": False}
+
+    class Guest:
+        def units(self, app):
+            return [app.container(s.name) for s in app.services]
+
+        async def states(self, runner, names, **kw):
+            state = SimpleNamespace(addresses={"eth0": GUEST}, running=True)
+            return dict.fromkeys(names, state) if there["guest"] else {}
+
+    passed.backend_for = lambda *a, **k: Guest()
+    await w.publish()
+    assert not forwarder_runs(w) and not passed.made(w.store)
+    there["guest"] = True
+    # What the round that looks after forwarders does (`Runtime._mend`).
+    assert await passed.converge(w.ctx, w.desired().forwarders, look="media") == {}
+    assert len(forwarder_runs(w)) == 1 and passed.made(w.store)
