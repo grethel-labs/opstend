@@ -219,10 +219,11 @@ host only, and only until the enrollment uses it.
 
 The sign-in service (identity) reads people and groups from the Directory at its own
 times, every couple of hours. After a change made **through OpsTend** (a command of the
-Directory's pages that succeeded), OpsTend has it read the Directory at once: the first
-time within seconds, after many changes in a row once more about a minute later. It waits
-while a job works on the sign-in application. Changes made directly in the Directory still
-arrive only at the next regular read.
+Directory's pages that succeeded), OpsTend has it read the Directory at once: the change
+takes effect within seconds. Right after another change the next read waits, so that it
+can take up to about a minute and a half; many changes in that time are read together. It
+also waits while a job works on the sign-in application. Changes made directly in the
+Directory still arrive only at the next regular read.
 
 What this takes effect on:
 
