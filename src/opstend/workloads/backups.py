@@ -561,6 +561,15 @@ def sealed_copy(w: Workload) -> bool:
     return w.runtime == "proxmox-lxc"
 
 
+def unproven_goes_on(w: Workload) -> str:
+    """What a person has to know before saying yes, "" where it does not apply: the copy
+    of `w` has no way out, so for an application that uses one a failure there is no
+    verdict (`_no_verdict`) and the change goes on."""
+    if not sealed_copy(w) or w.network.egress == Egress.NONE:
+        return ""
+    return tr("An application that uses the internet is also changed if it does not pass there")
+
+
 def yes_needed(w: Workload) -> str:
     """Why a change of `w` waits for a person although it is tried on a copy first, ""
     where it does not. The sealed sandbox of Proxmox containers has no way out and is not
@@ -875,6 +884,7 @@ def _no_verdict(copy: Workload, outcome: trial.Outcome, emptied: list[str]) -> N
     its downloads: that says nothing about the application."""
     reason = outcome.error or tr("the copy did not start")
     if copy.network.egress != Egress.NONE:
+        outcome.offline = reason
         outcome.impossible = tr(
             "It was tried without a way to the internet and did not pass: {reason}. With "
             "the internet it may well work.",

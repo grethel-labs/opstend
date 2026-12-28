@@ -65,7 +65,13 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes, sealed_copy, yes_needed
+from opstend.workloads.backups import (
+    Backup,
+    data_volumes,
+    sealed_copy,
+    unproven_goes_on,
+    yes_needed,
+)
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -239,11 +245,13 @@ def tried_reason(w: Workload, said: str, without_trial: bool = False) -> str:
         )
     if not yes_needed(w):
         return said
-    return tr(
+    text = tr(
         "A backup first, then a trial on a copy that cannot reach the internet. Where that "
         "is not possible, it is changed without one. If the change fails, the application "
         "goes back to how it was."
     )
+    note = unproven_goes_on(w)
+    return f"{text} {note}." if note else text
 
 
 def untried(step: Step) -> Step:

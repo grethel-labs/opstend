@@ -1125,14 +1125,19 @@ def with_a_yes(store: Store, step: Step) -> Step:
 
 
 def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
+    from opstend.workloads.backups import unproven_goes_on
+    from opstend.workloads.models import Workload
+
     if not _trial_gap(store, p):
         return said
-    return tr(
+    text = tr(
         "{change}. It is tried on a copy that cannot reach the internet first. Where that "
         "is not possible, it is changed without a trial, and the backup made right before "
         "stays the way back",
         change=said,
     )
+    note = unproven_goes_on(Workload.model_validate(store.get("workload", str(p.get("workload")))))
+    return f"{text}. {note}" if note else text
 
 
 def power_text(action: str, workload: str) -> str:

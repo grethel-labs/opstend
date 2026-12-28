@@ -107,12 +107,35 @@ def versions(images: dict[str, str]) -> str:
 _LEFT_HALF_WAY = frozenset({"updating", "moving", "deploying"})
 
 
-def _trial_said(done: str, no_trial: str, sealed: bool, *, stopped: bool = False) -> str:
+def _trial_said(
+    done: str,
+    no_trial: str,
+    sealed: bool,
+    *,
+    unproven: bool = False,
+    offline: str = "",
+    stopped: bool = False,
+) -> str:
     """What a person reads at the end about the trial, "" where `done` says it all. A trial
     in a sealed copy is named: it had no way to the internet."""
     if no_trial:
         if stopped:
             return ""
+        if offline:
+            return tr(
+                "{done} It was tried on a copy without the internet first; the copy did not "
+                "pass ({reason}). This application needs the internet, so that says nothing "
+                "certain, and it was updated as approved.",
+                done=done,
+                reason=offline.rstrip("."),
+            )
+        if unproven:  # there was a copy, and what it showed does not count
+            return tr(
+                "{done} No trial on a copy showed that it works; it was changed as a person "
+                "approved: {why}",
+                done=done,
+                why=no_trial,
+            )
         return tr(
             "{done} It was not tried on a copy first, as a person approved: {why}",
             done=done,
@@ -662,11 +685,14 @@ class UpdateOps(BackupOps):
         if outcome.interrupted:
             raise NotTried(outcome.error)
         no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
+        unproven = bool(outcome.impossible)
+        offline = outcome.offline if blocks else ""  # an update is told in its own words
         if outcome.impossible:  # nothing was proven either way: `no_trial` says so
             no_trial, outcome = outcome.impossible, trials.Outcome(ok=True)
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
         if sealed and not blocks and untried and not outcome.ok:
+            unproven = True
             no_trial = tr(
                 "The trial on a sealed copy did not pass: {reason}", reason=explain(outcome)
             )
@@ -696,7 +722,9 @@ class UpdateOps(BackupOps):
                     "not_staged": outcome.not_staged,
                     **self.kept_here(proof),
                 },
-                _trial_said(done, no_trial, sealed, stopped=True),
+                _trial_said(
+                    done, no_trial, sealed, unproven=unproven, offline=offline, stopped=True
+                ),
             )
         final: Backup | None = None
         switching = False
@@ -752,7 +780,8 @@ class UpdateOps(BackupOps):
             "not_staged": outcome.not_staged,
             **self.kept_here(final),
         }
-        return _noted(result, _trial_said(done, no_trial, sealed))
+        said = _trial_said(done, no_trial, sealed, unproven=unproven, offline=offline)
+        return _noted(result, said)
 
     async def _start_again(self, current: Workload, side: Side) -> None:
         """Start what a change that did not begin had stopped."""

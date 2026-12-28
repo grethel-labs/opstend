@@ -301,7 +301,7 @@ Such a copy **cannot reach the internet**, whatever the application may:
   update, and the restore test counts. The offer then has **Update without a trial**,
   which makes no copy at all and says so.
 - One that needs the internet may fail only for that. Such a failure is no verdict: the
-  job says that it was tried without a way to the internet. No restore test is proposed
+  change goes on, and the job says that it was tried without a way to the internet. No restore test is proposed
   for it by itself.
 - Where no copy can be made (too little room, a server with an older release of OpsTend),
   the job says why.

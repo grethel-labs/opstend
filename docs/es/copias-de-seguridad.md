@@ -315,7 +315,7 @@ Los volúmenes que el adaptador deja fuera de las copias de seguridad (descargas
 Una copia así **no llega a internet**, sea lo que sea que la aplicación pueda hacer:
 
 - Una aplicación sin salida se prueba como cualquier otra: si la copia falla, la actualización se detiene, y la prueba de restauración cuenta. La oferta permite entonces actualizar **sin prueba**: no se crea ninguna copia, y así se dice.
-- Una aplicación que necesita internet puede fallar solo por eso. Un fallo así no es un veredicto: la tarea dice que se probó sin salida a internet. Para ella no se propone sola ninguna prueba de restauración.
+- Una aplicación que necesita internet puede fallar solo por eso. Un fallo así no es un veredicto: el cambio sigue adelante y la tarea dice que se probó sin salida a internet. Para ella no se propone sola ninguna prueba de restauración.
 - Si no se puede crear ninguna copia (poco sitio, un servidor con un OpsTend más antiguo), la tarea dice por qué.
 
 Por eso un cambio en una aplicación en un contenedor de Proxmox sigue esperando a una persona, que lo aprueba sabiendo que sigue sin prueba donde no es posible. La copia de seguridad hecha justo antes sigue siendo el camino de vuelta.

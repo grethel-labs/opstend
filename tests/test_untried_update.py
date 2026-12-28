@@ -367,6 +367,22 @@ async def test_the_end_of_an_update_names_the_sealed_trial(monkeypatch):
     assert "tried on a copy that cannot reach the internet" in result["note"]
 
 
+async def test_the_end_of_an_update_after_a_copy_without_the_internet(monkeypatch):
+    """A copy did run: the end says so, that it did not pass, and why that proves nothing."""
+    _log, _copied, _said, _store, ops = updating(monkeypatch, allowlisted())
+
+    async def failed_offline(*_a, **_kw):
+        return trials.Outcome(impossible="It was tried offline.", offline="1 check failed.")
+
+    monkeypatch.setattr(ops, "rehearse", failed_offline)
+    monkeypatch.setattr(ops, "_try_without_data", failed_offline)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert result["tried"] is False
+    assert "the copy did not pass (1 check failed). This application needs" in result["note"]
+    assert "not tried" not in result["note"]
+
+
 def test_the_preview_of_an_update_asked_without_a_trial_says_so():
     from opstend.actions import descriptions
 

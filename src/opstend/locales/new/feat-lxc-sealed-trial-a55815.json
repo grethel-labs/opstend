@@ -17,6 +17,12 @@
   "fr": "Pour ce type d'application, un essai sur une copie n'est pas encore possible.",
   "it": "Per questo tipo di applicazione non è ancora possibile una prova su una copia."
  },
+ "An application that uses the internet is also changed if it does not pass there": {
+  "de": "Eine Anwendung, die das Internet nutzt, wird auch geändert, wenn sie dort nicht besteht",
+  "es": "Una aplicación que usa internet se modifica también si allí no supera la prueba",
+  "fr": "Une application qui utilise internet est modifiée même si elle n'y réussit pas",
+  "it": "Un'applicazione che usa internet viene modificata anche se lì non supera la prova"
+ },
  "Applications in Proxmox containers are tried on a copy that cannot reach the internet. Where that is not possible, they are changed without a trial.": {
   "de": "Anwendungen in Proxmox-Containern werden an einer Kopie erprobt, die das Internet nicht erreicht. Wo das nicht möglich ist, werden sie ohne Probe geändert.",
   "es": "Las aplicaciones en contenedores de Proxmox se prueban en una copia que no llega a internet. Donde eso no es posible, se cambian sin prueba.",
@@ -82,6 +88,18 @@
   "es": "{done} Antes se probó en una copia que no llega a internet.",
   "fr": "{done} L'essai a d'abord été fait sur une copie qui n'atteint pas internet.",
   "it": "{done} Prima è stato provato su una copia che non raggiunge internet."
+ },
+ "{done} It was tried on a copy without the internet first; the copy did not pass ({reason}). This application needs the internet, so that says nothing certain, and it was updated as approved.": {
+  "de": "{done} Vorher an einer Kopie ohne Internet geprobt; sie bestand nicht ({reason}). Weil diese Anwendung das Internet braucht, sagt das nichts Sicheres, und es wurde wie freigegeben aktualisiert.",
+  "es": "{done} Antes se probó en una copia sin internet; no superó la prueba ({reason}). Como esta aplicación necesita internet, eso no dice nada seguro, y se actualizó como se aprobó.",
+  "fr": "{done} Un essai a d'abord eu lieu sur une copie sans internet ; elle n'a pas réussi ({reason}). Cette application ayant besoin d'internet, cela ne dit rien de sûr, et la mise à jour a été faite comme approuvé.",
+  "it": "{done} Prima è stata fatta una prova su una copia senza internet; non l'ha superata ({reason}). Poiché questa applicazione ha bisogno di internet, ciò non dice nulla di certo, ed è stata aggiornata come approvato."
+ },
+ "{done} No trial on a copy showed that it works; it was changed as a person approved: {why}": {
+  "de": "{done} Keine Probe an einer Kopie hat gezeigt, dass es funktioniert; geändert wurde es, wie eine Person freigegeben hat: {why}",
+  "es": "{done} Ninguna prueba en una copia demostró que funciona; se modificó como aprobó una persona: {why}",
+  "fr": "{done} Aucun essai sur une copie n'a montré que cela fonctionne ; la modification a été faite comme une personne l'a approuvé : {why}",
+  "it": "{done} Nessuna prova su una copia ha dimostrato che funziona; è stato modificato come approvato da una persona: {why}"
  },
  "{result} Volumes for downloads started empty: {volumes}.": {
   "de": "{result} Volumes für Downloads starteten leer: {volumes}.",

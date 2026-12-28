@@ -79,6 +79,7 @@ async def test_a_closed_application_that_fails_has_failed(monkeypatch, fail_at):
 async def test_without_its_way_out_a_failed_check_says_nothing(monkeypatch):
     outcome, _ = await tried(monkeypatch, "internet", passes=False)
     assert "without a way to the internet" in outcome.impossible
+    assert outcome.offline
 
 
 async def test_a_container_that_does_not_start_has_failed_also_with_the_internet(monkeypatch):

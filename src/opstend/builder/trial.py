@@ -58,6 +58,8 @@ class Outcome:
     # A sealed copy of Proxmox containers that could not be made, or did not pass only
     # without the internet: why. No verdict on the application.
     impossible: str = ""
+    # Of those: why a copy without a way out did not pass, of an application that uses one.
+    offline: str = ""
     # Volumes of downloads a sealed copy started empty, by the adapter's names.
     emptied: list[str] = field(default_factory=list)
     # What `Inspect` found while the copy ran (the probes of a review).
