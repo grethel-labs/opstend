@@ -1223,6 +1223,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             return ["backup", "clone", "migrate", "power", "snapshot"]
         return ["backup", "clone", "power"]
 
+    # Before `/api/hosts/{host_id:path}`, which would answer for its longer addresses too.
+    containers_api.routes(app, rt, viewer, operator, admin)
+
     @app.get("/api/hosts")
     async def hosts(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
         """All hosts with their number of guests and pending updates."""
@@ -2682,7 +2685,6 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     onboarding_api.routes(app, rt, viewer, admin, dump)
     network_sources_api.routes(app, rt, viewer, admin, dump)
     proxmox_api.routes(app, rt, viewer, operator, admin, dump)
-    containers_api.routes(app, rt, viewer, operator, admin)
     relocate_api.routes(app, rt, viewer, operator, admin, dump)
     settings_index_api.routes(app, rt, viewer, operator, admin, tokens_allowed)
     carrier_api.routes(app, rt)
