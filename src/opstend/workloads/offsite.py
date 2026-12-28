@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -70,7 +71,7 @@ STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
 LOCK_MINUTES = 30
-LOCK_WAIT = f"{LOCK_MINUTES}m"
+LOCK_WAIT = "2m"  # what restic waits at a time, within `LOCK_MINUTES` altogether
 RCLONE_KINDS = ("webdav", "rclone", "internxt")  # reached through the pinned rclone
 REMOTE_NAME = "opstend"  # the one section of the private rclone config
 RCLONE_CONF = "rclone.conf"
@@ -125,6 +126,31 @@ class OffsiteError(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.remote = ""
+
+
+# Who holds the lock in the way, as restic names it.
+_HOLDER = re.compile(r"already locked.*?by PID (\d+) on (\S+) by ")
+
+
+def _gone_here(host: str, pid: int) -> bool:
+    """Whether a process was on this machine and is certainly gone."""
+    if host != socket.gethostname() or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+def _left_by_a_dead_run(text: str) -> bool:
+    """Whether the lock restic names as in the way is left over. A lock of another machine
+    is never judged, whatever its age says: a clock that is wrong makes a living lock
+    look old."""
+    found = _HOLDER.search(text)
+    return found is not None and _gone_here(found[2], int(found[1]))
 
 
 def _last_lines(text: str) -> str:
@@ -481,9 +507,10 @@ class Restic:
 
     def __call__(self, *args: str, check: bool = True) -> Any:
         """One restic command. Where another one holds a lock, restic waits for it
-        (`--retry-lock`); an older restic does not know that, so the command is asked
-        again here, for as long, and never past the deadline. Every attempt takes and
-        checks the locks as restic always does; no lock is removed for it."""
+        (`--retry-lock`) and the command is asked again, for `LOCK_MINUTES` and never
+        past the deadline; an older restic does not know `--retry-lock`, so only this
+        waits. Where every lock there is belongs to a process of this machine that is
+        gone, `unlock` removes them between two waits."""
         until = _clock() + LOCK_MINUTES * 60
         if self.deadline is not None:
             until = min(until, self.deadline)
@@ -496,8 +523,10 @@ class Restic:
                 del self.base[at : at + 2]
                 continue
             locked = done.returncode != 0 and "already locked" in done.stderr
-            if not (self.old and locked and _clock() + pause < until):
+            if not (locked and _clock() + pause < until):
                 break
+            if _left_by_a_dead_run(done.stderr) and self._only_dead_locks():
+                self._once(("unlock",))
             _sleep(pause)  # ending the job ends this process, asleep or not
             pause = min(pause * 2, 60.0)
         if check and done.returncode != 0:
@@ -507,6 +536,22 @@ class Restic:
                 failed.kind = "damaged"  # read here in full: what is passed on is its end
             raise failed
         return done
+
+    def _only_dead_locks(self) -> bool:
+        """Whether every lock of the repository was left by a process of this machine
+        that is gone. `unlock` cannot be told which lock to take: it also removes any
+        that looks old, such as the living one of a machine whose clock is wrong."""
+        listed = self._once(("list", "locks", "--no-lock"))
+        ids = listed.stdout.split() if listed.returncode == 0 else []
+        for found in ids:
+            shown = self._once(("cat", "lock", found, "--no-lock"))
+            try:
+                lock = json.loads(shown.stdout) if shown.returncode == 0 else {}
+                if not _gone_here(str(lock["hostname"]), int(lock["pid"])):
+                    return False
+            except (ValueError, KeyError, TypeError):
+                return False
+        return bool(ids)
 
     def _once(self, args: tuple[str, ...]) -> Any:
         timeout: float = TIMEOUT

@@ -1312,6 +1312,8 @@ class BackupOps:
             raise
         except Exception as exc:
             failed = {"state": "failed", "at": utcnow().isoformat(), "error": _reason(exc)}
+            if getattr(exc, "silent", False):  # cut off: tried again soon (`_pause`)
+                failed["tries"] = copies_now.get(loc.id, {}).get("tries", 0) + 1
             record.outside = {**copies_now, loc.id: failed}
             await self.save(record)
             raise

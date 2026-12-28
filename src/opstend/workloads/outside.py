@@ -88,6 +88,7 @@ class Failed(RuntimeError):
         super().__init__(message)
         self.remote = remote
         self.stopped = False  # the command was ended with its job
+        self.silent = False  # it ended without a word: cut off rather than refused
 
 
 class Refused(Failed):
@@ -133,10 +134,14 @@ async def call(
             said = result.stderr or (
                 "" if _json(result.stdout or "") is not None else result.stdout
             )
-            refused = Failed(
-                tr("The storage outside could not be used: {reason}", reason=said.strip()[-500:]),
-                remote,
+            reason = said.strip()[-500:] or tr(
+                "the copy ended without saying why: it was stopped, or the machine ran "
+                "short of memory"
             )
+            refused = Failed(
+                tr("The storage outside could not be used: {reason}", reason=reason), remote
+            )
+            refused.silent = not said.strip()
         refused.stopped = getattr(result, "stopped", False)
         raise refused
     return dict(json.loads(result.stdout.strip().splitlines()[-1]))
