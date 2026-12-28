@@ -1764,7 +1764,8 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     "Set what is ended first on {host} when memory runs out: required "
                     "services last, throwaway work first. OpsTend writes its settings, a "
                     "timer that applies them every 30 seconds and the order of its own "
-                    "services. The page of the machine shows who would be ended first",
+                    "services, and keeps the list of its own applications current without asking "
+                    "again. The page of the machine shows who would be ended first",
                     host=h(p),
                 )
                 if p["on"]
@@ -4054,8 +4055,8 @@ class LiveBackend:
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
-        await memory_guard.switch(machine.runner, self.store, on, name)
-        self.store.put(memory_guard.SWITCHED, host_id, {"on": on, "at": time.time()})
+        config = await memory_guard.switch(machine.runner, self.store, on, name)
+        await self.write(memory_guard.switched(host_id, on, config))
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)

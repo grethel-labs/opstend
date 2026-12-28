@@ -98,3 +98,89 @@ async def test_the_order_is_offered_once_per_host_and_a_no_stays_a_no() -> None:
     await r.act(r.propose(seen, now), now)
     r.engine.store.delete("job", made.id)  # thinned out
     assert offers(now + timedelta(days=30)) == []
+
+
+def fleet(*workloads: dict[str, Any]) -> Memory:
+    store = Memory()
+    for w in workloads:
+        store.put("workload", w["id"], w)
+    return store
+
+
+def cluster(*stores: Memory) -> Any:
+    """The replicated write: what is written through it every node then has."""
+
+    async def write(command: dict[str, Any]) -> None:
+        assert command["op"] == "put"
+        for store in stores:
+            store.put(command["kind"], command["id"], command["data"])
+
+    return write
+
+
+def switched(store: Memory, on: bool) -> dict[str, Any]:
+    return {"id": "linux:a", "on": on, "config": job.settings(store) if on else None}
+
+
+def test_the_list_is_kept_current_on_the_hosts_that_are_on_and_recorded() -> None:
+    store, sent, recorded = fleet(), list[Any](), list[Any]()
+    write = cluster(store)
+
+    def record(*args: Any, **kwargs: Any) -> None:
+        recorded.append((args, kwargs))
+
+    def keep() -> None:
+        asyncio.run(job.keep(store, {"linux:a": runner(sent=sent)}, record, write))
+
+    keep()
+    assert sent == []  # nowhere switched on
+    store.put(job.SWITCHED, "linux:a", switched(store, True))
+    keep()
+    assert sent == []  # nothing changed
+    store.put("workload", "try", {"id": "try", "environment": "sandbox", "services": []})
+    keep()
+    ((argv, request),) = sent
+    assert argv == job.COMMAND
+    # A version that does not know "classes" must refuse this, not read it as "off".
+    assert request["on"] is True and request["config"] is None and request["classes"]
+    ((args, kwargs),) = recorded
+    assert args[:3] == ("opstend", "host.memory_guard.classes", "linux:a")
+    assert "wl-try" in kwargs["detail"]["changed"]
+    keep()
+    assert len(sent) == 1  # once
+
+
+def test_after_a_change_of_leader_the_new_one_goes_on() -> None:
+    old, new = fleet(), fleet()
+    write, sent = cluster(old, new), list[Any]()
+    asyncio.run(write({"op": "put", "kind": job.SWITCHED, "id": "linux:a",
+                       "data": switched(old, True)}))  # fmt: skip
+    app = {"id": "try", "environment": "sandbox", "services": []}
+    new.put("workload", "try", app)
+    hosts = {"linux:a": runner(sent=sent)}
+    asyncio.run(job.keep(new, hosts, lambda *a, **k: None, write))
+    assert len(sent) == 1
+    # What it did, the leader after it knows.
+    old.put("workload", "try", app)
+    asyncio.run(job.keep(old, hosts, lambda *a, **k: None, write))
+    assert len(sent) == 1
+    asyncio.run(write({"op": "put", "kind": job.SWITCHED, "id": "linux:a",
+                       "data": switched(old, False)}))  # fmt: skip
+    old.delete("workload", "try")
+    asyncio.run(job.keep(old, hosts, lambda *a, **k: None, write))
+    assert len(sent) == 1  # off stays off
+
+
+def test_a_host_whose_settings_are_gone_is_noted_as_off_once() -> None:
+    store, sent, recorded = fleet(), list[Any](), list[Any]()
+    store.put(job.SWITCHED, "linux:a", switched(store, True))
+    store.put("workload", "try", {"id": "try", "environment": "sandbox", "services": []})
+    hosts = {"linux:a": runner("off", sent)}
+
+    def record(*args: Any, **kwargs: Any) -> None:
+        recorded.append(args)
+
+    for _ in range(2):
+        asyncio.run(job.keep(store, hosts, record, cluster(store)))
+    assert len(sent) == 1 and store.get(job.SWITCHED, "linux:a")["on"] is False
+    assert recorded == [("opstend", "host.memory_guard.gone", "linux:a")]

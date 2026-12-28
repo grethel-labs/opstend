@@ -38,6 +38,10 @@ def on(root: Path, run: Commands, config: dict[str, Any] = CONFIG) -> dict[str, 
     return apply.apply({"on": True, "config": config}, root, run)
 
 
+def follow(classes: dict[str, Any]) -> dict[str, Any]:
+    return {"on": True, "config": None, "classes": classes}
+
+
 def files(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
 
@@ -119,3 +123,45 @@ def test_settings_that_are_not_plain_are_refused(tmp_path: Path, bad: dict[str, 
     with pytest.raises(ValueError):
         on(root, Commands(), {**CONFIG, **bad})
     assert files(root) == []
+
+
+def test_the_classes_follow_without_anything_else_changing(tmp_path: Path) -> None:
+    root, run = host(tmp_path), Commands()
+    on(root, run, {**CONFIG, "services": [["opstend", -949]]})
+    run.ran.clear()
+    later = {**CONFIG, "services": [["opstend", -949]], "names": {"new-web": 400}}
+    assert apply.apply(follow(later), root, run)["refused"] == ""
+    assert json.loads((root / apply.CONFIG).read_text()) == later
+    assert run.ran == []  # the ranker reads it with its next run
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"names": {"new-web": -899}, "tags": [["x", 5]]},  # not one of the fixed classes
+        {"services": [["ssh", -949]]},  # which services are named does not change
+    ],
+)
+def test_only_classes_change_that_way(tmp_path: Path, bad: dict[str, Any]) -> None:
+    root = host(tmp_path)
+    first = {**CONFIG, "services": [["opstend", -949]]}
+    on(root, Commands(), first)
+    with pytest.raises(ValueError):
+        apply.apply(follow({**first, **bad}), root, Commands())
+    assert json.loads((root / apply.CONFIG).read_text()) == first
+
+
+def test_classes_are_not_written_where_the_order_is_off(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    config = {**CONFIG, "services": [["opstend", -949]]}
+    assert apply.apply(follow(config), root, Commands())["refused"] == "off"
+    assert files(root) == []
+
+
+@pytest.mark.parametrize("request_", [{}, {"on": "false"}, {"on": 0}, {"classes_": {}}])
+def test_only_a_clear_no_switches_it_off(tmp_path: Path, request_: dict[str, Any]) -> None:
+    root = host(tmp_path)
+    on(root, Commands())
+    with pytest.raises(ValueError):
+        apply.apply(request_, root, Commands())
+    assert apply.CONFIG in files(root)

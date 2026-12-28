@@ -9,7 +9,7 @@ from typing import Any
 
 from opstend.memory_guard import order
 from opstend.memory_guard.order import THROWAWAY_PREFIXES
-from opstend.proxmox import core_guest, directory_vm
+from opstend.proxmox import core_guest, directory_vm, guest_vm
 
 # Given up last to first.
 CLASSES = ("opstend", "system", "base", "production", "people", "unknown", "test", "throwaway")
@@ -44,7 +44,9 @@ def known(
 ) -> Known:
     applications: dict[str, str] = {}
     containers: dict[str, str] = {}
-    documents = [(w, False) for w in workloads] + [(t["sandbox"], True) for t in trials]
+    # A removed application keeps its entry in the store; nothing of it runs any more.
+    documents = [(w, False) for w in workloads if w.get("state") != "removed"]
+    documents += [(t["sandbox"], True) for t in trials]
     for doc, trial in documents:
         definition = doc.get("definition") or {}
         kind = application_class(
@@ -67,7 +69,9 @@ def class_of(group: dict[str, Any], fleet: Known) -> str:
         if name.startswith("opstend"):
             return "opstend"
         return "base" if group.get("base") == "yes" else "unknown"
-    if name.startswith(THROWAWAY_PREFIXES):
+    # As in `rank._wanted`: a guest's name counts only with OpsTend's mark on the guest.
+    ours = kind == "container" or any(t.startswith("wl-") or t == guest_vm.TAG for t in tags)
+    if ours and name.startswith(THROWAWAY_PREFIXES):
         return "throwaway"
     if kind == "container":
         if found := fleet.containers.get(name):

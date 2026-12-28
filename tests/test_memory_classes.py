@@ -40,6 +40,9 @@ FLEET = classes.known(
         ("container", "model-web", [], "production"),
         ("container", "try-web", [], "test"),
         ("container", "upd-notes-1-web", [], "throwaway"),
+        ("vm", "upd-server", [], "unknown"),
+        ("lxc", "upd-mine", [], "unknown"),
+        ("lxc", "upd-notes-1-web", ["opstend", "wl-upd-notes-1"], "throwaway"),
         ("container", "opstend-scan-0123", [], "throwaway"),
         ("container", "somebody-elses", [], "unknown"),
         # The proxies OpsTend puts beside an application: without them it is cut off.
@@ -92,3 +95,9 @@ def test_what_no_class_holds_is_shown_as_not_assigned() -> None:
 
 def test_without_the_hosts_numbers_there_are_no_parts() -> None:
     assert classes.parts({"total_mb": 1000, "available_mb": None}, []) is None
+
+
+def test_a_removed_application_leaves_the_list() -> None:
+    gone = {**application("gone", [], "sandbox"), "state": "removed"}
+    fleet = classes.known([gone], [], [])
+    assert fleet.applications == {} and fleet.containers == {}

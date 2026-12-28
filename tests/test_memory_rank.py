@@ -181,7 +181,7 @@ def test_what_only_inherited_the_protection_loses_it(tmp_path: Path) -> None:
     process(root, 32, -949, "/lxc/200/ns/init.scope")
     before = tmp_path / "before.json"
     (root / "etc/pve/lxc").mkdir(parents=True)
-    (root / "etc/pve/lxc/200.conf").write_text("hostname: upd-x\n")
+    (root / "etc/pve/lxc/200.conf").write_text("hostname: upd-x\ntags: opstend;wl-upd-x\n")
     rank.rank(CONFIG, before, root, podman)
     assert [adj(root, p) for p in (30, 31, 32)] == [0, 0, 800]
     rank.restore(before, root)
@@ -214,3 +214,29 @@ def test_a_run_that_waited_for_switching_off_writes_nothing(tmp_path: Path, monk
         config.unlink()
     waiting.join(10)
     assert not ran
+
+
+def test_the_outermost_group_counts(tmp_path: Path) -> None:
+    """A guest or container can make groups inside its own with any name."""
+    root = host(tmp_path)
+    inside = [
+        "/lxc/200/ns/qemu.slice/100.scope",
+        f"/machine.slice/libpod-{ID}.scope/container/qemu.slice/100.scope",
+        f"/machine.slice/libpod-{ID}.scope/container/lxc/104",
+        "/user.slice/user-1000.slice/user@1000.service/qemu.slice/100.scope",
+        f"/user.slice/user-1000.slice/user@1000.service/libpod-{ID}.scope",
+        "/lxc/200/ns/system.slice/opstend.service",
+    ]
+    for pid, path in enumerate(inside, start=50):
+        process(root, pid, 0, path)
+    rank.rank(CONFIG, tmp_path / "before.json", root, podman)
+    # the LXC guest is `upd-notes` (800), the container is the Directory's database (-900)
+    assert [adj(root, p) for p in range(50, 56)] == [800, -900, -900, 0, 0, 800]
+
+
+def test_a_machine_somebody_named_so_is_no_throwaway(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    (root / "etc/pve/qemu-server/104.conf").write_text("name: upd-server\n")
+    (root / "etc/pve/lxc/200.conf").write_text("hostname: opstend-scan-mine\n")
+    rank.rank(CONFIG, tmp_path / "before.json", root, podman)
+    assert [adj(root, p) for p in (11, 12)] == [0, 0]

@@ -150,6 +150,7 @@ from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.logtext import one_line
+from opstend.memory_guard import job as memory_guard
 from opstend.network import modules as network_modules
 from opstend.network import unifi_firewall
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
@@ -1358,6 +1359,8 @@ class Runtime:
             )
         )
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
+        if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._memory_classes, 60.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         if not self.demo:
@@ -2171,6 +2174,13 @@ class Runtime:
         return False
 
     _dns_problem = ""
+
+    async def _memory_classes(self) -> None:
+        from opstend.actions import LiveBackend
+
+        if isinstance(self.backend, LiveBackend):
+            runners = {i: m.runner for i, m in self.backend.linux.items()}
+            await memory_guard.keep(self.store, runners, self.audit.record, self.write)
 
     async def _container_dns(self) -> None:
         """On a Proxmox host with applications of its own: the rule that lets their

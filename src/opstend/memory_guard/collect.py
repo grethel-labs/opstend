@@ -31,10 +31,10 @@ JOURNAL = [
 ]  # fmt: skip
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")
+# The guests' and containers' own patterns are the ranker's: they count from the start of
+# the path, so what a guest makes inside its own group stays the guest's.
 GROUPS = (
-    ("vm", re.compile(r"/qemu\.slice/(\d{1,9})\.scope")),
-    ("lxc", re.compile(r"/lxc/(\d{1,9})(?:/|$)")),
-    ("container", re.compile(r"libpod-([0-9a-f]{64})\.scope")),
+    *(g for g in rank.GROUPS if g[0] != "service"),
     ("service", re.compile(r"/([A-Za-z0-9_.@:\\-]{1,100}\.service)(?:/|$)")),
 )
 
@@ -121,10 +121,9 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
             continue
         group = ("process", folder.name)
         cgroup = (_read(folder / "cgroup") or "").strip().rpartition("::")[2]
-        for kind, pattern in GROUPS:
-            if found := pattern.search(cgroup):
-                group = (kind, found[1])
-                break
+        matches = [(f.start(), kind, f[1]) for kind, p in GROUPS if (f := p.search(cgroup))]
+        if matches:  # the outermost group counts
+            group = min(matches)[1:]
         # The share of each: pages several processes use are divided among them.
         pss = re.search(r"^Pss:\s+(\d+) kB", _read(folder / "smaps_rollup") or "", re.MULTILINE)
         size = int((pss or rss)[1])
