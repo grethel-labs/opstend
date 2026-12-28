@@ -70,7 +70,7 @@ STATES_SHOWN = 20  # the newest ones; OpsTend keeps STATE_KEEP
 CONFIG = "/etc/opstend/opstend.yaml"
 TIMEOUT = 6 * 3600
 LOCK_MINUTES = 30
-LOCK_WAIT = f"{LOCK_MINUTES}m"
+LOCK_WAIT = "2m"  # what restic waits at a time, within `LOCK_MINUTES` altogether
 RCLONE_KINDS = ("webdav", "rclone", "internxt")  # reached through the pinned rclone
 REMOTE_NAME = "opstend"  # the one section of the private rclone config
 RCLONE_CONF = "rclone.conf"
@@ -481,9 +481,11 @@ class Restic:
 
     def __call__(self, *args: str, check: bool = True) -> Any:
         """One restic command. Where another one holds a lock, restic waits for it
-        (`--retry-lock`); an older restic does not know that, so the command is asked
-        again here, for as long, and never past the deadline. Every attempt takes and
-        checks the locks as restic always does; no lock is removed for it."""
+        (`--retry-lock`) and the command is asked again, for `LOCK_MINUTES` and never
+        past the deadline; an older restic does not know `--retry-lock`, so only this
+        waits. Between two waits `unlock` removes what a dead run left: only a lock whose
+        process is gone from this machine or that nothing refreshed for half an hour,
+        never that of a run that lives."""
         until = _clock() + LOCK_MINUTES * 60
         if self.deadline is not None:
             until = min(until, self.deadline)
@@ -496,8 +498,10 @@ class Restic:
                 del self.base[at : at + 2]
                 continue
             locked = done.returncode != 0 and "already locked" in done.stderr
-            if not (self.old and locked and _clock() + pause < until):
+            if not (locked and _clock() + pause < until):
                 break
+            if not self.old:  # an older restic: every command unlocks on its own
+                self._once(("unlock",))
             _sleep(pause)  # ending the job ends this process, asleep or not
             pause = min(pause * 2, 60.0)
         if check and done.returncode != 0:

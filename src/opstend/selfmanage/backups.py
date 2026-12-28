@@ -34,6 +34,7 @@ from opstend.workloads.models import Egress, Environment, Workload, WorkloadStat
 
 NIGHT = range(1, 5)  # local hours
 RETRY = timedelta(hours=6)  # after a backup that did not work
+CUT_OFF_PAUSE, CUT_OFF_LONGEST = timedelta(minutes=10), timedelta(hours=2)
 CHECK_EVERY = timedelta(days=7)  # a copy outside is read back and checked this often
 
 
@@ -320,7 +321,7 @@ def _outside(
             )
         ]
     key = f"copy:{w.id}:{location_id}"
-    if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < RETRY:
+    if last.get("state") == "failed" and now - datetime.fromisoformat(last["at"]) < _pause(last):
         return [
             Proposal(
                 Category.BACKUP,
@@ -353,6 +354,14 @@ def _outside(
             budget=key,
         )
     ]
+
+
+def _pause(last: dict[str, Any]) -> timedelta:
+    """How long a copy that did not work is left alone. One that was cut off (it counts
+    its `tries`) is tried again soon; what the storage or the machine refused, later."""
+    if not (tries := last.get("tries")):
+        return RETRY
+    return min(CUT_OFF_PAUSE * 2 ** min(tries - 1, 10), CUT_OFF_LONGEST)
 
 
 def _checked(
