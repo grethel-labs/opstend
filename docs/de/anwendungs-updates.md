@@ -57,7 +57,7 @@ Das Update, das OpsTend selbst vorschlägt, wartet auf die Prüfung, damit der A
 freigibst, sagt, was im neuen Image steckt; spätestens nach der Zeitgrenze des Scanners
 (45 Minuten) wird es ohne Ergebnis vorgeschlagen. Von Hand aktualisieren kannst du
 jederzeit. Ein aus dem Quellcode gebautes Release wird beim Bauen geprüft, also nachdem du
-sein Update freigegeben hast.
+sein Update freigegeben hast. Ein Adapter-Update auf eine schon gebaute Version sagt, was dieser Bau in ihren Images gefunden hat.
 
 ## Versionshinweise und Sicherheitsmeldungen
 
@@ -450,7 +450,7 @@ die Richtlinie gibt ihn wegen der Prüfung frei, während Notaus, Budgets, Warte
 das Fenster weiter gelten. Wo diese Kategorie nur meldet, wird nichts übernommen. Zu seiner
 Zeit läuft der Auftrag wie jedes Update: Sicherung, die neue Version **noch einmal** auf
 einer Kopie, Umschalten, Prüfungen, Zurückgehen bei einem Fehler. Eine zurückgenommene
-Version wird nicht von selbst wieder übernommen: Für sie entsteht weder eine neue Prüfung noch ein neuer Übernahme-Auftrag, und warum sie nicht lief, steht beim Angebot. Auch die Prüfung selbst beginnt im Wartungsfenster, weil das Backup für ihren Probelauf die Anwendung kurz anhält. Ein Adapter-Update, dessen Images aus dem Quellcode gebaut werden, wartet auf eine Person, weil die Übernahme sie neu bauen würde. An der Prüfung kannst du **jetzt
+Version wird nicht von selbst wieder übernommen: Für sie entsteht weder eine neue Prüfung noch ein neuer Übernahme-Auftrag, und warum sie nicht lief, steht beim Angebot. Auch die Prüfung selbst beginnt im Wartungsfenster, weil das Backup für ihren Probelauf die Anwendung kurz anhält. Unter `autonomous` wird ein Adapter-Update, dessen Images aus dem Quellcode gebaut werden, wie jedes andere übernommen, und zwar mit genau den Images, die der Probelauf benutzt hat: Bei der Übernahme wird nichts gebaut. Fehlt eines davon, oder haben sich seit der Prüfung die Version, die Anwendung oder ihre Einstellungen geändert, ändert sich nichts, und die Prüfung wartet und sagt warum. Unter den anderen Regeln baut eine solche Übernahme fehlende Images neu und wartet deshalb auf eine Person. An der Prüfung kannst du **jetzt
 übernehmen**, sie auf eine spätere Zeit **verschieben** oder **anhalten**
 (`POST …/reviews/{review}/plan`, Operator); ein Administrator **gibt** eine wartende
 Prüfung **frei** (`POST …/approve`). *Update ohne Versuch* bleibt die Entscheidung eines

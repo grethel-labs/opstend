@@ -58,7 +58,7 @@ comprobó, y puedes aprobar igualmente. La actualización que OpsTend propone po
 espera a la comprobación, para que la tarea que apruebas diga qué contiene la imagen nueva;
 a más tardar tras el límite de tiempo del escáner (45 minutos) se propone sin resultado.
 Puedes actualizar a mano en cualquier momento. Una versión construida desde el código fuente
-se comprueba al construirla, es decir, después de que apruebes su actualización.
+se comprueba al construirla, es decir, después de que apruebes su actualización. Una actualización del adaptador a una versión ya construida dice lo que esa construcción encontró en sus imágenes.
 
 ## Notas de la versión y avisos de seguridad
 
@@ -449,7 +449,7 @@ recientes); la política lo aprueba gracias a la revisión, mientras la parada d
 los presupuestos, las esperas y la ventana siguen valiendo. Donde esa categoría solo
 informa, no se adopta nada. A su hora el trabajo corre como toda actualización: copia de
 seguridad, la versión nueva **otra vez** en una copia, cambio, comprobaciones, vuelta atrás
-si falla. Una versión revertida no se adopta otra vez por sí sola: no se crea para ella ni una nueva revisión ni un nuevo trabajo de adopción, y el motivo del fallo aparece con la oferta. La revisión misma también empieza en la ventana de mantenimiento, porque la copia de seguridad de su prueba detiene la aplicación un momento. Una actualización del adaptador cuyas imágenes se construyen desde el código fuente espera a una persona, porque la adopción las volvería a construir. En la revisión puedes
+si falla. Una versión revertida no se adopta otra vez por sí sola: no se crea para ella ni una nueva revisión ni un nuevo trabajo de adopción, y el motivo del fallo aparece con la oferta. La revisión misma también empieza en la ventana de mantenimiento, porque la copia de seguridad de su prueba detiene la aplicación un momento. Con `autonomous`, una actualización del adaptador cuyas imágenes se construyen desde el código fuente se adopta como cualquier otra, con exactamente las imágenes que ejecutó la prueba: en la adopción no se construye nada. Si falta una de ellas, o la versión, la aplicación o sus ajustes cambiaron desde la revisión, no cambia nada y la revisión espera y dice por qué. Con las demás reglas, esa adopción vuelve a construir las imágenes que faltan y por eso espera a una persona. En la revisión puedes
 **adoptar ahora**, **moverla** a más tarde o **retenerla** (`POST …/reviews/{review}/plan`,
 operador); un administrador **aprueba** una revisión que espera (`POST …/approve`).
 *Actualizar sin prueba* sigue siendo decisión de una persona con sesión en OpsTend.
