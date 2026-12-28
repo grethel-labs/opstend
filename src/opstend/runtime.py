@@ -3510,6 +3510,7 @@ class Runtime:
 
     async def _watch_entry(self) -> None:
         if self.store.list("publication"):
+            await entry_service.keep_server_guards(self.entry_ctx())
             await entry_service.observe(self.entry_ctx())
 
     async def guest_ports(self, workload_id: str) -> tuple[list[str], list[str]]:
