@@ -28,7 +28,7 @@ from opstend.i18n import joined, said, tr, trn
 from opstend.workloads import backends, comeback, guest_reach, guests, relocate, runtime_resume
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.guest_reach import side_of
-from opstend.workloads.models import Workload
+from opstend.workloads.models import ENTRY_LINK, Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import volume_owners
 
@@ -95,6 +95,27 @@ def _published(w: Workload, store: Store) -> bool:
     return any(e.kind == "workload" and e.workload == w.id for e in ends)
 
 
+def _live_names(store: Store, w: Workload) -> list[str]:
+    """The names it is publicly reached under."""
+    return sorted(
+        str(p.get("hostname"))
+        for p in store.list("publication")
+        if p.get("state") == "live" and endpoint_of(p).workload == w.id
+    )
+
+
+def moved_text(message: str, store: Store, w: Workload) -> str:
+    """What a move says when it is done. The time it names is the application's own pause;
+    visitors wait until the entry leads to the new place, which is not measured."""
+    if not _live_names(store, w):
+        return message
+    longer = tr(
+        "That is how long the application stood still; public access was down longer, "
+        "until the entry led to its new place."
+    )
+    return joined([message, longer], sep=" ")
+
+
 def _tied_to_others(w: Workload, store: Store) -> bool:
     """Whether it has a direct path to another application, another one has one to it, or
     another one uses it as a service: none of that follows into a machine."""
@@ -102,7 +123,11 @@ def _tied_to_others(w: Workload, store: Store) -> bool:
         x for x in store.list("workload") if x["id"] != w.id and str(x.get("state")) != "removed"
     ]
     return bool(w.connections) or any(
-        any(c.get("to_workload") == w.id for c in x.get("connections") or [])
+        # The entry's own way in does not count: it is made again wherever it runs.
+        any(
+            c.get("to_workload") == w.id and c.get("reason") != ENTRY_LINK
+            for c in x.get("connections") or []
+        )
         or any(u.get("provider") == w.id for u in x.get("wiring") or [])
         for x in others
     )
@@ -113,6 +138,10 @@ def _port_would_stop(w: Workload, runtime: str, store: Store) -> bool:
     on TCP ports (`guest_reach.passed_on`). A publication has not been seen to work."""
     if not _port_in_use(w, store):
         return False
+    # A published one only where its ports are kept to the entry on the whole way
+    # (`entry.service.keep_while_moving`); that is shown for Proxmox machines.
+    if _published(w, store) and runtime != "proxmox-vm":
+        return True
     there = w.model_copy(update={"runtime": runtime})
     passed_on = {(s.name, p.container) for s, p in guest_reach.passed_on(there)}
     used = {
@@ -121,7 +150,7 @@ def _port_would_stop(w: Workload, runtime: str, store: Store) -> bool:
         for p in s.ports
         if str(p.exposure) in ("lan", "public")
     }
-    return _published(w, store) or not used <= passed_on
+    return not used <= passed_on or (_published(w, store) and not used)
 
 
 def refusal(w: Workload, runtime: str, offered: dict[str, str], record: Any, store: Store) -> str:
@@ -180,6 +209,63 @@ async def _hold(
         runtime_change=True, back=back, hold_days=hold_days, since=relocate.now().isoformat(),
     )  # fmt: skip
     await comeback.put(rt.write, mark)
+
+
+async def ports_can_be_kept(rt: Runtime, w: Workload) -> None:
+    """Raise where a published application's ports could not be kept to the entry while it
+    changes its runtime: then nothing is moved."""
+    from opstend.entry import service as entry_service
+
+    # Only a public port is kept to the entry: without one there is nothing to lose.
+    public = any(str(p.exposure) == "public" for s in w.services for p in s.ports)
+    if not public or not _published(w, rt.store):
+        return
+    entries = entry_service.entries(rt.store, dict(rt.adapters()))
+    nodes = {str(n.get("host_id")): n for n in rt.store.list("node")}
+    for e in entries:
+        if str(e.state) != "running":
+            raise JobError(
+                tr("The public entry {name} is not running, so nothing is moved.", name=e.name)
+            )
+    for host_id in {str(w.host_id), *(str(e.host_id) for e in entries)}:
+        name = name_of(rt.store, host_id)
+        try:
+            runner = rt.host_runner(host_id)
+            if runner is None:
+                raise ConnectionError
+            await runner.run(["cat", "/etc/os-release"], timeout=20)
+        except Exception as exc:
+            raise JobError(tr("{host} does not answer, so nothing is moved.", host=name)) from exc
+        if (nodes.get(host_id, {}).get("address_note") or {}).get("boot_rules"):
+            raise JobError(
+                tr(
+                    "At its last start {host} could not load its rules before its containers, "
+                    "so nothing is moved. Restart {host}; then it can be moved.",
+                    host=name,
+                )
+            )
+
+
+async def _point_entry(rt: Runtime, w: Workload) -> None:
+    """The entry leads to where the application is stored now. What fails here is tried
+    again in the background; until then the old way still answers."""
+    from opstend.entry import service as entry_service
+
+    if not _published(w, rt.store):
+        return
+    try:
+        await entry_service.sync(rt.entry_ctx(), strict=False)
+    except Exception as exc:
+        log.warning("the entry does not lead to %s yet: %s", w.id, exc)
+
+
+async def _keep_ports(rt: Runtime, w: Workload) -> None:
+    """Before anything starts in the other place: a published application's ports are kept
+    to the entry there as well (`entry.service.keep_while_moving`)."""
+    from opstend.entry import service as entry_service
+
+    if _published(w, rt.store):
+        await entry_service.keep_while_moving(rt.entry_ctx(), w.id)
 
 
 async def over(write: comeback.Write, workload_id: str) -> None:
@@ -263,6 +349,7 @@ class Relocate:
             w, runtime, self._offered(w), record_of(self.rt.store, w.id), self.rt.store
         ):
             raise JobError(why)
+        await ports_can_be_kept(self.rt, w)
         shown = relocate.preview(
             w,
             runtime,
@@ -288,11 +375,19 @@ class Relocate:
             "days": shown["old_copy"]["kept_days"],
         }
         more: list[str] = []
+        if names := _live_names(self.rt.store, w):
+            more.append(
+                tr(
+                    "Public access ({names}) is down while it moves. If something fails, it "
+                    "runs in its old place again.",
+                    names=", ".join(names),
+                )
+            )
         if runtime in backends.VM_RUNTIMES:
             there = w.model_copy(update={"runtime": runtime})
-            more = await guest_reach.notes(self.rt, there, str(w.host_id))
+            more += await guest_reach.notes(self.rt, there, str(w.host_id))
         if runtime == "proxmox-vm" and _port_in_use(w, self.rt.store):
-            return trn(
+            moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
                 "{days} day and one click brings it back. Its ports on the host stay as "
                 "they are. The virtual machine gets its address by DHCP: reserve it in your "
@@ -304,6 +399,7 @@ class Relocate:
                 by="days",
                 **said,
             )
+            return joined([moved, *more], " ")
         if runtime in backends.VM_RUNTIMES and not _port_in_use(w, self.rt.store):
             moved = trn(
                 "Move {name} from {old} to {new}. {down} The old copy stays stopped for "
@@ -342,6 +438,7 @@ class Relocate:
         runtime = str(params.get("runtime", ""))
         if why := refusal(w, runtime, self._offered(w), record_of(rt.store, w.id), rt.store):
             raise JobError(why)
+        await ports_can_be_kept(rt, w)
         side, _host = side_of(rt, str(w.host_id))
         target = self._target(w, runtime, side)
         doc = w.model_dump(mode="json")
@@ -354,6 +451,7 @@ class Relocate:
         async def placed(host: str) -> None:
             if new := getattr(target, "workload", None):  # by now with its VM, if any
                 await comeback.made(rt.write, rt.store, w.id, new.model_dump(mode="json"))
+            await _keep_ports(rt, w)
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
             if (new := getattr(target, "workload", None)) and new.guest:
                 if blind := await out_of_reach_text(rt, str(new.guest.get("node")), new.name):
@@ -398,6 +496,7 @@ class Relocate:
             await self._save(failed.model_dump(mode="json"))
             await over(rt.write, w.id)
             raise
+        result.message = moved_text(result.message, rt.store, w)
         target.workload.message = result.message
         target.workload.remember_texts("message")
         await self._save({**target.workload.model_dump(mode="json"), "state": doc["state"]})
@@ -405,6 +504,7 @@ class Relocate:
             {"op": "put", "kind": relocate.KIND, "id": w.id, "data": result.model_dump(mode="json")}
         )
         await over(rt.write, w.id)
+        await _point_entry(rt, target.workload)
         noted = {NOTE: joined(notes, " ")} if notes else {}
         return {"workload": w.id, "runtime": runtime, "state": result.state, **noted}
 
@@ -470,13 +570,21 @@ class Back:
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
-        return tr(
+        text = tr(
             "Take {name} back to its old place ({old}). What was written meanwhile is "
             "copied back; the new place is taken away. Who may reach it, and whether it is "
             "stopped, stay as they are today.",
             name=w.name,
             old=record.from_runtime,
         )
+        if not (names := _live_names(self.rt.store, w)):
+            return text
+        down = tr(
+            "Public access ({names}) is down while it goes back. If something fails, it "
+            "stays in its new place.",
+            names=", ".join(names),
+        )
+        return joined([text, down], sep=" ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt
@@ -535,6 +643,7 @@ class Back:
         await secretstore.makes_ready(rt, ctx.job.id, w.id, record.from_host)
         await _hold(rt, ctx.job.id, w, record.before, back=True)
         try:
+            await _keep_ports(rt, w)
             before = await relocate.go_back(
                 record,
                 w,
@@ -549,6 +658,7 @@ class Back:
         finally:
             with contextlib.suppress(Exception):  # what ended it goes on
                 await over(rt.write, w.id)
+        await _point_entry(rt, before)
         if record.state == relocate.State.LEFT:
             before.message = record.message
             before.remember_texts("message")

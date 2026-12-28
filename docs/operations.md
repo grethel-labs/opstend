@@ -430,8 +430,10 @@ switches off no other machine: its name, tag and notes must say that this job ma
 this application. For an application with data nothing is switched off; the two offers,
 keep the new place or take it back, are made then.
 
-Refused for now: a move into a virtual machine for a published application, a UDP port in
-use, or an application that other applications reach directly or as a service (or that
+A published application moves into a Proxmox VE machine too: before anything starts there,
+its ports are kept to the public entry at both places, and public access is down while it
+moves. Refused for now: a move into a libvirt machine for a published application, a UDP
+port in use, or an application that other applications reach directly or as a service (or that
 reaches them directly); into a libvirt machine also with an address of its own, or where
 rules of your own in nftables keep its port closed; into a Proxmox VE machine also for an
 application that reaches the internet directly and has a port on its host.
