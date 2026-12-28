@@ -38,6 +38,7 @@ from opstend.cluster import (
     datakey,
     guest_probe,
     moved,
+    reach_probe,
     reports,
     views,
     webauthority,
@@ -857,6 +858,13 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
             raise HTTPException(403, "only the leading node asks this")
         node_id, address = str(body.get("node") or ""), str(body.get("address") or "")
         return {"is": await guest_probe.answers(rt, node_id, address)}
+
+    @app.post(reach_probe.PATH)
+    async def node_reaches(body: dict[str, Any], request: Request) -> dict[str, bool | None]:
+        """Whether this node reaches another node of the fleet at its known address."""
+        if caller(request).node_id != rt.raft.leader_id:
+            raise HTTPException(403, "only the leading node asks this")
+        return {"is": await reach_probe.answers(rt, str(body.get("node") or ""))}
 
     @app.post("/cluster/commands")
     async def commands(body: dict[str, Any]) -> dict[str, Any]:
