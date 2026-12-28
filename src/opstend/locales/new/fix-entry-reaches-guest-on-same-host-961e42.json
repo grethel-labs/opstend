@@ -1,4 +1,10 @@
 {
+ "Its ports are unreachable for a moment while their forwarders are made anew.": {
+  "de": "Ihre Ports sind kurz nicht erreichbar, während die Weiterleiter neu angelegt werden.",
+  "es": "Sus puertos no estarán accesibles durante un momento mientras se vuelven a crear los reenviadores.",
+  "fr": "Ses ports sont injoignables un instant pendant que les redirecteurs sont recréés.",
+  "it": "Le sue porte non sono raggiungibili per un momento mentre gli inoltratori vengono ricreati."
+ },
  "{application} cannot be published through an entry on the same server yet: the entry has no way to it there.": {
   "de": "{application} kann noch nicht über einen Eingang auf demselben Server veröffentlicht werden: Der Eingang hat dort keinen Weg zur Anwendung.",
   "es": "{application} todavía no se puede publicar a través de una entrada en el mismo servidor: la entrada no tiene ningún camino hasta ella allí.",

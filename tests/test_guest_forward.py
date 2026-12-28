@@ -122,3 +122,13 @@ async def test_a_forwarder_is_not_replaced_when_its_networks_cannot_be_asked():
     with pytest.raises(RuntimeError, match="cannot connect"):
         await manager.make_forwarders(w, host, "10.0.0.1", ways)
     assert len(host.calls) == 1
+
+
+def test_a_job_that_makes_forwarders_anew_says_that_the_ports_go_away_for_a_moment():
+    from opstend.workloads import manager
+
+    w = workload()
+    assert manager.interruption(w) == "", "published by Podman on the host itself"
+    assert "unreachable for a moment" in manager.interruption(
+        w.model_copy(update={"runtime": "proxmox-lxc"})
+    )

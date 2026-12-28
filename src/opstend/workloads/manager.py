@@ -872,6 +872,14 @@ async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
     await make_forwarders(w, runner, bind, guest_forward.ways_for(w, addresses))
 
 
+def interruption(w: Workload) -> str:
+    """For a job that makes forwarders anew: for that moment nothing answers at the
+    application's ports. "" where it has none."""
+    if publishes_on_host(w) or not ingress.ports(w):
+        return ""
+    return tr("Its ports are unreachable for a moment while their forwarders are made anew.")
+
+
 async def make_forwarders(
     w: Workload,
     runner: Runner,
