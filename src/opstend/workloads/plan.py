@@ -28,6 +28,7 @@ from opstend.workloads import hashed, ingress, requirements
 from opstend.workloads.models import (
     ENTRY_LINK,
     SCOPES,
+    Connection,
     DeviceKind,
     DeviceRequest,
     Egress,
@@ -1175,7 +1176,7 @@ def podman_plan(
                     link,
                 ],
                 tr("Create the path to {target}", target=f"{c.to_workload}/{c.to_service}"),
-                undo=["podman", "network", "rm", "-f", link],
+                undo=["podman", "network", "rm", link],  # never -f: see the removal
                 check=False,
             )
         )
@@ -1350,14 +1351,23 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                 check=False,
             )
         )
+    # A path to another application holds that one's containers too, and `network rm -f`
+    # would remove them: they leave it, then it goes if it is empty.
+    links: dict[str, list[Connection]] = {}
     for c in w.connections:
-        plan.append(
+        links.setdefault(c.to_workload, []).append(c)
+    for target, paths in links.items():
+        link = f"opstend-link-{w.id}-{target}"
+        said = tr("Remove the path to {target}", target=target)
+        plan += [
             Command(
-                ["podman", "network", "rm", "-f", f"opstend-link-{w.id}-{c.to_workload}"],
-                tr("Remove the path to {target}", target=c.to_workload),
+                ["podman", "network", "disconnect", "-f", link, f"{target}-{c.to_service}"],
+                said,
                 check=False,
             )
-        )
+            for c in paths
+        ]
+        plan.append(Command(["podman", "network", "rm", link], said, check=False))
     plan.append(
         Command(
             ["podman", "network", "rm", "-f", f"{w.network_name}-out"],
