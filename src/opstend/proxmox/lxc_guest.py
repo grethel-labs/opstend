@@ -2144,7 +2144,7 @@ def _with_rootfs_ro(text: str, ro: bool) -> str:
 
 
 def status_of(ctx: Ctx, vmid: int) -> str:
-    """"running", "stopped", or "unknown". `lxc-info` answers at once where `pct` takes half
+    """ "running", "stopped", or "unknown". `lxc-info` answers at once where `pct` takes half
     a second; whatever else it says, `pct` is asked."""
     quick = ctx.run(["lxc-info", "-n", str(vmid), "-s", "-H"], check=False)
     said = quick.out.strip() if quick.code == 0 else ""
