@@ -325,10 +325,14 @@ async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_
     update, and the offer then has the button to update without a trial."""
     _log, _copied, _said, store, ops = updating(monkeypatch, allowlisted())
 
+    tries: list[str] = []
+
     async def rehearse(*_a, **_kw):
+        tries.append("copy")
         return trials.Outcome(error="1 check failed")
 
     async def try_without_data(*_a, **_kw):
+        tries.append("copy")
         return trials.Outcome(error="1 check failed")
 
     monkeypatch.setattr(ops, "rehearse", rehearse)
@@ -336,9 +340,9 @@ async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_
     monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
     before = store.get("workload", "notes")["services"][1]["image"]
     if asked_for_it:
-        result = await ops.update("notes", {"web": NEW}, untried=True, despite=True)
-        assert result["tried"] is False and result["backup"]
-        assert "did not pass" in result["note"]
+        result = await ops.update("notes", {"web": NEW}, untried=True, without_trial=True)
+        assert result["tried"] is False and result["backup"] and not tries
+        assert "asked for without a trial" in result["note"]
         assert store.get("workload", "notes")["services"][1]["image"] == NEW
         return
     with pytest.raises(Untouched, match="1 check failed"):  # the job ends "nothing changed"
@@ -361,3 +365,15 @@ async def test_the_end_of_an_update_names_the_sealed_trial(monkeypatch):
     result = await ops.update("notes", {"web": NEW}, untried=True)
     assert result["tried"] is True
     assert "tried on a copy that cannot reach the internet" in result["note"]
+
+
+def test_the_preview_of_an_update_asked_without_a_trial_says_so():
+    from opstend.actions import descriptions
+
+    store = Store()
+    store.put("workload", "notes", app(runtime="proxmox-lxc"))
+    params = {"workload": "notes", "images": {"web": NEW}, "untried": True, PERSON: True}
+    said = descriptions(store)["workload.update"][1]
+    assert "tried on a copy that cannot reach the internet" in said(params)
+    asked = said({**params, "skip_trial": True})
+    assert "Without a trial on a copy, as asked" in asked and "cannot reach" not in asked

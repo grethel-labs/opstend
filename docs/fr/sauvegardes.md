@@ -328,7 +328,7 @@ Les volumes que l'adaptateur exclut des sauvegardes (des téléchargements comme
 
 Une telle copie **n'atteint pas internet**, quels que soient les droits de l'application :
 
-- Une application sans sortie est essayée comme les autres : si la copie échoue, la mise à jour s'arrête, et le test de restauration compte. Vous pouvez ensuite approuver la mise à jour **sans essai**, en connaissance de cause.
+- Une application sans sortie est essayée comme les autres : si la copie échoue, la mise à jour s'arrête, et le test de restauration compte. L'offre propose alors de mettre à jour **sans essai** : aucune copie n'est créée, et c'est dit clairement.
 - Une application qui a besoin d'internet peut échouer pour cette seule raison. Un tel échec n'est pas un verdict : la tâche dit que l'essai s'est fait sans accès à internet. Aucun test de restauration n'est proposé d'office pour elle.
 - Si aucune copie ne peut être créée (pas assez de place, un serveur avec un OpsTend plus ancien), la tâche dit pourquoi.
 

@@ -314,7 +314,7 @@ Volumes, die der Adapter aus Backups ausnimmt (Downloads wie Modelle oder Medien
 
 Eine solche Kopie **erreicht das Internet nicht**, was auch immer die Anwendung darf:
 
-- Eine Anwendung ohne Weg nach außen wird wie jede andere erprobt: Scheitert die Kopie, stoppt das das Update, und der Wiederherstellungstest zählt. Sie können das Update danach bewusst **ohne Probe** freigeben.
+- Eine Anwendung ohne Weg nach außen wird wie jede andere erprobt: Scheitert die Kopie, stoppt das das Update, und der Wiederherstellungstest zählt. Das Angebot hat dann **Ohne Probe aktualisieren**: Dabei wird gar keine Kopie angelegt, und das steht auch dabei.
 - Eine Anwendung, die das Internet braucht, kann allein daran scheitern. Ein solches Scheitern ist kein Urteil: Der Auftrag sagt, dass ohne Weg ins Internet geprobt wurde. Von selbst wird für sie kein Wiederherstellungstest vorgeschlagen.
 - Lässt sich keine Kopie anlegen (zu wenig Platz, ein Server mit älterem OpsTend), sagt der Auftrag, warum.
 

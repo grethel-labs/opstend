@@ -235,9 +235,9 @@ class UpdateOps(BackupOps):
         *,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
-        despite: bool = False,
+        without_trial: bool = False,
     ) -> dict[str, Any]:
-        """Update to `images`, tried on a copy first. `untried`, `despite`: see `change`. `only_try`:
+        """Update to `images`, tried on a copy first. `untried`, `without_trial`: see `change`. `only_try`:
         a review (`workloads.reviews`): only the copy, see `change`."""
         current = self.updatable(workload_id)
         built, pulled = await self._from_source(current, images)
@@ -276,7 +276,8 @@ class UpdateOps(BackupOps):
             untried=untried,
             only_try=only_try,
             inspect=inspect,
-            despite=despite,
+            without_trial=without_trial,
+            blocks=True,
         )
         if not only_try:
             await self._installed(current.id, images)
@@ -293,7 +294,7 @@ class UpdateOps(BackupOps):
         *,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
-        despite: bool = False,
+        without_trial: bool = False,
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -377,7 +378,8 @@ class UpdateOps(BackupOps):
                 untried=untried,
                 only_try=only_try,
                 inspect=inspect,
-                despite=despite,
+                without_trial=without_trial,
+                blocks=True,
             )
         except Exception:
             for secret_id in made.values():
@@ -583,7 +585,8 @@ class UpdateOps(BackupOps):
         untried: bool = False,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
-        despite: bool = True,
+        without_trial: bool = False,
+        blocks: bool = False,
     ) -> dict[str, Any]:
         """Prove `target` on a copy of the data, switch to it, or go back to `current`.
         The copy reaches what `current` may reach, or `way_out` when given: the network
@@ -596,9 +599,10 @@ class UpdateOps(BackupOps):
         trial was possible, unless `untried`: a person approved the change without its
         trial (`jobs.PERSON`). The backup right before the switch stays the way back.
 
-        A sealed copy of Proxmox containers that did not pass stops an update, unless
-        `despite`: a person then asks for the update without a trial. Other changes have no
-        such button, so they go on and say so; the backup right before is the way back.
+        In Proxmox containers, `without_trial` (the button of that name, pressed by a
+        person) makes no copy at all. A sealed copy that did not pass stops an update
+        (`blocks`); other changes have no such button, so they go on and say so. The backup
+        right before is the way back.
 
         `only_try` (a review): the copy only, and nothing else changes. `inspect` runs
         while the copy is up (probes). Returns `{"outcome", "no_trial"}`; `failed` is not
@@ -626,6 +630,9 @@ class UpdateOps(BackupOps):
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
         gap = backups.no_sandbox(current)
+        sealed = backups.sealed_copy(current)
+        if sealed and without_trial and untried and not only_try:
+            gap = tr("It was asked for without a trial.")
 
         proof: Backup | None = None
         # Without a trial a copy is only the way back of a stopped application: a running
@@ -659,8 +666,7 @@ class UpdateOps(BackupOps):
             no_trial, outcome = outcome.impossible, trials.Outcome(ok=True)
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
-        sealed = backups.sealed_copy(current)
-        if sealed and despite and untried and not outcome.ok:
+        if sealed and not blocks and untried and not outcome.ok:
             no_trial = tr(
                 "The trial on a sealed copy did not pass: {reason}", reason=explain(outcome)
             )

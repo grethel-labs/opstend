@@ -1085,10 +1085,23 @@ def _untried(p: dict[str, Any]) -> bool:
 TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "workload.rewire")
 
 
-def _despite(p: dict[str, Any]) -> dict[str, bool]:
-    """A person's own "update without a trial" (`api.workloads.untried`): it also goes on
-    when a sealed copy of Proxmox containers did not pass."""
-    return {"despite": True} if _untried(p) and p.get("skip_trial") is True else {}
+def _without_trial(p: dict[str, Any]) -> dict[str, bool]:
+    """A person's own "update without a trial" (`api.workloads.untried`): in Proxmox
+    containers no copy is made then (`UpdateOps.change`)."""
+    return {"without_trial": True} if _asked_without_trial(p) else {}
+
+
+def _asked_without_trial(p: dict[str, Any]) -> bool:
+    return _untried(p) and p.get("skip_trial") is True
+
+
+def _no_copy_asked(store: Store, p: dict[str, Any]) -> bool:
+    """Whether this update makes no copy because a person asked for it so."""
+    from opstend.workloads.backups import sealed_copy
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    return bool(doc) and _asked_without_trial(p) and sealed_copy(Workload.model_validate(doc))
 
 
 def _trial_gap(store: Store, p: dict[str, Any]) -> str:
@@ -1229,6 +1242,16 @@ def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
     """The text of an update; of a stopped application it says that nothing starts."""
     if _is_stopped(store, p):
         text = tr("{update}. It is stopped and stays stopped", update=text)
+    if _no_copy_asked(store, p):
+        return _pause(
+            store,
+            p,
+            tr(
+                "{update}. Without a trial on a copy, as asked: the backup made right "
+                "before stays the way back",
+                update=text,
+            ),
+        )
     if _trial_gap(store, p):
         return _pause(store, p, _without_trial_said(store, p, text))
     return _pause(store, p, _untried_text(p, text))
@@ -5010,11 +5033,13 @@ class LiveBackend:
             return dict(
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},
-                    untried=_untried(p), **_despite(p),
+                    untried=_untried(p), **_without_trial(p),
                 )
             )  # fmt: skip
         if action == "workload.update":
-            done = await ops.update(p["workload"], p["images"], untried=_untried(p), **_despite(p))
+            done = await ops.update(
+                p["workload"], p["images"], untried=_untried(p), **_without_trial(p)
+            )
             return dict(done)
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))

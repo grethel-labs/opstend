@@ -298,8 +298,8 @@ is no verdict either.
 Such a copy **cannot reach the internet**, whatever the application may:
 
 - An application without a way out is tried like any other: a copy that fails stops the
-  update, and the restore test counts. A person can then approve the update **without a
-  trial**, knowing it.
+  update, and the restore test counts. The offer then has **Update without a trial**,
+  which makes no copy at all and says so.
 - One that needs the internet may fail only for that. Such a failure is no verdict: the
   job says that it was tried without a way to the internet. No restore test is proposed
   for it by itself.

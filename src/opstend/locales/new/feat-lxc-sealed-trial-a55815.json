@@ -5,6 +5,12 @@
   "fr": "D'abord une sauvegarde, puis un essai sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, la modification se fait sans essai. Si elle échoue, l'application revient à son état précédent.",
   "it": "Prima un backup, poi una prova su una copia che non raggiunge internet. Dove non è possibile, si modifica senza prova. Se la modifica fallisce, l'applicazione torna com'era."
  },
+ "A backup first, then the change, without a trial on a copy, as you asked. If it fails, the application goes back to how it was.": {
+  "de": "Zuerst eine Sicherung, dann die Änderung, ohne Probe an einer Kopie, wie von dir verlangt. Scheitert sie, geht die Anwendung zum vorherigen Stand zurück.",
+  "es": "Primero una copia de seguridad y después el cambio, sin prueba en una copia, como pediste. Si falla, la aplicación vuelve a como estaba.",
+  "fr": "D'abord une sauvegarde, puis la modification, sans essai sur une copie, comme vous l'avez demandé. Si elle échoue, l'application revient à son état précédent.",
+  "it": "Prima un backup, poi la modifica, senza prova su una copia, come hai richiesto. Se fallisce, l'applicazione torna com'era."
+ },
  "A trial on a copy is not possible for this kind of application yet.": {
   "de": "Für diese Art von Anwendung ist eine Probe an einer Kopie noch nicht möglich.",
   "es": "Para este tipo de aplicación todavía no es posible probar en una copia.",
@@ -16,6 +22,12 @@
   "es": "Las aplicaciones en contenedores de Proxmox se prueban en una copia que no llega a internet. Donde eso no es posible, se cambian sin prueba.",
   "fr": "Les applications en conteneurs Proxmox sont essayées sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, elles sont modifiées sans essai.",
   "it": "Le applicazioni in container Proxmox vengono provate su una copia che non raggiunge internet. Dove non è possibile, vengono modificate senza prova."
+ },
+ "It was asked for without a trial.": {
+  "de": "Die Änderung wurde ohne Probe verlangt.",
+  "es": "Se pidió sin prueba.",
+  "fr": "La modification a été demandée sans essai.",
+  "it": "È stata richiesta senza prova."
  },
  "It was tried with empty volumes for downloads ({volumes}) and did not pass: {reason}. With them it may well work.": {
   "de": "Die Probe lief mit leeren Volumes für Downloads ({volumes}) und bestand nicht: {reason}. Mit ihnen kann es durchaus funktionieren.",
@@ -64,5 +76,11 @@
   "es": "{result} Los volúmenes de descargas empezaron vacíos: {volumes}.",
   "fr": "{result} Les volumes de téléchargements ont démarré vides : {volumes}.",
   "it": "{result} I volumi dei download sono partiti vuoti: {volumes}."
+ },
+ "{update}. Without a trial on a copy, as asked: the backup made right before stays the way back": {
+  "de": "{update}. Ohne Probe an einer Kopie, wie verlangt: Die direkt davor erstellte Sicherung bleibt der Weg zurück",
+  "es": "{update}. Sin prueba en una copia, como se pidió: la copia de seguridad hecha justo antes sigue siendo el camino de vuelta",
+  "fr": "{update}. Sans essai sur une copie, comme demandé : la sauvegarde faite juste avant reste le moyen de revenir en arrière",
+  "it": "{update}. Senza prova su una copia, come richiesto: il backup fatto subito prima resta la via per tornare indietro"
  }
 }

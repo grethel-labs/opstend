@@ -310,7 +310,7 @@ Un aggiornamento viene prima provato su una copia, e il test di ripristino funzi
 
 Una tale copia **non raggiunge internet**, qualunque cosa l'applicazione possa fare:
 
-- Un'applicazione senza uscita viene provata come le altre: se la copia fallisce, l'aggiornamento si ferma e il test di ripristino conta. Dopo potete approvare l'aggiornamento **senza prova**, sapendolo.
+- Un'applicazione senza uscita viene provata come le altre: se la copia fallisce, l'aggiornamento si ferma e il test di ripristino conta. L'offerta propone poi di aggiornare **senza prova**: non si crea nessuna copia, ed è detto chiaramente.
 - Un'applicazione che ha bisogno di internet può fallire solo per questo. Un tale fallimento non è un verdetto: il lavoro dice che la prova è avvenuta senza accesso a internet. Per essa non viene proposto da solo alcun test di ripristino.
 - Se non si può creare nessuna copia (poco spazio, un server con un OpsTend più vecchio), il lavoro dice perché.
 

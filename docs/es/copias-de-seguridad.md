@@ -314,7 +314,7 @@ Los volúmenes que el adaptador deja fuera de las copias de seguridad (descargas
 
 Una copia así **no llega a internet**, sea lo que sea que la aplicación pueda hacer:
 
-- Una aplicación sin salida se prueba como cualquier otra: si la copia falla, la actualización se detiene, y la prueba de restauración cuenta. Después puede aprobar la actualización **sin prueba**, a sabiendas.
+- Una aplicación sin salida se prueba como cualquier otra: si la copia falla, la actualización se detiene, y la prueba de restauración cuenta. La oferta permite entonces actualizar **sin prueba**: no se crea ninguna copia, y así se dice.
 - Una aplicación que necesita internet puede fallar solo por eso. Un fallo así no es un veredicto: la tarea dice que se probó sin salida a internet. Para ella no se propone sola ninguna prueba de restauración.
 - Si no se puede crear ninguna copia (poco sitio, un servidor con un OpsTend más antiguo), la tarea dice por qué.
 
