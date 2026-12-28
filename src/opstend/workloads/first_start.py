@@ -142,9 +142,9 @@ def watch(w: Workload, adapter: Adapter | None) -> Watch | None:
     )
 
 
-async def container_log(runner: Runner, container: str) -> tuple[bool | None, str]:
+async def container_log(w: Workload, runner: Runner, container: str) -> tuple[bool | None, str]:
     """(running, the last lines of its log); running is None when it does not exist."""
-    backend = backend_for()
+    backend = backend_for(w)
     state = (await backend.states(runner, [container])).get(container)
     if state is None:
         return None, ""
@@ -195,7 +195,7 @@ async def follow(
     name = seen_by.model or seen_by.workload
     while True:
         waited = time.monotonic() - started
-        running, log = await container_log(runner, container)
+        running, log = await container_log(w, runner, container)
         if running is None:
             raise RuntimeError(
                 tr(

@@ -324,6 +324,7 @@ macchina riceve l'indirizzo tramite DHCP, a meno che non ne indichi uno fisso co
 gateway è quello del server, a meno che non ne nomini un altro. Un indirizzo già in uso o non
 adatto alla rete viene rifiutato prima di creare qualsiasi cosa. Se una prima installazione di
 questo tipo fallisce e non ne resta nulla, installa di nuovo con lo stesso nome.
+OpsTend non crea mai una seconda macchina con lo stesso nome. Se l'installazione non riuscita ne ha lasciata una incompleta, reinstallando si propone di eliminarla prima: l'attività ne indica il numero e attende sempre una persona.
 
 **Seguire un nuovo indirizzo.** Una macchina virtuale creata da OpsTend con libvirt riceve il
 suo indirizzo via DHCP. Quando cambia, la flotta la segue: il server della macchina deve aver

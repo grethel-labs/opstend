@@ -321,6 +321,7 @@ recibe su dirección por DHCP, salvo que indiques una fija con su prefijo; la pu
 la del servidor, salvo que indiques otra. Una dirección que ya está en uso o que no encaja en la
 red se rechaza antes de crear nada. Si una primera instalación así falla y no queda nada de ella,
 vuelve a instalar con el mismo nombre.
+OpsTend nunca crea una segunda máquina con el mismo nombre. Si la instalación fallida dejó una sin terminar, al instalar de nuevo se ofrece eliminarla primero: la tarea indica su número y siempre espera a una persona.
 
 **Seguir una dirección nueva.** Una máquina virtual que OpsTend creó con libvirt recibe su
 dirección por DHCP. Si cambia, la flota la sigue: el servidor de la máquina debe haber visto

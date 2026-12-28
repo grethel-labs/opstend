@@ -540,7 +540,7 @@ async def test_a_waiting_job_of_an_earlier_version_stores_the_name_as_a_secret(p
         def running(self, _id):
             return app(player)
 
-        async def configure(self, _current, target):
+        async def configure(self, _current, target, untried=False):
             made["target"] = target
             return {}
 

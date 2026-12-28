@@ -271,6 +271,10 @@
   "keeps quorum ({quorum} of {total} voter up): {names}",
   "total"
  ],
+ "{action}. It stands still while its data is copied: about {minutes} minutes, going by the last backup ({size})": [
+  "{action}. It stands still while its data is copied: about {minutes} minute, going by the last backup ({size})",
+  "minutes"
+ ],
  "{count} advisories matched packages of {system} by name but are about other releases. The distribution fixes flaws in its own builds without raising the upstream version, so their versions say nothing about this system: they are not counted as flaws.": [
   "{count} advisory matched packages of {system} by name but is about another release. The distribution fixes flaws in its own builds without raising the upstream version, so its versions say nothing about this system: it is not counted as a flaw."
  ],

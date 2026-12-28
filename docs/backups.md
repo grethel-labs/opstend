@@ -274,6 +274,17 @@ Files carry the user IDs from inside the container, so a backup can be restored 
 host. The application's host keeps, under `.sent/`, the list of files (names, sizes,
 times; no content) it last sent, to know what changed for the next backup.
 
+## Applications in Proxmox containers
+
+The data of a Proxmox container can be read only while the container is stopped. Such an
+application therefore **stands for the whole copy** of a backup or of a change of runtime;
+the preview says for about how long. Its first automatic backup waits for the night. If the
+copy breaks off, the application is started again.
+
+There is no sealed sandbox for these applications yet. No restore test runs or counts for
+them, and an update cannot be tried on a copy first: it waits for a person, and only goes
+ahead with a fresh backup from right before, which is the way back.
+
 ## Limits today
 
 - The newest backup is also kept as plain files (`.current/`): whoever has root on the

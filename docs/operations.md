@@ -361,6 +361,7 @@ gets its address by DHCP unless you give a fixed one with its prefix; the gatewa
 own unless you name another. An address that is in use or does not fit the network is refused
 before anything is made. When such a first installation fails and nothing of it is left, install
 again under the same name.
+OpsTend never makes a second machine of the same name. If the failed installation left an unfinished one, installing again offers to delete it first: the job names its number and always waits for a person.
 
 **Following a new address.** A virtual machine that OpsTend made with libvirt gets its
 address by DHCP. When the address changes, the fleet follows: the machine's server must have

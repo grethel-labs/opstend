@@ -59,7 +59,7 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.backups import Backup, data_volumes, no_sandbox
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -206,6 +206,16 @@ class DeployFromSpec(BaseModel):
     # As for `/api/workloads`: values of the drafted adapter's settings; secrets write-only.
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)
+
+
+def tried_reason(w: Workload, said: str) -> str:
+    """`said` of a trial on a copy, unless none is possible for this application."""
+    if not no_sandbox(w):
+        return said
+    return tr(
+        "A backup first. A trial on a copy beforehand is not possible for applications in "
+        "Proxmox containers yet. If the change fails, the application goes back to how it was."
+    )
 
 
 def untried(step: Step) -> Step:
@@ -1201,8 +1211,12 @@ def routes(
         if refused := manager.address_refusal(w, server_addresses(w.host_id)):
             raise HTTPException(409, refused)
         review_rules.install_default(rt, w)
+        replaces = 0  # the unfinished VM of a failed installation, removed by the job
         if failed and old is not None and old["id"] == w.id:
-            if not await declined.machine_gone(rt, old):
+            gone = await declined.machine_gone(rt, old)
+            if not gone and w.runtime == "proxmox-vm":
+                replaces = await declined.unfinished_machine(rt, old, w.host_id)
+            if not gone and not replaces:
                 raise HTTPException(
                     409,
                     tr(
@@ -1212,6 +1226,10 @@ def routes(
                     ),
                 )
             await declined.replace(rt, old)
+        kept = []
+        if w.runtime == "proxmox-vm":
+            stopped = await declined.stopped_machines(rt, w, w.host_id)
+            kept = [number for number in stopped if number != replaces]
         for name, value in values.items():
             doc = await asyncio.to_thread(
                 rt.vault.seal,
@@ -1262,7 +1280,13 @@ def routes(
             *build_first,
             Step(
                 action="workload.deploy",
-                params={**(deploy or {}), "workload": w.id, "host": w.host_id, "fresh": True},
+                params={
+                    **(deploy or {}),
+                    "workload": w.id,
+                    "host": w.host_id,
+                    "fresh": True,
+                    **({"replaces_vm": replaces} if replaces else {}),
+                },
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
         ]
@@ -1279,6 +1303,15 @@ def routes(
                     else []
                 ),
                 *used,
+                *[
+                    tr(
+                        "A stopped virtual machine of this application is already on the "
+                        "server (number {vmid}). It stays as it is, with what is on it, and "
+                        "a new one is made beside it.",
+                        vmid=number,
+                    )
+                    for number in kept
+                ],
                 *uses.warnings(w),
                 *subscribed.bindings_said(
                     rt,
@@ -1675,8 +1708,11 @@ def routes(
             s.user,
             reason=joined(
                 [
-                    tr(
-                        "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                    tried_reason(
+                        w,
+                        tr(
+                            "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                        ),
                     ),
                     *subscribed.bindings_said(rt, w.name, rebound),
                 ],
@@ -1802,8 +1838,11 @@ def routes(
                 )
             ],
             s.user,
-            reason=tr(
-                "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+            reason=tried_reason(
+                w,
+                tr(
+                    "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+                ),
             ),
         )
 
@@ -1956,8 +1995,11 @@ def routes(
                 reason=sentences(
                     [
                         *found.changes,
-                        tr(
-                            "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                        tried_reason(
+                            w,
+                            tr(
+                                "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                            ),
                         ),
                     ]
                 ),
@@ -1973,8 +2015,11 @@ def routes(
                 target,
                 [untried(step) if body.allow_without_trial else step],
                 s.user,
-                reason=tr(
-                    "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                reason=tried_reason(
+                    w,
+                    tr(
+                        "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                    ),
                 ),
             )
         if body.action == "backup":
@@ -2020,7 +2065,7 @@ def routes(
             if opens := await host_ufw.needed(rt, w, str(w.host_id)):
                 params["opens"] = opens.model_dump()
             then: list[Step] = []
-            if w.never_held_data:
+            if w.never_held_data or w.kept_volumes:
                 # A first installation that failed: checked and waited for as one.
                 params["fresh"] = True
                 long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
@@ -2172,5 +2217,12 @@ def routes(
             f"workload/{w.id}",
             [Step(action="workload.network", params=again)],
             s.user,
-            reason=sentences(x["text"] for x in isolation_summary(w)),
+            reason=sentences(
+                x["text"]
+                for x in isolation_summary(
+                    w,
+                    published=published_names().get(w.id),
+                    beside=bool(entry_ports.notes(rt.store, w.id)),
+                )
+            ),
         )

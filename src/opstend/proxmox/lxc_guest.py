@@ -35,6 +35,7 @@ import fcntl
 import hashlib
 import ipaddress
 import json
+import logging
 import math
 import os
 import platform
@@ -63,6 +64,8 @@ from pydantic import (
 )
 
 from opstend.proxmox import pct
+
+log = logging.getLogger(__name__)
 
 POOL = "opstend"
 TAG = "opstend"
@@ -528,6 +531,7 @@ class Request(BaseModel):
     path: str = "/"
     destination: str = ""  # backup: a folder; restore: the archive's file name
     new_name: str = ""  # restore
+    kept: bool = False  # state: the volumes in guests that were taken away without data too
 
     @field_validator("workload")
     @classmethod
@@ -690,6 +694,29 @@ def ensure_pool(ctx: Ctx) -> None:
     if found.code != 0:
         ctx.run(["pvesh", "create", "/pools", "--poolid", POOL, "--comment",
                  "Applications of OpsTend"])  # fmt: skip
+
+
+def holder(ctx: Ctx, unit: str) -> dict[str, Any] | None:
+    """The guest that has a unit's data: the one in use; else the one that was taken away
+    without its data and keeps it (not one that stays for a volume out of use)."""
+    found = [m for m in all_meta(ctx) if m.get("unit") == unit]
+    for having in (lambda m: not m.get("replaced"), lambda m: bool(m.get("volumes"))):
+        if best := [m for m in found if having(m)]:
+            return best[-1]
+    return found[-1] if found else None
+
+
+def _keeps(ctx: Ctx, entry: dict[str, Any]) -> list[str]:
+    """The volumes a guest that is not in use still has on its disks."""
+    vmid = int(entry["vmid"])
+    if not entry.get("kept") or holder(ctx, str(entry.get("unit"))) != entry:
+        return []
+    try:
+        text = ctx.conf(vmid).read_text()
+    except FileNotFoundError:
+        return []  # deleted outside OpsTend; any other error stays one: unknown
+    return [str(v["name"]) for v in entry.get("volumes", [])
+            if conf_value(text, str(v["key"])) is not None]  # fmt: skip
 
 
 def guest_of(ctx: Ctx, unit: str) -> dict[str, Any]:
@@ -1489,11 +1516,7 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
     if not ctx.has("skopeo"):
         raise Refused("skopeo is not installed on this server")
     with _locked(ctx):
-        olds: dict[str, dict[str, Any]] = {}
-        for u in req.units:
-            found = [m for m in all_meta(ctx) if m.get("unit") == u.name]
-            if found:
-                olds[u.name] = found[-1]
+        olds = {u.name: old for u in req.units if (old := holder(ctx, u.name))}
         new = [u for u in req.units if u.name not in olds]
         ids = pick_vmids(ctx, settings, len(req.units))
         addresses = pick_addresses(ctx, settings, len(new))
@@ -1523,16 +1546,20 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         try:
             for p, meta in zip(plans, made, strict=True):
                 if p.old:
-                    handed.append((p, meta, _handover(ctx, p, meta)))
+                    handed.append((p, meta, []))
+                    _handover(ctx, p, meta, handed[-1][2])
             if req.start:
                 start_in_order(ctx, made)
-        except BaseException:
+        except BaseException as exc:
             for p, meta, moved in reversed(handed):
                 with contextlib.suppress(Exception):
                     _take_back(ctx, p, meta, moved)
-            for m in made:
-                with contextlib.suppress(Exception):
-                    destroy_guest(ctx, int(m["vmid"]), purge=True)
+            stranded = _undo_new(ctx, plans, made)
+            if stranded and isinstance(exc, Exception):
+                raise Failed(
+                    f"{exc}; data stayed on container {', '.join(map(str, stranded))}, which "
+                    "was stopped and kept: installing again finds it"
+                ) from exc
             raise
         for p, _meta, _moved in handed:
             _drop_old(ctx, p)
@@ -1545,15 +1572,14 @@ def _mp_keys(text: str) -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r"(?m)^mp(\d+): ", text)}
 
 
-def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
+def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
     """The new guest takes the old one's place: the old stops and its data volumes go over
-    to the new one. Returns (old key, new key) of each. The old guest stays until the new
-    one runs."""
+    to the new one. `moved` gets (old key, new key) of each as it goes, and the new guest
+    names it at once: whatever stops this, it is known where each volume is."""
     old = p.old or {}
     old_vmid, new_vmid = int(old["vmid"]), int(meta["vmid"])
     stop_guest(ctx, old_vmid, 30)
     wanted = {v.name for v in p.unit.volumes}
-    moved: list[tuple[str, str]] = []
     names = {str(v["key"]): str(v["name"]) for v in meta.get("volumes", [])}
     for entry in old.get("volumes", []):
         if (
@@ -1567,10 +1593,9 @@ def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
                  "--target-volume", f"mp{n}"], timeout=3600)  # fmt: skip
         moved.append((entry["key"], f"mp{n}"))
         names[f"mp{n}"] = entry["name"]
-    _write(meta_path(ctx, new_vmid), json.dumps(
-        {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
+        _write(meta_path(ctx, new_vmid), json.dumps(
+            {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
     _write(meta_path(ctx, old_vmid), json.dumps({**old, "replaced": True, "volumes": []}, indent=1))
-    return moved
 
 
 def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
@@ -1584,6 +1609,32 @@ def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, s
     _write(meta_path(ctx, old_vmid), json.dumps(old, indent=1))
     if not old.get("kept"):
         _start(ctx, old_vmid)
+
+
+def _undo_new(ctx: Ctx, plans: list[Plan], made: list[dict[str, Any]]) -> list[int]:
+    """Remove the guests of a deploy that failed. One that carries a volume it did not get
+    empty is never removed: it stays, stopped, as the unit's guest. Returns those."""
+    stranded: list[int] = []
+    for p, m in zip(plans, made, strict=True):
+        vmid = int(m["vmid"])
+        try:
+            own = {int(str(v["key"])[2:]) for v in m.get("volumes", [])}
+            carries = bool(_mp_keys(ctx.conf(vmid).read_text()) - own)
+        except OSError:
+            carries = True  # not known: nothing is deleted
+        if not carries:
+            with contextlib.suppress(Exception):
+                destroy_guest(ctx, vmid, purge=True)
+            continue
+        stranded.append(vmid)
+        with contextlib.suppress(Exception):
+            stop_guest(ctx, vmid, 10)
+        ctx.run(["pct", "set", str(vmid), "--onboot", "0"], check=False)
+        if p.old:  # `holder` finds the guest that has the data
+            old = read_meta(ctx, int(p.old["vmid"])) or p.old
+            _write(meta_path(ctx, int(p.old["vmid"])),
+                   json.dumps({**old, "replaced": True}, indent=1))  # fmt: skip
+    return stranded
 
 
 def _drop_old(ctx: Ctx, p: Plan) -> None:
@@ -1642,15 +1693,18 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
     members = pool_members(ctx)
     out = []
     for m in all_meta(ctx):
-        if int(m["vmid"]) not in members or m.get("replaced"):
+        if int(m["vmid"]) not in members or (m.get("replaced") and not req.kept):
             continue
         if req.names and m["unit"] not in req.names:
             continue
         if not req.names and req.workload and m.get("workload") != req.workload:
             continue
+        volumes = [v["name"] for v in m.get("volumes", [])]
+        if m.get("replaced") and not (volumes := _keeps(ctx, m)):
+            continue
         out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status_of(ctx, int(m["vmid"])),
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
-                    "base": m["base"], "volumes": [v["name"] for v in m.get("volumes", [])],
+                    "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),
                     "last_check": m.get("last_check")})  # fmt: skip
     return {"units": out}
@@ -1797,10 +1851,63 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
+def _volume_lock(ctx: Ctx, vmid: int, wait: bool = True) -> Iterator[bool]:
+    """Held while the volumes of a container are mounted by this program. Yields whether
+    it is held; with `wait` False it does not wait for another holder."""
+    ctx.state.mkdir(parents=True, exist_ok=True)
+    with (ctx.state / f"volume-{vmid}.lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _left_mounted(ctx: Ctx, vmid: int) -> bool:
+    """`pct mount` locks a container; a program that is ended in between leaves it so,
+    and it does not start any more."""
+    try:
+        return re.search(r"(?m)^lock: mounted$", ctx.conf(vmid).read_text()) is not None
+    except OSError:
+        return False
+
+
+def _unmount(ctx: Ctx, vmid: int) -> bool:
+    """Let go of a container's mount; whether its lock is gone."""
+    ctx.run(["pct", "unmount", str(vmid)], check=False)
+    return not _left_mounted(ctx, vmid)
+
+
+def _stays_locked(vmid: int) -> str:
+    return (
+        f"container {vmid} stays mounted and locked, so it does not start; on its server: "
+        f"`pct unmount {vmid}`"
+    )
+
+
+def release_mounts(ctx: Ctx) -> list[int]:
+    """Let go of the containers of OpsTend that an ended copy left mounted and locked."""
+    released = []
+    for meta in all_meta(ctx):
+        vmid = int(meta["vmid"])
+        with _volume_lock(ctx, vmid, wait=False) as held:
+            if held and _left_mounted(ctx, vmid):
+                if _unmount(ctx, vmid):
+                    released.append(vmid)
+                else:
+                    log.warning("%s", _stays_locked(vmid))
+    return released
+
+
+@contextlib.contextmanager
 def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
-    """The folder of one data volume of a container of OpsTend, while it is read or written
-    (a move to another runtime, and back). A container that does not run is mounted for the
-    time and let go again; one that runs has its folders mounted already."""
+    """The folder of one data volume of a container of OpsTend, while it is read or
+    written. The container must be stopped: while it runs, its volumes are mounted in its
+    own view only and the folder on this server is empty. It is mounted for the time."""
     entry = guest_of(ctx, unit)
     vmid = int(entry["vmid"])
     key = next((str(v["key"]) for v in entry.get("volumes", []) if v["name"] == volume), "")
@@ -1809,18 +1916,27 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
     found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", ctx.conf(vmid).read_text())
     if not found:
         raise Refused(f"{unit}: the data volume {volume} has no place in the container")
-    running = status_of(ctx, vmid) == "running"
-    if not running:
+    with _volume_lock(ctx, vmid):
+        if status_of(ctx, vmid) == "running":
+            raise Refused(f"{unit}: stop the container first; its data is not readable while "
+                          "it runs")  # fmt: skip
+        if _left_mounted(ctx, vmid) and not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
         ctx.run(["pct", "mount", str(vmid)])
-    try:
-        root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
-        place = (root / found.group(1).lstrip("/")).resolve()
-        if root not in place.parents:
-            raise Refused(f"{unit}: the data volume {volume} is outside the container")
-        yield place
-    finally:
-        if not running:
-            ctx.run(["pct", "unmount", str(vmid)], check=False)
+        try:
+            root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
+            place = (root / found.group(1).lstrip("/")).resolve()
+            if root not in place.parents:
+                raise Refused(f"{unit}: the data volume {volume} is outside the container")
+            if not place.is_dir():
+                raise Refused(f"{unit}: the folder of the data volume {volume} is not there")
+            yield place
+        except BaseException:
+            if not _unmount(ctx, vmid):
+                log.warning("%s", _stays_locked(vmid))
+            raise
+        if not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
 
 
 def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:

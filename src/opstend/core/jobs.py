@@ -130,6 +130,7 @@ PERSON = "approved_by_a_person"
 PERSON_WITH = {
     "opstend.self_update": "interrupt",  # it ends other people's jobs (#839)
     "host.reboot": "anyway",  # it cuts off what still works on the computer (#972)
+    "workload.deploy": "replaces_vm",  # it deletes a virtual machine (#966)
 }
 
 
@@ -421,6 +422,8 @@ class Engine:
         self.node_id: Callable[[], str] = lambda: ""
         self.runner_of: Callable[[str], Any] = lambda node: None
         self.is_gone: Callable[[str], bool] = lambda node: False
+        # What the fleet says of a step when its job is made (`actions.with_a_yes`).
+        self.prepare: Callable[[Step], Step] = lambda step: step
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -489,6 +492,7 @@ class Engine:
                 if existing.idempotency_key == job.idempotency_key:
                     return existing
         ctx = Context(job=job, store=self.store, log=lambda _m: None)
+        job.steps = [self.prepare(step) for step in job.steps]
         for step in job.steps:
             action = self.registry.get(step.action)
             step.effect = await action.preview(step.params, ctx)

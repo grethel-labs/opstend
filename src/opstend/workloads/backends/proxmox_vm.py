@@ -192,6 +192,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         nameservers: list[str] | None = None,
         id_range: tuple[int, int] = (0, 0),
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        replaces: int = 0,
     ) -> Guest:
         """Make the guest, wait for its address, join it to the fleet."""
         size = size or vm.size_for(w)
@@ -199,6 +200,10 @@ class ProxmoxVmBackend(vm.GuestBackend):
         async def find(made: dict[str, Any]) -> str:
             return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
 
+        if replaces:  # before the address is looked at: the left-over VM may hold it
+            request = {"action": "remove_unfinished", "vmid": replaces, "name": vm.guest_name(w)}
+            await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
+            self._note("workload.vm_delete", w, replaces)
         if address:  # before anything is made
             request = {"action": "check_address", "bridge": bridge, "address": address,
                        "gateway": gateway}  # fmt: skip
@@ -220,11 +225,18 @@ class ProxmoxVmBackend(vm.GuestBackend):
             find_address=find,
             log=log,
         )  # fmt: skip
+        self._note("workload.vm_create", w, int(done.made["vmid"]))
         return Guest(
             server=server, pve_node=pve_node, vmid=int(done.made["vmid"]), name=done.name,
             mac=str(done.made.get("mac") or ""), address=done.address, node=done.node,
             host=done.host, storage=str(done.made.get("storage") or storage),
         )  # fmt: skip
+
+    def _note(self, action: str, w: Workload, vmid: int) -> None:
+        """The log names a VM that is deleted and one that is made each by itself: the
+        new one may well get the number of the old one."""
+        if audit := getattr(self.rt, "audit", None):
+            audit.record("opstend", action, f"workload/{w.id}", detail={"vmid": vmid})
 
     async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
         """The guest's address, once its guest agent reports one (#379: from the agent,

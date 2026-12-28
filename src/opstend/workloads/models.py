@@ -380,6 +380,9 @@ class Workload(Localized):
     # A new installation whose volumes were never made or checked: a volume of its name
     # on the host is its own only if it says so. Unset for everything from before.
     never_held_data: bool = False
+    # A new installation over kept data that has not succeeded yet, and only some volumes
+    # were there: those are its data; the others never held any.
+    kept_volumes: list[str] = Field(default_factory=list)
     devices: list[DeviceRequest] = Field(default_factory=list)
     # What its adapter requires of a host, per part (see `workloads.requirements`).
     needs: Needs | None = None
@@ -558,6 +561,7 @@ def sandbox_from(source: Workload, hours: int = 4) -> Workload:
         sandbox_hours=hours,
         sandbox_of=source.id,
         has_data=False,  # its volumes are its own and empty, not the application's (#801)
+        kept_volumes=[],
         # A VM runtime: it gets a machine of its own, never the application's (#900).
         guest=None,
         # What belongs to the running application, not to a copy made for a test.
@@ -600,6 +604,7 @@ def promote(sandbox: Workload) -> Workload:
         environment=Environment.PRODUCTION,
         state=WorkloadState.DRAFT,
         has_data=False,
+        kept_volumes=[],
         guest=None,  # the sandbox's machine goes with the sandbox (#900)
         host_ports={},  # the port it gave way to is the application's again
         expires_at=None,

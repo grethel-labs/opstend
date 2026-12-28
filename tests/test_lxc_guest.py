@@ -195,7 +195,7 @@ class Host:
             (self.tmp / "pve" / "lxc" / f"{vmid}.conf").write_text("\n".join(lines) + "\n")
             self.members.add(vmid)
             self.vms.add(vmid)
-            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True)
+            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True, exist_ok=True)
             return g.Out(0)
         if verb == "status":
             return g.Out(0, "status: running" if int(a[1]) in self.running else "status: stopped")
@@ -750,6 +750,58 @@ def test_deploying_again_replaces_the_guest_and_hands_its_volume_over(host: Host
     assert 9700 not in host.members  # the replaced guest is gone
 
 
+def kept_with_data(host: Host) -> None:
+    """An application was removed and its data kept."""
+    deploy(host, unit())
+    conf = host.ctx.conf(9700)  # the data volume as Proxmox names it
+    conf.write_text(conf.read_text().replace("local-lvm:2,", "local-lvm:vm-9700-disk-1,"))
+    assert "vm-9700-disk-1" in conf.read_text()
+    g.handle(g.Request(action="destroy", workload="app"), host.ctx)
+
+
+def disks(host: Host) -> list[int]:
+    return [v for v in host.members if "vm-9700-disk-1" in host.conf(v)]
+
+
+def failing_at(host: Host, *verbs: tuple[str, int]) -> None:
+    """`(verb, n)`: the n-th and later `pct verb` fail."""
+    real, seen = host.run, dict.fromkeys(verb for verb, _ in verbs)
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        for verb, n in verbs:
+            if argv[:2] == ["pct", verb]:
+                seen[verb] = (seen[verb] or 0) + 1
+                if seen[verb] >= n:
+                    host.calls.append(argv)
+                    raise g.Failed(f"{verb} failed")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        [("start", 1)],
+        [("start", 1), ("move-volume", 2)],  # and the data cannot go back either
+    ],
+)
+def test_installing_again_over_kept_data_never_loses_it(host: Host, broken):
+    kept_with_data(host)
+    real = host.ctx.run
+    failing_at(host, *broken)
+    with pytest.raises(g.Failed, match="start failed"):
+        deploy(host, unit())
+    [holds] = disks(host)
+    found = g.holder(host.ctx, "app-server")
+    assert found and int(found["vmid"]) == holds
+    assert [v["name"] for v in found["volumes"]] == ["data"]
+    host.ctx.run = real
+    deploy(host, unit())  # once what was wrong is mended, the data is there again
+    [now] = disks(host)
+    assert not (g.read_meta(host.ctx, now) or {}).get("replaced")
+
+
 def test_destroy_keeps_the_data_unless_purged(host: Host):
     deploy(host, unit())
     g.handle(g.Request(action="destroy", workload="app"), host.ctx)
@@ -1018,3 +1070,40 @@ def test_a_changed_copy_of_the_starter_is_made_again(host: Host):
 def test_no_shipped_starter_and_no_compiler_is_refused_in_words(host: Host):
     host.ctx.has = lambda program: program != "gcc"
     assert g.probe(host.ctx)["starter"] is False
+
+
+def volumes_seen(host: Host, **kw: Any) -> list[str]:
+    units = g.handle(g.Request(action="state", workload="app", **kw), host.ctx)["units"]
+    return [v for u in units for v in u["volumes"]]
+
+
+def test_a_guest_taken_away_without_its_data_still_holds_it(host: Host):
+    """To set an application up again its containers are taken away and the data stays in
+    the stopped guest. Asked for the data, the guest still counts, until it is deleted."""
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+
+    assert volumes_seen(host) == []  # it is not one of the application's containers
+    assert volumes_seen(host, kept=True) == ["data"]
+
+    g.handle(g.Request(action="destroy", names=["app-server"], purge=True), host.ctx)
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_data_of_a_kept_guest_is_not_there_without_its_disk(host: Host):
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+    conf = host.ctx.conf(9700)
+    conf.write_text("\n".join(x for x in conf.read_text().splitlines() if "mp0" not in x) + "\n")
+
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_the_new_guest_takes_the_data_of_the_one_that_holds_it(host: Host):
+    """An earlier guest that stays for a volume nobody uses any more is not the one."""
+    deploy(host, unit())
+    meta = json.loads((host.ctx.meta_dir / "9700.json").read_text())
+    left = {**meta, "vmid": 9799, "replaced": True, "kept": True, "volumes": []}
+    (host.ctx.meta_dir / "9799.json").write_text(json.dumps(left))
+
+    assert g.holder(host.ctx, "app-server")["vmid"] == 9700

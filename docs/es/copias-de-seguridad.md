@@ -300,6 +300,19 @@ restaurar en cualquier host. El host de la aplicación guarda, en `.sent/`, la l
 archivos (nombres, tamaños, fechas; ningún contenido) que envió por última vez, para saber
 qué ha cambiado en la copia siguiente.
 
+## Aplicaciones en contenedores de Proxmox
+
+Los datos de un contenedor de Proxmox solo se pueden leer mientras está parado. Por eso una
+aplicación así **permanece parada durante toda la copia** de una copia de seguridad o de un
+cambio de entorno de ejecución; la vista previa dice cuánto tiempo aproximadamente. Su primera
+copia automática espera a la noche. Si la copia se interrumpe, la aplicación vuelve a
+arrancar.
+
+Todavía no hay un entorno aislado y sellado para estas aplicaciones. Para ellas no se ejecuta
+ni cuenta ninguna prueba de restauración, y una actualización no se puede probar antes en una
+copia: espera a una persona y solo se hace con una copia recién tomada, que es el camino de
+vuelta.
+
 ## Límites hoy
 
 - La copia más reciente también se guarda como archivos normales (`.current/`): quien

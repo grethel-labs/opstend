@@ -61,6 +61,8 @@ OPSTEND_COMMANDS = (
     "vpn-keygen",
     "service-address",
     "isolate",
+    "container-dns",
+    "container-dns-check",
     "router-apply",
     "entry-apply",
     "entry-forward-apply",
@@ -576,6 +578,8 @@ class Agent:
         reader: asyncio.StreamReader,
         writer: asyncio.StreamWriter,
     ) -> None:
+        from opstend.workloads import transfer
+
         log.info("agent volume %s %s started", direction, volume)
         proc = await asyncio.create_subprocess_exec(
             *self.volume_command(direction, volume),
@@ -596,7 +600,9 @@ class Agent:
                     await writer.drain()
                 code = await proc.wait()
                 if code:  # the stream has no manifest then, so the receiver rejects it
-                    log.warning("volume export failed: %s", (await errors).decode()[-500:])
+                    log.warning(
+                        "volume export failed: %s", (await errors).decode()[-transfer.ERROR_SIZE :]
+                    )
             else:
                 answer = asyncio.create_task(proc.stdout.read())
                 try:
@@ -609,7 +615,11 @@ class Agent:
                 code = await proc.wait()
                 if code:
                     text = (await errors).decode(errors="replace").strip().splitlines()
-                    reply = {"error": (text[-1] if text else f"import exited with {code}")[:500]}
+                    reply = {
+                        "error": (text[-1] if text else f"import exited with {code}")[
+                            : transfer.PASSED_ON
+                        ]
+                    }
                 else:
                     reply = json.loads(await answer)
                 writer.write(json.dumps(reply).encode() + b"\n")
@@ -658,6 +668,7 @@ class Agent:
             keep_running_through_updates()
             await asyncio.to_thread(remove_folders, stale)
             await asyncio.to_thread(complete_distro_profiles)
+            await asyncio.to_thread(release_container_mounts)
         log.info("agent listening on %s", self.path)
         watchers = (
             [
@@ -849,6 +860,20 @@ class AgentRunner(Runner):
             if "error" in data:  # no such run, or an agent that cannot say
                 raise lost
             return data
+
+
+def release_container_mounts(pve: Path = Path("/etc/pve")) -> None:
+    """A copy of a container's data that was ended with the agent leaves the container
+    mounted and locked: it could not be started."""
+    if not pve.is_dir():
+        return
+    from opstend.proxmox import lxc_guest
+
+    try:
+        for vmid in lxc_guest.release_mounts(lxc_guest.real_ctx()):
+            log.warning("container %s was left mounted by an ended copy; let go", vmid)
+    except Exception as exc:  # the agent serves anyway
+        log.warning("mounts of containers not checked: %s", exc)
 
 
 def main() -> int:
