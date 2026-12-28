@@ -5168,9 +5168,8 @@ class LiveBackend:
 
     async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
         loc = _location(self.store, p)
-        nodes = self.storage_nodes()
-        reaching = [n for n in nodes if locations.reaches(loc, n)]
-        return await self.backup_ops(p.get("job")).send_state(loc.id, reaching)
+        ops = self.backup_ops(p.get("job"))
+        return await ops.send_state(loc.id, ops.reaching(loc))
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure

@@ -3,6 +3,7 @@ read there."""
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -146,6 +147,7 @@ def ops_with(answers):
 
     for host in answers:
         doc = {"id": f"node-{host}", "name": host, "address": "192.0.2.1", "host_id": host}
+        doc["state"] = "healthy"
         store.apply({"op": "put", "kind": "node", "id": doc["id"], "data": doc})
     loc = Location(id="l1", name="S3", kind="s3", target=S3)
     store.apply(
@@ -153,7 +155,7 @@ def ops_with(answers):
     )
     store.apply({"op": "meta", "key": copies.LATEST, "value": json.dumps({"name": NAME})})
     ops = BackupOps(store=store, write=write, vault=Vault(store, DataKey.generate()), pull=None,
-                    side=lambda host: (Runner(host), None), restore_checks=lambda _w: None)  # fmt: skip
+                    side=lambda host: (SimpleNamespace(runner=Runner(host)), None), restore_checks=lambda _w: None)  # fmt: skip
     return ops, store, asked
 
 
@@ -181,6 +183,19 @@ async def test_sending_without_any_machine_holding_the_copy_fails():
     ops, _, _ = ops_with({"a": ABSENT})
     with pytest.raises(RuntimeError):
         await ops.send_state("l1", ["node-a"])
+
+
+async def test_a_machine_without_the_copy_does_not_leave_it_behind():
+    ops, store, asked = ops_with({"a": ABSENT, "b": SENT})
+    kept = record(node_id="node-a", stored_on="a", host_id="a")
+    store.apply({"op": "put", "kind": "backup", "id": kept["id"], "data": kept})
+    await ops.push_outside(kept["id"], "l1", state_only=True)
+    assert copies.outside_copies(store)["l1"]["name"] == NAME, "from the machine that has it"
+    assert asked[-2:] == [("b", "state"), ("b", "verify")]
+    ops, store, _ = ops_with({"a": ABSENT})
+    store.apply({"op": "put", "kind": "backup", "id": kept["id"], "data": kept})
+    with pytest.raises(RuntimeError):
+        await ops.push_outside(kept["id"], "l1", state_only=True)
 
 
 @pytest.fixture

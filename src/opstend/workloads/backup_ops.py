@@ -1273,6 +1273,11 @@ class BackupOps:
         copies_now = self._copies(record)
         if state_only:
             await self.state_outside(runner, loc)
+            newest = json.loads(self.store.meta(copies.LATEST) or "{}").get("name")
+            held = copies.outside_copies(self.store).get(loc.id) or {}
+            if newest and (held.get("name"), held.get("state")) != (newest, "copied"):
+                # The machine keeping the backup has not fetched the newest copy yet.
+                await self.send_state(loc.id, self.reaching(loc))
             return {"snapshot": copies_now.get(loc.id, {}).get("snapshot", ""), "added_bytes": 0}
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
@@ -1367,6 +1372,10 @@ class BackupOps:
             value = {**copies.outside_copies(self.store), loc.id: result}
             await self.write({"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(value)})
 
+    def reaching(self, loc: Location) -> list[str]:
+        """The nodes that reach a location, by id."""
+        return [n["id"] for n in self.store.list("node") if locations.reaches(loc, n["id"])]
+
     async def send_state(self, location_id: str, node_ids: list[str]) -> dict[str, Any]:
         """Send OpsTend's own newest copy to the location by itself and read it back, from the
         first of the machines that already holds it."""
@@ -1377,7 +1386,9 @@ class BackupOps:
             node = Node.model_validate(doc) if doc else None
             if node is None or not node.host_id or not outside.may_copy(node):
                 continue
-            runner = self.side(node.host_id)[0]
+            if node.state != NodeState.HEALTHY:
+                continue
+            runner = self.side(node.host_id)[0].runner
             before = copies.outside_copies(self.store).get(loc.id) or {}
             await self.state_outside(runner, loc)
             held = copies.outside_copies(self.store).get(loc.id) or {}
