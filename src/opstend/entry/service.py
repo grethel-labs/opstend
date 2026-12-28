@@ -47,7 +47,7 @@ from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
-from opstend.workloads import guest_forward
+from opstend.workloads import guest_forward, ingress
 from opstend.workloads.backends import publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
@@ -813,10 +813,10 @@ def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None
     host, None when there is no way."""
     if publishes_on_host(w):
         return service if entry_host == w.host_id else ""
-    passed = (w.guest or {}).get("forwarded") or {}
-    if passed.get("host") == entry_host and port in (passed.get("ports") or []):
-        return f"in-{port}"
-    return None if entry_host == w.host_id and not w.address else ""
+    if entry_host != w.host_id or w.address:
+        return ""
+    forwarded = [spec.container for _, spec in ingress.ports(w)]  # where forwarders are made
+    return f"in-{port}" if port in forwarded else None
 
 
 def _guard_sources(addresses: set[str]) -> set[str]:

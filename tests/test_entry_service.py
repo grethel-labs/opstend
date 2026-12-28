@@ -1265,17 +1265,17 @@ async def test_a_stricter_change_that_fails_says_that_it_does_not_apply():
 # --- #1023: entry and an application in a Proxmox container on one server -------------------
 
 
-def in_a_container(workload_id: str, host_id: str, forwarded: dict | None, **extra) -> dict:
+def in_a_container(workload_id: str, host_id: str, egress: str = "none") -> dict:
+    """As stored for a Proxmox container: no guest record; its forwarders follow from its
+    ports and from having no internet access of its own."""
     doc = app(workload_id, host_id)
-    guest = {"address": "192.168.1.90"}
-    if forwarded:
-        guest["forwarded"] = forwarded
-    return {**doc, "runtime": "proxmox-lxc", "guest": guest, **extra}
+    doc["network"] = {**doc["network"], "egress": egress}
+    return {**doc, "runtime": "proxmox-lxc"}
 
 
 async def test_an_entry_beside_a_container_application_reaches_it_through_its_forwarder():
     port = app("media", EDGE)["services"][0]["ports"][0]["container"]
-    world = World(entry(), in_a_container("media", EDGE, {"host": EDGE, "ports": [port]}))
+    world = World(entry(), in_a_container("media", EDGE))
     await world.publish()
     want = world.desired()
     assert want.problems == {}
@@ -1290,7 +1290,7 @@ async def test_an_entry_beside_a_container_application_reaches_it_through_its_fo
 
 
 async def test_without_a_forwarder_to_join_publishing_says_so():
-    world = World(entry(), in_a_container("media", EDGE, None))
+    world = World(entry(), in_a_container("media", EDGE, "internet"))
     with pytest.raises(Exception, match="cannot be published through an entry on the same server"):
         await world.publish()
     assert not world.hosts.did("network", "connect")
@@ -1298,8 +1298,7 @@ async def test_without_a_forwarder_to_join_publishing_says_so():
 
 @pytest.mark.parametrize(("label", "anew"), [("", True), ("media", False)])
 async def test_a_link_network_from_before_gets_the_label_forwarders_are_made_by(label, anew):
-    port = app("media", EDGE)["services"][0]["ports"][0]["container"]
-    world = World(entry(), in_a_container("media", EDGE, {"host": EDGE, "ports": [port]}))
+    world = World(entry(), in_a_container("media", EDGE))
     plain, there = world.hosts.run, {"left": True}
 
     async def run(argv, **kw):
