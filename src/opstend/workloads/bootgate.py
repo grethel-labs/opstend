@@ -100,7 +100,8 @@ def moved_from(store: Any, node_id: str) -> list[str]:
         return []
     unproven = {
         mark["id"]
-        for mark in store.list(comeback.KIND)
+        for kind in (comeback.KIND, comeback.LEFT)
+        for mark in store.list(kind)
         if mark.get("other") == host
         and mark.get("host_id") != host
         and mark.get("phase") != comeback.Phase.STARTED

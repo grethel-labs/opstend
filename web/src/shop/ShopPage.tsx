@@ -75,7 +75,7 @@ export function ShopPage() {
     move: async (i) => { setMoving(i); return { ok: true, waits: "confirmation" }; },
     discard: (workload, name) => confirm.ask({
       title: t("Discard {name}?", { name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
-      run: async () => { if (!await discardDraft(workload)) reload(); },
+      run: () => discardDraft(workload, reload),
     }),
     take: async (p: Program) => {
       if (!p.found) return { ok: false, reason: t("That did not work") };

@@ -33,6 +33,8 @@ log = logging.getLogger("opstend.comeback")
 KIND = "comeback"
 # The mark of a change of the runtime, apart: no other job writes over it or clears it.
 RUNTIME = "comeback-runtime"
+# Copies an earlier cut-off move left, whose mark a later job replaced (`keep_left`).
+LEFT = "comeback-left"
 # What would stop, make again or write into an application such a change left behind.
 CHANGES = frozenset(
     f"workload.{name}"
@@ -194,6 +196,70 @@ def _kind(mark: Mark) -> str:
 async def put(write: Write, mark: Mark) -> None:
     data = mark.model_dump(mode="json")
     await write({"op": "put", "kind": _kind(mark), "id": mark.id, "data": data})
+
+
+async def keep_left(write: Write, store: Store, workload_id: str) -> None:
+    """Before a job writes its own mark over one of a move that left a copy behind: that
+    one is kept apart, so that the copy is still removed (`settle_left`)."""
+    if not (found := store.get(KIND, workload_id)):
+        return
+    mark = Mark.model_validate(found)
+    if mark.other and mark.other != mark.host_id and (mark.cleanup or mark.phase != Phase.STARTED):
+        data = mark.model_copy(update={"cleanup": True, "asks": False}).model_dump(mode="json")
+        await write({"op": "put", "kind": LEFT, "id": left_id(mark), "data": data})
+
+
+def left_id(mark: Mark) -> str:
+    return f"{mark.id}@{mark.other}"
+
+
+async def settle_left(
+    store: Store,
+    write: Write,
+    busy: Callable[[], set[str]],
+    held: set[str],
+    prove_quiet: Callable[[Mark], Awaitable[bool | None]],
+    act: Callable[[Action, Mark], Awaitable[None]],
+) -> None:
+    """Remove the copies kept apart, once their computers answer. One on the computer the
+    application lives on now is no leftover any more."""
+    for found in store.list(LEFT):
+        mark = Mark.model_validate(found)
+        target = f"workload/{mark.id}"
+        if target in busy():
+            continue
+        gone = {"op": "delete", "kind": LEFT, "id": left_id(mark)}
+        current = store.get("workload", mark.id)
+        if current is None or current.get("state") == "removed":
+            await write(gone)
+            continue
+        if current.get("host_id") == mark.other:
+            await write(gone)
+            continue
+        latest = store.get(KIND, mark.id)
+        if latest and latest.get("other") == mark.other:
+            continue  # the later move to the same computer sees to it
+        held.add(target)
+        try:
+            if await prove_quiet(mark.model_copy(update={"host_id": mark.other})) is not True:
+                continue
+            # Asking took a while: looked at again.
+            current = store.get("workload", mark.id) or {}
+            if target in busy() or current.get("host_id") == mark.other:
+                continue
+            # A key of its own, as for every run: a later leader seals it first.
+            mark = mark.model_copy(update={"key": secrets.token_hex(16)})
+            data = mark.model_dump(mode="json")
+            await write({"op": "put", "kind": LEFT, "id": left_id(mark), "data": data})
+            try:
+                with inflight.tagged(mark.key, False):
+                    await act(Action.CLEAN, mark)
+            except Exception:
+                log.warning("the copy of %s stays for now", mark.id, exc_info=True)
+                continue
+            await write(gone)
+        finally:
+            held.discard(target)
 
 
 async def advance(write: Write, store: Store, workload_id: str, phase: Phase) -> None:

@@ -90,11 +90,11 @@ async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
     return isinstance(found, list) and not any(r.get("name") == name for r in found)
 
 
-async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int:
+async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int | None:
     """The number of the VM such an installation left unfinished on the server of
     `host_id`, which OpsTend may offer to remove: made by OpsTend, of this name and never
     through its first start, so it never held data. Other VMs of the name stay as they
-    are. 0: none, or several, or one on another server."""
+    are. 0: none, or several, or one on another server. None: the server did not answer."""
     adapter = rt.proxmox_adapter_for(host_id)
     if adapter is None:
         return 0
@@ -111,7 +111,7 @@ async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> 
                 half.append(r)
     except Exception as exc:
         log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
-        return 0
+        return None
     if len(half) != 1 or half[0].get("node") != node:
         return 0
     return int(half[0]["vmid"])
