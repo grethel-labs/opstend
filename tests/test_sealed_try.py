@@ -9,10 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from opstend.builder import trial
+from opstend.core.models import NodeState
 from opstend.proxmox import lxc_seal
-from opstend.workloads import backups
+from opstend.workloads import backup_ops, backups
 from opstend.workloads.backends import proxmox_lxc
-from test_backups import app, puller, sides
+from test_backups import app, cluster, new_record, puller, sides
 
 
 class Sealing:
@@ -115,3 +116,28 @@ async def test_downloads_that_cannot_be_copied_start_empty(monkeypatch, passes):
     outcome, fake = await tried(monkeypatch, passes=passes, production=app(runtime="proxmox-lxc"))
     assert outcome.emptied == ["cache"] and not outcome.not_staged and fake.asked[0][0] == "notes"
     assert outcome.ok is passes and bool(outcome.impossible) is not passes
+
+
+async def test_the_restore_test_says_that_downloads_started_empty(monkeypatch):
+    outcome = trial.Outcome(ok=True, emptied=["cache"])
+    store = cluster(("a", "home", NodeState.HEALTHY, False))
+    ops = backup_ops.BackupOps.__new__(backup_ops.BackupOps)
+    w = app(runtime="proxmox-lxc")
+    record = new_record(w)
+    record.state = "complete"
+    monkeypatch.setattr(ops, "why_not_test", lambda *_a: "", raising=False)
+    monkeypatch.setattr(ops, "record", lambda _i: record, raising=False)
+    monkeypatch.setattr(ops, "workload", lambda _i: w, raising=False)
+    monkeypatch.setattr(ops, "restore_checks", lambda _w: None, raising=False)
+    monkeypatch.setattr(ops, "side", lambda _h: (sides([])[0], None), raising=False)
+
+    async def rehearse(*_a, **_kw):
+        return outcome
+
+    async def save(_record):
+        store.put("backup", record.id, record)
+
+    monkeypatch.setattr(ops, "rehearse", rehearse, raising=False)
+    monkeypatch.setattr(ops, "save", save, raising=False)
+    result = await ops.restore_test(w.id, record.id)
+    assert "passed its checks" in result["note"] and "cache" in result["note"]
