@@ -15,6 +15,9 @@ import { ConfirmYourself } from "./Users";
 export type OwnBackupState = {
   stale: boolean;
   ready: boolean;
+  storage: boolean;
+  missing: string; // why losing the machines would leave no readable copy; empty when ready
+  checking: boolean;
   kit: { created_at: string } | null;
   latest: { name: string; created: string; bytes: number } | null;
   nodes: { id: string; name: string; site: string; external: boolean; copy: string | null; current: boolean }[];
@@ -138,13 +141,11 @@ function Places({ data }: { data: OwnBackupState }) {
     <Section id="own-backup/places" name={t("Where copies are")} sub={t("Every node keeps the newest copy. It cannot read it. Places with a current copy: {count}.", { count: data.places_with_current_copy })}>
       <div className="stack">
         <Flow label={label} stages={[{ things: [{ key: "state", name: "OpsTend", note: t("its own state") }] }, { by: t("encrypted copies"), things }, { by: outside ? t("with your backups") : undefined, things: [away] }]} />
-        {(data.outside || data.places_with_current_copy <= 1) && (
-          data.outside?.state === "copied"
-            ? <Note id="own-backup/places/outside" tone="ok">{t("Also outside the fleet, with the backups of your applications: {to}, {when}.", { to: data.outside.to, when: when(data.outside.at, lang) })}</Note>
-            : data.outside?.state === "failed"
-              ? <Note id="own-backup/places/outside">{t("The copy could not go outside the fleet ({to}): {reason}", { to: data.outside.to, reason: data.outside.error ?? "–" })}</Note>
-              : <Note id="own-backup/places/one-place">{t("All copies are at one place. If it is lost (fire, theft, a broken single machine), so are they. Set up Storage: the newest copy then goes along with the backups of your applications. Or download it now and then and keep it elsewhere.")}</Note>
-        )}
+        {data.missing
+          ? <Note id="own-backup/places/missing">{data.missing}</Note>
+          : data.checking
+            ? <Note id="own-backup/places/checking" tone="info">{t("Your newest copy is being checked.")}</Note>
+            : data.outside?.state === "copied" && <Note id="own-backup/places/outside" tone="ok">{t("Also outside the fleet, with the backups of your applications: {to}, {when}.", { to: data.outside.to, when: when(data.outside.at, lang) })}</Note>}
         {!!data.audit_missing?.length && <Note id="own-backup/places/audit-missing">{t("The newest copy does not contain the audit log of: {nodes}. It goes into a later copy once the node answers and runs a current version.", { nodes: data.audit_missing.join(", ") })}</Note>}
         {!!data.audit_cut?.length && <Note id="own-backup/places/audit-cut" tone="info">{t("The audit log of {nodes} is too large for the copy: only its newest part is in it.", { nodes: data.audit_cut.join(", ") })}</Note>}
         <Table id="own-backup/nodes" name={t("Nodes")} items={data.nodes} idOf={(n) => n.id} nameOf={(n) => n.name}

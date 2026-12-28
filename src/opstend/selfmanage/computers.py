@@ -89,7 +89,7 @@ ACTIONS: dict[str, str] = {
             "network.port_profile", "network.port_vlans", "network.unifi_firewall",
             "router.block", "router.unblock", "secrets.follow", "secrets.initialize",
             "secrets.move", "settings.change", "settings.change_app",
-            "settings.change_connection", "storage.check", "subscriptions.vault.connect",
+            "settings.change_connection", "storage.check", "storage.send_state", "subscriptions.vault.connect",
             "subscriptions.vault.disconnect", "unifi.client_block", "unifi.device_restart",
             "unifi.device_upgrade", "unifi.firewall_block", "unifi.poe_cycle",
             "unifi.port_profile", "unifi.port_vlans", "vpn.access", "vpn.move",

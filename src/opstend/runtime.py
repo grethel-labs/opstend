@@ -319,6 +319,7 @@ DATA_ACTIONS = (
     "workload.verify_backup",
     "workload.offsite_push",
     "storage.check",
+    "storage.send_state",
     "workload.offsite_verify",
 )
 MAX_COPIES = 2
