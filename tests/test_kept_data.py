@@ -486,3 +486,12 @@ def test_the_job_says_that_a_machine_is_made_and_where(runtime, word):
     assert made_on(w, "pve1") == []
     w.runtime, w.guest = "podman", None
     assert made_on(w, "pve1") == []
+
+
+def test_another_application_under_the_name_of_kept_data_is_refused(demo):
+    removed_with_data(demo)
+    before = demo.rt.store.get("workload", "safe")
+    request = {"adapter": "whoami", "id": "safe", "name": "safe", "environment": "production"}
+    said = demo.post("/api/workloads", json=request)
+    assert said.status_code == 409 and "another application" in said.json()["detail"]
+    assert demo.rt.store.get("workload", "safe") == before
