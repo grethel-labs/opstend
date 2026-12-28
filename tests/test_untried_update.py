@@ -26,6 +26,7 @@ from opstend.core.jobs import (
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage import backups as plans
+from opstend.workloads import backups
 from opstend.workloads.backups import Backup, RestoreTest
 from test_app_updates import NEW
 from test_backups import app
@@ -206,3 +207,108 @@ def test_a_restore_test_that_did_not_start_the_application_is_an_insight_until_o
     for later in (with_test(2), with_test(2, ok=False)):
         records = [partial.model_dump(mode="json"), later.model_dump(mode="json")]
         assert plans.insights(workloads, records) == []
+
+
+async def test_a_runtime_without_a_sandbox_is_updated_only_on_a_persons_word(monkeypatch):
+    """Proxmox containers cannot be tried on a copy: an update by itself stays where it is,
+    a person may approve it, and the backup before the switch is still the way back."""
+    monkeypatch.setattr(backups, "no_sandbox", lambda _w: "No copy can be tried here.")
+    log, _copied, _said, store, ops = updating(monkeypatch, allowlisted())
+    before = store.get("workload", "notes")["services"][1]["image"]
+    with pytest.raises(Exception, match="No copy can be tried here"):
+        await ops.update("notes", {"web": NEW})
+    assert store.get("workload", "notes")["services"][1]["image"] == before
+    assert not any("vfy-" in x for x in log) and not any("podman stop" in x for x in log)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert store.get("workload", "notes")["services"][1]["image"] == NEW
+    assert result["tried"] is False and result["backup"]
+    assert not any("vfy-" in x for x in log)
+
+
+def no_copy_to_try(monkeypatch, **machine):
+    """An application of a runtime without a sandbox; also returns the backups made."""
+    monkeypatch.setattr(backups, "no_sandbox", lambda _w: "No copy can be tried here.")
+    log, _copied, _said, store, ops = updating(monkeypatch, allowlisted(), **machine)
+    made: list[bool] = []
+    real = ops.backup
+
+    async def backup(workload_id, kind, **how):
+        made.append(how.get("leave_stopped", False))
+        return await real(workload_id, kind, **how)
+
+    ops.backup = backup
+    return log, store, ops, made
+
+
+async def test_a_review_stops_nothing_where_no_copy_can_be_tried(monkeypatch):
+    log, _store, ops, made = no_copy_to_try(monkeypatch)
+    result = await ops.update("notes", {"web": NEW}, only_try=True)
+    assert result["no_trial"] == "No copy can be tried here."
+    assert not made and not any("podman stop" in x for x in log)
+
+
+async def test_without_a_trial_a_running_application_stands_for_one_backup_only(monkeypatch):
+    _log, _store, ops, made = no_copy_to_try(monkeypatch)
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert made == [True] and result["backup"]
+
+
+async def test_without_a_trial_a_stopped_application_still_gets_its_way_back(monkeypatch):
+    _log, store, ops, made = no_copy_to_try(monkeypatch)
+    w = store.get("workload", "notes")
+    store.put("workload", "notes", {**w, "state": "stopped"})
+    result = await ops.update("notes", {"web": NEW}, untried=True)
+    assert made == [False] and result["backup"]
+
+
+async def test_the_old_application_runs_again_when_the_backup_before_the_switch_fails(
+    monkeypatch,
+):
+    log, store, ops, _made = no_copy_to_try(monkeypatch)
+    before = store.get("workload", "notes")["services"][1]["image"]
+
+    real, passes = ops.pull, []
+
+    async def pull(*a):
+        passes.append(a)
+        if len(passes) == 2:  # the pass for which the application stands
+            raise RuntimeError("the connection broke")
+        return await real(*a)
+
+    ops.pull = pull
+    with pytest.raises(Exception, match="connection broke"):
+        await ops.update("notes", {"web": NEW}, untried=True)
+    after = store.get("workload", "notes")
+    assert after["services"][1]["image"] == before and after["state"] == "running"
+    stopped = max(i for i, x in enumerate(log) if "podman stop" in x)
+    assert any("podman start" in x for x in log[stopped:])
+
+
+# -- where a trial is not possible at all, that is known when the job is made (#999) --------------
+
+
+@pytest.mark.parametrize(
+    "action, params",
+    [
+        ("workload.update", {"images": {"web": "ghcr.io/acme/notes:2.2"}}),
+        ("workload.configure", {"settings": {}, "secrets": {}}),
+        ("workload.egress", {"network": {"egress_hosts": ["example.org"]}}),
+        ("workload.rewire", {}),
+    ],
+)
+def test_a_change_that_cannot_be_tried_needs_a_yes_and_says_so(action, params):
+    from opstend.actions import descriptions, with_a_yes
+
+    store = Store()
+    store.put("workload", "notes", app(runtime="proxmox-lxc"))
+    step = Step(action=action, params={"workload": "notes", **params})
+
+    asked = with_a_yes(store, step)
+    said = descriptions(store)[action][1](asked.params)
+
+    assert asked.params["untried"] is True and asked.params[PERSON] is True
+    assert "tried on a copy of its data" not in said
+    assert "A trial on a copy is not possible" in said
+
+    store.put("workload", "notes", app())
+    assert with_a_yes(store, step) == step

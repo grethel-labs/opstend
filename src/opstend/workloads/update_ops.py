@@ -486,7 +486,12 @@ class UpdateOps(BackupOps):
         )
 
     async def configure(
-        self, current: Workload, target: Workload, *, way_out: NetworkPolicy | None = None
+        self,
+        current: Workload,
+        target: Workload,
+        *,
+        way_out: NetworkPolicy | None = None,
+        untried: bool = False,
     ) -> dict[str, Any]:
         """Switch to new settings, on the same careful path as an update."""
 
@@ -507,6 +512,7 @@ class UpdateOps(BackupOps):
             ),
             failed=failed,
             way_out=way_out,
+            untried=untried,
         )
 
     def running(self, workload_id: str) -> Workload:
@@ -588,11 +594,18 @@ class UpdateOps(BackupOps):
         target.pins = {**kept, **approved}
         has_data = bool(data_volumes(current))
         inspect = self._applied_first(target, inspect)
+        gap = backups.no_sandbox(current)
 
         proof: Backup | None = None
+        # Without a trial a copy is only the way back of a stopped application: a running
+        # one gets that from the backup right before the switch, so it stands only once.
+        no_copy = bool(gap) and (only_try or not untried or not stopped)
         try:
-            if has_data:
+            if has_data and not no_copy:
                 proof = await self._copied(current.id)
+            if gap:
+                outcome = trials.Outcome(ok=True)  # nothing was tried: `no_trial` says so
+            elif proof is not None:
                 try:
                     outcome = await self.rehearse(
                         proof, target, way_out, partial=True, inspect=inspect
@@ -610,7 +623,7 @@ class UpdateOps(BackupOps):
             raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
-        no_trial = backups.not_staged(outcome.not_staged) if outcome.not_staged else ""
+        no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
         if only_try:
             return {"outcome": outcome, "no_trial": no_trial}
         if no_trial and not untried:
@@ -1218,7 +1231,8 @@ class UpdateOps(BackupOps):
         if not back:
             await comeback.advance(self.write, self.store, target.id, comeback.Phase.STARTED)
         await backend.execute(plan, side.runner, self.vault)
-        outcome = await trials.observe(target, side.runner, await self._hidden(target))
+        hidden = await self._hidden(target)
+        outcome = await trials.observe(target, side.runner, hidden, bind=host.address)
         if not outcome.ok:
             raise RuntimeError(explain(outcome))
         # Running is not enough: the data must still be the application's to write. First,

@@ -832,6 +832,20 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
     return given
 
 
+async def own_data(w: Workload, runner: Runner) -> list[str]:
+    """The application's volumes that are on this host already and are its own: what an
+    installation finds where data was kept."""
+    backend = backend_for(w)
+    found = []
+    for name in sorted({f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes}):
+        if not await backend.volume_exists(runner, name):
+            continue
+        owned = getattr(backend, "volume_application", None)  # else its name says it
+        if not owned or await owned(runner, name) == w.id:
+            found.append(name)
+    return found
+
+
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
@@ -859,6 +873,31 @@ async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
     for cmd in steps:
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+
+
+async def mend_forwarders(
+    w: Workload,
+    runner: Runner,
+    bind: str,
+    ways: list[guest_forward.Way],
+    dns: tuple[str, ...] = (),
+) -> bool:
+    """Make the forwarders of an application in a guest again where one is missing or
+    does not run, or where their network does not name the way to the guest (an earlier
+    release made it, and the host's firewall closes it off). The guest is not touched."""
+    if not ways:
+        return False
+    said = await runner.run(guest_forward.look_command(w), check=False, timeout=30)
+    names = [ingress.container_name(w.id, way.port) for way in ways]
+    found = await backend_for().states(runner, names, timeout=60, strict=True)
+    wanted = guest_forward.reach_label([(way.address, way.target_port) for way in ways])
+    if said.code == 0 and said.stdout.strip() == wanted:
+        if all(n in found and found[n].running for n in names):
+            return False
+    for cmd in guest_forward.forward_plan(w, bind, ways, dns):
+        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+    return True
 
 
 class IngressError(RuntimeError):

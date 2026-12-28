@@ -25,6 +25,7 @@ over a newer one. Run as root (``opstend isolate``).
 from __future__ import annotations
 
 import fcntl
+import ipaddress
 import json
 import os
 import re
@@ -46,6 +47,9 @@ LAN_LABEL = "opstend.lan"  # "yes": may reach the local network
 PUBLISHED_LABEL = "opstend.published"  # "yes": see `Network.published`
 WAYS_LABEL = "opstend.ways"  # "yes": see `Network.ways_only`
 INTERFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+# "address/port,…": the only places inside the local network a closed network may reach,
+# for the forwarders that pass ports on to an application in a guest of its own.
+REACH_LABEL = "opstend.reach"
 PRIVATE_4 = (
     "0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, "
     "172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/4, 240.0.0.0/4"
@@ -68,6 +72,20 @@ class Network:
     # Leads only to the single addresses and ports of its reach rules (LDAPS to the
     # Directory): everything else from it is dropped, the internet too.
     ways_only: bool = False
+    reach: tuple[tuple[str, int], ...] = ()  # see `REACH_LABEL`
+
+
+def _reach(label: str) -> tuple[tuple[str, int], ...]:
+    """The places a reach label names. What is not an address and a port opens nothing."""
+    found = []
+    for place in label.split(","):
+        address, _, port = place.rpartition("/")
+        try:
+            if 0 < int(port) < 65536:
+                found.append((str(ipaddress.ip_address(address)), int(port)))
+        except ValueError:
+            continue
+    return tuple(found)
 
 
 def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
@@ -85,7 +103,9 @@ def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
         published = labels.get(PUBLISHED_LABEL) == "yes"
         ways_only = labels.get(WAYS_LABEL) == "yes"
         lan = labels.get(LAN_LABEL) == "yes" and not ways_only
-        out.append(Network(interface, lan, name, published, ways_only))
+        out.append(
+            Network(interface, lan, name, published, ways_only, _reach(labels.get(REACH_LABEL, "")))
+        )
     return sorted(out, key=lambda n: n.interface)
 
 
@@ -146,6 +166,13 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
             through += hostside.reach_lines(
                 entry, {n.name: n.interface for n in networks if not n.lan and n.name}, True
             )
+            through += [
+                f'iifname "{n.interface}" {"ip6" if ":" in address else "ip"} daddr {address} '
+                f"tcp dport {port} accept"
+                for n in networks
+                if not n.lan
+                for address, port in n.reach
+            ]
             if only := [n.interface for n in networks if n.ways_only]:
                 through.append(f"iifname {_set(only)} drop")
             through += [

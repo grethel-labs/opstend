@@ -14,7 +14,8 @@ from opstend.adapters.runner import Result
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
-from opstend.workloads import comeback
+from opstend.workloads import apply_settings, backends, comeback, manager
+from opstend.workloads.models import Workload
 from test_app_updates import Updating, setup
 from test_backups import app
 
@@ -424,3 +425,145 @@ async def test_a_copy_that_may_have_run_keeps_its_data_when_it_goes_later(monkey
     assert any(line.startswith("b: podman rm") for line in log), log
     assert any(line.startswith("b: podman volume rm") for line in log) != ran, log
     assert ("was kept" in store.get("workload", "notes")["message"]) == ran
+
+
+@pytest.mark.parametrize("state", ["running", "stopped"])
+async def test_nothing_is_taken_away_when_the_data_is_not_there(monkeypatch, state):
+    """Asked before the old containers go: the application stays as it is."""
+    log, store, backend = backend_with(monkeypatch, state=state)
+    store.put("workload", "notes", store.get("workload", "notes") | {"has_data": True})
+    before = store.get("workload", "notes")["network"]
+    run = backend.linux["linux:a"].runner.run
+
+    async def without_volumes(argv, **kw):
+        if argv[:3] == ["podman", "volume", "exists"]:
+            return Result(argv, 1, "", "")
+        return await run(argv, **kw)
+
+    monkeypatch.setattr(backend.linux["linux:a"].runner, "run", without_volumes)
+    with pytest.raises(RuntimeError, match="not on its host any more"):
+        await backend.call("workload.network", params(store))
+    assert not [x for x in log if "podman rm" in x or "podman create" in x]
+    assert store.get("workload", "notes")["network"] == before
+    assert store.get("workload", "notes")["state"] == state
+
+
+async def test_a_change_that_fails_says_first_that_the_application_is_as_before(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch, times=1)
+    with pytest.raises(RuntimeError) as told:
+        await backend.call("workload.network", params(store))
+    said = str(told.value)
+    assert said.startswith("The change failed, and Notes is as before:")
+    assert "no address left" in said
+
+
+async def test_a_change_that_cannot_be_taken_back_says_first_what_does_not_run(monkeypatch):
+    _log, store, backend = backend_with(monkeypatch, times=2)
+    before = store.get("workload", "notes")["network"]
+    with pytest.raises(RuntimeError) as told:
+        await backend.call("workload.network", params(store))
+    said = str(told.value)
+    assert said.startswith("Notes is not running now") and "no address left" in said
+    doc = store.get("workload", "notes")
+    assert doc["state"] == "failed" and doc["message"] == said and doc["network"] == before
+
+
+@pytest.mark.parametrize("owner", ["notes", "another"])
+async def test_installing_over_kept_data_that_fails_counts_it_as_data(monkeypatch, owner):
+    """Kept data is not an installation that never held any: a later try must find it,
+    and nothing may treat it as something that can go with the failed attempt. A volume
+    of the same name that is another application's is not this one's data."""
+    _log, store, backend = backend_with(monkeypatch, times=1)
+    runner = backend.linux["linux:a"].runner
+    run = runner.run
+
+    async def labelled(argv, **kw):
+        if argv[:3] == ["podman", "volume", "inspect"]:
+            return Result(argv, 0, owner, "")
+        return await run(argv, **kw)
+
+    runner.run = labelled
+    doc = store.get("workload", "notes")
+    store.put("workload", "notes", doc | {"has_data": False, "state": "draft"})
+    with pytest.raises(RuntimeError):
+        await backend.call(
+            "workload.deploy", {"workload": "notes", "host": "linux:a", "fresh": True}
+        )
+    doc = store.get("workload", "notes")
+    assert doc["has_data"] is (owner == "notes")
+    assert doc["never_held_data"] is (owner != "notes")
+
+
+async def test_kept_data_of_only_some_volumes_is_still_data(monkeypatch):
+    """A newer version with one volume more: what was kept counts and is guarded, the new
+    volume never held anything and does not stand for lost data."""
+    _log, store, backend = backend_with(monkeypatch, times=2)
+    runner = backend.linux["linux:a"].runner
+    run = runner.run
+    present = {"opstend-notes-db"}
+
+    async def volumes(argv, **kw):
+        if argv[:3] == ["podman", "volume", "exists"]:
+            return Result(argv, 0 if argv[3] in present else 1, "", "")
+        if argv[:3] == ["podman", "volume", "inspect"]:
+            return Result(argv, 0, "notes", "")
+        return await run(argv, **kw)
+
+    runner.run = volumes
+    doc = store.get("workload", "notes")
+    held = doc["services"][0]["volumes"][0]
+    assert held["name"] == "db"
+    doc["services"][0]["volumes"].append({**held, "name": "extra", "path": "/extra"})
+    store.put("workload", "notes", doc | {"has_data": False, "state": "draft"})
+    deploy = {"workload": "notes", "host": "linux:a"}
+
+    with pytest.raises(RuntimeError):
+        await backend.call("workload.deploy", deploy | {"fresh": True})
+    doc = store.get("workload", "notes")
+    assert doc["has_data"] is True and doc["never_held_data"] is False
+    assert doc["kept_volumes"] == ["opstend-notes-db"]
+
+    # Tried again: the new volume is no reason to refuse.
+    with pytest.raises(RuntimeError) as again:
+        await backend.call("workload.deploy", deploy)
+    assert "not on its host" not in str(again.value)
+
+    present.clear()
+    with pytest.raises(RuntimeError) as gone:
+        await backend.call("workload.deploy", deploy)
+    assert "not on its host" in str(gone.value)
+
+
+async def test_a_started_container_of_proxmox_gets_its_forwarders_before_it_is_checked(
+    monkeypatch,
+):
+    """A change made while it was stopped replaced the guest, and that took them along."""
+    _log, store, backend = backend_with(monkeypatch)
+    said = []
+
+    class Guest:
+        def units(self, w):
+            return [w.id]
+
+        async def restart(self, runner, units, check=True):
+            said.append("start")
+            return Result(units, 0, "", "")
+
+    async def forward(*_a):
+        said.append("forward")
+
+    async def checks(*_a, **_kw):
+        said.append("check")
+        return []
+
+    async def nothing(*_a, **_kw):
+        return None
+
+    monkeypatch.setattr(actions, "backend_for", lambda *_a: Guest())
+    monkeypatch.setattr(backends, "publishes_on_host", lambda _w: False)
+    monkeypatch.setattr(manager, "forward_ports", forward)
+    monkeypatch.setattr(manager, "smoke_tests", checks)
+    monkeypatch.setattr(apply_settings, "apply_all", nothing)
+    wl = Workload.model_validate(store.get("workload", "notes"))
+    await backend._start_app(wl)
+    assert said == ["start", "forward", "check"]

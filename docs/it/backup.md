@@ -297,6 +297,18 @@ ripristinare su qualsiasi host. L'host dell'applicazione conserva, sotto `.sent/
 dei file (nomi, dimensioni, orari; nessun contenuto) che ha inviato per ultimo, per sapere
 cosa è cambiato al backup successivo.
 
+## Applicazioni in container Proxmox
+
+I dati di un container Proxmox si possono leggere solo mentre è fermo. Una simile
+applicazione **resta quindi ferma per tutta la copia** di un backup o di un cambio di
+ambiente di esecuzione; l'anteprima dice per quanto tempo circa. Il suo primo backup
+automatico aspetta la notte. Se la copia si interrompe, l'applicazione viene riavviata.
+
+Per queste applicazioni non esiste ancora una sandbox isolata. Per loro non si esegue né si
+conta alcun test di ripristino, e un aggiornamento non può essere provato prima su una copia:
+aspetta una persona e procede solo con un backup fatto subito prima, che è la via del
+ritorno.
+
 ## Limiti di oggi
 
 - Il backup più recente è conservato anche come file normali (`.current/`): chi ha root

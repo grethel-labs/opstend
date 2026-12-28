@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import binascii
 import contextlib
+import functools
 import ipaddress
 import json
 import logging
@@ -188,6 +189,7 @@ from opstend.workloads import (
     entry_ports,
     fence,
     guest_door,
+    guest_reach,
     guests,
     holdback,
     ingress,
@@ -205,6 +207,7 @@ from opstend.workloads import (
     reviews,
     runtime_resume,
     subscribed,
+    transfer,
     upstream,
     uses,
 )
@@ -220,6 +223,7 @@ from opstend.workloads.catalog import (
     load_builtin,
 )
 from opstend.workloads.models import Workload, WorkloadState
+from opstend.workloads.plan import LXC_DATA_FEATURE
 from opstend.workloads.registry import Registry
 from opstend.workloads.reviews import demo as review_demo
 from opstend.workloads.reviews import runner as review_runner
@@ -283,6 +287,7 @@ FEATURES = [
     settings_change.FEATURE,
     settings_change.CONNECTIONS_FEATURE,
     settings_change.PROOF_FEATURE,
+    LXC_DATA_FEATURE,
 ]
 if tlsgroups.hybrid_available():
     FEATURES.append(tlsgroups.FEATURE)
@@ -499,8 +504,10 @@ class Runtime:
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        self.engine.prepare = functools.partial(actions.with_a_yes, self.store)
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
+        self._forwarders = guest_reach.Patience()
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -1670,11 +1677,16 @@ class Runtime:
             for node_id in (source, target):
                 await commands.note(node_id, COPY_LIMIT)
 
-        return await copying.persist(
-            lambda: self._pull_once(target, volume, source, export_options, import_options),
-            lambda minutes: copying.not_copied(name(source), name(target), minutes),
-            busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
-        )
+        try:
+            return await copying.persist(
+                lambda: self._pull_once(target, volume, source, export_options, import_options),
+                lambda minutes: copying.not_copied(name(source), name(target), minutes),
+                busy=lambda minutes: copying.still_written(name(source), name(target), minutes),
+            )
+        except RuntimeError as exc:
+            if why := transfer.explained(str(exc)):  # said in each reader's language
+                raise RuntimeError(why) from exc
+            raise
 
     async def _pull_once(
         self,
@@ -1722,10 +1734,24 @@ class Runtime:
                 },
             )
         if resp.status_code != 200:
-            detail = str(resp.json().get("detail", resp.status_code))[:500]
+            detail = str(resp.json().get("detail", resp.status_code))[: transfer.PASSED_ON]
             if resp.status_code == 503:  # it lost the source, or is busy
                 busy = copying.BUSY_HEADER in resp.headers
                 raise (copying.Busy if busy else copying.BrokenOff)(detail)
+            if transfer.from_older_node(detail):
+
+                def name(node_id: str) -> str:
+                    return str((self.store.get("node", node_id) or {}).get("name") or node_id)
+
+                raise RuntimeError(
+                    tr(
+                        "{source} could not read the data, and {target} runs an older version "
+                        "of OpsTend that cannot say why. Update {target} and try again, or read "
+                        "the reason in the log of OpsTend on {source}.",
+                        source=name(source),
+                        target=name(target),
+                    )
+                )
             raise (copying.Incomplete if copying.incomplete(detail) else RuntimeError)(detail)
         result: dict[str, Any] = resp.json()
         return result
@@ -1885,6 +1911,11 @@ class Runtime:
             return  # the island checks them and keeps the results on this machine
         mine = set(self.own_hosts())
         wanted = set()
+        # Also of applications whose machine this node does not watch: a virtual machine
+        # has its forwarders on the server.
+        for doc in self.store.list("workload"):
+            if doc.get("state") in app_health.WATCHED:
+                await self._mend_forwarders(Workload.model_validate(doc), mine)
         for doc in self.store.list("workload"):
             if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
                 await self._stopped_but_running(doc)
@@ -1904,6 +1935,13 @@ class Runtime:
             self._restarts[w.id] = counts
             if found.unchecked and await self._podman_updates_health(w.host_id or ""):
                 found.unchecked = []  # its agent does that in place when it starts
+            if self._forwarders.gave_up(w.id):
+                said = tr(
+                    "Its forwarders do not stay up, although they were made again several times."
+                )
+                found.detail = i18n.joined([found.detail, said], " ") if found.detail else said
+                if found.result == ProbeResult.HEALTHY:
+                    found.result = ProbeResult.DEGRADED
             previous = self.store.get("service", sid)
             data = app_health.record(w, found, previous).model_dump(mode="json")
             if data != previous:
@@ -1912,6 +1950,30 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _mend_forwarders(self, w: Workload, mine: set[str]) -> None:
+        """The forwarders of an application in a guest (`guest_reach.mend`), not while a
+        job works on it, and no job starts on it meanwhile."""
+        target = f"workload/{w.id}"
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if target in self._busy() or any(target in self._touches(j) for j in jobs):
+            return
+        now = time.monotonic()
+        if self._forwarders.waits(w.id, now):
+            return
+        self._reviving.add(target)
+        try:
+            if await guest_reach.mend(self, w, mine):
+                self._forwarders.made(w.id, now)
+                log.warning("the forwarders of %s were made again", w.id)
+            else:
+                self._forwarders.fine(w.id, now)
+        except Exception as exc:  # the next round tries again
+            self._forwarders.made(w.id, now)
+            log.warning("forwarders of %s not looked after: %s", w.id, exc)
+        finally:
+            self._reviving.discard(target)
 
     async def _podman_updates_health(self, host_id: str) -> bool:
         """Whether Podman on this machine changes a health check interval in place (5.3
@@ -2590,6 +2652,11 @@ class Runtime:
         if offered.source:  # for the preview: what is built, from where
             params["source"] = offered.source
         return offered, [Step(action="workload.update", params=params)]
+
+    def _runs_in_old_place(self, record: relocate.Relocation) -> bool:
+        """Then "delete the old copy" is not proposed: there is none."""
+        doc = self.store.get("workload", record.workload)
+        return doc is not None and relocate.in_old_place(record, Workload.model_validate(doc))
 
     def adapter_updates(self) -> list[dict[str, Any]]:
         """Adapter updates of every application in operation, for self-management."""
@@ -3594,7 +3661,7 @@ class Runtime:
                 for r in (
                     relocate.Relocation.model_validate(d) for d in self.store.list(relocate.KIND)
                 )
-                if relocate.due(r)
+                if relocate.due(r) and not self._runs_in_old_place(r)
             ],
             update_modes={
                 h.id: host_mode.effective(self.store, h)
