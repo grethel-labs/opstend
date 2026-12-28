@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
@@ -129,11 +130,15 @@ def push_targets(store: Store, copy_nodes: set[str]) -> list[tuple[str, str, set
 
 
 def shown_name(store: Store, loc: Location) -> str:
-    """The name of a location in a sentence: with its address where another has the same
-    name, as two kinds of storage on one machine have by default."""
-    if any(o.name == loc.name and o.id != loc.id for o in list_locations(store)):
-        return f"{loc.name} ({describe(loc)})"
-    return loc.name
+    """The name of a location in a sentence: with its address where another place has the
+    same name, as two kinds of storage on one machine have by default. What a URL holds
+    besides the address (a login, parameters) is never said."""
+    address = describe(loc)
+    if not any(o.name == loc.name and describe(o) != address for o in list_locations(store)):
+        return loc.name
+    if "://" in address:
+        address = re.sub(r"://[^/]*@", "://", address).split("?")[0].split("#")[0]
+    return f"{loc.name} ({address})"
 
 
 def chosen(store: Store, location_id: str | None) -> Location | None:

@@ -106,3 +106,25 @@ async def test_places_of_one_address_are_told_apart():
     assert "also has copies in: 10.0.0.5 (http://10.0.0.5:3900/b)." in said
     targets = locations.push_targets(store, {"n"})
     assert len({name for _, name, _ in targets}) == len(targets)
+
+
+@pytest.mark.parametrize(
+    ("kind", "target"),
+    [
+        ("webdav", {"url": "https://me:Sesame@dav.example.com/x?token=Sesame#Sesame", "path": "p"}),
+        ("s3", {"endpoint": "https://AK:Sesame@s3.example.com", "bucket": "b"}),
+        ("s3", {"endpoint": "https://:Sesame@s3.example.com", "bucket": "b"}),
+        ("rest", {"url": "https://me:Sesame@rest.example.com:8000", "path": "p"}),
+        ("rclone", {"type": "s3", "path": "p", "secret_access_key": "Sesame", "pass": "Sesame"}),
+        ("internxt", {"email": "a@example.com", "path": "p", "password": "Sesame"}),
+    ],
+)
+def test_no_login_is_said_with_the_address_of_a_place(kind: str, target: dict):
+    _, store = ops(Damaged())
+    for loc_id in ("l1", "l2"):
+        doc = {**store.get(locations.KIND, loc_id), "name": "same"}
+        if loc_id == "l1":
+            doc |= {"kind": kind, "target": target}
+        store.put(locations.KIND, loc_id, doc)
+    said = locations.shown_name(store, locations.get(store, "l1"))
+    assert said.startswith("same (") and "Sesame" not in said
