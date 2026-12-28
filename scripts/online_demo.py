@@ -145,6 +145,7 @@ class Recorder:
 
         for i in ids(lists["/api/hosts"]):
             self.read(f"/api/hosts/{enc(i)}")
+            self.read(f"/api/hosts/{enc(i)}/memory")
         for host in of("/api/model-service", "hosts"):
             self.read(f"/api/model-service/choices?host={enc(host['id'])}")
         for i in ids(lists["/api/guests"]):

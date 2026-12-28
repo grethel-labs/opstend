@@ -26,7 +26,7 @@ NAME_LENGTH = 60
 TIMEOUT = 15
 JOURNAL = [
     "/usr/bin/journalctl", "_TRANSPORT=kernel", "-o", "json", "--no-pager", "--since",
-    "-30 days", "-g", "Out of memory: Killed process", "-n", str(MOST_EVENTS),
+    "-30 days", "-g", "[Oo]ut of memory: Killed process", "-n", str(MOST_EVENTS),
 ]  # fmt: skip
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")

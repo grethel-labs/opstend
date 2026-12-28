@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,12 @@ from opstend.agent import check
 from opstend.memory_guard import collect
 
 PODMAN_ID = "a" * 64
+
+
+@pytest.fixture(autouse=True)
+def other_pid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The made-up processes have small ids, and in a container so has the test itself."""
+    monkeypatch.setattr(collect.os, "getpid", lambda: 999_999)
 
 
 def process(
@@ -139,3 +146,14 @@ def test_the_reading_process_does_not_list_itself(
     monkeypatch.setattr(collect.os, "getpid", lambda: 40)
     found = collect.collect(host(tmp_path), run)
     assert "ssh.service" not in {g["id"] for g in found["groups"]}
+
+
+def test_the_journal_is_asked_for_both_kinds_of_kill() -> None:
+    """journalctl matches case by case once a pattern has a capital (seen live: the kill
+    at a unit's own limit was missing)."""
+    asked = collect.JOURNAL[collect.JOURNAL.index("-g") + 1]
+    for line in (
+        "Out of memory: Killed process 1 (a) total-vm:1kB, anon-rss:1kB",
+        "Memory cgroup out of memory: Killed process 2 (b) total-vm:1kB, anon-rss:1kB",
+    ):
+        assert re.search(asked, line), line
