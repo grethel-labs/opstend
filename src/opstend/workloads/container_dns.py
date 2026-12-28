@@ -31,7 +31,6 @@ from typing import Any
 
 COMMENT = "OpsTend: container DNS"
 FAILED = "failed: "  # how `opstend container-dns` prints what stood in the way
-LABEL = "opstend.workload"  # as on every network OpsTend makes (`isolation.LABEL`)
 MAX_SOURCE = 512  # what Proxmox takes for a rule's source
 STATE = Path("/var/lib/opstend-guests/container-dns.json")
 PVE = Path("/etc/pve/local")
@@ -148,15 +147,10 @@ def _keep(state: Path, sources: list[str]) -> None:
 
 
 def networks() -> list[str]:
-    """The subnets of the networks OpsTend made (by their label)."""
-    out = subprocess.run(
-        ["podman", "network", "ls", "--format", "json", "--filter", f"label={LABEL}"],  # noqa: S607
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    ).stdout
-    return [s["subnet"] for n in json.loads(out or "[]") for s in n.get("subnets") or []]
+    """The subnets of the networks OpsTend made."""
+    from opstend.workloads.isolation import subnets
+
+    return subnets()
 
 
 PENDING = STATE.with_name("container-dns.changes")

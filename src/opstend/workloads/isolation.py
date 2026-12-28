@@ -169,6 +169,18 @@ def current_networks() -> list[Network]:
     return parse_networks(json.loads(out or "[]"))
 
 
+def subnets() -> list[str]:
+    """The subnets of the networks OpsTend made (by their label)."""
+    out = subprocess.run(
+        ["podman", "network", "ls", "--format", "json", "--filter", f"label={LABEL}"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout
+    return [s["subnet"] for n in json.loads(out or "[]") for s in n.get("subnets") or []]
+
+
 @contextmanager
 def locked() -> Iterator[None]:
     """Serialize firewall state changes and table rebuilds on this host."""
