@@ -11,11 +11,23 @@
   "fr": "Il n'apparaît pas que le port {port} de {host} soit réservé à l'entrée publique.",
   "it": "Non risulta che la porta {port} di {host} sia riservata all'ingresso pubblico."
  },
+ "Public access ({names}) is down while it goes back. If something fails, it stays in its new place.": {
+  "de": "Der öffentliche Zugang ({names}) ist während des Zurückbringens unterbrochen. Schlägt etwas fehl, bleibt die Anwendung an ihrem neuen Platz.",
+  "es": "El acceso público ({names}) se interrumpe mientras vuelve. Si algo falla, se queda en su sitio nuevo.",
+  "fr": "L'accès public ({names}) est interrompu pendant le retour. En cas d'échec, l'application reste à sa nouvelle place.",
+  "it": "L'accesso pubblico ({names}) è interrotto durante il ritorno. Se qualcosa non riesce, l'applicazione resta al posto nuovo."
+ },
  "Public access ({names}) is down while it moves. If something fails, it runs in its old place again.": {
   "de": "Der öffentliche Zugang ({names}) ist während der Verlagerung unterbrochen. Schlägt etwas fehl, läuft die Anwendung wieder an ihrem alten Platz.",
   "es": "El acceso público ({names}) se interrumpe mientras se traslada. Si algo falla, vuelve a funcionar en su sitio anterior.",
   "fr": "L'accès public ({names}) est interrompu pendant le déplacement. En cas d'échec, l'application fonctionne de nouveau à son ancienne place.",
   "it": "L'accesso pubblico ({names}) è interrotto durante lo spostamento. Se qualcosa non riesce, torna a funzionare al posto di prima."
+ },
+ "That is how long the application stood still; public access was down longer, until the entry led to its new place.": {
+  "de": "So lange stand die Anwendung selbst still; der öffentliche Zugang war länger unterbrochen, bis der Eingang zum neuen Platz führte.",
+  "es": "Ese es el tiempo que la aplicación estuvo parada; el acceso público estuvo interrumpido más tiempo, hasta que la entrada llevó al sitio nuevo.",
+  "fr": "C'est la durée d'arrêt de l'application ; l'accès public a été interrompu plus longtemps, jusqu'à ce que l'entrée mène à la nouvelle place.",
+  "it": "Questo è il tempo in cui l'applicazione è rimasta ferma; l'accesso pubblico è stato interrotto più a lungo, finché l'ingresso non ha portato al posto nuovo."
  },
  "The public entry {name} is not running, so nothing is moved.": {
   "de": "Der öffentliche Eingang {name} läuft nicht, deshalb wird nichts verlagert.",

@@ -95,6 +95,27 @@ def _published(w: Workload, store: Store) -> bool:
     return any(e.kind == "workload" and e.workload == w.id for e in ends)
 
 
+def _live_names(store: Store, w: Workload) -> list[str]:
+    """The names it is publicly reached under."""
+    return sorted(
+        str(p.get("hostname"))
+        for p in store.list("publication")
+        if p.get("state") == "live" and endpoint_of(p).workload == w.id
+    )
+
+
+def moved_text(message: str, store: Store, w: Workload) -> str:
+    """What a move says when it is done. The time it names is the application's own pause;
+    visitors wait until the entry leads to the new place, which is not measured."""
+    if not _live_names(store, w):
+        return message
+    longer = tr(
+        "That is how long the application stood still; public access was down longer, "
+        "until the entry led to its new place."
+    )
+    return joined([message, longer], sep=" ")
+
+
 def _tied_to_others(w: Workload, store: Store) -> bool:
     """Whether it has a direct path to another application, another one has one to it, or
     another one uses it as a service: none of that follows into a machine."""
@@ -354,11 +375,7 @@ class Relocate:
             "days": shown["old_copy"]["kept_days"],
         }
         more: list[str] = []
-        if names := sorted(
-            str(p.get("hostname"))
-            for p in self.rt.store.list("publication")
-            if p.get("state") == "live" and endpoint_of(p).workload == w.id
-        ):
+        if names := _live_names(self.rt.store, w):
             more.append(
                 tr(
                     "Public access ({names}) is down while it moves. If something fails, it "
@@ -479,6 +496,7 @@ class Relocate:
             await self._save(failed.model_dump(mode="json"))
             await over(rt.write, w.id)
             raise
+        result.message = moved_text(result.message, rt.store, w)
         target.workload.message = result.message
         target.workload.remember_texts("message")
         await self._save({**target.workload.model_dump(mode="json"), "state": doc["state"]})
@@ -552,13 +570,21 @@ class Back:
     async def preview(self, params: dict[str, Any], ctx: Context) -> str:
         record = self._record(params)
         w = _workload(self.rt.store, params)
-        return tr(
+        text = tr(
             "Take {name} back to its old place ({old}). What was written meanwhile is "
             "copied back; the new place is taken away. Who may reach it, and whether it is "
             "stopped, stay as they are today.",
             name=w.name,
             old=record.from_runtime,
         )
+        if not (names := _live_names(self.rt.store, w)):
+            return text
+        down = tr(
+            "Public access ({names}) is down while it goes back. If something fails, it "
+            "stays in its new place.",
+            names=", ".join(names),
+        )
+        return joined([text, down], sep=" ")
 
     async def run(self, params: dict[str, Any], ctx: Context) -> dict[str, Any]:
         rt = self.rt

@@ -8,7 +8,7 @@ import pytest
 from opstend.core.jobs import JobError
 from opstend.core.store import Store
 from opstend.entry import service
-from opstend.workloads import relocate_job
+from opstend.workloads import relocate, relocate_job
 from test_relocate_api import _app
 
 ENTRY = "linux:edge"
@@ -79,3 +79,31 @@ def test_the_entrys_own_way_in_is_no_other_application(reason, refused):
     store.put("workload", "entry", entry)
     why = relocate_job.refusal(w, "proxmox-vm", {"proxmox-vm": ""}, None, store)
     assert ("other applications" in why) is refused
+
+
+def _live(state="live"):
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", "workload_id": "mqtt", "state": state,
+                                   "hostname": "mqtt.example.org"})  # fmt: skip
+    return store
+
+
+async def test_the_way_back_says_too_that_public_access_is_down():
+    store = _live()
+    w = _app(exposure="public")
+    store.put("workload", "mqtt", w.model_dump(mode="json"))
+    record = relocate.Relocation(
+        workload="mqtt", from_runtime="proxmox-lxc", to_runtime="proxmox-vm",
+        from_host="linux:b", to_host="linux:a", state=relocate.State.HELD,
+    )  # fmt: skip
+    store.put(relocate.KIND, "mqtt", record.model_dump(mode="json"))
+    back = relocate_job.Back(SimpleNamespace(store=store))
+    text = await back.preview({"workload": "mqtt"}, None)
+    assert "Public access (mqtt.example.org) is down while it goes back" in text
+
+
+@pytest.mark.parametrize(("state", "said"), [("live", True), ("withdrawn", False)])
+def test_the_result_does_not_give_its_pause_as_the_visitors(state, said):
+    text = relocate_job.moved_text("Moved.", _live(state), _app(exposure="public"))
+    assert text.startswith("Moved.")
+    assert ("public access was down longer" in text) is said
