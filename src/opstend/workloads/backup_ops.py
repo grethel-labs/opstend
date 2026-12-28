@@ -448,7 +448,7 @@ class BackupOps:
             tried = [state for b in mine if (state := locations.copy_state(b, loc))]
             last = max(tried, key=lambda state: str(state.get("at") or ""), default={})
             if locations.reaches(loc, record.node_id) and last.get("state") != "failed":
-                places.append(loc.name)
+                places.append(locations.shown_name(self.store, loc))
         return places
 
     async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
@@ -964,7 +964,7 @@ class BackupOps:
                 raise locations.Busy(
                     tr(
                         "Another operation on {name} is running. Try again when it is done.",
-                        name=loc.name,
+                        name=locations.shown_name(self.store, loc),
                     )
                 )
             await asyncio.sleep(LANE_POLL)
@@ -1032,6 +1032,8 @@ class BackupOps:
             try:
                 answer = await self._storage_once(runner, loc, op, timeout, **more)
             except outside.Refused as exc:
+                if exc.kind in ("corrupt", "damaged") and _DAMAGE.search(str(exc)):
+                    raise _Damaged(self._damaged_text(loc), "damaged") from exc
                 if exc.kind == "code":
                     raise await self._needs_sign_in(loc) from exc
                 if exc.kind != "signin" or loc.kind != "internxt":
@@ -1156,7 +1158,10 @@ class BackupOps:
 
     def _waits(self, loc: Location) -> RuntimeError:
         return RuntimeError(
-            tr("Copies to {name} wait until someone signs in to Internxt again.", name=loc.name)
+            tr(
+                "Copies to {name} wait until someone signs in to Internxt again.",
+                name=locations.shown_name(self.store, loc),
+            )
         )
 
     async def check_location(self, location_id: str, nodes: dict[str, Any]) -> dict[str, Any]:
@@ -1401,7 +1406,7 @@ class BackupOps:
                 raise RuntimeError(
                     tr(
                         "OpsTend's own copy did not reach {place}: {error}",
-                        place=loc.name,
+                        place=locations.shown_name(self.store, loc),
                         error=held.get("error", "-"),
                     )
                 )
@@ -1431,7 +1436,7 @@ class BackupOps:
                     what="app",
                     snapshot=sent["snapshot"],
                     workload=record.workload_id,
-                    backup=record.id,
+                    backup=_stored_as(record, sent),
                     expect={
                         "record_sha256": sent.get("record_sha256", ""),
                         "bytes": sent.get("bytes", record.bytes),
@@ -1440,17 +1445,15 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
-                problems.append(_reason(exc))
+                sent["verify_failed"] = _failed_check(exc, locations.shown_name(self.store, loc))
+                problems.append(sent["verify_failed"]["error"])
             else:
                 self._mark_verified(sent, done)
-            record = self.record(backup_id)
-            record.outside = {**self._copies(record), loc.id: sent}
-            await self.save(record)
+            await self._keep_check(backup_id, loc.id, sent)
         try:
             state = await self.verify_state_outside(runner, loc, force=thorough)
         except Exception as exc:
-            problems.append(_reason(exc))
+            problems.append(_check_reason(exc, locations.shown_name(self.store, loc)))
             state = {}
         if problems:
             raise RuntimeError(
@@ -1458,6 +1461,22 @@ class BackupOps:
             )
         verified = state if state_only else done
         return {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+
+    async def _keep_check(self, backup_id: str, location_id: str, sent: dict[str, Any]) -> None:
+        """What a check found holds for every record of the same copy: one fetched back
+        from a location and the one it was made of name one snapshot there."""
+        checked = self.record(backup_id)
+        before = self._copies(checked)[location_id]["snapshot"]
+        for record in self.records(checked.workload_id):
+            copy = self._copies(record).get(location_id, {})
+            if record.id != backup_id and copy.get("snapshot") != before:
+                continue
+            found = {**copy, **{k: sent[k] for k in ("snapshot", "verified") if k in sent}}
+            found.pop("verify_failed", None)
+            if "verify_failed" in sent:
+                found["verify_failed"] = sent["verify_failed"]
+            record.outside = {**self._copies(record), location_id: found}
+            await self.save(record)
 
     @staticmethod
     def _mark_verified(sent: dict[str, Any], done: dict[str, Any]) -> None:
@@ -1497,7 +1516,7 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": _reason(exc)}
+                sent["verify_failed"] = _failed_check(exc, locations.shown_name(self.store, loc))
                 raise
             else:
                 self._mark_verified(sent, done)
@@ -1509,6 +1528,39 @@ class BackupOps:
                     await self.write(
                         {"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(found)}
                     )
+
+    def _damaged_copy(self, workload_id: str, loc: Location) -> str:
+        """Why a copy could not be brought back, and where else the application has some."""
+        places = {
+            place
+            for record in self.records(workload_id)
+            for place, copy in self._copies(record).items()
+            if place != loc.id and copy.get("state") == "copied"
+        }
+        names = sorted(
+            locations.shown_name(self.store, other)
+            for other in locations.list_locations(self.store)
+            if other.id in places
+        )
+        said = tr(
+            "The copy in {place} is damaged and cannot be brought back. Nothing that runs "
+            "was changed. The steps are in the documentation under Backups, “A damaged copy”.",
+            place=locations.shown_name(self.store, loc),
+        )
+        if not names:
+            return f"{said} " + tr("This application has no copy in another storage location.")
+        other = tr("This application also has copies in: {places}.", places=", ".join(names))
+        return f"{said} {other}"
+
+    def _damaged_text(self, loc: Location) -> str:
+        return tr(
+            "The copy in {place} is damaged and cannot be read back whole. Other backups "
+            "kept there may be damaged too; other storage locations are not affected. Add an "
+            "empty folder or bucket as a new storage location, or repair this repository with "
+            "restic, then check again. The steps are in the documentation under Backups, "
+            "“A damaged copy”.",
+            place=locations.shown_name(self.store, loc),
+        )
 
     async def fetch_outside(
         self, workload_id: str, snapshot: str, node_id: str, location_id: str
@@ -1527,12 +1579,16 @@ class BackupOps:
         for backup in self.records(workload_id):
             sent = self._copies(backup).get(loc.id, {})
             if snapshot in (sent.get("snapshot"), (sent.get("verified") or {}).get("snapshot")):
-                expect |= {"backup": backup.id, "record_sha256": sent.get("record_sha256", "")}
+                stored = _stored_as(backup, sent)
+                expect |= {"backup": stored, "record_sha256": sent.get("record_sha256", "")}
                 break
         named: dict[str, Any] = {"as": new_id}
-        found = await self.storage_call(
-            side.runner, loc, "fetch", snapshot=snapshot, expect=expect, **named
-        )
+        try:
+            found = await self.storage_call(
+                side.runner, loc, "fetch", snapshot=snapshot, expect=expect, **named
+            )
+        except _Damaged as exc:
+            raise RuntimeError(self._damaged_copy(workload_id, loc)) from exc
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
         original = str(found.get("backup"))
@@ -2048,6 +2104,54 @@ def restored(current: Workload, record: Backup) -> Workload:
     data.update(runtime=current.runtime, guest=current.guest)
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
     return Workload.model_validate(data)
+
+
+# What restic says when the repository or what it gave back is broken, not merely out of reach.
+_DAMAGE = re.compile(
+    r"[Dd]amaged pack|repository contains errors|ciphertext verification failed|hash mismatch"
+    r"|invalid data returned|may be damaged"
+)
+
+
+def _stored_as(record: Backup, sent: dict[str, Any]) -> str:
+    """The id a copy carries in its location. Where a record was fetched from, that is
+    still the backup it was made of; a copy sent from here has its own, and names the
+    checksum of the record that went with it."""
+    if "record_sha256" in sent:
+        return record.id
+    return record.fetched_from or record.id
+
+
+class _Damaged(outside.Refused):
+    """A location that gave back something else than what was stored there."""
+
+
+def _failed_check(exc: BaseException, place: str) -> dict[str, Any]:
+    """What is kept of a check that did not pass."""
+    return {
+        "at": utcnow().isoformat(),
+        "error": _check_reason(exc, place),
+        "damaged": isinstance(exc, _Damaged),
+    }
+
+
+def _check_reason(exc: BaseException, place: str) -> str:
+    """Why a check did not pass, in words a person can act on."""
+    kind = getattr(exc, "kind", "")
+    if kind == "mismatch":
+        return tr(
+            "The copy in {place} is not the one OpsTend saved there. Do not restore from "
+            "it; check who can write to this storage, and add an empty folder or bucket as "
+            "a new storage location.",
+            place=place,
+        )
+    if kind == "gone":
+        return tr(
+            "The copy is no longer in {place}. Check what deletes files there; the next "
+            "backup is sent there as usual.",
+            place=place,
+        )
+    return _reason(exc)
 
 
 def _reason(exc: BaseException) -> str:

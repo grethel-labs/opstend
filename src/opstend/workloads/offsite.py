@@ -502,7 +502,10 @@ class Restic:
             pause = min(pause * 2, 60.0)
         if check and done.returncode != 0:
             # restic names the cause in its last lines; it never prints the password.
-            raise self._failed(done.stderr)
+            failed = self._failed(done.stderr)
+            if not failed.kind and _NOT_WHAT_WAS_STORED.search(done.stderr):
+                failed.kind = "damaged"  # read here in full: what is passed on is its end
+            raise failed
         return done
 
     def _once(self, args: tuple[str, ...]) -> Any:

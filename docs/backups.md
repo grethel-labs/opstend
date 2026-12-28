@@ -256,6 +256,28 @@ over one of your machines cannot destroy older copies. Thinning out then fails (
 so in the log) unless you mark the location as refusing deletion; let the storage expire
 old objects instead.
 
+### A damaged copy
+
+OpsTend reads copies outside back now and then. When what comes back is not what was
+stored, it says once for that storage location that a copy there is damaged. The check
+reads the whole repository, so it does not say which application is affected; other copies
+there may still be fine, and other storage locations are not affected.
+
+1. **The simple way:** add an empty folder or bucket as a new storage location and make it
+   a backup target. The newest backup of each application is sent there.
+2. **Only if you need an older copy that exists nowhere else,** repair the damaged
+   repository with restic and the repository password. The first command names the damaged
+   files (use the full ID it prints):
+
+   ```sh
+   restic -r <repository> check --read-data
+   restic -r <repository> repair packs <pack-id>
+   restic -r <repository> repair snapshots --forget
+   ```
+
+   A repaired copy **lacks** what was damaged, and OpsTend's check does not notice that.
+   Check after restoring from it that the application has all its data.
+
 ## Where the files are
 
 On the host that keeps them, under `/var/lib/opstend-backups/<application>/`, readable

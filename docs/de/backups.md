@@ -281,6 +281,29 @@ Append-only-Modus laufen). Dann kann selbst jemand, der einen deiner Rechner üb
 sofern du den Ort nicht als löschverweigernd markierst; lass stattdessen den Speicher
 alte Objekte ablaufen.
 
+### Eine beschädigte Kopie
+
+OpsTend liest die Kopien außerhalb immer wieder zurück. Kommt nicht das zurück, was
+gespeichert wurde, sagt es einmal für diesen Speicherort, dass dort eine Kopie beschädigt
+ist. Die Prüfung liest das ganze Repository; welche Anwendung betroffen ist, sagt sie
+deshalb nicht. Andere Kopien dort können noch heil sein, andere Speicherorte sind nicht
+betroffen.
+
+1. **Der einfache Weg:** Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu
+   und mache ihn zum Backup-Ziel. Das neueste Backup jeder Anwendung wird dorthin geschickt.
+2. **Nur wenn du eine ältere Kopie brauchst, die es sonst nirgends gibt,** repariere das
+   beschädigte Repository mit restic und dem Repository-Passwort. Der erste Befehl nennt
+   die beschädigten Dateien (nimm die vollständige ID, die er ausgibt):
+
+   ```sh
+   restic -r <repository> check --read-data
+   restic -r <repository> repair packs <pack-id>
+   restic -r <repository> repair snapshots --forget
+   ```
+
+   Einer reparierten Kopie **fehlt**, was beschädigt war, und OpsTends Prüfung bemerkt das
+   nicht. Prüfe nach dem Wiederherstellen daraus, ob die Anwendung alle Daten hat.
+
 ## Wo die Dateien liegen
 
 Auf dem Host, der sie aufbewahrt, unter `/var/lib/opstend-backups/<application>/`, nur

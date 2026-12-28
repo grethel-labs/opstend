@@ -1,0 +1,44 @@
+{
+ "A copy in {place} is damaged": {
+  "de": "Eine Kopie in {place} ist beschädigt",
+  "es": "Una copia en {place} está dañada",
+  "fr": "Une copie dans {place} est endommagée",
+  "it": "Una copia in {place} è danneggiata"
+ },
+ "The copy in {place} is damaged and cannot be brought back. Nothing that runs was changed. The steps are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Die Kopie in {place} ist beschädigt und lässt sich nicht zurückholen. An dem, was läuft, wurde nichts geändert. Die Schritte stehen in der Dokumentation unter Backups, „Eine beschädigte Kopie“.",
+  "es": "La copia en {place} está dañada y no se puede recuperar. No se ha cambiado nada de lo que está en marcha. Los pasos están en la documentación, en Copias de seguridad, «Una copia dañada».",
+  "fr": "La copie dans {place} est endommagée et ne peut pas être rapatriée. Rien de ce qui fonctionne n'a été modifié. Les étapes se trouvent dans la documentation, sous Sauvegardes, « Une copie endommagée ».",
+  "it": "La copia in {place} è danneggiata e non si può recuperare. Nulla di ciò che è in esecuzione è stato modificato. I passaggi sono nella documentazione, in Backup, «Una copia danneggiata»."
+ },
+ "The copy in {place} is damaged and cannot be read back whole. Other backups kept there may be damaged too; other storage locations are not affected. Add an empty folder or bucket as a new storage location, or repair this repository with restic, then check again. The steps are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Die Kopie in {place} ist beschädigt und lässt sich nicht vollständig zurücklesen. Andere dort liegende Sicherungen können ebenfalls beschädigt sein; andere Speicherorte sind nicht betroffen. Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu oder repariere dieses Repository mit restic und prüfe dann erneut. Die Schritte stehen in der Dokumentation unter Backups, „Eine beschädigte Kopie“.",
+  "es": "La copia en {place} está dañada y no se puede leer entera. Otras copias de seguridad guardadas allí también pueden estar dañadas; los demás lugares de almacenamiento no se ven afectados. Añade una carpeta o un bucket vacíos como nuevo lugar de almacenamiento, o repara este repositorio con restic, y vuelve a comprobarlo. Los pasos están en la documentación, en Copias de seguridad, «Una copia dañada».",
+  "fr": "La copie dans {place} est endommagée et ne peut pas être relue en entier. D'autres sauvegardes conservées à cet endroit peuvent aussi être endommagées ; les autres emplacements de stockage ne sont pas touchés. Ajoutez un dossier ou un bucket vide comme nouvel emplacement de stockage, ou réparez ce dépôt avec restic, puis vérifiez à nouveau. Les étapes se trouvent dans la documentation, sous Sauvegardes, « Une copie endommagée ».",
+  "it": "La copia in {place} è danneggiata e non si può rileggere per intero. Anche altri backup conservati lì potrebbero essere danneggiati; le altre posizioni di archiviazione non sono interessate. Aggiungi una cartella o un bucket vuoti come nuova posizione di archiviazione, oppure ripara questo repository con restic, poi controlla di nuovo. I passaggi sono nella documentazione, in Backup, «Una copia danneggiata»."
+ },
+ "The copy in {place} is not the one OpsTend saved there. Do not restore from it; check who can write to this storage, and add an empty folder or bucket as a new storage location.": {
+  "de": "Die Kopie in {place} ist nicht die, die OpsTend dort gespeichert hat. Stelle daraus nichts wieder her; prüfe, wer in diesen Speicher schreiben kann, und füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu.",
+  "es": "La copia en {place} no es la que OpsTend guardó allí. No restaures desde ella; comprueba quién puede escribir en este almacenamiento y añade una carpeta o un bucket vacíos como nuevo lugar de almacenamiento.",
+  "fr": "La copie dans {place} n'est pas celle qu'OpsTend y a enregistrée. Ne restaurez rien à partir d'elle ; vérifiez qui peut écrire dans ce stockage et ajoutez un dossier ou un bucket vide comme nouvel emplacement de stockage.",
+  "it": "La copia in {place} non è quella che OpsTend ha salvato lì. Non ripristinare da essa; controlla chi può scrivere in questo archivio e aggiungi una cartella o un bucket vuoti come nuova posizione di archiviazione."
+ },
+ "The copy is no longer in {place}. Check what deletes files there; the next backup is sent there as usual.": {
+  "de": "Die Kopie ist nicht mehr in {place}. Prüfe, was dort Dateien löscht; die nächste Sicherung wird wie gewohnt dorthin geschickt.",
+  "es": "La copia ya no está en {place}. Comprueba qué borra archivos allí; la próxima copia de seguridad se enviará allí como de costumbre.",
+  "fr": "La copie n'est plus dans {place}. Vérifiez ce qui y supprime des fichiers ; la prochaine sauvegarde y sera envoyée comme d'habitude.",
+  "it": "La copia non è più in {place}. Controlla che cosa elimina file lì; il prossimo backup verrà inviato lì come al solito."
+ },
+ "This application also has copies in: {places}.": {
+  "de": "Diese Anwendung hat auch Kopien in: {places}.",
+  "es": "Esta aplicación también tiene copias en: {places}.",
+  "fr": "Cette application a aussi des copies dans : {places}.",
+  "it": "Questa applicazione ha copie anche in: {places}."
+ },
+ "This application has no copy in another storage location.": {
+  "de": "Diese Anwendung hat an keinem anderen Speicherort eine Kopie.",
+  "es": "Esta aplicación no tiene copias en otro lugar de almacenamiento.",
+  "fr": "Cette application n'a de copie dans aucun autre emplacement de stockage.",
+  "it": "Questa applicazione non ha copie in un'altra posizione di archiviazione."
+ }
+}

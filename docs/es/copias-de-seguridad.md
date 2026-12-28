@@ -280,6 +280,29 @@ máquinas puede destruir las copias más antiguas. El aclareo de copias falla en
 dice en el registro) salvo que marques la ubicación como que rechaza el borrado; deja en
 su lugar que el almacenamiento haga caducar los objetos antiguos.
 
+### Una copia dañada
+
+OpsTend vuelve a leer de vez en cuando las copias externas. Cuando lo que llega no es lo
+que se guardó, dice una sola vez para ese lugar de almacenamiento que allí hay una copia
+dañada. La comprobación lee todo el repositorio, así que no dice qué aplicación está
+afectada; otras copias de allí pueden seguir bien, y los demás lugares no se ven afectados.
+
+1. **La vía sencilla:** añade una carpeta o un bucket vacíos como nuevo lugar de
+   almacenamiento y conviértelo en destino de copias. La copia más reciente de cada
+   aplicación se envía allí.
+2. **Solo si necesitas una copia antigua que no está en ningún otro sitio,** repara el
+   repositorio dañado con restic y la contraseña del repositorio. La primera orden nombra
+   los archivos dañados (usa el ID completo que muestra):
+
+   ```sh
+   restic -r <repository> check --read-data
+   restic -r <repository> repair packs <pack-id>
+   restic -r <repository> repair snapshots --forget
+   ```
+
+   A una copia reparada le **falta** lo que estaba dañado, y la comprobación de OpsTend no
+   lo nota. Después de restaurar desde ella, comprueba que la aplicación tiene todos sus datos.
+
 ## Dónde están los archivos
 
 En el host que las guarda, en `/var/lib/opstend-backups/<application>/`, legible solo por
