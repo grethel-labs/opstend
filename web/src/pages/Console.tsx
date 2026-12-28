@@ -180,7 +180,9 @@ export function TerminalView({ target, reload = 0, onState, onMood }: {
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") {
         const msg = JSON.parse(ev.data);
-        if (msg.type === "exit") term.write(`\r\n${C.dim}${t("Session ended ({code}).", { code: msg.code })}${C.reset}\r\n`);
+        // 113: `proxmox.lxc_console.NO_SHELL`, an image without a shell.
+        if (msg.type === "exit" && msg.code === 113) term.write(`\r\n${C.yellow}${t("The image of this application has no shell, so there is no console in it.")}${C.reset}\r\n`);
+        else if (msg.type === "exit") term.write(`\r\n${C.dim}${t("Session ended ({code}).", { code: msg.code })}${C.reset}\r\n`);
         if (msg.type === "error") term.write(`\r\n${C.yellow}${msg.message}${C.reset}\r\n`);
         return;
       }

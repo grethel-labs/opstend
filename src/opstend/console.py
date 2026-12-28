@@ -47,6 +47,14 @@ async def read_frame(reader: asyncio.StreamReader) -> tuple[int, bytes] | None:
         return None
 
 
+def _in_container(name: str, command: str | None) -> list[str]:
+    """In the Proxmox container of that name where this server has one, else in Podman's."""
+    from opstend.proxmox import lxc_console  # the root agent imports this module
+    from opstend.workloads.backends import backend_for
+
+    return lxc_console.argv(name, command) or backend_for().console_argv(name, command)
+
+
 def command_for(target: str) -> list[str]:
     """The only programs a console may start."""
     if target == "host":
@@ -55,9 +63,7 @@ def command_for(target: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
-        from opstend.workloads.backends import backend_for  # the root agent imports this module
-
-        return backend_for().console_argv(name, None)
+        return _in_container(name, None)
     raise ValueError("unknown console target")
 
 
@@ -162,9 +168,7 @@ def shell_argv(target: str, command: str) -> list[str]:
         name = target.removeprefix("container:")
         if not CONTAINER.fullmatch(name):
             raise ValueError("invalid container name")
-        from opstend.workloads.backends import backend_for
-
-        return backend_for().console_argv(name, command)
+        return _in_container(name, command)
     raise ValueError("unknown command target")
 
 
@@ -176,6 +180,7 @@ async def run_shell(target: str, command: str, timeout: float = 60) -> dict[str,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,  # so that all of it can be ended, also inside a container
         env={
             "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "LANG": "C.UTF-8",
@@ -185,7 +190,9 @@ async def run_shell(target: str, command: str, timeout: float = 60) -> dict[str,
     try:
         out, err = await asyncio.wait_for(proc.communicate(), min(timeout, 600))
     except TimeoutError:
-        proc.kill()
+        # The whole group: `lxc-attach` alone would leave the command running inside.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
         await proc.wait()
         return {"code": 124, "stdout": "", "stderr": "timed out"}
     return {

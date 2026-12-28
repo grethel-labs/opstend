@@ -67,3 +67,12 @@ for (const scheme of ["light", "dark"] as const) {
     expect((a + 0.05) / (b + 0.05)).toBeGreaterThanOrEqual(7);
   });
 }
+
+test("a container image without a shell is said in the reader's words", async ({ page }) => {
+  // The host answers with exit code 113 (`proxmox.lxc_console.NO_SHELL`); played here.
+  await page.routeWebSocket(/\/api\/console\?/, (ws) => ws.send(JSON.stringify({ type: "exit", code: 113 })));
+  await settled(page, "/hosts/linux:nuc-a");
+  await page.getByRole("button", { name: "Open console" }).click();
+  await expect(page.locator(".xterm-rows")).toContainText("so there is no console in it.");
+  await expect(page.locator(".xterm-rows")).not.toContainText("Session ended");
+});

@@ -1,0 +1,14 @@
+{
+ "Panels of an application in a Proxmox container are not available yet.": {
+  "de": "Panels einer Anwendung in einem Proxmox-Container gibt es noch nicht.",
+  "es": "Los paneles de una aplicación en un contenedor de Proxmox todavía no están disponibles.",
+  "fr": "Les panneaux d'une application dans un conteneur Proxmox ne sont pas encore disponibles.",
+  "it": "I pannelli di un'applicazione in un container Proxmox non sono ancora disponibili."
+ },
+ "The image of this application has no shell, so there is no console in it.": {
+  "de": "Das Image dieser Anwendung hat keine Shell, deshalb gibt es darin keine Konsole.",
+  "es": "La imagen de esta aplicación no tiene shell, así que no hay consola en ella.",
+  "fr": "L'image de cette application n'a pas de shell ; il n'y a donc pas de console dedans.",
+  "it": "L'immagine di questa applicazione non ha una shell, quindi non c'è una console."
+ }
+}

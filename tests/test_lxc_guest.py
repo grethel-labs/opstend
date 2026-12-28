@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -20,6 +21,7 @@ from pydantic import ValidationError
 
 from opstend import agent
 from opstend.adapters.runner import ALLOWED
+from opstend.proxmox import lxc_console
 from opstend.proxmox import lxc_guest as g
 
 INDEX_DIGEST = ""
@@ -1564,3 +1566,38 @@ def test_a_header_that_would_fill_the_memory_is_not_read(tmp_path: Path):
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="zstd comes with Python 3.14")
 def test_a_layer_packed_with_zstd_is_read(tmp_path: Path):
     assert g.image_links(archive_of(tmp_path, [("a", "-> b")], mode="w:zst")) == {"a": "b"}
+
+
+def test_the_console_of_an_application_opens_in_its_container(host: Host):
+    deploy(host, unit())
+    shell = lxc_console.argv("app-server", None, host.ctx)
+    assert shell is not None and shell[:2] == ["lxc-attach", "-n"]
+    assert shell[-3:-1] == ["/bin/sh", "-c"] and "exec bash -l" in shell[-1]
+    assert "TERM=xterm-256color" in shell
+    one = lxc_console.argv("app-server", "id", host.ctx)
+    assert one is not None and one[-3:] == ["/bin/sh", "-c", "id"]
+    assert [x["event"] for x in lines(host)][-2:] == ["console", "command"]
+    assert lxc_console.argv("somebody-else", None, host.ctx) is None, "that one is Podman's"
+
+
+def test_no_console_in_a_container_that_does_not_run(host: Host):
+    deploy(host, unit(), start=False)
+    with pytest.raises(g.Refused, match="not running"):
+        lxc_console.argv("app-server", None, host.ctx)
+
+
+def test_an_image_without_a_shell_is_said_in_a_sentence(host: Host):
+    deploy(host, unit())
+    original = host.ctx.run
+
+    def run(argv, **kw):
+        if argv[0] == "lxc-attach" and argv[-1] == ":":
+            return g.Out(127, "", 'Failed to exec "/bin/sh"')
+        return original(argv, **kw)
+
+    host.ctx.run = run
+    found = lxc_console.argv("app-server", None, host.ctx)
+    assert found is not None and found[0] == "/bin/sh" and "lxc-attach" not in found
+    assert found[-2:] == [lxc_console.NO_SHELL_TEXT, str(lxc_console.NO_SHELL)]
+    out = subprocess.run(found, capture_output=True, text=True, check=False)
+    assert out.returncode == 113 and "has no shell" in out.stderr
