@@ -70,7 +70,8 @@ Run = Callable[[list[str]], str | None]
 
 def _run(argv: list[str]) -> str | None:
     done = subprocess.run(argv, capture_output=True, timeout=60, env={}, check=False)
-    return done.stdout.decode(errors="replace") if done.returncode == 0 else None
+    # `earlyoom -v` answers on stderr.
+    return (done.stdout or done.stderr).decode(errors="replace") if done.returncode == 0 else None
 
 
 def _number(value: object) -> bool:

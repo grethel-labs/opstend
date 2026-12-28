@@ -128,3 +128,11 @@ def test_a_machine_without_the_package_keeps_the_order_and_nothing_else(tmp_path
     assert host.early(install=fails)["refused"] == "package"
     assert not (tmp_path / early.DROP_IN).exists() and not (tmp_path / early.STATE).exists()
     assert (tmp_path / apply.CONFIG).is_file()
+
+
+def test_the_version_is_read_where_earlyoom_prints_it(tmp_path: Path) -> None:
+    # `earlyoom -v` writes to stderr.
+    program = tmp_path / "earlyoom"
+    program.write_text("#!/bin/sh\necho 'earlyoom v1.8.2' >&2\n")
+    program.chmod(0o755)
+    assert "v1.8.2" in (apply._run([str(program), "-v"]) or "")

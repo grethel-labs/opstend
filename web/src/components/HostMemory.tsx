@@ -19,6 +19,10 @@ type Found = {
   ours: boolean;
   /** OpsTend can switch its order on or off here. */
   can: boolean;
+  /** earlyoom acts here with OpsTend's settings; whether it can be switched; at about how much. */
+  early: boolean;
+  can_early: boolean;
+  about?: { soft: number; hard: number };
 };
 type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
 export type Memory =
@@ -80,6 +84,10 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const set = !!data.found?.ours;
   const change = (on: boolean, title: string) =>
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: { host: hostId, on } }] }));
+  const early = (on: boolean, title: string) =>
+    flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
+      host: hostId, on, early: true, soft_gb: String(data.found?.about?.soft ?? "?"), hard_gb: String(data.found?.about?.hard ?? "?"),
+    } }] }));
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
     <Section id="host/memory" name={title} flush>
@@ -117,6 +125,24 @@ export function HostMemory({ hostId }: { hostId: string }) {
               <Button id="host/memory/order/off" name={t("Take OpsTend's order away")} effect="change" onPress={() => change(false, t("Take OpsTend's memory order away"))} />
             ) : (
               <Button id="host/memory/order/on" name={t("Set OpsTend's order")} effect="change" onPress={() => change(true, t("Set OpsTend's memory order"))} />
+            )}
+          </div>
+        )}
+        {set && data.found && (
+          <span className="muted small">
+            {data.found.early
+              ? t("earlyoom acts here a little before the kernel has to.")
+              : data.found.about
+                ? t("Only the kernel acts, when nothing is left. earlyoom would act when about {soft} GB are left.", { soft: data.found.about.soft })
+                : t("Only the kernel acts, when nothing is left.")}
+          </span>
+        )}
+        {canAct && set && data.found?.can_early && (
+          <div>
+            {data.found.early ? (
+              <Button id="host/memory/early/off" name={t("Take the early guard away")} effect="change" onPress={() => early(false, t("Take the early guard away"))} />
+            ) : (
+              <Button id="host/memory/early/on" name={t("Add the early guard")} effect="change" onPress={() => early(true, t("Add the early guard"))} />
             )}
           </div>
         )}

@@ -1,0 +1,86 @@
+{
+ "Act before the memory of {name} is gone": {
+  "de": "Handeln, bevor der Speicher von {name} weg ist",
+  "es": "Actuar antes de que se acabe la memoria de {name}",
+  "fr": "Agir avant que la mémoire de {name} ne soit épuisée",
+  "it": "Agire prima che la memoria di {name} finisca"
+ },
+ "Add the early guard": {
+  "de": "Den frühen Wächter hinzufügen",
+  "es": "Añadir el guardián temprano",
+  "fr": "Ajouter la garde précoce",
+  "it": "Aggiungere la guardia anticipata"
+ },
+ "Another program is installing packages on this machine. Try again in a while.": {
+  "de": "Ein anderes Programm installiert gerade Pakete auf dieser Maschine. Versuche es in einer Weile erneut.",
+  "es": "Otro programa está instalando paquetes en esta máquina. Inténtalo de nuevo dentro de un rato.",
+  "fr": "Un autre programme installe des paquets sur cette machine. Réessayez dans un moment.",
+  "it": "Un altro programma sta installando pacchetti su questa macchina. Riprova tra un po’."
+ },
+ "Let earlyoom on {host} act a little before the kernel has to: when about {soft} GB are left it asks what is ended first to stop, at about {hard} GB it ends it. OpsTend installs the package when it is missing and writes its own settings beside yours; taking them away leaves the package installed and its service as it was": {
+  "de": "earlyoom auf {host} ein Stück vor dem Kernel handeln lassen: Sind noch etwa {soft} GB frei, bittet es das, was zuerst dran ist, sich zu beenden, bei etwa {hard} GB beendet es das. OpsTend installiert das Paket, wenn es fehlt, und schreibt eigene Einstellungen neben deine; beim Entfernen bleibt das Paket installiert und sein Dienst wie zuvor",
+  "es": "Que earlyoom en {host} actúe un poco antes de que deba hacerlo el kernel: cuando queden unos {soft} GB pide que se cierre lo que va primero, a unos {hard} GB lo termina. OpsTend instala el paquete si falta y escribe sus propios ajustes junto a los tuyos; al quitarlos, el paquete queda instalado y su servicio como estaba",
+  "fr": "Laisser earlyoom sur {host} agir un peu avant que le noyau ne doive le faire : quand il reste environ {soft} Go il demande à ce qui passe en premier de s’arrêter, à environ {hard} Go il l’arrête. OpsTend installe le paquet s’il manque et écrit ses propres réglages à côté des vôtres ; les retirer laisse le paquet installé et son service comme avant",
+  "it": "Far agire earlyoom su {host} un po’ prima che debba farlo il kernel: quando restano circa {soft} GB chiede a ciò che viene per primo di chiudersi, a circa {hard} GB lo termina. OpsTend installa il pacchetto se manca e scrive le sue impostazioni accanto alle tue; togliendole, il pacchetto resta installato e il suo servizio com’era"
+ },
+ "Nothing was changed: OpsTend's order has to be set on this machine first.": {
+  "de": "Nichts wurde geändert: Zuerst muss OpsTends Reihenfolge auf dieser Maschine gesetzt sein.",
+  "es": "No se cambió nada: primero hay que fijar el orden de OpsTend en esta máquina.",
+  "fr": "Rien n’a été modifié : l’ordre d’OpsTend doit d’abord être fixé sur cette machine.",
+  "it": "Nulla è stato modificato: prima va impostato l’ordine di OpsTend su questa macchina."
+ },
+ "Nothing was changed: another program already ends processes when memory runs short here (systemd-oomd or nohang). Two of them would end twice.": {
+  "de": "Nichts wurde geändert: Hier beendet schon ein anderes Programm Prozesse, wenn der Speicher knapp wird (systemd-oomd oder nohang). Zwei davon würden doppelt beenden.",
+  "es": "No se cambió nada: aquí otro programa ya termina procesos cuando falta memoria (systemd-oomd o nohang). Dos de ellos terminarían dos veces.",
+  "fr": "Rien n’a été modifié : un autre programme arrête déjà des processus quand la mémoire manque ici (systemd-oomd ou nohang). Deux programmes arrêteraient deux fois.",
+  "it": "Nulla è stato modificato: qui un altro programma termina già i processi quando la memoria scarseggia (systemd-oomd o nohang). Due programmi terminerebbero due volte."
+ },
+ "On {name} only the kernel acts, when nothing is left. earlyoom would act a little before, in the order that is set. Decline this job to leave it as it is": {
+  "de": "Auf {name} handelt nur der Kernel, wenn nichts mehr da ist. earlyoom würde ein Stück früher handeln, in der gesetzten Reihenfolge. Lehne den Auftrag ab, um es zu lassen, wie es ist",
+  "es": "En {name} solo actúa el kernel, cuando no queda nada. earlyoom actuaría un poco antes, en el orden fijado. Rechaza esta tarea para dejarlo como está",
+  "fr": "Sur {name} seul le noyau agit, quand il ne reste rien. earlyoom agirait un peu avant, dans l’ordre fixé. Refusez cette tâche pour laisser tel quel",
+  "it": "Su {name} agisce solo il kernel, quando non resta nulla. earlyoom agirebbe un po’ prima, nell’ordine impostato. Rifiuta questo lavoro per lasciare tutto com’è"
+ },
+ "Only the kernel acts, when nothing is left.": {
+  "de": "Nur der Kernel handelt, wenn nichts mehr da ist.",
+  "es": "Solo actúa el kernel, cuando no queda nada.",
+  "fr": "Seul le noyau agit, quand il ne reste rien.",
+  "it": "Agisce solo il kernel, quando non resta nulla."
+ },
+ "Only the kernel acts, when nothing is left. earlyoom would act when about {soft} GB are left.": {
+  "de": "Nur der Kernel handelt, wenn nichts mehr da ist. earlyoom würde handeln, wenn noch etwa {soft} GB frei sind.",
+  "es": "Solo actúa el kernel, cuando no queda nada. earlyoom actuaría cuando queden unos {soft} GB.",
+  "fr": "Seul le noyau agit, quand il ne reste rien. earlyoom agirait quand il reste environ {soft} Go.",
+  "it": "Agisce solo il kernel, quando non resta nulla. earlyoom agirebbe quando restano circa {soft} GB."
+ },
+ "Take OpsTend's settings of earlyoom on {host} away again": {
+  "de": "OpsTends Einstellungen für earlyoom auf {host} wieder entfernen",
+  "es": "Quitar de nuevo los ajustes de earlyoom que puso OpsTend en {host}",
+  "fr": "Retirer de nouveau les réglages d’earlyoom posés par OpsTend sur {host}",
+  "it": "Togliere di nuovo le impostazioni di earlyoom messe da OpsTend su {host}"
+ },
+ "Take the early guard away": {
+  "de": "Den frühen Wächter entfernen",
+  "es": "Quitar el guardián temprano",
+  "fr": "Retirer la garde précoce",
+  "it": "Togliere la guardia anticipata"
+ },
+ "earlyoom acts here a little before the kernel has to.": {
+  "de": "earlyoom handelt hier ein Stück vor dem Kernel.",
+  "es": "Aquí earlyoom actúa un poco antes de que deba hacerlo el kernel.",
+  "fr": "Ici, earlyoom agit un peu avant que le noyau ne doive le faire.",
+  "it": "Qui earlyoom agisce un po’ prima che debba farlo il kernel."
+ },
+ "earlyoom could not be installed on this machine. OpsTend's order stays as it is.": {
+  "de": "earlyoom ließ sich auf dieser Maschine nicht installieren. OpsTends Reihenfolge bleibt bestehen.",
+  "es": "No se pudo instalar earlyoom en esta máquina. El orden de OpsTend se mantiene.",
+  "fr": "earlyoom n’a pas pu être installé sur cette machine. L’ordre d’OpsTend reste en place.",
+  "it": "Non è stato possibile installare earlyoom su questa macchina. L’ordine di OpsTend resta com’è."
+ },
+ "earlyoom could not be started; its settings are as before.": {
+  "de": "earlyoom ließ sich nicht starten; seine Einstellungen sind wie zuvor.",
+  "es": "No se pudo iniciar earlyoom; sus ajustes están como antes.",
+  "fr": "earlyoom n’a pas pu démarrer ; ses réglages sont comme avant.",
+  "it": "Non è stato possibile avviare earlyoom; le impostazioni sono come prima."
+ }
+}
