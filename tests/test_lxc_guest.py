@@ -1690,7 +1690,10 @@ def test_remembered_digests_are_corrected_without_making_anything(host: Host):
     out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
     assert out == {"pins": {"server": {"old": converted, "new": DOCKER_PIN}}, "lost": []}
     assert _meta(host, 9700)["pin"] == DOCKER_PIN
+    # Said again: where the answer could not be kept, it is not lost.
+    assert g.handle(g.Request(action="heal", workload="app"), host.ctx) == out
     meta = {**_meta(host, 9700), "pin": converted, "manifest": converted, "pin_checked": False}
+    del meta["converted"]
     g.meta_path(host.ctx, 9700).write_text(json.dumps(meta))
     host.archive_manifest = "sha256:" + "ef" * 32
     out = g.handle(g.Request(action="heal", workload="app"), host.ctx)

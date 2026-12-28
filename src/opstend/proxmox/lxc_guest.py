@@ -1080,7 +1080,8 @@ def _proven_pin(ctx: Ctx, image: str, pin: str, folder: Path) -> str:
 
 def heal(ctx: Ctx, req: Request) -> dict[str, Any]:
     """Containers whose remembered digest an earlier version took from a converted copy get
-    the registry's, where it is proven to be the same image. Each is looked at once."""
+    the registry's, where it is proven to be the same image. Each is looked at once; what
+    was corrected is said every time, so that it is not lost where it could not be kept."""
     settings = read_settings(ctx)
     changed: dict[str, dict[str, str]] = {}
     lost: list[str] = []
@@ -1090,6 +1091,8 @@ def heal(ctx: Ctx, req: Request) -> dict[str, Any]:
             if m.get("workload") != req.workload or int(m["vmid"]) not in members:
                 continue
             if m.get("pin") != m.get("manifest") or m.get("pin_checked"):
+                if m.get("converted"):
+                    changed[str(m["service"])] = {"old": m["converted"], "new": m["pin"]}
                 if m.get("pin_lost") and not m.get("replaced"):
                     lost.append(str(m["service"]))
                 continue
@@ -1099,6 +1102,8 @@ def heal(ctx: Ctx, req: Request) -> dict[str, Any]:
             if found and found != m["pin"]:
                 changed[str(m["service"])] = {"old": str(m["pin"]), "new": found}
             meta = {**m, "pin": found or m["pin"], "pin_checked": True, "pin_lost": not found}
+            if found and found != m["pin"]:
+                meta["converted"] = m["pin"]
             _write(meta_path(ctx, int(m["vmid"])), json.dumps(meta, indent=1), 0o600)
             if not found and not m.get("replaced"):
                 lost.append(str(m["service"]))
