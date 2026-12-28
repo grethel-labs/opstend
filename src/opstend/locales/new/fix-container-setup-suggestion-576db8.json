@@ -113,6 +113,12 @@
   "fr": "Ces adresses étaient libres à l'instant. Votre routeur ne doit pas les distribuer lui-même : laissez-les hors de sa plage DHCP.",
   "it": "Questi indirizzi erano liberi poco fa. Il tuo router non deve assegnarli: tienili fuori dal suo intervallo DHCP."
  },
+ "This server already has container settings. They were left as they are.": {
+  "de": "Dieser Server hat schon Einstellungen für Container. Sie wurden nicht verändert.",
+  "es": "Este servidor ya tiene ajustes para contenedores. Se han dejado como estaban.",
+  "fr": "Ce serveur a déjà des réglages pour les conteneurs. Ils ont été laissés tels quels.",
+  "it": "Questo server ha già impostazioni per i container. Sono state lasciate come sono."
+ },
  "Update OpsTend on this server first, then ask again.": {
   "de": "Aktualisiere zuerst OpsTend auf diesem Server und frage dann erneut.",
   "es": "Actualiza primero OpsTend en este servidor y vuelve a preguntar.",

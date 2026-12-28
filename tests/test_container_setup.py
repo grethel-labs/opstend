@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from tests.settings_jobs import client  # noqa: F401  (a fixture)
 
+from opstend import actions
 from opstend.api import containers_api
 from opstend.core.store import Store
 from opstend.proxmox import lxc_guest as g
@@ -140,3 +141,30 @@ def test_the_settings_are_set_by_a_job_a_person_approves(client: TestClient) -> 
     wrong = {**SETTINGS, "net": {**SETTINGS["net"], "first": "10.9.9.9"}}
     assert client.post("/api/hosts/h/containers/jobs", json=wrong).status_code == 422
     assert client.post("/api/hosts/nothere/containers/jobs", json=SETTINGS).status_code == 409
+    client.rt.store.put("lxc_host", "h", {"probe": {"settings": {}}})  # type: ignore[attr-defined]
+    own = client.post("/api/hosts/h/containers/jobs", json=SETTINGS)
+    assert own.status_code == 409 and "left as they are" in own.json()["detail"]
+
+
+@pytest.mark.parametrize("there", [None, {"storage": "mine"}])
+async def test_settings_made_in_the_meantime_are_not_overwritten(
+    monkeypatch: pytest.MonkeyPatch, there: dict[str, str] | None
+) -> None:
+    written: list[Any] = []
+
+    class Backend:
+        async def probe(self, _runner: Any) -> dict[str, Any]:
+            return {"settings": there}
+
+        async def configure(self, _runner: Any, settings: dict[str, Any]) -> None:
+            written.append(settings)
+
+    monkeypatch.setattr(proxmox_lxc, "backend", lambda _cfg: Backend())
+    live: Any = SimpleNamespace(linux={"h": SimpleNamespace(runner=None)})
+    job = actions.LiveBackend._containers_configure(live, {"host": "h", "settings": SETTINGS})
+    if there is None:
+        await job
+    else:
+        with pytest.raises(RuntimeError, match="left as they are"):
+            await job
+    assert written == ([SETTINGS] if there is None else [])

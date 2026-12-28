@@ -410,7 +410,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `PUT /api/hosts/{host_id}/containers` | admin | Which bridge, addresses, storage and guest numbers OpsTend may use on this host |
 | `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
 | `POST /api/hosts/{host_id}/containers/suggest` | operator | Bridge, addresses and storages that would work for containers on this host |
-| `POST /api/hosts/{host_id}/containers/jobs` | admin | One job that sets these container settings; a person approves it |
+| `POST /api/hosts/{host_id}/containers/jobs` | admin | One job that sets up containers on a host that has no settings for them yet; a person approves it |
 | `GET /api/workloads/{workload_id}/relocate` | viewer | Where an application can run (Podman on its host, a Proxmox container), with the reason a way is not offered, and what moving there means |
 | `POST /api/workloads/{workload_id}/relocate` | operator | The preview of moving an application to another runtime; nothing happens before a person approves the job |
 | `POST /api/workloads/{workload_id}/relocate/back` | operator | The way back during the hold time (a preview; a person approves it) |
@@ -3227,7 +3227,8 @@ Role: **operator**.
 
 ### `POST /api/hosts/{host_id}/containers/jobs`
 
-One job that sets these container settings; a person approves it.
+One job that sets up containers on a host that has no settings for them yet; a person
+approves it. Settings that are there are changed with PUT, never by this.
 
 Role: **admin**.
 

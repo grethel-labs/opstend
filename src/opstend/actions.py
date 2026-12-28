@@ -4061,6 +4061,12 @@ class LiveBackend:
         if p["host"] not in self.linux:
             raise RuntimeError(tr("OpsTend cannot reach this host."))
         backend = proxmox_lxc.backend({})
+        # Asked again now: somebody may have set the server up since the job was made.
+        now = await backend.probe(self.linux[p["host"]].runner)
+        if now.get("settings") is not None:
+            raise RuntimeError(
+                tr("This server already has container settings. They were left as they are.")
+            )
         await backend.configure(self.linux[p["host"]].runner, p["settings"])
         return {}
 

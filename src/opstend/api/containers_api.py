@@ -160,10 +160,17 @@ def routes(
     async def configure_job(
         host_id: str, settings: lxc_guest.Settings, user: Any = Depends(admin)
     ) -> Any:
-        """One job that sets these container settings; a person approves it."""
+        """One job that sets up containers on a host that has no settings for them yet; a person
+        approves it. Settings that are there are changed with PUT, never by this."""
         doc = rt.store.get("host", host_id)
         if doc is None or not proxmox_lxc.is_proxmox(doc):
             raise HTTPException(409, tr("It is not a Proxmox VE server."))
+        last = (rt.store.get(proxmox_lxc.HOST_KIND, host_id) or {}).get("probe") or {}
+        if last.get("settings") is not None:
+            raise HTTPException(
+                409,
+                tr("This server already has container settings. They were left as they are."),
+            )
         try:
             settings.checked()
         except ValueError as exc:
