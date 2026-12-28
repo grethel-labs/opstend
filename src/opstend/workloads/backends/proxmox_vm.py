@@ -147,12 +147,6 @@ def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
     )
 
 
-def _is_gone(exc: Exception, guest: Guest) -> bool:
-    """Proxmox VE says of this very number that there is no such machine."""
-    said = str(exc)
-    return f"{guest.vmid}.conf" in said and "does not exist" in said
-
-
 class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
@@ -299,7 +293,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 await self.shutdown(guest)
                 state = await self.state(guest)
             except Exception as exc:
-                if _is_gone(exc, guest):
+                if await self._is_gone(exc, guest):
                     return False  # nothing of it can run or start
                 raise
             if state != "stopped":
@@ -315,6 +309,20 @@ class ProxmoxVmBackend(vm.GuestBackend):
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
         await remove_on_server(self.fleet, guest.server, request)
         return False
+
+    async def _is_gone(self, exc: Exception, guest: Guest) -> bool:
+        """Whether the machine is nowhere any more: the server has no such number and
+        neither has the cluster. A server says the same of a machine that only moved to
+        another one, where it may well run."""
+        said = str(exc)
+        if f"/{guest.vmid}.conf" not in said or "does not exist" not in said:
+            return False
+        try:
+            found = await self.api.get("/cluster/resources?type=vm")
+            return all(int(r["vmid"]) != guest.vmid for r in found)
+        except Exception as why:
+            log.warning("whether VM %s moved cannot be asked: %s", guest.vmid, one_line(why))
+            return False
 
     # --- power ---------------------------------------------------------------------
 

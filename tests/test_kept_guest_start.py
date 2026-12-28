@@ -151,11 +151,35 @@ async def test_a_machine_to_keep_is_only_taken_for_off_when_read_as_stopped(stat
         await _keeping(get).deprovision(_guest(), purge=False)
 
 
-async def test_a_machine_that_is_gone_is_in_nobodys_way():
-    async def get(path, **kw):
-        raise RuntimeError(GONE)
+def _gone(elsewhere, message=GONE):
+    """A server that says it has no such machine, in a cluster that lists `elsewhere`."""
 
-    assert await _keeping(get).deprovision(_guest(), purge=False) is False
+    async def get(path, **kw):
+        if path.startswith("/cluster/resources"):
+            if isinstance(elsewhere, Exception):
+                raise elsewhere
+            return elsewhere
+        raise RuntimeError(message)
+
+    return _keeping(get)
+
+
+async def test_a_machine_that_is_gone_is_in_nobodys_way():
+    assert await _gone([{"vmid": 109, "node": "a"}]).deprovision(_guest(), purge=False) is False
+
+
+@pytest.mark.parametrize(
+    ("elsewhere", "message"),
+    [
+        ([{"vmid": 9, "node": "b"}], GONE),
+        (ConnectionError("no answer"), GONE),
+        ([], GONE.replace("/9.conf", "/109.conf")),
+    ],
+    ids=["moved to another server", "the cluster cannot be asked", "another number"],
+)
+async def test_one_this_server_merely_no_longer_has_is_not_gone(elsewhere, message):
+    with pytest.raises((RuntimeError, ConnectionError)):
+        await _gone(elsewhere, message).deprovision(_guest(), purge=False)
 
 
 async def test_a_server_that_does_not_answer_says_nothing_about_the_machine():
