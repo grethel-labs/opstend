@@ -10,13 +10,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from tests.settings_jobs import client  # noqa: F401  (a fixture)
 
 from opstend import actions
 from opstend.api import containers_api
 from opstend.core.store import Store
 from opstend.proxmox import lxc_guest as g
 from opstend.workloads.backends import proxmox_lxc
+from settings_jobs import client  # noqa: F401  (a fixture)
 
 HOST = {"id": "h", "name": "pve1", "address": "10.0.0.5", "facts": {"proxmox": {"version": "9"}}}
 SETTINGS = {
