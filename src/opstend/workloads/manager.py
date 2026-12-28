@@ -881,8 +881,12 @@ async def make_forwarders(
 ) -> None:
     """Make (or replace) the forwarders to the guests of `w`, in every network they belong
     in. The one way they are made."""
+    # A failed answer stops here, before anything is replaced: a forwarder made without
+    # one of its networks would stay that way.
     said = await runner.run(guest_forward.links_command(w), check=False, timeout=30)
-    links = tuple(said.stdout.split()) if said.code == 0 else ()
+    if said.code != 0:
+        raise RuntimeError((said.stderr or said.stdout).strip()[-300:] or "network ls failed")
+    links = tuple(said.stdout.split())
     for cmd in guest_forward.forward_plan(w, bind, ways, dns, links):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)

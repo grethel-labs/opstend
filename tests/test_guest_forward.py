@@ -102,3 +102,23 @@ async def test_a_forwarder_made_again_is_in_the_networks_it_is_linked_to():
         assert nets == [guest_forward.network_name(w), "opstend-link-entry-media"]
     for argv in host.calls:
         agent.check(argv)
+
+
+async def test_a_forwarder_is_not_replaced_when_its_networks_cannot_be_asked():
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import manager
+
+    class Host(Runner):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[list[str]] = []
+
+        async def run(self, argv, input_data=None, check=True, timeout=None, **_):
+            self.calls.append(list(argv))
+            return Result(list(argv), 125, "", "Error: cannot connect to Podman")
+
+    w, host = workload(), Host()
+    ways = guest_forward.ways_for(w, {"broker": "192.168.1.60"})
+    with pytest.raises(RuntimeError, match="cannot connect"):
+        await manager.make_forwarders(w, host, "10.0.0.1", ways)
+    assert len(host.calls) == 1

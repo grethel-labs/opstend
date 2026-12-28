@@ -1289,17 +1289,29 @@ async def test_an_entry_beside_a_container_application_reaches_it_through_its_fo
     assert "--internal" in made and "opstend.link-to=media" in made
 
 
-@pytest.mark.parametrize(
-    ("forwarded", "said"),
-    [
-        (None, "cannot be published through an entry on the same server"),
-        ({"host": EDGE, "ports": [80], "way": "host"}, "cannot be published through an entry"),
-    ],
-)
-async def test_without_a_forwarder_to_join_publishing_says_so(forwarded, said):
-    if forwarded:
-        forwarded["ports"] = [app("media", EDGE)["services"][0]["ports"][0]["container"]]
-    world = World(entry(), in_a_container("media", EDGE, forwarded))
-    with pytest.raises(Exception, match=said):
+async def test_without_a_forwarder_to_join_publishing_says_so():
+    world = World(entry(), in_a_container("media", EDGE, None))
+    with pytest.raises(Exception, match="cannot be published through an entry on the same server"):
         await world.publish()
     assert not world.hosts.did("network", "connect")
+
+
+@pytest.mark.parametrize(("label", "anew"), [("", True), ("media", False)])
+async def test_a_link_network_from_before_gets_the_label_forwarders_are_made_by(label, anew):
+    port = app("media", EDGE)["services"][0]["ports"][0]["container"]
+    world = World(entry(), in_a_container("media", EDGE, {"host": EDGE, "ports": [port]}))
+    plain, there = world.hosts.run, {"left": True}
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "network", "create"] and there["left"]:
+            world.hosts.calls.append((world.hosts.host, list(argv), None))
+            return Result(list(argv), 125, "", "Error: network already exists")
+        if argv[:3] == ["podman", "network", "inspect"] and "link-to" in argv[4]:
+            return Result(list(argv), 0, label + "\n", "")
+        if argv[:3] == ["podman", "network", "rm"]:
+            there["left"] = False
+        return await plain(argv, **kw)
+
+    world.hosts.run = run
+    await world.publish()
+    assert bool(world.hosts.did("network", "rm", "opstend-link-entry-media")) is anew
