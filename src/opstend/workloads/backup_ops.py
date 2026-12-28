@@ -563,12 +563,23 @@ class BackupOps:
         machine that is away is emptied when it is back. Copies outside the fleet stay.
         """
         hosts = {d["id"]: d for d in self.store.list("host")}
+        mine = self.records(w.id)
+        # The switched-off machine of kept data is waited for only when it holds a copy:
+        # a record names it, or the application ran there.
+        holding = {b.node_id for b in mine}
+        ran = {w.host_id, *(b.host_id for b in mine)}
+        empty = {
+            str(n["id"])
+            for n in kept.off(self.store)
+            if n["id"] not in holding and n.get("host_id") not in ran
+        }
         pending = sorted(
             str(n["id"])
             for n in self.store.list("node")
-            if n.get("host_id") and hosts.get(n["host_id"], {}).get("platform") == Platform.LINUX
+            if n.get("host_id")
+            and hosts.get(n["host_id"], {}).get("platform") == Platform.LINUX
+            and str(n["id"]) not in empty
         )
-        mine = self.records(w.id)
         volumes = set(backups.data_volumes(w))
         volumes.update(v.volume for b in mine for v in b.volumes)
         volumes.update(f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes)

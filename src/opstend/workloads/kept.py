@@ -56,20 +56,26 @@ def machines(docs: list[dict[str, Any]]) -> set[str]:
     }
 
 
+def off(store: Store) -> list[dict[str, Any]]:
+    """The nodes that are the machines of kept data and are not running. Nothing is
+    expected of one: OpsTend keeps it off."""
+    resting = machines(store.list("workload"))
+    return [
+        n
+        for n in store.list("node")
+        if n.get("host_id") in resting and n.get("state") != NodeState.HEALTHY
+    ]
+
+
 def old_nodes(rt: Runtime) -> list[str]:
     """The nodes that do not know kept data and so could lose its passwords. The machine
-    of kept data is not one while it is off: OpsTend keeps it off, so it cannot be updated
-    before the data is taken up, and without a vote it decides nothing."""
+    of kept data is not one while it is off: it cannot be updated before the data is taken
+    up, and without a vote it decides nothing."""
     behind = holdback.old_nodes(rt, FEATURE)
     if not behind:
         return []
-    resting = machines(rt.store.list("workload"))
-    off = {
-        n.name
-        for n in rt.fleet().nodes()
-        if n.host_id in resting and not n.voter and NodeState(n.state) != NodeState.HEALTHY
-    }
-    return [name for name in behind if name not in off]
+    asleep = {str(n.get("name")) for n in off(rt.store) if not n.get("voter")}
+    return [name for name in behind if name not in asleep]
 
 
 async def remember(write: Write, store: Store, doc: dict[str, Any] | None) -> None:
