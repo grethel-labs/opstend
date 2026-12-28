@@ -2221,6 +2221,11 @@ def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
     return lines[-260:] or _without_passwords(ctx, vmid, log).strip()[-260:]
 
 
+def _not_shown(exc: Exception) -> str:
+    said = str(exc)
+    return said if lxc_seal.NOT_SHOWN in said else f"{lxc_seal.NOT_SHOWN}: {said}"
+
+
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
         meta = read_meta(ctx, vmid) or {}
@@ -2230,7 +2235,7 @@ def _start(ctx: Ctx, vmid: int) -> None:
                 config = ctx.conf(vmid).read_text()
                 lxc_seal.check_before(ctx.run, seal_folder(ctx), vmid, name, config)
             except (lxc_seal.Broken, Failed, OSError) as exc:
-                raise Refused(f"{lxc_seal.NOT_SHOWN}: {exc}") from exc
+                raise Refused(_not_shown(exc)) from exc
         printed = ctx.log(vmid).stat().st_size if ctx.log(vmid).exists() else 0
         done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
         if done.code != 0:
@@ -2240,7 +2245,7 @@ def _start(ctx: Ctx, vmid: int) -> None:
                 lxc_seal.check_running(ctx.run, vmid, name)
             except (lxc_seal.Broken, Failed) as exc:
                 stop_guest(ctx, vmid, 0)
-                raise Refused(f"{lxc_seal.NOT_SHOWN}: {exc}") from exc
+                raise Refused(_not_shown(exc)) from exc
 
 
 # --- actions ------------------------------------------------------------------------------------
