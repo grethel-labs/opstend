@@ -8,6 +8,7 @@ import pytest
 from opstend.adapters.runner import Result
 from opstend.entry import passed, service
 from opstend.workloads import manager
+from opstend.workloads.guest_forward import OPSTEND
 from test_entry_service import EDGE, HOME, World, app, entry, in_a_container
 
 GUEST = "192.168.1.90"
@@ -97,6 +98,9 @@ async def test_withdrawing_takes_the_forwarder_and_its_network_away():
     removed = [a for h, a, _ in w.hosts.calls if h == HOME]
     assert ["podman", "rm", "-f", "--time", "0", f"media-in-{PORT}"] in removed
     assert ["podman", "network", "rm", "-f", "opstend-wl-media-gin"] in removed
+    gone = removed.index(["podman", "network", "rm", "-f", "opstend-wl-media-gin"])
+    # The host's rules name the guest for this network; its subnet may go to another one.
+    assert [OPSTEND, "isolate"] in removed[gone:]
     assert passed.made(w.store) == {} and not service.stale(w.store, w.ctx.adapters())
 
 
@@ -270,3 +274,21 @@ async def test_published_while_its_container_is_stopped_the_way_is_made_once_it_
     # What the round that looks after forwarders does (`Runtime._mend`).
     assert await passed.converge(w.ctx, w.desired().forwarders, look="media") == {}
     assert len(forwarder_runs(w)) == 1 and passed.made(w.store)
+
+
+async def test_the_note_stays_while_the_hosts_rules_could_not_be_updated():
+    w = world()
+    p = (await w.publish())["p"]
+    plain, broken = w.hosts.run, {"on": True}
+
+    async def run(argv, **kw):
+        if broken["on"] and argv == [OPSTEND, "isolate"]:
+            return Result(1, "", "nft failed")
+        return await plain(argv, **kw)
+
+    w.hosts.run = run
+    await withdraw(w, p)
+    assert list(passed.made(w.store)) == [f"{HOME}/media"]
+    broken["on"] = False
+    await service.sync(w.ctx)
+    assert passed.made(w.store) == {}

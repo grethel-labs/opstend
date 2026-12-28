@@ -146,9 +146,11 @@ async def _take_away(ctx: Ctx, key: str, host_id: str, workload_id: str) -> None
     ports = [int(port) for port in held.get("ports") or {}]
     for argv in guest_forward.drop_commands(workload_id, ports, taken):
         gone = await runner.run(argv, check=False, timeout=60)
-        # The network goes last: where it stays, the note stays and it is tried again.
+        if argv[1] in ("rm", "secret") or gone.code == 0:
+            continue  # the network and the host's rules come last
         said = gone.stderr.lower()
-        if argv[1] == "network" and gone.code != 0:
-            if "not found" not in said and "no such network" not in said:
-                raise RuntimeError(gone.stderr.strip()[-300:] or "network rm failed")
+        if argv[1] == "network" and ("not found" in said or "no such network" in said):
+            continue
+        # The note stays, so this is tried again.
+        raise RuntimeError(gone.stderr.strip()[-300:] or f"{argv[1]} failed")
     await _note(ctx, key, None)

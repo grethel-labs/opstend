@@ -88,6 +88,8 @@ def drop_commands(workload_id: str, ports: list[int], keep_units: bool) -> list[
         out.append(["podman", "rm", "-f", "--time", "0", name])
         out.append(["podman", "secret", "rm", ingress.config_name(workload_id, port)])
     out.append(["podman", "network", "rm", "-f", network_name_of(workload_id)])
+    # The host's rules still let that network's subnet to the guest; another may get it.
+    out.append([OPSTEND, "isolate"])
     return out
 
 
