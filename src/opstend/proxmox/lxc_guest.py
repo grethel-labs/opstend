@@ -32,7 +32,9 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
+import gzip
 import hashlib
+import importlib
 import ipaddress
 import json
 import logging
@@ -63,6 +65,7 @@ from pydantic import (
     field_validator,
 )
 
+from opstend.logtext import one_line
 from opstend.proxmox import pct
 
 log = logging.getLogger(__name__)
@@ -904,6 +907,127 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
     return f"{storage}:vztmpl/{name}", got, archive
 
 
+# How much of an image is looked through for its links. An image is nobody's to trust:
+# only the list of its entries is read, nothing is unpacked.
+IMAGE_ENTRIES = 2_000_000
+IMAGE_LINKS = 100_000
+IMAGE_PATH = 4096
+IMAGE_SECONDS = 120
+IMAGE_BYTES = 64 << 30  # of a layer unpacked, however small it is packed
+IMAGE_HEADER = 1 << 20  # of an entry's own header, which is held in memory
+
+
+class _Entry(tarfile.TarInfo):
+    """An entry of a layer: a long name or other extra header of it is read whole into
+    memory, so only a small one is."""
+
+    def _proc_member(self, tar: tarfile.TarFile) -> tarfile.TarInfo:
+        extra = (tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.SOLARIS_XHDTYPE,
+                 tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK)  # fmt: skip
+        if self.type in extra and self.size > IMAGE_HEADER:
+            raise ValueError("a header that is too long")
+        return super()._proc_member(tar)  # type: ignore[misc]
+
+
+class _Limited:
+    """The unpacked bytes of a layer, looked at piece by piece: the limits hold also
+    inside one huge entry that is small when packed."""
+
+    def __init__(self, packed: Any, until: float) -> None:
+        magic = packed.read(4)
+        packed.seek(0)
+        if magic.startswith(b"\x1f\x8b"):
+            self.source: Any = gzip.GzipFile(fileobj=packed)
+        elif magic == b"\x28\xb5\x2f\xfd":  # not before Python 3.14: not read there
+            self.source = importlib.import_module("compression.zstd").ZstdFile(packed)
+        else:
+            self.source = packed
+        self.until, self.left = until, IMAGE_BYTES
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0 or size > IMAGE_HEADER:
+            size = IMAGE_HEADER
+        data: bytes = self.source.read(size)
+        self.left -= len(data)
+        if self.left < 0 or time.monotonic() > self.until:
+            raise ValueError("too much to read")
+        return data
+
+
+def image_links(archive: Path) -> dict[str, str] | None:
+    """The symbolic links the image in `archive` ends up with, {path: target}, its layers
+    laid over each other. None: they could not be read, or there are too many to read."""
+    links: dict[str, str] = {}
+    until = time.monotonic() + IMAGE_SECONDS
+    seen = 0
+    try:
+        with tarfile.open(archive) as tar:
+            index = json.loads(_member(tar, "index.json"))
+            manifest = json.loads(_member(tar, _blob(index["manifests"][0]["digest"])))
+            for layer in manifest["layers"]:
+                blob = tar.extractfile(_blob(layer["digest"]))
+                if blob is None:
+                    return None
+                above: dict[str, str] = {}
+                holding = _folders(links)
+                unpacked: Any = _Limited(blob, until)
+                with tarfile.open(fileobj=unpacked, mode="r|", tarinfo=_Entry) as entries:
+                    for entry in entries:
+                        seen += 1
+                        if seen > IMAGE_ENTRIES or time.monotonic() > until:
+                            return None
+                        entries.members = []  # type: ignore[attr-defined]  # else all are kept
+                        parts = [x for x in entry.name.split("/") if x not in ("", ".")]
+                        if not parts or ".." in parts or len(entry.name) > IMAGE_PATH:
+                            continue
+                        folder, name = "/".join(parts[:-1]), parts[-1]
+                        path = "/".join(parts)
+                        # What a layer removes or replaces is what the ones below it had.
+                        if name == ".wh..wh..opq":
+                            _drop(links, folder, holding, itself=False)
+                        elif name.startswith(".wh."):
+                            gone = f"{folder}/{name[4:]}".lstrip("/")
+                            _drop(links, gone, holding)
+                        elif entry.issym():
+                            if len(entry.linkname) > IMAGE_PATH:
+                                return None
+                            _drop(links, path, holding)
+                            above[path] = entry.linkname
+                        elif entry.isdir():
+                            links.pop(path, None)
+                        else:
+                            _drop(links, path, holding)
+                        if len(links) + len(above) > IMAGE_LINKS:
+                            return None
+                links.update(above)
+    except Exception as exc:
+        log.info("the links of the image could not be read: %s", one_line(exc))
+        return None
+    return links
+
+
+def _folders(links: dict[str, str]) -> set[str]:
+    """Every folder that has one of `links` somewhere below it."""
+    found: set[str] = set()
+    for path in links:
+        while "/" in path:
+            path = path.rsplit("/", 1)[0]
+            if path in found:
+                break
+            found.add(path)
+    return found
+
+
+def _drop(links: dict[str, str], path: str, holding: set[str], *, itself: bool = True) -> None:
+    """Forget the link at `path` and those below it."""
+    if itself:
+        links.pop(path, None)
+    if path in holding or not path:
+        below = f"{path}/" if path else ""
+        for gone in [x for x in links if x.startswith(below)]:
+            del links[gone]
+
+
 def template_folder(ctx: Ctx, storage: str) -> Path:
     found = ctx.run(["pvesh", "get", f"/storage/{storage}", "--output-format", "json"])
     config = json.loads(found.out or "{}")
@@ -1048,9 +1172,10 @@ def ensure_system_dirs(ctx: Ctx, rootfs: Path, base: int) -> None:
         ctx.chown(str(place), base, base)
 
 
-def inside(rootfs: Path, path: str) -> str:
+def follow(path: str, link: Callable[[str], str | None]) -> str:
     """Where `path` of a guest leads in its root, links followed as the guest follows
-    them: an absolute one starts at its root, and none leads outside of it."""
+    them: an absolute one starts at its root, and none leads outside of it. `link` gives
+    the target of the link at a path, None where there is none."""
     todo = [p for p in path.split("/") if p not in ("", ".")]
     done: list[str] = []
     links = 0
@@ -1059,16 +1184,65 @@ def inside(rootfs: Path, path: str) -> str:
         if part == "..":
             done = done[:-1]
             continue
-        place = rootfs.joinpath(*done, part)
-        if place.is_symlink() and links < 40:
+        to = link("/".join([*done, part])) if links < 40 else None
+        if to is not None:
             links += 1
-            to = os.readlink(place)
             if to.startswith("/"):
                 done = []
             todo = [p for p in to.split("/") if p not in ("", ".")] + todo
             continue
         done.append(part)
     return "/".join(done)
+
+
+def inside(rootfs: Path, path: str) -> str:
+    """`follow` through the links of the root at `rootfs`."""
+
+    def link(at: str) -> str | None:
+        place = rootfs / at
+        return os.readlink(place) if place.is_symlink() else None
+
+    return follow(path, link)
+
+
+def volume_places(unit: Unit, links: dict[str, str], carried: dict[str, str]) -> dict[str, str]:
+    """Where each volume of `unit` is mounted: where its path leads in the image, so that
+    `pct create` does not stumble over a link. `carried` are the places of the volumes
+    taken over, which stay. Refused where the links lead two volumes onto each other."""
+    declared = {v.name: follow(v.path, lambda at: None) for v in unit.volumes}
+    real = {v.name: follow(carried.get(v.name, v.path), links.get) for v in unit.volumes}
+
+    def nested(a: str, b: str) -> bool:
+        return a == b or b.startswith(f"{a}/")
+
+    names = sorted(real)
+    for name in names:
+        if not real[name]:
+            raise Refused(f"{unit.name}: the volume {name} leads to the root of the image")
+        for other in names:
+            if (
+                other != name
+                and nested(real[name], real[other])
+                and not nested(declared[name], declared[other])
+            ):
+                raise Refused(
+                    f"{unit.name}: the volumes {name} and {other} lead to the same place in "
+                    f"the image (/{real[name]} and /{real[other]}); one would cover the other"
+                )
+    places = {name: f"/{place}" for name, place in real.items()}
+    for v in unit.volumes:
+        # A link of the image says where, and the image is nobody's to trust: the place
+        # goes into the settings of the guest, so it is checked like a declared one.
+        at = places[v.name]
+        if v.name not in carried and (
+            not PATH.fullmatch(at)
+            or (at != v.path and at.startswith(("/proc", "/sys", "/dev", "/.opstend")))
+        ):
+            raise Refused(
+                f"{unit.name}: the volume {v.name} leads, through a link of the image, to "
+                "a place that cannot be used"
+            )
+    return places
 
 
 def scratch_entries(ctx: Ctx, rootfs: Path, base: int, volumes: list[str]) -> list[str]:
@@ -1254,6 +1428,8 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         image = archive_config(archive)
         carried = {v["name"] for v in (plan.old or {}).get("volumes", [])}
         fresh = [v for v in unit.volumes if v.name not in carried]
+        links = image_links(archive) if fresh else {}
+        places = volume_places(unit, links or {}, _carried_paths(ctx, plan))
         netspec = (
             f"name=eth0,bridge={net.bridge},ip={address}/{net.prefix},gw={net.gateway},"
             "firewall=1" + (f",tag={net.vlan}" if net.vlan else "")
@@ -1268,11 +1444,21 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 "--description", f"OpsTend: {unit.name}"]  # fmt: skip
         mp: list[tuple[str, str]] = []
         for i, v in enumerate(fresh):
-            spec = f"{settings.storage}:{v.size_gb},mp={v.path},backup={1 if v.backup else 0}"
+            at = places[v.name]
+            spec = f"{settings.storage}:{v.size_gb},mp={at},backup={1 if v.backup else 0}"
             argv += [f"--mp{i}", spec]
             mp.append((f"mp{i}", v.name))
         with pct.open_to_guest(ctx.lxc_dir, vmid):
-            ctx.run(argv, timeout=900)
+            try:
+                ctx.run(argv, timeout=900)
+            except Failed as exc:
+                if links is not None or "Permission denied" not in str(exc):
+                    raise
+                paths = ", ".join(v.path for v in fresh)
+                raise Failed(
+                    f"{exc} - the image could not be looked through for links; if a volume "
+                    f"path ({paths}) goes through one, this is why"
+                ) from exc
     finally:
         archive.unlink(missing_ok=True)
     try:
@@ -1304,7 +1490,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         ensure_system_dirs(ctx, rootfs, base)
         # A volume taken over arrives after the setup (`_handover`), so `pct create` made
         # no folder for it, and a read-only root cannot get one at the start.
-        for place_of in _carried_paths(ctx, plan):
+        for place_of in _carried_paths(ctx, plan).values():
             ensure_target(ctx, rootfs, "/" + inside(rootfs, place_of), "dir", base)
         entries: list[str] = []
         env: dict[str, str] = base_env(text)
@@ -1338,7 +1524,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         # The data volumes belong to the guest's user, as the image has the directory.
         for _, name in mp:
             volume = next(v for v in unit.volumes if v.name == name)
-            place = rootfs / volume.path.lstrip("/")
+            place = rootfs / inside(rootfs, volume.path)
             owner = (uid, gid)
             if place.exists():
                 st = place.stat()
@@ -1662,18 +1848,18 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
                       for m in made}, "node": ctx.node}  # fmt: skip
 
 
-def _carried_paths(ctx: Ctx, p: Plan) -> list[str]:
+def _carried_paths(ctx: Ctx, p: Plan) -> dict[str, str]:
     """Where the volumes `_handover` gives the new guest are mounted: where the old one
     has them."""
     if not p.old:
-        return []
+        return {}
     wanted = {v.name for v in p.unit.volumes}
     text = ctx.conf(int(p.old["vmid"])).read_text()
-    found = []
+    found = {}
     for entry in p.old.get("volumes", []):
         spec = conf_value(text, entry["key"]) if entry["name"] in wanted else None
         if spec and (at := re.search(r"(?:^|,)mp=([^,]+)", spec)):
-            found.append(at.group(1))
+            found[str(entry["name"])] = at.group(1)
     return found
 
 
