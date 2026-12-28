@@ -1,0 +1,14 @@
+{
+ "Try signing in again": {
+  "de": "Erneut anmelden versuchen",
+  "es": "Intentar iniciar sesión de nuevo",
+  "fr": "Réessayer la connexion",
+  "it": "Riprova l'accesso"
+ },
+ "After a rejected sign-in the server waits. Run this once the account is unlocked or put right at Internxt; with new account data it is not needed. It then signs in once.": {
+  "de": "Nach einer abgelehnten Anmeldung wartet der Server. Führe dies aus, sobald das Konto bei Internxt entsperrt oder in Ordnung gebracht ist; mit neuen Kontodaten ist es nicht nötig. Er meldet sich dann einmal an.",
+  "es": "Tras un inicio de sesión rechazado, el servidor espera. Ejecútalo cuando la cuenta esté desbloqueada o arreglada en Internxt; con datos de cuenta nuevos no hace falta. Entonces inicia sesión una vez.",
+  "fr": "Après une connexion refusée, le serveur attend. Lancez ceci une fois le compte débloqué ou rétabli chez Internxt ; avec de nouvelles données de compte, ce n'est pas nécessaire. Il se connecte alors une fois.",
+  "it": "Dopo un accesso rifiutato il server attende. Eseguilo quando l'account è sbloccato o sistemato su Internxt; con nuovi dati dell'account non serve. Il server accede quindi una volta."
+ }
+}

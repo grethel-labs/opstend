@@ -1,6 +1,6 @@
 id: internxt-webdav
 name: Internxt WebDAV
-version: "1.1.0"
+version: "1.1.1"
 description: >-
   Internxt's own WebDAV server. It signs in to your Internxt account and offers the
   storage as a WebDAV location inside the fleet, as an alternative to the direct way
@@ -11,6 +11,7 @@ homepage: https://github.com/internxt/cli
 services:
   - name: server
     # Release v1.6.13 of docker.io/internxt/webdav, amd64 and arm64, pinned by digest.
+    # A new image: try the sign-in guard below with it again (its test says so).
     image: docker.io/internxt/webdav@sha256:589352e12c2de4def62c25e4394041001a5fb8e7c7b66bbcaa11bc66bce4f7c1
     # Inside the fleet's encrypted network only: never published to the LAN or the internet.
     ports: [{container: 3005, exposure: internal}]
@@ -18,6 +19,11 @@ services:
       - {name: WEBDAV_PROTOCOL, value: http}
       - {name: WEBDAV_PORT, value: "3005"}
       - {name: WEBDAV_CUSTOM_AUTH, value: "true"}
+      # The root is read-only, so pm2 keeps its own files under /tmp; in production mode the
+      # server writes no second log there. NODE_OPTIONS loads the sign-in guard below.
+      - {name: PM2_HOME, value: /tmp/pm2}
+      - {name: NODE_ENV, value: production}
+      - {name: NODE_OPTIONS, value: --require=/opstend/signin.js}
     volumes:
       # The sign-in of the Internxt CLI (its session token). It is made again from the
       # account's password at the next start, so it stays out of the backups.
@@ -71,6 +77,66 @@ settings:
     env: WEBDAV_PASSWORD
     service: server
     help: Made up by OpsTend. Shown on this application's page under "Generated secrets", button "Show".
+files:
+  # The sign-in guard: the image signs in at every start and every 30 seconds after a lost
+  # session, and an account that keeps failing gets locked. It acts in `internxt login-legacy`
+  # only. Rejected: not tried again with the same credentials. Unreachable or busy: tried
+  # again after 1, 2, 4 ... 60 minutes, or as long as the answer's Retry-After says.
+  - service: server
+    path: /opstend/signin.js
+    content: |
+      if (process.argv[2] === 'login-legacy') {
+        const fs = require('fs'), crypto = require('crypto'), env = process.env;
+        const file = require('os').homedir() + '/.internxt-cli/opstend-signin.json';
+        const relogin = process.argv.includes('--json');
+        const secrets = [env.INXT_USER, env.INXT_PASSWORD, env.INXT_OTPTOKEN, env.INXT_TWOFACTORCODE];
+        const key = (salt) => crypto.scryptSync(secrets.join('\n'), salt, 32).toString('hex');
+        const say = (line) => process.stdout.write('[opstend] ' + line + '\n');
+        const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+        const save = (data) => {
+          fs.mkdirSync(require('path').dirname(file), {recursive: true});
+          fs.writeFileSync(file, JSON.stringify(data), {mode: 0o600});
+        };
+        let state = {};
+        try { state = JSON.parse(fs.readFileSync(file)); } catch {}
+        const stay = (why) => {
+          say('Sign-in rejected: ' + why + ' It is not tried again until the account data changes, '
+            + 'or the action "Try signing in again" runs.');
+          while (fs.existsSync(file)) wait(10000);
+          process.exit(1);
+        };
+        if (state.rejected && state.key === key(state.salt)) stay(state.rejected);
+        let text = '', status = 0, after = 0;
+        for (const out of [process.stdout, process.stderr]) {
+          const write = out.write.bind(out);
+          out.write = (chunk, ...rest) => { text += chunk; return write(chunk, ...rest); };
+        }
+        require('diagnostics_channel').subscribe('http.client.response.finish', ({response}) => {
+          if (response.statusCode >= 400) {
+            status = response.statusCode;
+            after = Number(response.headers['retry-after']) || 0;
+          }
+        });
+        process.on('exit', (code) => {
+          if (!code) return fs.rmSync(file, {force: true});
+          let why = (text.split('\n').filter((l) => /error|"message"/i.test(l)).pop() || '').slice(0, 300);
+          for (const s of secrets) if (s) why = why.replace(new RegExp(s.replace(/\W/g, '\\$&'), 'gi'), '***');
+          why = why.replace(/\x1b\[[0-9;]*m/g, '').replace(/-[petw]=\S+/g, '***') + (status ? ' (HTTP ' + status + ')' : '');
+          const passing = status === 429 || status === 408 || status >= 500 || /CLIENT_VERSION|EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|timed? ?out|socket hang up|network error|too many requests/i.test(text);
+          const clear = status === 401 || status === 403 || /wrong (login|credentials|password|email|2)|invalid (credentials|password|2fa|two)/i.test(text);
+          if (!passing && (clear || !relogin)) {
+            const salt = crypto.randomBytes(16).toString('hex');
+            save({salt, key: key(salt), rejected: why});
+            if (relogin) require('child_process').spawnSync('internxt', ['webdav', 'disable'], {env: {...env, NODE_OPTIONS: ''}, timeout: 60000});
+            stay(why);
+          }
+          const tries = state.tries || 0;
+          const ms = Math.max(Math.min(2 ** tries, 60) * 60000, Math.min(after, 86400) * 1000);
+          save({tries: tries + 1});
+          say('Sign-in not possible now: ' + why + ' Next try in ' + Math.round(ms / 60000) + ' minutes.');
+          wait(ms);
+        });
+      }
 resources: {cpus: 0.5, memory_mb: 512, storage_gb: 1}
 # The CLI talks to gateway.internxt.com and drive.internxt.com, and uploads go to storage
 # addresses the gateway hands out, which are not a fixed list: an allowlist would break uploads.
@@ -78,6 +144,13 @@ network: {egress: internet}
 tests:
   - {name: The WebDAV port accepts connections, service: server, port: 3005, path: tcp}
 actions:
+  - id: signin
+    label: Try signing in again
+    help: >-
+      After a rejected sign-in the server waits. Run this once the account is unlocked or put
+      right at Internxt; with new account data it is not needed. It then signs in once.
+    service: server
+    command: [sh, -c, "rm -f /root/.internxt-cli/opstend-signin.json && echo 'The server signs in once, within a minute.'"]
   - id: connection
     label: Show the connection data
     help: >-
