@@ -26,24 +26,26 @@ printf 'crun'; for a in "$@"; do printf ' [%s]' "$a"; done; echo
 if [ -n "$FD" ] && [ -e "/proc/self/fd/$FD" ]; then echo open; fi
 exit 23
 """
-FAKE_AA_EXEC = """#!/bin/sh
-echo "aa-exec $1 $2 $3"; shift 3; exec "$@"
-"""
 
 
 class Wrapper:
     def __init__(self, tmp_path: Path, *, uid: int | None = None) -> None:
         self.dir = tmp_path
-        self.crun, self.aa_exec = tmp_path / "crun", tmp_path / "aa-exec"
-        for path, text in ((self.crun, FAKE_CRUN), (self.aa_exec, FAKE_AA_EXEC)):
-            path.write_text(text)
-            path.chmod(0o755)
-        self.profiles = tmp_path / "profiles"
-        self.profiles.write_text("crun (unconfined)\nopstend-runtime (enforce)\n")
+        self.crun = tmp_path / "crun"
+        self.crun.write_text(FAKE_CRUN)
+        self.crun.chmod(0o755)
+        # Stands for the kernel's file; a missing folder for a profile that is not loaded.
+        self.onexec = tmp_path / "attr" / "exec"
+        self.onexec.parent.mkdir()
+        for name in ("opstend-containers", "opstend-nested"):
+            (tmp_path / name).write_text("  signal (receive) peer=opstend-runtime,\n")
         self.path = tmp_path / "opstend-crun"
         self.path.write_text(
             hostprep.runtime_wrapper(
-                self.crun, self.aa_exec, self.profiles, os.getuid() if uid is None else uid
+                self.crun,
+                self.onexec,
+                os.getuid() if uid is None else uid,
+                tmp_path,
             )
         )
         self.path.chmod(0o755)
@@ -56,14 +58,24 @@ class Wrapper:
         return str(directory)
 
     def run(self, *args: str, **kwargs: object) -> tuple[list[str], int]:
+        self.onexec.unlink(missing_ok=True)
         done = subprocess.run(
             [str(self.path), *args], capture_output=True, text=True, check=False, **kwargs
         )
         assert done.stderr == ""
         return done.stdout.splitlines(), done.returncode
 
+    @property
+    def entered(self) -> bool:
+        """Whether the last run asked the kernel for the entry profile."""
+        if not self.onexec.exists():
+            return False
+        assert self.onexec.read_text() == "exec opstend-runtime"
+        return True
 
-ENTERED = "aa-exec -p opstend-runtime --"
+
+def plain(*args: str) -> list[str]:
+    return ["crun" + "".join(f" [{a}]" for a in args)]
 
 
 @pytest.mark.parametrize("profile", ["opstend-containers", "opstend-nested"])
@@ -81,7 +93,7 @@ def test_a_container_of_opstend_is_started_and_entered_under_the_entry_profile(t
     ):
         lines, code = wrapper.run(*args)
         # crun gets the arguments as they were given, and its exit status is the answer.
-        assert lines == [ENTERED, "crun" + "".join(f" [{a}]" for a in args)]
+        assert lines == plain(*args) and wrapper.entered
         assert code == 23
 
 
@@ -93,7 +105,7 @@ def test_every_other_container_is_crun_as_before(tmp_path, profile):
     # A value that only looks like ours, in the environment, says nothing.
     bundle = wrapper.bundle(profile, env=['X={"apparmorProfile": "opstend-containers"}'])
     lines, code = wrapper.run("create", "--bundle", bundle, "a b")
-    assert lines == [f"crun [create] [--bundle] [{bundle}] [a b]"]
+    assert lines == plain("create", "--bundle", bundle, "a b") and not wrapper.entered
     assert code == 23
 
 
@@ -113,23 +125,32 @@ def test_in_doubt_crun_runs_as_before(tmp_path):
         ("exec", "--process", str(listed), "id"),
     ):
         lines, code = wrapper.run(*args)
-        assert lines == ["crun" + "".join(f" [{a}]" for a in args)]
+        assert lines == plain(*args) and not wrapper.entered
         assert code == 23
-    # The entry profile not loaded (early after a boot), or aa-exec gone: no refusal.
+    # The entry profile not loaded (early after a boot): the kernel refuses it, the
+    # container starts all the same.
     bundle = wrapper.bundle("opstend-containers")
-    wrapper.profiles.write_text("crun (unconfined)\n")
-    assert wrapper.run("create", "-b", bundle)[0] == [f"crun [create] [-b] [{bundle}]"]
-    wrapper.profiles.unlink()
-    assert wrapper.run("create", "-b", bundle)[0] == [f"crun [create] [-b] [{bundle}]"]
-    wrapper.profiles.write_text("opstend-runtime (enforce)\n")
-    wrapper.aa_exec.unlink()
-    assert wrapper.run("create", "-b", bundle)[0] == [f"crun [create] [-b] [{bundle}]"]
+    wrapper.onexec.parent.rmdir()
+    assert wrapper.run("create", "-b", bundle) == (plain("create", "-b", bundle), 23)
 
 
 def test_another_user_than_root_gets_crun_as_before(tmp_path):
     wrapper = Wrapper(tmp_path, uid=os.getuid() + 1)
     bundle = wrapper.bundle("opstend-containers")
-    assert wrapper.run("create", "-b", bundle)[0] == [f"crun [create] [-b] [{bundle}]"]
+    assert wrapper.run("create", "-b", bundle)[0] == plain("create", "-b", bundle)
+    assert not wrapper.entered
+
+
+def test_after_a_return_to_an_earlier_opstend_containers_start_as_it_expects(tmp_path):
+    wrapper = Wrapper(tmp_path)
+    bundle = wrapper.bundle("opstend-containers")
+    # What an earlier release writes over the profile knows nothing of the entry.
+    (tmp_path / "opstend-containers").write_text(hostprep.apparmor_profile())
+    wrapper.run("create", "-b", bundle)
+    assert not wrapper.entered
+    (tmp_path / "opstend-containers").write_text(hostprep.apparmor_profile(entered=True))
+    wrapper.run("create", "-b", bundle)
+    assert wrapper.entered
 
 
 def test_open_files_reach_crun(tmp_path):
@@ -209,15 +230,15 @@ def test_where_it_is_not_needed_or_not_safe_crun_stays_and_the_wrapper_goes(tmp_
 def test_the_entry_is_wanted_only_where_the_distribution_confines_crun_by_path(tmp_path):
     apparmor = tmp_path / "apparmor.d"
     (apparmor / "abi").mkdir(parents=True)
-    crun = aa_exec = tmp_path / "there"
+    crun = tmp_path / "there"
     crun.write_text("")
     (apparmor / "crun").write_text("")
     # Debian 13 and Ubuntu 24.04 ship a crun profile, but no AppArmor 5.
     (apparmor / "abi" / "4.0").write_text("")
-    assert not hostprep.entry_wanted(apparmor, crun, aa_exec)
+    assert not hostprep.entry_wanted(apparmor, crun)
     (apparmor / "abi" / "5.0").write_text("")
-    assert hostprep.entry_wanted(apparmor, crun, aa_exec)
-    assert not hostprep.entry_wanted(apparmor, crun, tmp_path / "gone")
+    assert hostprep.entry_wanted(apparmor, crun)
+    assert not hostprep.entry_wanted(apparmor, tmp_path / "gone")
     # ... and without the entry their profile is, byte for byte, what it was.
     assert "opstend-runtime" not in hostprep.apparmor_profile()
     assert "opstend-runtime" not in hostprep.nested_profile(abi=False)

@@ -607,18 +607,17 @@ RUNTIME_WRAPPER = Path("/usr/local/libexec/opstend-crun")
 # manageable without this file.
 RUNTIME_CONF = Path("/etc/containers/containers.conf.d/51-opstend-runtime.conf")
 CRUN = Path("/usr/bin/crun")
-AA_EXEC = Path("/usr/bin/aa-exec")
-LOADED_PROFILES = Path("/sys/kernel/security/apparmor/profiles")
+# Where a process says which profile the next program it starts is to get.
+ONEXEC = Path("/proc/self/attr/apparmor/exec")
 
 
-def entry_wanted(apparmor_dir: Path, crun: Path = CRUN, aa_exec: Path = AA_EXEC) -> bool:
+def entry_wanted(apparmor_dir: Path, crun: Path = CRUN) -> bool:
     """Whether the host's AppArmor is one that brings path profiles for programs that run
     in containers (AppArmor 5, Ubuntu 26.04) and has what entering needs."""
     return (
         (apparmor_dir / "abi" / "5.0").exists()
         and (apparmor_dir / "crun").exists()
         and crun.exists()
-        and aa_exec.exists()
     )
 
 
@@ -650,9 +649,9 @@ profile {RUNTIME_PROFILE} flags=(attach_disconnected,mediate_deleted) {{
 
 def runtime_wrapper(
     crun: Path = CRUN,
-    aa_exec: Path = AA_EXEC,
-    profiles: Path = LOADED_PROFILES,
+    onexec: Path = ONEXEC,
     uid: int = 0,
+    apparmor_dir: Path = APPARMOR_DIR,
 ) -> str:
     """What Podman runs as `crun`. Only a container under OpsTend's profile is made, or
     entered, under `RUNTIME_PROFILE`; everything else (rootless Podman, privileged or
@@ -666,7 +665,8 @@ import os
 import signal
 import sys
 
-CRUN, AA_EXEC, PROFILES = {str(crun)!r}, {str(aa_exec)!r}, {str(profiles)!r}
+CRUN, ONEXEC = {str(crun)!r}, {str(onexec)!r}
+APPARMOR_DIR = {str(apparmor_dir)!r}
 OURS = ("{PROFILE}", "{NESTED_PROFILE}")
 
 
@@ -684,18 +684,31 @@ def described():
 
 
 def ours():
+    \"\"\"OpsTend's profile the program is to be confined by, if it is one of its.\"\"\"
     path = described()
     if path is None or os.getuid() != {uid}:
-        return False
+        return None
     with open(path, "rb") as handle:
         doc = json.load(handle)
     process = doc.get("process", doc)  # config.json holds it, a process file is it
-    return process.get("apparmorProfile") in OURS
+    name = process.get("apparmorProfile")
+    return name if name in OURS else None
 
 
-def loaded():
-    with open(PROFILES) as handle:
-        return any(line.startswith("{RUNTIME_PROFILE} ") for line in handle)
+def knows_the_entry(name):
+    \"\"\"Whether that profile has the rules for an entered container: an earlier
+    OpsTend writes it without, and then programs in the container could not signal
+    each other.\"\"\"
+    with open(os.path.join(APPARMOR_DIR, name)) as handle:
+        return "peer={RUNTIME_PROFILE}," in handle.read()
+
+
+def enter():
+    \"\"\"Have crun start under the entry profile. The kernel refuses this while the
+    profile is not loaded. (The list of loaded profiles is no help: where Podman starts a
+    container from, securityfs is not mounted.)\"\"\"
+    with open(ONEXEC, "w") as handle:
+        handle.write("exec {RUNTIME_PROFILE}")
 
 
 def journal():
@@ -705,7 +718,7 @@ def journal():
         syslog.openlog("opstend-crun")
         syslog.syslog(
             syslog.LOG_WARNING,
-            "the profile {RUNTIME_PROFILE} is not loaded: crun runs as without it, and a "
+            "cannot enter the profile {RUNTIME_PROFILE}: crun runs as without it, and a "
             "profile of this host may refuse a program inside the container",
         )
     except Exception:
@@ -717,10 +730,12 @@ run = [CRUN, *sys.argv[1:]]
 for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
     signal.signal(ignored, signal.SIG_DFL)
 try:
-    if ours():
-        if os.access(AA_EXEC, os.X_OK) and loaded():
-            os.execv(AA_EXEC, [AA_EXEC, "-p", "{RUNTIME_PROFILE}", "--", *run])
-        journal()
+    name = ours()
+    if name and knows_the_entry(name):
+        try:
+            enter()
+        except OSError:
+            journal()
 except Exception:
     pass  # in doubt, as without this
 os.execv(CRUN, run)
