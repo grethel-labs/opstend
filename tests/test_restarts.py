@@ -125,3 +125,11 @@ def test_the_message_says_its_cause_in_the_readers_language():
     svc.remember_texts("detail")
     said = i18n.render(svc.i18n["detail"], "de")
     assert "Läuft nicht: notes-db" in said and "Not running" not in said
+
+
+def test_a_change_counts_as_one_also_where_counting_begins():
+    """Stopped and started again, the entry is new: what was before the change stays
+    before it."""
+    jobs = [job(n * STEP) for n in (5, 4, 3)]
+    stopped = job(2 * STEP, key="", action="workload.power")
+    assert follow(service(), [*jobs, stopped, job(STEP)]).restarts == 1

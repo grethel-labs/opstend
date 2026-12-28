@@ -159,7 +159,7 @@ from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
-from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
+from opstend.selfmanage.reconciler import BUSY, Incident, Observations, Reconciler
 from opstend.state import Fleet
 from opstend.subscriptions import changes
 from opstend.subscriptions.vault import job as vault_job
@@ -1882,13 +1882,22 @@ class Runtime:
         mine = set(self.own_hosts())
         wanted = set()
         for doc in self.store.list("workload"):
+            sid = app_health.service_id(str(doc.get("id")))
+            if doc.get("host_id") in mine and doc.get("state") in BUSY:
+                # A job works on it: nothing to check, and no alarm. What its restarts
+                # said stays.
+                if (kept := self.store.get("service", sid)) and kept.get("restarts"):
+                    wanted.add(sid)
+                    quiet = {**kept, "health": Health.MAINTENANCE, "checks": [], "detail": ""}
+                    if quiet != kept:
+                        await self.write({"op": "put", "kind": "service", "id": sid, "data": quiet})
+                continue
             if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
                 await self._stopped_but_running(doc)
                 continue
             if doc.get("host_id") not in mine or doc.get("state") not in app_health.WATCHED:
                 continue
             w = Workload.model_validate(doc)
-            sid = app_health.service_id(w.id)
             wanted.add(sid)
             try:
                 found, counts = await app_health.check(

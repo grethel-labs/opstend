@@ -106,8 +106,15 @@ def follow(
     # Where counting begins (a new application, an update of OpsTend), restarts of long
     # ago say nothing: they may well have helped.
     since_when = reset
-    if reset is None and old.restarted_at is None:
-        since_when = now - FIRST_LOOK
+    if old.restarted_at is None:
+        changed = [
+            j.updated_at
+            for j in jobs
+            if j.state == JobState.SUCCEEDED
+            and j.idempotency_key != key
+            and _changes(j, svc.workload_id or "")
+        ]
+        since_when = max([reset or now - FIRST_LOOK, *changed])
     count, since, last = (0, None, None) if over else (
         old.restarts, old.restarting_since, old.restarted_at)  # fmt: skip
     ran = sorted(

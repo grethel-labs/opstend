@@ -121,6 +121,14 @@ async def test_real_checks_lead_to_a_restart_job(monkeypatch):
     assert [(p.target, p.steps[0].action) for p in proposals] == [
         ("service/wl-who", "service.restart")
     ]
+    # While a job works on it nothing is checked and nothing alarms, and what its
+    # restarts said stays. Seen live: applying network rules forgot it.
+    rt.store.put("service", "wl-who", {**service, "restarts": 4})
+    w.state = WorkloadState.DEPLOYING
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    await rt._watch_workloads()
+    busy = rt.store.get("service", "wl-who")
+    assert busy["restarts"] == 4 and busy["health"] == "maintenance" and not busy["checks"]
     # Stopping the application on purpose ends the watching: no alarm.
     w.state = WorkloadState.STOPPED
     rt.store.put("workload", w.id, w.model_dump(mode="json"))
