@@ -15,7 +15,7 @@ export function ShopInstall({ id }: { id: string }) {
   const t = useT();
   const canAct = useCan("operator");
   const { params } = useRoute();
-  const direct = params.get("pending") === "1" || params.get("assessment") !== null;
+  const direct = params.get("pending") === "1" || params.get("assessment") !== null || params.get("kept") !== null;
   const { data: program, error } = useData<ProgramDetail>(direct ? null : `/api/apps/programs/${encodeURIComponent(id)}`, []);
   // An old address names an adapter: it opens its program with that variant chosen.
   const { data: overview } = useData<Overview>(!direct && error ? "/api/apps/overview" : null, []);
@@ -23,7 +23,7 @@ export function ShopInstall({ id }: { id: string }) {
   const [picked, setPicked] = useState<string | null>(params.get("variant"));
   const [confirmed, setConfirmed] = useState(params.get("variant") !== null);
 
-  // An address with an adapter id (old links, a waiting version, an assessment) installs that adapter.
+  // An address with an adapter id (old links, a waiting version, an assessment, kept data) installs that adapter.
   if (direct) return <InstallWizard adapterId={params.get("variant") ?? id} />;
   if (!program) {
     if (!error) return <Loading />;

@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,23 @@ def _index_json() -> str:
     return text
 
 
-def _archive(path: Path, manifest: str = PLATFORM_DIGEST) -> None:
+def _layer(entries: list[tuple[str, str]], mode: str) -> bytes:
+    """A layer: (name, what) with what "dir", "file" or "-> target" for a link."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode=mode) as tar:  # type: ignore[call-overload]
+        for name, what in entries:
+            info = tarfile.TarInfo(name)
+            if what.startswith("-> "):
+                info.type, info.linkname = tarfile.SYMTYPE, what[3:]
+            elif what == "dir":
+                info.type = tarfile.DIRTYPE
+            tar.addfile(info)
+    return out.getvalue()
+
+
+def _archive(
+    path: Path, manifest: str = PLATFORM_DIGEST, layers: list[bytes] | None = None
+) -> None:
     def blob(digest: str) -> str:
         return "blobs/sha256/" + digest.split(":")[1]
 
@@ -54,9 +71,14 @@ def _archive(path: Path, manifest: str = PLATFORM_DIGEST) -> None:
         blob(manifest): json.dumps({"config": {"digest": CONFIG_DIGEST}}),
         blob(CONFIG_DIGEST): json.dumps(config),
     }
+    entries: dict[str, bytes] = {name: text.encode() for name, text in files.items()}
+    if layers is not None:
+        digests = ["sha256:" + hashlib.sha256(x).hexdigest() for x in layers]
+        listed = {"config": {"digest": CONFIG_DIGEST}, "layers": [{"digest": d} for d in digests]}
+        entries[blob(manifest)] = json.dumps(listed).encode()
+        entries.update({blob(d): x for d, x in zip(digests, layers, strict=True)})
     with tarfile.open(path, "w") as tar:
-        for name, text in files.items():
-            raw = text.encode()
+        for name, raw in entries.items():
             info = tarfile.TarInfo(name)
             info.size = len(raw)
             tar.addfile(info, io.BytesIO(raw))
@@ -74,6 +96,7 @@ class Host:
         self.attach: list[list[str]] = []
         self.pool = False
         self.archive_manifest = PLATFORM_DIGEST
+        self.layers: list[bytes] | None = None
         self.firewall_enable = 0
         for sub in ("pve/lxc", "pve/firewall", "pve/qemu-server", "vz/template/cache"):
             (tmp / sub).mkdir(parents=True)
@@ -177,7 +200,11 @@ class Host:
         if a[0] == "inspect":
             return g.Out(0, _index_json())
         dest = a[-1]
-        _archive(Path(dest.removeprefix("oci-archive:").rsplit(":", 1)[0]), self.archive_manifest)
+        _archive(
+            Path(dest.removeprefix("oci-archive:").rsplit(":", 1)[0]),
+            self.archive_manifest,
+            self.layers,
+        )
         return g.Out(0)
 
     def _pct(self, a: list[str]) -> g.Out:
@@ -1376,3 +1403,164 @@ def test_no_range_is_given_past_the_last_id(host: Host):
     (host.ctx.etc / "subuid").write_text(f"containers:{g.ID_BASE}:{2**32 - g.ID_BASE}\n")
     with pytest.raises(g.Refused, match="no free ID range"):
         deploy(host, unit())
+
+
+# --- volumes behind a link of the image (#1054) ------------------------------------------
+
+
+def archive_of(tmp_path: Path, *layers: list[tuple[str, str]], mode: str = "w:gz") -> Path:
+    path = tmp_path / "image.tar"
+    _archive(path, layers=[_layer(x, mode) for x in layers])
+    return path
+
+
+@pytest.mark.parametrize("mode", ["w", "w:gz"])
+def test_the_links_of_an_image_are_read_layer_over_layer(tmp_path: Path, mode: str):
+    archive = archive_of(
+        tmp_path,
+        [("var/run", "-> ../run"), ("a", "-> /b"), ("c/d", "-> e"), ("f/g", "-> h"),
+         ("gone", "-> x"), ("i/j", "-> k")],
+        [("./var/lock", "-> /run/lock"), ("a", "dir"), ("c/.wh.d", "file"),
+         ("f/.wh..wh..opq", "file"), ("f/new", "-> n"), (".wh.gone", "file"), ("i", "file")],
+        mode=mode,
+    )  # fmt: skip
+    assert g.image_links(archive) == {"var/run": "../run", "var/lock": "/run/lock", "f/new": "n"}
+
+
+def test_an_image_that_is_too_big_to_look_through_is_not_judged(tmp_path: Path, monkeypatch):
+    archive = archive_of(tmp_path, [(f"l{i}", "-> x") for i in range(5)])
+    monkeypatch.setattr(g, "IMAGE_LINKS", 4)
+    assert g.image_links(archive) is None
+    monkeypatch.setattr(g, "IMAGE_LINKS", 100)
+    monkeypatch.setattr(g, "IMAGE_ENTRIES", 4)
+    assert g.image_links(archive) is None
+    monkeypatch.setattr(g, "IMAGE_ENTRIES", 100)
+    monkeypatch.setattr(g, "IMAGE_SECONDS", -1)
+    assert g.image_links(archive) is None
+    (tmp_path / "broken").write_bytes(b"not an archive")
+    assert g.image_links(tmp_path / "broken") is None
+
+
+@pytest.mark.parametrize(
+    ("path", "leads"),
+    [("/var/run/app", "run/app"), ("/out/app", "etc/app"), ("/loop/x", None), ("/data", "data")],
+)
+def test_a_path_of_an_image_never_leads_out_of_it(path: str, leads: str | None):
+    links = {"var/run": "../run", "out": "../../../etc", "loop": "loop"}
+    found = g.follow(path, links.get)
+    assert found == leads if leads else found.startswith("loop")
+
+
+def created(host: Host) -> list[str]:
+    return next(c for c in host.calls if c[:2] == ["pct", "create"])
+
+
+def linked_image(host: Host, links: dict[str, str], folders: tuple[str, ...]) -> None:
+    host.layers = [_layer([(name, f"-> {to}") for name, to in links.items()], "w:gz")]
+    image_with(host, links, folders)
+
+
+def test_a_volume_behind_a_link_is_made_where_the_link_leads(host: Host):
+    linked_image(host, {"var/run": "../run"}, ("run",))
+    deploy(host, unit(volumes=[{"name": "data", "path": "/var/run/app", "backup": False}]))
+    argv = created(host)
+    assert argv[argv.index("--mp0") + 1].split(",")[1] == "mp=/run/app"
+
+
+@pytest.mark.parametrize("other", ["/run/app", "/run/app/sub", "/run"])
+def test_two_volumes_one_link_leads_together_are_refused(host: Host, other: str):
+    linked_image(host, {"var/run": "../run"}, ("run",))
+    volumes = [{"name": "a", "path": "/var/run/app"}, {"name": "b", "path": other}]
+    with pytest.raises(g.Refused, match="cover"):
+        deploy(host, unit(volumes=volumes))
+    assert not any(c[:2] == ["pct", "create"] for c in host.calls)
+
+
+def test_volumes_declared_inside_each_other_stay_as_they_are(host: Host):
+    linked_image(host, {"var/run": "../run"}, ("run",))
+    volumes = [{"name": "a", "path": "/data"}, {"name": "b", "path": "/data/sub"}]
+    deploy(host, unit(volumes=volumes))
+    assert "mp=/data/sub" in " ".join(created(host))
+
+
+def test_a_volume_that_a_link_leads_to_the_root_is_refused(host: Host):
+    linked_image(host, {"all": "/"}, ())
+    with pytest.raises(g.Refused, match="root"):
+        deploy(host, unit(volumes=[{"name": "a", "path": "/all"}]))
+
+
+def test_a_volume_taken_over_is_not_covered_by_a_new_one(host: Host):
+    kept_with_data(host)
+    conf = host.ctx.conf(9700)
+    conf.write_text(conf.read_text().replace("mp=/data", "mp=/run/app"))
+    linked_image(host, {"var/run": "../run"}, ("run",))
+    volumes = [{"name": "data", "path": "/var/run/app"}, {"name": "b", "path": "/run"}]
+    with pytest.raises(g.Refused, match="cover"):
+        deploy(host, unit(volumes=volumes))
+
+
+def test_an_image_whose_links_cannot_be_read_is_used_as_before(host: Host):
+    real = host.run
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "create"]:
+            host.calls.append(argv)
+            raise g.Failed("IO error: Permission denied")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+    with pytest.raises(g.Failed, match=r"Permission denied.*links.*/var/run/app"):
+        deploy(host, unit(volumes=[{"name": "data", "path": "/var/run/app"}]))
+    assert "mp=/var/run/app" in " ".join(created(host))
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["../run,mountoptions=noatime,x=y", "../run\nlxc.apparmor.profile: unconfined", "../r un",
+     "/" + "a" * 300, "/proc/1", "/.opstend"],
+)  # fmt: skip
+def test_what_a_link_says_never_adds_to_the_settings_of_the_guest(host: Host, target: str):
+    linked_image(host, {}, ())
+    host.layers = [_layer([("var/run", f"-> {target}")], "w:gz")]
+    with pytest.raises(g.Refused, match="cannot be used"):
+        deploy(host, unit(volumes=[{"name": "data", "path": "/var/run/app"}]))
+    assert not any(c[:2] == ["pct", "create"] for c in host.calls)
+
+
+def one_big_file(tmp_path: Path) -> Path:
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        info = tarfile.TarInfo("big")
+        info.size = 8 << 20
+        tar.addfile(info, io.BytesIO(bytes(info.size)))
+    path = tmp_path / "big.tar"
+    _archive(path, layers=[out.getvalue()])
+    return path
+
+
+def test_one_huge_packed_entry_does_not_get_past_the_limits(tmp_path: Path, monkeypatch):
+    archive = one_big_file(tmp_path)
+    assert g.image_links(archive) == {}
+    monkeypatch.setattr(g, "IMAGE_BYTES", 1 << 20)
+    assert g.image_links(archive) is None
+    monkeypatch.setattr(g, "IMAGE_BYTES", 1 << 30)
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(g.time, "monotonic", lambda: next(ticks))  # a second each look
+    monkeypatch.setattr(g, "IMAGE_SECONDS", 20)
+    assert g.image_links(archive) is None
+
+
+def test_a_header_that_would_fill_the_memory_is_not_read(tmp_path: Path):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz", format=tarfile.PAX_FORMAT) as tar:
+        info = tarfile.TarInfo("x")
+        info.pax_headers = {"comment": "a" * (2 << 20)}
+        tar.addfile(info)
+    path = tmp_path / "pax.tar"
+    _archive(path, layers=[out.getvalue()])
+    assert g.image_links(path) is None
+
+
+@pytest.mark.skipif(sys.version_info < (3, 14), reason="zstd comes with Python 3.14")
+def test_a_layer_packed_with_zstd_is_read(tmp_path: Path):
+    assert g.image_links(archive_of(tmp_path, [("a", "-> b")], mode="w:zst")) == {"a": "b"}

@@ -159,6 +159,9 @@ async def notes(rt: Runtime, w: Workload, server_host: str) -> list[str]:
     changes on the server, and what other computers will not reach."""
     if not through_host(w):
         return []
+    if w.guest:  # an existing machine is the application's host; its server is meant here
+        server = rt.store.get("node", str(w.guest.get("server") or "")) or {}
+        server_host = str(server.get("host_id") or server_host)
     host = name_of(rt.store, server_host)
     said = [
         tr(

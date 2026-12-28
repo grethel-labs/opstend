@@ -267,6 +267,25 @@ Lo aprobado es la aplicación y sus puertos, no una dirección: las reglas sigue
 
 La aprobación acompaña a la aplicación. Cuando se mueve o se restaura en otro host con ufw, el trabajo dice qué se abre allí; una recuperación tras el fallo de un host abre allí lo mismo, nunca más, y lo dice. En el host que dejó, las reglas desaparecen cuando allí se elimina la copia antigua.
 
+## Quitar una aplicación y recuperar sus datos
+
+Al quitar una aplicación sus datos se conservan si no los borras: sus carpetas de datos, sus
+copias de seguridad, sus contraseñas y, si está en una máquina virtual propia, esa máquina,
+apagada y sin arrancar con su servidor. El trabajo que la quita dice qué se va y qué se queda.
+
+En **Aplicaciones**, **Datos conservados** muestra lo que sigue ahí, con el equipo, la máquina y
+desde cuándo. **Instalar de nuevo**, o instalar una aplicación con el mismo nombre, toma esos
+datos tal como estaban: la misma versión, ajustes y contraseñas, en el mismo equipo. Cámbialos
+después. Solo la dirección fija puede ser nueva. Para empezar sin los datos, elige otro nombre.
+**Borrar datos** los elimina para siempre; si también se van las copias se pregunta aparte. Si se quedan, la aplicación
+sigue en la lista con ellas: instala otra con el mismo nombre y restaura una copia en su página.
+Recupera las contraseñas que creó OpsTend; la que escribiste la escribes de nuevo, y la
+restauración avisa si es distinta. Ninguna regla de conservación elimina estas copias, solo tú.
+
+Una máquina virtual creada por OpsTend a la que ya no apunta ninguna aplicación se nombra al
+instalar con su nombre. Solo se vuelve a usar si la creó esta flota y como mucho un juego de
+contraseñas antiguas puede ser suyo, y solo cuando una persona lo pide.
+
 ## Mover aplicaciones
 
 En la página de una aplicación elige **Mover a otro host**. OpsTend prepara el host nuevo

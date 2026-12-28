@@ -185,6 +185,15 @@ async def test_a_machine_that_does_not_answer_goes_and_the_result_says_so(monkey
     assert "did not answer" in out["note"]
 
 
+async def test_deleting_kept_data_does_not_call_its_machine_unresponsive(monkeypatch):
+    """A kept machine is switched off on purpose."""
+    world = World(monkeypatch)
+    world.down = True
+    world.store.put("workload", "mqtt", {**world.doc(), "state": "removed"})
+    out = await world.remove()
+    assert world.vm is None and "did not answer" not in out.get("note", "")
+
+
 async def test_a_machine_that_does_not_answer_is_still_kept_without_delete_data(monkeypatch):
     world = World(monkeypatch)
     world.down = True

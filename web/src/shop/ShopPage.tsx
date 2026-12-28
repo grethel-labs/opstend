@@ -12,6 +12,7 @@ import { discardDraft } from "./discard";
 import { useCategoryName } from "./categories";
 import { useConfirm } from "./Confirm";
 import { useNarrow } from "./useNarrow";
+import { KeptData } from "./KeptData";
 import { ProgramTile, type TileActions } from "./ProgramTile";
 import { installPath, shopPath } from "./routes";
 import { UpdateRuleForm } from "./UpdateRuleForm";
@@ -178,6 +179,8 @@ export function ShopPage() {
           </div>
         </section>
       )}
+
+      <KeptData start={flow.start} />
 
       <Section id="update-default" name={t("Automatic updates")} data-testid="update-default">
         {isAdmin && fleet

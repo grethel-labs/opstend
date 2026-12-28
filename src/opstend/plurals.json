@@ -281,6 +281,12 @@
  "{count} backups kept on it are lost to the fleet.": [
   "{count} backup kept on it is lost to the fleet."
  ],
+ "{count} backups of it on your machines go; copies outside the fleet stay.": [
+  "{count} backup of it on your machines goes; copies outside the fleet stay."
+ ],
+ "{count} backups of it stay.": [
+  "{count} backup of it stays."
+ ],
  "{count} checks failed": [
   "{count} check failed"
  ],
@@ -295,6 +301,9 @@
  ],
  "{count} packages of {what} are not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates.": [
   "{count} package of {what} is not covered by any vulnerability data: {names}. Nobody publishes advisories for packages that only Arch Linux ARM builds, so nothing is known about their flaws, and their updates are not marked as security updates."
+ ],
+ "{count} passwords or keys go.": [
+  "{count} password or key goes."
  ],
  "{count} questions": [
   "{count} question"

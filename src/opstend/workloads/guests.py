@@ -19,6 +19,7 @@ from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.proxmox import on_node
+from opstend.workloads import lost
 from opstend.workloads.backends import libvirt_vm, proxmox_vm, vm
 from opstend.workloads.models import Workload
 
@@ -106,6 +107,7 @@ async def make(
     as its own; a move keeps passing it on as an additional one. `replaces`: the number of
     an unfinished VM of this application that the server removes first."""
     server = _server_node(rt, host_id)
+    mark = lost.mark_for(rt, server, w.id)
     guest: proxmox_vm.Guest | libvirt_vm.Guest
     if w.runtime == "proxmox-vm":
         adapter = rt.proxmox_adapter_for(host_id)
@@ -122,10 +124,11 @@ async def make(
             gateway=w.gateway if static else "",
             replaces=replaces,
             log=log,
+            mark=mark,
         )
     else:
         lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
-        guest = await lv.provision(w, server=server, log=log)
+        guest = await lv.provision(w, server=server, log=log, mark=mark)
     try:
         await _machine_ready(rt, guest.host)
     except BaseException as exc:
@@ -160,7 +163,13 @@ def also_on(rt: Runtime, w: Workload, guest: dict[str, Any]) -> list[str]:
 
 
 async def unmake(
-    rt: Runtime, w: Workload, guest: dict[str, Any], *, purge: bool, leaving: bool = False
+    rt: Runtime,
+    w: Workload,
+    guest: dict[str, Any],
+    *,
+    purge: bool,
+    leaving: bool = False,
+    still_starts: list[str] | None = None,
 ) -> list[str]:
     """Stop the guest of `w`; with `purge`, take it and its data away and let its node go.
     A machine another application's record names too is neither stopped nor deleted:
@@ -174,7 +183,7 @@ async def unmake(
         adapter = None if purge else _any_adapter(rt, guest)
         fleet = proxmox_vm.RuntimeFleet(rt, leaving=w.id if leaving else "")
         pve = proxmox_vm.ProxmoxVmBackend(adapter, fleet, rt=rt)
-        await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
+        on = await pve.deprovision(proxmox_vm.Guest.from_doc(guest), purge=purge)
     else:
         lv = libvirt_vm.LibvirtVmBackend(
             proxmox_vm.RuntimeFleet(
@@ -182,7 +191,9 @@ async def unmake(
             ),
             rt.runner_for,
         )
-        await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+        on = await lv.deprovision(libvirt_vm.Guest.from_doc(guest), purge=purge)
+    if on and still_starts is not None:
+        still_starts.append(w.id)
     return []
 
 
@@ -262,9 +273,12 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
                 )
             if w.runtime == "proxmox-vm":
                 pve = proxmox_vm.ProxmoxVmBackend(_any_adapter(rt, w.guest), None, rt=rt)
+                await pve.autostart(proxmox_vm.Guest.from_doc(w.guest), True)
                 await pve.boot(proxmox_vm.Guest.from_doc(w.guest))
             else:
-                lv = libvirt_vm.LibvirtVmBackend(None, rt.runner_for)
+                fleet = proxmox_vm.RuntimeFleet(rt, command=libvirt_vm.COMMAND)
+                lv = libvirt_vm.LibvirtVmBackend(fleet, rt.runner_for)
+                await lv.autostart(libvirt_vm.Guest.from_doc(w.guest), True)
                 await lv.boot(libvirt_vm.Guest.from_doc(w.guest))
             await _machine_ready(rt, str(w.guest["host"]))
             # Its record is there from before: what follows needs its agent to answer.
@@ -300,7 +314,10 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
 
             await guest_reach.unreach(rt, w)
             purge = bool(params.get("purge"))
-            return {"shared": await unmake(rt, w, w.guest, purge=purge, leaving=purge)}
+            on: list[str] = []
+            keep = {} if purge else {"still_starts": on}  # only a kept machine can
+            shared = await unmake(rt, w, w.guest, purge=purge, leaving=purge, **keep)
+            return {"shared": shared, **({"starts": True} if on else {})}
         return {}
     if op in ("removal", "drop_old"):
         from opstend.workloads import removal  # it asks this module

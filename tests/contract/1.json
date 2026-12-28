@@ -387,6 +387,10 @@
    ],
    "body": []
   },
+  "GET /api/kept-data": {
+   "required": [],
+   "body": []
+  },
   "GET /api/model-service": {
    "required": [],
    "body": []
@@ -2825,6 +2829,7 @@
     "gateway",
     "host",
     "id",
+    "machine",
     "name",
     "network",
     "pending",
@@ -2852,6 +2857,7 @@
     "gateway",
     "host",
     "id",
+    "machine",
     "name",
     "network",
     "pending",
@@ -2874,6 +2880,7 @@
     "address",
     "allow_without_trial",
     "backup",
+    "backups",
     "command",
     "host",
     "hours",

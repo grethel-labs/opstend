@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import math
 import re
 from collections.abc import Callable, Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -46,6 +48,8 @@ from opstend.workloads import (
     guest_reach,
     holdback,
     host_ufw,
+    kept,
+    lost,
     manager,
     pending,
     redefine,
@@ -56,7 +60,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import backend_for, proxmox_lxc, vm
+from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
 from opstend.workloads.backups import Backup, data_volumes, no_sandbox
@@ -97,6 +101,20 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 
+def made_on(w: Any, host: str) -> list[str]:
+    """That a new installation makes a machine on the Proxmox server, and on which; on
+    libvirt `guest_reach.notes` says it."""
+    if w.guest:
+        return []
+    if w.runtime == "proxmox-vm":
+        return [tr("A virtual machine of its own is made for {name} on {host}.",
+                   name=w.name, host=host)]  # fmt: skip
+    if w.runtime == "proxmox-lxc":
+        return [tr("Each service of {name} gets a system container of its own, made on {host}.",
+                   name=w.name, host=host)]  # fmt: skip
+    return []
+
+
 def sentences(texts: Iterable[str]) -> str:
     """Whole sentences one after another ("A. B."), not "A., B.". Each keeps its template,
     so a stored text is read in the reader's language."""
@@ -112,6 +130,8 @@ PRODUCTION_READY = (AdapterStatus.CURATED, AdapterStatus.APPROVED)
 class WorkloadAction(BaseModel):
     action: str
     purge: bool = False
+    # With `purge`: whether its backups on your machines go too.
+    backups: bool = True
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
     # restore of OpenBao: which access data younger than the backup is written back
@@ -614,6 +634,58 @@ def routes(
                 out.setdefault(p.workload_id, []).append(p.hostname)
         return out
 
+    @app.get("/api/kept-data")
+    async def kept_data(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
+        """Removed applications whose data was kept: where it is and since when."""
+        notes = {d["id"]: d for d in rt.store.list(kept.KIND)}
+        ids = sorted({d["id"] for d in rt.store.list("workload")} | set(notes))
+        found = []
+        for ident in ids:
+            record = kept.find(rt.store, ident)
+            if record is None or record.get("environment") == Environment.SANDBOX:
+                continue
+            w = Workload.model_validate(record)
+            copies = [x for x in rt.store.list("backup") if x.get("workload_id") == ident]
+            newest = max(copies, key=lambda x: str(x.get("created_at") or ""), default={})
+            found.append(
+                {
+                    "id": ident,
+                    "name": w.name,
+                    "adapter": w.adapter,
+                    "version": w.adapter_version,
+                    "host_name": name_of(rt.store, str(w.host_id or "")),
+                    "machine": str((w.guest or {}).get("name") or ""),
+                    "since": (notes.get(ident) or {}).get("at"),
+                    "backups": len(copies),
+                    # Its size as the newest backup found it; none is measured otherwise.
+                    "bytes": sum(v.get("bytes") or 0 for v in newest.get("volumes") or []),
+                    "only_backups": False,
+                }
+            )
+        for mark in rt.store.list(kept.BACKUPS):
+            ident = mark["id"]
+            now = rt.store.get("workload", ident)
+            stored = [b for b in rt.store.list("backup") if b.get("id") in mark.get("backups", [])]
+            if not stored or (now and now.get("state") != WorkloadState.REMOVED):
+                continue  # installed again, or all of them deleted: nothing to offer here
+            w = Workload.model_validate(mark["record"])
+            newest = max(stored, key=lambda x: str(x.get("created_at") or ""))
+            found.append(
+                {
+                    "id": ident,
+                    "name": w.name,
+                    "adapter": w.adapter,
+                    "version": w.adapter_version,
+                    "host_name": name_of(rt.store, str(newest.get("stored_on") or w.host_id or "")),
+                    "machine": "",
+                    "since": mark.get("at"),
+                    "backups": len(stored),
+                    "bytes": sum(v.get("bytes") or 0 for v in newest.get("volumes") or []),
+                    "only_backups": True,
+                }
+            )
+        return sorted(found, key=lambda x: str(x["id"]))
+
     @app.get("/api/workloads")
     async def list_workloads(_: Any = Depends(viewer)) -> list[dict[str, Any]]:
         """Installed applications with their host and what isolates them."""
@@ -934,6 +1006,22 @@ def routes(
         found = chosen(req)
         if by_a_tool(s, request):  # before a button is offered that could never be pressed
             typed_by_a_person(found, req.settings, req.secrets)
+        if record := kept_record(req):
+            w, _, info, problems = await plan_again(record, req, found)
+            note = rt.store.get(kept.KIND, w.id) or {}
+            return {
+                **info,
+                "host": None if problems else info["host"],
+                "problems": list(dict.fromkeys(problems)),
+                "runtimes": [],
+                "runtime": w.runtime or "",
+                "kept": {
+                    "since": note.get("at"),
+                    "host": name_of(rt.store, str(w.host_id)),
+                    "version": w.adapter_version,
+                    "machine": str((w.guest or {}).get("name") or ""),
+                },
+            }
         if req.subscriptions:  # refused here as installing would refuse it; nothing is read
             checked(found, req.subscriptions, s)
             req = req.model_copy(update={"settings": {
@@ -985,6 +1073,15 @@ def routes(
             *({"ok": True, "text": n} for n in said),
             *({"ok": False, "text": n} for n in uses.warnings(w)),
         ]
+        with contextlib.suppress(Exception):  # a server that cannot be asked says it later
+            names = [x.name for x in adapter_def.settings if x.type == SettingType.SECRET]
+            if there := await look_lost(w, names, quickly=True):
+                result["lost"] = {"machine": there.name, "can_take": there.guest is not None}
+                if there.guest is None or req.machine != there.name:
+                    result["problems"] = [
+                        *result["problems"], str(joined([there.text, there.why_not], " ").strip()),
+                    ]  # fmt: skip
+                    result["host"] = None
         if requirements.asks_something(w) and (old := holdback.old_nodes(rt, requirements.FEATURE)):
             result["isolation"].append(
                 {
@@ -1065,9 +1162,7 @@ def routes(
         except HTTPException:
             # What was staged before goes again: nothing stays half prepared.
             for w in staged:
-                for secret_id in set(w.secrets.values()):
-                    await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
-                await rt.write({"op": "delete", "kind": "workload", "id": w.id})
+                await kept.drop_draft(rt.write, rt.store, w.id)
             raise
         first = staged[0].id if staged else ""
         return await job(title, f"workload/{first}", [*steps, *then], s.user,
@@ -1153,6 +1248,142 @@ def routes(
         }
         return req.model_copy(update=update), taken.sources
 
+    def kept_record(req: manager.InstallRequest) -> dict[str, Any] | None:
+        """The removed application under this name whose data is there to take up again.
+        A sandbox has a name of its own and starts empty."""
+        if req.environment == Environment.SANDBOX:
+            return None
+        return kept.find(rt.store, req.id)
+
+    async def look_lost(
+        w: Workload, names: list[str], *, quickly: bool = False
+    ) -> lost.Found | None:
+        """The machine of this name on the server that no record points at, if any. A
+        preview is asked again at every keystroke: it waits shortly and remembers."""
+        if w.runtime not in VM_RUNTIMES or w.environment == Environment.SANDBOX:
+            return None
+        ask = lost.asker(rt, str(w.runtime))
+        if quickly:
+            ask = lost.shortly(ask, seen_lost)
+        return await lost.find(rt, w, names, ask, lost.fleet_id(rt))
+
+    seen_lost: lost.Seen = {}
+
+    async def take_lost(
+        w: Workload, req: manager.InstallRequest, names: list[str], s: Any
+    ) -> dict[str, str]:
+        """Point `w` at the machine a person asked for by name, or refuse while one of that
+        name is in the way. Returns the old secrets by setting name."""
+        try:
+            found = await look_lost(w, names)
+        except Exception:  # the server cannot be asked: making the machine will say why
+            return {}
+        if found is None:
+            return {}
+        if found.guest is None:
+            raise HTTPException(409, joined([found.text, found.why_not], " "))
+        if req.machine != found.name or s.ai:
+            raise HTTPException(
+                409,
+                joined(
+                    [
+                        found.text,
+                        tr("A person can take it up with its data on the installation page."),
+                    ],
+                    " ",
+                ),
+            )
+        w.secrets = {
+            env: next(
+                (old for name, old in found.secrets.items() if i.startswith(f"{w.id}-{name}-")), i
+            )
+            for env, i in w.secrets.items()
+        }
+        if older := kept.old_nodes(rt):
+            raise HTTPException(
+                409,
+                tr("Update OpsTend on these nodes first: {names}. An older one could lose the "
+                   "passwords of the old data.", names=", ".join(older)),
+            )  # fmt: skip
+        await kept.hold(rt.write, w.id, sorted(found.secrets.values()))
+        w.guest, w.host_id = found.guest, str(found.guest["host"])
+        w.has_data, w.never_held_data = True, False
+        return found.secrets
+
+    async def plan_again(
+        record: dict[str, Any], req: manager.InstallRequest, found: Adapter
+    ) -> tuple[Workload, Adapter, dict[str, Any], list[str]]:
+        """What taking up the kept data would do, and what stands against it."""
+        w = kept.revived(record, req.address)
+        w.name = req.name  # only how it is shown: the data goes by the short name
+        problems = kept.contradictions(rt, w, req, found) + kept.missing(rt, w)
+        adapter_def = redefine.definition(w, rt.adapters().get(w.adapter or "")) or found
+        others = [x for x in workloads() if x.id != w.id and x.state != WorkloadState.REMOVED]
+        machine = bool(w.guest)
+        info = manager.preview(
+            w, adapter_def, hosts(), others, None if machine else await listening(w.host_id)
+        )
+        if machine:  # it is switched off until the job starts it: its server counts
+            server = next(
+                (h for h in hosts() if h.id == vm_guests.server_host(rt, w.guest or {})), None
+            )
+            info["host"] = w.host_id
+            if server is not None:
+                problems += kept.room(rt, w, server, others)
+        else:
+            problems += info["problems"]
+        return w, adapter_def, info, problems
+
+    async def stage_again(
+        record: dict[str, Any],
+        req: manager.InstallRequest,
+        s: Any,
+        found: Adapter,
+        *,
+        deploy: dict[str, Any] | None,
+    ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
+        """`stage` for a name whose data was kept: the application as it was."""
+        during_removal(req.id, record)
+        w, _, _, problems = await plan_again(record, req, found)
+        if problems:
+            raise HTTPException(409, joined(dict.fromkeys(problems), " "))
+        blocked, used = uses.preview(rt, w)
+        if blocked:
+            raise HTTPException(409, str(blocked))
+        w.created_by = s.user
+        note = rt.store.get(kept.KIND, w.id) or {}
+        await kept.remember(rt.write, rt.store, rt.store.get("workload", w.id))
+        await rt.write(
+            {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
+        )
+        rt.audit.record(
+            s.user, "workload.create", f"workload/{w.id}",
+            detail={"adapter": w.adapter, "environment": w.environment, "kept_data": True},
+        )  # fmt: skip
+        publish, notes = await entry_service.steps_for(rt.entry_ctx(), w, s.user)
+        params = {**(deploy or {}), "workload": w.id, "host": w.host_id, "kept": True}
+        if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+            params["opens"] = opens.model_dump()
+        since = datetime.fromisoformat(note["at"]) if note.get("at") else None
+        said = (
+            tr(
+                "{name} gets its old data back and is set up as it was when it was removed "
+                "on {when:%Y-%m-%d}: version {version}, the same settings and passwords. Change "
+                "settings or update it afterwards.",
+                name=w.name, when=since, version=w.adapter_version or "–",
+            )
+            if since
+            else tr(
+                "{name} gets its old data back and is set up as it was when it was removed: "
+                "version {version}, the same settings and passwords. Change settings or "
+                "update it afterwards.",
+                name=w.name, version=w.adapter_version or "–",
+            )
+        )  # fmt: skip
+        reason = sentences([said, *await guest_reach.notes(rt, w, str(w.host_id)), *notes, *used])
+        steps = [Step(action="workload.deploy", params=params)]
+        return w, (steps, [Step(action="publication.publish", params=p) for p in publish]), reason
+
     async def stage(
         req: manager.InstallRequest,
         s: Any,
@@ -1165,6 +1396,8 @@ def routes(
         """Check one installation, seal its secrets and store the application to be
         deployed: its deployment steps, the steps that publish it, and why it is safe."""
         found = chosen(req)
+        if record := kept_record(req):
+            return await stage_again(record, req, s, found, deploy=deploy)
         req, assessed = assessed_request(req, found)
         if req.assessment:
             images = assessed
@@ -1212,6 +1445,19 @@ def routes(
         )
         if refused := manager.address_refusal(w, server_addresses(w.host_id)):
             raise HTTPException(409, refused)
+        old_ones = await take_lost(w, req, list(values), s)
+        # Backups of an earlier one of this name were kept: a password OpsTend makes
+        # itself stays what they were made with. A typed one is the person's.
+        made = [x.name for x in adapter_def.settings if x.generate and x.name in values]
+        was = kept.passwords(
+            rt.store, w.id, str(w.adapter), [n for n in made if n not in req.secrets]
+        )
+        if was:
+            w.secrets = {
+                env: next((old for n, old in was.items() if i == secret_ids[n]), i)
+                for env, i in w.secrets.items()
+            }
+            old_ones = {**old_ones, **was}
         review_rules.install_default(rt, w)
         replaces = 0  # the unfinished VM of a failed installation, removed by the job
         if failed and old is not None and old["id"] == w.id:
@@ -1228,11 +1474,14 @@ def routes(
                     ),
                 )
             await declined.replace(rt, old)
-        kept = []
+        others: list[int] = []  # stopped VMs of the name that stay as they are
         if w.runtime == "proxmox-vm":
             stopped = await declined.stopped_machines(rt, w, w.host_id)
-            kept = [number for number in stopped if number != replaces]
+            taken = (w.guest or {}).get("vmid")
+            others = [number for number in stopped if number not in (replaces, taken)]
         for name, value in values.items():
+            if name in old_ones:  # the data was made with the old one: that one stays
+                continue
             doc = await asyncio.to_thread(
                 rt.vault.seal,
                 secret_ids[name],
@@ -1243,6 +1492,7 @@ def routes(
             if name in sources:  # found by the lookup: where, never the value
                 doc["source"] = sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
+        await kept.remember(rt.write, rt.store, rt.store.get("workload", w.id))
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )
@@ -1286,7 +1536,8 @@ def routes(
                     **(deploy or {}),
                     "workload": w.id,
                     "host": w.host_id,
-                    "fresh": True,
+                    # A machine taken up with its data: only a person lets that run.
+                    **({"kept": True, PERSON: True} if w.guest else {"fresh": True}),
                     **({"replaces_vm": replaces} if replaces else {}),
                 },
             ),
@@ -1296,6 +1547,29 @@ def routes(
         # one a model prepared.
         reason = sentences(
             [
+                *(
+                    [
+                        tr(
+                            "Backups of an earlier {name} were kept: it gets the passwords "
+                            "they were made with, so that one of them can be restored after "
+                            "the installation.",
+                            name=w.name,
+                        )
+                    ]
+                    if was
+                    else []
+                ),
+                *(
+                    [
+                        tr(
+                            "The virtual machine {machine} and the data in it are taken up again.",
+                            machine=w.guest["name"],
+                        )
+                    ]
+                    if w.guest
+                    else []
+                ),
+                *made_on(w, name_of(rt.store, str(w.host_id))),
                 *(x["text"] for x in info["isolation"][: 4 if w.listen_all else 3]),
                 *await guest_reach.notes(rt, w, str(w.host_id)),
                 *notes,
@@ -1312,7 +1586,7 @@ def routes(
                         "a new one is made beside it.",
                         vmid=number,
                     )
-                    for number in kept
+                    for number in others
                 ],
                 *uses.warnings(w),
                 *subscribed.bindings_said(
@@ -1884,6 +2158,10 @@ def routes(
         adapter's actions, or `recover` with `backup` and `host` when the application's host is
         gone.
         """
+        if rt.store.get("workload", workload_id) is None and (
+            record := kept.find(rt.store, workload_id)
+        ):  # an earlier version dropped the record; only the note is left
+            await rt.write({"op": "put", "kind": "workload", "id": workload_id, "data": record})
         w = get(workload_id)
         target = f"workload/{w.id}"
         if body.action in ("start", "stop", "restart"):
@@ -2081,12 +2359,19 @@ def routes(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user
             )
         if body.action == "remove":
-            return await job(
-                "",
-                target,
-                [Step(action="workload.remove", params={"workload": w.id, "purge": body.purge})],
-                s.user,
-            )
+            params = {"workload": w.id, "purge": body.purge}
+            if body.purge and not body.backups:
+                if older := kept.old_nodes(rt):
+                    raise HTTPException(
+                        409,
+                        tr(
+                            "Update OpsTend on these nodes first: {names}. An older one would "
+                            "delete the backups too.",
+                            names=", ".join(older),
+                        ),
+                    )
+                params["backups"] = False
+            return await job("", target, [Step(action="workload.remove", params=params)], s.user)
         if body.action == "promote":
             if w.environment != Environment.SANDBOX:
                 raise HTTPException(409, tr("Only sandboxes can be taken into operation."))
@@ -2112,6 +2397,7 @@ def routes(
                 # Removed with its data kept: its own machine still holds that data.
                 prod.guest, prod.runtime = previous.guest, previous.runtime
                 prod.host_id = previous.host_id
+            await kept.remember(rt.write, rt.store, original)
             await rt.write(
                 {
                     "op": "put",

@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import logging
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -27,8 +28,11 @@ from opstend.adapters.proxmox import agent_addresses
 from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
+from opstend.logtext import one_line
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload
+
+log = logging.getLogger("opstend.guests")
 
 NAME = "proxmox-vm"
 COMMAND = "guest-vm"
@@ -41,6 +45,7 @@ class PveApi(Protocol):
 
     async def get(self, path: str, **params: Any) -> Any: ...
     async def post(self, path: str, **data: Any) -> Any: ...
+    async def put(self, path: str, **data: Any) -> Any: ...
     async def delete(self, path: str) -> Any: ...
     async def wait_task(self, node: str, upid: str) -> None: ...
 
@@ -193,6 +198,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         id_range: tuple[int, int] = (0, 0),
         log: Callable[[str], Awaitable[None] | None] | None = None,
         replaces: int = 0,
+        mark: dict[str, str] | None = None,
     ) -> Guest:
         """Make the guest, wait for its address, join it to the fleet."""
         size = size or vm.size_for(w)
@@ -220,6 +226,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 "nameservers": nameservers or [], "storage": storage,
                 "memory_mb": size.memory_mb, "cores": size.cores, "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb, "id_from": id_range[0], "id_to": id_range[1],
+                **(mark or {}),
                 **({"job": job} if (job := inflight.job_id()) else {}),
             },
             address=address,
@@ -277,16 +284,17 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 )
             await self._sleep(5)
 
-    async def deprovision(self, guest: Guest, *, purge: bool) -> None:
+    async def deprovision(self, guest: Guest, *, purge: bool) -> bool:
         """Without `purge` the VM is stopped and kept, with its data. With it, the node
         leaves the fleet and the VM and both disks are destroyed. The server stops it for
         that itself, so a VM that does not answer goes too."""
         if not purge:
             await self.shutdown(guest)
-            return
+            return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}
         await remove_on_server(self.fleet, guest.server, request)
+        return False
 
     # --- power ---------------------------------------------------------------------
 
@@ -296,6 +304,19 @@ class ProxmoxVmBackend(vm.GuestBackend):
     async def state(self, guest: Guest) -> str:
         current = await self.api.get(f"{self._path(guest)}/status/current")
         return str((current or {}).get("status") or "unknown")
+
+    async def autostart(self, guest: Guest, start: bool) -> bool:
+        """Whether the VM starts with its server (Proxmox VE's "start at boot")."""
+        try:
+            await self.api.put(f"{self._path(guest)}/config", onboot=int(start))
+        except Exception as exc:
+            log.warning(
+                "onboot of VM %s stays as it was: %s",
+                one_line(getattr(guest, "vmid", "")),
+                one_line(exc),
+            )
+            return False
+        return True
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

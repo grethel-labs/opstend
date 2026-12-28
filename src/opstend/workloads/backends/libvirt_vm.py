@@ -196,6 +196,7 @@ class LibvirtVmBackend(vm.GuestBackend):
         network: str = "default",
         size: vm.Size | None = None,
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        mark: dict[str, str] | None = None,
     ) -> Guest:
         size = size or vm.size_for(w)
         name = vm.guest_name(w)
@@ -212,6 +213,7 @@ class LibvirtVmBackend(vm.GuestBackend):
                 "cores": size.cores,
                 "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb,
+                **(mark or {}),
             },
             find_address=find,
             log=log,
@@ -233,15 +235,16 @@ class LibvirtVmBackend(vm.GuestBackend):
                 raise JobError(tr("The new VM reports no address."))
             await self._sleep(5)
 
-    async def deprovision(self, guest: Guest, *, purge: bool) -> None:
+    async def deprovision(self, guest: Guest, *, purge: bool) -> bool:
         """Without `purge` the guest is stopped and kept, with its data. With it, the node
         leaves the fleet and the guest and its disks are destroyed."""
         if not purge:
             await self.shutdown(guest)
-            return
+            return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "name": guest.name, "mac": guest.mac}
         await remove_on_server(self.fleet, guest.server, request)
+        return False
 
     # --- power ---------------------------------------------------------------------
 
@@ -250,6 +253,24 @@ class LibvirtVmBackend(vm.GuestBackend):
             ["virsh", "domstate", guest.domain], check=False
         )
         return res.stdout.strip() if res.code == 0 else "unknown"
+
+    async def autostart(self, guest: Guest, start: bool) -> bool:
+        """Whether the machine starts with its server. A server that cannot switch it (an
+        older OpsTend) is left as it was."""
+        if self.fleet is None:
+            return False
+        try:
+            await self.fleet.on_server(
+                guest.server, {"action": "autostart", "name": guest.name, "start": start}, 60
+            )
+        except Exception as exc:
+            log.warning(
+                "autostart of %s stays as it was: %s",
+                one_line(getattr(guest, "name", "")),
+                one_line(exc),
+            )
+            return False
+        return True
 
     async def boot(self, guest: Guest) -> None:
         if await self.state(guest) != "running":

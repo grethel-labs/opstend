@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
 from opstend.logtext import one_line
-from opstend.workloads import guests
+from opstend.workloads import guests, kept
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -40,21 +40,14 @@ def waiting_jobs(rt: Runtime, workload_id: str, *, besides: str = "") -> list[Jo
 
 
 async def discard(rt: Runtime, workload_id: str) -> bool:
-    """Clear away a draft that never started, with the secrets sealed for it. False when
-    there is none to clear (it started, or is not a draft)."""
+    """Clear away a draft that never started, with the secrets sealed for it; a removed
+    application it was written over comes back. False when there is none to clear (it
+    started, or is not a draft)."""
     doc = rt.store.get("workload", workload_id)
     if doc is None or not never_started(doc):
         return False
-    await _clear(rt, workload_id, doc)
+    await kept.drop_draft(rt.write, rt.store, workload_id)
     return True
-
-
-async def _clear(rt: Runtime, workload_id: str, doc: dict[str, Any]) -> None:
-    for secret_id in sorted(set((doc.get("secrets") or {}).values())):
-        found = rt.store.get("secret", secret_id)
-        if found is not None and found.get("owner") == f"workload/{workload_id}":
-            await rt.write({"op": "delete", "kind": "secret", "id": secret_id})
-    await rt.write({"op": "delete", "kind": "workload", "id": workload_id})
 
 
 def failed_machine(rt: Runtime, doc: dict[str, Any] | None) -> bool:
@@ -141,7 +134,7 @@ async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:
 
 async def replace(rt: Runtime, doc: dict[str, Any]) -> None:
     """Make room for installing again under the name of such a failed installation."""
-    await _clear(rt, str(doc["id"]), doc)
+    await kept.drop_draft(rt.write, rt.store, str(doc["id"]))
 
 
 async def after_rejection(rt: Runtime, job: Job) -> None:
@@ -150,7 +143,8 @@ async def after_rejection(rt: Runtime, job: Job) -> None:
     if job.state != JobState.REJECTED:
         return
     for step in job.steps:
-        if step.action != "workload.deploy" or not step.params.get("fresh"):
+        new = step.params.get("fresh") or step.params.get("kept")
+        if step.action != "workload.deploy" or not new:
             continue
         workload_id = str(step.params.get("workload", ""))
         if workload_id and not waiting_jobs(rt, workload_id, besides=job.id):
