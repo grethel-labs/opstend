@@ -48,6 +48,7 @@ from opstend.workloads import (
     updates,
 )
 from opstend.workloads.backends import DEFAULT_RUNTIME, Unsupported, backend_for, runtime_of
+from opstend.workloads.backends.proxmox_lxc import LxcError
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
@@ -1257,10 +1258,33 @@ class UpdateOps(BackupOps):
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
         backend = backend_for(w)
-        if getattr(backend, "run_one_off", None) is not None:
-            raise Unsupported(
-                tr("Panels of an application in a Proxmox container are not available yet.")
-            )
+        inside = getattr(backend, "run_one_off", None)
+        if inside is not None:  # a Proxmox container: inside the running one, nothing beside
+            try:
+                answer = await inside(
+                    side.runner,
+                    w.container(service),
+                    command,
+                    stdin=stdin,
+                    mode="panel",
+                    env=env,
+                    timeout=timeout,
+                )
+            except LxcError as exc:
+                if str(exc).startswith("invalid request"):  # a server with an older OpsTend
+                    raise Unsupported(
+                        tr("Panels of an application in a Proxmox container are not available yet.")
+                    ) from None
+                if str(exc).endswith("is not running"):
+                    raise RuntimeError(
+                        tr(
+                            "{name} is not running right now; a backup or an update may be under "
+                            "way. Try again in a moment.",
+                            name=w.name,
+                        )
+                    ) from None
+                raise
+            return answer.code, answer.stdout
         argv = backend.one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
         started = time.monotonic()
         try:

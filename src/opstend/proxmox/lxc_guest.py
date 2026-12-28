@@ -42,13 +42,16 @@ import math
 import os
 import platform
 import re
+import secrets
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -122,6 +125,9 @@ DENIED_PROGRAMS = re.compile(
 )
 EXEC_MAX_OUTPUT = 4 * 1024 * 1024
 LOG_MAX_LINES = 5000
+PANEL_MARK = "OPSTEND_PANEL"  # in the environment of a panel command, to find its processes
+# One byte more than the most a caller takes (the reader of a vault), so that more is seen as more.
+PANEL_MAX_OUTPUT = 6 * 1024 * 1024 + 1
 
 Run = Callable[..., "Out"]
 
@@ -131,6 +137,7 @@ class Out:
     code: int
     out: str = ""
     err: str = ""
+    timed_out: bool = False
 
 
 class Refused(RuntimeError):
@@ -158,6 +165,9 @@ class Ctx:
     settings_file: Path = SETTINGS_FILE
     audit: Path = AUDIT
     lock_file: Path | None = None
+    panel: Callable[[list[str], bytes | None, float, str], Out] = field(
+        default_factory=lambda: _run_panel
+    )
     now: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
     connect: Callable[[str, int, float], bool] = field(default=lambda *_: False)
@@ -209,6 +219,84 @@ def _run(argv: list[str], *, stdin: bytes | None = None, check: bool = True,
     if check and out.code != 0:
         raise Failed(f"{argv[0]} {argv[1] if len(argv) > 1 else ''}: {out.err.strip()[-300:]}")
     return out
+
+
+def _processes_of(root: int, mark: bytes, proc: Path = Path("/proc")) -> set[int]:
+    """The processes of a command: those below `root`, and those that carry `mark` in
+    their environment (a child that left the tree keeps it)."""
+    children: dict[int, list[int]] = {}
+    found: set[int] = set()
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            parent = int((entry / "stat").read_text(errors="replace").rsplit(")", 1)[1].split()[1])
+            children.setdefault(parent, []).append(pid)
+        with contextlib.suppress(OSError):
+            if mark in (entry / "environ").read_bytes().split(b"\0"):
+                found.add(pid)
+    below = list(children.get(root, []))
+    while below:
+        pid = below.pop()
+        found.add(pid)
+        below.extend(children.get(pid, []))
+    found.discard(os.getpid())
+    return found
+
+
+def _end(process: subprocess.Popen[bytes], mark: str) -> None:
+    for _ in range(5):  # one may start another while they are looked for
+        found = _processes_of(process.pid, mark.encode())
+        if not found:
+            break
+        for pid in found:
+            with contextlib.suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+    process.kill()
+
+
+def _run_panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str) -> Out:
+    """`_run` for a command of a panel: what it prints is heard only up to a limit, and
+    when it takes too long or prints more, it is ended together with its children."""
+    process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE)  # fmt: skip
+    if not (process.stdin and process.stdout and process.stderr):
+        raise Failed("the command got no pipes")
+    said = (bytearray(), bytearray())
+    full = threading.Event()
+
+    def read(pipe: Any, into: bytearray) -> None:
+        while chunk := pipe.read1(65536):
+            into.extend(chunk[: PANEL_MAX_OUTPUT - len(into)])
+            if len(into) >= PANEL_MAX_OUTPUT:
+                full.set()
+
+    def write(pipe: Any) -> None:
+        with contextlib.suppress(OSError):  # it may end without having read
+            pipe.write(stdin or b"")
+        with contextlib.suppress(OSError):
+            pipe.close()
+
+    readers = [
+        threading.Thread(target=read, args=(pipe, into), daemon=True)
+        for pipe, into in zip((process.stdout, process.stderr), said, strict=True)
+    ]
+    for thread in (*readers, threading.Thread(target=write, args=(process.stdin,), daemon=True)):
+        thread.start()
+    deadline = time.monotonic() + timeout
+    timed_out = False
+    while process.poll() is None or any(t.is_alive() for t in readers):
+        if full.is_set() or time.monotonic() > deadline:
+            timed_out = not full.is_set()
+            _end(process, mark)
+            break
+        time.sleep(0.02)
+    for thread in readers:
+        thread.join(timeout=5)
+    code = process.wait(timeout=10)
+    out, err = (bytes(x).decode(errors="replace") for x in said)
+    return Out(code, out, err, timed_out=timed_out)
 
 
 def _connect(address: str, port: int, timeout: float) -> bool:
@@ -546,7 +634,8 @@ class Request(BaseModel):
     lines: int = Field(default=60, ge=1, le=LOG_MAX_LINES)
     argv: list[str] = Field(default_factory=list, max_length=64)
     stdin: str = ""  # base64
-    mode: Literal["oneoff", "check", "dump"] = "oneoff"
+    mode: Literal["oneoff", "check", "dump", "panel"] = "oneoff"
+    env: dict[str, str] = Field(default_factory=dict, max_length=1)  # panel: the preview only
     timeout: float = Field(default=60, gt=0, le=3600)
     port: int = Field(default=0, ge=0, le=65535)
     path: str = "/"
@@ -615,6 +704,13 @@ class Request(BaseModel):
     def _stdin(cls, v: str) -> str:
         if len(v) > 1_000_000:
             raise ValueError("too much input")
+        return v
+
+    @field_validator("env")
+    @classmethod
+    def _env(cls, v: dict[str, str]) -> dict[str, str]:
+        if any(name != "OPSTEND_PREVIEW" or value != "1" for name, value in v.items()):
+            raise ValueError("only OPSTEND_PREVIEW=1 is given to a command")
         return v
 
     def checked(self) -> Request:
@@ -2287,7 +2383,7 @@ def _start(ctx: Ctx, vmid: int) -> None:
 
 
 def probe(ctx: Ctx) -> dict[str, Any]:
-    out: dict[str, Any] = {"node": ctx.node, "arch": ctx.arch, "features": ["lxc-seal"]}
+    out: dict[str, Any] = {"node": ctx.node, "arch": ctx.arch, "features": ["lxc-seal", "panel"]}
     pools = json.loads(
         ctx.run(["pvesh", "get", "/pools", "--output-format", "json"], check=False).out or "[]"
     )
@@ -2795,7 +2891,7 @@ def logs(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 
 def run_in_guest(ctx: Ctx, entry: dict[str, Any], argv: list[str], stdin: bytes | None,
-                 timeout: float) -> Out:  # fmt: skip
+                 timeout: float, panel: dict[str, str] | None = None) -> Out:  # fmt: skip
     vmid = int(entry["vmid"])
     if status_of(ctx, vmid) != "running":
         raise Refused(f"{entry['unit']} is not running")
@@ -2808,8 +2904,12 @@ def run_in_guest(ctx: Ctx, entry: dict[str, Any], argv: list[str], stdin: bytes 
     for key in ("PATH", "HOME", "LANG"):
         if key in env:
             args += ["-v", f"{key}={env[key]}"]
-    args += ["--", *argv]
-    return ctx.run(args, stdin=stdin, check=False, timeout=timeout)
+    if panel is None:
+        return ctx.run([*args, "--", *argv], stdin=stdin, check=False, timeout=timeout)
+    mark = f"{PANEL_MARK}={secrets.token_hex(16)}"
+    for value in (mark, *(f"{k}={v}" for k, v in panel.items())):
+        args += ["-v", value]
+    return ctx.panel([*args, "--", *argv], stdin, timeout, mark)
 
 
 def exec_(ctx: Ctx, req: Request) -> dict[str, Any]:
@@ -2830,13 +2930,15 @@ def exec_(ctx: Ctx, req: Request) -> dict[str, Any]:
     stdin = base64.b64decode(req.stdin) if req.stdin else None
     audit(ctx, "exec", unit=entry["unit"], vmid=entry["vmid"], mode=req.mode, program=program,
           arguments=len(argv) - 1, stdin_bytes=len(stdin or b""))  # fmt: skip
-    done = run_in_guest(ctx, entry, argv, stdin, req.timeout)
+    panel = req.env if req.mode == "panel" else None
+    done = run_in_guest(ctx, entry, argv, stdin, req.timeout, panel)
     if req.mode == "check":
         meta = read_meta(ctx, int(entry["vmid"])) or entry
         meta["last_check"] = {"code": done.code, "output": (done.out + done.err)[-500:]}
         _write(meta_path(ctx, int(entry["vmid"])), json.dumps(meta, indent=1), 0o600)
-    return {"code": done.code, "stdout": done.out[:EXEC_MAX_OUTPUT],
-            "stderr": done.err[:EXEC_MAX_OUTPUT]}  # fmt: skip
+    most = PANEL_MAX_OUTPUT if panel is not None else EXEC_MAX_OUTPUT
+    return {"code": done.code, "stdout": done.out[:most], "stderr": done.err[:EXEC_MAX_OUTPUT],
+            **({"timed_out": True} if done.timed_out else {})}  # fmt: skip
 
 
 def probe_tcp(ctx: Ctx, req: Request) -> dict[str, Any]:

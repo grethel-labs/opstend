@@ -3,6 +3,7 @@ requests, refusals, what it writes, with a stand-in for `pct`, `pvesh` and `skop
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import hashlib
 import io
@@ -14,6 +15,8 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -1916,3 +1919,99 @@ def test_stopping_says_which_guests_are_off(host: Host):
     assert done["down"] == ["app-server"] and not host.running
     started = g.handle(g.Request(action="power", verb="start", names=["app-server"]), host.ctx)
     assert "down" not in started
+
+
+# --- panels ----------------------------------------------------------------------------------------------
+
+
+def panel_request(**kw: Any) -> g.Request:
+    base: dict[str, Any] = {
+        "action": "exec", "mode": "panel", "names": ["app-server"],
+        "argv": ["advisories", "status"], "timeout": 60,
+    }  # fmt: skip
+    return g.Request.model_validate({**base, **kw})
+
+
+def test_a_panel_command_gets_its_values_on_standard_input_only(host: Host):
+    deploy(host, unit())
+    asked: list[tuple] = []
+
+    def panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str) -> g.Out:
+        asked.append((argv, stdin, timeout, mark))
+        return g.Out(0, "{}", "")
+
+    host.ctx.panel = panel
+    typed = base64.b64encode(b'{"password": "typed-by-a-person"}').decode()
+    req = panel_request(stdin=typed, env={"OPSTEND_PREVIEW": "1"})
+    assert g.handle(req, host.ctx) == {"code": 0, "stdout": "{}", "stderr": ""}
+    [(argv, stdin, timeout, mark)] = asked
+    assert stdin == b'{"password": "typed-by-a-person"}' and timeout == 60
+    assert argv[:2] == ["lxc-attach", "-n"] and "--clear-env" in argv
+    assert argv[-3:] == ["--", "advisories", "status"]
+    assert "OPSTEND_PREVIEW=1" in argv and mark in argv and mark.startswith("OPSTEND_PANEL=")
+    assert not any("typed-by-a-person" in x for x in argv)
+    assert "typed-by-a-person" not in host.ctx.audit.read_text()
+
+
+def test_a_panel_command_is_one_of_the_adapter(host: Host):
+    deploy(host, unit(allowed=["advisories"]))
+    with pytest.raises(g.Refused, match="not a program of the adapter"):
+        g.handle(panel_request(argv=["other-tool"]), host.ctx)
+
+
+def test_a_panel_command_takes_no_variable_but_the_preview(host: Host):
+    with pytest.raises(ValueError, match="OPSTEND_PREVIEW"):
+        panel_request(env={"PASSWORD": "x"})
+
+
+def test_a_panel_command_that_takes_too_long_is_said_so(host: Host):
+    deploy(host, unit())
+    host.ctx.panel = lambda *_: g.Out(-9, "", "", timed_out=True)
+    assert g.handle(panel_request(), host.ctx)["timed_out"] is True
+
+
+def test_the_host_says_that_it_runs_panels(host: Host):
+    assert "panel" in g.handle(g.Request(action="probe"), host.ctx)["features"]
+
+
+def alive(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+# The command and a child of its own that has left its process group, as a daemon would.
+SPAWNS = (
+    "import subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+    " start_new_session=True)\n"
+    "print(child.pid, flush=True)\n"
+    "time.sleep(60)\n"
+)
+
+
+def test_a_panel_command_is_ended_with_its_children():
+    mark = f"OPSTEND_PANEL={uuid.uuid4().hex}"
+    argv = ["env", mark, sys.executable, "-c", SPAWNS]
+    started = time.monotonic()
+    out = g._run_panel(argv, None, 2, mark)
+    assert out.timed_out and time.monotonic() - started < 20
+    child = int(out.out.split()[0])
+    for _ in range(100):
+        if not alive(child):
+            break
+        time.sleep(0.05)
+    assert not alive(child)
+
+
+def test_a_panel_command_is_heard_only_up_to_the_limit():
+    argv = [sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"]
+    out = g._run_panel(argv, None, 30, "OPSTEND_PANEL=none")
+    assert len(out.out) == g.PANEL_MAX_OUTPUT and not out.timed_out
+
+
+def test_a_panel_command_reads_its_input():
+    argv = [sys.executable, "-c", "import sys; print(sys.stdin.read()); sys.exit(3)"]
+    out = g._run_panel(argv, b"given", 30, "OPSTEND_PANEL=none")
+    assert (out.code, out.out, out.timed_out) == (3, "given\n", False)

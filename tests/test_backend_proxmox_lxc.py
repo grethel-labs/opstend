@@ -375,3 +375,18 @@ def test_nothing_is_sent_where_no_file_is_missing() -> None:
     runner = Missing([])
     assert asyncio.run(BACKEND.mend_secrets(workload(), runner, Vault())) == []
     assert [request["action"] for _, request in runner.sent] == ["state"]
+
+
+def test_a_panel_command_that_ran_out_of_time_is_a_time_out() -> None:
+    runner = Recorder('{"code": -9, "stdout": "", "stderr": "", "timed_out": true}')
+    with pytest.raises(TimeoutError):
+        asyncio.run(BACKEND.run_one_off(runner, "notes-web", ["tool"], mode="panel", timeout=5))
+
+
+def test_a_panel_command_sends_its_variables() -> None:
+    runner = Recorder('{"code": 0, "stdout": "{}", "stderr": ""}')
+    env = {"OPSTEND_PREVIEW": "1"}
+    asyncio.run(BACKEND.run_one_off(runner, "notes-web", ["tool"], mode="panel", env=env))
+    assert runner.sent[0][1]["env"] == env
+    asyncio.run(BACKEND.run_one_off(runner, "notes-web", ["tool"]))
+    assert "env" not in runner.sent[1][1]  # an older host reads no unknown field
