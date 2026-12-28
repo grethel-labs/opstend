@@ -418,6 +418,15 @@ it.
 Those applications the job named run with its approval. One that had already failed, or that was installed after the approval, gets a job that waits for you. So does one whose settings, or
 anything else in its record that setting it up takes over, changed after the approval.
 
+**A move that was cut off while the leading node does not reach the new Proxmox VE machine**
+(the lead changed during the move, and the machine's network is only behind its server) is
+waited for five minutes; the job says until when. Then, for an application without data,
+OpsTend switches off the machine this move made, through the server's Proxmox VE API, sees
+that it is off, takes the application back to its old place and removes the machine. It
+switches off no other machine: its name, tag and notes must say that this job made it for
+this application. For an application with data nothing is switched off; the two offers,
+keep the new place or take it back, are made then.
+
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that
 reaches them directly); into a libvirt machine also with an address of its own, or where

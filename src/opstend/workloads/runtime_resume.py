@@ -123,13 +123,15 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     before, after = _sides(mark)
     notes: list[str] = []
     record = None
+    discard = False
     switched = ops.store.get("workload", mark.id).get("runtime", "")
     if _made(mark):
         if (
             mark.ran or not mark.since or switched != before.runtime
         ):  # it may hold data of its own: that stays
-            await _stop(ops, after, force=force)
-            if after.address:
+            if not mark.off:
+                await _stop(ops, after, force=force)
+            if after.address and not mark.off:
                 side = ops.side(after.host_id or "")[0]
                 await _address(side.runner, "remove", after.address, check=False)
             if after.guest and ops.guests is not None:
@@ -143,6 +145,8 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
                 )
                 notes.append(left)
                 record = _relocation(mark, relocate.State.LEFT, left)
+            elif after.guest:  # no data in it: it goes, or its name is taken for good
+                discard = True
         else:
             await _remove_new(ops, after)
     elif runtime_of(after) in VM_RUNTIMES:
@@ -165,6 +169,21 @@ async def go_back(ops: Any, mark: comeback.Mark, *, force: bool) -> None:
     before.i18n.pop("message", None)
     before.remember_texts("message")
     await ops._put(before)
+    if discard:  # only now that it runs again
+        try:
+            await _remove_new(ops, after)
+        except Exception as exc:
+            log.warning("the machine of %s stays: %s", before.id, exc)
+            left = tr(
+                "The virtual machine made for the move is still there on {host}. "
+                "“Clean up” removes it.",
+                host=name_of(ops.store, before.host_id or ""),
+            )
+            before.message = joined([why, *notes, left], " ")
+            before.i18n.pop("message", None)
+            before.remember_texts("message")
+            await ops._put(before)
+            record = _relocation(mark, relocate.State.LEFT, left)
     if record is not None:  # the leftover has its "Clean up"
         await _keep(ops, record)
 

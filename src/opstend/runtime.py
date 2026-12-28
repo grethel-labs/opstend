@@ -215,6 +215,7 @@ from opstend.workloads import (
     requirements,
     reviews,
     runtime_resume,
+    silent_machine,
     subscribed,
     transfer,
     upstream,
@@ -502,6 +503,7 @@ class Runtime:
         self.rebinding = asyncio.Lock()  # cluster.follow: the applications to set up again
         self.moved_lost = 0.0
         self.moved_searched = float("-inf")  # never: also right after a start
+        self.silent_since: dict[str, datetime] = {}  # moves waiting for a machine
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
@@ -3188,10 +3190,20 @@ class Runtime:
         made_machine.resume(self)
         waiting = self._interrupted()
         self._stuck = {j.id: self._stuck[j.id] for j in waiting if j.id in self._stuck}
+        self.silent_since = {
+            j.id: self.silent_since[j.id] for j in waiting if j.id in self.silent_since
+        }
+
+        async def held_still(job: Job) -> bool:
+            try:
+                said = await silent_machine.tend(self, job)
+            except Exception:
+                log.exception("job %s: its machine was not looked after", job.id)
+                said = None
+            return await self.engine.hold(job.id, said)
+
         # Asked together: a machine that does not answer delays no other job.
-        held = await asyncio.gather(
-            *(self.engine.hold(job.id) for job in waiting), return_exceptions=True
-        )
+        held = await asyncio.gather(*map(held_still, waiting), return_exceptions=True)
         for job, waits in zip(waiting, held, strict=True):
             try:
                 if isinstance(waits, BaseException):

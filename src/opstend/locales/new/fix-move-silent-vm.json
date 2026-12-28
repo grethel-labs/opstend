@@ -1,0 +1,26 @@
+{
+ "The virtual machine made for the move is still there on {host}. “Clean up” removes it.": {
+  "de": "Die für die Verlagerung angelegte virtuelle Maschine ist noch auf {host} vorhanden. „Aufräumen“ entfernt sie.",
+  "es": "La máquina virtual creada para el traslado sigue en {host}. «Limpiar» la elimina.",
+  "fr": "La machine virtuelle créée pour le déplacement est toujours sur {host}. « Nettoyer » la supprime.",
+  "it": "La macchina virtuale creata per lo spostamento è ancora su {host}. «Ripulisci» la rimuove."
+ },
+ "The virtual machine of {name} does not answer the leading node, and OpsTend could not switch it off and see that it is off. It is waited for.": {
+  "de": "Die virtuelle Maschine von {name} antwortet dem führenden Knoten nicht, und OpsTend konnte sie nicht ausschalten und als ausgeschaltet sehen. Es wird auf sie gewartet.",
+  "es": "La máquina virtual de {name} no responde al nodo principal y OpsTend no ha podido apagarla y comprobar que está apagada. Se sigue esperando.",
+  "fr": "La machine virtuelle de {name} ne répond pas au nœud principal et OpsTend n'a pas pu l'éteindre et constater qu'elle est éteinte. L'attente continue.",
+  "it": "La macchina virtuale di {name} non risponde al nodo principale e OpsTend non è riuscito a spegnerla e a verificare che sia spenta. Si continua ad attendere."
+ },
+ "The virtual machine of {name} does not answer the leading node. At {time} UTC OpsTend asks you where {name} is to run.": {
+  "de": "Die virtuelle Maschine von {name} antwortet dem führenden Knoten nicht. Um {time} UTC fragt OpsTend dich, wo {name} laufen soll.",
+  "es": "La máquina virtual de {name} no responde al nodo principal. A las {time} UTC OpsTend te preguntará dónde debe funcionar {name}.",
+  "fr": "La machine virtuelle de {name} ne répond pas au nœud principal. À {time} UTC, OpsTend vous demandera où {name} doit fonctionner.",
+  "it": "La macchina virtuale di {name} non risponde al nodo principale. Alle {time} UTC OpsTend ti chiederà dove deve funzionare {name}."
+ },
+ "The virtual machine of {name} does not answer the leading node. At {time} UTC OpsTend switches it off and takes {name} back to its old place.": {
+  "de": "Die virtuelle Maschine von {name} antwortet dem führenden Knoten nicht. Um {time} UTC schaltet OpsTend sie aus und bringt {name} an den alten Platz zurück.",
+  "es": "La máquina virtual de {name} no responde al nodo principal. A las {time} UTC OpsTend la apaga y devuelve {name} a su sitio anterior.",
+  "fr": "La machine virtuelle de {name} ne répond pas au nœud principal. À {time} UTC, OpsTend l'éteint et remet {name} à son ancienne place.",
+  "it": "La macchina virtuale di {name} non risponde al nodo principale. Alle {time} UTC OpsTend la spegne e riporta {name} al posto di prima."
+ }
+}

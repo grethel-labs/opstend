@@ -811,7 +811,27 @@ class Engine:
         nodes = [node for node in record["machines"] if not self.is_gone(node)]
         await asyncio.gather(*(sealed(node) for node in nodes))
 
-    async def hold(self, job_id: str) -> bool:
+    async def answers(self, job_id: str, node: str) -> bool:
+        """Whether `node` says what of a job runs on it. True too where the job ran
+        nothing there: there is nothing to wait for."""
+        record = self._record(job_id)
+        if not record or node not in record["machines"] or self.is_gone(node):
+            return True
+        if (runner := self.runner_of(node)) is None:
+            return False
+        try:
+            await runner.commands(record["key"], False)
+        except Exception:
+            return False
+        return True
+
+    async def forget_machine(self, job_id: str, node: str) -> None:
+        """Nothing of the job runs on `node` any more, or nobody waits for it."""
+        if record := self._record(job_id):
+            record["machines"].pop(node, None)
+            await self._keep(job_id, record)
+
+    async def hold(self, job_id: str, said: str | None = None) -> bool:
         """Before a job of an earlier leader is taken up: while a command of it may still
         run, it stays as it is and keeps its target."""
         job = self.get(job_id)
@@ -831,7 +851,7 @@ class Engine:
             job = self.get(job_id)  # it may have been ended while the machines were asked
             if job.state not in (JobState.RUNNING, JobState.VERIFYING):
                 return False
-            message = tr(
+            message = said or tr(
                 "A command from before the restart may still be running on a machine. "
                 "The target stays taken until it is gone."
             )

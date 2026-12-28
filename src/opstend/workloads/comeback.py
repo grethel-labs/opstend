@@ -83,6 +83,7 @@ class Mark(BaseModel):
     cleanup: bool = False  # only the copy a move left on the other host is still to go
     ran: bool = False  # the new copy may have run: its data stays
     ran_at: str = ""  # since when, for a change of the runtime
+    off: bool = False  # its new machine was switched off and seen off (`silent_machine`)
     # A change of the runtime (`resume`): until it is settled, the application is held.
     runtime_change: bool = False
     back: bool = False  # such a change on the way back to the runtime it came from
@@ -143,7 +144,8 @@ def _decide_runtime(mark: Mark, current: dict[str, Any] | None) -> Action:
     switched = current.get("runtime", "") != mark.before.get("runtime", "")
     if not mark.since:  # an earlier version noted too little to act by itself
         return Action.DROP if switched else Action.ASK
-    if not switched and not mark.back and mark.ran:
+    # A machine only switched off has nothing anybody could have written to keep.
+    if not switched and not mark.back and mark.ran and not mark.off:
         if datetime.now(UTC) - datetime.fromisoformat(mark.ran_at) > FRESH:
             return Action.ASK
     return Action.RUNTIME

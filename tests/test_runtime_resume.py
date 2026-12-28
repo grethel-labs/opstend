@@ -182,6 +182,37 @@ async def test_nothing_starts_while_the_new_copy_cannot_be_shown_to_be_stopped(m
     assert ("unmake", "server", False) in world.steps and world.running == {"linux:a"}
 
 
+async def test_a_machine_shown_to_be_off_is_not_asked_before_going_back(monkeypatch):
+    _store, world, found = change(monkeypatch, running=set(), ran=True, ran_min=30)
+    found = found.model_copy(update={"off": True})
+    assert comeback.decide(found, {"runtime": "", "state": "moving"}) == comeback.Action.RUNTIME
+    world.away = {"linux:vm"}
+    await runtime_resume.settle(world, found)
+    assert world.running == {"linux:a"} and ("stop", "linux:vm") not in world.steps
+
+
+@pytest.mark.parametrize("goes", [True, False], ids=["it goes", "it cannot be removed"])
+async def test_a_machine_without_data_does_not_keep_the_name_taken(monkeypatch, goes):
+    store, world, found = change(monkeypatch, running={"linux:vm"}, ran=True)
+    bare = {**found.after, "services": [{**s, "volumes": []} for s in found.after["services"]]}
+    found = found.model_copy(update={"after": {**bare, "guest": {"host": "linux:vm"}}})
+    world.shared = [] if goes else ["other"]
+    if not goes:
+
+        async def refuse(ops, after):
+            raise RuntimeError("no")
+
+        monkeypatch.setattr(runtime_resume, "_remove_new", refuse)
+        world.shared = []
+    await runtime_resume.settle(world, found)
+    assert world.running == {"linux:a"}
+    if goes:
+        assert "linux:vm" not in world.made and store.get(relocate.KIND, "notes") is None
+    else:
+        assert store.get(relocate.KIND, "notes")["state"] == "left"
+        assert "Clean up" in store.get("workload", "notes")["message"]
+
+
 async def test_a_switched_change_without_its_record_gets_one(monkeypatch):
     current = {"runtime": VM, "host_id": "linux:vm", "state": "running"}
     store, world, found = change(monkeypatch, running={"linux:vm"}, ran=True, current=current)

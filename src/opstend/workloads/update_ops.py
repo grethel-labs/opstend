@@ -953,6 +953,8 @@ class UpdateOps(BackupOps):
         # A change of the runtime may have made a new place on another computer (a VM).
         new = str(mark.after.get("host_id") or "") if mark.runtime_change else ""
         for host_id in dict.fromkeys(h for h in (mark.host_id, mark.other, new) if h):
+            if mark.off and host_id == new:
+                continue  # seen off by its server: nothing runs there
             if self._left(host_id):
                 answers.append(None)  # it cannot be shown any more: not waited for
                 continue
