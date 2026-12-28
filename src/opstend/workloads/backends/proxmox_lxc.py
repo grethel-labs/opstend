@@ -437,6 +437,11 @@ class ProxmoxLxcBackend:
     async def probe(self, runner: Runner) -> dict[str, Any]:
         return await self.call(runner, {"action": "probe"}, timeout=60)
 
+    async def suggest(self, runner: Runner) -> dict[str, Any]:
+        """Settings that would work on a server that is not set up yet; each free address
+        costs about a second of waiting for an answer."""
+        return await self.call(runner, {"action": "suggest"}, timeout=300)
+
     async def configure(self, runner: Runner, settings: dict[str, Any]) -> dict[str, Any]:
         return await self.call(runner, {"action": "configure", "settings": settings}, timeout=60)
 

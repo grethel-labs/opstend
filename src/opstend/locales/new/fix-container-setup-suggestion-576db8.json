@@ -1,0 +1,128 @@
+{
+ "Containers on this server are not set up yet. OpsTend can suggest the settings; you check and confirm them.": {
+  "de": "Container sind auf diesem Server noch nicht eingerichtet. OpsTend kann die Einstellungen vorschlagen; du prüfst und bestätigst sie.",
+  "es": "Los contenedores aún no están configurados en este servidor. OpsTend puede proponer los ajustes; tú los revisas y confirmas.",
+  "fr": "Les conteneurs ne sont pas encore configurés sur ce serveur. OpsTend peut proposer les réglages ; vous les vérifiez et les confirmez.",
+  "it": "I container non sono ancora configurati su questo server. OpsTend può proporre le impostazioni; tu le controlli e le confermi."
+ },
+ "First address for containers": {
+  "de": "Erste Adresse für Container",
+  "es": "Primera dirección para contenedores",
+  "fr": "Première adresse pour les conteneurs",
+  "it": "Primo indirizzo per i container"
+ },
+ "Last address for containers": {
+  "de": "Letzte Adresse für Container",
+  "es": "Última dirección para contenedores",
+  "fr": "Dernière adresse pour les conteneurs",
+  "it": "Ultimo indirizzo per i container"
+ },
+ "Looking at the server…": {
+  "de": "Der Server wird angesehen…",
+  "es": "Revisando el servidor…",
+  "fr": "Examen du serveur…",
+  "it": "Controllo del server…"
+ },
+ "Network bridge": {
+  "de": "Netzwerk-Bridge",
+  "es": "Puente de red",
+  "fr": "Pont réseau",
+  "it": "Bridge di rete"
+ },
+ "Network prefix": {
+  "de": "Netzpräfix",
+  "es": "Prefijo de red",
+  "fr": "Préfixe réseau",
+  "it": "Prefisso di rete"
+ },
+ "No storage for container disks has enough free space (at least 10 GB).": {
+  "de": "Kein Speicher für Container-Festplatten hat genug freien Platz (mindestens 10 GB).",
+  "es": "Ningún almacenamiento para discos de contenedores tiene espacio libre suficiente (al menos 10 GB).",
+  "fr": "Aucun stockage pour les disques de conteneurs n'a assez d'espace libre (au moins 10 Go).",
+  "it": "Nessuno spazio di archiviazione per i dischi dei container ha abbastanza spazio libero (almeno 10 GB)."
+ },
+ "No storage for container images has enough free space (at least 2 GB).": {
+  "de": "Kein Speicher für Container-Images hat genug freien Platz (mindestens 2 GB).",
+  "es": "Ningún almacenamiento para imágenes de contenedores tiene espacio libre suficiente (al menos 2 GB).",
+  "fr": "Aucun stockage pour les images de conteneurs n'a assez d'espace libre (au moins 2 Go).",
+  "it": "Nessuno spazio di archiviazione per le immagini dei container ha abbastanza spazio libero (almeno 2 GB)."
+ },
+ "Only an administrator may set this up.": {
+  "de": "Das darf nur ein Administrator einrichten.",
+  "es": "Solo un administrador puede configurarlo.",
+  "fr": "Seul un administrateur peut le configurer.",
+  "it": "Solo un amministratore può configurarlo."
+ },
+ "Open the Proxmox firewall": {
+  "de": "Proxmox-Firewall öffnen",
+  "es": "Abrir el cortafuegos de Proxmox",
+  "fr": "Ouvrir le pare-feu Proxmox",
+  "it": "Apri il firewall di Proxmox"
+ },
+ "OpsTend could not read the network of this server: it needs a bridge with an address and a gateway.": {
+  "de": "OpsTend konnte das Netz dieses Servers nicht lesen: Er braucht eine Bridge mit Adresse und Gateway.",
+  "es": "OpsTend no pudo leer la red de este servidor: necesita un puente con una dirección y una puerta de enlace.",
+  "fr": "OpsTend n'a pas pu lire le réseau de ce serveur : il lui faut un pont avec une adresse et une passerelle.",
+  "it": "OpsTend non è riuscito a leggere la rete di questo server: serve un bridge con un indirizzo e un gateway."
+ },
+ "OpsTend found no block of free addresses next to each other in the network of this server.": {
+  "de": "OpsTend hat im Netz dieses Servers keinen Block freier Adressen nebeneinander gefunden.",
+  "es": "OpsTend no encontró en la red de este servidor un bloque de direcciones libres consecutivas.",
+  "fr": "OpsTend n'a trouvé aucune plage d'adresses libres consécutives dans le réseau de ce serveur.",
+  "it": "OpsTend non ha trovato un blocco di indirizzi liberi consecutivi nella rete di questo server."
+ },
+ "OpsTend looks at this server's network and storages.": {
+  "de": "OpsTend sieht sich Netz und Speicher dieses Servers an.",
+  "es": "OpsTend revisa la red y los almacenamientos de este servidor.",
+  "fr": "OpsTend examine le réseau et les stockages de ce serveur.",
+  "it": "OpsTend controlla la rete e gli archivi di questo server."
+ },
+ "Set up containers": {
+  "de": "Container einrichten",
+  "es": "Configurar contenedores",
+  "fr": "Configurer les conteneurs",
+  "it": "Configura i container"
+ },
+ "Set up containers of applications on {host}: bridge {bridge}, addresses {first} to {last} with gateway {gateway}, disks on {storage}": {
+  "de": "Anwendungs-Container auf {host} einrichten: Bridge {bridge}, Adressen {first} bis {last} mit Gateway {gateway}, Festplatten auf {storage}",
+  "es": "Configurar los contenedores de aplicaciones en {host}: puente {bridge}, direcciones {first} a {last} con puerta de enlace {gateway}, discos en {storage}",
+  "fr": "Configurer les conteneurs d'applications sur {host} : pont {bridge}, adresses {first} à {last} avec la passerelle {gateway}, disques sur {storage}",
+  "it": "Configurare i container delle applicazioni su {host}: bridge {bridge}, indirizzi da {first} a {last} con gateway {gateway}, dischi su {storage}"
+ },
+ "Storage for container disks": {
+  "de": "Speicher für Container-Festplatten",
+  "es": "Almacenamiento para discos de contenedores",
+  "fr": "Stockage des disques de conteneurs",
+  "it": "Archiviazione per i dischi dei container"
+ },
+ "Suggest settings": {
+  "de": "Einstellungen vorschlagen",
+  "es": "Proponer ajustes",
+  "fr": "Proposer des réglages",
+  "it": "Proponi impostazioni"
+ },
+ "The Proxmox firewall of this server is off. Without it, a container is not shut off from your network.": {
+  "de": "Die Proxmox-Firewall dieses Servers ist aus. Ohne sie ist ein Container nicht von deinem Netz abgeschottet.",
+  "es": "El cortafuegos de Proxmox de este servidor está desactivado. Sin él, un contenedor no está aislado de tu red.",
+  "fr": "Le pare-feu Proxmox de ce serveur est désactivé. Sans lui, un conteneur n'est pas isolé de votre réseau.",
+  "it": "Il firewall di Proxmox di questo server è spento. Senza, un container non è isolato dalla tua rete."
+ },
+ "These addresses were free just now. Your router must not hand them out itself: keep them outside its DHCP range.": {
+  "de": "Diese Adressen waren gerade frei. Dein Router darf sie nicht selbst vergeben: Halte sie aus seinem DHCP-Bereich heraus.",
+  "es": "Estas direcciones estaban libres hace un momento. Tu router no debe repartirlas: déjalas fuera de su rango DHCP.",
+  "fr": "Ces adresses étaient libres à l'instant. Votre routeur ne doit pas les distribuer lui-même : laissez-les hors de sa plage DHCP.",
+  "it": "Questi indirizzi erano liberi poco fa. Il tuo router non deve assegnarli: tienili fuori dal suo intervallo DHCP."
+ },
+ "Update OpsTend on this server first, then ask again.": {
+  "de": "Aktualisiere zuerst OpsTend auf diesem Server und frage dann erneut.",
+  "es": "Actualiza primero OpsTend en este servidor y vuelve a preguntar.",
+  "fr": "Mettez d'abord OpsTend à jour sur ce serveur, puis redemandez.",
+  "it": "Aggiorna prima OpsTend su questo server, poi chiedi di nuovo."
+ },
+ "Your role may not do this.": {
+  "de": "Deine Rolle darf das nicht.",
+  "es": "Tu rol no permite hacer esto.",
+  "fr": "Votre rôle ne permet pas de faire cela.",
+  "it": "Il tuo ruolo non consente di farlo."
+ }
+}

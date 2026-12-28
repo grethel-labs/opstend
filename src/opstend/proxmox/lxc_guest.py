@@ -500,6 +500,7 @@ class Request(BaseModel):
 
     action: Literal[
         "probe",
+        "suggest",
         "configure",
         "deploy",
         "power",
@@ -1957,11 +1958,106 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
             raise Refused(f"{unit}: {_stays_locked(vmid)}")
 
 
+# -- a suggestion for a server that is not set up yet (#1006) -------------------------------
+
+WANTED_ADDRESSES, FEWEST_ADDRESSES = 20, 5
+ADDRESSES_TRIED = 64  # each one that is free costs a second of waiting for an answer
+DISK_GB, IMAGES_GB = 10, 2  # what a storage must have free to be suggested
+
+
+class _AsText:
+    """This server as `core_guest`'s checks of an address look at it."""
+
+    def __init__(self, ctx: Ctx) -> None:
+        self._ctx, self.pve = ctx, ctx.pve
+
+    def run(self, argv: list[str], check: bool = True) -> str:
+        return self._ctx.run(argv, check=check).out
+
+
+def _free_block(server: Any, net: dict[str, Any]) -> list[str]:
+    """Addresses that follow each other and nobody has, from the upper end of the network,
+    where routers seldom hand any out. Each is looked at as a typed one is (#1019)."""
+    from opstend.proxmox import core_guest
+
+    network = ipaddress.IPv4Interface(f"{net['host']}/{net['prefix']}").network
+    taken = core_guest.guest_addresses(server) | {net["host"], net["gateway"]}
+    best: list[str] = []
+    run: list[str] = []
+    for n in range(1, min(ADDRESSES_TRIED, network.num_addresses - 2) + 1):
+        ip = str(network.broadcast_address - n)
+        if ip in taken or core_guest._answers(server, ip, net):
+            run = []
+            continue
+        run.append(ip)
+        if len(run) > len(best):
+            best = list(run)
+        if len(best) >= WANTED_ADDRESSES:
+            break
+    return best[::-1] if len(best) >= FEWEST_ADDRESSES else []
+
+
+def _roomiest(storages: list[dict[str, Any]], content: str, gb: int,
+              preferred: tuple[str, ...]) -> str:  # fmt: skip
+    fit = {
+        str(s["storage"]): int(s.get("avail", 0))
+        for s in storages
+        if s.get("active")
+        and content in str(s.get("content", "")).split(",")
+        and int(s.get("avail", 0)) >> 30 >= gb
+    }
+    named = next((n for n in preferred if n in fit), "")
+    return named or max(fit, key=lambda n: fit[n], default="")
+
+
+def suggest(ctx: Ctx) -> dict[str, Any]:
+    """Container settings that would work here, for a person to confirm. Nothing is changed.
+    `missing` says in codes why there is no suggestion."""
+    from opstend.proxmox import core_guest, directory_vm
+
+    server: Any = _AsText(ctx)
+    missing: list[str] = []
+    said = ctx.run(["pvesh", "get", f"/nodes/{ctx.node}/storage", "--output-format", "json"],
+                   check=False)  # fmt: skip
+    storages = json.loads(said.out or "[]")
+    disks = _roomiest(storages, "rootdir", DISK_GB, ("local-lvm", "local-zfs"))
+    images = _roomiest(storages, "vztmpl", IMAGES_GB, ("local",))
+    if not disks:
+        missing.append("disk_storage")
+    if not images:
+        missing.append("image_storage")
+    block: list[str] = []
+    try:
+        net = core_guest.host_network(server, "")
+    except core_guest.Refused:
+        net = {}
+        missing.append("network")
+    if net and not (net["gateway"] and 8 <= net["prefix"] <= 30):
+        missing.append("network")
+    elif net and not (block := _free_block(server, net)):
+        missing.append("addresses")
+    if missing:
+        return {"settings": None, "missing": missing}
+    try:
+        resolv = (ctx.etc / "resolv.conf").read_text()
+    except OSError:
+        resolv = ""
+    settings = Settings(
+        net=Net(bridge=net["bridge"], prefix=net["prefix"], gateway=net["gateway"],
+                first=block[0], last=block[-1],
+                nameservers=directory_vm.host_resolvers(lambda: resolv) or [net["gateway"]]),
+        storage=disks, template_storage=images, host_address=net["host"],
+    )  # fmt: skip
+    return {"settings": settings.checked().model_dump(mode="json"), "missing": []}
+
+
 def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
     ctx = ctx or real_ctx()
     req = req.checked()
     if req.action == "probe":
         return probe(ctx)
+    if req.action == "suggest":
+        return suggest(ctx)
     if req.action == "configure":
         if req.settings is None:
             raise ValueError("configure needs settings")
