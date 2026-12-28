@@ -1,6 +1,6 @@
 id: internxt-webdav
 name: Internxt WebDAV
-version: "1.1.1"
+version: "1.1.2"
 description: >-
   Internxt's own WebDAV server. It signs in to your Internxt account and offers the
   storage as a WebDAV location inside the fleet, as an alternative to the direct way
@@ -191,8 +191,8 @@ architectures: [amd64, arm64]
 notes:
   - >-
     If the check after installing fails, the reason is in the application's log, for
-    example a rejected sign-in. To correct the account data then, remove the application
-    with its data and install it again.
+    example a rejected sign-in. To correct the account data then, change it in the
+    application's settings: it is deployed again.
   - >-
     An alternative to the direct way under Settings, Storage, Internxt, which stays
     the recommended one. Here every copy passes the machine that runs this

@@ -33,6 +33,15 @@ import "./shop.css";
 type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean };
 
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
+/** For an application that did not install: a newer version of its adapter may be what it needs. */
+function NewerAdapter({ id, base, off, onUpdate }: { id: string; base: string; off: string | false | undefined; onUpdate: (version: string) => Promise<ActionResult> }) {
+  const t = useT();
+  const { data } = useData<{ adapter: { version: string; blocked: string } | null }>(`/api/workloads/${encodeURIComponent(id)}/updates`, []);
+  if (!data?.adapter || data.adapter.blocked) return null;
+  const version = data.adapter.version;
+  return <Button id={`${base}/actions/update-deploy`} name={t("Update and deploy again")} icon="refresh" effect="change" disabled={off} onPress={() => onUpdate(version)} />;
+}
+
 /** The one colour of an application's state, on this page. */
 const stateTone = (state: string): Tone => (state === "running" ? "ok" : state === "failed" ? "bad" : state === "stopped" || state === "expired" || state === "draft" ? "plain" : "info");
 const guestTone = (state: string): Tone => (state === "running" ? "ok" : state === "stopped" ? "plain" : "bad");
@@ -161,6 +170,7 @@ export function WorkloadDetail({ id }: { id: string }) {
             : <Button id={`${base}/actions/stop`} name={t("Stop")} icon="stop" effect="change" disabled={off} onPress={() => act("stop")} />}
           <Button id={`${base}/actions/restart`} name={t("Restart")} icon="refresh" effect="change" disabled={off} onPress={() => act("restart")} />
           {w.state === "failed" && !data.deploy_blocked && <Button id={`${base}/actions/deploy`} name={t("Deploy again")} icon="refresh" look="primary" effect="change" disabled={off} onPress={() => act("deploy")} />}
+          {w.state === "failed" && !data.deploy_blocked && <NewerAdapter id={w.id} base={base} off={off} onUpdate={(adapter) => act("update", { adapter })} />}
           {w.closed_off && <Button id={`${base}/actions/reopen`} name={t("Open again")} icon="shield" look="primary" effect="change" disabled={off} onPress={() => act("reopen")} />}
           <More>
             <Button id={`${base}/actions/test`} name={t("Run checks")} icon="check" small effect="change" disabled={off} onPress={() => act("test")} />
@@ -174,7 +184,7 @@ export function WorkloadDetail({ id }: { id: string }) {
         </fieldset>
       )}
       {!sandbox && isAdmin && data.adapter && <GeneratedSecrets workload={w.id} specs={data.adapter.settings} />}
-      {!sandbox && canAct && w.state === "running" && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
+      {!sandbox && canAct && (w.state === "running" || (w.state === "failed" && !data.deploy_blocked)) && data.adapter && <AppSettings key={JSON.stringify(w.settings)} workload={w.id} engine={(data.adapter.provides ?? []).includes("ai-engine")} specs={data.adapter.settings} values={w.settings} onStart={flow.start} />}
       {canAct && ["running", "testing"].includes(w.state) && data.adapter && <AppCommands actions={(data.adapter.actions ?? []).filter((a) => !inPanel(a))} onAction={act} />}
 
       <NetworkFlow base={base} workload={w} lines={data.isolation} hostAddress={data.host?.address ?? null} onChange={canAct ? () => { setNet(w.network); setConns(w.connections); setEditNet(true); } : undefined} />

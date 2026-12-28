@@ -117,10 +117,15 @@ def twice(rules: list[PathRule]) -> str | None:
 
 def old_nodes(store: Store) -> list[str]:
     """Nodes whose entry would leave the rules out."""
+    from opstend.workloads import holdback
+
+    resting = holdback.asleep(store)
     return sorted(
         str(n.get("name") or n["id"])
         for n in store.list("node")
-        if n.get("state") != "left" and FEATURE not in (n.get("features") or [])
+        if n.get("state") != "left"
+        and FEATURE not in (n.get("features") or [])
+        and n.get("name") not in resting
     )
 
 
