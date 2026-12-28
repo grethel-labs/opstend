@@ -16,6 +16,7 @@ By hand, without OpsTend:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -130,10 +131,8 @@ def _off(root: Path, run: Run) -> None:
     for name in [CONFIG, RANKER, *FILES]:
         (root / name).unlink(missing_ok=True)
     for folder in [RANKER.rpartition("/")[0], *(f"{UNITS}/{s}.d" for s in SERVICES)]:
-        try:
+        with contextlib.suppress(OSError):  # not empty, or not there
             (root / folder).rmdir()
-        except OSError:  # not empty, or not there
-            pass
     run(["/usr/bin/systemctl", "daemon-reload"])
 
 
