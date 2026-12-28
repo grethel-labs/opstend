@@ -418,6 +418,9 @@ it.
 Those applications the job named run with its approval. One that had already failed, or that was installed after the approval, gets a job that waits for you. So does one whose settings, or
 anything else in its record that setting it up takes over, changed after the approval.
 
+A move into a virtual machine says in its job which voting nodes do not reach the new machine:
+while one of them leads, OpsTend cannot manage the application in it.
+
 **A move that was cut off while the leading node does not reach the new Proxmox VE machine**
 (the lead changed during the move, and the machine's network is only behind its server) is
 waited for five minutes; the job says until when. Then, for an application without data,

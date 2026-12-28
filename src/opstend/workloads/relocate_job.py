@@ -189,6 +189,20 @@ async def over(write: comeback.Write, workload_id: str) -> None:
         await comeback.release(write, workload_id)
 
 
+async def out_of_reach_text(rt: Runtime, node_id: str, name: str) -> str:
+    """Said by a move into a virtual machine: which voting nodes do not reach it."""
+    from opstend.cluster import reach_probe
+
+    if not (blind := await reach_probe.not_from(rt, node_id)):
+        return ""
+    return tr(
+        "{nodes} cannot reach the new virtual machine. While one of them leads, OpsTend "
+        "cannot manage {name}.",
+        nodes=", ".join(blind),
+        name=name,
+    )
+
+
 def _guest_hooks(rt: Runtime, target: relocate.Target, server_host: str) -> None:
     """A VM runtime: the guest is made first (it joins the fleet as a host without a vote),
     and from then on the new place is that host."""
@@ -335,10 +349,16 @@ class Relocate:
         async def say(text: str) -> None:
             ctx.log(text)
 
+        notes: list[str] = []
+
         async def placed(host: str) -> None:
             if new := getattr(target, "workload", None):  # by now with its VM, if any
                 await comeback.made(rt.write, rt.store, w.id, new.model_dump(mode="json"))
             await secretstore.makes_ready(rt, ctx.job.id, w.id, host)
+            if (new := getattr(target, "workload", None)) and new.guest:
+                if blind := await out_of_reach_text(rt, str(new.guest.get("node")), new.name):
+                    ctx.log(blind)
+                    notes.append(blind)
 
         new = "" if runtime == backends.DEFAULT_RUNTIME else runtime
         days = self._days(params)
@@ -385,7 +405,8 @@ class Relocate:
             {"op": "put", "kind": relocate.KIND, "id": w.id, "data": result.model_dump(mode="json")}
         )
         await over(rt.write, w.id)
-        return {"workload": w.id, "runtime": runtime, "state": result.state}
+        said = {NOTE: joined(notes, " ")} if notes else {}
+        return {"workload": w.id, "runtime": runtime, "state": result.state, **said}
 
     async def _save(self, doc: dict[str, Any]) -> None:
         await self.rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})

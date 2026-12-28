@@ -22,5 +22,11 @@
   "es": "La máquina virtual de {name} no responde al nodo principal. A las {time} UTC OpsTend la apaga y devuelve {name} a su sitio anterior.",
   "fr": "La machine virtuelle de {name} ne répond pas au nœud principal. À {time} UTC, OpsTend l'éteint et remet {name} à son ancienne place.",
   "it": "La macchina virtuale di {name} non risponde al nodo principale. Alle {time} UTC OpsTend la spegne e riporta {name} al posto di prima."
+ },
+ "{nodes} cannot reach the new virtual machine. While one of them leads, OpsTend cannot manage {name}.": {
+  "de": "{nodes} erreicht die neue virtuelle Maschine nicht. Solange einer dieser Knoten führt, kann OpsTend {name} nicht verwalten.",
+  "es": "{nodes} no llega a la nueva máquina virtual. Mientras uno de ellos lidere, OpsTend no puede gestionar {name}.",
+  "fr": "{nodes} n'atteint pas la nouvelle machine virtuelle. Tant que l'un d'eux dirige, OpsTend ne peut pas gérer {name}.",
+  "it": "{nodes} non raggiunge la nuova macchina virtuale. Finché uno di essi è il nodo principale, OpsTend non può gestire {name}."
  }
 }
