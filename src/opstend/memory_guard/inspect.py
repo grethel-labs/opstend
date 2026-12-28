@@ -37,7 +37,7 @@ def _scripts(root: Path) -> list[Path]:
 
 
 def _ours(path: Path) -> bool:
-    return path.name.startswith("opstend") or path.parent.name.startswith("opstend")
+    return any(p.startswith("opstend") for p in (path.name, path.parent.name))
 
 
 def _adjusts(root: Path) -> list[str]:
@@ -89,6 +89,8 @@ def _earlyoom(root: Path) -> dict[str, Any]:
 def inspect(root: Path = Path("/")) -> dict[str, Any]:
     return {
         "format": 1,
+        # OpsTend's own order is switched on here.
+        "ours": (root / "etc/opstend/memory-guard.json").is_file(),
         "earlyoom": _earlyoom(root),
         "writers": _adjusts(root),
         "slices": _slices(root),
