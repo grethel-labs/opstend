@@ -37,6 +37,7 @@ from opstend.cluster import (
     certificates,
     datakey,
     guest_probe,
+    moved,
     reports,
     views,
     webauthority,
@@ -601,6 +602,15 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
     def speaks_for_itself(request: Request, named: str) -> None:
         if caller(request).node_id != named:
             raise HTTPException(403, "a node speaks only for itself")
+
+    @app.post(moved.PATH)
+    async def moved_node(body: dict[str, Any], request: Request) -> dict[str, str]:
+        """A node is reached at another address than the fleet has (see `moved`)."""
+        source = request.client.host if request.client else ""
+        try:
+            return await moved.receive(rt, caller(request).node_id, source, body)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
 
     @app.post("/cluster/raft/pre-vote")
     async def pre_vote(body: dict[str, Any], request: Request) -> dict[str, Any]:

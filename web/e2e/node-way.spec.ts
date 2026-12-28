@@ -24,3 +24,16 @@ for (const [open, text] of [
     await expect(notice.getByRole("button")).toHaveCount(open ? 1 : 0);
   });
 }
+
+test("the cluster page says where an ordinary node has moved to", async ({ page }) => {
+  const text = "node2 now has the address 192.0.2.7: approve the job to follow it.";
+  await page.route("**/api/cluster", async (route) => {
+    const response = await route.fetch();
+    const cluster = await response.json();
+    cluster.nodes.push({ ...cluster.nodes[0], id: "node-moved", name: "node2", voter: false, labels: {} });
+    await route.fulfill({ json: cluster });
+  });
+  await page.route("**/api/cluster/nodes/node-moved/port", (route) => route.fulfill({ json: { text, open: false } }));
+  await settled(page, "/cluster");
+  await expect(page.getByTestId("node-way")).toContainText(text);
+});

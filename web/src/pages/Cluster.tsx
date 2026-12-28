@@ -93,7 +93,7 @@ export function Cluster() {
             inside={rolesOf(n).map((r) => ({ key: r, name: r }))} />
         ))}
       </div>
-      {isAdmin && nodes.filter((n) => n.labels.role === "guest-vm").map((n) => <NodeWay key={n.id} node={n.id} start={flow.start} />)}
+      {isAdmin && nodes.map((n) => <NodeWay key={n.id} node={n.id} start={flow.start} />)}
       <Section id="cluster/table" name={t("Nodes")} flush>
         <Table id="cluster/nodes" name={t("Nodes")} items={nodes} idOf={(n) => n.id} nameOf={(n) => n.name} columns={columns} />
       </Section>

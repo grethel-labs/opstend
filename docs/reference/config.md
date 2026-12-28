@@ -104,6 +104,7 @@ zorec:
 | `join_token_file` | string | `"/etc/opstend/secrets/join-token"` | A connection code here makes a fresh node join at start. The user of the service (`opstend`) must be able to read the file (the installer makes it that user's, mode 0600); otherwise a fresh node does not start |
 | `renew_within_days` | integer |  | Renew this node's certificate this many days before it ends (default 30–39); 90 renews at once |
 | `post_quantum` | `required` \\| `preferred` | `"required"` | Key exchange between nodes: `required` accepts only the post-quantum hybrid group X25519MLKEM768 (enforced where the node's Python can choose TLS groups, 3.15 and later); `preferred` also accepts classical groups, for a node whose OpenSSL lacks the hybrid one |
+| `search_moved_nodes` | boolean | `true` | A node that has no leader and reaches no other node looks for them on the cluster port of its own private network (at most a /22), after a router change for example |
 
 ## DirectoryConfig
 

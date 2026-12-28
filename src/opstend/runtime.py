@@ -71,6 +71,7 @@ from opstend.cluster import (
     follow,
     guest_probe,
     lent_votes,
+    moved,
     own_address,
     placement,
     quorum,
@@ -488,6 +489,16 @@ class Runtime:
         self.doors = guest_door.Doors()
         self.own_address_note: dict[str, str] = {}  # cluster.own_address
         self.own_moved: tuple[str, float] = ("", 0.0)  # cluster.follow.own: what, since
+        # cluster.moved: what a moved node was told; on the leader what was reported
+        # (address, first, last) and why a node is not followed (why, address, when);
+        # the search's times.
+        self.moved_note: dict[str, str] = {}
+        self.moved_reports: dict[str, tuple[str, float, float]] = {}
+        self.moved_why: dict[str, tuple[str, str, float]] = {}
+        self.moved_deciding = asyncio.Lock()
+        self.rebinding = asyncio.Lock()  # cluster.follow: the applications to set up again
+        self.moved_lost = 0.0
+        self.moved_searched = float("-inf")  # never: also right after a start
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
@@ -1268,7 +1279,7 @@ class Runtime:
     async def _forward_indexed(self, path: str, body: dict[str, Any]) -> tuple[Any, int | None]:
         """Send a write or heartbeat to the current leader over mutual TLS."""
         leader = self.raft.leader_id
-        peers = json.loads(self.store.meta("peers") or "{}")
+        peers = moved.peers(self)
         if not leader or leader not in peers or self.identity is None:
             raise NotLeader(leader)
         async with httpx.AsyncClient(verify=self.identity.client_context(leader), timeout=10) as c:
@@ -1396,6 +1407,14 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.own, self), 60.0)))
+            again = partial(follow.rebind, self)
+            self._tasks.append(asyncio.create_task(self._loop(again, 20.0)))
+            look = partial(moved.tick, self)
+            self._tasks.append(
+                asyncio.create_task(
+                    self._loop(look, moved.EVERY, leader_only=False, without_leader=True)
+                )
+            )
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
@@ -1508,10 +1527,7 @@ class Runtime:
         """Followers report to the leader; the leader refreshes the peer list for Raft."""
         while True:
             try:
-                peers = {
-                    **json.loads(self.store.meta("peers") or "{}"),
-                    **self.config.cluster.peers,
-                }
+                peers = moved.peers(self)
                 if isinstance(self.raft.transport, HttpTransport):
                     self.raft.transport.peers = peers
                 # Nodes that live from views are not part of the consensus.
@@ -4292,6 +4308,7 @@ class Runtime:
         if not scope:
             return
         self._tell_reach()
+        own_address.report(self)
         snapshot = await self.integrations.collect_own()
         me = self.store.get("node", self.config.node.id) or {}
         labels = me.get("labels", self.config.node.labels)
