@@ -3465,6 +3465,7 @@ class DemoBackend:
             return {}
         if action == memory_guard.ACTION:
             await self._wait()
+            s.put(memory_guard.SWITCHED, p["host"], {"on": bool(p["on"]), "at": time.time()})
             for f in s.list("finding"):
                 if f["target"] == p["host"] and f.get("action") == action:
                     s.delete("finding", f["id"])
@@ -4054,6 +4055,7 @@ class LiveBackend:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
         await memory_guard.switch(machine.runner, self.store, on, name)
+        self.store.put(memory_guard.SWITCHED, host_id, {"on": on, "at": time.time()})
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)

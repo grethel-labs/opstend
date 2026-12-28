@@ -51,3 +51,13 @@ def test_the_demo_shows_the_planned_order_and_what_is_there(client) -> None:  # 
     found = client.get(f"/api/hosts/{host['id']}/memory").json()
     assert found["would"][0]["name"] == "mail-server"
     assert found["found"]["slices"][0]["name"] == "ai.slice"
+
+
+def test_the_order_is_offered_only_where_nothing_else_sets_one() -> None:
+    there = {"systemd": True, "ours": False, "writers": [], "earlyoom": {"settings": None}}
+    assert memory_api.switchable(there)["can"]
+    assert not memory_api.switchable({**there, "writers": ["/etc/cron.d/x"]})["can"]
+    assert not memory_api.switchable({**there, "earlyoom": {"settings": "-m 5"}})["can"]
+    assert not memory_api.switchable({**there, "systemd": False})["can"]
+    assert memory_api.switchable({**there, "ours": True, "writers": ["x"]})["can"]
+    assert memory_api.switchable(None) is None

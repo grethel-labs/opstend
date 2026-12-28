@@ -12,6 +12,7 @@ By hand, without OpsTend:
     rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \\
       /etc/systemd/system/opstend-memory-rank.{service,timer} \\
       /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+    systemctl daemon-reload
 """
 
 from __future__ import annotations

@@ -80,8 +80,8 @@ positional arguments:
     core-guest          OpsTend's own container on this Proxmox VE server: make it, move
                         the controller into it, take the move back (JSON on stdin, root)
     memory-facts        say who holds the memory of this host (reads only; root)
-    memory-guard-apply  say what already guards the memory of this host (reads only;
-                        root)
+    memory-guard-apply  what the kernel ends first on this host: look, switch on or off
+                        (JSON on stdin, root)
     lxc-guest           containers of applications on this Proxmox VE server: make,
                         start, stop, check and remove them (JSON on stdin, root)
     directory-serve     install or check FreeIPA in the Directory's own VM (JSON on
@@ -527,11 +527,11 @@ options:
 ## `opstend memory-guard-apply`
 
 ```text
-usage: opstend memory-guard-apply [-h] --inspect
+usage: opstend memory-guard-apply [-h] [--inspect]
 
 options:
   -h, --help  show this help message and exit
-  --inspect   only look
+  --inspect   only look, write nothing
 ```
 
 ## `opstend lxc-guest`

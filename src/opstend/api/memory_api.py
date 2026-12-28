@@ -11,6 +11,8 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
 from opstend.memory_guard import classes
+from opstend.memory_guard.apply import TUNED
+from opstend.memory_guard.job import SWITCHED
 from opstend.workloads.backups import SANDBOX
 from opstend.workloads.plan import OPSTEND
 
@@ -42,8 +44,18 @@ async def facts_of(
     return found if isinstance(found, dict) and found.get("format") == 1 else None
 
 
+def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What is there, and whether OpsTend can switch its order on or off."""
+    if found is None:
+        return None
+    ours = bool(found.get("ours"))
+    tuned = (found.get("earlyoom") or {}).get("settings") or ""
+    taken = bool(found.get("writers")) or bool(TUNED.search(tuned))
+    return {**found, "ours": ours, "can": ours or (bool(found.get("systemd")) and not taken)}
+
+
 def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
-    kept: dict[str, tuple[float, dict[str, Any]]] = {}
+    kept: dict[str, tuple[float, Any, dict[str, Any]]] = {}
 
     @app.get("/api/hosts/{host_id}/memory")
     async def memory(host_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
@@ -53,7 +65,9 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         if not any(h.id == host_id for h in rt.fleet().hosts()):
             raise HTTPException(404, tr("Host not found"))
         before = kept.get(host_id)
-        facts = before[1] if before and time.monotonic() - before[0] < KEPT_S else None
+        switched = rt.store.get(SWITCHED, host_id)
+        fresh = before and time.monotonic() - before[0] < KEPT_S and before[1] == switched
+        facts = before[2] if before and fresh else None
         if facts is None:
             if rt.demo:
                 from opstend.demo import memory as demo
@@ -68,9 +82,13 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                         "with this version of OpsTend or a newer one."
                     )
                 )
-            found = demo.found() if rt.demo else await facts_of(rt, host_id, INSPECT)
-            facts = {**facts, "found": found}
-            kept[host_id] = (time.monotonic(), facts)
+            found = (
+                demo.found(host_id, bool((switched or {}).get("on")))
+                if rt.demo
+                else await facts_of(rt, host_id, INSPECT)
+            )
+            facts = {**facts, "found": switchable(found)}
+            kept[host_id] = (time.monotonic(), switched, facts)
         fleet = classes.known(
             rt.store.list("workload"), rt.store.list(SANDBOX), rt.store.list("node")
         )

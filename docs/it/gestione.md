@@ -54,7 +54,24 @@ La pagina di una macchina Linux dove gira l'agente di OpsTend mostra chi occupa 
 
 La pagina mostra anche in anticipo che cosa verrebbe terminato per primo con l'ordine di OpsTend, e nomina ciò che protegge già la macchina (impostazioni di earlyoom, unità e script che fissano l'ordine, limiti sugli slice).
 
-È solo una visualizzazione. Sulla macchina non cambia nulla, e OpsTend non decide ancora che cosa terminare per primo ([progetto, in inglese](../design-memory-guard.md)). Le righe di comando non vengono lette. Ciò che OpsTend non riesce a leggere è indicato come non noto.
+Guardare non cambia nulla sulla macchina. Le righe di comando non vengono lette. Ciò che OpsTend non riesce a leggere è indicato come non noto ([progetto, in inglese](../design-memory-guard.md)).
+
+### Impostare l'ordine
+
+**Impostare l'ordine di OpsTend** nella pagina (e il lavoro che OpsTend propone una volta per macchina tra i rilievi) stabilisce che cosa il kernel termina per primo quando la memoria finisce: i servizi necessari per ultimi, poi la produzione, i computer delle persone, ciò che OpsTend non conosce (resta come lo ha il kernel), il lavoro di prova, e per primo il lavoro usa e getta. Il lavoro aspetta sempre una persona, anche con l'approvazione automatica. Se rifiutato, non viene riproposto. Annulla, o **Togliere l'ordine di OpsTend**, rimette i valori di prima.
+
+Una macchina in cui una unit, uno script o le impostazioni di earlyoom stabiliscono già un ordine del genere viene lasciata com'è, così come una senza systemd.
+
+Sulla macchina vengono scritti `/etc/opstend/memory-guard.json`, un piccolo programma in `/usr/local/lib/opstend-memory-guard/` che un timer esegue ogni 30 secondi, e un drop-in per i servizi di OpsTend. Il timer non ha bisogno né dell'agente né di OpsTend, quindi l'ordine resta anche senza di loro. Per toglierlo a mano:
+
+```sh
+sudo systemctl disable --now opstend-memory-rank.timer
+sudo /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
+sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
+  /etc/systemd/system/opstend-memory-rank.{service,timer} \
+  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+sudo systemctl daemon-reload
+```
 
 ## Certificati
 

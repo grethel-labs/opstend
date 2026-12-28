@@ -12,6 +12,8 @@ from opstend.workloads.backups import SANDBOX
 from opstend.workloads.plan import OPSTEND
 
 ACTION = "host.memory_guard"
+# When it was last switched on a host, so the page reads the host again at once.
+SWITCHED = "memory_order"
 COMMAND = [OPSTEND, "memory-guard-apply"]
 
 

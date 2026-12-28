@@ -2,8 +2,10 @@
 // what the kernel would end first today, and what it ended. Read once when the page opens;
 // nothing on the machine is changed. Names in it are chosen by others and shown as text.
 import { useState } from "react";
+import { api, type Job } from "../api";
 import { Button, List, Section, Table, Text } from "../elements";
-import { gb, useData, useLang, useT, useTn, when } from "../lib";
+import { gb, useCan, useData, useLang, useT, useTn, when } from "../lib";
+import { useJobFlow } from "./jobFlow";
 import "./hostmemory.css";
 
 type Class = "opstend" | "system" | "production" | "people" | "unknown" | "test" | "throwaway";
@@ -13,6 +15,10 @@ type Found = {
   earlyoom: { installed: boolean; settings: string | null };
   writers: string[];
   slices: { name: string; high: string | null; max: string | null }[];
+  /** OpsTend's order is set here. */
+  ours: boolean;
+  /** OpsTend can switch its order on or off here. */
+  can: boolean;
 };
 type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
 export type Memory =
@@ -38,6 +44,8 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const lang = useLang();
   const { data } = useData<Memory>(`/api/hosts/${encodeURIComponent(hostId)}/memory`, []);
   const [all, setAll] = useState(false);
+  const canAct = useCan("operator");
+  const flow = useJobFlow();
   if (!data) return null;
   const title = t("Who holds the memory");
   if (!data.known)
@@ -69,6 +77,9 @@ export function HostMemory({ hostId }: { hostId: string }) {
     ...(data.found?.writers ?? []).map((path) => t("{path} sets what is ended first", { path })),
     ...(data.found?.slices ?? []).map((s) => t("{name} has a memory limit ({high} / {max})", { name: s.name, high: s.high ?? "–", max: s.max ?? "–" })),
   ].filter((line): line is string => !!line);
+  const set = !!data.found?.ours;
+  const change = (on: boolean, title: string) =>
+    flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: { host: hostId, on } }] }));
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
     <Section id="host/memory" name={title} flush>
@@ -94,7 +105,22 @@ export function HostMemory({ hostId }: { hostId: string }) {
       )}
       <div className="item">
         <b>{t("What the kernel would end first today")}</b>
-        <span className="muted small">{t("This is how the machine is set now. OpsTend does not change this order yet.")}</span>
+        <span className="muted small">
+          {set
+            ? t("OpsTend's order is set here and applied again every 30 seconds.")
+            : t("This is how the machine is set now. OpsTend's order is not set here.")}
+        </span>
+        {data.found && !data.found.can && !set && <span className="muted small">{t("OpsTend cannot take over what is already set up here yet.")}</span>}
+        {canAct && data.found?.can && (
+          <div>
+            {set ? (
+              <Button id="host/memory/order/off" name={t("Take OpsTend's order away")} effect="change" onPress={() => change(false, t("Take OpsTend's memory order away"))} />
+            ) : (
+              <Button id="host/memory/order/on" name={t("Set OpsTend's order")} effect="change" onPress={() => change(true, t("Set OpsTend's memory order"))} />
+            )}
+          </div>
+        )}
+        {flow.dialog}
       </div>
       <Table
         id="host/memory/order" name={t("What the kernel would end first today")}
@@ -116,7 +142,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
       {guards && (
         <div className="item"><Text id="host/memory/guards" name={title}>{t("Also watching the memory here, not set up by OpsTend: {names}", { names: guards })}</Text></div>
       )}
-      {data.would && (
+      {data.would && !set && (
         <>
           <div className="item">
             <b>{t("With OpsTend's order, ended first would be")}</b>
