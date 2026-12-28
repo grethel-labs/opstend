@@ -1235,6 +1235,37 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     return _compared(want.digests()) != _compared(applied(store))
 
 
+def _unmet(store: Store, adapters: dict[str, Any], about: str | None) -> list[str]:
+    """What the hosts and entries were not given as wanted, by name. With `about`, only
+    what that publication needs: every entry, the hosts its own rules are on, its
+    forwarders and, where it takes one, the way through the VPN."""
+    want = desired(store, adapters)
+    planned, was = _compared(want.digests()), _compared(applied(store))
+    own = desired(store, adapters, only=about) if about else None
+    entry_hosts = {e.host_id for e in entries(store, adapters)}
+    hosts = None if own is None else {*own.rules, *own.forwards, *entry_hosts}
+
+    def differing(part: str) -> list[str]:
+        new, old = planned.get(part) or {}, was.get(part) or {}
+        return sorted(k for k in {*new, *old} if new.get(k) != old.get(k))
+
+    out = {name_of(store, h) for part in ("hosts", "forwards") for h in differing(part)
+           if hosts is None or h in hosts}  # fmt: skip
+    ids = {*differing("configs"), *differing("links")}
+    if planned.get("confirmed") != was.get("confirmed"):
+        ids |= {e.id for e in entries(store, adapters)}
+    out |= {str((store.get("workload", i) or {}).get("name") or i) for i in ids}
+    forwarders = None if own is None else set(own.forwarders)
+    open_keys = {*differing("forwarders"), *passed.unfinished(store, want.forwarders)}
+    out |= {name_of(store, k.partition("/")[0]) for k in open_keys
+            if forwarders is None or k in forwarders}  # fmt: skip
+    if planned.get("passages") != was.get("passages") and (
+        own is None or own.passages or own.udp_passages
+    ):
+        out.add("VPN")
+    return sorted(out)
+
+
 def serves(store: Store) -> dict[str, list[str]]:
     """Entry -> the names it may serve, as far as its own answers say."""
     try:
@@ -2024,7 +2055,8 @@ async def _sync(
     for part in ("forwards", "forwarders"):
         if digests.get(part) == {}:
             del digests[part]
-    if _compared(digests) != _compared(was):
+    # Against the record as it is now: sending took out what was about to be confirmed.
+    if _compared(digests) != _compared(applied(ctx.store)):
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
         await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})
@@ -3195,11 +3227,24 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in (
-        "entry.apply", "entry.release", "publication.sign_in", "publication.access",
-        "publication.paths",
-    ):  # fmt: skip
-        return action == "entry.release" or not stale(ctx.store, adapters)
+    if action == "entry.release":
+        return True
+    if action in ("publication.sign_in", "publication.access", "publication.paths"):
+        # Only what this publication needs: a server that is away is not this job's.
+        if not entries(ctx.store, adapters) and not applied(ctx.store):
+            return True
+        return not _unmet(ctx.store, adapters, str(p["publication"]))
+    if action == "entry.apply":
+        if not stale(ctx.store, adapters):
+            return True
+        if not (unmet := _unmet(ctx.store, adapters, None)):
+            return False
+        raise EntryError(
+            tr(
+                "Not yet set on {hosts}; it is tried again until it is confirmed.",
+                hosts=", ".join(unmet),
+            )
+        )
     if action == "entry.guards":
         held = dict(guard.seen(ctx.store).get("guards") or {})
         added = dict(p.get("add") or {})

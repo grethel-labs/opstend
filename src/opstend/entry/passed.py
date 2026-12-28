@@ -52,14 +52,19 @@ def spec(ports: dict[int, guest_forward.Passed]) -> dict[str, Any]:
 Wanted = dict[str, dict[int, guest_forward.Passed]]  # "host/application" -> port -> what
 
 
+def unfinished(store: Store, wanted: Wanted) -> list[str]:
+    """What is noted and is to be taken away or was not finished."""
+    return [
+        k
+        for k, v in made(store).items()
+        if k not in wanted or v.get("ports") != spec(wanted[k]) or not v.get("address")
+    ]
+
+
 def pending(store: Store, wanted: Wanted) -> bool:
     """Whether something noted is to be taken away or was not finished. What was never
     started shows in what was applied."""
-    held = made(store)
-    return any(
-        k not in wanted or v.get("ports") != spec(wanted[k]) or not v.get("address")
-        for k, v in held.items()
-    )
+    return bool(unfinished(store, wanted))
 
 
 async def converge(ctx: Ctx, wanted: Wanted, look: str | None = None) -> dict[str, str]:

@@ -356,3 +356,27 @@ async def test_a_link_network_on_an_entry_that_is_away_stops_no_withdrawal_elsew
         await withdraw(w, p)
     assert w.stored(p["publication"])["state"] == "withdrawn"
     assert "other.example.org" not in w.hosts.per_host[EDGE], "the reachable entry let go"
+
+
+async def test_its_read_back_does_not_fail_for_the_forwarder_of_another_application():
+    w = await unfinished_elsewhere()
+    p = (await w.publish(**OTHER))["p"]
+    for action, extra in (
+        ("publication.access", {"access": ["10.0.0.0/8"]}),
+        ("publication.paths", {"paths": []}),
+    ):
+        step = {**p, **extra}
+        result = await service.run(w.ctx, action, step)
+        assert await service.verify(w.ctx, action, step, result), action
+    with pytest.raises(service.EntryError, match="forwarding on"):
+        await service.run(w.ctx, "entry.apply", {})
+
+
+async def test_a_forwarder_left_unfinished_elsewhere_does_not_fail_the_read_back():
+    w = await unfinished_elsewhere()
+    p = (await w.publish(**OTHER))["p"]
+    await w.ctx.write({"op": "put", "kind": passed.MADE, "id": f"{HOME}/media",
+                       "data": {"key": f"{HOME}/media", "ports": {}, "address": None}})  # fmt: skip
+    step = {**p, "access": ["10.0.0.0/8"]}
+    result = await service.run(w.ctx, "publication.access", step)
+    assert await service.verify(w.ctx, "publication.access", step, result)
