@@ -12,6 +12,7 @@ export type EntryState = {
   entries: Entry[];
   can_add: boolean;
   stale: boolean;
+  lingering?: { name: string; entries: string[] }[];
   publications: number;
   hosts: { id: string; name: string; address: string }[];
   default_directory: string;
@@ -32,6 +33,7 @@ export type PublicEntryRow = {
   endpoint?: EndpointDoc; protocol?: Protocol; public_port?: number | null; target_name?: string;
   sign_in?: SignInState;
   paths?: PathRule[]; path_groups?: string[]; undecided_paths?: ClosedPath[];
+  still_served_by?: string[];
   upstream_https?: boolean; upstream_trust?: { check: string } | null; target_check?: string;
 };
 /** What a published name does with a path and everything below it. */

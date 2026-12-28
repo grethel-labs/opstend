@@ -46,7 +46,7 @@ def entry_only(
 
 
 def _wanted_rule(
-    rule: dict[str, Any], only: set[tuple[str, int]], sources: list[str]
+    rule: dict[str, Any], only: set[tuple[str, int]], sources: list[str], hold: bool = False
 ) -> dict[str, Any] | None:
     """What one rule of the guest should be; None when it is not one of ours to change. A
     rule a person narrowed or widened (a source of their own, several ports) stays theirs."""
@@ -59,7 +59,8 @@ def _wanted_rule(
         return None
     if port in only and sources:
         return {**rule, "source": ",".join(sources), "comment": ENTRY}
-    if rule["comment"] == ENTRY and port not in only:
+    # `hold`: an entry may still serve what is not published, so nothing opens yet.
+    if rule["comment"] == ENTRY and port not in only and not hold:
         return {**{k: v for k, v in rule.items() if k != "source"}, "comment": OPEN}
     return None
 
@@ -86,7 +87,12 @@ def _left(rules: list[dict[str, Any]], only: set[tuple[str, int]], vmid: int) ->
 
 
 async def set_rules(
-    pve: Proxmox, node: str, vmid: int, only: set[tuple[str, int]], sources: list[str]
+    pve: Proxmox,
+    node: str,
+    vmid: int,
+    only: set[tuple[str, int]],
+    sources: list[str],
+    hold: bool = False,
 ) -> list[str]:
     """Change OpsTend's rules for published ports in place, one at a time: each write names
     the state it was read from, so a rule somebody added meanwhile is never hit in its place.
@@ -100,7 +106,7 @@ async def set_rules(
         pending = [
             (row, rule, wanted)
             for row, rule in zip(rows, rules, strict=True)
-            if (wanted := _wanted_rule(rule, only, sources)) is not None and wanted != rule
+            if (wanted := _wanted_rule(rule, only, sources, hold)) is not None and wanted != rule
         ]
         if not pending:
             return _left(rules, only, vmid)
@@ -146,6 +152,7 @@ async def converge(
     declared: str,
     node: str,
     pve_of: Callable[[str, int], Awaitable[Proxmox]],
+    hold: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Make the rules of every container of `w` fit what is published. Gives (why the
     published ports are not kept to the entry although the rules say so, what else a person
@@ -176,7 +183,7 @@ async def converge(
                         vmid=vmid,
                     )
                 )
-        said += await set_rules(pve, node, vmid, ports, sources)
+        said += await set_rules(pve, node, vmid, ports, sources, hold)
         if ports and (reason := await switched_off(pve, node, vmid)):
             off.append(reason)
     return off, said
@@ -210,6 +217,7 @@ async def apply(
         declared,
         str(probe.get("node") or ""),
         backend.pve_of,
+        hold=bool(entry_service.lingering(store, adapters)),
     )
 
 
