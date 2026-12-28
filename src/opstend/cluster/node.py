@@ -74,6 +74,7 @@ from opstend.i18n import tr
 from opstend.logtext import one_line as _one_line
 from opstend.proxmox import firewall_reach
 from opstend.secrets import KEY_ID, DataKey, offer, open_sealed, seal_for
+from opstend.security import release
 from opstend.updates import selfupdate
 from opstend.workloads import backups, bootgate, copying, transfer
 
@@ -745,6 +746,11 @@ def cluster_app(rt: Runtime, connections: Connections) -> FastAPI:
         if rt.raft.role != Role.LEADER or not rt.raft.has_quorum:
             return {"leader": False}
         return {"leader": True, "apps": bootgate.moved_from(rt.store, caller(request).node_id)}
+
+    @app.get(release.PACKAGES)
+    async def packages() -> dict[str, Any]:
+        """Names and versions of the packages installed here, for the security scan."""
+        return release.own_inventory()
 
     @app.post("/cluster/self-update")
     async def self_update(body: dict[str, Any]) -> dict[str, Any]:

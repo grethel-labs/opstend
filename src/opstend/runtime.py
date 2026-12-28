@@ -159,7 +159,7 @@ from opstend.proxmox import firewall_job as pve_firewall_job
 from opstend.proxmox import firewall_left as pve_firewall_left
 from opstend.proxmox import on_node as pve_on_node
 from opstend.secrets import DataKey, MissingKey, Vault
-from opstend.security import candidates
+from opstend.security import candidates, release
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
 from opstend.selfmanage import computers, own_update, restarts, resume, start_check
@@ -263,6 +263,7 @@ FEATURES = [
     guest_door.FEATURE,
     guest_probe.FEATURE,
     reach_probe.FEATURE,
+    release.FEATURE,
     own_address.FEATURE,
     releases.FEATURE,
     views.FEATURE,

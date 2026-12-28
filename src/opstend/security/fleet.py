@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from opstend import i18n, vulndata
+from opstend.cluster.consensus import Role
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.core.store import Store
 from opstend.entry import service as entry_service
@@ -437,11 +438,10 @@ async def release_coverage(
 ) -> None:
     """Coverage of the OpsTend versions the nodes run and of the security services
     (opstend.security.release). What cannot be checked keeps its earlier findings."""
-    from opstend import __version__
-
     nodes = rt.store.list("node")
     try:
-        found = await release.check(nodes, service, own=(__version__, release.installed()))
+        have = await release.inventories(rt, nodes)
+        found = await release.check(nodes, service, inventories=have)
     except advisories.Unavailable:
         raise
     except Exception as exc:
@@ -680,6 +680,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
     """Scan the fleet, or only the hosts in `only`, and store the result."""
     now = datetime.now(UTC)
     before = state(rt.store)
+    led, term = rt.raft.role == Role.LEADER, rt.raft.term
     settings = vulndata.load(rt)
     if rt.demo:
         return await _demo(rt, settings, before, now)
@@ -732,6 +733,11 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         done.release["services"] = release.services(
             rt.store.list("workload"), dict(rt.adapters()), names, gaps
         )
+    if led and (rt.raft.role != Role.LEADER or rt.raft.term != term):
+        # The lead moved while this ran: the new leader scans again. Nothing of this pass
+        # is stored, and it stays unfinished.
+        log.warning("the lead moved during a security scan; its result is not kept")
+        return before
     previous = rt.store.list("finding")
     ranked = scanner.prioritize(done.findings, exposure(rt))
     if only is not None:

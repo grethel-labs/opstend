@@ -99,19 +99,21 @@ export function Security() {
       <Places findings={f} nameOf={nameOf} />
       {release.length > 0 && (
         <Section id="security/coverage" name={t("Coverage of the running OpsTend release and security services")}>
+          <p className="muted small">{t("Each node says itself which packages it has installed. This finds differences and mistakes; a node that was taken over can say anything.")}</p>
           <div data-testid="release-coverage">
             <List id="security/coverage/list" name={t("Coverage of the running OpsTend release and security services")} items={release} idOf={(r) => r.key} nameOf={(r) => r.name}>
               {({ version: v, service: s }) => v ? (
                 <div className="stack small wide-line">
                   <div className="row between">
                     <b>{t("OpsTend")} {v.version}</b>
-                    <State tone={v.evidence === "verified" ? "ok" : "warn"}>
+                    <State tone={v.evidence === "verified" && !v.not_compared?.length ? "ok" : "warn"}>
                       {v.evidence === "verified" ? t("evidence verified") : v.evidence === "mismatched" ? t("evidence does not match") : t("no evidence")}
                     </State>
                   </div>
                   <span className="muted">{t("Nodes")}: {v.nodes.join(", ")}{v.components > 0 && ` · ${tn("{count} component checked", "{count} components checked", v.components)}`}</span>
                   {v.reason && <span>{v.reason}</span>}
                   {v.mismatched.length > 0 && <span>{v.mismatched.join("; ")}</span>}
+                  {v.evidence !== "missing" && !!v.not_compared?.length && <span>{t("Installed packages not compared on: {nodes}", { nodes: v.not_compared.join(", ") })}</span>}
                 </div>
               ) : s && (
                 <div className="stack small wide-line">

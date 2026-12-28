@@ -1,0 +1,20 @@
+{
+ "Each node says itself which packages it has installed. This finds differences and mistakes; a node that was taken over can say anything.": {
+  "de": "Jeder Knoten gibt selbst an, welche Pakete bei ihm installiert sind. Das findet Abweichungen und Versehen; ein übernommener Knoten kann beliebige Angaben machen.",
+  "es": "Cada nodo indica por sí mismo qué paquetes tiene instalados. Esto detecta diferencias y errores; un nodo tomado por un atacante puede decir cualquier cosa.",
+  "fr": "Chaque nœud indique lui-même les paquets qu'il a installés. Cela révèle les écarts et les erreurs ; un nœud compromis peut déclarer n'importe quoi.",
+  "it": "Ogni nodo dichiara da sé quali pacchetti ha installato. Questo trova differenze ed errori; un nodo compromesso può dichiarare qualsiasi cosa."
+ },
+ "Installed packages differ from the release evidence of OpsTend {version}: {packages}": {
+  "de": "Installierte Pakete weichen vom Nachweis des Releases OpsTend {version} ab: {packages}",
+  "es": "Los paquetes instalados difieren de la evidencia de la versión OpsTend {version}: {packages}",
+  "fr": "Les paquets installés diffèrent des preuves de la version OpsTend {version} : {packages}",
+  "it": "I pacchetti installati differiscono dalle prove della versione OpsTend {version}: {packages}"
+ },
+ "Installed packages not compared on: {nodes}": {
+  "de": "Installierte Pakete nicht verglichen auf: {nodes}",
+  "es": "Paquetes instalados no comparados en: {nodes}",
+  "fr": "Paquets installés non comparés sur : {nodes}",
+  "it": "Pacchetti installati non confrontati su: {nodes}"
+ }
+}
