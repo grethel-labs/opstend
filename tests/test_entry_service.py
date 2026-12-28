@@ -1260,3 +1260,46 @@ async def test_a_stricter_change_that_fails_says_that_it_does_not_apply():
     world.hosts.broken = {"linux:far"}
     with pytest.raises(service.EntryError, match="still in force"):
         await service.run(world.ctx, "publication.access", {**PUB, "access": ["10.0.0.0/8"]})
+
+
+# --- #1023: entry and an application in a Proxmox container on one server -------------------
+
+
+def in_a_container(workload_id: str, host_id: str, forwarded: dict | None, **extra) -> dict:
+    doc = app(workload_id, host_id)
+    guest = {"address": "192.168.1.90"}
+    if forwarded:
+        guest["forwarded"] = forwarded
+    return {**doc, "runtime": "proxmox-lxc", "guest": guest, **extra}
+
+
+async def test_an_entry_beside_a_container_application_reaches_it_through_its_forwarder():
+    port = app("media", EDGE)["services"][0]["ports"][0]["container"]
+    world = World(entry(), in_a_container("media", EDGE, {"host": EDGE, "ports": [port]}))
+    await world.publish()
+    want = world.desired()
+    assert want.problems == {}
+    assert [r.upstream for r in want.routes["entry"]] == [f"media-in-{port}:{port}"]
+    assert EDGE not in want.rules or not want.rules[EDGE].reach, "no way past the server"
+    connected = [
+        a[-2:] for _, a, _ in world.hosts.calls if a[:3] == ["podman", "network", "connect"]
+    ]
+    assert ["opstend-link-entry-media", f"media-in-{port}"] in connected
+    (made,) = world.hosts.did("network", "create", "opstend-link-entry-media")
+    assert "--internal" in made and "opstend.link-to=media" in made
+
+
+@pytest.mark.parametrize(
+    ("forwarded", "said"),
+    [
+        (None, "cannot be published through an entry on the same server"),
+        ({"host": EDGE, "ports": [80], "way": "host"}, "cannot be published through an entry"),
+    ],
+)
+async def test_without_a_forwarder_to_join_publishing_says_so(forwarded, said):
+    if forwarded:
+        forwarded["ports"] = [app("media", EDGE)["services"][0]["ports"][0]["container"]]
+    world = World(entry(), in_a_container("media", EDGE, forwarded))
+    with pytest.raises(Exception, match=said):
+        await world.publish()
+    assert not world.hosts.did("network", "connect")

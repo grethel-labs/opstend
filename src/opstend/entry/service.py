@@ -47,6 +47,8 @@ from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
+from opstend.workloads import guest_forward
+from opstend.workloads.backends import publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Workload, WorkloadState
@@ -804,6 +806,23 @@ def _toward(
         )
 
 
+def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None:
+    """How an entry on `entry_host` reaches `w` beside it: the container `<id>-<this>` that
+    joins a network with it (the service's own, or for an application in a guest its
+    forwarder), "" when the way goes to an address like from any other host, None when
+    there is no way."""
+    if publishes_on_host(w):
+        return service if entry_host == w.host_id else ""
+    passed = (w.guest or {}).get("forwarded") or {}
+    if passed.get("way") == "host":
+        return None if entry_host == passed.get("host") else ""
+    if passed.get("host") == entry_host and port in (passed.get("ports") or []):
+        return f"in-{port}"
+    if entry_host != w.host_id or w.address:
+        return ""
+    return None
+
+
 def _guard_sources(addresses: set[str]) -> set[str]:
     valid = set()
     for a in addresses:
@@ -1035,13 +1054,21 @@ def desired(
             entry_host = hosts.get(e.host_id or "")
             if entry_host is None:
                 continue
-            if e.host_id == w.host_id:
+            member = _beside(w, e.host_id or "", int(p.port or 0), str(p.service))
+            if member is None:
+                out.problems[p.id] = tr(
+                    "{application} cannot be published through an entry on the same server "
+                    "yet: the entry has no way to it there.",
+                    application=w.name,
+                )
+                break
+            if member:
                 # Same host: a network of their own, nothing passes the host.
-                upstream = f"{w.id}-{p.service}:{p.port}"
+                upstream = f"{w.id}-{member}:{p.port}"
                 out.links[e.id].append(
                     Connection(
                         to_workload=w.id,
-                        to_service=str(p.service),
+                        to_service=member,
                         port=int(p.port or 0),
                         reason=LINK_REASON,
                     )
@@ -1434,7 +1461,8 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
         # Not `network create --ignore`: Podman 4.3 (Debian 12) does not know it.
         made = await runner.run(
             ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", *dns, _link(entry, c)],
+             f"opstend.workload={entry.id}", "--label",
+             f"{guest_forward.LINK_LABEL}={c.to_workload}", *dns, _link(entry, c)],
             check=False, timeout=60,
         )  # fmt: skip
         if made.code != 0 and "already exists" not in made.stderr:
