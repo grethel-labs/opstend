@@ -1,0 +1,26 @@
+{
+ "A node that will not come back can be removed from the fleet instead: {names}.": {
+  "de": "Ein Knoten, der nicht zurückkommt, kann stattdessen aus der Flotte entfernt werden: {names}.",
+  "es": "Un nodo que no vaya a volver puede quitarse de la flota: {names}.",
+  "fr": "Un nœud qui ne reviendra pas peut plutôt être retiré de la flotte : {names}.",
+  "it": "Un nodo che non tornerà può invece essere rimosso dalla flotta: {names}."
+ },
+ "OpsTend on its virtual machine could not be brought up to date, so update it under Updates: {reason}": {
+  "de": "OpsTend auf ihrer virtuellen Maschine konnte nicht aktualisiert werden, bitte unter Updates nachholen: {reason}",
+  "es": "No se pudo actualizar OpsTend en su máquina virtual; actualízalo en Actualizaciones: {reason}",
+  "fr": "OpsTend n'a pas pu être mis à jour sur sa machine virtuelle, faites-le sous Mises à jour : {reason}",
+  "it": "Non è stato possibile aggiornare OpsTend sulla sua macchina virtuale, fallo in Aggiornamenti: {reason}"
+ },
+ "OpsTend on its virtual machine is brought up to date first. If that does not work, the application is installed all the same.": {
+  "de": "Zuerst wird OpsTend auf ihrer virtuellen Maschine aktualisiert. Gelingt das nicht, wird die App trotzdem installiert.",
+  "es": "Primero se actualiza OpsTend en su máquina virtual. Si no funciona, la aplicación se instala igualmente.",
+  "fr": "OpsTend est d'abord mis à jour sur sa machine virtuelle. Si cela échoue, l'application est installée malgré tout.",
+  "it": "Prima viene aggiornato OpsTend sulla sua macchina virtuale. Se non riesce, l'applicazione viene installata comunque."
+ },
+ "Updating OpsTend on the virtual machine of {name}": {
+  "de": "OpsTend auf der virtuellen Maschine von {name} wird aktualisiert",
+  "es": "Actualizando OpsTend en la máquina virtual de {name}",
+  "fr": "Mise à jour d'OpsTend sur la machine virtuelle de {name}",
+  "it": "Aggiornamento di OpsTend sulla macchina virtuale di {name}"
+ }
+}

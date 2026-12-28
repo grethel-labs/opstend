@@ -24,6 +24,7 @@ from typing import Any, Protocol
 
 import httpx
 
+import opstend
 from opstend import (
     directory_resolver,
     hostpower,
@@ -763,6 +764,26 @@ def _publish_effect(store: Store, p: dict[str, Any]) -> str:
     return said
 
 
+def _old_machine(store: Store, guest: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The node of this virtual machine, where it runs an earlier OpsTend than this one."""
+    host = (guest or {}).get("host")
+    for node in store.list("node"):
+        if host and node.get("host_id") == host and node.get("state") != "left":
+            return None if LiveBackend._has_version(node, opstend.__version__) else node
+    return None
+
+
+def _updates_machine(store: Store, p: dict[str, Any]) -> str:
+    """For taking up kept data: that OpsTend on the machine is brought up to date first."""
+    doc = store.get("workload", str(p.get("workload"))) or {}
+    if not p.get("kept") or _old_machine(store, doc.get("guest")) is None:
+        return ""
+    return tr(
+        "OpsTend on its virtual machine is brought up to date first. If that does not "
+        "work, the application is installed all the same."
+    )
+
+
 def _names_opening(
     store: Store, describe: Callable[[dict[str, Any]], str]
 ) -> Callable[[dict[str, Any]], str]:
@@ -882,6 +903,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
         )
         # A sentence of its own: jobs stored before keep the one above in every language.
         more.append(tr("That virtual machine is named {name}.", name=vm.guest_name(w)))
+    more.append(_updates_machine(store, p))
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 
@@ -4128,6 +4150,23 @@ class LiveBackend:
                 return {"python": was, "python_kept": str(told.get("message", ""))[:300]}
         return {"python": was, "python_kept": "the node did not report a new Python in time"}
 
+    async def _bring_up_to_date(self, wl: Any, job_id: str | None) -> str:
+        """Update OpsTend on a machine taken up again, which could not be updated while it
+        was off. The application is taken up either way: why it did not work, or ""."""
+        node = _old_machine(self.store, wl.guest)
+        if node is None:
+            return ""
+        if job_id and self.progress is not None:
+            await self.progress(
+                job_id, tr("Updating OpsTend on the virtual machine of {name}", name=wl.name)
+            )
+        try:
+            await self._self_update(node["id"], opstend.__version__, job_id)
+        except Exception as exc:
+            log.warning("the machine of %s was not updated: %s", wl.id, one_line(str(exc)))
+            return i18n.said(exc, 300)
+        return ""
+
     def _adapters(self) -> dict[str, Any]:
         from opstend.workloads.catalog import Adapter, load_builtin
 
@@ -4274,6 +4313,7 @@ class LiveBackend:
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
             partly = bool(doc.get("kept_volumes"))  # an installation over them is not done
+            stale = ""  # why a machine taken up again kept its earlier OpsTend
             never_ran = bool(p.get("fresh") or doc.get("never_held_data")) or partly
             if (
                 never_ran and not partly
@@ -4311,6 +4351,8 @@ class LiveBackend:
                 runner = self.linux[host_id].runner
             elif wl.guest and self.guests is not None:
                 await self.guests("boot", {"workload": wl.id})  # kept stopped by a removal
+                if p.get("kept"):
+                    stale = await self._bring_up_to_date(wl, p.get("job"))
             host = shown(self.store, Host.model_validate(self.store.get("host", host_id)))
             devices, missing = match_devices(wl.devices, host.devices, wl.id)
             if missing:
@@ -4461,6 +4503,16 @@ class LiveBackend:
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
+            if stale and not failed and not later:
+                doc = i18n.with_text(
+                    doc,
+                    "message",
+                    tr(
+                        "OpsTend on its virtual machine could not be brought up to date, so "
+                        "update it under Updates: {reason}",
+                        reason=stale,
+                    ),
+                )
             await self._save_workload(doc)
             if failed:
                 raise RuntimeError(manager.checks_failed(failed))
