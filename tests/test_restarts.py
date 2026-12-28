@@ -124,7 +124,7 @@ def test_the_message_says_its_cause_in_the_readers_language():
     svc.detail = restarts.told(Service.model_validate(svc.model_dump(mode="json")))
     svc.remember_texts("detail")
     said = i18n.render(svc.i18n["detail"], "de")
-    assert "Läuft nicht: notes-db" in said and "Not running" not in said
+    assert i18n.render(cause.meta(), "de") in said and str(cause) not in said
 
 
 def test_a_change_counts_as_one_also_where_counting_begins():
