@@ -121,3 +121,21 @@ def test_the_agent_runs_it_only_as_opstend_calls_it() -> None:
     for more in (["--root", "/tmp"], ["x"], [""]):
         with pytest.raises(PermissionError):
             check(["/opt/opstend/current/bin/opstend", "memory-facts", *more])
+
+
+def test_shared_memory_is_divided_among_those_who_use_it(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    for pid in (20, 21):  # both would count the same shared pages in full
+        (root / "proc" / str(pid) / "smaps_rollup").write_text(
+            "55d0-7ffd ---p 0 00:00 0 [rollup]\nRss: 9999 kB\nPss: 3072 kB\nPss_Anon: 1 kB\n"
+        )
+    groups = {g["id"]: g for g in collect.collect(root, run)["groups"]}
+    assert groups["9700"]["rss_mb"] == 6
+
+
+def test_the_reading_process_does_not_list_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(collect.os, "getpid", lambda: 40)
+    found = collect.collect(host(tmp_path), run)
+    assert "ssh.service" not in {g["id"] for g in found["groups"]}

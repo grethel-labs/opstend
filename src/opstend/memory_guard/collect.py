@@ -9,6 +9,7 @@ read, they can hold passwords.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
@@ -105,7 +106,8 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
     out, names = [], set()
     looked = 0
     for folder in (root / "proc").iterdir():
-        if not folder.name.isdigit() or looked >= MOST_PROCESSES:
+        own = folder.name == str(os.getpid())  # it would list itself
+        if own or not folder.name.isdigit() or looked >= MOST_PROCESSES:
             continue
         looked += 1
         comm = (_read(folder / "comm") or "").strip()
@@ -122,9 +124,10 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
             if found := pattern.search(cgroup):
                 group = (kind, found[1])
                 break
-        out.append(
-            {"group": group, "comm": comm, "rss_kb": int(rss[1]), "score": score, "adj": adj}
-        )
+        # The share of each: pages several processes use are divided among them.
+        pss = re.search(r"^Pss:\s+(\d+) kB", _read(folder / "smaps_rollup") or "", re.MULTILINE)
+        size = int((pss or rss)[1])
+        out.append({"group": group, "comm": comm, "rss_kb": size, "score": score, "adj": adj})
     return out, names
 
 
