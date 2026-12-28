@@ -55,7 +55,8 @@ The update OpsTend proposes by itself waits for the check, so that the job you a
 what is inside the new image; at the latest after the scanner's time limit (45 minutes) it is
 proposed without a result. You can update by hand at any time.
 A release built from source is checked when it is built, which is after you approve its
-update.
+update. An adapter update to a version already built says what that build found in its
+images.
 
 ## Release notes and security advisories
 
@@ -418,7 +419,7 @@ maintenance window. It keeps its category (fixes or newer versions); the policy 
 it because of the review, while the kill switch, budgets, cooldowns and the window still
 apply. Where that category only reports, nothing is taken over. At its time the job runs
 as every update: backup, the new version on a copy **again**, switch, checks, going back
-on failure. A version taken back is not taken over again by itself: no new review or takeover job is made for it, and why it did not work shows with the offer. The review itself also starts in the maintenance window, since its trial backup stops the application for a moment. An adapter update whose images are built from source waits for a person, since the takeover would build them again. On the review you can
+on failure. A version taken back is not taken over again by itself: no new review or takeover job is made for it, and why it did not work shows with the offer. The review itself also starts in the maintenance window, since its trial backup stops the application for a moment. Under `autonomous`, an adapter update whose images are built from source is taken over like any other, with exactly the images the trial ran: nothing is built at the takeover. When one of them is gone, or the version, the application or its settings changed since the review, nothing changes and the review waits and says why. Under the other rules such a takeover builds its images again where they are missing, so it waits for a person. On the review you can
 **take over now**, **move** it to a later time or **hold** it (`POST …/reviews/{review}/plan`,
 operator); an administrator **approves** a review that waits (`POST …/approve`). *Update
 without a trial* stays the decision of a person signed in to OpsTend.
