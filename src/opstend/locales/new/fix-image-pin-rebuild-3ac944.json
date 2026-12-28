@@ -1,0 +1,20 @@
+{
+ "Fetch the images of the Proxmox containers": {
+  "de": "Die Images der Proxmox-Container holen",
+  "es": "Descargar las imágenes de los contenedores de Proxmox",
+  "fr": "Récupérer les images des conteneurs Proxmox",
+  "it": "Scaricare le immagini dei container Proxmox"
+ },
+ "Note what the Proxmox containers were made of": {
+  "de": "Festhalten, woraus die Proxmox-Container gemacht wurden",
+  "es": "Anotar de qué se crearon los contenedores de Proxmox",
+  "fr": "Noter de quoi les conteneurs Proxmox ont été faits",
+  "it": "Annotare di che cosa sono stati fatti i container Proxmox"
+ },
+ "The registry no longer has the image this application runs. Before its containers can be made again, update the application to a newer image.": {
+  "de": "Die Registry hat das Image nicht mehr, mit dem diese App läuft. Bevor ihre Container neu gemacht werden können, aktualisiere die App auf ein neueres Image.",
+  "es": "El registro ya no tiene la imagen con la que funciona esta aplicación. Antes de que sus contenedores puedan crearse de nuevo, actualiza la aplicación a una imagen más reciente.",
+  "fr": "Le registre n’a plus l’image avec laquelle cette application fonctionne. Avant de pouvoir recréer ses conteneurs, mettez l’application à jour vers une image plus récente.",
+  "it": "Il registro non ha più l’immagine con cui funziona questa applicazione. Prima di poter ricreare i suoi container, aggiorna l’applicazione a un’immagine più recente."
+ }
+}

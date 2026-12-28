@@ -45,6 +45,7 @@ from opstend.workloads import (
     declined,
     entry_ports,
     first_start,
+    guest_images,
     guest_reach,
     holdback,
     host_ufw,
@@ -730,6 +731,7 @@ def routes(
                 # A service it uses that it has not, or cannot reach as it is now.
                 *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
                 *({"ok": False, "text": n} for n in not_kept),
+                *({"ok": False, "text": n} for n in dump(guest_images.notes(rt.store, w.id))),
             ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),

@@ -47,6 +47,28 @@ def _index_json() -> str:
     return text
 
 
+DOCKER_MANIFEST = json.dumps({"mediaType": "application/vnd.docker.distribution.manifest.v2+json"})
+DOCKER_PLATFORM = "sha256:" + hashlib.sha256(DOCKER_MANIFEST.encode()).hexdigest()
+
+
+def _docker_index() -> str:
+    return json.dumps(
+        {
+            "mediaType": "application/vnd.docker.distribution.manifest.list.v2+json",
+            "manifests": [
+                {
+                    "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+                    "digest": DOCKER_PLATFORM,
+                    "platform": {"os": "linux", "architecture": "amd64"},
+                }
+            ],
+        }
+    )
+
+
+DOCKER_PIN = "sha256:" + hashlib.sha256(_docker_index().encode()).hexdigest()
+
+
 def _layer(entries: list[tuple[str, str]], mode: str) -> bytes:
     """A layer: (name, what) with what "dir", "file" or "-> target" for a link."""
     out = io.BytesIO()
@@ -100,6 +122,9 @@ class Host:
         self.archive_manifest = PLATFORM_DIGEST
         self.layers: list[bytes] | None = None
         self.firewall_enable = 0
+        # A registry that serves Docker's format, and what a conversion of it gives.
+        self.docker = False
+        self.registry_down = False
         for sub in ("pve/lxc", "pve/firewall", "pve/qemu-server", "vz/template/cache"):
             (tmp / sub).mkdir(parents=True)
         self.ctx = g.Ctx(
@@ -199,9 +224,24 @@ class Host:
         return g.Out(1, "", f"unexpected pvesh {a}")
 
     def _skopeo(self, a: list[str]) -> g.Out:
+        source, dest = a[-2], a[-1]
+        if self.registry_down and dest.startswith("docker://"):
+            return g.Out(1, "", "dial tcp: connection refused")
+        if self.registry_down and source.startswith("docker://"):
+            return g.Out(1, "", "dial tcp: connection refused")
         if a[0] == "inspect":
-            return g.Out(0, _index_json())
-        dest = a[-1]
+            if not self.docker:
+                return g.Out(0, _index_json())
+            index = _docker_index()
+            digest = dest.partition("@")[2]
+            if digest and digest != "sha256:" + hashlib.sha256(index.encode()).hexdigest():
+                return g.Out(1, "", "reading manifest: manifest unknown")
+            return g.Out(0, index)
+        if dest.startswith("dir:"):
+            layout = Path(dest.removeprefix("dir:"))
+            layout.mkdir(parents=True)
+            (layout / "manifest.json").write_text(DOCKER_MANIFEST)
+            return g.Out(0)
         _archive(
             Path(dest.removeprefix("oci-archive:").rsplit(":", 1)[0]),
             self.archive_manifest,
@@ -1601,3 +1641,96 @@ def test_an_image_without_a_shell_is_said_in_a_sentence(host: Host):
     assert found[-2:] == [lxc_console.NO_SHELL_TEXT, str(lxc_console.NO_SHELL)]
     out = subprocess.run(found, capture_output=True, text=True, check=False)
     assert out.returncode == 113 and "has no shell" in out.stderr
+
+
+# --- images in Docker's format, and containers that cannot be made anew (#1076) --------------------
+
+
+def _meta(host: Host, vmid: int) -> dict[str, Any]:
+    return dict(json.loads(g.meta_path(host.ctx, vmid).read_text()))
+
+
+def test_an_image_in_dockers_format_is_remembered_as_the_registry_knows_it(host: Host):
+    host.docker = True
+    out = deploy(host, unit())
+    assert out["units"]["app-server"]["pin"] == DOCKER_PIN != host.archive_manifest
+    # Converted here, from what was checked against the registry's digest.
+    copies = [c for c in host.calls if c[:2] == ["skopeo", "copy"]]
+    assert copies[0][-1].startswith("dir:") and copies[0][-2].endswith("@" + DOCKER_PLATFORM)
+    assert copies[1][-2].startswith("dir:") and copies[1][-1].startswith("oci-archive:")
+    again = deploy(host, unit(digest=DOCKER_PIN))
+    assert again["units"]["app-server"]["pin"] == DOCKER_PIN
+
+
+def _as_an_earlier_version_left_it(host: Host, vmid: int) -> str:
+    converted = host.archive_manifest
+    meta = {**_meta(host, vmid), "pin": converted, "manifest": converted}
+    g.meta_path(host.ctx, vmid).write_text(json.dumps(meta))
+    return converted
+
+
+def test_a_converted_digest_is_taken_only_where_the_image_is_proven(host: Host):
+    host.docker = True
+    deploy(host, unit())
+    converted = _as_an_earlier_version_left_it(host, 9700)
+    out = deploy(host, unit(digest=converted))
+    assert out["units"]["app-server"]["pin"] == DOCKER_PIN
+    # Another image under the name now: said, and what runs stays.
+    host.archive_manifest = "sha256:" + "ef" * 32
+    before = set(host.members)
+    with pytest.raises(g.Failed, match="is another one"):
+        deploy(host, unit(digest=converted))
+    assert host.members == before
+
+
+def test_remembered_digests_are_corrected_without_making_anything(host: Host):
+    host.docker = True
+    deploy(host, unit())
+    converted = _as_an_earlier_version_left_it(host, 9700)
+    out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
+    assert out == {"pins": {"server": {"old": converted, "new": DOCKER_PIN}}, "lost": []}
+    assert _meta(host, 9700)["pin"] == DOCKER_PIN
+    meta = {**_meta(host, 9700), "pin": converted, "manifest": converted, "pin_checked": False}
+    g.meta_path(host.ctx, 9700).write_text(json.dumps(meta))
+    host.archive_manifest = "sha256:" + "ef" * 32
+    out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
+    assert out == {"pins": {}, "lost": ["server"]}
+    assert _meta(host, 9700)["pin"] == converted
+
+
+def _taken_away(host: Host, made: g.Unit) -> None:
+    g.handle(g.Request(action="remember", workload="app", units=[made]), host.ctx)
+    g.handle(g.Request(action="destroy", workload="app"), host.ctx)
+
+
+def test_the_container_before_is_taken_into_use_where_none_can_be_made(host: Host):
+    deploy(host, unit())
+    _taken_away(host, unit())
+    assert 9700 not in host.running
+    host.registry_down = True
+    # Something else than before is not what was there: it fails.
+    with pytest.raises(g.Failed):
+        deploy(host, unit(memory_mb=1024))
+    assert 9700 not in host.running
+    out = deploy(host, unit())
+    assert out["units"]["app-server"]["vmid"] == 9700
+    assert 9700 in host.running and host.members == {9700}
+    assert not _meta(host, 9700).get("replaced")
+
+
+def test_images_fetched_ahead_need_no_registry_when_the_container_is_made(host: Host):
+    out = deploy(host, unit())
+    pin = out["units"]["app-server"]["pin"]
+    fetched = g.handle(
+        g.Request(action="fetch", workload="app", units=[unit(digest=pin)]), host.ctx
+    )
+    assert fetched == {"fetched": ["app-server"]}
+    host.registry_down = True
+    again = deploy(host, unit(digest=pin))
+    assert again["units"]["app-server"]["pin"] == pin
+    assert not list((host.tmp / "vz" / "template" / "cache").iterdir())
+
+
+def test_a_first_installation_fetches_nothing_ahead(host: Host):
+    out = g.handle(g.Request(action="fetch", workload="app", units=[unit()]), host.ctx)
+    assert out == {"fetched": []} and not any(c[0] == "skopeo" for c in host.calls)

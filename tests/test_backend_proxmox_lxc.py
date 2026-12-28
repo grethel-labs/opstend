@@ -88,15 +88,17 @@ def test_what_containers_cannot_do_yet_is_refused() -> None:
 
 def test_the_plan_holds_no_secret_value() -> None:
     plan = BACKEND.create_plan(workload(), "", [], None)
-    assert len(plan) == 1 and plan[0].argv[-1] == "lxc-guest"
-    request = json.loads(plan[0].stdin_text or "{}")
-    assert request["action"] == "deploy" and request["units"]
-    assert "stored-key" in plan[0].stdin_text  # only as the id of a stored secret
-    assert all(
-        str(v).startswith(proxmox_lxc.STORED_PREFIX)
-        for u in request["units"]
-        for v in u.get("secret_env", {}).values()
-    )
+    assert [c.argv[-1] for c in plan] == ["lxc-guest", "lxc-guest"]
+    requests = [json.loads(c.stdin_text or "{}") for c in plan]
+    assert [r["action"] for r in requests] == ["fetch", "deploy"] and requests[1]["units"]
+    assert plan[0].fetches and not plan[1].fetches
+    for command, request in zip(plan, requests, strict=True):
+        assert "stored-key" in (command.stdin_text or "")  # only as the id of a stored secret
+        assert all(
+            str(v).startswith(proxmox_lxc.STORED_PREFIX)
+            for u in request["units"]
+            for v in u.get("secret_env", {}).values()
+        )
 
 
 class Recorder(Runner):
@@ -145,9 +147,10 @@ def test_commands_of_other_backends_are_not_possible() -> None:
 
 
 def test_removal_asks_for_the_purge_only_when_wanted() -> None:
-    keep = json.loads(BACKEND.removal_plan(workload(), False)[0].stdin_text or "{}")
-    gone = json.loads(BACKEND.removal_plan(workload(), True)[0].stdin_text or "{}")
-    assert keep["purge"] is False and gone["purge"] is True
+    kept = [json.loads(c.stdin_text or "{}") for c in BACKEND.removal_plan(workload(), False)]
+    gone = [json.loads(c.stdin_text or "{}") for c in BACKEND.removal_plan(workload(), True)]
+    assert [r["action"] for r in kept] == ["remember", "destroy"] and kept[1]["purge"] is False
+    assert [r["action"] for r in gone] == ["destroy"] and gone[0]["purge"] is True
 
 
 def test_the_container_runtime_is_chosen_for_new_installs_where_offered() -> None:

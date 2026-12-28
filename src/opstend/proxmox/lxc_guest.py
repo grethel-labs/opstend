@@ -518,6 +518,9 @@ class Request(BaseModel):
         "backup",
         "restore",
         "secrets",
+        "fetch",
+        "remember",
+        "heal",
     ]
     settings: Settings | None = None  # configure
     workload: str = ""
@@ -929,28 +932,112 @@ def _member(tar: tarfile.TarFile, name: str) -> bytes:
     return member.read(8 << 20)
 
 
-def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, str, Path]:
+UNKNOWN_IMAGE = "manifest unknown"
+FETCH_KEPT = 3600.0  # how long an image fetched ahead waits for its container
+
+
+def registry_image(ctx: Ctx, ref: str) -> tuple[str, str] | None:
+    """(digest, text) of what the registry has under `ref`; None where it has nothing."""
+    found = ctx.run(["skopeo", "inspect", "--raw", ref], check=False, timeout=300)
+    if found.code != 0:
+        if UNKNOWN_IMAGE in found.err:
+            return None
+        raise Failed(f"the image could not be read from the registry: {found.err.strip()[-300:]}")
+    return "sha256:" + hashlib.sha256(found.out.encode()).hexdigest(), found.out
+
+
+def _download(ctx: Ctx, name: str, pin: str, raw: str, tag: str, archive: Path) -> str:
+    """Download what `pin` names into an OCI archive; the digest of what the archive holds.
+
+    An image the registry serves in Docker's format is converted on the way, so its digest
+    there is none the registry knows. It is downloaded as it is first (checked against the
+    registry's digest), and converted here."""
+    doc = json.loads(raw)
+    expected = platform_manifest(doc, pin, ctx.arch)
+    kinds = [
+        e.get("mediaType", "") for e in doc.get("manifests", []) if e.get("digest") == expected
+    ]
+    docker = "vnd.docker" in (kinds[0] if kinds else doc.get("mediaType", ""))
+    pick = ["--override-os", "linux", "--override-arch", ctx.arch]
+    target = f"oci-archive:{archive}:{tag}"
+    if not docker:
+        ctx.run(["skopeo", "copy", *pick, f"docker://{name}@{pin}", target], timeout=1800)
+        if archive_manifest(archive) != expected:
+            raise Failed(f"{name}: the downloaded image is not the pinned one")
+        return expected
+    with tempfile.TemporaryDirectory(dir=archive.parent, prefix="opstend-dir-") as scratch:
+        layout = Path(scratch) / "image"
+        ctx.run(["skopeo", "copy", *pick, f"docker://{name}@{expected}", f"dir:{layout}"],
+                timeout=1800)  # fmt: skip
+        got = "sha256:" + hashlib.sha256((layout / "manifest.json").read_bytes()).hexdigest()
+        if got != expected:
+            raise Failed(f"{name}: the downloaded image is not the pinned one")
+        ctx.run(["skopeo", "copy", f"dir:{layout}", target], timeout=1800)
+    return archive_manifest(archive)
+
+
+def _ready(archive: Path, note: Path, digest: str) -> tuple[str, str] | None:
+    """(pin, manifest) of an image fetched ahead that is still what `digest` names."""
+    try:
+        said = json.loads(note.read_text())
+        if digest in (said["pin"], said["manifest"]) and said["manifest"] == archive_manifest(
+            archive
+        ):
+            return str(said["pin"]), str(said["manifest"])
+    except (OSError, ValueError, KeyError, tarfile.TarError, Failed):
+        pass
+    return None
+
+
+def _clear_left(folder: Path) -> None:
+    """A run that was stopped half-way leaves its archive; guests are made one at a time.
+    An image that was fetched ahead waits for its container."""
+    for left in folder.glob("opstend-*.tar"):
+        note = left.with_suffix(".json")
+        with contextlib.suppress(OSError):
+            if note.exists() and time.time() - note.stat().st_mtime < FETCH_KEPT:
+                continue
+            left.unlink()
+            note.unlink(missing_ok=True)
+
+
+def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, str, Path, str]:
     """Download the unit's image into the template cache of `storage` and check it against
-    its pin. Returns (volid for `pct create`, the manifest's digest, the archive)."""
-    source, tag = split_image(unit.image, unit.digest)
-    expected = ""
-    if unit.digest:
-        raw_text = ctx.run(["skopeo", "inspect", "--raw", source], timeout=300).out
-        if "sha256:" + hashlib.sha256(raw_text.encode()).hexdigest() != unit.digest:
-            raise Failed(f"{unit.image}: the registry's answer does not match the pinned digest")
-        expected = platform_manifest(json.loads(raw_text), unit.digest, ctx.arch)
-    name = "opstend-" + hashlib.sha256(f"{source}{ctx.arch}".encode()).hexdigest()[:16] + ".tar"
+    its pin. Returns (volid for `pct create`, the digest of the archive's manifest, the
+    archive, the digest the registry knows the image by)."""
+    repository, tag = split_image(unit.image, "")[0].removeprefix("docker://").rsplit(":", 1)
+    key = f"{repository}@{unit.digest or tag}{ctx.arch}"
+    name = "opstend-" + hashlib.sha256(key.encode()).hexdigest()[:16] + ".tar"
     archive = folder / name
+    note = archive.with_suffix(".json")
     missing = [p for p in (folder, *folder.parents) if not p.exists()]
     folder.mkdir(parents=True, exist_ok=True)
     for made in missing:
         made.chmod(0o755)
-    # A run that was stopped half-way leaves its archive; guests are made one at a time.
-    for left in folder.glob("opstend-*.tar"):
-        left.unlink(missing_ok=True)
+    if unit.digest and (ready := _ready(archive, note, unit.digest)):
+        return f"{storage}:vztmpl/{name}", ready[1], archive, ready[0]
+    _clear_left(folder)
+    archive.unlink(missing_ok=True)  # `skopeo copy` would add to what is there
+    note.unlink(missing_ok=True)
+    found = registry_image(ctx, f"docker://{repository}@{unit.digest}") if unit.digest else None
+    converted = bool(unit.digest) and found is None
+    if found is None:
+        # By its tag: a first installation, or a pin an earlier version took from the
+        # converted archive, which the registry does not know.
+        found = registry_image(ctx, f"docker://{repository}:{tag}")
+        if found is None:
+            raise Failed(f"{unit.image}: the registry does not have this image")
+    elif found[0] != unit.digest:
+        raise Failed(f"{unit.image}: the registry's answer does not match the pinned digest")
+    pin, raw = found
     try:
-        ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
-                 f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+        got = _download(ctx, repository, pin, raw, tag, archive)
+        if converted and got != unit.digest:
+            raise Failed(
+                f"{unit.image}: the registry no longer has the image this application runs, "
+                "and what it has under this name now is another one. Nothing was replaced; "
+                "update the application to take the new image"
+            )
         # Proxmox VE reads the archive without root rights when it makes an unprivileged
         # container, and the agent's umask would keep it to root. It holds what the registry
         # serves and no settings or passwords, and is removed once the container is made.
@@ -958,11 +1045,128 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
     except BaseException:
         archive.unlink(missing_ok=True)
         raise
-    got = archive_manifest(archive)
-    if expected and got != expected:
-        archive.unlink(missing_ok=True)
-        raise Failed(f"{unit.image}: the downloaded image is not the pinned one")
-    return f"{storage}:vztmpl/{name}", got, archive
+    return f"{storage}:vztmpl/{name}", got, archive, pin
+
+
+def fetch(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """Fetch the images of these units before anything of the application is stopped."""
+    settings = read_settings(ctx)
+    with _locked(ctx):
+        # Only where a container is to be replaced: a first installation stops nothing.
+        units = [u for u in req.units if holder(ctx, u.name)]
+        if not units:
+            return {"fetched": []}
+        folder = template_folder(ctx, settings.template_storage)
+        for unit in units:
+            _, manifest, archive, pin = fetch_image(ctx, unit, folder, settings.template_storage)
+            said = json.dumps({"pin": pin, "manifest": manifest})
+            _write(archive.with_suffix(".json"), said, 0o600)
+    return {"fetched": [u.name for u in units]}
+
+
+def _proven_pin(ctx: Ctx, image: str, pin: str, folder: Path) -> str:
+    """The digest the registry knows for what `pin` names: `pin` itself, or that of the
+    image under the tag whose converted copy has this digest. "" where neither is."""
+    repository, tag = split_image(image, "")[0].removeprefix("docker://").rsplit(":", 1)
+    if registry_image(ctx, f"docker://{repository}@{pin}") is not None:
+        return pin
+    now = registry_image(ctx, f"docker://{repository}:{tag}")
+    if now is None:
+        return ""
+    with tempfile.TemporaryDirectory(dir=folder, prefix="opstend-heal-") as scratch:
+        got = _download(ctx, repository, now[0], now[1], tag, Path(scratch) / "image.tar")
+    return now[0] if got == pin else ""
+
+
+def heal(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """Containers whose remembered digest an earlier version took from a converted copy get
+    the registry's, where it is proven to be the same image. Each is looked at once."""
+    settings = read_settings(ctx)
+    changed: dict[str, dict[str, str]] = {}
+    lost: list[str] = []
+    with _locked(ctx):
+        members = pool_members(ctx)
+        for m in all_meta(ctx):
+            if m.get("workload") != req.workload or int(m["vmid"]) not in members:
+                continue
+            if m.get("pin") != m.get("manifest") or m.get("pin_checked"):
+                if m.get("pin_lost") and not m.get("replaced"):
+                    lost.append(str(m["service"]))
+                continue
+            folder = template_folder(ctx, settings.template_storage)
+            folder.mkdir(parents=True, exist_ok=True)
+            found = _proven_pin(ctx, str(m["image"]), str(m["pin"]), folder)
+            if found and found != m["pin"]:
+                changed[str(m["service"])] = {"old": str(m["pin"]), "new": found}
+            meta = {**m, "pin": found or m["pin"], "pin_checked": True, "pin_lost": not found}
+            _write(meta_path(ctx, int(m["vmid"])), json.dumps(meta, indent=1), 0o600)
+            if not found and not m.get("replaced"):
+                lost.append(str(m["service"]))
+    return {"pins": changed, "lost": sorted(set(lost))}
+
+
+def definition(unit: Unit) -> str:
+    """What a container was made of, without what may be written differently for the same
+    thing (the digest, the passwords themselves, the devices found)."""
+    said = unit.model_dump(mode="json", exclude={"digest", "devices", "secret_env"})
+    said["secret_env"] = sorted(unit.secret_env)
+    return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
+
+
+def remember(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """Note with each container in use what it was made of, before it is taken away: where
+    the next one cannot be made, this one is taken back into use."""
+    with _locked(ctx):
+        kept = []
+        for unit in req.units:
+            entry = holder(ctx, unit.name)
+            if not entry or entry.get("replaced"):
+                continue
+            meta = {**entry, "definition": definition(unit)}
+            _write(meta_path(ctx, int(entry["vmid"])), json.dumps(meta, indent=1), 0o600)
+            kept.append(unit.name)
+    return {"remembered": kept}
+
+
+def _take_into_use_again(ctx: Ctx, req: Request) -> dict[str, Any] | None:
+    """The containers that were taken away, started again, where each of them was made of
+    exactly what is asked for now and still has its data. None where one of them was not."""
+    members = pool_members(ctx)
+    found: list[tuple[Unit, dict[str, Any]]] = []
+    for unit in req.units:
+        wanted = definition(unit)
+        entries = [
+            m for m in all_meta(ctx)
+            if m.get("unit") == unit.name and m.get("kept") and int(m["vmid"]) in members
+            and m.get("definition") == wanted
+            and unit.digest in ("", m.get("pin"), m.get("manifest"))
+        ]  # fmt: skip
+        if not entries:
+            return None
+        entry = entries[-1]
+        text = ctx.conf(int(entry["vmid"])).read_text()
+        if any(conf_value(text, str(v["key"])) is None for v in entry.get("volumes", [])):
+            return None
+        found.append((unit, entry))
+    taken: list[dict[str, Any]] = []
+    for unit, entry in found:
+        vmid = int(entry["vmid"])
+        if missing_secrets(ctx, vmid):
+            write_secret_files(ctx, req.workload, unit, int(entry["base"]), int(entry["uid"]),
+                               int(entry["gid"]))  # fmt: skip
+        ctx.run(["pct", "set", str(vmid), "--onboot", "1" if req.restart_on_boot else "0",
+                 "--tags", f"{TAG};wl-{req.workload}"])  # fmt: skip
+        meta = {k: v for k, v in entry.items() if k not in ("replaced", "kept", "definition")}
+        _write(meta_path(ctx, vmid), json.dumps(meta, indent=1), 0o600)
+        taken.append(meta)
+    restore_ranges(ctx)
+    if req.start:
+        start_in_order(ctx, taken)
+    log.warning("the containers of %s could not be made anew; the ones before are in use",
+                req.workload)  # fmt: skip
+    return {"units": {m["unit"]: {"vmid": m["vmid"], "address": m["address"],
+                                  "pin": m["pin"], "firewall": m["firewall"]}
+                      for m in taken}, "node": ctx.node}  # fmt: skip
 
 
 # How much of an image is looked through for its links. An image is nobody's to trust:
@@ -1481,7 +1685,7 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     unit, vmid, address = plan.unit, plan.vmid, plan.address
     net = settings.net
     folder = template_folder(ctx, settings.template_storage)
-    volid, manifest, archive = fetch_image(ctx, unit, folder, settings.template_storage)
+    volid, manifest, archive, pin = fetch_image(ctx, unit, folder, settings.template_storage)
     try:
         image = archive_config(archive)
         carried = {v["name"] for v in (plan.old or {}).get("volumes", [])}
@@ -1519,8 +1723,11 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 ) from exc
     finally:
         archive.unlink(missing_ok=True)
+        archive.with_suffix(".json").unlink(missing_ok=True)
     try:
-        return _finish_guest(ctx, settings, workload, plan, peers, proxy, manifest, mp, image)
+        return _finish_guest(
+            ctx, settings, workload, plan, peers, proxy, (pin, manifest), mp, image
+        )
     except BaseException:
         with contextlib.suppress(Exception):
             destroy_guest(ctx, vmid, purge=True)
@@ -1528,7 +1735,7 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
 
 
 def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
-                  peers: dict[str, str], proxy: str | None, manifest: str,
+                  peers: dict[str, str], proxy: str | None, digests: tuple[str, str],
                   mp: list[tuple[str, str]], image: dict[str, list[str]]
                   ) -> dict[str, Any]:  # fmt: skip
     unit, vmid, address, base = plan.unit, plan.vmid, plan.address, plan.base
@@ -1650,8 +1857,8 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         "uid": uid,
         "gid": gid,
         "image": unit.image,
-        "pin": unit.digest or manifest,
-        "manifest": manifest,
+        "pin": digests[0],
+        "manifest": digests[1],
         "allowed": unit.allowed,
         "check": unit.check,
         "volumes": [{"key": key, "name": name} for key, name in mp],
@@ -1884,10 +2091,12 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
                 peers = {s: a for s, a in by_service.items() if s != p.unit.service}
                 made.append(make_guest(ctx, settings, req.workload, p, peers, proxy,
                                        1 if p.unit.role == "egress" else 2 + i, req.restart_on_boot))  # fmt: skip
-        except BaseException:
+        except BaseException as exc:
             for m in made:
                 with contextlib.suppress(Exception):
                     destroy_guest(ctx, int(m["vmid"]), purge=True)
+            if isinstance(exc, Exception) and (back := _take_into_use_again(ctx, req)):
+                return back
             raise
         handed: list[tuple[Plan, dict[str, Any], list[tuple[str, str]]]] = []
         try:
@@ -1907,6 +2116,8 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
                     f"{exc}; data stayed on container {', '.join(map(str, stranded))}, which "
                     "was stopped and kept: installing again finds it"
                 ) from exc
+            if isinstance(exc, Exception) and (back := _take_into_use_again(ctx, req)):
+                return back
             raise
         for p, _meta, _moved in handed:
             _drop_old(ctx, p)
@@ -2440,7 +2651,9 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         with pct.usual_umask():
             return deploy(ctx, req)
     handlers: dict[str, Callable[[Ctx, Request], dict[str, Any]]] = {
-        "power": power, "destroy": destroy, "state": state, "secrets": rewrite_secrets, "logs": logs, "exec": exec_,
+        "power": power, "destroy": destroy, "state": state, "secrets": rewrite_secrets,
+        "fetch": fetch, "remember": remember, "heal": heal,
+        "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
     }  # fmt: skip
     with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():

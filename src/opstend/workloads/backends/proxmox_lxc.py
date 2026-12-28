@@ -481,7 +481,14 @@ class ProxmoxLxcBackend:
         dns: Sequence[str] = (),
     ) -> list[Command]:
         payload = deploy_request(w, devices, start, restart)
+        fetch = {"action": "fetch", "workload": w.id, "units": payload["units"]}
         return [
+            plans.Command(
+                [plans.OPSTEND, COMMAND],
+                tr("Fetch the images of the Proxmox containers"),
+                stdin_text=json.dumps(fetch),
+                fetches=True,
+            ),
             plans.Command(
                 [plans.OPSTEND, COMMAND],
                 trn(
@@ -490,18 +497,33 @@ class ProxmoxLxcBackend:
                     count=len(payload["units"]),
                 ),
                 stdin_text=json.dumps(payload),
-            )
+            ),
         ]
 
     def removal_plan(self, w: Workload, purge_data: bool = False) -> list[Command]:
         request = {"action": "destroy", "workload": w.id, "purge": purge_data}
+        remember = []
+        if not purge_data:  # what is kept can be taken back into use
+            # A removal must not fail because the definition cannot be written out.
+            with contextlib.suppress(Exception):
+                units = deploy_request(w, [], False, "no")["units"]
+                said = {"action": "remember", "workload": w.id, "units": units}
+                remember.append(
+                    plans.Command(
+                        [plans.OPSTEND, COMMAND],
+                        tr("Note what the Proxmox containers were made of"),
+                        stdin_text=json.dumps(said),
+                        check=False,
+                    )
+                )
         return [
+            *remember,
             plans.Command(
                 [plans.OPSTEND, COMMAND],
                 tr("Remove the Proxmox containers"),
                 stdin_text=json.dumps(request),
                 check=False,
-            )
+            ),
         ]
 
     async def execute(
@@ -536,6 +558,8 @@ class ProxmoxLxcBackend:
             result = await runner.run(
                 cmd.argv, check=False, input_data=json.dumps(payload).encode(), timeout=3600
             )
+            if cmd.fetches and "invalid request" in result.stderr:
+                continue  # an older release on the server fetches while it makes them
             if result.code != 0 and cmd.check:
                 raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
             if result.code == 0 and payload.get("action") == "deploy":
@@ -590,6 +614,18 @@ class ProxmoxLxcBackend:
                 raise LxcError(
                     tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
                 ) from exc
+
+    async def fetch_images(self, runner: Runner, w: Workload) -> None:
+        units = deploy_request(w, [], False, "no")["units"]
+        for unit in units:
+            unit["secret_env"] = {}
+        try:
+            await self.call(
+                runner, {"action": "fetch", "workload": w.id, "units": units}, timeout=3600
+            )
+        except LxcError as exc:
+            if "invalid request" not in str(exc):
+                raise
 
     async def remove(self, w: Workload, runner: Runner, purge: bool) -> None:
         from opstend.workloads import manager
