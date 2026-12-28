@@ -383,6 +383,8 @@ class Workload(Localized):
     # A new installation whose volumes were never made or checked: a volume of its name
     # on the host is its own only if it says so. Unset for everything from before.
     never_held_data: bool = False
+    # The first installation never passed its checks: nothing relies on it yet (#1081).
+    unproven: bool = False
     # A new installation over kept data that has not succeeded yet, and only some volumes
     # were there: those are its data; the others never held any.
     kept_volumes: list[str] = Field(default_factory=list)

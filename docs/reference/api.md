@@ -4174,7 +4174,9 @@ Role: **operator**.
 Change settings of an installed application. Only what a person set can change,
 and only settings of the adapter version the application runs: a setting that only
 a newer version has is refused (409) until the application is updated to it.
-Returns a job; the new settings are first tried on a copy of the data.
+Returns a job; the new settings are first tried on a copy of the data. Of an
+application whose installation failed they are stored and it is deployed again
+(without a trial; where it ran before, after a backup).
 
 Role: **operator**.
 

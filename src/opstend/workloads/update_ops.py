@@ -269,6 +269,7 @@ class UpdateOps(BackupOps):
         *,
         only_try: bool = False,
         inspect: trials.Inspect | None = None,
+        define_only: bool = False,
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -279,7 +280,7 @@ class UpdateOps(BackupOps):
         knows (a slot's own); None skips comparing the images, for a caller whose
         preview covered the adapter's version (`vulnerability_data.https`).
         """
-        current = self.updatable(workload_id)
+        current = (self.failed if define_only else self.updatable)(workload_id)
         if found is None or found.version != version or not redefine.is_newer(current, found):
             raise RuntimeError(
                 tr(
@@ -325,6 +326,11 @@ class UpdateOps(BackupOps):
             for secret_id in made.values():
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
             raise
+
+        if define_only:  # it did not install: the deploy step that follows makes it
+            await self.write({"op": "put", "kind": "workload", "id": current.id,
+                              "data": target.model_dump(mode="json")})  # fmt: skip
+            return {}
 
         async def failed(reason: str, no_trial: bool) -> None:
             await self._failed(
@@ -519,6 +525,13 @@ class UpdateOps(BackupOps):
         current = self.workload(workload_id)
         if current.state != WorkloadState.RUNNING:
             raise RuntimeError(tr("Only a running application can be changed like this."))
+        return current
+
+    def failed(self, workload_id: str) -> Workload:
+        """An application that is corrected before it is deployed again."""
+        current = self.workload(workload_id)
+        if current.state != WorkloadState.FAILED:
+            raise RuntimeError(tr("Only an application that has failed is deployed again."))
         return current
 
     def updatable(self, workload_id: str) -> Workload:
