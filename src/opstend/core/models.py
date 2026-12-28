@@ -595,6 +595,15 @@ class Service(Localized):
     # Volumes that hold data of an earlier container's user range (an OpsTend before
     # #579 made the container again): volume -> files, bytes, whether its owner is known.
     lost_data: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    # Restarts that changed nothing (`selfmanage.restarts`): how many, the first and the
+    # last of them, from when they count, and the last one try given out of turn.
+    restarts: int = 0
+    restarting_since: datetime | None = None
+    restarted_at: datetime | None = None
+    restarts_reset_at: datetime | None = None
+    freed_at: datetime | None = None
+    # Since when its checks have passed without a miss; written when that begins.
+    healthy_since: datetime | None = None
 
 
 # --- Security ---------------------------------------------------------------
