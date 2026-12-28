@@ -301,6 +301,7 @@ DATA_ACTIONS = (
 MAX_COPIES = 2
 FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a start
 FIREWALL_TRIES = 60
+CONTAINER_DNS_EVERY = 3600.0  # the Proxmox rule for names is checked this often
 MAX_PERSONAL = 4
 # Rounds (5 s each) a takeover may fail to be written before somebody is told.
 STUCK_ROUNDS = 12
@@ -1304,6 +1305,11 @@ class Runtime:
             )
         self._tasks.append(asyncio.create_task(self.raft.run()))
         self._tasks.append(asyncio.create_task(self._loop(self.dispatch, 1.0)))
+        self._tasks.append(
+            asyncio.create_task(
+                self._loop(self._container_dns, CONTAINER_DNS_EVERY, leader_only=False)
+            )
+        )
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
@@ -1975,6 +1981,33 @@ class Runtime:
                     )
             await asyncio.sleep(every)
         return False
+
+    _dns_problem = ""
+
+    async def _container_dns(self) -> None:
+        """On a Proxmox host with applications of its own: the rule that lets their
+        containers resolve names follows the networks (`workloads.container_dns`), also
+        for those made before this version, and every change is written down."""
+        from opstend.workloads.plan import OPSTEND
+
+        if not self.own_hosts():
+            return
+        res = await self.runner_for(self.config.node.id).run(
+            [OPSTEND, "container-dns"], check=False, timeout=200
+        )
+        if res.code != 0:
+            return
+        problem = ""
+        for line in res.stdout.splitlines():
+            if line.startswith(("failed: ", "blocked: ")):
+                problem = line
+                if line == self._dns_problem:
+                    continue  # said once; the same again is not news
+            self.audit.record(
+                "opstend", "firewall.container_dns", f"node/{self.config.node.id}",
+                detail={"changed": line},
+            )  # fmt: skip
+        self._dns_problem = problem  # gone: the same trouble later is news again
 
     async def _vpn_watch(self) -> None:
         """Move the VPN when its node fails; re-apply roles that drifted."""

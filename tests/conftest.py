@@ -94,6 +94,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(autouse=True)
+def no_proxmox_rules(monkeypatch):
+    """The machine the tests run on may be a Proxmox host: its firewall stays out of it."""
+    from opstend.workloads import container_dns
+
+    monkeypatch.setattr(container_dns, "PVE", Path("/dev/null/pve"))
+
+
+@pytest.fixture(autouse=True)
 def one_loop_per_node(monkeypatch):
     """A node's writes come from the loop it runs on, as in OpsTend: one loop, one thread.
     A test that writes from another loop while the node runs in a TestClient thread can

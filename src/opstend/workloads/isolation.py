@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.entry import hostside
-from opstend.workloads import app_rules, hostprep
+from opstend.workloads import app_rules, container_dns, hostprep
 
 TABLE = "opstend_isolation"
 LABEL = "opstend.workload"
@@ -169,6 +169,18 @@ def current_networks() -> list[Network]:
     return parse_networks(json.loads(out or "[]"))
 
 
+def subnets() -> list[str]:
+    """The subnets of the networks OpsTend made (by their label)."""
+    out = subprocess.run(
+        ["podman", "network", "ls", "--format", "json", "--filter", f"label={LABEL}"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    ).stdout
+    return [s["subnet"] for n in json.loads(out or "[]") for s in n.get("subnets") or []]
+
+
 @contextmanager
 def locked() -> Iterator[None]:
     """Serialize firewall state changes and table rebuilds on this host."""
@@ -185,7 +197,10 @@ def apply(install: bool = True) -> str:
     if os.geteuid() != 0:
         raise PermissionError("must run as root")
     with locked():
-        return apply_locked(install)
+        done = apply_locked(install)
+    if install:  # not at boot: Proxmox may still be starting, the agent calls again
+        container_dns.keep_up()
+    return done
 
 
 def apply_locked(install: bool = True) -> str:

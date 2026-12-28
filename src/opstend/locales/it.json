@@ -869,7 +869,6 @@
  "Close off": "Isola",
  "Close port {port}": "Chiudi la porta {port}",
  "Close the data of {service} until its container is ready": "Chiudere i dati di {service} finché il suo container non è pronto",
- "Close the new networks off from this host and your network": "Isola le nuove reti da questo host e dalla tua rete",
  "Close what the firewall of this host let through": "Chiudi ciò che il firewall di questo host lasciava passare",
  "Close {name} off": "Isola {name}",
  "Close {workload} off: it restarts once, with no port reachable, and keeps its data": "Isola {workload}: si riavvia una volta, senza porte raggiungibili, e mantiene i suoi dati",

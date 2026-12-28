@@ -869,7 +869,6 @@
  "Close off": "Aislar",
  "Close port {port}": "Cerrar el puerto {port}",
  "Close the data of {service} until its container is ready": "Cerrar los datos de {service} hasta que su contenedor esté listo",
- "Close the new networks off from this host and your network": "Aislar las nuevas redes de este host y de tu red",
  "Close what the firewall of this host let through": "Cerrar lo que el cortafuegos de este host dejaba pasar",
  "Close {name} off": "Aislar {name}",
  "Close {workload} off: it restarts once, with no port reachable, and keeps its data": "Aislar {workload}: se reinicia una vez, sin ningún puerto accesible, y conserva sus datos",
