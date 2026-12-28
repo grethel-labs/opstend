@@ -23,6 +23,7 @@ from opstend.core.jobs import (
     JobError,
     JobState,
     Step,
+    Untouched,
 )
 from opstend.core.store import Store
 from opstend.runtime import Runtime
@@ -340,7 +341,7 @@ async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_
         assert "did not pass" in result["note"]
         assert store.get("workload", "notes")["services"][1]["image"] == NEW
         return
-    with pytest.raises(Exception, match="1 check failed"):
+    with pytest.raises(Untouched, match="1 check failed"):  # the job ends "nothing changed"
         await ops.update("notes", {"web": NEW}, untried=True)
     assert store.get("workload", "notes")["services"][1]["image"] == before
     (offer,) = store.list("app_update")

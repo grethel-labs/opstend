@@ -32,7 +32,7 @@ from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, StepFailed, TookBack, Untouched
+from opstend.core.jobs import NOTE, TookBack, Untouched
 from opstend.core.models import NodeState
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
@@ -651,7 +651,7 @@ class UpdateOps(BackupOps):
             if proof is not None and not only_try:
                 await self.discard(proof.id)
             await failed(i18n.said(exc), False)
-            raise StepFailed(not_on_copy(i18n.said(exc)), {}) from None
+            raise Untouched(not_on_copy(i18n.said(exc))) from None
         if outcome.interrupted:
             raise NotTried(outcome.error)
         no_trial = gap or (backups.not_staged(outcome.not_staged) if outcome.not_staged else "")
@@ -676,7 +676,7 @@ class UpdateOps(BackupOps):
         if not outcome.ok:
             reason = explain(outcome)
             await failed(reason, sealed)  # sealed: offers "Update without a trial"
-            raise StepFailed(not_on_copy(reason), {"trial": self._kept(outcome, target)})
+            raise Untouched(not_on_copy(reason), {"trial": self._kept(outcome, target)})
         if no_trial:
             log.info("%s changes without a trial on a copy, as approved: %s", current.id, no_trial)
 

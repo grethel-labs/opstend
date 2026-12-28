@@ -9,7 +9,7 @@ import json
 import pytest
 
 from opstend.adapters.runner import Result
-from opstend.core.jobs import StepFailed
+from opstend.core.jobs import Untouched
 from opstend.core.models import NodeState
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
@@ -110,7 +110,7 @@ async def test_the_new_value_goes_to_the_copy_first_then_for_real(monkeypatch, d
 
 async def test_a_value_the_copy_refuses_changes_nothing(monkeypatch):
     log, store, ops, host = setup(monkeypatch, refuse=[f"copy:{NEW_PW}"])
-    with pytest.raises(StepFailed) as caught:
+    with pytest.raises(Untouched) as caught:
         await ops.configure(*changed(ops))
     assert "did not work on a copy" in str(caught.value)
     assert NEW_PW not in str(caught.value)

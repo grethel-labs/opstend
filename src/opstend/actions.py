@@ -3600,6 +3600,8 @@ def _failed_like(exc: BaseException, message: str) -> RuntimeError:
     """`message` as the error of the step, keeping what `exc` had to show."""
     if isinstance(exc, StepFailed):
         return StepFailed(message, exc.output)
+    if isinstance(exc, Untouched):
+        return Untouched(message, exc.output)
     return RuntimeError(message)
 
 
