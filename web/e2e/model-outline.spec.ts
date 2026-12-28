@@ -62,7 +62,11 @@ for (const path of PAGES)
   test(`the model learns of ${path} what it may`, async ({ page, request }) => {
     await settled(page, path);
     await typeEverywhere(page);
-    for (const show of await page.locator("#main").getByRole("button", { name: "Show", exact: true }).all()) await show.click().catch(() => undefined);
+    // From the last one: a pressed button reads "Hide", and `.all()` counts by position, so from
+    // the first one on, the last positions would name buttons that are not there any more.
+    const shows = page.locator("#main").getByRole("button", { name: "Show", exact: true });
+    for (const show of (await shows.all()).reverse()) await show.click();
+    await expect(shows, "every value that can be shown is on the page").toHaveCount(0);
     const question = `Please describe ${path} at ${Date.now()}`;
     await page.keyboard.press("Control+Shift+K");
     await page.locator("#zorec-q").fill(question);
