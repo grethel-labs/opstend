@@ -1279,18 +1279,39 @@ def _open_keys(store: Store) -> set[str]:
         return set()
 
 
+# The parts of the record that are kept per host or forwarder; "vpn" stands for the passages.
+_PER_KEY = ("hosts", "forwards", "forwarders")
+
+
+def _off(store: Store, want: Any, planned: dict[str, Any], was: dict[str, Any]) -> set[str]:
+    """The hosts, forwarders and "vpn" that are not as wanted."""
+    off = {k for part in _PER_KEY for k in _differing(planned, was, part)}
+    off |= set(passed.unfinished(store, want.forwarders))
+    if planned.get("passages") != was.get("passages"):
+        off.add("vpn")
+    return off
+
+
 def _still_open(store: Store, adapters: dict[str, Any]) -> list[str]:
-    """What a job went on without and is still not as wanted: hosts, forwarders, "vpn"."""
+    """What a job went on without and is still not as wanted."""
     if not (noted := _open_keys(store)):
         return []
     want = desired(store, adapters)
     planned, was = _compared(want.digests()), _compared(applied(store))
-    off = {k for part in ("hosts", "forwards", "forwarders")
-           for k in _differing(planned, was, part)}  # fmt: skip
-    off |= set(passed.unfinished(store, want.forwarders))
-    if planned.get("passages") != was.get("passages"):
-        off.add("vpn")
-    return sorted(noted & off)
+    return sorted(noted & _off(store, want, planned, was))
+
+
+def _left_to_the_background(store: Store, adapters: dict[str, Any]) -> bool:
+    """Whether all that is out of date is what a job left open: the background sets that,
+    so no other job is proposed for it."""
+    if not (noted := _open_keys(store)):
+        return False
+    want = desired(store, adapters)
+    planned, was = _compared(want.digests()), _compared(applied(store))
+    rest = {*planned, *was} - {*_PER_KEY, "passages"}
+    if any(planned.get(part) != was.get(part) for part in rest):
+        return False
+    return _off(store, want, planned, was) <= noted
 
 
 async def _note_open(ctx: Ctx, synced: dict[str, Any]) -> None:
@@ -1508,13 +1529,13 @@ def _may_still(hostname: str, by: str) -> str:
 
 def due(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the entry should be brought up to date now: it is out of date, and every
-    entry runs. One that is being set up, moved, updated or restored has no container to
+    entry runs, and it is more than what the background sets by itself. One that is being set up, moved, updated or restored has no container to
     load anything into, and the job that does that looks at the entry when it is done;
     one that is stopped or failed has to run again first.
     """
     if any(e.state != WorkloadState.RUNNING for e in entries(store, adapters)):
         return False
-    return stale(store, adapters)
+    return stale(store, adapters) and not _left_to_the_background(store, adapters)
 
 
 # --- making the hosts match -------------------------------------------------------------

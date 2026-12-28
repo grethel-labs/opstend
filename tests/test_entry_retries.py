@@ -87,3 +87,17 @@ async def test_the_background_touches_nothing_but_what_was_noted():
     assert now["hosts"][EDGE] == "before an upgrade of OpsTend"
     assert now["configs"]["entry"] == "as an older OpsTend wrote it"
     assert {host for host, _, _ in world.hosts.calls} == {HOME}
+
+
+async def test_no_job_is_proposed_for_what_the_background_sets():
+    world, _ = await left_open()
+    assert service.stale(world.store, CATALOG)
+    assert not service.due(world.store, CATALOG)
+
+
+async def test_a_job_is_proposed_as_soon_as_something_else_is_out_of_date_too():
+    world, _ = await left_open()
+    record = service.applied(world.store)
+    record["hosts"][EDGE] = "before an upgrade of OpsTend"
+    world.store.set_meta(service.APPLIED, json.dumps(record))
+    assert service.due(world.store, CATALOG)
