@@ -514,6 +514,7 @@ class Request(BaseModel):
         "probe_http",
         "backup",
         "restore",
+        "secrets",
     ]
     settings: Settings | None = None  # configure
     workload: str = ""
@@ -789,6 +790,46 @@ def id_base(vmid: int) -> int:
     return ID_BASE + (vmid - 100) * ID_RANGE
 
 
+def taken_ranges(ctx: Ctx) -> list[tuple[int, int]]:
+    """Every ID range somebody on this server holds, as (first, count): the guests of
+    OpsTend (kept and replaced ones too), what /etc/subuid and /etc/subgid allow to
+    anybody (Podman among them) and what the settings of any container map."""
+    found = [(int(m["base"]), ID_RANGE) for m in all_meta(ctx) if m.get("base")]
+    for name in ("subuid", "subgid"):
+        with contextlib.suppress(FileNotFoundError):
+            text = (ctx.etc / name).read_text()
+            found += [(int(a), int(b)) for a, b in re.findall(r"(?m)^[^:#\n]+:(\d+):(\d+)$", text)]
+    for conf in sorted(ctx.conf_dir.glob("*.conf")):
+        with contextlib.suppress(OSError):
+            maps = re.findall(
+                r"(?m)^lxc\.idmap\s*[:=]\s*[ug]\s+\d+\s+(\d+)\s+(\d+)", conf.read_text()
+            )
+            found += [(int(a), int(b)) for a, b in maps]
+    return found
+
+
+def free_base(vmid: int, taken: list[tuple[int, int]]) -> int:
+    """The ID range of a new guest: that of its number, or the next one up that nobody
+    holds. A replacement keeps the range of the guest before it, so a number that is free
+    again does not say that its range is."""
+    base = id_base(vmid)
+    while any(base < first + count and first < base + ID_RANGE for first, count in taken):
+        base += ID_RANGE
+    if base + ID_RANGE > 2**32 - 1:
+        raise Refused("there is no free ID range left for a new container")
+    return base
+
+
+def shared_ranges(ctx: Ctx) -> list[list[str]]:
+    """The units of OpsTend that hold one ID range together, as versions before this one
+    could leave them."""
+    holders: dict[int, set[str]] = {}
+    for m in all_meta(ctx):
+        if m.get("base") and m.get("unit"):
+            holders.setdefault(int(m["base"]), set()).add(str(m["unit"]))
+    return sorted(sorted(units) for units in holders.values() if len(units) > 1)
+
+
 def add_subid(ctx: Ctx, base: int) -> None:
     """The guest's range is allowed for root in /etc/subuid and /etc/subgid."""
     entry = f"root:{base}:{ID_RANGE}\n"
@@ -806,6 +847,23 @@ def drop_subid(ctx: Ctx, base: int) -> None:
         if path.exists():
             kept = [x for x in path.read_text().splitlines() if x != entry]
             _write(path, "\n".join(kept) + ("\n" if kept else ""), 0o644)
+
+
+def restore_ranges(ctx: Ctx) -> list[int]:
+    """Allow the range of every guest there is again where it is missing: a guest without
+    it runs on, and does not start the next time. Returns the ranges given back."""
+    given = []
+    for base in sorted({int(m["base"]) for m in all_meta(ctx) if m.get("base")}):
+        entry = f"root:{base}:{ID_RANGE}"
+        if not all(
+            (ctx.etc / name).exists() and entry in (ctx.etc / name).read_text().splitlines()
+            for name in ("subuid", "subgid")
+        ):
+            add_subid(ctx, base)
+            given.append(base)
+    for units in shared_ranges(ctx):
+        log.info("these containers hold one ID range together: %s", ", ".join(units))
+    return given
 
 
 # --- images ----------------------------------------------------------------------------------
@@ -1470,8 +1528,13 @@ def destroy_guest(ctx: Ctx, vmid: int, purge: bool) -> None:
             timeout=300)  # fmt: skip
     ctx.fw(vmid).unlink(missing_ok=True)
     if meta:
-        drop_subid(ctx, int(meta["base"]))
-        if meta.get("workload") and meta.get("unit"):
+        # What another guest still needs stays: a replacement has the range of the guest
+        # before it, and the secrets are those of the unit, not of one container.
+        others = [m for m in all_meta(ctx) if int(m["vmid"]) != vmid]
+        if not any(m.get("base") == meta["base"] for m in others):
+            drop_subid(ctx, int(meta["base"]))
+        unit = (meta.get("workload"), meta.get("unit"))
+        if all(unit) and not any((m.get("workload"), m.get("unit")) == unit for m in others):
             shutil.rmtree(secret_dir(ctx, str(meta["workload"]), str(meta["unit"])),
                           ignore_errors=True)  # fmt: skip
             with contextlib.suppress(OSError):  # the application's folder, once it is empty
@@ -1562,6 +1625,7 @@ def probe(ctx: Ctx) -> dict[str, Any]:
          "avail_gb": int(s.get("avail", 0)) >> 30}
         for s in stor if s.get("active")
     ]  # fmt: skip
+    out["shared_ranges"] = shared_ranges(ctx)
     out["skopeo"] = ctx.has("skopeo")
     out["compiler"] = ctx.has("gcc")
     out["shipped_starter"] = shipped_starter(ctx) is not None
@@ -1615,13 +1679,16 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         addresses = pick_addresses(ctx, settings, len(new))
         plans: list[Plan] = []
         spare = iter(addresses)
+        taken = taken_ranges(ctx)
         for u, vmid in zip(req.units, ids, strict=True):
             old = olds.get(u.name)
             if old:
                 ran = status_of(ctx, int(old["vmid"])) == "running"
                 plans.append(Plan(u, vmid, str(old["address"]), int(old["base"]), old, ran))
             else:
-                plans.append(Plan(u, vmid, next(spare), id_base(vmid)))
+                base = free_base(vmid, taken)
+                taken.append((base, ID_RANGE))
+                plans.append(Plan(u, vmid, next(spare), base))
         by_service = {p.unit.service: p.address for p in plans}
         by_service.update(req.hosts)
         proxy = next((p.address for p in plans if p.unit.role == "egress"), None)
@@ -1762,6 +1829,8 @@ def _drop_old(ctx: Ctx, p: Plan) -> None:
 
 
 def power(ctx: Ctx, req: Request) -> dict[str, Any]:
+    if req.verb in ("start", "restart"):
+        restore_ranges(ctx)
     entries = _entries(ctx, req)
     if req.verb in ("onboot", "noboot"):
         for e in entries:
@@ -1816,8 +1885,35 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
                     "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),
+                    "secrets_missing": bool(missing_secrets(ctx, int(m["vmid"]))),
                     "last_check": m.get("last_check")})  # fmt: skip
     return {"units": out}
+
+
+def missing_secrets(ctx: Ctx, vmid: int) -> list[str]:
+    """The files of this server's secrets a guest mounts that are not there any more."""
+    try:
+        text = ctx.conf(vmid).read_text()
+    except OSError:
+        return []
+    own = f"{ctx.secrets_dir}/"
+    sources = [entry.split()[0] for entry in raw_values(text, "lxc.mount.entry") if entry.split()]
+    return [s for s in sources if s.startswith(own) and not Path(s).exists()]
+
+
+def rewrite_secrets(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """Write the secret files of these units again, where a guest of theirs misses them:
+    without them it does not start the next time."""
+    written = []
+    with _locked(ctx):
+        for unit in req.units:
+            entry = holder(ctx, unit.name)
+            if not entry or not missing_secrets(ctx, int(entry["vmid"])):
+                continue
+            write_secret_files(ctx, str(entry["workload"]), unit, int(entry["base"]),
+                               int(entry["uid"]), int(entry["gid"]))  # fmt: skip
+            written.append(unit.name)
+    return {"written": written}
 
 
 def logs(ctx: Ctx, req: Request) -> dict[str, Any]:
@@ -2158,7 +2254,7 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         with pct.usual_umask():
             return deploy(ctx, req)
     handlers: dict[str, Callable[[Ctx, Request], dict[str, Any]]] = {
-        "power": power, "destroy": destroy, "state": state, "logs": logs, "exec": exec_,
+        "power": power, "destroy": destroy, "state": state, "secrets": rewrite_secrets, "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
     }  # fmt: skip
     with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():

@@ -216,6 +216,7 @@ from opstend.workloads import (
     uses,
 )
 from opstend.workloads import updates as app_versions
+from opstend.workloads.backends.proxmox_lxc import ProxmoxLxcBackend
 from opstend.workloads.catalog import (
     APPLY_FEATURE,
     HASH_FEATURE,
@@ -312,6 +313,7 @@ FIREWALL_RETRY = 10.0  # seconds between tries to rebuild the firewall after a s
 FIREWALL_TRIES = 60
 CONTAINER_DNS_EVERY = 3600.0  # the Proxmox rule for names is checked this often
 MAX_PERSONAL = 4
+SECRETS_EVERY = 600.0  # the secret files of containers are looked at this often
 # Rounds (5 s each) a takeover may fail to be written before somebody is told.
 STUCK_ROUNDS = 12
 REASON_MAX = 300  # characters of a reason in the log, when a join fails
@@ -512,6 +514,7 @@ class Runtime:
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
         self._forwarders = guest_reach.Patience()
+        self._secrets_looked: dict[str, float] = {}
         self.version = __version__
         self.demo_delay = demo_delay
         # Set by the server: stops it so the service manager starts it again.
@@ -1920,6 +1923,12 @@ class Runtime:
         for doc in self.store.list("workload"):
             if doc.get("state") in app_health.WATCHED:
                 await self._mend_forwarders(Workload.model_validate(doc), mine)
+            if (
+                doc.get("runtime") == "proxmox-lxc"
+                and doc.get("host_id") in mine
+                and doc.get("state") in (*app_health.WATCHED, WorkloadState.STOPPED)
+            ):
+                await self._mend_secrets(Workload.model_validate(doc))
         for doc in self.store.list("workload"):
             sid = app_health.service_id(str(doc.get("id")))
             if doc.get("host_id") in mine and doc.get("state") in BUSY:
@@ -2004,6 +2013,28 @@ class Runtime:
         except Exception as exc:  # the next round tries again
             self._forwarders.made(w.id, now)
             log.warning("forwarders of %s not looked after: %s", w.id, exc)
+        finally:
+            self._reviving.discard(target)
+
+    async def _mend_secrets(self, w: Workload) -> None:
+        """The secret files of an application's containers, looked at every ten minutes and
+        not while a job works on it."""
+        target = f"workload/{w.id}"
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if target in self._busy() or any(target in self._touches(j) for j in jobs):
+            return
+        now = time.monotonic()
+        if now - self._secrets_looked.get(w.id, -SECRETS_EVERY) < SECRETS_EVERY:
+            return
+        self._secrets_looked[w.id] = now
+        self._reviving.add(target)
+        try:
+            runner = self.machines[w.host_id or ""].runner
+            if written := await ProxmoxLxcBackend().mend_secrets(w, runner, self.vault):
+                log.warning("secret files of %s were written again", ", ".join(written))
+        except Exception as exc:  # the next look tries again
+            log.warning("secret files of %s not looked after: %s", w.id, exc)
         finally:
             self._reviving.discard(target)
 

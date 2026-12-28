@@ -9,6 +9,8 @@ starts at boot even after a stop by hand.
 import json
 import time
 
+import pytest
+
 from opstend import actions
 from opstend.adapters.runner import Result, Runner
 from opstend.config import Config
@@ -18,6 +20,7 @@ from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.runtime import Runtime
 from opstend.selfmanage.reconciler import Observations
+from opstend.workloads.backends.proxmox_lxc import ProxmoxLxcBackend
 from opstend.workloads.catalog import load_builtin
 from opstend.workloads.models import Egress, WorkloadState
 from opstend.workloads.plan import container_names, podman_plan
@@ -382,3 +385,20 @@ def test_the_preview_of_a_start_says_who_stopped_it_and_why():
         carry_out(start)  # a warning, not a refusal
         carry_out(ask("stop"))
         assert "without giving a reason" in ask("start")["steps"][0]["effect"]
+
+
+@pytest.mark.parametrize("state", [WorkloadState.RUNNING, WorkloadState.STOPPED])
+async def test_the_watch_looks_after_the_secret_files_of_containers(monkeypatch, state):
+    w = app()
+    w.runtime, w.state = "proxmox-lxc", state
+    rt = runtime_with(w, Podman(w), monkeypatch)
+    looked: list[str] = []
+
+    async def mend_secrets(self, workload, runner, vault):
+        looked.append(workload.id)
+        return []
+
+    monkeypatch.setattr(ProxmoxLxcBackend, "mend_secrets", mend_secrets)
+    await rt._watch_workloads()
+    await rt._watch_workloads()
+    assert looked == ["who"], "at once, and then not in every round"

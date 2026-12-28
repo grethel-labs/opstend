@@ -1265,3 +1265,114 @@ def test_a_link_or_file_in_their_place_is_refused(host: Host, name: str, kind: s
     with pytest.raises(g.Failed, match=f"/{name} in the image is a {kind}"):
         deploy(host, unit())
     assert not outside.exists() and not host.members  # the guest is taken away again
+
+
+# --- the ID range of a guest stays as long as somebody needs it ---------------------------
+
+
+def ranges(host: Host) -> list[str]:
+    return (host.ctx.etc / "subuid").read_text().split()
+
+
+def allowed(host: Host, vmid: int) -> bool:
+    base = (g.read_meta(host.ctx, vmid) or {})["base"]
+    return all(
+        f"root:{base}:{g.ID_RANGE}" in (host.ctx.etc / name).read_text().split()
+        for name in ("subuid", "subgid")
+    )
+
+
+def test_a_failed_update_leaves_the_old_guest_its_range_and_secrets(host: Host):
+    deploy(host, unit())
+    real = host.run
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"] and argv[2] != "9700":
+            raise g.Failed("startup failed")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+    with pytest.raises(g.Failed, match="startup failed"):
+        deploy(host, unit())
+    assert allowed(host, 9700)
+    assert any(g.secret_dir(host.ctx, "app", "app-server").iterdir())
+
+
+def other(**kw: Any) -> g.Unit:
+    return unit(name="app-other", service="other", **kw)
+
+
+def test_a_new_guest_never_gets_the_range_of_another(host: Host):
+    """The number of a replaced guest is free again; its range went to the new one."""
+    deploy(host, unit())
+    deploy(host, unit())  # 9701 with the range that came with number 9700
+    deploy(host, other())  # gets number 9700
+    [first] = [m for m in g.all_meta(host.ctx) if m["unit"] == "app-server"]
+    [second] = [m for m in g.all_meta(host.ctx) if m["unit"] == "app-other"]
+    assert second["vmid"] == 9700 and second["base"] != first["base"]
+
+
+def test_removing_one_of_two_that_share_a_range_leaves_the_other_its_range(host: Host):
+    deploy(host, unit())
+    deploy(host, other())
+    [a, b] = sorted(g.all_meta(host.ctx), key=lambda m: m["vmid"])
+    b = {**b, "base": a["base"]}  # as an earlier version left them
+    g.meta_path(host.ctx, b["vmid"]).write_text(json.dumps(b))
+    g.destroy_guest(host.ctx, a["vmid"], purge=True)
+    assert allowed(host, b["vmid"])
+    g.destroy_guest(host.ctx, b["vmid"], purge=True)
+    assert not [x for x in ranges(host) if x == f"root:{a['base']}:{g.ID_RANGE}"]
+
+
+def test_a_missing_range_is_given_back_to_every_guest_also_a_kept_one(host: Host):
+    deploy(host, unit())
+    deploy(host, other())
+    g.destroy_guest(host.ctx, 9701, purge=False)
+    for name in ("subuid", "subgid"):
+        (host.ctx.etc / name).write_text("root:100000:65536\n")
+    assert g.restore_ranges(host.ctx) == sorted(m["base"] for m in g.all_meta(host.ctx))
+    assert allowed(host, 9700) and allowed(host, 9701)
+    assert "root:100000:65536" in ranges(host)
+    assert g.restore_ranges(host.ctx) == []
+
+
+def secret_files(host: Host) -> dict[str, str]:
+    root = g.secret_dir(host.ctx, "app", "app-server")
+    return {str(p.relative_to(root)): p.read_text() for p in root.rglob("*") if p.is_file()}
+
+
+def test_secret_files_that_are_gone_are_said_and_written_again(host: Host):
+    deploy(host, unit())
+    before = secret_files(host)
+    shutil.rmtree(g.secret_dir(host.ctx, "app", "app-server"))
+    [said] = g.handle(g.Request(action="state", workload="app"), host.ctx)["units"]
+    assert said["secrets_missing"] is True
+    asked = g.Request(action="secrets", workload="app", units=[unit()])
+    assert g.handle(asked, host.ctx) == {"written": ["app-server"]}
+    assert secret_files(host) == before and before
+    [said] = g.handle(g.Request(action="state", workload="app"), host.ctx)["units"]
+    assert said["secrets_missing"] is False
+    assert g.handle(asked, host.ctx) == {"written": []}
+
+
+def test_a_new_range_stays_clear_of_what_others_hold(host: Host):
+    first = g.id_base(9700)
+    (host.ctx.etc / "subuid").write_text(f"containers:{first}:1000\n")
+    (host.ctx.conf(500)).write_text(f"lxc.idmap: u 0 {first + g.ID_RANGE} 65536\n")
+    deploy(host, unit())
+    assert (g.read_meta(host.ctx, 9700) or {})["base"] == first + 2 * g.ID_RANGE
+
+
+def test_shared_ranges_of_an_earlier_version_are_told(host: Host):
+    deploy(host, unit())
+    deploy(host, other())
+    assert g.probe(host.ctx)["shared_ranges"] == []
+    [a, b] = g.all_meta(host.ctx)
+    g.meta_path(host.ctx, b["vmid"]).write_text(json.dumps({**b, "base": a["base"]}))
+    assert g.probe(host.ctx)["shared_ranges"] == [["app-other", "app-server"]]
+
+
+def test_no_range_is_given_past_the_last_id(host: Host):
+    (host.ctx.etc / "subuid").write_text(f"containers:{g.ID_BASE}:{2**32 - g.ID_BASE}\n")
+    with pytest.raises(g.Refused, match="no free ID range"):
+        deploy(host, unit())
