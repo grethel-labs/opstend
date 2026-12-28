@@ -41,7 +41,7 @@ from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, passed, paths, preflight, trust
+from opstend.entry import caddy, forward, guard, passed, paths, preflight, seen_from, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -655,6 +655,17 @@ async def look_up_authority(ctx: Ctx) -> bool:
     return True
 
 
+async def look_up_seen_from(ctx: Ctx) -> None:
+    """The addresses servers have toward their published virtual machines (`seen_from`)."""
+    ids = {p.workload_id for p in publications(ctx.store)}
+    docs = [ctx.store.get("workload", i) for i in ids if i]
+    await seen_from.look_up(
+        ctx,
+        {str(e.host_id) for e in entries(ctx.store, ctx.adapters())},
+        [Workload.model_validate(d) for d in docs if d],
+    )
+
+
 def _tunnel_sources(store: Store, entry_host: str, app_host: str) -> tuple[str | None, list[str]]:
     """For an entry on a VPN peer: its tunnel address, and the addresses its requests
     arrive from at an application's host.
@@ -975,9 +986,10 @@ def _forward(
             port = _port(w, p.endpoint.service, p.endpoint.port)
             if port is not None and (opened is not None or port.exposure == Exposure.PUBLIC):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
+                beside = seen_from.toward(store, entry_host.id, w, target.address)
                 guards.setdefault(target.node_host, {}).setdefault(
                     (target.address, target.port), set()
-                ).update(_guard_sources(sources))
+                ).update(_guard_sources(sources | beside))
 
 
 def _guard_of(
@@ -1157,6 +1169,7 @@ def desired(
                     Reach(network=e.network_name, address=bind, port=outside)
                 )
                 sources.add(entry_host.address)
+                sources.update(seen_from.toward(store, entry_host.id, w, bind))
                 tunnel, arriving = _tunnel_sources(store, entry_host.id, host.id)
                 sources.update(arriving)
                 if tunnel and _restricted(store, tunnel):
@@ -1925,6 +1938,7 @@ async def _sync(
 ) -> dict[str, Any]:
     adapters = ctx.adapters()
     await look_up_authority(ctx)
+    await look_up_seen_from(ctx)
     want = desired(ctx.store, adapters, without)
     digests = want.digests()
     was = applied(ctx.store)
@@ -3511,6 +3525,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
         # Where the certificate authority's name leads may have changed: the entry then
         # counts as out of date and is brought up to date like after any other change.
         await look_up_authority(ctx)
+        await look_up_seen_from(ctx)
 
     def due(pub: Publication) -> bool:
         if pub.state != PublicationState.LIVE or (only is not None and pub.id != only):
