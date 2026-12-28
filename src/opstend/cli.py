@@ -14,10 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from opstend import __version__
-from opstend.disaster import cli as disaster_cli
 
 RESTART_EXIT = 75
 
@@ -142,6 +139,8 @@ def _self_update(args: argparse.Namespace) -> int:
             with contextlib.suppress(OSError):
                 selfupdate.write_result(layout.root, args.version, False, message)
         return 1
+
+    import httpx
 
     try:
         rel = updater.find(args.version) if args.version else updater.check(args.channel)
@@ -433,6 +432,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reset.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    from opstend.disaster import cli as disaster_cli
+
     disaster_cli.add_parser(sub)
 
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
@@ -496,6 +497,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if (sys.argv[1:] if argv is None else argv) == ["lxc-guest"]:
+        # Asked many times for one job, often while an application stands: nothing else
+        # is loaded, which would take longer than most of its answers.
+        from opstend.proxmox import lxc_guest
+
+        return lxc_guest.cli()
     parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -537,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "island":
         return _island(args)
     if args.command == "recovery":
+        from opstend.disaster import cli as disaster_cli
+
         return disaster_cli.run(args)
     if args.command == "second-factor-off":
         return _second_factor_off(args)
@@ -865,6 +874,8 @@ def _setup_code(args: argparse.Namespace) -> int:
 def _carrier(args: argparse.Namespace) -> int:
     """Asks the OpsTend running here through its local door (`api.carrier_api`)."""
     from pathlib import Path
+
+    import httpx
 
     from opstend import carrier
     from opstend.api.carrier_api import PATH

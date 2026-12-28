@@ -1,0 +1,14 @@
+{
+ "It stood for {count} second for the backup.": {
+  "de": "Sie stand {count} Sekunde für die Sicherung.",
+  "es": "Estuvo parada {count} segundo para la copia de seguridad.",
+  "fr": "Elle a été arrêtée {count} seconde pour la sauvegarde.",
+  "it": "È rimasta ferma {count} secondo per il backup."
+ },
+ "It stood for {count} seconds for the backup.": {
+  "de": "Sie stand {count} Sekunden für die Sicherung.",
+  "es": "Estuvo parada {count} segundos para la copia de seguridad.",
+  "fr": "Elle a été arrêtée {count} secondes pour la sauvegarde.",
+  "it": "È rimasta ferma {count} secondi per il backup."
+ }
+}

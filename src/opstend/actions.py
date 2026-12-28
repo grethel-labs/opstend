@@ -5175,8 +5175,11 @@ class LiveBackend:
         if action == "workload.rewire":
             return await self._rewire(ops, p)
         if action == "workload.backup":
+            from opstend.workloads.backups import stood_said
+
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {
+                **({NOTE: stood} if (stood := stood_said(record)) else {}),
                 "backup": record.id,
                 "bytes": record.bytes,
                 "downtime_s": record.downtime_s,
