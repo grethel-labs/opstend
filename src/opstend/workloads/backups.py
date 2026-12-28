@@ -801,7 +801,7 @@ async def try_out(
     # Proxmox containers: no network card and no way out (`proxmox.lxc_seal`), so what
     # fails there may only have failed for that, or for a server that cannot hold a copy.
     sealed = sealed_copy(copy)
-    started = False
+    stage = "make"  # then "start" and "run": what a failure says depends on it
     if gap := no_sandbox(copy):
         raise RuntimeError(gap)
     # In a thread: a secret may be in OpenBao, across the network.
@@ -842,17 +842,19 @@ async def try_out(
                     ok=True, restored=restored, staged=staging.copied, not_staged=staging.left
                 )
             await keep_secrets(plan, side.runner, vault)  # the copy may have waited long
-            started = True
+            stage = "start"
             await _start(side.runner, copy)
+            stage = "run"
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
             said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
             outcome = await trial.failed(copy, side.runner, hidden, said)
             outcome.interrupted = isinstance(exc, copying.Interrupted)
-            if sealed and (not started or lxc_seal.NOT_SHOWN in str(exc)):
+            if sealed and (stage == "make" or lxc_seal.NOT_SHOWN in str(exc)):
                 outcome.impossible = tr("No sealed copy could be made: {error}", error=said)
-            elif sealed:
+            elif sealed and stage == "run":
+                # A container that does not start at all is not short of the internet.
                 _no_verdict(copy, outcome, emptied)
             return outcome
         outcome = await trial.observe(copy, side.runner, hidden, settle)

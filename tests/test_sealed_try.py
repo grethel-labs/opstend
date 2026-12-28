@@ -75,10 +75,15 @@ async def test_a_closed_application_that_fails_has_failed(monkeypatch, fail_at):
     assert not outcome.ok and not outcome.impossible
 
 
-@pytest.mark.parametrize("fail_at", ["", "start"])
-async def test_without_its_way_out_a_failure_says_nothing(monkeypatch, fail_at):
-    outcome, _ = await tried(monkeypatch, "internet", fail_at=fail_at, passes=False)
+async def test_without_its_way_out_a_failed_check_says_nothing(monkeypatch):
+    outcome, _ = await tried(monkeypatch, "internet", passes=False)
     assert "without a way to the internet" in outcome.impossible
+
+
+async def test_a_container_that_does_not_start_has_failed_also_with_the_internet(monkeypatch):
+    """What does not start at all is not short of the internet."""
+    outcome, _ = await tried(monkeypatch, "internet", fail_at="start")
+    assert not outcome.ok and not outcome.impossible
 
 
 @pytest.mark.parametrize(

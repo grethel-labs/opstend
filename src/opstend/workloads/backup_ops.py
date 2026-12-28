@@ -19,7 +19,7 @@ from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job
+from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job, Untouched
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
@@ -890,7 +890,7 @@ class BackupOps:
         self.restore_checks(snapshot)
         outcome = await self.rehearse(record, snapshot, partial=True)
         if outcome.impossible:  # neither passed nor failed: nothing is noted
-            raise RuntimeError(outcome.impossible)
+            raise Untouched(outcome.impossible)
         side = self.side(w.host_id or "")[0]
         detail = backups.partly(outcome) if outcome.not_staged else explain(outcome)
         if outcome.emptied:
@@ -908,10 +908,8 @@ class BackupOps:
         record.restore_test = test
         test.remember_texts("detail")
         await self.save(record)
-        if not outcome.ok:
-            raise RuntimeError(
-                tr("The backup could not be restored: {reason}", reason=detail or "–")
-            )
+        if not outcome.ok:  # a test changes nothing in the application
+            raise Untouched(tr("The backup could not be restored: {reason}", reason=detail or "–"))
         if outcome.not_staged:
             log.info("restore test of %s: data only: %s", record.id, detail)
         return test, outcome
