@@ -5,7 +5,7 @@ import type { ActionResult } from "../../elements";
 export type Entry = {
   workload: string; name: string; host: string; host_name: string; address: string; state: string;
   acme_directory: string; lets_encrypt: boolean; acme_email: string; own_root: boolean; public_addresses: string[];
-  image: string; own_image: boolean; caddy_version: string;
+  image: string; own_image: boolean; caddy_version: string; never_loads?: boolean;
 };
 export type EntryState = {
   provider: "none" | "managed" | "external";

@@ -339,7 +339,7 @@ ENTRY_REVERSIBLE = frozenset(
     }
 )
 # After these the public entry looks again at where the application is.
-ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
+ENTRY_FOLLOWS = REBUILDS | {"workload.remove", "workload.relocate", "workload.relocate_back"}
 # After these the vulnerability data slot reads the connection of the service it uses
 # again (a new authority when its data was lost, a new address when it moved).
 VULNERABILITY_FOLLOWS = REBUILDS - {"workload.deploy"}
