@@ -23,8 +23,8 @@ from opstend.security import advisories, imagechecks, isolated, scanner
 log = logging.getLogger("opstend.security")
 
 TRIVY = (
-    "docker.io/aquasec/trivy:0.76.2"
-    "@sha256:6fa071ef8daa2e58b90cbf1710bedca91adbb3bf98693533226f442035b836a6"
+    "docker.io/aquasec/trivy:0.77.0"
+    "@sha256:2549d88efbca87517ad102cbd43e741624b5ecd04cb86fa17798774f5a80844c"
 )
 # An image OpsTend built from source is in no registry. Trivy reads it where it is: the
 # image's files are mounted read-only into Trivy's container, named by the image's ID.

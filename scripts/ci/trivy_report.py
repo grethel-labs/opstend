@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,13 @@ def at_least(found: list[dict[str, Any]], threshold: str) -> list[dict[str, Any]
     return [r for r in found if ORDER.index(r["severity"]) >= floor]
 
 
+def pinned() -> str:
+    """The version `install-trivy.sh` installs: the one place CI names it."""
+    text = Path(__file__).with_name("install-trivy.sh").read_text()
+    found = re.search(r"^VERSION=(\S+)$", text, re.MULTILINE)
+    return found[1] if found else ""
+
+
 def sums(text: str) -> dict[str, str]:
     out = {}
     for line in text.splitlines():
@@ -82,12 +90,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--enforce", choices=ORDER[1:], default="")
     ap.add_argument("--evidence", type=Path)
     ap.add_argument("--assets", type=Path, help="SHA256SUMS of the scanned release files")
-    ap.add_argument("--trivy-version", default=os.environ.get("TRIVY_VERSION", ""))
     args = ap.parse_args(argv)
 
     lines = ["| Check | Result | Findings |", "| --- | --- | --- |"]
     details: list[str] = []
-    evidence: dict[str, Any] = {"scanner": {"version": args.trivy_version}, "checks": {}}
+    evidence: dict[str, Any] = {"scanner": {"version": pinned()}, "checks": {}}
     failed, blocking = [], 0
     for name, path in args.check:
         try:

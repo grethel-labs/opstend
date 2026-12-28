@@ -17,7 +17,7 @@ from opstend.security import images
 from opstend.security import scanner_trust as trust
 
 NEW = trust.load_policy(operator=Path("/nonexistent"))
-ENTRY = NEW.approved[0]
+ENTRY = NEW.approved[-1]
 
 
 class Upstream:
@@ -36,8 +36,8 @@ class Upstream:
 
 def test_the_pin_is_an_approved_platform_manifest_with_a_shipped_proof():
     status = trust.assess(images.TRIVY, policy=NEW, verifier=Upstream())
-    assert (status.state, status.version, status.architecture) == ("verified", "0.76.2", "amd64")
-    assert status.identity.endswith("reusable-release.yaml@refs/tags/v0.76.2")
+    assert (status.state, status.version, status.architecture) == ("verified", "0.77.0", "amd64")
+    assert status.identity.endswith("reusable-release.yaml@refs/tags/v0.77.0")
     assert trust.pinned(images.TRIVY) == ENTRY.platforms["amd64"]
     assert set(ENTRY.platforms) == {"amd64", "arm64", "ppc64le", "s390x"}
 

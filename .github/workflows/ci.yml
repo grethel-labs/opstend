@@ -100,7 +100,12 @@ jobs:
         continue-on-error: true
         run: |
           for _ in 1 2 3; do
-            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0
+            rc=0
+            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0 || rc=$?
+            if [ "$rc" = 3 ]; then
+              echo "::error title=Trivy did not pass its check::The downloaded file did not pass its check (SHA-256 or upstream signature). It is not run."
+              exit 3
+            fi
             sleep 30
           done
           exit 1
@@ -110,6 +115,7 @@ jobs:
           TRIVY_DISABLE_TELEMETRY: "true"
           TRIVY_SKIP_DIRS: web/node_modules,.git
         run: |
+          [ -x "$RUNNER_TEMP/trivy-bin/trivy" ] || exit 1
           for _ in 1 2 3; do
             "$RUNNER_TEMP/trivy-bin/trivy" fs --scanners secret,misconfig --format json \
               --output "$RUNNER_TEMP/trivy-source.json" --exit-code 0 --quiet . && exit 0
@@ -121,7 +127,7 @@ jobs:
         id: verdict
         run: |
           rc=0
-          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 --enforce HIGH \
+          python3 scripts/ci/trivy_report.py --enforce HIGH \
             --check source "$RUNNER_TEMP/trivy-source.json" || rc=$?
           case "$rc" in
             0) echo "checked=true" >> "$GITHUB_OUTPUT" ;;
