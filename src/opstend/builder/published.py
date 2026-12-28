@@ -50,7 +50,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -309,6 +309,8 @@ class Found(Localized):
     sha256: str
     images: list[ImageCheck] = Field(default_factory=list)
     problems: list[Note] = Field(default_factory=list)
+    asked: str = ""  # the repository path or image it was asked at
+    seen_at: datetime | None = None  # the look that last got it as an answer
     notes: list[Note] = Field(default_factory=list)
     builtin_version: str | None = None  # of the adapter with this id OpsTend ships
     newer: bool = False  # a later version than the one OpsTend ships
@@ -332,6 +334,11 @@ class Gap(Localized):
     source: str
     subject: str = ""
     text: str
+    # It was not an answer (limit, time-out, network): what was found there before stays.
+    unanswered: bool = False
+    until: datetime | None = None  # when a used-up limit ends, as the source said
+    kept_since: datetime | None = None  # the oldest look whose findings are shown still
+    quiet: bool = False  # said only when something is kept because of it
 
 
 class Report(Stored):
@@ -343,9 +350,22 @@ class Report(Stored):
 class Unavailable(RuntimeError):
     """An answer OpsTend did not get, with the reason as a person can read it."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, until: datetime | None = None) -> None:
         super().__init__(text)
         self.text = text  # as `tr` made it: told again in each reader's language
+        self.until = until
+
+
+def _limit_end(headers: httpx.Headers) -> datetime | None:
+    """When GitHub's limit ends: `retry-after` seconds, or the time of its reset."""
+    try:
+        if after := headers.get("retry-after"):
+            return utcnow() + timedelta(seconds=int(after))
+        if reset := headers.get("x-ratelimit-reset"):
+            return datetime.fromtimestamp(int(reset), UTC)
+    except (ValueError, OverflowError, OSError):
+        pass
+    return None
 
 
 # -- reading the web -------------------------------------------------------------------
@@ -406,7 +426,8 @@ class Web:
                     "the source, or look again later."
                 )
                 if not self.token
-                else tr("GitHub's limit for requests is used up. Look again later.")
+                else tr("GitHub's limit for requests is used up. Look again later."),
+                _limit_end(headers),
             )
         if status == 401:
             raise Unavailable(tr("GitHub refused the token of this source."))
@@ -549,6 +570,7 @@ class Finder:
         self.verify = verify or verify_bundle
         self.texts: dict[str, str] = {}  # key -> the adapter file as found
         self.earlier: dict[str, Earlier] = {}  # key -> the same file at the entry's version
+        self._before: dict[str, str] = {}  # `texts` of the look before the last one
         self.lock = asyncio.Lock()
 
     async def look(
@@ -595,9 +617,13 @@ class Finder:
                         if earlier and source.kind == SourceKind.GITHUB:
                             await self._earlier(web, source, found, earlier, olds)
                 except TimeoutError:
-                    gaps.append(Gap(source=source.id, text=tr("Looking took too long.")))
+                    gaps.append(
+                        Gap(source=source.id, text=tr("Looking took too long."), unanswered=True)
+                    )
                 except Unavailable as exc:
-                    gaps.append(Gap(source=source.id, text=exc.text))
+                    gaps.append(
+                        Gap(source=source.id, text=exc.text, unanswered=True, until=exc.until)
+                    )
                 except (httpx.HTTPError, RegistryError) as exc:
                     gaps.append(
                         Gap(
@@ -605,13 +631,16 @@ class Finder:
                             text=tr(
                                 "The source did not answer ({reason}).", reason=type(exc).__name__
                             ),
+                            unanswered=True,
                         )
                     )
                 for item, text in found:
                     if item.key not in texts and len(report.found) < MAX_FOUND:
+                        item.seen_at = report.checked_at
                         texts[item.key] = text
                         report.found.append(item)
                 report.gaps += gaps
+            self._before = self.texts
             self.texts = texts
             self.earlier = olds
             return report
@@ -659,6 +688,34 @@ class Finder:
     def text(self, key: str) -> str | None:
         return self.texts.get(key)
 
+    def carry(self, report: Report, before: Report | None, sources: Sources) -> None:
+        """Add to `report` what was found `before` where this look got no answer, with the
+        time it was seen. An answer that offers nothing removes it; this does not."""
+        asked = {x.id: x for x in sources.sources if x.enabled}
+        have = {x.key for x in report.found}
+        for gap in report.gaps:
+            source = asked.get(gap.source)
+            if not gap.unanswered or before is None or source is None:
+                continue
+            for item in before.found:
+                where = item.asked or github_path(item.repository) or ""
+                if (
+                    item.source != gap.source
+                    or item.key in have
+                    or (gap.subject and where != gap.subject)
+                    or (source.kind == SourceKind.REGISTRY and where not in source.images)
+                    or len(report.found) >= MAX_FOUND
+                ):
+                    continue
+                item = item.model_copy(update={"seen_at": item.seen_at or before.checked_at})
+                have.add(item.key)
+                report.found.append(item)
+                if (text := self._before.get(item.key)) is not None:
+                    self.texts[item.key] = text
+                if item.seen_at and (gap.kept_since is None or item.seen_at < gap.kept_since):
+                    gap.kept_since = item.seen_at
+        report.gaps = [g for g in report.gaps if not g.quiet or g.kept_since]
+
     # -- GitHub ---------------------------------------------------------------------
 
     async def _github(
@@ -686,10 +743,21 @@ class Finder:
                 or item.get("disabled")
             ):
                 continue
+            known = len(found)
             try:
                 await self._release(web, source, path, found, gaps)
             except Unavailable as exc:
-                gaps.append(Gap(source=source.id, subject=path, text=exc.text))
+                gaps.append(
+                    Gap(
+                        source=source.id,
+                        subject=path,
+                        text=exc.text,
+                        unanswered=True,
+                        until=exc.until,
+                    )
+                )
+            for one, _text in found[known:]:
+                one.asked = path
 
     async def _release(
         self,
@@ -845,9 +913,18 @@ class Finder:
     ) -> None:
         """The adapter an image points at with its labels, at the newest version tag."""
 
-        def gap(text: str) -> None:
-            if not quiet:
-                gaps.append(Gap(source=source.id, subject=image, text=text))
+        def gap(text: str, unanswered: bool = False, until: datetime | None = None) -> None:
+            if unanswered or not quiet:
+                gaps.append(
+                    Gap(
+                        source=source.id,
+                        subject=image,
+                        text=text,
+                        unanswered=unanswered,
+                        until=until,
+                        quiet=quiet,
+                    )
+                )
 
         try:
             versions = newest(tags if tags is not None else await self.registry.tags(image), 1)
@@ -857,7 +934,9 @@ class Finder:
             digest = await self.registry.digest(f"{image}:{tag}")
             labels = await self.registry.labels(f"{image}@{digest}")
         except RegistryError as exc:
-            return gap(tr("The registry did not answer: {reason}", reason=i18n.said(exc, 200)))
+            return gap(
+                tr("The registry did not answer: {reason}", reason=i18n.said(exc, 200)), True
+            )
         path = github_path(labels.get(SOURCE_LABEL))
         revision = (labels.get(REVISION) or "").lower()
         if path is None or not SHA.fullmatch(revision):
@@ -874,7 +953,7 @@ class Finder:
                 f"https://raw.githubusercontent.com/{path}/{revision}/{quote(file)}"
             )
         except Unavailable as exc:
-            return gap(exc.text)
+            return gap(exc.text, True, exc.until)
         if body is None:
             return gap(
                 tr(
@@ -886,6 +965,7 @@ class Finder:
             source, body, f"https://github.com/{path}", tag, revision, file,
             f"https://github.com/{path}/blob/{revision}/{quote(file)}",
         )  # fmt: skip
+        item.asked = image
         item.notes.append(Note(text=tr("Found through the image {image}.", image=f"{image}:{tag}")))
         found.append((item, text))
 
@@ -1164,6 +1244,8 @@ async def look_and_keep(rt: Runtime) -> Report:
     report = await rt.published.look(sources, secrets, rt.catalog, earlier, entries)
     report.gaps = gaps + report.gaps
     await follow.follow_all(rt, report, sources)
+    # After following: what is only carried over keeps the state it had.
+    rt.published.carry(report, kept(rt.store), sources)
     await rt.write({"op": "meta", "key": REPORT, "value": report.model_dump_json()})
     return report
 
