@@ -103,6 +103,8 @@ async function ownService(tab: Page) {
     await r.fulfill({ response: res, json: { ...(await res.json()), provider: "none" } });
   });
   await settled(tab, "/apps/system");
+  // The page can come to rest before this answer is drawn: the field is what the tests need.
+  await expect(tab.locator('input[name="vulnerability-address"]')).toBeVisible({ timeout: 15_000 });
 }
 const fill = (tab: Page, id: string, value: string) => tab.evaluate(([i, v]) => page.invoke(i, "set", v), [id, value]);
 const bodies = (tab: Page, path: string) => {
