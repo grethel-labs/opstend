@@ -405,8 +405,8 @@ class Relocate:
             {"op": "put", "kind": relocate.KIND, "id": w.id, "data": result.model_dump(mode="json")}
         )
         await over(rt.write, w.id)
-        said = {NOTE: joined(notes, " ")} if notes else {}
-        return {"workload": w.id, "runtime": runtime, "state": result.state, **said}
+        noted = {NOTE: joined(notes, " ")} if notes else {}
+        return {"workload": w.id, "runtime": runtime, "state": result.state, **noted}
 
     async def _save(self, doc: dict[str, Any]) -> None:
         await self.rt.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
