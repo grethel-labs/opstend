@@ -272,3 +272,73 @@ async def test_old_applied_state_stays_up_to_date():
     before = json.loads(world.store.meta(service.APPLIED))
     assert "forwards" not in before
     assert not service.stale(world.store, CATALOG)
+
+
+# --- #1025: a forwarded TCP port is not live because the table holds it -------------------
+
+
+def _answers(world, why):
+    """What the entry's host says when it connects to a forwarded target (None: an agent
+    that does not know the question)."""
+    from opstend.adapters.runner import Result
+
+    plain, asked = world.hosts.run, []
+
+    async def run(argv, input_data=None, check=True, timeout=None, **kw):
+        if argv[-1] == "reach-probe":
+            targets = json.loads(input_data)["targets"]
+            asked.append((world.hosts.host, targets))
+            if why is None:
+                return Result(list(argv), 2, "", "extra inputs are not permitted")
+            said = {f"{t['address']}:{t['port']}": why for t in targets}
+            return Result(list(argv), 0, json.dumps(said), "")
+        return await plain(argv, input_data=input_data, check=check, timeout=timeout, **kw)
+
+    world.hosts.run = run
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("why", "word"), [("refused", "refused"), ("timeout", "timed out"), ("no_route", "no way")]
+)
+async def test_a_tcp_publication_says_when_its_target_takes_no_connection(why, word):
+    from opstend.entry import service
+    from test_entry_service import EDGE
+
+    world = l4_world()
+    asked = _answers(world, why)
+    p = l4(world)
+    said = await service.run(world.ctx, "publication.publish", p)
+    assert await service.verify(world.ctx, "publication.publish", p, said)
+    assert asked[0] == (EDGE, [{"address": "192.168.1.60", "port": 25565}])
+    status = world.stored(p["publication"])["status"]
+    assert status["target_reached"] is False and status["target_unreached"] == why
+    assert word in status["error"] and "192.168.1.60" in said["note"] and word in said["note"]
+    # It stays published: the port is forwarded, and the application may only be starting.
+    assert world.stored(p["publication"])["state"] == "live" and world.tables[EDGE]
+
+
+@pytest.mark.parametrize(("why", "reached"), [("", True), (None, None)])
+async def test_a_tcp_target_that_answers_or_cannot_be_asked_is_no_complaint(why, reached):
+    from opstend.entry import service
+
+    world = l4_world()
+    _answers(world, why)
+    p = l4(world)
+    said = await service.run(world.ctx, "publication.publish", p)
+    assert await service.verify(world.ctx, "publication.publish", p, said)
+    status = world.stored(p["publication"])["status"]
+    assert status["target_reached"] is reached and status["error"] == ""
+    assert "note" not in said
+
+
+async def test_a_udp_target_is_not_asked():
+    from opstend.entry import service
+
+    world = l4_world()
+    asked = _answers(world, "refused")
+    p = l4(world, "udp", 34197, 34197)
+    await service.run(world.ctx, "publication.publish", p)
+    await service.observe(world.ctx, force=True)
+    assert asked == []
+    assert world.stored(p["publication"])["status"]["target_reached"] is None

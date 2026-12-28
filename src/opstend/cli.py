@@ -278,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser(
         "reach-probe",
-        help="which of the names given as JSON on stdin this machine reaches on port 443",
+        help="which names (on port 443) or TCP targets given as JSON on stdin this machine reaches",
     )
     sub.add_parser(
         "ingress-probe",
@@ -612,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import reach
 
         wanted = reach.Request.model_validate_json(sys.stdin.read(64 * 1024))
-        print(json.dumps(reach.probe(wanted.hosts)))
+        print(json.dumps(reach.answer(wanted)))
         return 0
     if args.command == "ingress-probe":
         import json

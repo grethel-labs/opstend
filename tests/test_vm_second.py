@@ -3,6 +3,7 @@ left over from a job another leader took over, nor beside one still being made (
 finished machine that was kept stopped, or runs on another server, is no obstacle."""
 
 import asyncio
+import fcntl
 import json
 import threading
 from pathlib import Path
@@ -94,10 +95,17 @@ def test_other_machines_are_no_obstacle(tmp_path, image, held):  # noqa: F811
     assert create(pve)["vmid"] == 9700 and made(pve)
 
 
-def test_a_second_creation_waits_for_the_first(tmp_path, image):  # noqa: F811
+def test_a_second_creation_waits_for_the_first(tmp_path, image, monkeypatch):  # noqa: F811
     pve = Cluster(tmp_path)
-    started, go = threading.Event(), threading.Event()
-    answers: list[dict[str, Any]] = []
+    started, go, queued = threading.Event(), threading.Event(), threading.Event()
+    answers: dict[str, dict[str, Any]] = {}
+
+    def flock(fd: int, operation: int) -> None:
+        if threading.current_thread().name == "second":
+            queued.set()
+        fcntl.flock(fd, operation)
+
+    monkeypatch.setattr(hostside, "fcntl", SimpleNamespace(flock=flock, LOCK_EX=fcntl.LOCK_EX))
 
     def slow(argv: list[str]) -> str:
         if argv[:2] == ["qm", "create"]:
@@ -109,18 +117,23 @@ def test_a_second_creation_waits_for_the_first(tmp_path, image):  # noqa: F811
             return out
         return pve(argv)
 
-    first = threading.Thread(target=lambda: answers.append(create(slow)))
-    second = threading.Thread(target=lambda: answers.append(create(pve)))
+    def ask(run: Any) -> None:
+        answers[threading.current_thread().name] = create(run)
+
+    first = threading.Thread(target=ask, args=(slow,), name="first")
+    second = threading.Thread(target=ask, args=(pve,), name="second")
     first.start()
     assert started.wait(5)
     second.start()
+    assert queued.wait(5)  # it asks for the lock the first one holds
     second.join(0.2)
     assert second.is_alive()  # held back while the first is at work
     go.set()
     first.join(5)
     second.join(5)
-    assert [a.get("vmid") for a in answers] == [9700, 9700]
-    assert answers[1]["refused"] == "exists"
+    assert answers["first"]["vmid"] == 9700 and "refused" not in answers["first"]
+    assert answers["second"] == {"refused": "exists", "vmid": 9700, "unfinished": True}
+    assert [c[:2] for c in pve.calls].count(["qm", "create"]) == 1
 
 
 def remove_unfinished(pve: Pve, vmid: int) -> dict[str, Any]:
