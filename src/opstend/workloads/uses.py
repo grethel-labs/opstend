@@ -848,12 +848,13 @@ def wanted(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, HostRu
 
 def _both(now: HostRules, coming: HostRules) -> HostRules:
     """What lets through what either lets through."""
-    guards: dict[tuple[str, int], Guard] = {(g.address, g.port): g for g in now.guards}
+    guards = {(g.address, g.port, g.protocol): g for g in now.guards}
     for g in coming.guards:
-        old = guards.get((g.address, g.port))
-        guards[g.address, g.port] = g if old is None else Guard(
+        old = guards.get((g.address, g.port, g.protocol))
+        guards[g.address, g.port, g.protocol] = g if old is None else Guard(
             address=g.address,
             port=g.port,
+            protocol=g.protocol,
             sources=tuple({*old.sources, *g.sources}),
             networks=tuple({*old.networks, *g.networks}),
         )  # fmt: skip

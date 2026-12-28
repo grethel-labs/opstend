@@ -9,7 +9,7 @@ Two things an entry needs from the host firewall, and both are narrow:
   certificate authority in a private network, also when it listens on this host.
 * **Guard.** A port an application offers to the public is published on its host so
   that the entry can reach it. While the entry serves it, only the entry's addresses
-  may open that port; the local network may not.
+  may open that port; the local network may not. UDP ports like TCP ports.
 
 The agent allows exactly `opstend entry-apply` with this state as JSON on stdin. Every
 value is validated here; the state is kept in `/etc/opstend/entry.json` and becomes part
@@ -27,7 +27,7 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -42,6 +42,8 @@ STATE = Path("/etc/opstend/entry.json")
 # The ways of applications to the services they use (see `opstend.workloads.uses`): the
 # same kind of rule, kept apart so that neither side rewrites the other's.
 USES = Path("/etc/opstend/uses.json")
+# In a node's feature list: it knows a guard's `protocol`.
+UDP_GUARD = "udp-guard"
 # An application's network, or the one of its outbound proxy (`-out`).
 NETWORK = re.compile(r"opstend-wl-[a-z0-9][a-z0-9-]{0,44}")
 
@@ -76,6 +78,7 @@ class Guard(BaseModel):
 
     address: str  # where the port is published on this host
     port: int = Field(ge=1, le=65535)
+    protocol: Literal["tcp", "udp"] = "tcp"
     sources: tuple[str, ...] = Field(default=(), max_length=64)
     # Workload networks on this host that may open it as well.
     networks: tuple[str, ...] = Field(default=(), max_length=64)
@@ -84,10 +87,13 @@ class Guard(BaseModel):
 
     @model_serializer(mode="wrap")
     def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """An earlier version reads these rules strictly and does not know `networks`."""
+        """An earlier version reads these rules strictly and knows neither `networks` nor
+        `protocol`."""
         data: dict[str, Any] = handler(self)
         if not data.get("networks"):
             data.pop("networks", None)
+        if data.get("protocol") == "tcp":
+            data.pop("protocol")
         return data
 
     @field_validator("networks")
@@ -140,9 +146,14 @@ def guard_lines(rules: HostRules, interfaces: dict[str, str] | None = None) -> l
     the published address and port are still what the sender used.
     """
     out = []
-    for g in sorted(set(rules.guards), key=lambda g: (g.address, g.port)):
-        # New connections only: answers to connections this host opened itself pass.
-        port = f"ip daddr {g.address} tcp dport {g.port} ct state new"
+    for g in sorted(set(rules.guards), key=lambda g: (g.address, g.port, g.protocol)):
+        # Answers to connections this host opened itself pass: for TCP only new ones are
+        # looked at. UDP has no handshake, so a stream that runs already would stay
+        # new to nobody: there every packet toward the port is, in the direction it began.
+        if g.protocol == "udp":
+            port = f"ct direction original ip daddr {g.address} udp dport {g.port}"
+        else:
+            port = f"ip daddr {g.address} tcp dport {g.port} ct state new"
         # A network that is not on this host is simply not excepted.
         inside = sorted(i for n in g.networks if (i := (interfaces or {}).get(n)))
         if inside:
