@@ -10,9 +10,14 @@ export type Service = {
   id: string; name: string; category: string; domains: string[]; fields: string[]; own: boolean;
   holders: Holder[]; used_by: Use[];
 };
+export type Agreement = {
+  id: string; application: string; name: string; service: string; service_name: string;
+  state: "asked" | "agreed"; by_name: string;
+};
 export type Subscriptions = {
   services: Service[]; categories: string[]; vault: { connected: boolean; last_sync: string | null; state?: VaultState };
   person?: string | null; // only in /mine: the Directory person, empty for an account outside the Directory
+  agreements?: Agreement[]; // only in /mine: what waits for your answer, and what you agreed to
 };
 
 /** Fields a person types without hiding them; all others are secrets. */

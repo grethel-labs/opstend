@@ -28,7 +28,7 @@ from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
 from opstend.subscriptions.vault import snapshot
 from opstend.subscriptions.vault.setup import SetupFailed
-from opstend.workloads import configure
+from opstend.workloads import agreements, configure
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -61,6 +61,10 @@ class Fields(BaseModel):
 class Reveal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: str = Field(max_length=40, description="The field to show")
+
+
+class Answer(BaseModel):
+    agree: bool
 
 
 class NewService(BaseModel):
@@ -253,7 +257,34 @@ def routes(
         the Directory: such an account has no subscriptions of its own."""
         who = person_of(rt, s)
         me = f"person:{who}" if who else None
-        return {**view(rt, await vault.status(rt), me, only_mine=True), "person": who}
+        return {
+            **view(rt, await vault.status(rt), me, only_mine=True),
+            "person": who,
+            "agreements": [asked(d) for d in agreements.of(rt.store, who)] if who else [],
+        }
+
+    def asked(doc: dict[str, Any]) -> dict[str, Any]:
+        service = services.known(rt.store).get(doc["service"])
+        return {
+            **{k: doc[k] for k in ("id", "application", "name", "service", "state", "by_name",
+                                   "asked_at", "answered_at", "how")},
+            "service_name": service.name if service else doc["service"],
+        }  # fmt: skip
+
+    @app.post("/api/subscriptions/agreements/{ident}", tags=["Subscriptions"])
+    async def answer_agreement(
+        ident: str, body: Answer, request: Request, s: Session = Depends(person)
+    ) -> dict[str, Any]:
+        """Say yes or no to an application that is to get your entry. Only the person
+        themself, signed in to the web app: never an API token, a link or an AI."""
+        who = me(s).removeprefix("person:")
+        if s.ai or bridge.SESSION in request.scope:
+            raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
+        try:
+            doc = await agreements.answer(rt, ident, who, s.user, body.agree)
+        except KeyError as exc:
+            raise HTTPException(404, tr("There is no such question for you.")) from exc
+        return asked(doc)
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(

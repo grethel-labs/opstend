@@ -31,7 +31,7 @@ from opstend.ai_keys import person_of as directory_name
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.subscriptions import lookup, store
-from opstend.workloads import holdback, redefine
+from opstend.workloads import agreements, holdback, redefine
 from opstend.workloads.catalog import Adapter, Setting, SettingType, sealed, written_to_a_file
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -177,6 +177,13 @@ async def _find(
     return await lookup.resolve(rt, service, holder, need)
 
 
+def _not_agreed(holder: str) -> str:
+    return tr(
+        "{person} has not agreed that this application uses their entry.",
+        person=holder.removeprefix("person:"),
+    )
+
+
 def _holds(w: Workload, setting: Setting) -> bool:
     return bool(_held_id(w, setting)) or setting.name in w.settings
 
@@ -193,7 +200,7 @@ def dropped(adapter: Adapter, w: Workload, chosen: Mapping[str, str], taken: Tak
     ]
 
 
-async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Taken:
+async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str], application: str) -> Taken:
     """The values of every service bound to a holder, from the lookup. ValueError when
     nothing is stored for one; `lookup.SourceUnavailable` when a place cannot be read.
     The user name of a person's entry is among the secrets (`catalog.sealed`)."""
@@ -203,6 +210,8 @@ async def take(rt: Runtime, adapter: Adapter, chosen: Mapping[str, str]) -> Take
         if holder == TYPED:
             continue
         settings = uses[service]
+        if not agreements.allowed(rt.store, application, adapter.id, service, holder):
+            raise agreements.Waiting(_not_agreed(holder))
         try:
             found = await _find(rt, service, holder, settings)
         except lookup.UnreadableKey as exc:
@@ -576,6 +585,10 @@ async def state(rt: Runtime, w: Workload, adapter: Adapter) -> dict[str, dict[st
         marks = [m for s in settings if (m := _source_of(rt, w, s))]
         held_in = str(marks[0]["found_in"]) if marks else "nowhere"
         holds = any(_holds(w, s) for s in settings)
+        if not agreements.allowed(rt.store, w.id, adapter.id, service, holder):
+            out[service] = {"bound_to": holder, "found_in": held_in, "state": "waits",
+                            "note": _not_agreed(holder)}  # fmt: skip
+            continue
         try:
             found = await _find(rt, service, holder, settings)
         except lookup.UnreadableKey as exc:
@@ -652,6 +665,8 @@ async def follow(rt: Runtime, w: Workload, adapter: Adapter) -> Taken | None:
         holder = w.subscriptions.get(service, TYPED)
         if holder == TYPED:
             continue
+        if not agreements.allowed(rt.store, w.id, adapter.id, service, holder):
+            continue  # not agreed: nothing is read, and the application keeps its value
         found = await _find(rt, service, holder, settings)
         if found is None:
             continue  # source gone: nothing changes

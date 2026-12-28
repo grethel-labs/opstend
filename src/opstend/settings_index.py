@@ -29,7 +29,7 @@ from opstend.i18n import languages, tr
 from opstend.network import modules as network_modules
 from opstend.network.router import SOURCE
 from opstend.updates import host_mode
-from opstend.workloads import locations, relocate, relocate_job
+from opstend.workloads import agreements, locations, relocate, relocate_job
 from opstend.workloads.models import (
     BackupPolicy,
     RecoveryPolicy,
@@ -648,6 +648,39 @@ class NewApps(Group):
         rt.audit.record(how.by, "apps.update_default", "apps", detail=new)
 
 
+class Agreements(Group):
+    """Whether a person agrees before an application gets their subscription entry."""
+
+    key, page = "subscriptions", "/subscriptions"
+
+    def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
+        return [Setting(
+            "subscriptions/ask-first",
+            tr("Ask a person before an application gets their subscription entry"),
+            Kind.YES_NO, ("ask",),
+            tr("Without this, an administrator can let an application use anyone's entry, "
+               "and with a terminal on its host read the value there. Only a signed-in "
+               "person can switch it off."),
+        )]  # fmt: skip
+
+    def read(self, rt: Runtime, subject: str) -> Doc:
+        return {"ask": agreements.on(rt.store)}
+
+    def default(self, rt: Runtime, subject: str) -> Doc:
+        return {"ask": True}
+
+    def check(self, rt: Runtime, subject: str, doc: Doc) -> Doc:
+        return {"ask": bool(doc["ask"])}
+
+    def permit(self, rt: Runtime, s: Any, old: Doc, new: Doc, *, in_person: bool) -> bool:
+        return old["ask"] and not new["ask"]
+
+    async def save(self, rt: Runtime, subject: str, old: Doc, new: Doc, how: Saving) -> None:
+        value = "yes" if new["ask"] else "no"
+        await rt.write({"op": "meta", "key": agreements.SWITCH, "value": value})
+        rt.audit.record(how.by, "subscription.agreement.rule", "subscriptions", detail=new)
+
+
 class Look(Group):
     key, page = "catalog", "/apps/sources"
 
@@ -1011,7 +1044,7 @@ class PersonOnly(Group):
 
 GROUPS: dict[str, Group] = {
     g.key: g
-    for g in (Automation(), Ai(), Notifications(), NewApps(), Look(), Moves(), OwnProxy(), AuditYears(),
+    for g in (Automation(), Ai(), Notifications(), NewApps(), Agreements(), Look(), Moves(), OwnProxy(), AuditYears(),
               Machine(), AppRules(), PersonOnly())
 }  # fmt: skip
 OWN_PAGE = {

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, onLive } from "../api";
 import { Loading } from "../components/Loading";
-import { Button, Choice, Dialog, Field, Section } from "../elements";
+import { Button, Choice, Dialog, Field, Section, type ActionResult } from "../elements";
 import { useCan, useLang, useT, useTn, when } from "../lib";
 import { AddService } from "./AddService";
-import { counts, filterServices, initials, isSet, complete, personOf, type Service, type Subscriptions } from "./model";
+import { AskFirst } from "./AskFirst";
+import { counts, filterServices, initials, isSet, complete, personOf, type Agreement, type Service, type Subscriptions } from "./model";
 import { ServicePanel } from "./ServicePanel";
 import { ReadNow, shownState, StatePill, useStateText, VaultCard, type ShownState } from "./VaultCard";
 import { useCategoryLabel } from "./labels";
@@ -60,6 +61,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
       } />
       {error && <div className="banner warn" role="alert">{error}</div>}
       {noPerson && <div className="banner" data-testid="sub-no-person">{t("Subscriptions of your own are for people from the Directory. Sign in with your Directory account to keep them here.")}</div>}
+      {mine && !!data.agreements?.length && <Agreements list={data.agreements} reload={load} />}
       <Section id="subscriptions/order" name={t("Where an entry is looked for")}>
         <div className="stack">
           <ol className="sub-steps" data-testid="sub-steps">
@@ -93,8 +95,47 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
         footer={<Button id="subscriptions/service/close" name={t("Close")} effect="look" onPress={() => setOpen(null)} />}>
         {service && <ServicePanel key={service.id} service={service} mine={mine} person={data.person ?? null} isAdmin={isAdmin} canSeeJobs={canSeeJobs} who={who} reload={load} />}
       </Dialog>
+      {!mine && isAdmin && <AskFirst />}
       {adding && <AddService categories={data.categories} onClose={() => setAdding(false)} onAdded={async (id) => { await load(); setAdding(false); setOpen(id); }} />}
     </>
+  );
+}
+
+/** Applications somebody else wants your entry for, and those you said yes to. */
+function Agreements({ list, reload }: { list: Agreement[]; reload: () => Promise<void> }) {
+  const t = useT();
+  const [error, setError] = useState<string | null>(null);
+  async function answer(a: Agreement, agree: boolean): Promise<ActionResult> {
+    try {
+      await api.post(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}`, { agree });
+      setError(null);
+      await reload();
+      return { ok: true };
+    } catch (e) {
+      setError((e as Error).message);
+      return { ok: false, reason: (e as Error).message };
+    }
+  }
+  return (
+    <Section id="subscriptions/agreements" name={t("Applications and your entries")}>
+      <div className="stack">
+        {error && <div className="banner warn" role="alert">{error}</div>}
+        {list.map((a) => (
+          <div key={a.id} className="stack" data-testid={`sub-agreement-${a.state}`}>
+            <b>{a.state === "asked"
+              ? t("May {name} use your {service} entry?", { name: a.name, service: a.service_name })
+              : t("You agreed that {name} uses your {service} entry.", { name: a.name, service: a.service_name })}</b>
+            {a.state === "asked" && <>
+              <span className="small muted">{t("{by} asked. The application gets the values of the entry, in its sandbox and in operation, and an administrator of its host can read them there.", { by: a.by_name })}</span>
+              <div className="row">
+                <Button id={`subscriptions/agreements/${a.id}/yes`} name={t("Agree")} look="primary" effect="change" by="person" call="POST /api/subscriptions/agreements/{}" onPress={() => answer(a, true)} />
+                <Button id={`subscriptions/agreements/${a.id}/no`} name={t("Do not agree")} effect="change" by="person" call="POST /api/subscriptions/agreements/{}" onPress={() => answer(a, false)} />
+              </div>
+            </>}
+          </div>
+        ))}
+      </div>
+    </Section>
   );
 }
 

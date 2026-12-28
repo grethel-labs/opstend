@@ -249,6 +249,47 @@ def sandbox_items(jobs: list[Any], lang: str, now: datetime) -> list[Item]:
     return out
 
 
+def agreement_items(
+    docs: list[dict[str, Any]], accounts: dict[str, list[str]], lang: str, now: datetime
+) -> list[Item]:
+    """Questions about a subscription entry (workloads.agreements): the person is told
+    that somebody asks, whoever asked is told the answer."""
+    out = []
+    for doc in docs:
+        if doc["how"] != "asked":
+            continue
+        # Names are what somebody typed: they are only ever filled into a sentence.
+        named = {"name": doc["name"], "by": doc["by_name"], "person": doc["person"],
+                 "service": doc["service_name"]}  # fmt: skip
+        if doc["state"] == "asked":
+            out += [
+                Item(
+                    f"agreement-ask:{doc['id']}:{doc['asked_at']}:{uid}",
+                    _in(lang, "May {name} use your {service} entry?", **named),
+                    _in(lang, "{by} asked. The application gets the values of the entry, in its "
+                        "sandbox and in operation, and an administrator of its host can read "
+                        "them there.", **named),
+                    "/subscriptions", urgent=False, person=uid,
+                )
+                for uid in accounts.get(doc["person"], [])
+            ]  # fmt: skip
+        elif now - datetime.fromisoformat(doc["answered_at"]) <= RECENT:
+            if doc["state"] == "agreed":
+                title = _in(lang, "{person} agreed: {name} may use their {service} entry",
+                            **named)  # fmt: skip
+                detail = _in(lang, "Do the installation or the change of settings again.")
+            else:
+                title = _in(lang, "{person} did not agree that {name} uses their {service} entry",
+                            **named)  # fmt: skip
+                detail = _in(lang, "Choose another entry or type the value.")
+            out.append(Item(
+                f"agreement-answer:{doc['id']}:{doc['answered_at']}", title, detail,
+                f"/apps/{doc['application']}" if doc["installed"] else "/apps",
+                urgent=False, person=doc["by"],
+            ))  # fmt: skip
+    return out
+
+
 # Who is no person: nothing is pushed to a browser of theirs.
 NOBODY = frozenset({"", "policy", "system", "opstend"})
 ENDED = "job-ended:"

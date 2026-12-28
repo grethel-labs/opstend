@@ -186,6 +186,7 @@ from opstend.vpn.manager import (
     status_on,
 )
 from opstend.workloads import (
+    agreements,
     backends,
     bootgate,
     comeback,
@@ -3062,6 +3063,9 @@ class Runtime:
             self._review_items(lang, channel.scheduled_updates),
         )
         items += notify.sandbox_items(self._ended(), lang, now)
+        asked = self.store.list(agreements.KIND)
+        whose = {d["person"]: agreements.accounts(self.store, d["person"]) for d in asked}
+        items += notify.agreement_items(asked, whose, lang, now)
         start = datetime.fromisoformat(since)
         recent = max(start, now - notify.RECENT)  # older ones are told no more
         items += notify.ended_items(self._ended_since(recent, "failed", "rolled_back"),
@@ -3801,6 +3805,7 @@ class Runtime:
             await self.write(op)
         if not self.demo:
             await subscribed.seal_names(self)  # account names in the clear move (#888)
+            await agreements.settle(self)  # who agreed to which application (#534)
             await refile.refile(self)  # a sandbox's secrets follow the application (#878)
         # A fresh host can still join a fleet whose provider is already running.
         if not self.demo:

@@ -18,7 +18,7 @@ from opstend.selfmanage.reconciler import Proposal
 from opstend.subscriptions import changes, lookup, store, vault
 from opstend.subscriptions.vault import client as vault_client
 from opstend.subscriptions.vault import setup, snapshot
-from opstend.workloads import apply_settings, configure, holdback, redefine, subscribed
+from opstend.workloads import agreements, apply_settings, configure, holdback, redefine, subscribed
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
 from test_subscribed import approve, client, operator  # noqa: F401 - the fixture
@@ -64,6 +64,11 @@ def installed(c, holder: str, **more):
             "subscriptions": {"netflix": holder}, **more}  # fmt: skip
     assert c.post("/api/workloads/preview", json=body).status_code == 200
     r = c.post("/api/workloads", json=body)
+    if r.status_code == 409:  # a person's entry: they are asked first, and say yes here
+        whose = holder.removeprefix("person:")
+        for asked in c.rt.store.list("subscription_agreement"):
+            c.portal.call(agreements.answer, c.rt, asked["id"], whose, whose, True)
+        r = c.post("/api/workloads", json=body)
     assert r.status_code == 200, r.text
     # In operation, not the sandbox it was tried in: only such an application is changed.
     in_use = {"state": "running", "environment": "production"}

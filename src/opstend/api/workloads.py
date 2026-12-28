@@ -39,6 +39,7 @@ from opstend.settings_index import GROUPS
 from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
+    agreements,
     comeback,
     config_view,
     configure,
@@ -1295,6 +1296,26 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    async def agreed(
+        application: str, name: str, adapter_id: str, chosen: dict[str, str], s: Any
+    ) -> None:
+        """Somebody else's entry is read only after they agreed (`agreements.require`)."""
+        from opstend.api.subscriptions_api import person_of
+
+        try:
+            await agreements.require(
+                rt,
+                application=application,
+                name=name,
+                adapter=adapter_id,
+                chosen=chosen,
+                user=s.user,
+                user_name=s.name,
+                person=person_of(rt, s),
+            )
+        except agreements.Waiting as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     async def subscription_values(
         req: manager.InstallRequest, found: Adapter, s: Any
     ) -> tuple[manager.InstallRequest, dict[str, dict[str, str]]]:
@@ -1309,8 +1330,9 @@ def routes(
                 tr("{names}: the value comes from the subscription; choose Type it instead "
                    "to set it here.", names=", ".join(typed)),
             )  # fmt: skip
+        await agreed(req.id, req.name, found.id, chosen, s)
         try:
-            taken = await subscribed.take(rt, found, chosen)
+            taken = await subscribed.take(rt, found, chosen, req.id)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         except lookup.SourceUnavailable as exc:
@@ -1992,8 +2014,16 @@ def routes(
                 tr("{names}: the value comes from the subscription; choose Type it instead "
                    "to set it here.", names=", ".join(typed)),
             )  # fmt: skip
+        # Also a binding that stays: its entry is read again only with the person's yes.
+        unagreed = {
+            service: holder
+            for service, holder in chosen.items()
+            if service in rebound
+            or not agreements.allowed(rt.store, w.id, adapter.id, service, holder)
+        }
+        await agreed(w.id, w.name, adapter.id, unagreed, s)
         try:
-            taken = await subscribed.take(rt, adapter, rebound)
+            taken = await subscribed.take(rt, adapter, rebound, w.id)
             removed = subscribed.dropped(adapter, w, rebound, taken)
             clear = subscribed.in_the_clear(w, adapter)
             adapter = sealed(adapter, binding, w.secrets)

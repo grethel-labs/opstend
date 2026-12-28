@@ -136,6 +136,29 @@ Every entry belongs to the **household** or to one **person**.
   running with their names, but that version cannot take over a newer adapter version of
   an application whose name is required until the name is entered again.
 
+### The person agrees
+
+An administrator may bind a person's entry, but the entry is not read until that person
+agreed (#534). The value ends up with the application, and whoever has a terminal on its
+host can read it there; the agreement is the step that is the person's own.
+
+- Asked only when somebody else binds it anew. One's own entry, the household's and
+  bindings that existed before this rule ask nobody.
+- The server checks right before every read: installation, a change on the tab, the
+  follow-up jobs and what the tab shows. Without a yes nothing is read and the
+  application keeps what it has. The action is refused with a sentence saying who was
+  asked; whoever asked is told the answer and does it again.
+- A yes counts for one person, application (id and adapter) and service. It is forgotten
+  when the application is removed or the binding leaves the person. A sandbox of an
+  application is part of it: one yes covers its sandbox and its operation, and the
+  question says so.
+- One open question per person, application and service; after a no it is not asked
+  again for seven days.
+- Only the person answers, signed in to the web app (*My subscriptions*): never an API
+  token, a link or an AI. Questions and answers are in the audit log, never a value.
+- One setting for the fleet (`subscriptions/ask-first`, on by default). Changing it is a
+  job; only a signed-in person approves switching it off.
+
 ### Where OpsTend looks
 
 For a setting bound to service S and used for person P (or for the household):
