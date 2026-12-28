@@ -55,6 +55,7 @@ from opstend.core.jobs import (
 from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node, NodeState, utcnow
 from opstend.core.policy import Category
 from opstend.core.store import Store
+from opstend.disaster import copies as state_copies
 from opstend.i18n import joined, tr, trn
 from opstend.logtext import one_line
 from opstend.network.sources import Action
@@ -440,6 +441,7 @@ OWN_ENDPOINT = frozenset(
         "workload.update",
         "workload.verify_backup",
         "storage.check",
+        "storage.send_state",
     }
 )
 # Only administrators may approve these, whoever prepared them.
@@ -2002,6 +2004,13 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 name=_location(store, p).name,
             ),
         ),
+        "storage.send_state": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Copy OpsTend's own state to the storage {name} and read it back",
+                name=_location(store, p).name,
+            ),
+        ),
         "workload.offsite_verify": (
             Category.BACKUP,
             lambda p: tr(
@@ -2958,6 +2967,9 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.offsite_push": _offsite_facts,
     # The place as it was previewed: another address or kind makes it stale.
     "storage.check": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get("target"),
+    "storage.send_state": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get(
+        "target"
+    ),
     "workload.offsite_fetch": lambda p, s: [
         p.get("snapshot"),
         s.get("node", p["node"]) and True,
@@ -3454,6 +3466,8 @@ class DemoBackend:
             return {}
         if action == "storage.check":
             return await self._check_storage(p)
+        if action == "storage.send_state":
+            return await self._send_state(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -3486,6 +3500,20 @@ class DemoBackend:
         data = {**loc.model_dump(mode="json"), "checked": checked}
         self.store.put(locations.KIND, loc.id, data)
         return {"ok": True, "reachable_from": len(nodes)}
+
+    async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The demo's storage takes every copy."""
+        loc = _location(self.store, p)
+        await self._wait(2)
+        newest = json.loads(self.store.meta(state_copies.LATEST) or "{}").get("name")
+        now = utcnow().isoformat()
+        held = {"state": "copied", "name": newest, "to": locations.describe(loc), "at": now}
+        value = {
+            **state_copies.outside_copies(self.store),
+            loc.id: {**held, "verified": {"at": now}},
+        }
+        self.store.set_meta(state_copies.OUTSIDE, json.dumps(value))
+        return {"name": newest}
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.demo.backups import carry_out
@@ -3920,6 +3948,8 @@ class LiveBackend:
             return {"before": guest.host_id}
         if action == "storage.check":
             return await self._check_storage(p)
+        if action == "storage.send_state":
+            return await self._send_state(p)
         # Before anything is stopped: what a cut-off change of the runtime left behind.
         from opstend.workloads import comeback
 
@@ -5135,6 +5165,12 @@ class LiveBackend:
             raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
         found = await self.backup_ops(p.get("job")).check_location(loc.id, nodes)
         return {"ok": found["ok"], "reachable_from": len(found["reachable_from"])}
+
+    async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
+        loc = _location(self.store, p)
+        nodes = self.storage_nodes()
+        reaching = [n for n in nodes if locations.reaches(loc, n)]
+        return await self.backup_ops(p.get("job")).send_state(loc.id, reaching)
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure

@@ -20,9 +20,15 @@ Until there is a code, the start page reminds you.
 
 When every machine can be lost at once - all of them in one house - keep a copy
 elsewhere too. With [storage outside the fleet](backups.md#outside-the-fleet) set up,
-the newest copy goes along with the backups of your applications by itself (the page
-shows when it last went). Without it, download the newest copy on that page now and then
-and keep it with the code.
+the newest copy goes there by itself, within minutes and without waiting for a backup of
+an application, and is read back. Without it, download the newest copy on that page now
+and then and keep it with the code.
+
+The page, and the first steps, call OpsTend's own backup ready only when losing the
+machines leaves a copy that can be read: with storage, a copy there from the last three
+days that passed its check; without, copies at two places or more. Otherwise the page says
+what is missing. A secrets service run by OpsTend that has no backup yet gets one offered
+for your approval at once, rather than at night: the backup stops it for a moment.
 
 ### What a copy holds
 

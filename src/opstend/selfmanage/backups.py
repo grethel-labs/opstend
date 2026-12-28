@@ -26,6 +26,7 @@ from opstend import i18n
 from opstend.core.jobs import Step
 from opstend.core.policy import Category
 from opstend.i18n import tr
+from opstend.secretstore import ADAPTER as SECRETS_ADAPTER
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import locations
 from opstend.workloads.backups import Backup, BackupKind, RestoreTest, data_volumes, images
@@ -78,7 +79,8 @@ def propose(
         )
         if any(b.state == "running" for b in mine):
             continue
-        out += _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
+        due = _due(w, mine, now, timezone, name, (data_changed or {}).get(w.id))
+        out += due or _first_of_secrets(w, mine, now, name, backup_targets)
         out += _tests(w, mine, now, name)
         for where in backup_targets or []:
             location_id = where[0]
@@ -99,7 +101,80 @@ def propose(
                     if found:
                         state_sent.add(location_id)
             out += found
+    return out + _state_alone(backup_targets or [], pending, state_to_verify or {}, state_sent)
+
+
+def _state_alone(
+    targets: list[tuple[str, str, set[str]]],
+    pending: dict[str, str],
+    held: dict[str, dict[str, Any]],
+    carried: set[str],
+) -> list[Proposal]:
+    """OpsTend's own state does not wait for an application: where no copy of one carries
+    it, it is sent by itself. A place that did not take it is named once while it waits."""
+    out = []
+    for location_id, place, nodes in targets:
+        if location_id in carried or not nodes:
+            continue
+        if state := pending.get(location_id):
+            key = f"offsite-state:{state}:{location_id}"
+            out.append(
+                Proposal(
+                    Category.BACKUP,
+                    f"storage/{location_id}",
+                    tr("Copy OpsTend's own state outside the fleet"),
+                    tr("so that a recovery after losing every machine finds what was decided last"),
+                    [Step(action="storage.send_state", params={"location": location_id})],
+                    key=key,
+                    budget=key,
+                )
+            )
+        elif (status := held.get(location_id, {})).get("state") == "failed":
+            out.append(
+                Proposal(
+                    Category.BACKUP,
+                    f"storage/{location_id}",
+                    tr("OpsTend's own state is not in {place}", place=place),
+                    tr(
+                        "Copying it outside the fleet failed. Details: {details}",
+                        details=str(status.get("error", ""))[:300] or "-",
+                    ),
+                    [],
+                    key=f"offsite-state-failed:{location_id}",
+                )
+            )
     return out
+
+
+def _first_of_secrets(
+    w: Workload,
+    mine: list[Backup],
+    now: datetime,
+    name: Callable[[str], str],
+    targets: list[tuple[str, str, set[str]]] | None,
+) -> list[Proposal]:
+    """The secrets service holds OpsTend's passwords and keys: its first backup is not left
+    for the night. It stops the service for a moment, so a person says when."""
+    if w.adapter != SECRETS_ADAPTER or not w.backup.enabled or not targets:
+        return []
+    if any(b.good for b in mine):
+        return []
+    if mine and mine[0].state == "failed" and now - mine[0].created_at < RETRY:
+        return []
+    return [
+        Proposal(
+            Category.BACKUP,
+            f"workload/{w.id}",
+            tr("Back up {name}", name=name(w.id)),
+            tr(
+                "It holds OpsTend's passwords and keys and has no backup yet. The backup stops "
+                "it for a moment."
+            ),
+            [Step(action="workload.backup", params={"workload": w.id, "kind": "scheduled"})],
+            ask=True,
+            key=f"first-backup:{w.id}",
+        )
+    ]
 
 
 def _asked(w: Workload, location_id: str) -> bool:

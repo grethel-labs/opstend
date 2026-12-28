@@ -92,6 +92,7 @@ def keep(rt: Runtime, name: str, blob: bytes) -> None:
         raise ValueError(f"unexpected name {name!r}")
     if rt.demo:
         rt.demo_copies[name] = blob
+        _simulate_outside(rt, name)
     else:
         target = folder(rt)
         target.mkdir(mode=0o700, exist_ok=True)
@@ -105,6 +106,22 @@ def keep(rt: Runtime, name: str, blob: bytes) -> None:
             rt.demo_copies.pop(old, None)
         else:
             (folder(rt) / old).unlink(missing_ok=True)
+
+
+def _simulate_outside(rt: Runtime, name: str) -> None:
+    """The simulation's storage takes every copy at once."""
+    now = utcnow().isoformat()
+    held = {
+        loc.id: {
+            "state": "copied",
+            "name": name,
+            "to": locations.describe(loc),
+            "at": now,
+            "verified": {"at": now},
+        }
+        for loc, _ in locations.targets(rt.store)
+    }
+    rt.store.set_meta(OUTSIDE, json.dumps(held))
 
 
 def _authority(rt: Runtime) -> tuple[bytes, bytes]:
@@ -251,6 +268,17 @@ def overview(rt: Runtime) -> dict[str, Any]:
     age = datetime.now(UTC) - datetime.fromisoformat(last["created"]) if last else None
     gaps = last.get("audit") or {}
     named = {d["id"]: d.get("name", d["id"]) for d in rt.store.list("node")}
+    places = len({n["site"] for n in current})
+    storage = [loc for loc, _ in locations.targets(rt.store)]
+    missing, checking = "", False
+    if chosen and current:
+        if storage:
+            missing, checking = _readable_outside(storage, outside)
+        elif places < 2:
+            missing = tr(
+                "All copies are at one place. Set up Storage so that one lies outside, or add "
+                "a machine at another place."
+            )
     return {
         # Whose audit log the newest copy lacks, or holds only the newest part of.
         "audit_missing": [named.get(n, n) for n in gaps.get("missing", [])],
@@ -260,34 +288,82 @@ def overview(rt: Runtime) -> dict[str, Any]:
         "kit": {"created_at": chosen["created_at"]} if chosen else None,
         "latest": {k: last[k] for k in ("name", "created", "bytes")} if last else None,
         "nodes": nodes,
-        "places_with_current_copy": len({n["site"] for n in current}),
+        "places_with_current_copy": places,
+        "storage": bool(storage),
         # Off-site: copied along with the applications' backups (workloads.backup_ops);
         # `outside` is the first backup target's, as before storage locations.
         "outside": _first_outside(rt.store, outside) or None,
         "outside_copies": outside,
-        "ready": bool(chosen) and bool(current),
+        # Ready: losing the machines, or a whole place, still leaves a copy that can be read.
+        "ready": bool(chosen) and bool(current) and not missing,
+        "missing": missing,
+        "checking": checking,
     }
 
 
 RETRY_OUTSIDE = timedelta(minutes=10)  # after a copy of the state that did not reach the storage
+RETRY_OUTSIDE_MAX = timedelta(hours=2)  # the pause doubles with every try, up to this
+# A copy of the state is made at least daily: one this old means that none arrives any more.
+STATE_OLD = timedelta(days=3)
 
 
 def unsent_outside(store: Store, location_id: str, now: datetime | None = None) -> str | None:
     """The name of the newest copy of OpsTend's state when it is not in the storage outside
-    the fleet at `location_id` yet; None when it is there, or when
-    the last try failed less than ten minutes ago.
+    the fleet at `location_id` yet; None when it is there, or while the pause after a failed
+    try lasts (ten minutes, doubling with every further try).
     """
     newest = json.loads(store.meta(LATEST) or "{}").get("name")
     if not newest:
         return None
     done = outside_copies(store).get(location_id, {})
-    if done.get("name") == newest:
-        if done.get("state") == "copied":
-            return None
-        at = done.get("at")
-        if at and (now or utcnow()) - datetime.fromisoformat(at) < RETRY_OUTSIDE:
+    if done.get("state") == "copied":
+        return None if done.get("name") == newest else str(newest)
+    if at := done.get("at"):
+        pause = RETRY_OUTSIDE * 2 ** min(int(done.get("tries", 1)) - 1, 10)
+        if (now or utcnow()) - datetime.fromisoformat(at) < min(pause, RETRY_OUTSIDE_MAX):
             return None
     return str(newest)
+
+
+def _readable_outside(places: list[Any], outside: dict[str, dict[str, Any]]) -> tuple[str, bool]:
+    """What keeps OpsTend's state from being read back out of the storage (empty when a copy
+    there is readable), and whether that copy still waits to be read back the first time."""
+    why, checking = "", None
+    for loc in places:
+        held = outside.get(loc.id) or {}
+        failed = held.get("verify_failed") or {}
+        passed = str((held.get("verified") or {}).get("at") or "")
+        at = held.get("at")
+        if held.get("state") == "failed":
+            problem = tr(
+                "OpsTend's own copy did not reach {place}: {error}",
+                place=loc.name,
+                error=str(held.get("error", ""))[:300] or "-",
+            )
+        elif held.get("state") != "copied":
+            continue
+        elif failed and str(failed.get("at", "")) > passed:
+            problem = tr(
+                "The copy of OpsTend's state in {place} did not pass its check: {error}",
+                place=loc.name,
+                error=str(failed.get("error", ""))[:300] or "-",
+            )
+        elif at and utcnow() - datetime.fromisoformat(at) > STATE_OLD:
+            problem = tr(
+                "The newest copy of OpsTend's state in {place} is from {when:%Y-%m-%d %H:%M}. "
+                "Nothing newer arrived there since.",
+                place=loc.name,
+                when=datetime.fromisoformat(at),
+            )
+        else:
+            checking = not passed if checking is None else checking and not passed
+            continue
+        why = why or problem
+    if checking is not None:
+        return "", checking
+    return why or tr(
+        "OpsTend's own copy is not in your storage yet. It is sent there within a few minutes."
+    ), False
 
 
 RESTORED = "disaster.restored"  # meta: {"copy": when the copy was made, "at": restore time, "as"}
