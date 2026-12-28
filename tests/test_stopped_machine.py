@@ -4,6 +4,7 @@ command there (#971). Anything less clear leaves the care as it was."""
 from __future__ import annotations
 
 import asyncio
+import ssl
 from types import SimpleNamespace
 
 import pytest
@@ -86,7 +87,7 @@ async def test_the_wait_for_a_command_ends_with_the_machine(off):
     async def boot() -> str | None:
         return "one" if len(looked) > 2 else None
 
-    runner = ClusterRunner(lambda: None, lambda: None, "node-vm-a", says)
+    runner = ClusterRunner(lambda: None, ssl.create_default_context, "node-vm-a", says)
     runner.look, runner._boot = 0, boot
     if off:
         assert await runner._restarted() is True
