@@ -1876,7 +1876,8 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
                 digests["hosts"][host_id] = ""
     if digests.get("forwards") == {}:
         del digests["forwards"]
-    if _compared(digests) != _compared(was):
+    # Against the record as it is now: sending took out what was about to be confirmed.
+    if _compared(digests) != _compared(applied(ctx.store)):
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
         await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})

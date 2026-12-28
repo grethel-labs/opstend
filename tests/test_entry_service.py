@@ -1333,3 +1333,11 @@ async def test_the_network_of_a_podman_application_from_before_is_left_alone():
     assert not world.hosts.did("network", "rm") and not world.hosts.did("network", "disconnect")
     (link,) = world.desired().links["entry"]
     assert "forwarder" not in link.model_dump(mode="json"), "what was stored stays the same"
+
+
+async def test_a_load_that_changes_nothing_keeps_what_was_confirmed():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    result = await service.run(world.ctx, "entry.apply", {})
+    assert service.applied(world.store)["configs"], "what the entry confirmed is kept"
+    assert await service.verify(world.ctx, "entry.apply", {}, result)
