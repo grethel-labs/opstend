@@ -1993,15 +1993,19 @@ class Runtime:
         res = await self.runner_for(self.config.node.id).run(
             [OPSTEND, "container-dns"], check=False, timeout=200
         )
-        for line in res.stdout.splitlines() if res.code == 0 else []:
-            if line.startswith("failed: "):
+        if res.code != 0:
+            return
+        problem = ""
+        for line in res.stdout.splitlines():
+            if line.startswith(("failed: ", "blocked: ")):
+                problem = line
                 if line == self._dns_problem:
                     continue  # said once; the same again is not news
-                self._dns_problem = line
             self.audit.record(
                 "opstend", "firewall.container_dns", f"node/{self.config.node.id}",
                 detail={"changed": line},
             )  # fmt: skip
+        self._dns_problem = problem  # gone: the same trouble later is news again
 
     async def _vpn_watch(self) -> None:
         """Move the VPN when its node fails; re-apply roles that drifted."""

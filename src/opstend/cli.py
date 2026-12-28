@@ -552,7 +552,7 @@ def main(argv: list[str] | None = None) -> int:
         for line in container_dns.report():
             print(line)
         if problem:
-            print(f"{container_dns.FAILED}{problem}")
+            print(container_dns.said(problem))
         return 0
     if args.command == "isolate":
         import socket

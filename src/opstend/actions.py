@@ -4595,7 +4595,7 @@ class LiveBackend:
         await backend.execute(plan, runner, self.vault, host_name=host.name)
 
     async def _names_blocked(self, runner: Any) -> str:
-        """Why containers of a Proxmox host may not resolve names, or nothing."""
+        """Why containers of a Proxmox host with its firewall on may not resolve names."""
         from opstend.workloads import container_dns
         from opstend.workloads.plan import OPSTEND
 
@@ -4604,11 +4604,11 @@ class LiveBackend:
         except Exception:  # the failure at hand is said either way
             return ""
         for line in res.stdout.splitlines() if res.code == 0 else []:
-            if line.startswith(container_dns.FAILED):
+            if line.startswith(container_dns.BLOCKED):
                 return tr(
                     "The Proxmox firewall rule that lets containers resolve names could not "
                     "be written, so names may not resolve: {reason}",
-                    reason=line.removeprefix(container_dns.FAILED),
+                    reason=line.removeprefix(container_dns.BLOCKED),
                 )
         return ""
 

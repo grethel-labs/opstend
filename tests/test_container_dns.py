@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
@@ -110,3 +111,39 @@ def test_a_host_that_cannot_be_asked_says_why_and_changes_are_reported_once(tmp_
     assert dns.keep_up() == ""
     assert dns.report() == ["Names resolve for 10.89.1.0/24"]
     assert dns.report() == []
+
+
+def test_the_changes_are_taken_only_while_nobody_writes_them(tmp_path, monkeypatch):
+    monkeypatch.setattr(dns, "LOCK", tmp_path / "lock")
+    monkeypatch.setattr(dns, "PENDING", tmp_path / "changes")
+    dns.PENDING.write_text("first\n")
+    found = []
+    reader = threading.Thread(target=lambda: found.extend(dns.report()))
+    with dns._locked():
+        reader.start()
+        reader.join(0.2)
+        assert reader.is_alive(), "waits for the writer"
+        with dns.PENDING.open("a") as log:
+            log.write("second\n")
+    reader.join(5)
+    assert found == ["first", "second"] and not dns.PENDING.exists()
+
+
+@pytest.mark.parametrize(
+    "cluster,node,on",
+    [
+        ("[OPTIONS]\nenable: 1\n", "", True),
+        ("[OPTIONS]\nenable: 1\n", "[OPTIONS]\nenable: 0\n", False),
+        ("[OPTIONS]\nenable: 0\n", "", False),
+        ("", "", False),
+    ],
+)
+def test_the_firewall_is_named_as_a_cause_only_where_it_is_on(
+    tmp_path, monkeypatch, cluster, node, on
+):
+    monkeypatch.setattr(dns, "PVE", tmp_path / "local")
+    (tmp_path / "firewall").mkdir()
+    dns.PVE.mkdir()
+    (tmp_path / "firewall" / "cluster.fw").write_text(cluster)
+    (dns.PVE / "host.fw").write_text(node)
+    assert dns.said("no quorum").startswith(dns.BLOCKED if on else dns.FAILED)
