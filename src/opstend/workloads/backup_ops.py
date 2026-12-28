@@ -1570,6 +1570,13 @@ class BackupOps:
         await self.save(record)
         return {"backup": record.id}
 
+    async def data_gone(self, workload_id: str) -> bool:
+        """Whether nothing of the application's data is on its host (any more)."""
+        w = self.workload(workload_id)
+        kept = list(backups.data_volumes(w))
+        side = self.side(w.host_id or "")[0]
+        return bool(kept) and len(await backups.missing_data(w, side.runner, kept)) == len(kept)
+
     async def restore(
         self, backup_id: str, replacing: Callable[[], Awaitable[None]] | None = None
     ) -> dict[str, Any]:
@@ -1587,10 +1594,7 @@ class BackupOps:
         # What is there now is saved first: restoring must not be a one-way street. If
         # all of it is gone (a replaced disk, a rebuilt host), there is nothing to save.
         side = self.side(current.host_id or "")[0]
-        kept = list(backups.data_volumes(current))
-        nothing_left = bool(kept) and len(
-            await backups.missing_data(current, side.runner, kept)
-        ) == len(kept)
+        nothing_left = await self.data_gone(current.id)
         if not nothing_left and comeback.half_written(self.store, current.id):
             await self._make_again(current)
         safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)

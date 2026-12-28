@@ -347,10 +347,12 @@ async def restore(
     record: Backup,
     mode: Mode,
     do: Callable[..., Awaitable[dict[str, Any]]],
+    gone: Callable[[], Awaitable[bool]] | None = None,
 ) -> dict[str, Any]:
     """`do` restores `record`; around it, the younger entries of OpsTend's OpenBao are
-    carried over."""
-    from opstend import secretstore
+    carried over. `gone` says whether its data is not on its host any more: then there is
+    nothing to read from it first."""
+    from opstend import openbao, secretstore
 
     if record.workload_id != openbao_app(rt):
         return await do()
@@ -381,8 +383,12 @@ async def restore(
         held, there = Held(), None
         bao = secretstore.client(rt)
         if mode != "none" and bao is not None:
-            held = await asyncio.to_thread(collect, bao, record.created_at)
-            there = await asyncio.to_thread(_readable, bao)
+            try:
+                held = await asyncio.to_thread(collect, bao, record.created_at)
+                there = await asyncio.to_thread(_readable, bao)
+            except openbao.Unavailable:
+                if gone is None or not await gone():
+                    raise
         names = kept["paths"] = sorted(held)
         await keep()
         result = await do(replacing=replacing)
