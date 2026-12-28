@@ -335,3 +335,40 @@ def test_a_restart_that_fails_is_not_reported_as_done() -> None:
         asyncio.run(backend.restart(DoesNotStart(), ["notes-db"], check=False))
     found = asyncio.run(backend.restart(DoesNotStart(gone=True), ["notes-db"], check=False))
     assert found.code != 0, "a container that is gone is made again, as with Podman"
+
+
+class Missing(Recorder):
+    """A server that says the secret files of these containers are gone."""
+
+    def __init__(self, gone: list[str]) -> None:
+        super().__init__()
+        self.gone = gone
+
+    async def run(
+        self,
+        argv: list[str],
+        *,
+        check: bool = True,
+        input_data: bytes | None = None,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> Result:
+        request = json.loads(input_data or b"{}")
+        self.sent.append((argv, request))
+        said = {"units": [{"unit": n, "secrets_missing": True} for n in self.gone]}
+        return Result(argv, 0, json.dumps(said if request["action"] == "state" else {}), "")
+
+
+def test_secret_files_the_server_misses_are_sent_again() -> None:
+    runner = Missing(["adv-server"])
+    w = workload()
+    assert asyncio.run(BACKEND.mend_secrets(w, runner, Vault())) == ["adv-server"]
+    _, sent = runner.sent[-1]
+    assert sent["action"] == "secrets" and [u["name"] for u in sent["units"]] == ["adv-server"]
+    assert "value-of-stored-key" in sent["units"][0]["secret_env"].values()
+
+
+def test_nothing_is_sent_where_no_file_is_missing() -> None:
+    runner = Missing([])
+    assert asyncio.run(BACKEND.mend_secrets(workload(), runner, Vault())) == []
+    assert [request["action"] for _, request in runner.sent] == ["state"]

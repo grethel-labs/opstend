@@ -874,6 +874,12 @@ def release_container_mounts(pve: Path = Path("/etc/pve")) -> None:
             log.warning("container %s was left mounted by an ended copy; let go", vmid)
     except Exception as exc:  # the agent serves anyway
         log.warning("mounts of containers not checked: %s", exc)
+    try:
+        # Here, so that it is mended before the server is next restarted.
+        if given := lxc_guest.restore_ranges(lxc_guest.real_ctx()):
+            log.warning("%d ID ranges of containers were missing; given back", len(given))
+    except Exception as exc:
+        log.warning("ID ranges of containers not checked: %s", exc)
 
 
 def main() -> int:

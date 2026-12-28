@@ -448,6 +448,26 @@ class ProxmoxLxcBackend:
     async def configure(self, runner: Runner, settings: dict[str, Any]) -> dict[str, Any]:
         return await self.call(runner, {"action": "configure", "settings": settings}, timeout=60)
 
+    async def mend_secrets(self, w: Workload, runner: Runner, vault: Vault) -> list[str]:
+        """Write the secret files of containers again where the server misses them (a
+        failed update of an earlier version took them): without them such a container does
+        not start the next time. Returns the units written."""
+        missing = {
+            u["unit"] for u in await self._state(runner, workload=w.id) if u.get("secrets_missing")
+        }
+        if not missing:
+            return []
+        request = deploy_request(w, [], True, "always")
+        units = [u for u in request["units"] if u["name"] in missing]
+        payload = {"action": "secrets", "workload": w.id, "units": units}
+        command = plans.Command(
+            [plans.OPSTEND, COMMAND],
+            tr("Write the missing secret files again"),
+            stdin_text=json.dumps(payload),
+        )
+        await self.execute([command], runner, vault)
+        return [u["name"] for u in units]
+
     # --- create, remove ---------------------------------------------------------------------------
 
     def create_plan(
