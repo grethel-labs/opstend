@@ -1085,6 +1085,12 @@ def _untried(p: dict[str, Any]) -> bool:
 TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "workload.rewire")
 
 
+def _despite(p: dict[str, Any]) -> dict[str, bool]:
+    """A person's own "update without a trial" (`api.workloads.untried`): it also goes on
+    when a sealed copy of Proxmox containers did not pass."""
+    return {"despite": True} if _untried(p) and p.get("skip_trial") is True else {}
+
+
 def _trial_gap(store: Store, p: dict[str, Any]) -> str:
     """Why the change of this step cannot be tried on a copy, "" where it can."""
     from opstend.workloads.backups import no_sandbox, yes_needed
@@ -5002,11 +5008,12 @@ class LiveBackend:
             return dict(
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},
-                    untried=_untried(p),
+                    untried=_untried(p), **_despite(p),
                 )
             )  # fmt: skip
         if action == "workload.update":
-            return dict(await ops.update(p["workload"], p["images"], untried=_untried(p)))
+            done = await ops.update(p["workload"], p["images"], untried=_untried(p), **_despite(p))
+            return dict(done)
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":

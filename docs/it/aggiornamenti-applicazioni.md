@@ -293,6 +293,8 @@ una persona che ha effettuato l'accesso a OpsTend. I backup prima dell'aggiornam
 (passi 1 e 3) e il ritorno indietro in caso di errore (passo 5) restano come sono. Se al
 momento dell'esecuzione i download entrano, la prova si fa comunque.
 
+I **container Proxmox** vengono provati su una copia che non raggiunge internet, e i loro aggiornamenti aspettano una persona ([come](backup.md#applicazioni-in-container-proxmox)).
+
 **I dati restano scrivibili per l'applicazione.** Ogni container gira in un proprio
 user namespace (`--userns=auto`) e i suoi file appartengono a ID dell'host
 dell'intervallo che Podman gli ha dato. Un container creato di nuovo (un aggiornamento,

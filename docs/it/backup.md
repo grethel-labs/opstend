@@ -304,10 +304,15 @@ applicazione **resta quindi ferma per tutta la copia** di un backup o di un camb
 ambiente di esecuzione; l'anteprima dice per quanto tempo circa. Il suo primo backup
 automatico aspetta la notte. Se la copia si interrompe, l'applicazione viene riavviata.
 
-Per queste applicazioni non esiste ancora una sandbox isolata. Per loro non si esegue né si
-conta alcun test di ripristino, e un aggiornamento non può essere provato prima su una copia:
-aspetta una persona e procede solo con un backup fatto subito prima, che è la via del
-ritorno.
+Un aggiornamento viene prima provato su una copia, e il test di ripristino funziona, in una **sandbox isolata**: i container di prova non hanno scheda di rete. LXC dà a ciascuno una rete vuota propria e un cavo verso uno spazio dei nomi di rete creato per quella prova, che contiene un bridge e nient'altro: nessuna interfaccia del server, nessuna rotta, nessun inoltro. Si raggiungono quindi tra loro e nient'altro, anche se il firewall di Proxmox è spento. Questo viene controllato prima e dopo ogni avvio; dove non si può dimostrare, non parte nulla. Un container di prova riceve un proprio intervallo di ID, numero e indirizzo, i limiti di memoria, CPU e processi dell'applicazione, e non compare mai in elenchi o backup. Su un server gira una sola prova alla volta, e nessuna se lascerebbe il server a corto di memoria o disco.
+
+Una tale copia **non raggiunge internet**, qualunque cosa l'applicazione possa fare:
+
+- Un'applicazione senza uscita viene provata come le altre: se la copia fallisce, l'aggiornamento si ferma e il test di ripristino conta. Dopo potete approvare l'aggiornamento **senza prova**, sapendolo.
+- Un'applicazione che ha bisogno di internet può fallire solo per questo. Un tale fallimento non è un verdetto: il lavoro dice che la prova è avvenuta senza accesso a internet. Per essa non viene proposto da solo alcun test di ripristino.
+- Se non si può creare nessuna copia (poco spazio, un server con un OpsTend più vecchio), il lavoro dice perché.
+
+Per questo una modifica a un'applicazione in un container Proxmox aspetta ancora una persona, che la approva sapendo che prosegue senza prova dove non è possibile. Il backup fatto subito prima resta la via per tornare indietro.
 
 ## Limiti di oggi
 

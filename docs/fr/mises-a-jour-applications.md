@@ -300,6 +300,8 @@ avant la mise à jour (étapes 1 et 3) et le retour en arrière en cas d'échec 
 restent inchangés. Si les téléchargements tiennent au moment où elle s'exécute, l'essai a
 lieu quand même.
 
+Les **conteneurs Proxmox** sont essayés sur une copie qui n'atteint pas internet, et leurs mises à jour attendent une personne ([comment](sauvegardes.md#applications-dans-des-conteneurs-proxmox)).
+
 **Les données restent inscriptibles pour l'application.** Chaque conteneur tourne dans
 son propre espace de noms d'utilisateurs (`--userns=auto`), et ses fichiers appartiennent
 à des identifiants de l'hôte dans la plage que Podman lui a donnée. Un conteneur créé à

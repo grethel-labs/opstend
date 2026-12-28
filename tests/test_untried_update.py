@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from opstend.api.app import build_app
+from opstend.builder import trial as trials
 from opstend.config import Config
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import (
@@ -313,3 +314,33 @@ def test_a_change_that_cannot_be_tried_needs_a_yes_and_says_so(action, params):
 
     store.put("workload", "notes", app())
     assert with_a_yes(store, step) == step
+
+
+@pytest.mark.parametrize("asked_for_it", [False, True])
+async def test_a_failed_sealed_copy_stops_an_update_until_a_person_asks_without_a_trial(
+    monkeypatch, asked_for_it
+):
+    """The copy of a Proxmox container has no way out: what it does not pass stops the
+    update, and the offer then has the button to update without a trial."""
+    _log, _copied, _said, store, ops = updating(monkeypatch, allowlisted())
+
+    async def rehearse(*_a, **_kw):
+        return trials.Outcome(error="1 check failed")
+
+    async def try_without_data(*_a, **_kw):
+        return trials.Outcome(error="1 check failed")
+
+    monkeypatch.setattr(ops, "rehearse", rehearse)
+    monkeypatch.setattr(ops, "_try_without_data", try_without_data)
+    monkeypatch.setattr(backups, "sealed_copy", lambda _w: True)
+    before = store.get("workload", "notes")["services"][1]["image"]
+    if asked_for_it:
+        result = await ops.update("notes", {"web": NEW}, untried=True, despite=True)
+        assert result["tried"] is False and result["backup"]
+        assert store.get("workload", "notes")["services"][1]["image"] == NEW
+        return
+    with pytest.raises(Exception, match="1 check failed"):
+        await ops.update("notes", {"web": NEW}, untried=True)
+    assert store.get("workload", "notes")["services"][1]["image"] == before
+    (offer,) = store.list("app_update")
+    assert [f["no_trial"] for f in offer["failed"].values()] == [True]

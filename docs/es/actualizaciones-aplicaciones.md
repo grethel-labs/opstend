@@ -295,6 +295,8 @@ OpsTend puede aprobarla. Las copias de seguridad antes de la actualización (pas
 la vuelta atrás si falla (paso 5) siguen igual. Si las descargas caben cuando se ejecuta, la
 prueba se hace de todos modos.
 
+Los **contenedores de Proxmox** se prueban en una copia que no llega a internet, y sus actualizaciones esperan a una persona ([cómo](copias-de-seguridad.md#aplicaciones-en-contenedores-de-proxmox)).
+
 **Los datos siguen siendo escribibles para la aplicación.** Cada contenedor corre en su
 propio espacio de nombres de usuarios (`--userns=auto`), y sus archivos pertenecen a IDs
 del host del rango que Podman le dio. Un contenedor creado de nuevo (una actualización,

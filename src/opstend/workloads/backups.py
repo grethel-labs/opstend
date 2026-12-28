@@ -556,6 +556,11 @@ def no_sandbox(w: Workload) -> str:
     return tr("A trial on a copy is not possible for this kind of application yet.")
 
 
+def sealed_copy(w: Workload) -> bool:
+    """Whether a copy of `w` is one without a network card and without any way out."""
+    return w.runtime == "proxmox-lxc"
+
+
 def yes_needed(w: Workload) -> str:
     """Why a change of `w` waits for a person although it is tried on a copy first, ""
     where it does not. The sealed sandbox of Proxmox containers has no way out and is not
@@ -795,7 +800,7 @@ async def try_out(
     """
     # Proxmox containers: no network card and no way out (`proxmox.lxc_seal`), so what
     # fails there may only have failed for that, or for a server that cannot hold a copy.
-    sealed = copy.runtime == "proxmox-lxc"
+    sealed = sealed_copy(copy)
     started = False
     if gap := no_sandbox(copy):
         raise RuntimeError(gap)

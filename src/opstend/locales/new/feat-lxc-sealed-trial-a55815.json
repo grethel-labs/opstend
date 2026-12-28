@@ -29,6 +29,12 @@
   "fr": "Impossible de créer une copie isolée : {error}",
   "it": "Non è stato possibile creare una copia isolata: {error}"
  },
+ "The trial on a sealed copy did not pass: {reason}": {
+  "de": "Die Probe an einer abgeschotteten Kopie bestand nicht: {reason}",
+  "es": "La prueba en una copia aislada no se superó: {reason}",
+  "fr": "L'essai sur une copie isolée a échoué : {reason}",
+  "it": "La prova su una copia isolata non è riuscita: {reason}"
+ },
  "the copy did not start": {
   "de": "die Kopie ist nicht gestartet",
   "es": "la copia no arrancó",

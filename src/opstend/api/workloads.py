@@ -243,10 +243,13 @@ def tried_reason(w: Workload, said: str) -> str:
 
 def untried(step: Step) -> Step:
     """An update step a person allowed to run without its trial on a copy, when none is
-    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`)."""
+    possible. Its job waits for a person signed in to the web app (`jobs.PERSON`).
+    `skip_trial`: the person asked for it, so in a Proxmox container the update also goes on
+    when the sealed copy did not pass (`UpdateOps.change`)."""
     if step.action != "workload.update":
         return step
-    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
+    params = {**step.params, "untried": True, "skip_trial": True, PERSON: True}
+    return step.model_copy(update={"params": params})
 
 
 def routes(

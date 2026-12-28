@@ -294,7 +294,8 @@ none where it would leave the server short of memory or disk space.
 Such a copy **cannot reach the internet**, whatever the application may:
 
 - An application without a way out is tried like any other: a copy that fails stops the
-  update, and the restore test counts.
+  update, and the restore test counts. A person can then approve the update **without a
+  trial**, knowing it.
 - One that needs the internet may fail only for that. Such a failure is no verdict: the
   job says that it was tried without a way to the internet. No restore test is proposed
   for it by itself.

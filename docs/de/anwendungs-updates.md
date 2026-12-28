@@ -293,6 +293,8 @@ angemeldete Person kann ihn freigeben. Die Backups vor dem Update (Schritt 1 und
 das Zurückgehen bei einem Fehler (Schritt 5) bleiben, wie sie sind. Passen die Downloads,
 wenn er läuft, wird trotzdem erprobt.
 
+**Proxmox-Container** werden an einer Kopie erprobt, die das Internet nicht erreicht, und ihre Updates warten auf einen Menschen ([so geht das](backups.md#anwendungen-in-proxmox-containern)).
+
 **Die Daten bleiben für die Anwendung schreibbar.** Jeder Container läuft in einem
 eigenen User-Namespace (`--userns=auto`), und seine Dateien gehören Host-IDs aus dem
 Bereich, den Podman ihm gab. Ein neu angelegter Container (ein Update, das Zurückgehen,

@@ -308,10 +308,15 @@ solche Anwendung **steht deshalb für die ganze Kopie** eines Backups oder eines
 Laufzeit; die Vorschau nennt, wie lange ungefähr. Ihr erstes automatisches Backup wartet bis
 zur Nacht. Bricht die Kopie ab, wird die Anwendung wieder gestartet.
 
-Eine abgeschottete Sandbox gibt es für diese Anwendungen noch nicht. Für sie läuft und zählt
-kein Wiederherstellungstest, und ein Update lässt sich nicht vorher an einer Kopie probieren:
-Es wartet auf einen Menschen und läuft nur mit einem frischen Backup unmittelbar davor, das
-der Rückweg ist.
+Ein Update wird zuerst an einer Kopie erprobt, und der Wiederherstellungstest funktioniert, in einer **abgeschotteten Sandbox**: Die Probe-Container haben keine Netzwerkkarte. LXC gibt jedem ein eigenes leeres Netz und ein Kabel in einen Netz-Namensraum, der nur für diese Probe angelegt wird. Darin liegt eine Bridge und sonst nichts: keine Schnittstelle des Servers, keine Route, keine Weiterleitung. Sie erreichen also einander und sonst nichts, auch wenn die Proxmox-Firewall aus ist. Das wird vor und nach jedem Start geprüft; wo es sich nicht zeigen lässt, startet nichts. Ein Probe-Container bekommt einen eigenen ID-Bereich, eine eigene Nummer und Adresse, die Speicher-, CPU- und Prozessgrenzen der Anwendung und erscheint nie in Listen oder Backups. Je Server läuft nur eine Probe, und keine, wenn sie dem Server Speicher oder Platz knapp machen würde.
+
+Eine solche Kopie **erreicht das Internet nicht**, was auch immer die Anwendung darf:
+
+- Eine Anwendung ohne Weg nach außen wird wie jede andere erprobt: Scheitert die Kopie, stoppt das das Update, und der Wiederherstellungstest zählt. Sie können das Update danach bewusst **ohne Probe** freigeben.
+- Eine Anwendung, die das Internet braucht, kann allein daran scheitern. Ein solches Scheitern ist kein Urteil: Der Auftrag sagt, dass ohne Weg ins Internet geprobt wurde. Von selbst wird für sie kein Wiederherstellungstest vorgeschlagen.
+- Lässt sich keine Kopie anlegen (zu wenig Platz, ein Server mit älterem OpsTend), sagt der Auftrag, warum.
+
+Deshalb wartet eine Änderung an einer Anwendung in einem Proxmox-Container weiterhin auf einen Menschen, der sie im Wissen freigibt, dass sie ohne Probe weitergeht, wo keine möglich ist. Das unmittelbar davor erstellte Backup bleibt der Weg zurück.
 
 ## Grenzen heute
 
