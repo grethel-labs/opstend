@@ -448,7 +448,7 @@ class BackupOps:
             tried = [state for b in mine if (state := locations.copy_state(b, loc))]
             last = max(tried, key=lambda state: str(state.get("at") or ""), default={})
             if locations.reaches(loc, record.node_id) and last.get("state") != "failed":
-                places.append(loc.name)
+                places.append(locations.shown_name(self.store, loc))
         return places
 
     async def tidy(self, w: Workload, storage: Side, key: str, found: list[dict[str, Any]]) -> None:
@@ -964,7 +964,7 @@ class BackupOps:
                 raise locations.Busy(
                     tr(
                         "Another operation on {name} is running. Try again when it is done.",
-                        name=loc.name,
+                        name=locations.shown_name(self.store, loc),
                     )
                 )
             await asyncio.sleep(LANE_POLL)
@@ -1158,7 +1158,10 @@ class BackupOps:
 
     def _waits(self, loc: Location) -> RuntimeError:
         return RuntimeError(
-            tr("Copies to {name} wait until someone signs in to Internxt again.", name=loc.name)
+            tr(
+                "Copies to {name} wait until someone signs in to Internxt again.",
+                name=locations.shown_name(self.store, loc),
+            )
         )
 
     async def check_location(self, location_id: str, nodes: dict[str, Any]) -> dict[str, Any]:
@@ -1403,7 +1406,7 @@ class BackupOps:
                 raise RuntimeError(
                     tr(
                         "OpsTend's own copy did not reach {place}: {error}",
-                        place=loc.name,
+                        place=locations.shown_name(self.store, loc),
                         error=held.get("error", "-"),
                     )
                 )

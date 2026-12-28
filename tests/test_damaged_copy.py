@@ -3,6 +3,7 @@ from it says in words what happened and where else there are copies."""
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 import pytest
@@ -128,3 +129,20 @@ def test_no_login_is_said_with_the_address_of_a_place(kind: str, target: dict):
         store.put(locations.KIND, loc_id, doc)
     said = locations.shown_name(store, locations.get(store, "l1"))
     assert said.startswith("same (") and "Sesame" not in said
+
+
+async def test_the_places_a_copy_follows_to_are_told_apart():
+    made, store = ops(Damaged())
+    for loc_id, bucket in (("l1", "a"), ("l2", "b")):
+        doc = {**store.get(locations.KIND, loc_id), "name": "10.0.0.5"}
+        doc["target"] = {"endpoint": "http://10.0.0.5:3900", "bucket": bucket}
+        store.put(locations.KIND, loc_id, doc)
+    w = app(backup={"outside": "all"}).model_dump(mode="json")
+    store.apply({"op": "put", "kind": "workload", "id": "notes", "data": w})
+    store.set_meta("policy", json.dumps({"autonomy": {"backup": "auto"}}))
+    rules = {"backup": {"targets": [{"location": "l1"}, {"location": "l2"}]}}
+    store.set_meta(locations.RULES, json.dumps(rules))
+    assert made._copy_follows(made.record("0123456789ab")) == [
+        "10.0.0.5 (http://10.0.0.5:3900/a)",
+        "10.0.0.5 (http://10.0.0.5:3900/b)",
+    ]
