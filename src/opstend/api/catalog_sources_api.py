@@ -239,6 +239,13 @@ def routes(
             report = await published.look_and_keep(rt)
             item = next((x for x in report.found if x.key == key), None)
             text = rt.published.text(key)
+        if item is not None and text is None:
+            # Kept from an earlier look while its source cannot be asked: say that.
+            report = published.kept(rt.store)
+            for gap in report.gaps if report else []:
+                if gap.kept_since and gap.source == item.source:
+                    if not gap.subject or gap.subject == item.asked:
+                        raise HTTPException(409, dump(gap)["text"])
         if item is None or text is None:
             raise HTTPException(
                 409, tr("Its source no longer offers this service. Look for new services again.")

@@ -169,3 +169,13 @@ test("a disconnect that did not happen says why", async ({ page }) => {
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByTestId("vulnerability-test")).toContainText("the job waits under Jobs");
 });
+
+test("a look that could not ask says when the limit ends and how old the list is", async ({ page }) => {
+  const gaps = [{ source: "github-1", subject: "", text: "GitHub's limit is used up.", until: "2026-06-01T14:05:00Z", kept_since: "2026-05-30T09:00:00Z" }];
+  await page.route("**/api/catalog/published", (route) => route.fulfill({ json: { checked_at: "2026-06-01T13:30:00Z", found: [], gaps, looking: false, enabled: true } }));
+  await page.goto("/#/apps/sources");
+  const gap = page.getByRole("listitem").filter({ hasText: "GitHub's limit is used up." });
+  await expect(gap).toContainText("The limit ends Jun 1");
+  await expect(gap).toContainText("What was found May 30");
+  await expect(gap).toContainText("is still shown.");
+});

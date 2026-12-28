@@ -1,0 +1,14 @@
+{
+ "The limit ends {time}.": {
+  "de": "Die Grenze endet {time}.",
+  "es": "El límite termina {time}.",
+  "fr": "La limite prend fin {time}.",
+  "it": "Il limite termina {time}."
+ },
+ "What was found {time} is still shown.": {
+  "de": "Was {time} gefunden wurde, wird weiter angezeigt.",
+  "es": "Se sigue mostrando lo encontrado {time}.",
+  "fr": "Ce qui a été trouvé {time} reste affiché.",
+  "it": "Ciò che è stato trovato {time} resta visibile."
+ }
+}

@@ -503,3 +503,85 @@ def test_nothing_unsafe_or_unknown_can_be_taken(web):
     assert refused.status_code == 409 and web.rt.store.get("adapter", "notes") is None
     unknown = web.post("/api/catalog/published/take", json={"key": "acme/none@0"})
     assert unknown.status_code == 409
+
+
+# -- a source that cannot be asked (#1093) ----------------------------------------
+
+RESET = 1_900_000_000
+
+
+class Limited(World):
+    """GitHub with its limit for requests used up, for `limit`: "search" or "releases"."""
+
+    limit = ""
+    withdrawn = False
+
+    def github(self, request: httpx.Request, path: str) -> httpx.Response:
+        if self.withdrawn and path.endswith("/releases"):
+            return httpx.Response(200, json=[])
+        hit = {"search": path == "/search/repositories", "releases": path.endswith("/releases")}
+        if self.limit and hit[self.limit]:
+            headers = {"x-ratelimit-remaining": "0", "x-ratelimit-reset": str(RESET)}
+            return httpx.Response(403, headers=headers)
+        return super().github(request, path)
+
+
+@pytest.mark.parametrize("limit", ["search", "releases"])
+async def test_what_could_not_be_asked_stays_as_it_was_found(limit):
+    world = Limited()
+    look_at = finder(world)
+    before = await look_at.look(ACME, {}, {})
+    look_at.carry(before, None, ACME)
+    (first,) = before.found
+    world.limit = limit
+    report = await look_at.look(ACME, {}, {})
+    look_at.carry(report, before, ACME)
+    (item,) = report.found
+    assert (item.key, item.seen_at) == (first.key, before.checked_at)
+    assert look_at.text(item.key) == ADAPTER, "it can still be taken"
+    gap = next(g for g in report.gaps if g.kept_since)
+    assert gap.kept_since == before.checked_at
+    assert gap.until and gap.until.timestamp() == RESET
+    # A second limited look keeps the time it was really seen.
+    again = await look_at.look(ACME, {}, {})
+    look_at.carry(again, report, ACME)
+    assert [x.seen_at for x in again.found] == [before.checked_at]
+
+
+async def test_an_answer_that_offers_nothing_any_more_removes_it():
+    world = Limited()
+    look_at = finder(world)
+    before = await look_at.look(ACME, {}, {})
+    world.withdrawn = True
+    report = await look_at.look(ACME, {}, {})
+    look_at.carry(report, before, ACME)
+    assert report.found == []
+
+
+async def test_a_source_that_is_switched_off_keeps_nothing():
+    world = Limited()
+    look_at = finder(world)
+    before = await look_at.look(ACME, {}, {})
+    off = Sources(sources=[CatalogSource(id="acme", kind="github", owner="acme", enabled=False)])
+    report = await look_at.look(off, {}, {})
+    look_at.carry(report, before, off)
+    assert report.found == []
+
+
+def test_a_limited_look_keeps_the_list_and_says_why_a_lost_file_cannot_be_taken(web):
+    acme(web)
+    world = Limited()
+    (first,) = look(web, world)["found"]
+    world.limit = "search"
+    web.rt.published = finder(world)  # as after a restart: no file is kept in memory
+    assert web.post("/api/catalog/published/look").json() == {"looking": True}
+    for _ in range(200):
+        found = web.get("/api/catalog/published").json()
+        if not found["looking"]:
+            break
+        time.sleep(0.02)
+    assert [x["key"] for x in found["found"]] == [first["key"]]
+    assert found["gaps"][0]["until"] and found["gaps"][0]["kept_since"]
+    assert found["found"][0]["follow"] == first["follow"]
+    refused = web.post("/api/catalog/published/take", json={"key": first["key"]})
+    assert refused.status_code == 409 and "limit" in refused.json()["detail"], refused.text

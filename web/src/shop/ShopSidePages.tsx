@@ -70,7 +70,7 @@ export function SourcesPage() {
   const lang = useLang();
   const canAct = useCan("operator");
   const isAdmin = useCan("admin");
-  const { data, reload, waiting: unread } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string }[]; looking: boolean }>("/api/catalog/published", []);
+  const { data, reload, waiting: unread } = useData<{ checked_at: string | null; gaps: { source: string; subject: string; text: string; until?: string | null; kept_since?: string | null }[]; looking: boolean }>("/api/catalog/published", []);
   const { data: shop, waiting: unplanned } = useData<{ interval_hours: number | null; next_check_at: string | null }>("/api/apps/overview", []);
   const [error, setError] = useState("");
   async function look(): Promise<ActionResult> {
@@ -96,7 +96,9 @@ export function SourcesPage() {
         {data && data.gaps.length > 0 && (
           <details className="small" open>
             <summary>{t("What could not be checked ({count})", { count: data.gaps.length })}</summary>
-            <ul>{data.gaps.map((gap, i) => <li key={i}>{gap.source}{gap.subject ? ` · ${gap.subject}` : ""}: {gap.text}</li>)}</ul>
+            <ul>{data.gaps.map((gap, i) => <li key={i}>{gap.source}{gap.subject ? ` · ${gap.subject}` : ""}: {gap.text}
+              {gap.until && ` ${t("The limit ends {time}.", { time: when(gap.until, lang) })}`}
+              {gap.kept_since && ` ${t("What was found {time} is still shown.", { time: when(gap.kept_since, lang) })}`}</li>)}</ul>
           </details>
         )}
         {isAdmin && <LookSchedule />}
