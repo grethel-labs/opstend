@@ -5,8 +5,11 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from opstend import libvirt_vm
 from opstend.adapters.runner import Result
+from opstend.core.jobs import JobError
 from opstend.workloads.backends import libvirt_vm as lv_backend
 from opstend.workloads.backends import proxmox_vm
 
@@ -132,3 +135,22 @@ async def test_the_removal_says_that_the_kept_machine_still_starts_with_its_serv
     backend.guests = guests_op
     out = await backend._workload("workload.remove", {"workload": "adminer"})
     assert "starts with its server" in out["note"]
+
+
+async def test_a_machine_to_keep_is_read_back_as_off():
+    """Whoever takes an application back to its old place relies on it (#1083)."""
+
+    async def get(path, **kw):
+        return {"status": "running"}
+
+    async def nothing(*args, **kw):
+        return None
+
+    api = SimpleNamespace(get=get, post=nothing, put=nothing, wait_task=nothing)
+    guest = proxmox_vm.Guest.from_doc(
+        {"server": "n", "pve_node": "a", "vmid": 9, "name": "vm-x", "mac": "", "address": "",
+         "node": "m", "host": "h", "storage": ""}
+    )  # fmt: skip
+    backend = proxmox_vm.ProxmoxVmBackend(api, None, rt=None)
+    with pytest.raises(JobError, match="still running"):
+        await backend.deprovision(guest, purge=False)

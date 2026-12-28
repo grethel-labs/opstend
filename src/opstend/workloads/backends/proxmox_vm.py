@@ -290,6 +290,14 @@ class ProxmoxVmBackend(vm.GuestBackend):
         that itself, so a VM that does not answer goes too."""
         if not purge:
             await self.shutdown(guest)
+            if await self.state(guest) == "running":
+                raise JobError(
+                    tr(
+                        "The virtual machine {name} is still running after it was told to "
+                        "shut down.",
+                        name=guest.name,
+                    )
+                )
             return not await self.autostart(guest, False)
         await self.fleet.remove_node(guest.node)
         request = {"action": "remove", "vmid": guest.vmid, "name": guest.name, "mac": guest.mac}

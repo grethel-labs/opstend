@@ -132,3 +132,16 @@ async def test_a_machine_that_answers_is_left_to_its_commands():
     later(fleet)
     assert await silent_machine.tend(fleet, JOB) is None
     assert fleet.calls == [] and fleet.forgotten == [] and not fleet.silent_since
+
+
+async def test_one_that_answers_again_at_the_last_moment_is_left_running():
+    fleet = Fleet()
+    said = iter([False, True])
+
+    async def answered(job_id, node):
+        return next(said)
+
+    fleet.engine.answers = answered
+    later(fleet)
+    assert await silent_machine.tend(fleet, JOB) is None
+    assert fleet.calls == [] and fleet.forgotten == [] and not fleet.mark().off

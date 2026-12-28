@@ -67,7 +67,11 @@ async def tend(rt: Runtime, job: Job) -> str | None:
             name=after.name, time=f"{due:%H:%M}",
         )  # fmt: skip
     if not data:
-        if not await _switch_off(rt, mark):
+        off = await _switch_off(rt, job.id, mark)
+        if off is None:  # it answers again
+            rt.silent_since.pop(job.id, None)
+            return None
+        if not off:
             return tr(
                 "The virtual machine of {name} does not answer the leading node, and "
                 "OpsTend could not switch it off and see that it is off. It is waited for.",
@@ -92,8 +96,9 @@ def _is_the_one(config: dict[str, Any], guest: proxmox_vm.Guest, mark: comeback.
     )
 
 
-async def _switch_off(rt: Runtime, mark: comeback.Mark) -> bool:
-    """Off, not to start with its server, and read back as stopped."""
+async def _switch_off(rt: Runtime, job_id: str, mark: comeback.Mark) -> bool | None:
+    """Off, not to start with its server, and read back as stopped. None: it answers
+    again, asked as the last thing before."""
     w = Workload.model_validate(mark.after)
     try:
         guest = proxmox_vm.Guest.from_doc(w.guest or {})
@@ -104,6 +109,8 @@ async def _switch_off(rt: Runtime, mark: comeback.Mark) -> bool:
         if not _is_the_one(dict(config or {}), guest, mark):
             return False
         pve = proxmox_vm.ProxmoxVmBackend(adapter, None, rt=rt)
+        if await rt.engine.answers(job_id, guest.node):
+            return None
         if not await pve.autostart(guest, False):
             return False
         await pve.shutdown(guest)
