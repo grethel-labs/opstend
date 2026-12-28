@@ -252,7 +252,14 @@ def unit_request(
         "allowed": programs_of(w, s.name),
         "through_proxy": proxy,
         "internet": Egress(w.network.egress) == Egress.INTERNET,
-        "direct": [[a, p] for a, p in w.direct_ways()],
+        # With the internet the local network is closed by rules, which the ways pass.
+        "direct": [
+            [a, p]
+            for a, p in (
+                w.ways() if Egress(w.network.egress) == Egress.INTERNET else w.direct_ways()
+            )
+        ],
+        **({"lan": True} if w.network.lan else {}),
     }
 
 
@@ -271,13 +278,17 @@ def egress_request(w: Workload) -> dict[str, Any]:
             {
                 "path": "/etc/squid/squid.conf",
                 # The proxy runs as its own user, which cannot open a container's console.
-                "content": plans.squid_config(w.network.egress_hosts, w.ways(), "none"),
+                "content": plans.squid_config(
+                    w.network.egress_hosts, w.ways(), "none", deny_local=not w.network.lan
+                ),
                 "secret": False,
             }
         ],
         "read_only": False,
         "ports": [{"port": lxc_guest.PROXY_PORT, "protocol": "tcp", "open": False}],
         "internet": True,
+        "direct": [[a, p] for a, p in w.ways()],
+        **({"lan": True} if w.network.lan else {}),
         "allowed": [],
     }
 
@@ -380,11 +391,7 @@ def guest_change(
         {"type": "out", "action": "ACCEPT", "dest": a, "comment": "OpsTend: application"}
         for a in facts.get("peers", [])
     ]
-    rules += [
-        {"type": "out", "action": "ACCEPT", "dest": a, "proto": "tcp", "dport": str(n),
-         "comment": "OpsTend: allowed way out"}
-        for a, n in facts.get("direct", [])
-    ]  # fmt: skip
+    rules += lxc_guest.way_out_rules(facts)
     options = {
         **change.options, "macfilter": 1, "ipfilter": 1,
         "policy_out": "ACCEPT" if facts.get("internet") else "DROP",
@@ -396,6 +403,32 @@ def guest_change(
             "ipsets": {"ipfilter-net0": [str(facts["address"])]},
         }
     )
+
+
+_rules_locks: dict[tuple[int, str], asyncio.Lock] = {}
+
+
+def rules_lock(guest: str) -> asyncio.Lock:
+    """Held by whoever writes the rules of this guest (`pve:<cluster>:<vmid>`): a new
+    guest's rules and the loop that keeps them (`guest_network`) do not write at once."""
+    key = (id(asyncio.get_running_loop()), guest)
+    return _rules_locks.setdefault(key, asyncio.Lock())
+
+
+async def make_closed(pve: Proxmox, change: Change) -> None:
+    """`firewall_job.apply_now` for a guest whose way out ends in drops: rules are changed
+    one after the other, so nothing goes out until all of them are there. A call that fails
+    leaves the guest closed."""
+    drops = any(r.get("action") == "DROP" for r in change.rules or [])
+    if change.options.get("policy_out") != "ACCEPT" or not drops:
+        await firewall_job.apply_now(pve, change)
+        return
+    shut = Change(scope="guest", name=change.name, options={"policy_out": "DROP"})
+    await firewall_job.apply_now(pve, shut)
+    options = {**change.options, "policy_out": "DROP"}
+    await firewall_job.apply_now(pve, change.model_copy(update={"options": options}))
+    opened = Change(scope="guest", name=change.name, options={"policy_out": "ACCEPT"})
+    await firewall_job.apply_now(pve, opened)
 
 
 # --- the backend ----------------------------------------------------------------------------------
@@ -582,10 +615,10 @@ class ProxmoxLxcBackend:
                 server = await server_sources(
                     runner, str(facts["address"]), facts.get("host_addresses", [])
                 )
+            change = guest_change(pve.cluster, vmid, facts, only, server)
             try:
-                await firewall_job.apply_now(
-                    pve, guest_change(pve.cluster, vmid, facts, only, server)
-                )
+                async with rules_lock(change.name):
+                    await make_closed(pve, change)
             except Exception as exc:
                 raise LxcError(
                     tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
