@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
+from opstend.core.jobs import JobState
 from opstend.i18n import tr
 from opstend.logtext import one_line
 from opstend.workloads import guests, manager
@@ -25,9 +27,10 @@ if TYPE_CHECKING:
 log = logging.getLogger("opstend.made_machine")
 
 TAG = "opstend-vm"  # `proxmox.guest_vm.TAG`
-TRIES = 5  # a new leader may not have its connections yet
-PAUSE = 20.0
-_tasks: set[asyncio.Task[None]] = set()
+KIND = "made_look"  # store: jobs whose machine is still to be looked for
+AGAIN = 30.0  # seconds before a server that did not answer is asked again
+GIVE_UP = 3600.0
+_running: dict[str, asyncio.Task[None]] = {}
 
 
 def mark(job_id: str) -> str:
@@ -39,20 +42,6 @@ class Unreachable(Exception):
     pass
 
 
-def look(rt: Runtime, job: Job) -> None:
-    """Look in the background: checking an application takes longer than a takeover may."""
-    task = asyncio.create_task(_look(rt, job))
-    _tasks.add(task)
-    task.add_done_callback(_tasks.discard)
-
-
-async def _look(rt: Runtime, job: Job) -> None:
-    try:
-        await after_takeover(rt, job)
-    except Exception:
-        log.exception("looking for the machine of job %s failed", one_line(job.id))
-
-
 def _installation(job: Job) -> str:
     """The application the job was installing into a new Proxmox VM, else ""."""
     for step in job.steps:
@@ -61,28 +50,67 @@ def _installation(job: Job) -> str:
     return ""
 
 
-async def after_takeover(rt: Runtime, job: Job) -> None:
+async def look(rt: Runtime, job: Job) -> None:
+    """Note that the machine of this job is to be looked for. In the store, so that the
+    look is not lost when leadership changes again meanwhile (`resume`)."""
     workload_id = _installation(job)
     doc = rt.store.get("workload", workload_id) if workload_id else None
     if job.ended_by or doc is None or doc.get("runtime") != "proxmox-vm":
         return
-    name = vm.guest_name(Workload.model_validate(doc))
-    for attempt in range(TRIES):
-        try:
-            await _judge(rt, job, workload_id, name)
-            return
-        except Unreachable as exc:
-            log.info("job %s: the server did not answer: %s", one_line(job.id), one_line(exc))
-            if attempt + 1 < TRIES:
-                await asyncio.sleep(PAUSE)
-    await rt.engine.explain(
-        job.id,
-        tr(
-            "Another controller took this job over, and whether it had finished could not be "
-            "checked: the Proxmox VE server did not answer. Look there for a virtual machine "
-            "named {name} before you install again.",
-            name=name,
-        ),
+    note = {"id": job.id, "since": time.time(), "tried": 0.0, "unanswered": False}
+    await rt.write({"op": "put", "kind": KIND, "id": job.id, "data": note})
+    resume(rt)
+
+
+def resume(rt: Runtime) -> None:
+    """Look in the background: checking an application takes longer than a takeover may."""
+    for note in rt.store.list(KIND):
+        job_id = str(note["id"])
+        if job_id in _running or time.time() - float(note.get("tried") or 0) < AGAIN:
+            continue
+        _running[job_id] = asyncio.create_task(_look(rt, dict(note)))
+
+
+async def _look(rt: Runtime, note: dict[str, Any]) -> None:
+    job_id = str(note["id"])
+    try:
+        job = rt.engine.get(job_id) if rt.store.get("job", job_id) else None
+        workload_id = _installation(job) if job is not None else ""
+        doc = rt.store.get("workload", workload_id) if workload_id else None
+        if job is not None and job.state == JobState.FAILED and doc is not None:
+            name = vm.guest_name(Workload.model_validate(doc))
+            try:
+                said = await _judge(rt, job, workload_id, name)
+            except Unreachable as exc:
+                log.info("job %s: the server did not answer: %s", one_line(job_id), one_line(exc))
+                if time.time() - float(note["since"]) < GIVE_UP:
+                    await rt.engine.explain(job_id, _no_answer(name))
+                    note.update(tried=time.time(), unanswered=True)
+                    await rt.write({"op": "put", "kind": KIND, "id": job_id, "data": note})
+                    return
+            else:
+                if not said and note.get("unanswered"):
+                    await rt.engine.explain(job_id, _nothing_there())
+        await rt.write({"op": "delete", "kind": KIND, "id": job_id})
+    except Exception:  # this node may have lost the lead: the next leader looks
+        log.exception("looking for the machine of job %s failed", one_line(job_id))
+    finally:
+        _running.pop(job_id, None)
+
+
+def _no_answer(name: str) -> str:
+    return tr(
+        "Another controller took this job over, and whether it had finished could not be "
+        "checked: the Proxmox VE server did not answer. Look there for a virtual machine "
+        "named {name} before you install again.",
+        name=name,
+    )
+
+
+def _nothing_there() -> str:
+    return tr(
+        "Another controller took this job over. The check found no finished installation to "
+        "take over. Install again."
     )
 
 
@@ -106,13 +134,12 @@ async def _marked(rt: Runtime, job: Job, doc: dict[str, Any], name: str) -> tupl
     return None
 
 
-async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> None:
-    doc = rt.store.get("workload", workload_id)
-    if doc is None:
-        return
+async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> bool:
+    """Say what became of the job's machine. False: there was nothing to say."""
+    doc = rt.store.get("workload", workload_id) or {}
     found = await _marked(rt, job, doc, name)
     if found is None:
-        return  # it got no further than asking for one, or an older server made it
+        return False  # it got no further than asking, or an older server made it
     vmid, unfinished = found
     if unfinished:
         await rt.engine.explain(
@@ -125,7 +152,7 @@ async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> None:
                 vmid=vmid,
             ),
         )
-        return
+        return True
     guest = doc.get("guest") or {}
     if str(guest.get("vmid")) != str(vmid):
         await rt.engine.explain(
@@ -138,9 +165,9 @@ async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> None:
                 vmid=vmid,
             ),
         )
-        return
+        return True
     if doc.get("state") != WorkloadState.RUNNING:
-        return  # made and recorded, not started: deploying again goes on with it
+        return False  # made and recorded, not started: deploying again goes on with it
     w = Workload.model_validate(doc)
     machine = rt.machines.get(str(w.host_id or ""))
     if machine is None:
@@ -157,7 +184,7 @@ async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> None:
                 vmid=vmid,
             ),
         ):
-            return
+            return True
     await rt.engine.explain(
         job.id,
         tr(
@@ -167,3 +194,4 @@ async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> None:
             vmid=vmid,
         ),
     )
+    return True

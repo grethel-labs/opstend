@@ -5126,7 +5126,7 @@
  "The virtual machine joins your servers.": "La macchina virtuale si sta unendo ai tuoi server.",
  "The virtual machine of the sandbox is not connected right now, so the sandbox cannot be stopped. Nothing was changed. Try again when it is back.": "La macchina virtuale della sandbox non è collegata in questo momento, quindi non si può fermare la sandbox. Non è cambiato nulla. Riprova quando sarà tornata.",
  "The virtual machine of {name} did not answer after it was started again.": "La macchina virtuale di {name} non ha risposto dopo il riavvio.",
- "The virtual machine {vmid}, left unfinished by the installation that failed, is deleted first.": "Prima viene eliminata la macchina virtuale {vmid}, lasciata incompleta dall'installazione non riuscita.",
+ "The virtual machine {name} (number {vmid}), left unfinished by the installation that failed, is deleted first.": "Per prima cosa viene eliminata la macchina virtuale {name} (numero {vmid}), lasciata incompiuta dall'installazione non riuscita.",
  "The volume {name}, which holds downloads, could not be copied for the test: {error}": "Il volume {name}, che contiene download, non è stato copiato per il test: {error}",
  "The volume {volume} of {service} is no longer used": "Il volume {volume} di {service} non viene più usato",
  "The vulnerability data could not be reached at the last scan: {reason} Until it can, OpsTend cannot tell which updates fix security issues.": "I dati sulle vulnerabilità non erano raggiungibili all'ultima scansione: {reason} Finché non lo saranno, OpsTend non può dire quali aggiornamenti correggono problemi di sicurezza.",

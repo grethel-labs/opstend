@@ -71,7 +71,7 @@ from opstend.workloads import (
     requirements,
     subscribed,
 )
-from opstend.workloads.backends import VM_RUNTIMES, backend_for
+from opstend.workloads.backends import VM_RUNTIMES, backend_for, vm
 from opstend.workloads.backup_ops import PURGE
 from opstend.workloads.models import Environment, sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
@@ -874,8 +874,9 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if p.get("replaces_vm"):
         more.append(
             tr(
-                "The virtual machine {vmid}, left unfinished by the installation that failed, "
-                "is deleted first.",
+                "The virtual machine {name} (number {vmid}), left unfinished by the "
+                "installation that failed, is deleted first.",
+                name=vm.guest_name(w),
                 vmid=p["replaces_vm"],
             )
         )

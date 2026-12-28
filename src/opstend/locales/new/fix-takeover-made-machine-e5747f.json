@@ -5,6 +5,12 @@
   "fr": "Un autre contrôleur a repris cette tâche et il n'a pas été possible de vérifier si elle était terminée : le serveur Proxmox VE n'a pas répondu. Cherchez-y une machine virtuelle nommée {name} avant de réinstaller.",
   "it": "Un altro controller ha preso in carico questo lavoro e non è stato possibile verificare se era terminato: il server Proxmox VE non ha risposto. Cerca lì una macchina virtuale di nome {name} prima di reinstallare."
  },
+ "Another controller took this job over. The check found no finished installation to take over. Install again.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen. Die Prüfung hat keine fertige Installation gefunden, die übernommen werden kann. Installiere erneut.",
+  "es": "Otro controlador asumió este trabajo. La comprobación no encontró ninguna instalación terminada que asumir. Vuelve a instalar.",
+  "fr": "Un autre contrôleur a repris cette tâche. La vérification n'a trouvé aucune installation terminée à reprendre. Réinstallez.",
+  "it": "Un altro controller ha preso in carico questo lavoro. La verifica non ha trovato alcuna installazione terminata da rilevare. Reinstalla."
+ },
  "Another controller took this job over. The virtual machine {name} (number {vmid}) was begun and never finished. Discard the application to delete it, or install again.": {
   "de": "Ein anderer Controller hat diesen Auftrag übernommen. Die virtuelle Maschine {name} (Nummer {vmid}) wurde begonnen und nie fertig. Verwirf die Anwendung, um sie zu löschen, oder installiere erneut.",
   "es": "Otro controlador asumió este trabajo. La máquina virtual {name} (número {vmid}) se empezó y nunca se terminó. Descarta la aplicación para eliminarla o vuelve a instalar.",

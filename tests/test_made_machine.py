@@ -3,6 +3,7 @@ machine it was making, and discarding a draft with a machine left unfinished (#9
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -47,6 +48,11 @@ def interrupted(rt: Any, call: Any, *, state: str, vmid: int | None, after: int 
     return job
 
 
+async def looked(rt: Any, job: Job) -> None:
+    await made_machine.look(rt, job)
+    await asyncio.gather(*made_machine._running.values())
+
+
 def judged(
     client: TestClient,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -63,13 +69,12 @@ def judged(
         api.notes = api.notes.replace("$JOB", job.id)
     monkeypatch.setattr(rt, "proxmox_adapter_for", lambda _host: api)
     monkeypatch.setattr(rt, "machines", {"h": SimpleNamespace(runner=None)})
-    monkeypatch.setattr(made_machine, "PAUSE", 0.0)
 
     async def checks(*_a: Any, **_k: Any) -> list[dict[str, Any]]:
         return [{"name": "web", "ok": ok}]
 
     monkeypatch.setattr(manager, "smoke_tests", checks)
-    portal.call(made_machine.after_takeover, rt, job)
+    portal.call(looked, rt, job)
     return rt.engine.get(job.id)  # type: ignore[no-any-return]
 
 
@@ -188,3 +193,25 @@ def test_an_application_installed_meanwhile_is_not_touched(
     assert portal is not None
     with pytest.raises(guests.JobError, match="Nothing was deleted"):
         portal.call(guests.discard_machine, rt, w, 105)
+
+
+def test_a_server_that_answers_later_is_still_asked(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = Api(notes="Job: $JOB", silent=True)
+    job = judged(client, monkeypatch, api)
+    rt = client.rt  # type: ignore[attr-defined]
+    assert "did not answer" in job.message and rt.store.get(made_machine.KIND, job.id)
+    api.silent = False
+    monkeypatch.setattr(made_machine, "AGAIN", 0.0)
+    portal = client.portal
+    assert portal is not None
+
+    async def again() -> None:  # what a round of the leader, the same or a later one, does
+        made_machine.resume(rt)
+        await asyncio.gather(*made_machine._running.values())
+
+    portal.call(again)
+    assert rt.engine.get(job.id).state == JobState.SUCCEEDED
+    assert rt.store.get(made_machine.KIND, job.id) is None
