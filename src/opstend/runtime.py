@@ -203,6 +203,7 @@ from opstend.workloads import (
     ingress,
     kept,
     locations,
+    machine_off,
     made_machine,
     operations,
     outside,
@@ -532,6 +533,7 @@ class Runtime:
         self.engine.node_id = lambda: self.config.node.id
         self.engine.runner_of = self._runner_of
         self.engine.is_gone = self._node_gone
+        self.engine.is_off = partial(machine_off.switched_off, self)
         self.engine.prepare = functools.partial(actions.with_a_yes, self.store)
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
@@ -580,6 +582,7 @@ class Runtime:
                 lambda: self.store.list("node"),
                 lambda: json.loads(self.store.meta("peers") or "{}"),
                 self.identity.client_context if self.identity is not None else None,
+                partial(machine_off.switched_off, self),
             )
             self.backend = actions.LiveBackend(
                 self.store,
