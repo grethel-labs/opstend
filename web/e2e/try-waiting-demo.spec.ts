@@ -5,15 +5,17 @@
 import { expect, test } from "@playwright/test";
 
 test.use({ serviceWorkers: "block" });
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: "ignoreErrors" }); });
 
 test("a waiting version of a built-in service is tried in a sandbox that runs", async ({ page }) => {
   await page.goto("/#/apps");
   const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
   const made = `whoami-try-${Date.now() % 100000}`;
   const builtin = (await (await page.request.get("/api/catalog/whoami/yaml")).json()).adapter_yaml as string;
-  const newer = builtin.replace(/^id: .*$/m, `id: ${made}`).replace(/^version: .*$/m, 'version: "9.0.0"');
+  const newer = builtin.replace(/^id: .*$/m, `id: ${made}`).replace(/^version: .*$/m, 'version: "9.0.0"')
+    .replace(/^name: .*$/m, `name: Tried ${made}`).replace(/^program:.*\n( .*\n)*/m, ""); // a tile of its own: the demo is shared
   const imported = await page.request.post("/api/catalog/import", { headers, data: { adapter_yaml: newer } });
-  expect(await imported.json()).toMatchObject({ saved: made, pending: null });
+  expect(await imported.json()).toEqual({ saved: made, problems: [], pending: null });
 
   const waiting = { version: "9.0.0", status: "waits", reasons: [], items: [
     { adapter: "whoami", version: "9.0.0", status: "waits", key: "found/whoami@a", reasons: [] } ] };
