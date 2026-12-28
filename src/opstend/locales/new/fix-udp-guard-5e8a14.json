@@ -5,6 +5,12 @@
   "fr": "OpsTend ne sait pas encore transmettre un port UDP à une machine virtuelle sous libvirt.",
   "it": "OpsTend non può ancora inoltrare una porta UDP a una macchina virtuale su libvirt."
  },
+ "OpsTend cannot pass a UDP port on to an application in Proxmox containers yet.": {
+  "de": "OpsTend kann noch keinen UDP-Port an eine Anwendung in Proxmox-Containern weiterreichen.",
+  "es": "OpsTend todavía no puede pasar un puerto UDP a una aplicación en contenedores de Proxmox.",
+  "fr": "OpsTend ne sait pas encore transmettre un port UDP à une application dans des conteneurs Proxmox.",
+  "it": "OpsTend non può ancora inoltrare una porta UDP a un'applicazione in container Proxmox."
+ },
  "Update OpsTend on {node} first: it cannot keep a UDP port for the public entry alone yet.": {
   "de": "Aktualisiere zuerst OpsTend auf {node}: Es kann einen UDP-Port noch nicht allein für den öffentlichen Eingang offen halten.",
   "es": "Actualiza primero OpsTend en {node}: todavía no puede reservar un puerto UDP solo para la entrada pública.",

@@ -1268,6 +1268,9 @@ def _udp_problem(store: Store, pub: Publication) -> str | None:
         return None
     if w.runtime == "libvirt-vm":
         return tr("OpsTend cannot pass a UDP port on to a virtual machine on libvirt yet.")
+    if w.runtime == "proxmox-lxc":
+        # The server passes TCP on to its containers, nothing else.
+        return tr("OpsTend cannot pass a UDP port on to an application in Proxmox containers yet.")
     if publishes_on_host(w) and Egress(w.network.egress) != Egress.INTERNET:
         return tr(
             "{name} has no internet access, so its UDP port is not open on its server. "

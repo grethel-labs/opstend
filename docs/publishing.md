@@ -396,6 +396,8 @@ to everyone. Only the entry OpsTend runs can do this.
 - The target sees the entry's host as the sender, so its answers go back the same way.
 - An application's UDP port is open on its server only while the application has internet
   access; publishing it without says so.
+  A UDP port of an application in Proxmox containers or in a virtual machine on libvirt
+  cannot be published yet; publishing says so.
 - Ports 22, 80, 443, 8443 and the VPN's port are never forwarded, and a public port is
   forwarded for one public entry only; TCP and UDP of the same number are two ports.
 - For an entry at another site, the VPN hub gets a passage of the same protocol to the

@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from opstend.adapters.runner import Result
 from opstend.entry import forward, hostside, service
 from opstend.entry.forward import Forward, Forwards
@@ -120,3 +122,11 @@ def test_a_port_that_is_not_open_on_its_server_is_not_published():
     w = world(egress="none")
     said = service.plan_problem(w.store, w.ctx.adapters(), publication(w))
     assert said and "has no internet access" in said
+
+
+@pytest.mark.parametrize("egress", ["internet", "none"])
+def test_a_udp_port_of_a_proxmox_container_is_not_published(egress):
+    w = world(egress=egress)
+    w.store.put("workload", "game", {**w.store.get("workload", "game"), "runtime": "proxmox-lxc"})
+    said = service.plan_problem(w.store, w.ctx.adapters(), publication(w))
+    assert said == "OpsTend cannot pass a UDP port on to an application in Proxmox containers yet."
