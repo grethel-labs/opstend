@@ -27,6 +27,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads.backends import podman as podman_backend
 from opstend.workloads.backups import images
+from opstend.workloads.plan import OPSTEND
 
 log = logging.getLogger("opstend.comeback")
 
@@ -430,6 +431,10 @@ async def fetch(
     the plan. `run` carries commands of a plan out. `missing`: only what is not there yet
     (the way back, or after it was downloaded for this change); otherwise a tag that
     moved is followed, as the plan itself would."""
+    # A machine that replaced a lost one has no Podman yet: preparing it comes first.
+    if ready := [c for c in plan if c.argv == [OPSTEND, "prepare-containers"]]:
+        await run(ready)
+        plan = [c for c in plan if c not in ready]
     for command in (c for c in plan if getattr(c, "fetches", False)):
         try:
             await run([command])

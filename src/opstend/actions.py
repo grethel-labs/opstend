@@ -5259,6 +5259,7 @@ class LiveBackend:
                     ops.record(p["backup"]),
                     p.get("newer") or "all",
                     partial(ops.restore, p["backup"]),
+                    gone=partial(ops.data_gone, ops.record(p["backup"]).workload_id),
                 )
             )
         if action == "workload.offsite_push":
