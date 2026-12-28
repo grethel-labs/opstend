@@ -147,7 +147,9 @@ def _self_update(args: argparse.Namespace) -> int:
     except (httpx.HTTPError, ValueError) as exc:
         return failed(f"could not read the releases: {exc}")
     if rel is None:
-        if args.version:
+        # Asked for what already runs: a leader that took over asks again about a node
+        # that just updated itself. A failure here would replace how that update went.
+        if args.version and args.version != __version__:
             return failed(f"version {args.version} is not available as a newer signed release")
         print(f"opstend {__version__} is up to date")
         return 0
