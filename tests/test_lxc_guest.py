@@ -820,6 +820,16 @@ def test_the_folder_of_a_handed_over_volume_is_there_before_the_guest_starts(hos
     assert seen == [True]
 
 
+def test_a_handed_over_volume_behind_a_link_does_not_stop_the_setup(host: Host):
+    kept_with_data(host)
+    conf = host.ctx.conf(9700)
+    conf.write_text(conf.read_text().replace("mp=/data", "mp=/var/run/app"))
+    image_with(host, {"var/run": "../run"}, ("run",))
+    deploy(host, unit())
+    [now] = disks(host)
+    assert (host.ctx.lxc_dir / str(now) / "rootfs" / "run" / "app").is_dir()
+
+
 @pytest.mark.parametrize("ran", [True, False])
 def test_a_failed_replacement_starts_only_what_ran_before(host: Host, ran: bool):
     """A copy that a move left stopped must not come up beside the application."""
@@ -866,6 +876,54 @@ def test_a_read_only_guest_can_write_where_one_of_podman_can(host: Host):
 def test_a_volume_under_run_is_not_covered(host: Host):
     deploy(host, unit(read_only=True, volumes=[g.Volume(name="data", path="/run/app")]))
     assert "tmpfs run " not in host.conf(9700) and "tmpfs var/tmp " in host.conf(9700)
+
+
+def image_with(host: Host, links: dict[str, str], folders: tuple[str, ...] = ()) -> None:
+    real = host.run
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        out = real(argv, **kw)
+        if argv[:2] == ["pct", "create"]:
+            rootfs = host.ctx.lxc_dir / argv[2] / "rootfs"
+            for folder in folders:
+                (rootfs / folder).mkdir(parents=True, exist_ok=True)
+            for link, to in links.items():
+                (rootfs / link).parent.mkdir(parents=True, exist_ok=True)
+                (rootfs / link).symlink_to(to)
+        return out
+
+    host.ctx.run = run
+
+
+@pytest.mark.parametrize(
+    "links,path,covered",
+    [
+        ({"var/run": "/run"}, "/var/run/app", "run"),
+        ({"var/run": "../run"}, "/var/run/app", "run"),
+        ({"run/shared": "/var/tmp"}, "/run/shared/app", "var/tmp"),
+        ({"data": "/var/run", "var/run": "../run"}, "/data", "run"),
+    ],
+)
+def test_a_volume_reached_through_a_link_is_not_covered(
+    host: Host, links: dict[str, str], path: str, covered: str
+):
+    """In most images /var/run is a link to /run: memory there would hide the data."""
+    image_with(host, links, ("run",))
+    deploy(host, unit(read_only=True, volumes=[g.Volume(name="data", path=path)]))
+    assert f"tmpfs {covered} " not in host.conf(9700), host.conf(9700)
+
+
+def test_an_image_whose_var_tmp_is_a_link_still_starts(host: Host):
+    image_with(host, {"var/tmp": "/tmp"})
+    deploy(host, unit(read_only=True))
+    assert "tmpfs var/tmp " not in host.conf(9700) and "tmpfs run " in host.conf(9700)
+
+
+def test_folders_of_run_beyond_the_limit_are_said(host: Host, caplog: pytest.LogCaptureFixture):
+    image_with(host, {}, tuple(f"run/f{n:02}" for n in range(g.SCRATCH_FOLDERS + 2)))
+    deploy(host, unit(read_only=True))
+    assert host.conf(9700).count("tmpfs run/f") == g.SCRATCH_FOLDERS
+    assert "/run/f17" in caplog.text
 
 
 def test_destroy_keeps_the_data_unless_purged(host: Host):

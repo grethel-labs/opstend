@@ -1048,14 +1048,41 @@ def ensure_system_dirs(ctx: Ctx, rootfs: Path, base: int) -> None:
         ctx.chown(str(place), base, base)
 
 
+def inside(rootfs: Path, path: str) -> str:
+    """Where `path` of a guest leads in its root, links followed as the guest follows
+    them: an absolute one starts at its root, and none leads outside of it."""
+    todo = [p for p in path.split("/") if p not in ("", ".")]
+    done: list[str] = []
+    links = 0
+    while todo:
+        part = todo.pop(0)
+        if part == "..":
+            done = done[:-1]
+            continue
+        place = rootfs.joinpath(*done, part)
+        if place.is_symlink() and links < 40:
+            links += 1
+            to = os.readlink(place)
+            if to.startswith("/"):
+                done = []
+            todo = [p for p in to.split("/") if p not in ("", ".")] + todo
+            continue
+        done.append(part)
+    return "/".join(done)
+
+
 def scratch_entries(ctx: Ctx, rootfs: Path, base: int, volumes: list[str]) -> list[str]:
     """What a container with a read-only root may write besides /tmp, as Podman gives it
     with `--read-only`: /run and /var/tmp, in memory and limited. /run keeps the folders
     the image has there, with their owner and mode. A place with a data volume below it
     is left as it is: the memory would cover the volume."""
     entries: list[str] = []
+    places = [inside(rootfs, v) for v in volumes]
     for target, mode in (("run", 0o755), ("var/tmp", 0o1777)):
-        if any(f"{v.strip('/')}/".startswith(f"{target}/") for v in volumes):
+        # A link is left to the image: what it leads to is writable or not on its own.
+        if inside(rootfs, target) != target:
+            continue
+        if any(f"{v}/".startswith(f"{target}/") for v in places):
             continue
         ensure_target(ctx, rootfs, "/" + target, "dir", base)
         entries.append(f"tmpfs {target} tmpfs {SCRATCH_OPTIONS},mode={mode:o},create=dir 0 0")
@@ -1065,9 +1092,13 @@ def scratch_entries(ctx: Ctx, rootfs: Path, base: int, volumes: list[str]) -> li
     for folder, names, _ in os.walk(rootfs / "run"):  # links are not followed
         names.sort()
         found += [p for n in names if not (p := Path(folder) / n).is_symlink()]
-        if len(found) >= SCRATCH_FOLDERS:
-            break
-    for place in sorted(found[:SCRATCH_FOLDERS]):
+    found.sort()
+    if left := found[SCRATCH_FOLDERS:]:
+        log.warning(
+            "the image has more folders in /run than are made again; missing: %s",
+            ", ".join("/" + p.relative_to(rootfs).as_posix() for p in left)[:400],
+        )
+    for place in found[:SCRATCH_FOLDERS]:
         target = place.relative_to(rootfs).as_posix()
         if not PATH.fullmatch("/" + target) or " " in target:
             continue
@@ -1274,7 +1305,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         # A volume taken over arrives after the setup (`_handover`), so `pct create` made
         # no folder for it, and a read-only root cannot get one at the start.
         for place_of in _carried_paths(ctx, plan):
-            ensure_target(ctx, rootfs, place_of, "dir", base)
+            ensure_target(ctx, rootfs, "/" + inside(rootfs, place_of), "dir", base)
         entries: list[str] = []
         env: dict[str, str] = base_env(text)
         env.update(unit.env)
