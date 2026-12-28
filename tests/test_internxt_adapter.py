@@ -255,3 +255,16 @@ def test_any_password_arrives_as_it_is_from_the_images_script(
     assert json.loads((tmp_path / "tried").read_text()) == [
         "login-legacy", "-x", f"-e={SECRETS['INXT_USER']}", f"-p={password}"
     ]  # fmt: skip
+
+
+@needs_node
+def test_after_a_day_a_rejected_sign_in_is_tried_once_more(tmp_path: Path) -> None:
+    c = Container(tmp_path)
+    c.sign_in(status=401)
+    state = json.loads(c.state.read_text())
+    c.sign_in(status=401)
+    assert not c.tried and json.loads(c.state.read_text()) == state, "a restart starts no new day"
+    c.state.write_text(json.dumps({**state, "at": state["at"] - 86_400_000}))
+    assert c.sign_in() == 1 and not c.tried and not c.state.exists()  # ends; the next start tries
+    c.sign_in(status=401)
+    assert c.tried

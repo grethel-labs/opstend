@@ -80,7 +80,7 @@ settings:
 files:
   # The sign-in guard: the image signs in at every start and every 30 seconds after a lost
   # session, and an account that keeps failing gets locked. It acts in `internxt login-legacy`
-  # only. Rejected: not tried again with the same credentials. Unreachable or busy: tried
+  # only. Rejected: tried again with the same credentials only once a day. Unreachable or busy: tried
   # again after 1, 2, 4 ... 60 minutes, or as long as the answer's Retry-After says.
   - service: server
     path: /opstend/signin.js
@@ -116,13 +116,15 @@ files:
         };
         let state = {};
         try { state = JSON.parse(fs.readFileSync(file)); } catch {}
-        const stay = (why) => {
-          say('Sign-in rejected: ' + why + ' It is not tried again until the account data changes, '
-            + 'or the action "Try signing in again" runs.');
-          while (fs.existsSync(file)) wait(10000);
+        // Waits for a day, counted from the rejection, so that a restart does not try sooner.
+        const stay = (why, at) => {
+          say('Sign-in rejected: ' + why + ' It is tried again in a day, when the account data '
+            + 'changes, or when the action "Try signing in again" runs.');
+          while (fs.existsSync(file) && Date.now() < at + 86400000) wait(10000);
+          fs.rmSync(file, {force: true});
           process.exit(1);
         };
-        if (state.rejected && state.key === key(state.salt)) stay(state.rejected);
+        if (state.rejected && state.key === key(state.salt)) stay(state.rejected, state.at);
         let text = '', status = 0, after = 0;
         for (const out of [process.stdout, process.stderr]) {
           const write = out.write.bind(out);
@@ -145,9 +147,10 @@ files:
           const clear = status === 401 || status === 403 || /wrong (login|credentials|password|email|2)|invalid (credentials|password|2fa|two)/i.test(text);
           if (!passing && (clear || !relogin)) {
             const salt = crypto.randomBytes(16).toString('hex');
-            save({salt, key: key(salt), rejected: why});
+            const at = Date.now();
+            save({salt, key: key(salt), rejected: why, at});
             if (relogin) require('child_process').spawnSync('internxt', ['webdav', 'disable'], {env: {...env, NODE_OPTIONS: ''}, timeout: 60000});
-            stay(why);
+            stay(why, at);
           }
           const tries = state.tries || 0;
           const ms = Math.max(Math.min(2 ** tries, 60) * 60000, Math.min(after, 86400) * 1000);
@@ -166,8 +169,8 @@ actions:
   - id: signin
     label: Try signing in again
     help: >-
-      After a rejected sign-in the server waits. Run this once the account is unlocked or put
-      right at Internxt; with new account data it is not needed. It then signs in once.
+      After a rejected sign-in a running server waits a day. Run this once the account is
+      unlocked or put right at Internxt; it then signs in once, at once.
     service: server
     command: [sh, -c, "rm -f /root/.internxt-cli/opstend-signin.json && echo 'The server signs in once, within a minute.'"]
   - id: connection
@@ -188,7 +191,8 @@ architectures: [amd64, arm64]
 notes:
   - >-
     If the check after installing fails, the reason is in the application's log, for
-    example a rejected sign-in.
+    example a rejected sign-in. To correct the account data then, remove the application
+    with its data and install it again.
   - >-
     An alternative to the direct way under Settings, Storage, Internxt, which stays
     the recommended one. Here every copy passes the machine that runs this
