@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 import time
+import tomllib
 from collections.abc import Callable, Iterator, Sequence
 from enum import IntEnum
 from pathlib import Path
@@ -312,7 +313,7 @@ CONTAINERS_CONF = Path("/etc/containers/containers.conf.d/50-opstend-apparmor.co
 ABI = "abi/4.0"
 
 
-def apparmor_profile(abi: bool = True) -> str:
+def apparmor_profile(abi: bool = True, entered: bool = False) -> str:
     """Podman's default container profile plus the signals it forgets.
 
     Where the runtime has an AppArmor profile of its own (Debian 13, Ubuntu 24.04 and
@@ -326,13 +327,16 @@ def apparmor_profile(abi: bool = True) -> str:
     sockets on kernels that mediate them; ABI 4.0 also mediates POSIX message queues,
     which "mqueue," allows as before. A parser older than 4.0 knows neither.
     """
-    combined = (f"crun//&{PROFILE}", f"{PROFILE}//&runc")
+    combined = [f"crun//&{PROFILE}", f"{PROFILE}//&runc"]
+    if entered:  # see RUNTIME_PROFILE; the runtime itself is in it, without a stack
+        combined.append(f"{PROFILE}//&{RUNTIME_PROFILE}")
     extra = "".join(
         f"  signal (send,receive) peer={label},\n  ptrace (trace,read) peer={label},\n"
         for label in combined
     )
     head = f"abi <{ABI}>,\n" if abi else ""
     queues = "  mqueue,\n" if abi else ""
+    runtime = f"  signal (receive) peer={RUNTIME_PROFILE},\n" if entered else ""
     return f"""# Written by OpsTend (opstend prepare-containers). Changes are overwritten.
 {head}#include <tunables/global>
 
@@ -346,7 +350,7 @@ profile {PROFILE} flags=(attach_disconnected,mediate_deleted) {{
   umount,
 
   signal (receive) peer=unconfined,
-  signal (send,receive) peer={PROFILE},
+{runtime}  signal (send,receive) peer={PROFILE},
   ptrace (trace,read) peer={PROFILE},
 {extra}  signal (receive) peer={{/usr/bin/,/usr/sbin/,}}runc,
   signal (receive) peer={{/usr/bin/,/usr/sbin/,}}crun*,
@@ -487,7 +491,7 @@ def ensure_confinement(
         # Also after every boot: apparmor.service loads the directory before containers start.
         kept = _load_working(
             profile,
-            lambda abi: apparmor_profile(abi=abi),
+            lambda abi: apparmor_profile(abi=abi, entered=entry_wanted(apparmor_dir)),
             container_labels(apparmor_dir, PROFILE),
             abi_known,
             load,
@@ -522,7 +526,7 @@ NESTED_FILESYSTEMS = "tmpfs,proc,sysfs,devpts,mqueue,cgroup2"
 NESTED_FLAGS = "rw,ro,nosuid,nodev,noexec,relatime,strictatime,noatime,nodiratime,silent"
 
 
-def nested_profile(abi: bool = True) -> str:
+def nested_profile(abi: bool = True, entered: bool = False) -> str:
     """The profile of a part that starts containers of its own
     (`ServiceSpec.nested_containers`): that of every container, plus what its inner
     containers need. It may make user namespaces, and mount inside them what a
@@ -531,7 +535,7 @@ def nested_profile(abi: bool = True) -> str:
     itself, the kernel's memory and the sysrq trigger stay denied. The kernel allows
     these mounts only in a user namespace of the part's own, never on the host.
     """
-    text = apparmor_profile(abi).replace(PROFILE, NESTED_PROFILE)
+    text = apparmor_profile(abi, entered).replace(PROFILE, NESTED_PROFILE)
     allowed = (
         "  # The inner containers: their user namespaces and what they mount in them.\n"
         + ("  userns,\n" if abi else "")
@@ -567,7 +571,7 @@ def ensure_nested_confinement(
         try:
             kept = _load_working(
                 profile,
-                lambda abi: nested_profile(abi=abi),
+                lambda abi: nested_profile(abi=abi, entered=entry_wanted(apparmor_dir)),
                 container_labels(apparmor_dir, NESTED_PROFILE),
                 (apparmor_dir / ABI).exists(),
                 load,
@@ -587,6 +591,220 @@ def ensure_nested_confinement(
     module.write_text(content)
     module.chmod(0o644)
     return said
+
+
+# A profile of the host attaches to a program by its path also inside a container: the
+# runtime runs in the package's profile `crun`, which only names it (`unconfined`), and
+# with no-new-privileges the kernel stacks that with OpsTend's. Such a part of a stack
+# picks, at every start of a program, the host's profile for that path (mosquitto, gs,
+# on Ubuntu 26.04: opstend#845). So the runtime enters a profile that allows everything
+# but is enforced, which attaches nothing: containers are left with OpsTend's profile
+# alone, and the host's programs keep theirs.
+RUNTIME_PROFILE = "opstend-runtime"
+# Outside every folder of a release: an older or newer OpsTend finds it where it was.
+RUNTIME_WRAPPER = Path("/usr/local/libexec/opstend-crun")
+# Only the path of the runtime `crun` changes, so containers keep its name and stay
+# manageable without this file.
+RUNTIME_CONF = Path("/etc/containers/containers.conf.d/51-opstend-runtime.conf")
+CRUN = Path("/usr/bin/crun")
+AA_EXEC = Path("/usr/bin/aa-exec")
+LOADED_PROFILES = Path("/sys/kernel/security/apparmor/profiles")
+
+
+def entry_wanted(apparmor_dir: Path, crun: Path = CRUN, aa_exec: Path = AA_EXEC) -> bool:
+    """Whether the host's AppArmor is one that brings path profiles for programs that run
+    in containers (AppArmor 5, Ubuntu 26.04) and has what entering needs."""
+    return (
+        (apparmor_dir / "abi" / "5.0").exists()
+        and (apparmor_dir / "crun").exists()
+        and crun.exists()
+        and aa_exec.exists()
+    )
+
+
+def runtime_profile(abi: bool = True) -> str:
+    head = f"abi <{ABI}>,\n" if abi else ""
+    newer = "  userns,\n  mqueue,\n  io_uring,\n" if abi else ""
+    return f"""# Written by OpsTend (opstend prepare-containers). Changes are overwritten.
+# For the container runtime only: it allows everything. What a container may do is said
+# by the profile of the container, which the kernel stacks with this one.
+{head}#include <tunables/global>
+
+profile {RUNTIME_PROFILE} flags=(attach_disconnected,mediate_deleted) {{
+  capability,
+  network,
+  unix,
+  dbus,
+  signal,
+  ptrace,
+  mount,
+  remount,
+  umount,
+  pivot_root,
+  change_profile,
+{newer}  / rw,
+  /{{,**}} mrwlkix,
+}}
+"""
+
+
+def runtime_wrapper(
+    crun: Path = CRUN,
+    aa_exec: Path = AA_EXEC,
+    profiles: Path = LOADED_PROFILES,
+    uid: int = 0,
+) -> str:
+    """What Podman runs as `crun`. Only a container under OpsTend's profile is made, or
+    entered, under `RUNTIME_PROFILE`; everything else (rootless Podman, privileged or
+    otherwise confined containers) and every doubt goes to crun as before. It replaces
+    itself with what it runs: arguments, open files and the exit status are crun's. It
+    needs nothing of an OpsTend release, which may be another one by then, or gone."""
+    return f"""#!/usr/bin/python3 -IS
+# Written by OpsTend (opstend prepare-containers). Changes are overwritten.
+import json
+import os
+import signal
+import sys
+
+CRUN, AA_EXEC, PROFILES = {str(crun)!r}, {str(aa_exec)!r}, {str(profiles)!r}
+OURS = ("{PROFILE}", "{NESTED_PROFILE}")
+
+
+def described():
+    \"\"\"The file that says how the program to be started is confined: the bundle of a
+    new container, or the process of an `exec`.\"\"\"
+    said = None
+    args = sys.argv[1:]
+    for i, arg in enumerate(args):
+        name, equals, value = arg.partition("=")
+        if name in ("--bundle", "-b", "--process"):
+            value = value if equals else args[i + 1] if i + 1 < len(args) else ""
+            said = value if name == "--process" else os.path.join(value, "config.json")
+    return said
+
+
+def ours():
+    path = described()
+    if path is None or os.getuid() != {uid}:
+        return False
+    with open(path, "rb") as handle:
+        doc = json.load(handle)
+    process = doc.get("process", doc)  # config.json holds it, a process file is it
+    return process.get("apparmorProfile") in OURS
+
+
+def loaded():
+    with open(PROFILES) as handle:
+        return any(line.startswith("{RUNTIME_PROFILE} ") for line in handle)
+
+
+def journal():
+    try:
+        import syslog
+
+        syslog.openlog("opstend-crun")
+        syslog.syslog(
+            syslog.LOG_WARNING,
+            "the profile {RUNTIME_PROFILE} is not loaded: crun runs as without it, and a "
+            "profile of this host may refuse a program inside the container",
+        )
+    except Exception:
+        pass
+
+
+run = [CRUN, *sys.argv[1:]]
+# Python ignores these two; what is started must not inherit that.
+for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+    signal.signal(ignored, signal.SIG_DFL)
+try:
+    if ours():
+        if os.access(AA_EXEC, os.X_OK) and loaded():
+            os.execv(AA_EXEC, [AA_EXEC, "-p", "{RUNTIME_PROFILE}", "--", *run])
+        journal()
+except Exception:
+    pass  # in doubt, as without this
+os.execv(CRUN, run)
+"""
+
+
+def own_crun_setting(files: list[Path] | None = None, ours: Path = RUNTIME_CONF) -> Path | None:
+    """The file in which somebody else says which program `crun` is, if one does."""
+    if files is None:
+        base = Path("/etc/containers")
+        files = [base / "containers.conf", *sorted((base / "containers.conf.d").glob("*.conf"))]
+    for path in files:
+        if path == ours or not path.is_file():
+            continue
+        try:
+            engine = tomllib.loads(path.read_text()).get("engine", {})
+        except (OSError, ValueError):
+            return path  # not understood: nothing is added to it
+        if "crun" in engine.get("runtimes", {}):
+            return path
+    return None
+
+
+def drop_runtime_entry(wrapper: Path = RUNTIME_WRAPPER, config: Path = RUNTIME_CONF) -> None:
+    """Take the wrapper out again: first the setting that names it, then the program, so
+    that Podman is never told of one that is gone."""
+    config.unlink(missing_ok=True)
+    wrapper.unlink(missing_ok=True)
+
+
+def ensure_runtime_entry(
+    apparmor_dir: Path = APPARMOR_DIR,
+    enabled: Path = APPARMOR_ENABLED,
+    wrapper: Path = RUNTIME_WRAPPER,
+    config: Path = RUNTIME_CONF,
+    load: Callable[[list[str]], None] = _run,
+    probe: Callable[[str], bool | None] = sockets_allowed,
+    wanted: Callable[[Path], bool] = entry_wanted,
+    others: Callable[[], Path | None] = own_crun_setting,
+) -> str:
+    """Start containers through `runtime_wrapper` where path profiles of the host would
+    reach into them, and only where containers may still open sockets then; else crun
+    stays as it is."""
+    if not (enabled.exists() and enabled.read_text().startswith("Y") and wanted(apparmor_dir)):
+        drop_runtime_entry(wrapper, config)
+        return "container runtime unchanged"
+    if found := others():
+        drop_runtime_entry(wrapper, config)
+        return (
+            f"{found} says which program crun is, so it stays; profiles of the host may "
+            "reach into containers"
+        )
+    profile = apparmor_dir / RUNTIME_PROFILE
+    labels = [
+        f"{name}//&{RUNTIME_PROFILE}"
+        for name in (PROFILE, NESTED_PROFILE)
+        if (apparmor_dir / name).exists()
+    ]
+    try:
+        profile.write_text(runtime_profile((apparmor_dir / ABI).exists()))
+        profile.chmod(0o644)
+        load(["apparmor_parser", "--replace", str(profile)])
+        usable = bool(labels) and all(probe(label) is True for label in labels)
+    except (OSError, subprocess.CalledProcessError):
+        usable = False
+    if not usable:
+        drop_runtime_entry(wrapper, config)
+        return "profiles of the host may reach into containers; crun stays as it is"
+    if not wrapper.parent.is_dir():
+        wrapper.parent.mkdir(parents=True, exist_ok=True)
+        wrapper.parent.chmod(0o755)  # the agent's umask would hide it from rootless Podman
+    fresh = wrapper.with_name(wrapper.name + ".new")
+    fresh.write_text(runtime_wrapper())
+    fresh.chmod(0o755)
+    fresh.replace(wrapper)  # a container may be starting through it right now
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.parent.chmod(0o755)
+    config.write_text(
+        "# Written by OpsTend (opstend prepare-containers).\n"
+        # The real program second: should the first be gone, Podman takes it.
+        f'[engine.runtimes]\ncrun = ["{wrapper}", "{CRUN}"]\n'
+    )
+    config.chmod(0o644)
+    return "containers start without the host's path profiles"
 
 
 def ensure_restart() -> str:
@@ -626,5 +844,6 @@ def prepare() -> list[str]:
         ensure_range(Path("/etc/subgid")),
         ensure_confinement(),
         ensure_nested_confinement(),
+        ensure_runtime_entry(),
         ensure_restart(),
     ]
