@@ -242,6 +242,15 @@ numbers and a button to stop or shrink it. An idle workshop with no person and n
 stopped like the rest. The early action and the last step (earlyoom) and the kernel still
 follow the order, so the host stays protected if nobody reacts.
 
+**How the levels reach earlyoom (built, stage 2).** earlyoom takes percentages only, at most
+10 % and 5 % here: the targets above, in GiB, are divided by what earlyoom compares against and
+computed once per host, when it is switched on. From 1.8 that is available memory plus
+anonymous pages (measured then), before 1.8 the total memory; the version is read from the
+program. So GTT or anything else that changes what is in use afterwards moves the real level,
+downwards when GTT grows: a limit, not corrected silently. A new job computes anew. Page and
+job name the level as "about". Swap: `-s 90,80`, so that swap with room is used first and
+untouched swap does not let the guard end what could still be moved.
+
 The percentages with a floor in GiB make small and large hosts both sensible: 5 % of a 4 GiB
 host is too little to act on, 5 % of 128 GiB is plenty.
 

@@ -120,6 +120,20 @@ sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
 sudo systemctl daemon-reload
 ```
 
+### The early guard
+
+Without it, only the kernel acts, when nothing is left. **Add the early guard** (offered where OpsTend's order is set, and once as a job under the findings) lets [earlyoom](https://github.com/rfjakob/earlyoom) act a little before that, in the same order: first it asks what is ended first to stop, later it ends it. The job always waits for a person. It installs the package where it is missing and writes its own settings beside yours; a machine where earlyoom is already set up, or where systemd-oomd or nohang runs, is left alone.
+
+The levels are computed once for the machine, when it is switched on, from the memory in use then: it asks at 5 % of the memory (at least 2 GiB) and ends at 2 % (at least 1 GiB), within earlyoom's limit of 10 % and 5 %. The page and the job say at about how much. Graphics memory (GTT) that grows later, or other large changes in what is in use, make it act later than that; switch it off and on again to compute the levels anew. It acts only when swap is nearly full as well (less than 90 % free), so that what can still be moved to swap is moved first.
+
+**Take the early guard away** removes OpsTend's settings; the package stays installed, and its service runs or not as it did before. By hand:
+
+```sh
+sudo rm /etc/systemd/system/earlyoom.service.d/opstend.conf /etc/opstend/memory-guard-early.json
+sudo systemctl daemon-reload
+sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
+```
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).
