@@ -36,7 +36,8 @@ personal subscription entries (`ai_keys.person_of`); a local account cannot.
 Three more things are in the way:
 
 - A new person can sign in only after authentik's next LDAP sync, up to two hours later
-  (#416).
+  (#416; after changes made through OpsTend it now reads at once, see
+  [managed directory](managed-directory.md#changes-and-the-sign-in)).
 - Nothing in the code makes the Directory or the sign-in service required. Neither is
   in the built-in catalog; their adapters live in their own repositories. Setup neither
   installs nor asks for them.

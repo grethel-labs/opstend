@@ -215,6 +215,23 @@ FreeIPA's own `ipa-join` takes it as an argument, so local users of that host co
 it in the process list for the seconds of the enrollment; it is valid once, for this
 host only, and only until the enrollment uses it.
 
+## Changes and the sign-in
+
+The sign-in service (identity) reads people and groups from the Directory at its own
+times, every couple of hours. After a change made **through OpsTend** (a command of the
+Directory's pages that succeeded), OpsTend has it read the Directory at once: the first
+time within seconds, after many changes in a row once more about a minute later. It waits
+while a job works on the sign-in application. Changes made directly in the Directory still
+arrive only at the next regular read.
+
+What this takes effect on:
+
+- A new person can sign in, and a group can be used, right after the read.
+- Taken out of a group: the next sign-in check for that group refuses. A session or token
+  an application already holds lasts until it runs out.
+- Locked: the person cannot sign in, and their sessions at the sign-in service are ended.
+  Sessions and tokens that applications hold themselves may last until they run out.
+
 ## When the Directory does not answer
 
 OpsTend looks at the selected Directory every few minutes. Once it has not answered
