@@ -72,6 +72,7 @@ CERT_WARNING = timedelta(days=14)
 # A declined or ended job that gives data back is not offered again sooner for the same data.
 OFFER_AGAIN = timedelta(days=1)
 KEYS_ONLY_KEY = "ssh-keys-only:"
+MEMORY_KEY = "memory-guard:"
 
 
 @dataclass
@@ -450,6 +451,37 @@ class Reconciler:
             key=key,
         )
 
+    def _memory_guard(self, f: Finding, obs: Observations, now: datetime) -> Proposal | None:
+        """The order for running out of memory, offered once per host as a job a person
+        approves. A "no" stays a no; after a failure or a success it is not offered again
+        for a day."""
+        key = MEMORY_KEY + f.target
+        ended = [
+            j for j in self.engine.list()
+            if j.idempotency_key == key and j.state in (
+                JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
+        ]  # fmt: skip
+        kept = (self.engine.store.get(host_mode.KIND, f.target) or {}).get("keep_order")
+        if kept or any(
+            j.state == JobState.REJECTED or now - j.updated_at < OFFER_AGAIN for j in ended
+        ):
+            return None
+        name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
+        return Proposal(
+            Category.HARDENING,
+            f.target,
+            tr("Protect the memory of {name}", name=name),
+            tr(
+                "When memory runs out on {name}, the kernel ends what it likes. This sets "
+                "the order: required services last, throwaway work first. Decline this job "
+                "to leave it as it is",
+                name=name,
+            ),
+            [Step(action="host.memory_guard", params={"host": f.target, "on": True, PERSON: True})],
+            key=key,
+            ask=True,
+        )
+
     def _keys_only(self, f: Finding, obs: Observations, now: datetime) -> Proposal | None:
         """A host the internet reaches should allow SSH keys only: offered as a job a
         person approves. Declining it sets "keep passwords" for the host, which a person
@@ -543,6 +575,9 @@ class Reconciler:
                     )
                 )
         for f in obs.findings:
+            if f.action == "host.memory_guard" and f.resolved_at is None:
+                if (order := self._memory_guard(f, obs, now)) is not None:
+                    out.append(order)
             if f.action == ssh_keys.ACTION and f.exposed and f.resolved_at is None:
                 if (keys := self._keys_only(f, obs, now)) is not None:
                     out.append(keys)
@@ -888,18 +923,22 @@ class Reconciler:
         return out
 
     async def _keep_declined(self) -> None:
-        """A no to "SSH keys only" becomes the host's own setting, once: it then no longer
-        depends on the job staying in the list. Also the ones declined before this."""
-        newest: dict[str, str] = {}
-        for job in self.engine.list():  # newest first
-            key = job.idempotency_key or ""
-            if job.state == JobState.REJECTED and key.startswith(KEYS_ONLY_KEY):
-                newest.setdefault(key.removeprefix(KEYS_ONLY_KEY), job.id)
-        for host_id, job_id in newest.items():
-            doc = self.engine.store.get(host_mode.KIND, host_id) or {}
-            if doc.get("declined_job") != job_id:
-                new = {**doc, "id": host_id, "keep_passwords": True, "declined_job": job_id}
-                await self._keep_setting(new)
+        """A no to "SSH keys only" or to OpsTend's memory order becomes the host's own
+        setting, once: it then no longer depends on the job staying in the list. Also the
+        ones declined before this."""
+        for prefix, kept, said_to in (
+            (KEYS_ONLY_KEY, "keep_passwords", "declined_job"),
+            (MEMORY_KEY, "keep_order", "declined_order_job"),
+        ):
+            newest: dict[str, str] = {}
+            for job in self.engine.list():  # newest first
+                key = job.idempotency_key or ""
+                if job.state == JobState.REJECTED and key.startswith(prefix):
+                    newest.setdefault(key.removeprefix(prefix), job.id)
+            for host_id, job_id in newest.items():
+                doc = self.engine.store.get(host_mode.KIND, host_id) or {}
+                if doc.get(said_to) != job_id:
+                    await self._keep_setting({**doc, "id": host_id, kept: True, said_to: job_id})
 
     async def _keep_setting(self, doc: dict[str, Any]) -> None:
         """Write a host's settings the way the engine writes its jobs: replicated."""

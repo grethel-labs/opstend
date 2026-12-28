@@ -15,12 +15,24 @@ for (const width of [1280, 320]) {
       await expect(memory.locator('[data-el="host/memory/parts"]')).toContainText(part);
     await expect(memory.locator('[data-el="host/memory/order/vm-104"]')).toContainText("mail-server");
     await expect(memory).toContainText("OpsTend does not know what these are: mail-server");
-    await expect(memory).toContainText("OpsTend does not change this order yet.");
+    await expect(memory).toContainText("OpsTend's order is not set here.");
     await expect(memory.locator('[data-el="host/memory/events"]')).toContainText("cc1plus");
     await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("mail-server");
     await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("Holds 25 % of the memory alone.");
+    await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("Holds 9 % of the memory, so it is left as it is.");
+    await expect(memory.locator('[data-el="host/memory/order/service-cron.service"]')).toContainText("Basic services of the machine");
     await expect(memory.locator('[data-el="host/memory/found"]')).toContainText("ai.slice has a memory limit");
     expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
     expect(await contrast(page)).toEqual([]);
   });
 }
+
+test("setting the order is a job that shows what it changes first", async ({ page }) => {
+  // nuc-a has a setup of its own: nothing to press there.
+  await settled(page, "/hosts/linux:nuc-a");
+  await expect(page.locator('[data-el="host/memory"]')).toContainText("OpsTend cannot take over what is already set up here yet.");
+  await expect(page.locator('[data-el="host/memory/order/on"]')).toHaveCount(0);
+  await settled(page, "/hosts/linux:nuc-c");
+  await page.locator('[data-el="host/memory/order/on"]').click();
+  await expect(page.getByRole("dialog")).toContainText("required services last, throwaway work first");
+});

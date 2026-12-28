@@ -1,0 +1,171 @@
+"""`opstend memory-guard-apply`: switches the order of the memory guard on or off.
+
+Root, JSON on stdin: {"on": true, "config": {...}} or {"on": false}. It writes only files
+of its own (`FILES`): the settings, a copy of the ranker that needs nothing of OpsTend, a
+timer for it and the order of OpsTend's own services. A host with a guard of its own is
+left alone. Switching off removes the files and gives back the values that were there.
+
+By hand, without OpsTend:
+
+    systemctl disable --now opstend-memory-rank.timer
+    /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
+    rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \\
+      /etc/systemd/system/opstend-memory-rank.{service,timer} \\
+      /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+    systemctl daemon-reload
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from opstend.memory_guard import inspect, rank
+
+CONFIG = "etc/opstend/memory-guard.json"
+RANKER = "usr/local/lib/opstend-memory-guard/rank.py"
+UNITS = "etc/systemd/system"
+TIMER = "opstend-memory-rank.timer"
+SERVICES = ("opstend.service", "opstend-agent.service")
+DROP_IN = "50-memory-guard.conf"
+FILES = {
+    f"{UNITS}/opstend-memory-rank.service": f"""[Unit]
+Description=OpsTend memory guard: what the kernel ends first
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /{RANKER} rank
+TimeoutStartSec=20
+Nice=5
+MemoryMax=64M
+OOMScoreAdjust=-900
+""",
+    f"{UNITS}/{TIMER}": """[Unit]
+Description=OpsTend memory guard, every 30 seconds
+
+[Timer]
+OnBootSec=30
+OnUnitActiveSec=30
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target
+""",
+    **{f"{UNITS}/{s}.d/{DROP_IN}": "[Service]\nOOMScoreAdjust={rank.OPSTEND}\n" for s in SERVICES},
+}
+# What makes earlyoom somebody's own setup: levels and choices, not the package's defaults.
+TUNED = re.compile(r"(^|\s)(-[msMS]\b|-[msMS]\d|--prefer|--avoid|--ignore)")
+WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+
+Run = Callable[[list[str]], str | None]
+
+
+def _run(argv: list[str]) -> str | None:
+    done = subprocess.run(argv, capture_output=True, timeout=60, env={}, check=False)
+    return done.stdout.decode(errors="replace") if done.returncode == 0 else None
+
+
+def _number(value: object) -> bool:
+    return type(value) is int and -999 <= value <= 900
+
+
+def _word(value: object) -> bool:
+    return isinstance(value, str) and WORD.fullmatch(value) is not None
+
+
+def checked(config: object) -> dict[str, Any]:
+    """The settings, or ValueError: they decide what root writes."""
+    if not isinstance(config, dict) or set(config) != {
+        "format", "tags", "names", "prefixes", "services"
+    }:  # fmt: skip
+        raise ValueError("settings: unknown or missing keys")
+    pairs = [config["tags"], config["prefixes"], config["services"]]
+    if config["format"] != 1 or not all(isinstance(p, list) and len(p) <= 5000 for p in pairs):
+        raise ValueError("settings: wrong format")
+    for entry in [e for p in pairs for e in p]:
+        if not (isinstance(entry, list) and len(entry) == 2 and _word(entry[0])):
+            raise ValueError("settings: not a name and a number")
+        if not _number(entry[1]):
+            raise ValueError("settings: number out of range")
+    names = config["names"]
+    if not isinstance(names, dict) or len(names) > 5000:
+        raise ValueError("settings: wrong format")
+    if not all(_word(k) and _number(v) for k, v in names.items()):
+        raise ValueError("settings: not a name and a number")
+    return config
+
+
+def _write(path: Path, text: str) -> None:
+    """Whole or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    part = path.with_name(path.name + ".new")
+    with part.open("w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    part.chmod(0o644)
+    os.replace(part, path)
+
+
+def _refused(root: Path) -> str:
+    if not (root / "run/systemd/system").is_dir():
+        return "systemd"
+    found = inspect.inspect(root)
+    if found["writers"]:
+        return "order"
+    if TUNED.search(found["earlyoom"]["settings"] or ""):
+        return "earlyoom"
+    return ""
+
+
+def _off(root: Path, run: Run) -> None:
+    run(["/usr/bin/systemctl", "disable", "--now", TIMER])
+    # The settings go first: a run still waiting for its turn then writes nothing.
+    (root / CONFIG).unlink(missing_ok=True)
+    if (root / RANKER).is_file():
+        run(["/usr/bin/python3", "-I", str(root / RANKER), "restore"])
+    for name in [CONFIG, RANKER, *FILES]:
+        (root / name).unlink(missing_ok=True)
+    for folder in [RANKER.rpartition("/")[0], *(f"{UNITS}/{s}.d" for s in SERVICES)]:
+        with contextlib.suppress(OSError):  # not empty, or not there
+            (root / folder).rmdir()
+    run(["/usr/bin/systemctl", "daemon-reload"])
+
+
+def apply(request: dict[str, Any], root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
+    if request.get("on") is not True:
+        _off(root, run)
+        return {"refused": ""}
+    config = checked(request.get("config"))
+    if reason := _refused(root):
+        return {"refused": reason}
+    # The timer comes last: until then nothing changes what is ended first, and switching
+    # on again finishes what a stop in between left.
+    _write(root / CONFIG, json.dumps(config))
+    _write(root / RANKER, Path(rank.__file__).read_text())
+    for name, text in FILES.items():
+        _write(root / name, text)
+    ok = run(["/usr/bin/systemctl", "daemon-reload"]) is not None
+    ok = ok and run(["/usr/bin/systemctl", "enable", "--now", TIMER]) is not None
+    ok = ok and run(["/usr/bin/python3", "-I", str(root / RANKER), "rank"]) is not None
+    if not ok:
+        _off(root, run)
+        return {"refused": "failed"}
+    return {"refused": ""}
+
+
+def cli() -> int:
+    try:
+        request = json.loads(sys.stdin.buffer.read(1 << 20))
+        print(json.dumps(apply(request)))
+    except (ValueError, AttributeError) as exc:
+        print(f"invalid request: {exc}", file=sys.stderr)
+        return 2
+    return 0

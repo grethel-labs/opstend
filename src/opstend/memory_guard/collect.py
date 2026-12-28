@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.logtext import one_line
+from opstend.memory_guard import rank
 
 MOST_PROCESSES = 20_000  # looked at
 MOST_GROUPS = 120  # answered: those with the most memory and those ended first
@@ -127,7 +128,10 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
         # The share of each: pages several processes use are divided among them.
         pss = re.search(r"^Pss:\s+(\d+) kB", _read(folder / "smaps_rollup") or "", re.MULTILINE)
         size = int((pss or rss)[1])
-        out.append({"group": group, "comm": comm, "rss_kb": size, "score": score, "adj": adj})
+        out.append(
+            {"group": group, "cgroup": cgroup, "comm": comm, "rss_kb": size, "score": score,
+             "adj": adj}
+        )  # fmt: skip
     return out, names
 
 
@@ -155,6 +159,8 @@ def _groups(root: Path, processes: list[dict[str, Any]], run: Run) -> list[dict[
                 "kind": kind, "id": ident, "name": _name(name), "tags": tags,
                 "rss_kb": 0, "score": -1, "adj": 0, "processes": 0,
             }  # fmt: skip
+            if kind == "service":
+                g["base"] = rank.basic(root, p["cgroup"])
         g["rss_kb"] += p["rss_kb"]
         g["processes"] += 1
         if p["score"] > g["score"]:  # the kernel takes processes: the first of the group

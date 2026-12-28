@@ -58,6 +58,7 @@ from opstend.core.store import Store
 from opstend.disaster import copies as state_copies
 from opstend.i18n import joined, tr, trn
 from opstend.logtext import one_line
+from opstend.memory_guard import job as memory_guard
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
@@ -542,6 +543,7 @@ FREEFORM = frozenset(
         "guest.snapshot_delete",
         "guest.snapshot_rollback",
         "host.bridge_vlan_aware",
+        memory_guard.ACTION,
         "host.patch",
         "host.proxmox_no_subscription",
         "host.reboot",
@@ -1755,6 +1757,20 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 days=ssh_keys.DAYS,
             ),
         ),
+        memory_guard.ACTION: (
+            Category.HARDENING,
+            lambda p: (
+                tr(
+                    "Set what is ended first on {host} when memory runs out: required "
+                    "services last, throwaway work first. OpsTend writes its settings, a "
+                    "timer that applies them every 30 seconds and the order of its own "
+                    "services. The page of the machine shows who would be ended first",
+                    host=h(p),
+                )
+                if p["on"]
+                else tr("Take OpsTend's order on {host} away again, as it was before", host=h(p))
+            ),
+        ),
         "host.bridge_vlan_aware": (
             Category.NETWORK,
             lambda p: tr("Make bridge {bridge} VLAN-aware", bridge=p["bridge"]),
@@ -2898,6 +2914,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     ],
     "host.reboot": _host_address,
     "host.ssh_keys_only": _host_address,
+    "host.memory_guard": _host_address,
     "container.adopt": _host_address,
     "container.protect": _host_address,
     "container.remove_unprotected": _host_address,
@@ -3444,6 +3461,13 @@ class DemoBackend:
             await self._wait()
             for f in s.list("finding"):
                 if f.get("action") == action and f.get("params", {}).get("name") == p["name"]:
+                    s.delete("finding", f["id"])
+            return {}
+        if action == memory_guard.ACTION:
+            await self._wait()
+            s.put(memory_guard.SWITCHED, p["host"], {"on": bool(p["on"]), "at": time.time()})
+            for f in s.list("finding"):
+                if f["target"] == p["host"] and f.get("action") == action:
                     s.delete("finding", f["id"])
             return {}
         if action == ssh_keys.ACTION:
@@ -3995,6 +4019,9 @@ class LiveBackend:
             return await self._unprotected_copy(action, p)
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
+        if action == memory_guard.ACTION:
+            await self._memory_guard(p["host"], bool(p["on"]))
+            return {}
         if action == "host.reboot":
             return await self._reboot(p)
         if action == "host.patch":
@@ -4021,6 +4048,14 @@ class LiveBackend:
             source, target = self.source_for(action, p)
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
+
+    async def _memory_guard(self, host_id: str, on: bool) -> None:
+        machine = self.linux.get(host_id)
+        if machine is None:
+            raise JobError(tr("OpsTend does not manage this host."))
+        name = name_of(self.store, host_id)
+        await memory_guard.switch(machine.runner, self.store, on, name)
+        self.store.put(memory_guard.SWITCHED, host_id, {"on": on, "at": time.time()})
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)
@@ -5728,6 +5763,8 @@ class LiveBackend:
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
             return await self._restarted(p, result)
+        if action == memory_guard.ACTION:
+            return await memory_guard.is_on(self.linux[p["host"]].runner) == bool(p["on"])
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
         if action in ENTRY_ACTIONS:
@@ -5777,10 +5814,14 @@ class LiveBackend:
          "model_service.prepare", "model_service.switch",
          "vulnerability_data.connect", "vulnerability_data.https", "vulnerability_data.use",
          "host.update_snapshot", "host.patch", "host.update_vote", "host.update_apps_stop",
+         "host.memory_guard",
          *ENTRY_REVERSIBLE}
     )  # fmt: skip
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
+        if action == "host.memory_guard":
+            await self._memory_guard(p["host"], not p["on"])
+            return
         if action in ("host.update_snapshot", "host.patch"):
             # Both go back to the snapshot of their job, once; without one the update stays.
             await self.host_updates().go_back(p["host"], result.get("job"))

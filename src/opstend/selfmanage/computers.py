@@ -55,7 +55,7 @@ ACTIONS: dict[str, str] = {
             "directory.vm", "entry.apply", "entry.guards", "entry.image", "entry.release",
             "guest.backup", "guest.clone", "guest.snapshot", "guest.snapshot_delete",
             "containers.configure", "host.app_firewall", "host.bridge_vlan_aware",
-            "host.proxmox_no_subscription", "host.ssh_keys_only", "model_service.add", "model_service.prepare",
+            "host.proxmox_no_subscription", "host.ssh_keys_only", "host.memory_guard", "model_service.add", "model_service.prepare",
             "model_service.prove", "model_service.start", "model_service.switch",
             "panel.action", "proxmox.adopt_on_node", "proxmox.firewall",
             "proxmox.firewall_cleanup", "publication.access", "publication.paths",
@@ -131,7 +131,7 @@ NAMES: dict[str, tuple[str, ...]] = {
         (
             "container.adopt", "container.protect", "container.remove_unprotected",
             "directory.enroll", "directory.unenroll", "host.patch",
-            "host.proxmox_no_subscription", "host.reboot", "host.ssh_keys_only",
+            "host.proxmox_no_subscription", "host.reboot", "host.ssh_keys_only", "host.memory_guard",
             "host.update_check", "host.update_keep", "proxmox.adopt_on_node",
         ),
         _HOST,

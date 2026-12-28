@@ -1,0 +1,293 @@
+#!/usr/bin/python3
+"""The ranker of the memory guard: sets `oom_score_adj` of what the settings name.
+
+Run by a timer of the host's own, copied out of OpsTend, so it goes on when OpsTend is
+slow, gone or removed. It needs only Python. It writes nothing but `oom_score_adj`: of the
+guests, containers and services the settings name, and of the host's basic services (small
+ones a package brought). What it changes it notes. Anything else it writes only to take
+back a protection that was inherited from those (`MARKS`). What is never ended (-1000)
+stays so.
+
+    rank.py rank|restore
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+CONFIG = Path("/etc/opstend/memory-guard.json")
+BEFORE = Path("/run/opstend-memory-guard/before.json")
+PODMAN = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
+NEVER = -1000
+MOST_PROCESSES = 100_000
+# One off the design's -900 and -950: a process that carries one of these outside what gets
+# it can only have inherited it from there.
+BASE = -899
+OPSTEND = -949
+MARKS = (BASE, OPSTEND)
+# A basic service that holds more than this share of the memory is left as it is: ending
+# it would free much. Never below the floor, so a small host keeps its services.
+SHARE_PCT = 5
+FLOOR = 512 << 20
+GPU = ("/dev/kfd", "/dev/dri/renderD", "/dev/nvidia")
+SERVICE = re.compile(r"/system\.slice/(?:[^/]+\.slice/)*([^/]{1,200})\.service(?=/|$)")
+GROUPS = (
+    ("vm", re.compile(r"/qemu\.slice/(\d{1,9})\.scope")),
+    ("lxc", re.compile(r"/lxc/(\d{1,9})(?:/|$)")),
+    ("container", re.compile(r"libpod-([0-9a-f]{64})\.scope")),
+    ("service", SERVICE),
+)
+
+Run = Callable[[list[str]], str | None]
+
+
+def _run(argv: list[str]) -> str | None:
+    try:
+        done = subprocess.run(argv, capture_output=True, timeout=10, env={}, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.decode(errors="replace") if done.returncode == 0 else None
+
+
+def _read(path: Path) -> str:
+    try:
+        with path.open("rb") as f:
+            return f.read(1 << 16).decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def _started(folder: Path) -> str:
+    """When a process started: its number alone may be another one's by now."""
+    fields = _read(folder / "stat").rpartition(")")[2].split()
+    return fields[19] if len(fields) > 19 else ""
+
+
+def _guest(root: Path, kind: str, ident: str) -> tuple[str, set[str]]:
+    folder, key = ("qemu-server", "name") if kind == "vm" else ("lxc", "hostname")
+    values: dict[str, str] = {}
+    for line in _read(root / f"etc/pve/{folder}/{ident}.conf").splitlines():
+        if line.startswith("["):
+            break
+        name, sep, value = line.partition(":")
+        if sep:
+            values[name] = value.strip()
+    return values.get(key, ""), set(re.split(r"[;, ]+", values.get("tags", "")))
+
+
+def _group(cgroup: str) -> tuple[str, str] | None:
+    for kind, pattern in GROUPS:
+        if found := pattern.search(cgroup):
+            return kind, found[1]
+    return None
+
+
+def _wanted(config: dict[str, Any], kind: str, name: str, tags: set[str]) -> int | None:
+    if kind == "service":
+        return next((adj for p, adj in config["services"] if name.startswith(p)), None)
+    for prefix, adj in config["prefixes"]:
+        if name.startswith(prefix):
+            return int(adj)
+    for tag, adj in config["tags"]:  # the first that the guest carries
+        if tag in tags or (tag.endswith("-") and any(t.startswith(tag) for t in tags)):
+            return int(adj)
+    found = config["names"].get(name)
+    return None if found is None else int(found)
+
+
+def _packaged(root: Path, unit: str) -> bool:
+    """A package brought the unit, and nobody replaced it with a file of their own."""
+    names = [unit]
+    if "@" in unit:
+        names.append(f"{unit.partition('@')[0]}@.service")
+    for name in names:
+        own = root / "etc/systemd/system" / name
+        if own.is_file() and not own.is_symlink():
+            return False
+    folders = ("usr/lib/systemd/system", "lib/systemd/system")
+    return any((root / f / n).is_file() for f in folders for n in names)
+
+
+def _uses_gpu(root: Path, folder: Path) -> bool:
+    """Graphics memory is not counted in a service's own, so such a one may be large."""
+    for procs in [folder / "cgroup.procs", *folder.glob("*/cgroup.procs")]:
+        for pid in _read(procs).split()[:200]:
+            try:
+                open_files = list((root / "proc" / pid / "fd").iterdir())[:1000]
+            except OSError:
+                continue
+            for entry in open_files:
+                try:
+                    if os.readlink(entry).startswith(GPU):
+                        return True
+                except OSError:
+                    continue
+    return False
+
+
+def basic(root: Path, cgroup: str) -> str:
+    """Whether the service of this cgroup is a basic one of the host: "yes", "big" or
+    "gpu" for one that would be but is left as it is, else ""."""
+    found = SERVICE.search(cgroup)
+    if found is None or not _packaged(root, f"{found[1]}.service"):
+        return ""
+    folder = root / f"sys/fs/cgroup{cgroup[: found.end()]}"
+    total = re.search(r"^MemTotal:\s+(\d+) kB", _read(root / "proc/meminfo"), re.MULTILINE)
+    held = re.findall(r"^(?:anon|shmem) (\d+)$", _read(folder / "memory.stat"), re.MULTILINE)
+    if total is None or not held:
+        return ""
+    if sum(map(int, held)) > max(int(total[1]) * 1024 * SHARE_PCT // 100, FLOOR):
+        return "big"
+    return "gpu" if _uses_gpu(root, folder) else "yes"
+
+
+def _noted(before: Path) -> dict[str, dict[str, list[Any]]]:
+    try:
+        kept = json.loads(before.read_text())
+        return {"pids": dict(kept["pids"]), "groups": dict(kept["groups"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"pids": {}, "groups": {}}
+
+
+def _note(before: Path, noted: dict[str, dict[str, list[Any]]]) -> None:
+    part = before.with_suffix(".new")
+    part.write_text(json.dumps(noted))
+    os.replace(part, before)
+
+
+@contextlib.contextmanager
+def _alone(before: Path) -> Iterator[None]:
+    """One at a time: two runs would overwrite what each other noted."""
+    before.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    with before.with_suffix(".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def _was(noted: dict[str, dict[str, list[Any]]], folder: Path, cgroup: str, now: int) -> int:
+    """The value from before OpsTend; the kernel's own when nothing was noted."""
+    if (own := noted["pids"].get(folder.name)) and own[0] == _started(folder):
+        return int(own[1])
+    if (group := noted["groups"].get(cgroup)) and group[0] == now:
+        return int(group[1])
+    return 0 if now in MARKS else now
+
+
+def _processes(root: Path) -> Iterator[tuple[Path, str, int]]:
+    looked = 0
+    for folder in (root / "proc").iterdir():
+        if not folder.name.isdigit() or looked >= MOST_PROCESSES:
+            continue
+        looked += 1
+        cgroup = _read(folder / "cgroup").strip().rpartition("::")[2]
+        try:
+            yield folder, cgroup, int(_read(folder / "oom_score_adj"))
+        except ValueError:  # it ended meanwhile
+            continue
+
+
+def _write(path: Path, value: int) -> bool:
+    try:
+        path.write_text(f"{value}\n")
+    except OSError:  # it ended meanwhile
+        return False
+    return True
+
+
+def rank(config: dict[str, Any], before: Path, root: Path = Path("/"), run: Run = _run) -> int:
+    """How many processes got another value."""
+    with _alone(before):
+        return _rank(config, before, root, run)
+
+
+def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
+    wanted_of: dict[str, int | None] = {}
+    containers: dict[str, str] | None = None
+    noted = _noted(before)
+    writes: list[tuple[Path, int]] = []
+    pids: set[str] = set()
+    cgroups: set[str] = set()
+    for folder, cgroup, now in _processes(root):
+        if cgroup not in wanted_of:
+            wanted = None
+            if key := _group(cgroup):
+                kind, ident = key
+                name, tags = ident, set[str]()
+                if kind in ("vm", "lxc"):
+                    name, tags = _guest(root, kind, ident)
+                elif kind == "container":
+                    if containers is None:
+                        lines = (run(PODMAN) or "").splitlines()
+                        containers = dict(line.split(" ", 1) for line in lines if " " in line)
+                    name = containers.get(ident, "")
+                wanted = _wanted(config, kind, name, tags)
+                if wanted is None and kind == "service" and basic(root, cgroup) == "yes":
+                    wanted = BASE
+            wanted_of[cgroup] = wanted
+        wanted = wanted_of[cgroup]
+        pids.add(folder.name)
+        cgroups.add(cgroup)
+        if wanted is None:
+            if now in MARKS:
+                writes.append((folder / "oom_score_adj", _was(noted, folder, cgroup, now)))
+            continue
+        if now in (wanted, NEVER) or (wanted == BASE and now < BASE and now != OPSTEND):
+            continue
+        was = _was(noted, folder, cgroup, now)
+        noted["pids"][folder.name] = [_started(folder), was]
+        noted["groups"].setdefault(cgroup, [wanted, was])
+        writes.append((folder / "oom_score_adj", wanted))
+    if not writes:
+        return 0
+    # Noted before it is written: a stop in between leaves nothing without its way back.
+    _note(
+        before,
+        {
+            "pids": {p: v for p, v in noted["pids"].items() if p in pids},
+            "groups": {c: v for c, v in noted["groups"].items() if c in cgroups},
+        },
+    )
+    return sum(_write(path, value) for path, value in writes)
+
+
+def restore(before: Path, root: Path = Path("/")) -> None:
+    with _alone(before):
+        noted = _noted(before)
+        for folder, cgroup, now in _processes(root):
+            was = _was(noted, folder, cgroup, now)
+            if was != now:
+                _write(folder / "oom_score_adj", was)
+        before.unlink(missing_ok=True)
+
+
+def main(argv: list[str]) -> int:
+    if argv == ["restore"]:
+        restore(BEFORE)
+        return 0
+    if argv != ["rank"]:
+        print("rank.py rank|restore", file=sys.stderr)
+        return 2
+    # The settings are read in turn: a run that waited for switching off finds none.
+    with _alone(BEFORE):
+        try:
+            config = json.loads(CONFIG.read_text())
+            if config["format"] != 1:
+                raise ValueError("unknown format")
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"no settings, nothing written: {exc}", file=sys.stderr)
+            return 1
+        print(f"changed {_rank(config, BEFORE, Path('/'), _run)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

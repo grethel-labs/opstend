@@ -55,7 +55,26 @@ Die Seite einer Linux-Maschine, auf der OpsTends Agent läuft, zeigt, wer ihren 
 
 Die Seite zeigt außerdem vorab, was mit OpsTends Reihenfolge zuerst beendet würde, und nennt, was die Maschine schon schützt (Einstellungen von earlyoom, Units und Skripte, die die Reihenfolge setzen, Grenzen auf Slices).
 
-Das zeigt nur an. Auf der Maschine wird nichts verändert, und OpsTend bestimmt noch nicht, was zuerst beendet wird ([Entwurf, englisch](../design-memory-guard.md)). Befehlszeilen werden nicht gelesen. Was OpsTend nicht lesen kann, heißt nicht bekannt.
+Ansehen ändert nichts auf der Maschine. Befehlszeilen werden nicht gelesen. Was OpsTend nicht lesen kann, heißt nicht bekannt ([Entwurf, englisch](../design-memory-guard.md)).
+
+### Die Reihenfolge setzen
+
+**OpsTends Reihenfolge setzen** auf der Seite (und der Auftrag, den OpsTend einmal je Maschine unter den Befunden anbietet) legt fest, was der Kernel bei Speichermangel zuerst beendet: notwendige Dienste und die Grunddienste der Maschine zuletzt, dann Produktion, Rechner von Personen, was OpsTend nicht kennt (bleibt, wie der Kernel es hat), Testarbeit, und Wegwerfarbeit zuerst. Der Auftrag wartet immer auf eine Person, auch bei automatischer Freigabe. Abgelehnt wird er nicht erneut angeboten. Rückgängig oder **OpsTends Reihenfolge entfernen** stellt die vorherigen Werte wieder her.
+
+Ein Grunddienst ist einer, den ein Paket mitgebracht hat (ohne Namensliste), zum Beispiel cron, das Journal oder die Dienste von Proxmox. Belegt er mehr als 5 % des Speichers und mehr als 512 MiB, oder nutzt er die Grafikkarte, bleibt er, wie er ist, damit ein durchgehender Dienst weiter gefunden wird.
+
+Eine Maschine, auf der eine Unit, ein Skript oder die Einstellungen von earlyoom schon eine solche Reihenfolge setzen, bleibt unberührt, ebenso eine ohne systemd.
+
+Auf der Maschine werden `/etc/opstend/memory-guard.json`, ein kleines Programm in `/usr/local/lib/opstend-memory-guard/`, das ein Timer alle 30 Sekunden ausführt, und ein Drop-in für OpsTends eigene Dienste geschrieben. Der Timer braucht weder den Agenten noch OpsTend, die Reihenfolge gilt also auch ohne sie weiter. Von Hand entfernen:
+
+```sh
+sudo systemctl disable --now opstend-memory-rank.timer
+sudo /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
+sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
+  /etc/systemd/system/opstend-memory-rank.{service,timer} \
+  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+sudo systemctl daemon-reload
+```
 
 ## Zertifikate
 

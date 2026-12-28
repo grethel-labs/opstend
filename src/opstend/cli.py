@@ -386,9 +386,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     guard = sub.add_parser(
         "memory-guard-apply",
-        help="say what already guards the memory of this host (reads only; root)",
+        help="what the kernel ends first on this host: look, switch on or off "
+        "(JSON on stdin, root)",
     )
-    guard.add_argument("--inspect", action="store_true", required=True, help="only look")
+    guard.add_argument("--inspect", action="store_true", help="only look, write nothing")
     sub.add_parser(
         "lxc-guest",
         help="containers of applications on this Proxmox VE server: make, start, stop, "
@@ -748,9 +749,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return lxc_guest.cli()
     if args.command == "memory-guard-apply":
-        from opstend.memory_guard import inspect
+        from opstend.memory_guard import apply, inspect
 
-        return inspect.cli()
+        return inspect.cli() if args.inspect else apply.cli()
     if args.command == "memory-facts":
         from opstend.memory_guard import collect
 

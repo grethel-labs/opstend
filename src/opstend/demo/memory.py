@@ -21,11 +21,16 @@ def _group(
     }
 
 
-def found() -> dict[str, Any]:
+def found(host_id: str, ours: bool = False) -> dict[str, Any]:
     return {
         "format": 1,
+        "systemd": True,
+        "ours": ours,
         "earlyoom": {"installed": False, "settings": None},
-        "writers": ["/etc/systemd/system/vm-priorities.service"],
+        # One machine has a setup of its own, which OpsTend leaves alone.
+        "writers": ["/etc/systemd/system/vm-priorities.service"]
+        if host_id == "linux:nuc-a"
+        else [],
         "slices": [{"name": "ai.slice", "high": "40G", "max": "48G"}],
     }
 
@@ -47,6 +52,8 @@ def facts(_host_id: str) -> dict[str, Any]:
             _group("vm", "100", "directory", 4096, 640, 0, "opstend-directory"),
             _group("process", "4711", "cc1plus", 3072, 610),
             _group("service", "opstend-agent.service", "opstend-agent.service", 256, 2, -500),
+            {**_group("service", "cron.service", "cron.service", 16, 1), "base": "yes"},
+            {**_group("service", "search.service", "search.service", 6144, 640), "base": "big"},
         ],
         "left_out": {"groups": 42, "rss_mb": 2048},
         "guard": {"earlyoom": False, "oomd": False},

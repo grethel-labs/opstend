@@ -24,6 +24,7 @@ from typing import Any
 from opstend import __version__, agent_rules
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import I18nStr, joined, tr, trn
+from opstend.memory_guard.apply import TUNED
 from opstend.updates import versions
 
 # Who asks: the public services can tell OpsTend apart and limit it on its own.
@@ -434,6 +435,27 @@ def unprotected_findings(target: str, items: list[Any]) -> list[Finding]:
 
 def _moving(item: Any) -> dict[str, str]:
     return {"members": " ".join(item.members), "volumes": " ".join(item.volumes)}
+
+
+def memory_guard_findings(target: str, found: dict[str, Any]) -> list[Finding]:
+    """A machine without an order for running out of memory, where OpsTend can set one:
+    `found` is what `opstend memory-guard-apply --inspect` says there."""
+    tuned = found.get("earlyoom", {}).get("settings") or ""
+    if found.get("ours") or not found.get("systemd") or found.get("writers") or TUNED.search(tuned):
+        return []
+    digest = hashlib.sha1(target.encode(), usedforsecurity=False).hexdigest()[:8]
+    return [
+        Finding(
+            id=f"hard-memory-order-{digest}",
+            target=target,
+            kind=FindingKind.HARDENING,
+            severity=Severity.LOW,
+            title="Nothing says what is ended first when memory runs out",
+            detail="The kernel then ends what it likes, for example a required service.",
+            recommendation="Set OpsTend's order: required services last, throwaway work first",
+            action="host.memory_guard",
+        )
+    ]
 
 
 def hardening_findings(

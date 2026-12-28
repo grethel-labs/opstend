@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from opstend.adapters.runner import CommandError
 from opstend.core.models import Finding
 from opstend.i18n import tr
 from opstend.security import advisories, scanner
+from opstend.workloads.plan import OPSTEND
 
 log = logging.getLogger("opstend.security")
 
@@ -45,6 +47,7 @@ async def scan_host(host: Linux, *, service: advisories.Client | None) -> HostSc
         listening = scanner.parse_ss((await host.runner.run(["ss", "-Htlnp"], check=False)).stdout)
         auto = await _auto_updates(host)
         found.findings += scanner.hardening_findings(host.host_id, sshd, nft, listening, auto)
+        found.findings += scanner.memory_guard_findings(host.host_id, await _guarded(host))
         found.findings += scanner.unprotected_findings(
             host.host_id, await host.unprotected_containers()
         )
@@ -59,6 +62,16 @@ async def scan_host(host: Linux, *, service: advisories.Client | None) -> HostSc
             )
         )
     return found
+
+
+async def _guarded(host: Linux) -> dict[str, Any]:
+    """What guards the memory there; {} where the machine cannot say (an older version)."""
+    command = [OPSTEND, "memory-guard-apply", "--inspect"]
+    try:
+        done = await host.runner.run(command, check=False, timeout=60)
+        return dict(json.loads(done.stdout))
+    except (CommandError, OSError, PermissionError, ValueError, TypeError):
+        return {}
 
 
 async def _with_service(
