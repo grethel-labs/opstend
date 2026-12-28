@@ -1431,7 +1431,7 @@ class BackupOps:
                     what="app",
                     snapshot=sent["snapshot"],
                     workload=record.workload_id,
-                    backup=record.id,
+                    backup=_stored_as(record, sent),
                     expect={
                         "record_sha256": sent.get("record_sha256", ""),
                         "bytes": sent.get("bytes", record.bytes),
@@ -1545,7 +1545,8 @@ class BackupOps:
         for backup in self.records(workload_id):
             sent = self._copies(backup).get(loc.id, {})
             if snapshot in (sent.get("snapshot"), (sent.get("verified") or {}).get("snapshot")):
-                expect |= {"backup": backup.id, "record_sha256": sent.get("record_sha256", "")}
+                stored = _stored_as(backup, sent)
+                expect |= {"backup": stored, "record_sha256": sent.get("record_sha256", "")}
                 break
         named: dict[str, Any] = {"as": new_id}
         found = await self.storage_call(
@@ -2075,9 +2076,32 @@ _DAMAGE = re.compile(
 )
 
 
+def _stored_as(record: Backup, sent: dict[str, Any]) -> str:
+    """The id a copy carries in its location. Where a record was fetched from, that is
+    still the backup it was made of; a copy sent from here has its own, and names the
+    checksum of the record that went with it."""
+    if "record_sha256" in sent:
+        return record.id
+    return record.fetched_from or record.id
+
+
 def _check_reason(exc: BaseException, loc: Location) -> str:
-    """Why a check did not pass. Damage is said in words a person can act on."""
-    if getattr(exc, "kind", "") not in ("corrupt", "damaged") or not _DAMAGE.search(str(exc)):
+    """Why a check did not pass, in words a person can act on."""
+    kind = getattr(exc, "kind", "")
+    if kind == "mismatch":
+        return tr(
+            "The copy in {place} is not the one OpsTend saved there. Do not restore from "
+            "it; check who can write to this storage, and add an empty folder or bucket as "
+            "a new storage location.",
+            place=loc.name,
+        )
+    if kind == "gone":
+        return tr(
+            "The copy is no longer in {place}. Check what deletes files there; the next "
+            "backup is sent there as usual.",
+            place=loc.name,
+        )
+    if kind not in ("corrupt", "damaged") or not _DAMAGE.search(str(exc)):
         return _reason(exc)
     return tr(
         "The copy in {place} is damaged and cannot be read back whole. Other backups kept "

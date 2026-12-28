@@ -291,15 +291,15 @@ RESTIC_DAMAGED = (
 class Damaged(Runner):
     """A machine whose `opstend offsite` refuses a check, as for a damaged repository."""
 
-    def __init__(self, said: str = ""):
+    def __init__(self, said: str = "", kind: str = "corrupt"):
         super().__init__()
-        self.said = said or RESTIC_DAMAGED
+        self.said, self.kind = said or RESTIC_DAMAGED, kind
 
     async def run(self, argv, **kwargs):
         body = json.loads(kwargs["input_data"])
         if body["op"] != "verify":
             return await super().run(argv, **kwargs)
-        out = json.dumps({"refused": "corrupt"})
+        out = json.dumps({"refused": self.kind})
         return type("R", (), {"code": 1, "stdout": out, "stderr": self.said})()
 
 
@@ -337,3 +337,44 @@ async def test_a_check_that_lost_its_connection_does_not_call_the_copy_damaged()
         await made.verify_outside("0123456789ab", "l1")
     said = made.record("0123456789ab").outside["l1"]["verify_failed"]["error"]
     assert "connection refused" in said and "damaged" not in said
+
+
+async def test_a_fetched_copy_is_checked_as_the_backup_it_was_stored_as():
+    """A copy fetched back is a record of its own, but in the location it was fetched from
+    it still carries the id of the backup it was made of."""
+    runner = Runner()
+    made, store = ops(runner)
+    first = made.record("0123456789ab")
+    back = {"state": "copied", "to": WHERE, "snapshot": OLD}
+    twin = first.model_copy(
+        update={
+            "id": "fedcba987654",
+            "kind": "fetched",
+            "fetched_from": first.id,
+            "outside": {"l1": back},
+        }
+    )
+    store.apply(
+        {"op": "put", "kind": "backup", "id": twin.id, "data": twin.model_dump(mode="json")}
+    )
+    await made.verify_outside(twin.id, "l1")
+    assert next(b for b in runner.sent if b["what"] == "app")["backup"] == first.id
+    runner.sent.clear()
+    pushed = {**back, "record_sha256": "8" * 64}  # sent from here under its own id
+    twin = made.record(twin.id)
+    twin.outside = {"l2": pushed}
+    await made.save(twin)
+    await made.verify_outside(twin.id, "l2")
+    assert next(b for b in runner.sent if b["what"] == "app")["backup"] == twin.id
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [("mismatch", "not the one OpsTend saved"), ("gone", "no longer in l1")],
+)
+async def test_a_refused_check_is_said_in_words(kind: str, words: str):
+    made, _ = ops(Damaged("the copy is of another backup than expected", kind))
+    with pytest.raises(RuntimeError):
+        await made.verify_outside("0123456789ab", "l1")
+    said = made.record("0123456789ab").outside["l1"]["verify_failed"]["error"]
+    assert words in said and "another backup" not in said
