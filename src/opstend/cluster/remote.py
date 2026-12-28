@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ssl
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from functools import partial
 from typing import Any
 
@@ -35,8 +35,10 @@ class ClusterRunner(Runner):
         url: Callable[[], str | None],
         context: Callable[[], ssl.SSLContext],
         node_id: str = "",
+        off: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         super().__init__()
+        self._off = off  # whether its server says this machine is switched off
         self._node_id = node_id
         self._url = url
         self._context = context
@@ -124,7 +126,8 @@ class ClusterRunner(Runner):
     async def _post(self, url: str, body: dict[str, Any], limit: float) -> httpx.Response:
         """Send a command and wait for its answer. A computer that lost power answers
         nothing and closes nothing: the wait would last as long as the command may take.
-        Once it is back under another boot id, the command is certainly over."""
+        Once it is back under another boot id, or its server says the virtual machine is
+        switched off, the command is certainly over."""
         async with httpx.AsyncClient(verify=self._context(), timeout=limit + 15) as client:
             sent = asyncio.ensure_future(client.post(f"{url}/cluster/exec", json=body))
             if limit <= self.watched:
@@ -134,6 +137,12 @@ class ClusterRunner(Runner):
                 await asyncio.wait({sent, restarted}, return_when=asyncio.FIRST_COMPLETED)
                 if sent.done():
                     return sent.result()
+                if restarted.result():
+                    raise ConnectionError(
+                        tr(
+                            "The computer was switched off while this command ran on it, which ended it."
+                        )
+                    )
                 raise ConnectionError(
                     tr("The computer restarted while this command ran on it, which ended it.")
                 )
@@ -141,13 +150,16 @@ class ClusterRunner(Runner):
                 for task in (sent, restarted):
                     task.cancel()
 
-    async def _restarted(self) -> None:
-        """Returns once the computer runs under another boot id than at the first look."""
+    async def _restarted(self) -> bool:
+        """Returns once the computer runs under another boot id than at the first look
+        (False), or is a virtual machine that is switched off (True)."""
         first = None
         while True:
             now = await self._boot()
             if first and now and now != first:
-                return
+                return False
+            if not now and self._off is not None and await self._off():
+                return True
             first = first or now
             await asyncio.sleep(self.look)
 
@@ -234,7 +246,9 @@ class Machines(Mapping[str, Linux]):
         nodes: Callable[[], list[dict[str, Any]]],
         peers: Callable[[], dict[str, str]],
         context: Callable[[str], ssl.SSLContext] | None,
+        off: Callable[[str], Awaitable[bool]] | None = None,
     ) -> None:
+        self._off = off
         self.configured = configured
         self._nodes = nodes
         self._peers = peers
@@ -261,6 +275,7 @@ class Machines(Mapping[str, Linux]):
                         self._url_of(str(node["id"])),
                         partial(self._context, str(node["id"])),
                         str(node["id"]),
+                        partial(self._off, str(node["id"])) if self._off else None,
                     ),
                     site=node.get("site", "default"),
                 )
