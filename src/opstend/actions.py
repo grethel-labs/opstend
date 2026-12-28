@@ -654,6 +654,12 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         """The settings' labels, each translated for whoever reads; else the technical name."""
         return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
 
+    if p.get("failed"):
+        return tr(
+            "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy",
+            workload=_name(store, "workload", p["workload"]),
+            names=called(changed),
+        )
     said = tr(
         "Change settings of {workload}: {names}. First tried on a copy of its data"
         if not _trial_gap(store, p)
@@ -1119,13 +1125,15 @@ def _trial_gap(store: Store, p: dict[str, Any]) -> str:
 def with_a_yes(store: Store, step: Step) -> Step:
     """Where no trial is possible, that is known when the job is made: the step then waits
     for a person, whose approval is the yes to a change without one (`_untried`)."""
-    if step.action not in TRIED_FIRST or not _trial_gap(store, step.params):
+    if step.action not in TRIED_FIRST or step.params.get("failed"):
+        return step  # nothing that did not install is tried on a copy
+    if not _trial_gap(store, step.params):
         return step
     return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
 
 
 def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
-    if not _trial_gap(store, p):
+    if p.get("failed") or not _trial_gap(store, p):
         return said
     return tr(
         "{change}. A trial on a copy is not possible for applications in Proxmox containers "
@@ -1816,7 +1824,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                         _and_new_ports(
                             store,
                             p,
-                            _adapter_update_text(p, w(p), not _trial_gap(store, p))
+                            _adapter_update_text(
+                                p, w(p), not (_trial_gap(store, p) or p.get("failed"))
+                            )
                             if p.get("adapter")
                             else tr(
                                 "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
@@ -3464,6 +3474,7 @@ class DemoBackend:
                 return {"later": True}
             doc["tests"] = [{**t, "ok": True, "detail": "200"} for t in doc.get("tests", [])]
             doc["state"] = "testing" if doc.get("environment") == "sandbox" else "running"
+            doc["unproven"] = False
             s.put("workload", doc["id"], doc)
             return {}
         if action == "workload.power":
@@ -4176,6 +4187,8 @@ class LiveBackend:
         return {**load_builtin(), **drafted}
 
     async def _save_workload(self, doc: dict[str, Any]) -> None:
+        if doc.get("unproven") and doc.get("state") in ("running", "testing"):
+            doc["unproven"] = False
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
 
     async def _containers_configure(self, p: dict[str, Any]) -> dict[str, Any]:
@@ -4319,6 +4332,8 @@ class LiveBackend:
                 never_ran and not partly
             ):  # saved before anything can fail: a removal has to know too
                 doc["never_held_data"] = True
+                if p.get("fresh"):
+                    doc["unproven"] = True
                 await self._save_workload(doc)
             if sandbox_start(doc):
                 await self._save_workload(doc)
@@ -4383,7 +4398,8 @@ class LiveBackend:
                     raise
             if never_ran and not partly and (had := await manager.own_data(wl, runner)):
                 # Kept data taken over: from here on it counts, however this try ends.
-                doc.update(host_id=host_id, has_data=True, never_held_data=False)
+                # Data kept from before: something does rely on it.
+                doc.update(host_id=host_id, has_data=True, never_held_data=False, unproven=False)
                 every = {v.name for s in wl.services for v in s.volumes}
                 doc["kept_volumes"] = [] if len(had) == len(every) else had
                 await self._save_workload(doc)
@@ -4471,6 +4487,7 @@ class LiveBackend:
                     )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
+                await self._not_again_by_itself(doc, wl, runner)
                 if seen is not None:
                     from opstend.builder import trial as trials
 
@@ -4515,6 +4532,7 @@ class LiveBackend:
                 )
             await self._save_workload(doc)
             if failed:
+                await self._not_again_by_itself(doc, wl, runner)
                 raise RuntimeError(manager.checks_failed(failed))
             result: dict[str, Any] = {"later": True} if later else {}
             if grant and grant.new:
@@ -4797,8 +4815,13 @@ class LiveBackend:
             await self._save_workload(doc)
             raise
         failed = [t for t in doc["tests"] if not t["ok"]]
+        was_unproven = bool(doc.get("unproven"))
         doc["state"] = "failed" if failed else "running"
         await self._save_workload(doc)
+        if was_unproven and not failed:
+            with contextlib.suppress(Exception):
+                backend = backend_for(wl)
+                await self._restart_policy(wl, runner, backend.units(wl), "always")
         if failed:
             raise RuntimeError(
                 trn("{count} check failed", "{count} checks failed", count=len(failed))
@@ -4864,6 +4887,18 @@ class LiveBackend:
             await backend.restart(runner, names)
         else:
             await backend.start_all(runner, names, wl.network_name)
+
+    async def _not_again_by_itself(self, doc: dict[str, Any], wl: Any, runner: Any) -> None:
+        """A first installation that failed stays up, so that its log can be read, but no
+        restart of its machine starts it again: it counts as failed, and nothing relies on
+        it. Deploying it again or starting it brings the restart policy back."""
+        if not doc.get("unproven"):
+            return
+        backend = backend_for(wl)
+        for name in backend.units(wl):
+            # In place or not at all: making them again would take their logs away.
+            with contextlib.suppress(Exception):
+                await backend.set_restart_policy(runner, name, "no")
 
     async def _restart_policy(self, wl: Any, runner: Any, names: list[str], policy: str) -> None:
         """Podman 5.1 and later change it in place. Before (Ubuntu 24.04, Debian 12), or
@@ -5050,7 +5085,7 @@ class LiveBackend:
             return dict(
                 await ops.update_adapter(
                     p["workload"], found, p["adapter"], p.get("images") or {},
-                    untried=_untried(p),
+                    untried=_untried(p), define_only=bool(p.get("failed")),
                 )
             )  # fmt: skip
         if action == "workload.update":
@@ -5063,7 +5098,7 @@ class LiveBackend:
             return {"output": output}
         if action == "workload.configure":
             own_secrets(self.store, p["workload"], p["secrets"])
-            current = ops.running(p["workload"])
+            current = (ops.failed if p.get("failed") else ops.running)(p["workload"])
             adapter = running_adapter(self.store, current.id)
             settings, secret_ids = await subscribed.seal_waiting(
                 self.vault, ops.write, current, adapter, p
@@ -5071,6 +5106,9 @@ class LiveBackend:
             target = configure.reconfigured(
                 current, adapter, settings, secret_ids, p.get("subscriptions")
             )
+            if p.get("failed"):
+                await self._save_workload(target.model_dump(mode="json"))
+                return {}
             return dict(await ops.configure(current, target, untried=_untried(p)))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend

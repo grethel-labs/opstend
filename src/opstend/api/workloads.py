@@ -906,6 +906,58 @@ def routes(
         ]
         return [address for address in own if address]
 
+    async def deploy_again(w: Workload) -> list[Step]:
+        """The steps that deploy a failed application again."""
+        params: dict[str, Any] = {"workload": w.id, "host": w.host_id}
+        if opens := await host_ufw.needed(rt, w, str(w.host_id)):
+            params["opens"] = opens.model_dump()
+        then: list[Step] = []
+        if w.never_held_data or w.kept_volumes:
+            # A first installation that failed: checked and waited for as one.
+            params["fresh"] = True
+            long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
+            if long is not None and w.environment == Environment.PRODUCTION:
+                params["later"] = True
+                then = [Step(action="workload.first_start", params=waiting(w.id, long))]
+        return [Step(action="workload.deploy", params=params), *then]
+
+    def correctable(w: Workload) -> bool:
+        """A failed application may be changed and deployed again, unless that could start
+        it on half written data or a second time."""
+        return w.state == WorkloadState.FAILED and bool(w.host_id) and not deploy_blocked(w)
+
+    def not_tried() -> str:
+        return tr(
+            "It has failed: the change is stored and it is deployed again, without a trial "
+            "on a copy."
+        )
+
+    def corrected_title(w: Workload, steps: list[Step]) -> str:
+        """The job says what it is about, not only the backup it starts with."""
+        first = steps[0].action == "workload.backup"
+        if steps[int(first)].action == "workload.update":
+            if first:
+                return tr(
+                    "Update {workload}: backed up first, then deployed again", workload=w.name
+                )
+            return tr("Update {workload} and deploy it again", workload=w.name)
+        if first:
+            return tr(
+                "Change settings of {workload}: backed up first, then deployed again",
+                workload=w.name,
+            )
+        return tr("Change settings of {workload} and deploy it again", workload=w.name)
+
+    async def corrected(w: Workload, change: Step) -> list[Step]:
+        """The change of a failed application, then its deployment, as one job. What ran
+        before may hold data, so it is backed up first."""
+        first = []
+        kept_in_backups = any(v.backup for x in w.services for v in x.volumes)
+        if w.has_data and kept_in_backups and not w.unproven:
+            first = [Step(action="workload.backup", params={"workload": w.id, "kind": "manual"})]
+        change = change.model_copy(update={"params": {**change.params, "failed": True}})
+        return [*first, change, *await deploy_again(w)]
+
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
         if rt.store.get(PURGE, workload_id) or (
             existing
@@ -1897,10 +1949,12 @@ def routes(
         """Change settings of an installed application. Only what a person set can change,
         and only settings of the adapter version the application runs: a setting that only
         a newer version has is refused (409) until the application is updated to it.
-        Returns a job; the new settings are first tried on a copy of the data.
+        Returns a job; the new settings are first tried on a copy of the data. Of an
+        application whose installation failed they are stored and it is deployed again
+        (without a trial; where it ran before, after a backup).
         """
         w, adapter = shaped(workload_id, body.settings, body.secrets)
-        if w.state != WorkloadState.RUNNING:
+        if w.state != WorkloadState.RUNNING and not correctable(w):
             raise HTTPException(
                 409, tr("Only a running application can be changed like this. Start it first.")
             )
@@ -1975,12 +2029,16 @@ def routes(
         if rebound:
             params["subscriptions"] = rebound
             record_bindings(s.user, w.id, rebound)
+        step = Step(action="workload.configure", params=params)
+        steps = await corrected(w, step) if w.state == WorkloadState.FAILED else [step]
         return await job(
-            "",
+            corrected_title(w, steps) if w.state == WorkloadState.FAILED else "",
             f"workload/{w.id}",
-            [Step(action="workload.configure", params=params)],
+            steps,
             s.user,
-            reason=joined(
+            reason=not_tried()
+            if w.state == WorkloadState.FAILED
+            else joined(
                 [
                     tried_reason(
                         w,
@@ -2265,6 +2323,11 @@ def routes(
                 raise HTTPException(409, found.blocked)
             if body.allow_without_trial:
                 steps = [untried(step) for step in steps]
+            if correctable(w) and [x.action for x in steps] == ["workload.update"]:
+                again = await corrected(w, steps[0])
+                return await job(
+                    corrected_title(w, again), target, again, s.user, reason=not_tried()
+                )
             return await job(
                 "",
                 target,
@@ -2339,19 +2402,7 @@ def routes(
                         "Follow what the application says."
                     ),
                 )
-            params = {"workload": w.id, "host": w.host_id}
-            if opens := await host_ufw.needed(rt, w, str(w.host_id)):
-                params["opens"] = opens.model_dump()
-            then: list[Step] = []
-            if w.never_held_data or w.kept_volumes:
-                # A first installation that failed: checked and waited for as one.
-                params["fresh"] = True
-                long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
-                if long is not None and w.environment == Environment.PRODUCTION:
-                    params["later"] = True
-                    then = [Step(action="workload.first_start", params=waiting(w.id, long))]
-            deploying = Step(action="workload.deploy", params=params)
-            return await job("", target, [deploying, *then], s.user)
+            return await job("", target, await deploy_again(w), s.user)
         if body.action == "test":
             return await job(
                 "", target, [Step(action="workload.test", params={"workload": w.id})], s.user

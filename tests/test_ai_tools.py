@@ -223,8 +223,21 @@ def test_the_current_protocol_looks_and_narrows(client):
 
 
 def test_long_lists_come_shortened_the_most_urgent_first_with_the_total(client):
-    everything = client.get("/api/security").json()["findings"]
-    found = Mcp(client, access(client)).call("security_findings", limit=2)[2]["result"]
+    mcp = Mcp(client, access(client))
+
+    def listed():
+        return client.get("/api/security").json()["findings"]
+
+    # The demo still finds things while this runs: compare only what was asked for while
+    # the list stood still.
+    for _ in range(100):
+        everything = listed()
+        found = mcp.call("security_findings", limit=2)[2]["result"]
+        if listed() == everything:
+            break
+        time.sleep(0.05)
+    else:
+        pytest.fail("the list of findings never stood still")
     assert found["findings"] == everything[:2] and found["findings_total"] == len(everything)
 
 
