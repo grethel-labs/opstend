@@ -271,17 +271,29 @@ your local network. For each publication OpsTend opens exactly one way:
   one service, which leads nowhere else.
   An application in a Proxmox container has an address of its own: there the server
   passes its ports on through a forwarder, and the entry shares that network with the
-  forwarder. Where there is no such forwarder (an application with internet
-  access in a Proxmox container) publishing on the same server says that it does not work
-  yet.
+  forwarder.
 - **Application on another host**: the firewall of the entry's host lets the entry's
   network reach that one address and port. If the port is one the adapter marks as for
   the public (`exposure: public`), the application's host accepts new connections to it
   only from the entry while the publication is live - the local network no longer
   reaches it directly. A port for the local network (`exposure: lan`) stays reachable
   there.
+- **Application with internet access in a Proxmox container**: the server passes none of
+  its ports on by itself. A publication makes the forwarder for exactly its port, and
+  withdrawing it takes the forwarder away again; the application stays reachable at its own
+  address as before. For an entry on the same server nothing is opened on the server. For
+  an entry elsewhere the server listens on that port, and the forwarder and the firewall
+  let only the entry in, also where the port is meant for the local network. Where another
+  application already listens on the port, publishing says which.
 - **Entry on an external host**: through OpsTend's VPN. An external host may otherwise
   reach only OpsTend itself; the hub lets it reach the one address and port.
+
+A server that does not answer stops a publication only where that publication needs a rule on
+it: the application's server, the servers of the entries and the way through the VPN. Rules of
+other servers are noted as open, tried again until confirmed, and the job names them.
+
+A web name cannot be published for a stopped application: nothing would answer there, so
+OpsTend says so right away. Start it first. Stopping it later keeps the publication.
 
 The entry holds ports 80 and 443 on every address of its host. An application whose own
 port is 80 or 443 can still run there: on that host OpsTend publishes it on a free port

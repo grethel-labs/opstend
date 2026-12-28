@@ -30,7 +30,7 @@ from opstend.entry.endpoint import GROUP, Endpoint, PathRule, SignIn, path_of
 from opstend.i18n import joined, tr
 from opstend.refusals import Said
 from opstend.workloads import entry_ports, manager
-from opstend.workloads.models import Environment, Workload
+from opstend.workloads.models import Environment, Workload, WorkloadState
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -811,6 +811,7 @@ def routes(
         if why := entry.plan_problem(rt.store, adapters(), pub):
             # Refused now, with the reason planning knows, before a job exists.
             raise HTTPException(422, why)
+        refuse_stopped(pub)
         if body.upstream_https and not layer4 and provider == "managed":
             known = await target_check(pub, body.upstream_check, body.upstream_authority)
             document["upstream_trust"] = known.model_dump(mode="json")
@@ -974,6 +975,23 @@ def routes(
             s.user,
         )
 
+    def refuse_stopped(pub: Publication) -> None:
+        """A web name is probed after publishing, and taken back where nothing answers:
+        for a stopped application that is known before the job."""
+        if pub.protocol != "http" or not pub.workload_id:
+            return
+        doc = rt.store.get("workload", pub.workload_id) or {}
+        stopped = doc.get("state") == WorkloadState.STOPPED
+        if stopped and entry.provider(rt.store, adapters()) == "managed":
+            raise HTTPException(
+                409,
+                tr(
+                    "{name} is stopped, so nothing would answer at the address. Start it "
+                    "first, then publish it.",
+                    name=doc.get("name") or pub.workload_id,
+                ),
+            )
+
     @app.post("/api/publications/{pub_id}/restore")
     async def restore(pub_id: str, s: Any = Depends(operator)) -> Any:
         """Serve a withdrawn name again: the previewed job, which a person approves."""
@@ -999,6 +1017,7 @@ def routes(
             )
         ):
             raise HTTPException(409, cannot)
+        refuse_stopped(pub)
         params: dict[str, Any] = {"publication": pub.id}
         if (names := rt.entry_ctx().names) and (dns := await names.planned(pub.hostname)):
             params["dns"] = dns

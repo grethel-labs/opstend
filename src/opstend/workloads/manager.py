@@ -9,6 +9,7 @@ import json
 import re
 import secrets as pysecrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import replace
 from typing import Any
 
 from pydantic import Field
@@ -886,6 +887,7 @@ async def make_forwarders(
     bind: str,
     ways: list[guest_forward.Way],
     dns: tuple[str, ...] = (),
+    passed: dict[int, guest_forward.Passed] | None = None,
 ) -> None:
     """Make (or replace) the forwarders to the guests of `w`, in every network they belong
     in. The one way they are made."""
@@ -895,7 +897,16 @@ async def make_forwarders(
     if said.code != 0:
         raise RuntimeError((said.stderr or said.stdout).strip()[-300:] or "network ls failed")
     links = tuple(said.stdout.split())
-    for cmd in guest_forward.forward_plan(w, bind, ways, dns, links):
+    if passed and any(p.publish and not p.sources for p in passed.values()):
+        raise ValueError(guest_forward.unknown_entry())  # the networks beside are no list
+    if passed and links and any(p.publish for p in passed.values()):
+        # An entry beside it comes over a link network: the forwarder lets that in too.
+        near: list[str] = []
+        for name in links:
+            found = await runner.run(guest_forward.subnets_command(name), check=True, timeout=30)
+            near += found.stdout.split()
+        passed = {port: replace(p, sources=(*p.sources, *near)) for port, p in passed.items()}
+    for cmd in guest_forward.forward_plan(w, bind, ways, dns, links, passed):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
