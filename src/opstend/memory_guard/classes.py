@@ -44,7 +44,9 @@ def known(
 ) -> Known:
     applications: dict[str, str] = {}
     containers: dict[str, str] = {}
-    documents = [(w, False) for w in workloads] + [(t["sandbox"], True) for t in trials]
+    # A removed application keeps its entry in the store; nothing of it runs any more.
+    documents = [(w, False) for w in workloads if w.get("state") != "removed"]
+    documents += [(t["sandbox"], True) for t in trials]
     for doc, trial in documents:
         definition = doc.get("definition") or {}
         kind = application_class(

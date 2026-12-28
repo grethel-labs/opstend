@@ -95,3 +95,9 @@ def test_what_no_class_holds_is_shown_as_not_assigned() -> None:
 
 def test_without_the_hosts_numbers_there_are_no_parts() -> None:
     assert classes.parts({"total_mb": 1000, "available_mb": None}, []) is None
+
+
+def test_a_removed_application_leaves_the_list() -> None:
+    gone = {**application("gone", [], "sandbox"), "state": "removed"}
+    fleet = classes.known([gone], [], [])
+    assert fleet.applications == {} and fleet.containers == {}
