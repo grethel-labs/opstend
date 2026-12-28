@@ -31,6 +31,7 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import unquote
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 
@@ -65,6 +66,9 @@ class Request(BaseModel):
     host_key_public: str = ""
     setup_key: str = ""
     mac: str = ""  # remove: the network card of the VM that is meant
+    # create: which application of which fleet the VM is made for, kept in its description.
+    app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
+    fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
     # create: the job that asks, noted on the VM so that a later leader knows its own (#966)
     job: str = Field(default="", pattern=r"^[A-Za-z0-9._:-]{0,64}$")
     # Where the data disk is mounted: Podman's folder for an application, or the data folder
@@ -190,6 +194,15 @@ def mac_of(run: Run, vmid: int, node: str = "") -> str:
     return _mac(_config(run, vmid, node))
 
 
+DESCRIPTION = "A service's own VM, made and run by OpsTend."
+
+
+def description(req: Request) -> str:
+    more = [f"application {req.app}"] if req.app else []
+    said = "; ".join([DESCRIPTION, *more, *([f"fleet {req.fleet}"] if req.fleet else [])])
+    return f"{said}\nJob: {req.job}" if req.job else said
+
+
 def create(req: Request, run: Run, read_meminfo: Callable[[], str],
            read_resolv: Callable[[], str],
            refuse: Callable[[], dict[str, Any] | None] = lambda: None) -> dict[str, Any]:  # fmt: skip
@@ -213,7 +226,7 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str],
     try:
         run([
             "qm", "create", str(vmid), "--name", req.name, "--tags", TAG,
-            "--description", _notes(req.job),
+            "--description", description(req),
             "--memory", str(req.memory_mb), "--cores", str(req.cores), "--cpu", "host",
             "--machine", "q35", "--bios", "ovmf",
             "--efidisk0", f"{disks}:1,efitype=4m,pre-enrolled-keys=0",
@@ -261,13 +274,32 @@ def look(req: Request, run: Run) -> dict[str, Any]:
     """What has this number: asked before a VM is removed for good. Also where it is and
     whether it is protected: either would stop `qm destroy` after the data is gone."""
     vmid = int(req.vmid or 0)
-    held = _holder(run, vmid)
+    by_name = not vmid and bool(req.name)
+    if by_name:  # asked by name: one of the machines OpsTend made
+        made = ours(run)
+        found = shared._json(run, ["pvesh", "get", "/cluster/resources", "--type", "vm"]) or []
+        vmid = next(
+            (int(r["vmid"]) for r in found if r.get("name") == req.name and int(r["vmid"]) in made),
+            0,
+        )
+    held = _holder(run, vmid) if vmid else None
     if held is None:
         return {"exists": False}
     node = str(held.get("node") or "")
     config = _config(run, vmid, node) if held.get("type") != "lxc" else {}
+    said = dict(
+        part.strip().split(" ", 1)
+        for part in unquote(str(config.get("description") or "")).split("\n")[0].split(";")[1:]
+        if " " in part.strip()
+    )
     return {
         "exists": True,
+        **({"vmid": vmid, "pve_node": node} if by_name else {}),
+        **{
+            key: said[word]
+            for word, key in (("application", "app"), ("fleet", "fleet"))
+            if word in said
+        },
         "ours": TAG in str(held.get("tags") or "").split(";"),
         "name": str(held.get("name") or ""),
         "mac": _mac(config),
@@ -326,11 +358,6 @@ def _unfinished(run: Run, held: dict[str, Any]) -> bool:
     """`finish` takes the start file away before the machine joins the fleet and gets an
     application, so one that still has it never held any data."""
     return bool(_config(run, int(held["vmid"]), str(held.get("node") or "")).get("cicustom"))
-
-
-def _notes(job: str) -> str:
-    said = "A service's own VM, made and run by OpsTend."
-    return f"{said}\nJob: {job}" if job else said
 
 
 def create_one(req: Request, run: Run, read_meminfo: Callable[[], str],

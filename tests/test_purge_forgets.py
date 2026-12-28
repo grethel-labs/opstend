@@ -200,3 +200,18 @@ async def test_a_leader_of_the_previous_version_leaves_nothing_behind(two):
     await round_(two)
     assert two.store.get("workload", "notes") is None
     assert ids(two, "secret") == WIKI_SECRETS
+
+
+async def test_backups_a_person_kept_are_not_taken_for_an_old_removal(two):
+    """Deleting the data but not the backups is a purge too: a later round must not read
+    its job as one from before removing deleted the backups."""
+    doc = two.store.get("workload", "notes") | {"state": "removed", "has_data": False}
+    two.store.put("workload", "notes", doc)
+    job = removal("notes", True, T0)
+    job.steps[0].params["backups"] = False
+    two.store.put("job", "j1", job)
+    before = (ids(two, "backup"), ids(two, "secret"))
+    assert await two.backend.backup_ops().adopt_purges(set()) == []
+    await round_(two)
+    assert (ids(two, "backup"), ids(two, "secret")) == before
+    assert two.store.get("workload", "notes") is not None

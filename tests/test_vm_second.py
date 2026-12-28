@@ -266,6 +266,25 @@ def test_the_machine_notes_which_job_made_it(tmp_path, image):  # noqa: F811
     assert said[said.index("--description") + 1].splitlines()[-1] == "Job: j-1"
 
 
+def test_the_job_does_not_get_into_what_the_machine_says_about_its_data(tmp_path, image):  # noqa: F811
+    """A kept machine is found by application and fleet; the job's line stands apart."""
+    pve = Cluster(tmp_path)
+    request = req().model_copy(update={"job": "j-1", "app": "adminer", "fleet": "ab:cd"})
+    hostside.handle(request, pve, lambda: MEMINFO)
+    said = next(c for c in pve.calls if c[:2] == ["qm", "create"])
+    first, second = said[said.index("--description") + 1].split("\n")
+    assert first.endswith("; application adminer; fleet ab:cd") and second == "Job: j-1"
+
+
+def test_a_kept_machine_is_neither_offered_nor_removed_as_unfinished(tmp_path, image):  # noqa: F811
+    """Kept data (#955): the machine went through its first start and stays stopped."""
+    assert offered([{**ROW, "status": "stopped"}], {}) == 0
+    pve = Cluster(tmp_path, v105={})
+    with pytest.raises(RuntimeError, match="not removed"):
+        remove_unfinished(pve, 105)
+    assert 105 in pve.vms
+
+
 async def test_a_server_that_does_not_know_the_job_yet_is_asked_without_it(monkeypatch):
     asked = []
 

@@ -274,6 +274,29 @@ Freigegeben sind die Anwendung und ihre Ports, keine Adresse: Die Regeln folgen 
 
 Die Freigabe wandert mit der Anwendung. Wird sie auf einen anderen Host mit ufw verschoben oder dort wiederhergestellt, sagt der Auftrag, was dort geöffnet wird; eine Wiederherstellung nach dem Ausfall eines Hosts öffnet dort dasselbe, nie mehr, und sagt es. Auf dem verlassenen Host verschwinden die Regeln, wenn die alte Kopie dort entfernt wird.
 
+## Eine Anwendung entfernen und wieder an ihre Daten kommen
+
+Beim Entfernen bleiben die Daten einer Anwendung erhalten, wenn du sie nicht löschst: ihre
+Datenordner, ihre Sicherungen, ihre Passwörter und bei einer Anwendung in einer eigenen
+virtuellen Maschine diese Maschine, ausgeschaltet und ohne Start mit ihrem Server. Der Auftrag
+zum Entfernen nennt, was geht und was bleibt.
+
+Unter **Anwendungen** zeigt **Behaltene Daten**, was noch da ist, mit Rechner, Maschine und seit
+wann. **Wieder installieren**, oder eine Anwendung unter demselben Namen installieren, nimmt die
+Daten so auf, wie sie waren: dieselbe Version, Einstellungen und Passwörter auf demselben
+Rechner. Ändern kannst du sie danach. Nur die feste Adresse darf neu sein. Ohne die Daten
+beginnst du unter einem anderen Namen. **Daten löschen** entfernt sie endgültig; ob auch die
+Sicherungen gehen, wird getrennt gefragt. Bleiben sie, steht die Anwendung weiter
+mit ihnen in der Liste: Installiere wieder eine mit demselben Namen und spiele auf ihrer Seite
+eine Sicherung zurück. Die von OpsTend erzeugten Passwörter bekommt sie wieder; ein selbst
+getipptes tippst du erneut, und das Zurückspielen warnt, wenn es abweicht. Keine
+Aufbewahrungsregel räumt diese Sicherungen weg, nur du.
+
+Eine von OpsTend angelegte virtuelle Maschine, auf die keine Anwendung mehr zeigt, wird genannt,
+wenn du unter ihrem Namen installierst. Wieder aufgenommen wird sie nur, wenn diese Flotte sie
+angelegt hat und höchstens ein Satz alter Passwörter zu ihr gehören kann, und nur, wenn ein
+Mensch das verlangt.
+
 ## Anwendungen umziehen
 
 Wähle auf der Seite einer Anwendung **Auf anderen Host umziehen**. OpsTend bereitet den

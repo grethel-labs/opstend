@@ -196,6 +196,7 @@ from opstend.workloads import (
     guests,
     holdback,
     ingress,
+    kept,
     locations,
     made_machine,
     operations,
@@ -272,6 +273,7 @@ FEATURES = [
     secretstore.FEATURE,
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
+    kept.FEATURE,  # keeps the passwords of kept data when an installation is refused
     subscribed.HIDDEN_NAMES_FEATURE,
     refile.FEATURE,
     entry_forward.FEATURE,

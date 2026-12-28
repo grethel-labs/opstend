@@ -129,6 +129,32 @@ async def test_removing_with_the_data_leaves_nothing_of_its_backups_on_any_machi
     assert backup_ops.storage_node(fleet.store, fleet.w).id == "node-c"
 
 
+def kept_machine(fleet, name):
+    """Make node `name` the switched-off virtual machine of another application's kept data."""
+    other = app().model_dump(mode="json")
+    machine = {"kind": "proxmox-vm", "name": f"vm-{name}", "host": f"linux:{name}"}
+    other.update(id="other", state="removed", has_data=True, guest=machine,
+                 host_id=f"linux:{name}")  # fmt: skip
+    fleet.store.put("workload", "other", other)
+
+
+@pytest.mark.parametrize(("node", "waited"), [("c", []), ("b", ["node-b"])])
+async def test_the_switched_off_machine_of_kept_data_is_waited_for_only_with_a_copy(
+    fleet, monkeypatch, node, waited
+):
+    """b keeps backups of notes and is owed their deletion; c's fixture copies are removed
+    from the records' point of view: no record names it."""
+    monkeypatch.setattr(actions, "PURGE_WAIT_S", 0)
+    fleet.store.put("node", "node-c", fleet.store.get("node", "node-c") | {"state": "healthy"})
+    kept_machine(fleet, node)
+    fleet.store.put(
+        "node", f"node-{node}", fleet.store.get("node", f"node-{node}") | {"state": "down"}
+    )
+    await key(fleet)
+    done = await fleet.backend.call("workload.remove", {"workload": "notes", "purge": True})
+    assert done["machines_later"] == waited
+
+
 async def test_a_machine_that_cannot_answer_yet_is_tried_again(fleet, monkeypatch):
     monkeypatch.setattr(actions, "PURGE_WAIT_S", 0)  # the job waits, then says what is left
     fleet.store.put("node", "node-c", fleet.store.get("node", "node-c") | {"state": "healthy"})

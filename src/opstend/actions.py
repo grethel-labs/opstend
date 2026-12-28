@@ -65,6 +65,7 @@ from opstend.workloads import (
     apply_settings,
     closeoff,
     going_back,
+    kept,
     locations,
     outside,
     relocate,
@@ -1396,12 +1397,41 @@ def short_title(action: str, params: dict[str, Any]) -> str:
     return ""
 
 
-def _with_old_copy(store: Store, p: dict[str, Any], text: str) -> str:
-    """ "Delete data" also takes the old copy a move left behind: the question says so."""
+def _with_other_passwords(store: Store, p: dict[str, Any], said: str) -> str:
+    """`said`, and a warning where a kept backup was made with other passwords."""
+    others = kept.other_passwords(store, str(p.get("workload") or ""), str(p.get("backup") or ""))
+    if not others:
+        return said
+    warning = tr(
+        "This backup was made with another password for: {names}. The restored data may "
+        "not open with the one set now.",
+        names=", ".join(others),
+    )
+    return joined([said, warning], " ")
+
+
+def _removal_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    """What the job that removes an application says: what it does, what goes with it and
+    what stays, and that "delete data" also takes the old copy a move left behind."""
     from opstend.workloads import removal
 
-    more = removal.question(store, str(p.get("workload"))) if p.get("purge") else ""
-    return joined([tr("{text}.", text=text), more], " ") if more else text
+    purge, backups = bool(p.get("purge")), bool(p.get("backups", True))
+    if purge and backups:
+        text = tr(
+            "Remove {workload} and delete its data, its secrets and its backups on your machines",
+            workload=workload,
+        )
+    elif purge:
+        text = tr(
+            "Remove {workload} and delete its data; its backups and passwords stay",
+            workload=workload,
+        )
+    else:
+        text = tr("Remove {workload}; keep its data", workload=workload)
+    ident = str(p.get("workload"))
+    old = removal.question(store, ident) if purge else ""
+    more = [*removal.goes(store, ident, purge, backups), *([old] if old else [])]
+    return joined([tr("{text}.", text=text), *more], " ") if more else text
 
 
 def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]], str]]]:
@@ -1729,10 +1759,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             Category.DEPLOY,
             lambda p: secrets_carry.question(
                 p,
-                tr(
-                    "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
-                    workload=w(p),
-                    when=_backup_time(store, p),
+                _with_other_passwords(
+                    store,
+                    p,
+                    tr(
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
+                        workload=w(p),
+                        when=_backup_time(store, p),
+                    ),
                 ),
                 store,
             ),
@@ -2295,16 +2329,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.remove": (
             Category.DEPLOY,
-            lambda p: _with_old_copy(
-                store,
-                p,
-                tr(
-                    "Remove {workload} and delete its data, its secrets and its backups on your machines",
-                    workload=w(p),
-                )
-                if p.get("purge")
-                else tr("Remove {workload}; keep its data", workload=w(p)),
-            ),
+            lambda p: _removal_said(store, p, w(p)),
         ),
         "workload.move": (
             Category.RESCHEDULE,
@@ -3367,6 +3392,7 @@ class DemoBackend:
             doc.update(state="deploying", host_id=p.get("host") or doc.get("host_id"))
             s.put("workload", doc["id"], doc)
             await self._wait(3)
+            s.delete(kept.KIND, doc["id"])
             for svc in doc["services"]:
                 gid = f"{doc['host_id']}:podman:{doc['id']}-{svc['name']}"
                 s.put(
@@ -3441,12 +3467,27 @@ class DemoBackend:
             for g in s.list("guest"):
                 if f"opstend.workload={doc['id']}" in g.get("tags", []):
                     s.delete("guest", g["id"])
-            if p.get("purge"):  # its backups go with its data
+            if p.get("purge") and p.get("backups", True):  # its backups go with its data
                 for b in s.list("backup"):
                     if b.get("workload_id") == doc["id"]:
                         s.delete("backup", b["id"])
+                s.delete(kept.BACKUPS, doc["id"])
             doc["state"] = "removed"
+            doc["has_data"] = not p.get("purge") and any(
+                x.get("volumes") for x in doc.get("services") or []
+            )
             s.put("workload", doc["id"], doc)
+            if kept.holds(doc):
+                note = {"id": doc["id"], "record": doc, "at": datetime.now(UTC).isoformat()}
+                s.put(kept.KIND, doc["id"], note)
+            else:
+                s.delete(kept.KIND, doc["id"])
+            if p.get("purge") and not p.get("backups", True):
+
+                async def put(op: dict[str, Any]) -> None:
+                    s.put(op["kind"], op["id"], op["data"])
+
+                await kept.keep_backups(put, s, doc)
         return {}
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
@@ -4110,13 +4151,13 @@ class LiveBackend:
             if not (opens := host_ufw.granted(job, w, asked)):
                 unapproved = True
                 continue
-            kept = await host_ufw.allow(self.linux[p["host"]].runner, w, opens)
+            left_open = await host_ufw.allow(self.linux[p["host"]].runner, w, opens)
             doc["opens"] = opens.model_dump()
             await self._save_workload(doc)
             opened.append(app)
-            if kept:
+            if left_open:
                 host = name_of(self.store, p["host"])
-                said.append(host_ufw.kept_text(host, w, kept))
+                said.append(host_ufw.kept_text(host, w, left_open))
         if unapproved:
             raise RuntimeError(
                 tr("A firewall is opened only where a person approves the job; nothing was.")
@@ -4252,7 +4293,7 @@ class LiveBackend:
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):
                     raise RuntimeError(data_is_gone(gone))
-            if p.get("fresh") and (
+            if (p.get("fresh") or p.get("kept")) and (
                 refusal := await manager.port_refusal(
                     wl, host, runner, [x for x in peers.values() if x.id != wl.id]
                 )
@@ -4364,12 +4405,12 @@ class LiveBackend:
                 if seen is not None:
                     from opstend.builder import trial as trials
 
-                    kept = trials.attachment(seen)
-                    if (kept.get("cause") or {}).get("kind") == "sockets_refused":
+                    seen_so = trials.attachment(seen)
+                    if (seen_so.get("cause") or {}).get("kind") == "sockets_refused":
                         # Restarts cannot help: without its socket it dies at every start.
                         with contextlib.suppress(Exception):  # the cause is said anyway
                             await self._power(wl, runner, "stop")
-                    raise StepFailed(message, {"trial": kept}) from exc
+                    raise StepFailed(message, {"trial": seen_so}) from exc
                 raise
             from opstend.workloads import updates
 
@@ -4377,6 +4418,7 @@ class LiveBackend:
             doc["has_data"] = any(s.volumes for s in wl.services)
             doc["never_held_data"] = False  # its volumes are there, and its own
             doc["kept_volumes"] = []
+            await kept.forget(self.write, self.store, wl.id)  # the record holds it all
             if wiring:
                 await self.uses("done", wiring)
             failed = [t for t in doc["tests"] if not t["ok"]]
@@ -4472,9 +4514,9 @@ class LiveBackend:
                     )
                 )
         purge = bool(p.get("purge"))
-        kept = self.store.get("relocation", wl.id)
+        moved = self.store.get("relocation", wl.id)
         found: dict[str, Any] = {}
-        if purge and self.guests is not None and (wl.guest or kept):
+        if purge and self.guests is not None and (wl.guest or moved):
             # Everything that could stand in the way, before the first deletion.
             found = await self.guests("removal", {"workload": wl.id})
         machine = bool(found.get("machine"))
@@ -4501,6 +4543,13 @@ class LiveBackend:
         if wl.guest and self.guests is not None:
             done = await self.guests("unmake", {"workload": wl.id, "purge": purge})
             shared_with = done.get("shared") or []
+            if done.get("starts"):
+                notes.append(
+                    tr(
+                        "Its kept virtual machine still starts with its server: OpsTend could "
+                        "not switch that off. Switch it off on the server."
+                    )
+                )
             # A sandbox only borrowed a shared machine; an application keeps its own
             # on record while it still stands.
             if purge and (not shared_with or wl.sandbox_of):
@@ -4512,7 +4561,7 @@ class LiveBackend:
                     names=", ".join(shared_with),
                 )
             )
-        if silent:
+        if silent and wl.state != "removed":  # a kept machine is switched off
             notes.append(
                 tr(
                     "Nothing could be done inside its virtual machine, which did not answer. "
@@ -4521,7 +4570,7 @@ class LiveBackend:
             )
         if found.get("old") and self.guests is not None:
             await self.guests("drop_old", {"workload": wl.id})
-        elif not purge and kept and (record := removal.old_copy(self.store, wl)):
+        elif not purge and moved and (record := removal.old_copy(self.store, wl)):
             notes.append(
                 tr(
                     "The old copy from before the move is still kept on {host}.",
@@ -4534,16 +4583,27 @@ class LiveBackend:
             # Its keys are switched off at the services and their secrets deleted,
             # whether its data stays or not: a key is made again if it comes back.
             doc.update(await self.uses("unwire", {"workload": wl.id}))
+        if purge and not p.get("backups", True):
+            doc["has_data"] = False
+            await self._save_workload(doc)
+            await kept.forget(self.write, self.store, wl.id)
+            await kept.keep_backups(self.write, self.store, doc)
+            await comeback.release(self.write, wl.id)
+            stay = tr("Its backups and passwords were left as they are.")
+            return {NOTE: joined([note[NOTE], stay], " ") if NOTE in note else stay}
         if purge:
             doc.update(has_data=False, kept_volumes=[])
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
+            await kept.forget(self.write, self.store, wl.id)
+            await kept.forget_backups(self.write, self.store, wl.id)
             await comeback.release(self.write, wl.id)  # nothing is left to hold
             done = await self._emptied(wl.id, await self.backup_ops().purge(wl))
             if NOTE in done and NOTE in note:
                 done[NOTE] = joined([note[NOTE], done[NOTE]], " ")
             return {**note, **done}
         await self._save_workload(doc)
+        await kept.remember(self.write, self.store, doc)  # since when
         await comeback.release(self.write, wl.id)
         return note
 

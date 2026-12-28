@@ -25,6 +25,7 @@ from opstend.workloads import (
     hashed,
     hostprep,
     ingress,
+    kept,
     prep_diagnostics,
     pulling,
     volume_owner,
@@ -89,6 +90,9 @@ class InstallRequest(Model):
     # What runs its units: a name of `backends.RUNTIMES`. Empty: the one offered first on the
     # host (Proxmox containers on a Proxmox host that offers them, else Podman).
     runtime: str | None = Field(default=None, max_length=32)
+    # A virtual machine of this name that no record points at, to be taken up with its data:
+    # only a person names it (`workloads.lost`).
+    machine: str | None = Field(default=None, max_length=64)
 
 
 def as_declared(asked: list[DeviceRequest], declared: list[DeviceRequest]) -> list[DeviceRequest]:
@@ -339,6 +343,9 @@ def preview(
     host OpsTend picks gets: if it does not fit, there is no host and the problem says why.
     """
     others = [x for x in workloads if x.id != w.id]
+    # The switched-off machine of kept data takes nothing but that data.
+    resting = kept.machines([x.model_dump(mode="json") for x in others])
+    hosts = [h for h in hosts if h.id not in resting or h.id == w.host_id]
     # A Proxmox node id that is a Linux host as well (`core.machines`) names that machine.
     now = next((h.id for h in hosts if w.host_id in h.aliases), None)
     if now:

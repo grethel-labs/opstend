@@ -14,6 +14,7 @@ import { Button, Choice, Field, Link, Section, Setting, Switch, Text, type Actio
 import { useCan, useData, useRoute, useSession, useT } from "../lib";
 import { Flow, HostBox } from "../look/drawings";
 import type { Subscriptions } from "../subscriptions/model";
+import type { Kept } from "./KeptData";
 import { NetworkEditor } from "./NetworkEditor";
 import { paths } from "./paths";
 import { shopPath } from "./routes";
@@ -41,6 +42,10 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const { data: entry, reload: reloadAdapter } = useData<Adapter>(`/api/catalog/${encodeURIComponent(adapterId)}`, []);
   const adapter = (wantsPending ? entry?.pending : entry) as Adapter | null | undefined;
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
+  // Data kept of a removed application: installing under its name takes it up again (`?kept=`).
+  const { data: keptData } = useData<Kept[]>("/api/kept-data", ["workload"]);
+  // A virtual machine no record points at, which a person asked to take up with its data.
+  const [machine, setMachine] = useState("");
   // Settings taken from a subscription: which entry each service uses (`subscriptions` of the request).
   const services = useMemo(() => subscribedServices(adapter?.settings ?? []), [adapter]);
   const { data: subs, error: subsError } = useData<Subscriptions>(services.size ? "/api/subscriptions" : null, []);
@@ -87,16 +92,27 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   }, [services, subs, subsError, bindings]);
   const bound = useMemo(() => bindings ?? {}, [bindings]); // one object while unchanged: `request` feeds the preview
 
+  const wanted = params.get("kept");
+  const old = (keptData ?? []).find((k) => k.id === id && !k.only_backups);
+  const onlyBackups = (keptData ?? []).find((k) => k.id === id && k.only_backups);
+  useEffect(() => {
+    const back = (keptData ?? []).find((k) => k.id === wanted);
+    if (adapter && back) { setId(back.id); setName(back.name); }
+  }, [adapter, keptData, wanted]);
+
   const request = useMemo(() => {
+    // With kept data the application is installed as it was: nothing else is asked or sent.
+    if (old) return { adapter: adapterId, id, name, environment: "production" as const, ...(address ? { address } : {}) };
     // What comes from a subscription is not sent typed: the server refuses both at once.
     const taken = new Set((adapter?.settings ?? []).filter((s) => fromSubscription(s, bound)).map((s) => s.name));
     const keep = <V,>(values: Record<string, V>) => Object.fromEntries(Object.entries(values).filter(([k]) => !taken.has(k)));
     return {
       adapter: adapterId, id, name, settings: keep(settings), secrets: keep(secrets), resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime,
       ...(services.size && subs ? { subscriptions: bound } : {}),
+      ...(machine ? { machine } : {}),
       ...(asVm && address.trim() ? { address: address.trim(), gateway: gateway.trim() } : {}),
     };
-  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, asVm, address, gateway]);
+  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, old, asVm, address, gateway, machine]);
 
   useEffect(() => {
     if (step < ids.indexOf("where")) return;
@@ -126,8 +142,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const missing = t("Fill in the fields marked * to go on.");
   // Why the way on is not open yet, said on the button.
   const stuck = cur === "settings"
-    ? (missingSecret || missingValue || !name ? missing : !idOk ? t("That short name is taken or has other characters.") : waitsForBindings ? t("Reading…") : false)
-    : cur === "where" ? (environment === "sandbox" && sandboxTaken ? t("A sandbox with this short name exists already.") : false)
+    ? (old ? false : missingSecret || missingValue || !name ? missing : !idOk ? t("That short name is taken or has other characters.") : waitsForBindings ? t("Reading…") : false)
+    : cur === "where" ? (!old && environment === "sandbox" && sandboxTaken ? t("A sandbox with this short name exists already.") : false)
     : !preview?.host && t("No host can take it yet.");
   const start = (): Promise<ActionResult> => flow.start(() => api.post<Job>("/api/workloads", request).catch((e: unknown) => {
     // A binding refused (403), a typed value for a bound setting (422), a source not readable (503).
@@ -151,6 +167,17 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       {adapter.notes.map((n) => <div key={n} className="banner">{n}</div>)}
       {assessment && <div className="banner"><Link id="install/assessment" name={t("Install the exact images from assessment {id}.", { id: assessment })} to={`/jobs/${encodeURIComponent(assessment)}`} /></div>}
 
+      {onlyBackups && <div className="banner" data-testid="install-backups">
+          <p>{t("Backups of {name} are kept. Install it, then open it and restore one of them.", { name: onlyBackups.name })}</p>
+        </div>}
+      {old && (
+        <div className="banner" data-testid="install-kept">
+          <p>{t("{name} has data kept on {host}. It is installed as it was: the same version, settings and passwords. Change them afterwards.", { name: old.name, host: old.host_name })}</p>
+          {cur === "settings" && <Button id="install/kept/other" name={t("Start without that data under another name")} small effect="draft"
+            onPress={async () => { setId(`${old.id}-2`.slice(0, 31)); setName(`${old.name} 2`); return { ok: true }; }} />}
+        </div>
+      )}
+
       {cur === "settings" && (
         <Section id="install/settings" name={t("Settings")}>
           <div className="app-fields">
@@ -158,7 +185,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
             <Field id="install/id" name={t("Short name")} help={t("Lowercase letters, digits and dashes; used for containers and networks.")} field="app-id" value={id}
               problem={idOk ? undefined : t("That short name is taken or has other characters.")} onChange={(v) => setId(v.toLowerCase().replace(/[^a-z0-9-]/g, "-"))} />
           </div>
-          <div className="app-settings">
+          {!old && <div className="app-settings">
             {typed.filter((s) => !s.template).map((s) => {
               const common = { id: `install/settings/${s.name}`, name: s.required && !s.generate ? `${s.label} *` : s.label, help: s.help || undefined, field: `setting-${s.name}` };
               if (s.type === "secret") {
@@ -170,14 +197,14 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
               if (s.type === "select") return <Setting key={s.name} {...common} type="choice" value={value} options={s.options.map((o) => ({ value: o, name: o }))} onChange={(v) => put(s.name, v)} />;
               return <Setting key={s.name} {...common} type={s.type === "number" ? "number" : "text"} value={value} onChange={(v: string) => put(s.name, v)} />;
             })}
-          </div>
-          {services.size > 0 && bindings && subs && <InstallBindings services={services} subs={subs} bindings={bindings} onBind={(service, holder) => setBindings({ ...bindings, [service]: holder })} />}
-          {services.size > 0 && subsError && <div className="banner warn small" data-testid="install-bindings-error">{t("The subscriptions cannot be read now ({error}); type the values in.", { error: subsError })}</div>}
-          {(missingSecret || missingValue) && <p className="small muted" data-testid="required-hint">{missing}</p>}
+          </div>}
+          {!old && services.size > 0 && bindings && subs && <InstallBindings services={services} subs={subs} bindings={bindings} onBind={(service, holder) => setBindings({ ...bindings, [service]: holder })} />}
+          {!old && services.size > 0 && subsError && <div className="banner warn small" data-testid="install-bindings-error">{t("The subscriptions cannot be read now ({error}); type the values in.", { error: subsError })}</div>}
+          {!old && (missingSecret || missingValue) && <p className="small muted" data-testid="required-hint">{missing}</p>}
         </Section>
       )}
 
-      {cur === "settings" && (
+      {cur === "settings" && !old && (
         <details className="app-advanced" data-testid="advanced">
           <summary><b>{t("Advanced")}</b> <span className="muted small">{t("Resources, devices and network are filled in from the adapter.")}</span></summary>
           <Section id="install/resources" name={t("Resources and devices")} sub={t("Limits protect the other applications on the same host.")}>
@@ -210,7 +237,22 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
         </details>
       )}
 
-      {cur === "where" && <Where preview={preview} error={error} host={host} setHost={setHost} assessedHost={assessedHost} onRead={() => setRead((n) => n + 1)}
+      {cur === "where" && old && (
+        <Section id="install/where-kept" name={t("Where")}>
+          <p>{t("It runs where its data is: on {host}.", { host: old.host_name })}</p>
+          <Field id="install/address" name={t("Fixed address in your network (optional)")} help={t("Only needed when its ports are taken in the meantime.")} field="address" value={address} onChange={setAddress} />
+          {!preview ? (error ? <div className="banner warn small" role="alert" data-testid="preview-refused">{error}</div> : <Loading />)
+            : preview.problems.map((p) => <div key={p} className="banner warn small" role="alert">{p}</div>)}
+        </Section>
+      )}
+      {cur === "where" && !old && preview?.lost?.can_take && !machine && (
+        <div className="banner" data-testid="install-lost">
+          <p>{t("A virtual machine named {machine} is already there, with data in it.", { machine: preview.lost.machine })}</p>
+          <Button id="install/lost/take" name={t("Take up this machine with its data")} small effect="draft"
+            onPress={async () => { setMachine(preview.lost!.machine); setEnvironment("production"); return { ok: true }; }} />
+        </div>
+      )}
+      {cur === "where" && !old && <Where preview={preview} error={error} host={host} setHost={setHost} assessedHost={assessedHost} onRead={() => setRead((n) => n + 1)}
         name={name} environment={environment} setEnvironment={setEnvironment} ready={ready} taken={sandboxTaken ? taken : null} runtime={runtime} setRuntime={setRuntime} existing={existing ?? []}
         fixed={asVm ? { address, setAddress, gateway, setGateway } : null} />}
 
@@ -224,7 +266,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
         <span className="small muted">{stuck}</span>
         {step < ids.length - 1
           ? <Button id="install/next" name={t("Next")} look="primary" effect="look" disabled={stuck} onPress={async () => { setStep((s) => Math.min(ids.length - 1, s + 1)); return { ok: true }; }} />
-          : <Button id="install/start" name={environment === "sandbox" ? t("Start the sandbox") : t("Install")} look="primary" effect="change" disabled={stuck} onPress={start} />}
+          : <Button id="install/start" name={environment === "sandbox" && !old ? t("Start the sandbox") : t("Install")} look="primary" effect="change" disabled={stuck} onPress={start} />}
       </div>
       {flow.dialog}
     </>
