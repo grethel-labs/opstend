@@ -885,6 +885,18 @@ def _taken(
     return ""
 
 
+def passed_on_from(hosts: dict[str, Host], w: Workload, port: int) -> tuple[str, str] | None:
+    """The virtual machine's server that passes port `port` of `w` on as well, as (host,
+    address): what is kept for the entry in the machine is kept for it there too."""
+    kept = (w.guest or {}).get("forwarded") or {}
+    server = hosts.get(str(kept.get("host") or ""))
+    # A libvirt server is where the port is published (`reached_on`), guarded already.
+    if server is None or kept.get("way") == "host" or port not in (kept.get("ports") or []):
+        return None
+    # The address its forwarder is bound to (`guest_reach.reach`).
+    return server.id, w.bind(server.address)
+
+
 def _guard_sources(addresses: set[str]) -> set[str]:
     valid = set()
     for a in addresses:
@@ -991,9 +1003,15 @@ def _forward(
             ):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
                 beside = seen_from.toward(store, entry_host.id, w, target.address)
+                admitted = _guard_sources(sources | beside)
                 guards.setdefault(target.node_host, {}).setdefault(
                     (target.address, target.port, p.protocol), set()
-                ).update(_guard_sources(sources | beside))
+                ).update(admitted)
+                inside = int(p.endpoint.port or 0)
+                if p.protocol == "tcp" and (passed_by := passed_on_from(hosts, w, inside)):
+                    server_id, address = passed_by
+                    key = (address, w.host_port(inside), "tcp")
+                    guards.setdefault(server_id, {}).setdefault(key, set()).update(admitted)
 
 
 def _guard_of(
@@ -1207,6 +1225,10 @@ def desired(
                 except ValueError:
                     continue
             guards.setdefault(host.id, {}).setdefault((bind, outside, "tcp"), set()).update(valid)
+            if passed_by := passed_on_from(hosts, w, int(p.port or 0)):
+                server_id, address = passed_by
+                key = (address, outside, "tcp")
+                guards.setdefault(server_id, {}).setdefault(key, set()).update(valid)
     for e in found:
         # Unique per (application, service): one path carries every port of it.
         seen: set[tuple[str, str]] = set()
@@ -1954,6 +1976,29 @@ def _left_open(store: Store, synced: dict[str, Any]) -> str:
         "trying until they are confirmed.",
         hosts=", ".join(names),
     )
+
+
+async def keep_server_guards(ctx: Ctx) -> None:
+    """A port a virtual machine's server passes on beside a publication is kept there
+    without waiting for a job: it only closes, also for what an earlier version published."""
+    passing = {
+        str((d.get("guest") or {}).get("forwarded", {}).get("host"))
+        for d in ctx.store.list("workload")
+        if (d.get("guest") or {}).get("forwarded", {}).get("way", "") != "host"
+        and (d.get("guest") or {}).get("forwarded")
+    }
+    if not passing:
+        return
+    want = desired(ctx.store, ctx.adapters())
+    given = guarded(ctx.store)
+    # Not there yet, or there with other sources than are meant now.
+    missing = {
+        host_id
+        for host_id in passing & set(want.rules)
+        if set(want.rules[host_id].guards) - set(given.get(host_id, []))
+    }
+    if missing:
+        await sync(ctx, strict=False, only=missing)
 
 
 async def sync(
