@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -125,6 +126,26 @@ class OffsiteError(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.remote = ""
+
+
+# Who holds the lock in the way, as restic names it.
+_HOLDER = re.compile(r"already locked.*?by PID (\d+) on (\S+) by ")
+
+
+def _left_by_a_dead_run(text: str) -> bool:
+    """Whether the lock restic waits for is certainly left over: its process was on this
+    machine and is gone. A lock of another machine is never judged here, whatever its age
+    says: a clock that is wrong makes a living lock look old."""
+    found = _HOLDER.search(text)
+    if not found or found[2] != socket.gethostname():
+        return False
+    try:
+        os.kill(int(found[1]), 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
 
 
 def _last_lines(text: str) -> str:
@@ -483,9 +504,8 @@ class Restic:
         """One restic command. Where another one holds a lock, restic waits for it
         (`--retry-lock`) and the command is asked again, for `LOCK_MINUTES` and never
         past the deadline; an older restic does not know `--retry-lock`, so only this
-        waits. Between two waits `unlock` removes what a dead run left: only a lock whose
-        process is gone from this machine or that nothing refreshed for half an hour,
-        never that of a run that lives."""
+        waits. Where the lock in the way is of a process of this machine that is gone,
+        `unlock` removes it between two waits."""
         until = _clock() + LOCK_MINUTES * 60
         if self.deadline is not None:
             until = min(until, self.deadline)
@@ -500,7 +520,7 @@ class Restic:
             locked = done.returncode != 0 and "already locked" in done.stderr
             if not (locked and _clock() + pause < until):
                 break
-            if not self.old:  # an older restic: every command unlocks on its own
+            if _left_by_a_dead_run(done.stderr):
                 self._once(("unlock",))
             _sleep(pause)  # ending the job ends this process, asleep or not
             pause = min(pause * 2, 60.0)

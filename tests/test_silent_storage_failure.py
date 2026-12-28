@@ -3,7 +3,10 @@ what happened."""
 
 from __future__ import annotations
 
+import os
+import socket
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -65,24 +68,48 @@ def test_a_copy_the_storage_refused_waits_as_before():
     assert waiting(None, 300) and not waiting(None, 361)
 
 
-DEAD = (
-    "Fatal: unable to create lock in backend: repository is already locked by PID 7\n"
-    "lock was created at 2026-12-28 21:02:47, the `unlock` command can be used\n"
-)
+def locked(pid: int, host: str) -> str:
+    return (
+        "Fatal: unable to create lock in backend: repository is already locked by "
+        f"PID {pid} on {host} by root (UID 0, GID 0)\n"
+        "lock was created at 2026-12-28 21:02:47, the `unlock` command can be used\n"
+    )
 
 
-def test_the_lock_of_a_run_that_died_is_removed_while_waiting(monkeypatch):
+def gone() -> int:
+    ran = subprocess.Popen([sys.executable, "-c", "pass"])
+    ran.wait()
+    return ran.pid
+
+
+def commands(said: str) -> list[str]:
     calls: list[str] = []
-    monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
 
     def run(argv, **_):
         command = next(a for a in argv[1:] if a in ("forget", "unlock"))
         calls.append(command)
         failed = command == "forget" and calls.count("forget") == 1
-        return subprocess.CompletedProcess(argv, int(failed), "", DEAD if failed else "")
+        return subprocess.CompletedProcess(argv, int(failed), "", said if failed else "")
 
     offsite.Restic("repo", {}, [], run=run)("forget")
-    assert calls == ["forget", "unlock", "forget"]
+    return calls
+
+
+def test_the_lock_of_a_run_that_died_is_removed_while_waiting(monkeypatch):
+    monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
+    assert commands(locked(gone(), socket.gethostname())) == ["forget", "unlock", "forget"]
+
+
+@pytest.mark.parametrize("holder", ["another machine", "a living run"])
+def test_a_lock_that_may_be_alive_is_left_alone(holder, monkeypatch):
+    """Also an old looking one of another machine: its clock may be wrong."""
+    monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
+    said = (
+        locked(gone(), "another-machine")
+        if holder == "another machine"
+        else locked(os.getpid(), socket.gethostname())
+    )
+    assert commands(said) == ["forget", "forget"]
 
 
 def test_a_lock_that_stays_ends_the_wait(monkeypatch):
@@ -92,7 +119,7 @@ def test_a_lock_that_stays_ends_the_wait(monkeypatch):
 
     def run(argv, **_):
         clock[0] += 120  # what restic itself waits
-        return subprocess.CompletedProcess(argv, 1, "", DEAD)
+        return subprocess.CompletedProcess(argv, 1, "", locked(7, "another-machine"))
 
     with pytest.raises(offsite.OffsiteError, match="already locked"):
         offsite.Restic("repo", {}, [], run=run)("forget")
