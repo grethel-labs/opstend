@@ -39,11 +39,12 @@ MARKS = (BASE, OPSTEND)
 SHARE_PCT = 5
 FLOOR = 512 << 20
 GPU = ("/dev/kfd", "/dev/dri/renderD", "/dev/nvidia")
-SERVICE = re.compile(r"/system\.slice/(?:[^/]+\.slice/)*([^/]{1,200})\.service(?=/|$)")
+# From the start of the path: a guest or container can make groups inside its own.
+SERVICE = re.compile(r"^/system\.slice/(?:[^/]+\.slice/)*([^/]{1,200})\.service(?=/|$)")
 GROUPS = (
-    ("vm", re.compile(r"/qemu\.slice/(\d{1,9})\.scope")),
-    ("lxc", re.compile(r"/lxc/(\d{1,9})(?:/|$)")),
-    ("container", re.compile(r"libpod-([0-9a-f]{64})\.scope")),
+    ("vm", re.compile(r"^/qemu\.slice/(\d{1,9})\.scope(?=/|$)")),
+    ("lxc", re.compile(r"^/lxc/(\d{1,9})(?=/|$)")),
+    ("container", re.compile(r"^/machine\.slice/libpod-([0-9a-f]{64})\.scope(?=/|$)")),
     ("service", SERVICE),
 )
 
@@ -94,8 +95,10 @@ def _group(cgroup: str) -> tuple[str, str] | None:
 def _wanted(config: dict[str, Any], kind: str, name: str, tags: set[str]) -> int | None:
     if kind == "service":
         return next((adj for p, adj in config["services"] if name.startswith(p)), None)
+    # A guest's name alone is anybody's choice: it counts with OpsTend's mark on the guest.
+    ours = kind == "container" or any(t.startswith("wl-") or t == "opstend-vm" for t in tags)
     for prefix, adj in config["prefixes"]:
-        if name.startswith(prefix):
+        if ours and name.startswith(prefix):
             return int(adj)
     for tag, adj in config["tags"]:  # the first that the guest carries
         if tag in tags or (tag.endswith("-") and any(t.startswith(tag) for t in tags)):

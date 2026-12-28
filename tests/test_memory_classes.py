@@ -40,6 +40,9 @@ FLEET = classes.known(
         ("container", "model-web", [], "production"),
         ("container", "try-web", [], "test"),
         ("container", "upd-notes-1-web", [], "throwaway"),
+        ("vm", "upd-server", [], "unknown"),
+        ("lxc", "upd-mine", [], "unknown"),
+        ("lxc", "upd-notes-1-web", ["opstend", "wl-upd-notes-1"], "throwaway"),
         ("container", "opstend-scan-0123", [], "throwaway"),
         ("container", "somebody-elses", [], "unknown"),
         # The proxies OpsTend puts beside an application: without them it is cut off.

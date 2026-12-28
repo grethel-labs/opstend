@@ -157,3 +157,9 @@ def test_the_journal_is_asked_for_both_kinds_of_kill() -> None:
         "Memory cgroup out of memory: Killed process 2 (b) total-vm:1kB, anon-rss:1kB",
     ):
         assert re.search(asked, line), line
+
+
+def test_a_group_made_inside_a_guest_is_the_guests(tmp_path: Path) -> None:
+    process(tmp_path, 10, "stress", 2048, 700, 0, "/lxc/200/ns/qemu.slice/101.scope")
+    processes, _ = collect._processes(tmp_path)
+    assert [p["group"] for p in processes] == [("lxc", "200")]

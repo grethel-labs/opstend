@@ -9,7 +9,7 @@ from typing import Any
 
 from opstend.memory_guard import order
 from opstend.memory_guard.order import THROWAWAY_PREFIXES
-from opstend.proxmox import core_guest, directory_vm
+from opstend.proxmox import core_guest, directory_vm, guest_vm
 
 # Given up last to first.
 CLASSES = ("opstend", "system", "base", "production", "people", "unknown", "test", "throwaway")
@@ -67,7 +67,9 @@ def class_of(group: dict[str, Any], fleet: Known) -> str:
         if name.startswith("opstend"):
             return "opstend"
         return "base" if group.get("base") == "yes" else "unknown"
-    if name.startswith(THROWAWAY_PREFIXES):
+    # As in `rank._wanted`: a guest's name counts only with OpsTend's mark on the guest.
+    ours = kind == "container" or any(t.startswith("wl-") or t == guest_vm.TAG for t in tags)
+    if ours and name.startswith(THROWAWAY_PREFIXES):
         return "throwaway"
     if kind == "container":
         if found := fleet.containers.get(name):
