@@ -215,3 +215,42 @@ def test_a_server_that_answers_later_is_still_asked(
     portal.call(again)
     assert rt.engine.get(job.id).state == JobState.SUCCEEDED
     assert rt.store.get(made_machine.KIND, job.id) is None
+
+
+@pytest.mark.parametrize("then", ["a later job", "discarded", "the job is gone", "an hour"])
+def test_a_late_answer_changes_nothing_that_moved_on(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    then: str,
+) -> None:
+    api = Api(notes="Job: $JOB", silent=True)
+    job = judged(client, monkeypatch, api)
+    rt = client.rt  # type: ignore[attr-defined]
+    portal = client.portal
+    assert portal is not None
+    api.silent = then == "an hour"
+    monkeypatch.setattr(made_machine, "AGAIN", 0.0)
+    if then == "a later job":
+        later = job.model_copy(
+            update={"id": "later", "created_at": job.created_at.replace(year=2999)}
+        )
+        portal.call(rt.engine._save, later)
+    elif then == "discarded":
+        rt.store.delete("workload", "adminer")
+    elif then == "the job is gone":
+        rt.store.delete("job", job.id)
+    else:
+        monkeypatch.setattr(made_machine, "GIVE_UP", 0.0)
+    before = rt.store.get("workload", "adminer")
+
+    async def again() -> None:
+        made_machine.resume(rt)
+        await asyncio.gather(*made_machine._running.values())
+
+    portal.call(again)
+    assert rt.store.get(made_machine.KIND, job.id) is None
+    assert rt.store.get("workload", "adminer") == before
+    if then != "the job is gone":
+        now = rt.engine.get(job.id)
+        assert now.state == JobState.FAILED
+        assert ("is unknown" in now.message) == (then == "an hour")

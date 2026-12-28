@@ -874,12 +874,13 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if p.get("replaces_vm"):
         more.append(
             tr(
-                "The virtual machine {name} (number {vmid}), left unfinished by the "
-                "installation that failed, is deleted first.",
-                name=vm.guest_name(w),
+                "The virtual machine {vmid}, left unfinished by the installation that failed, "
+                "is deleted first.",
                 vmid=p["replaces_vm"],
             )
         )
+        # A sentence of its own: jobs stored before keep the one above in every language.
+        more.append(tr("That virtual machine is named {name}.", name=vm.guest_name(w)))
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 

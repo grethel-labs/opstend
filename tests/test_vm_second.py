@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from opstend import directory_vm
+from opstend import actions, directory_vm, i18n
 from opstend.core import jobs
 from opstend.core.jobs import JobError, Step
 from opstend.core.store import Store
@@ -286,3 +286,17 @@ async def test_a_server_that_does_not_know_the_job_yet_is_asked_without_it(monke
 
 async def _refuses(*_a):
     raise JobError("The Proxmox VE server n refused: out of memory")
+
+
+@pytest.mark.parametrize("lang", ["de", "es", "fr", "it"])
+def test_who_approves_the_deletion_reads_it_whole_in_their_language(lang):
+    store = Store(":memory:")
+    w = Workload(id="adminer", name="Adminer", runtime="proxmox-vm")
+    store.put("workload", "adminer", w.model_dump(mode="json"))
+    store.put("host", "h", {"id": "h", "name": "pve1"})
+    said = actions.descriptions(store)["workload.deploy"][1](
+        {"workload": "adminer", "host": "h", "replaces_vm": 105}
+    )
+    out = i18n.render(said.meta(), lang)
+    assert "105" in out and NAME in out
+    assert "virtual machine" not in out and "Deploy" not in out

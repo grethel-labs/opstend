@@ -9,6 +9,7 @@ runs, and its checks pass now."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -77,13 +78,17 @@ async def _look(rt: Runtime, note: dict[str, Any]) -> None:
         job = rt.engine.get(job_id) if rt.store.get("job", job_id) else None
         workload_id = _installation(job) if job is not None else ""
         doc = rt.store.get("workload", workload_id) if workload_id else None
-        if job is not None and job.state == JobState.FAILED and doc is not None:
+        # A later job of the application (installed again, discarded, changed) overtook
+        # this one: nothing is said or set about it any more.
+        if job is not None and job.state == JobState.FAILED and doc and not _overtaken(rt, job):
             name = vm.guest_name(Workload.model_validate(doc))
             try:
                 said = await _judge(rt, job, workload_id, name)
             except Unreachable as exc:
                 log.info("job %s: the server did not answer: %s", one_line(job_id), one_line(exc))
-                if time.time() - float(note["since"]) < GIVE_UP:
+                if _expired(note):
+                    await rt.engine.explain(job_id, _gave_up(name))
+                else:
                     await rt.engine.explain(job_id, _no_answer(name))
                     note.update(tried=time.time(), unanswered=True)
                     await rt.write({"op": "put", "kind": KIND, "id": job_id, "data": note})
@@ -94,8 +99,34 @@ async def _look(rt: Runtime, note: dict[str, Any]) -> None:
         await rt.write({"op": "delete", "kind": KIND, "id": job_id})
     except Exception:  # this node may have lost the lead: the next leader looks
         log.exception("looking for the machine of job %s failed", one_line(job_id))
+        with contextlib.suppress(Exception):  # no note stays for ever
+            if _expired(note):
+                await rt.write({"op": "delete", "kind": KIND, "id": job_id})
+            else:
+                note["tried"] = time.time()
+                await rt.write({"op": "put", "kind": KIND, "id": job_id, "data": note})
     finally:
         _running.pop(job_id, None)
+
+
+def _expired(note: dict[str, Any]) -> bool:
+    return time.time() - float(note["since"]) >= GIVE_UP
+
+
+def _overtaken(rt: Runtime, job: Job) -> bool:
+    return any(
+        j.target == job.target and j.id != job.id and j.created_at > job.created_at
+        for j in rt.engine.list()
+    )
+
+
+def _gave_up(name: str) -> str:
+    return tr(
+        "Another controller took this job over. The Proxmox VE server did not answer for an "
+        "hour, so what became of the installation is unknown. Look there for a virtual "
+        "machine named {name}.",
+        name=name,
+    )
 
 
 def _no_answer(name: str) -> str:
