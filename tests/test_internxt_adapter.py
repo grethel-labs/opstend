@@ -204,11 +204,15 @@ def test_a_password_cut_by_the_length_limit_does_not_stay_in_part(tmp_path: Path
 @needs_node
 def test_what_the_command_itself_prints_is_blacked_out_too(tmp_path: Path) -> None:
     c = Container(tmp_path)
-    echoed = "Error: Unexpected argument {INXT_PASSWORD}\n  at run -e={INXT_USER} -t={INXT_OTPTOKEN}"
+    echoed = (
+        "Error: Unexpected argument {INXT_PASSWORD}\n  at run -e={INXT_USER} -t={INXT_OTPTOKEN}"
+    )
     c.sign_in(text=echoed.format(**SECRETS))
     for value in SECRETS.values():
         assert value.lower() not in c.output.lower()
-    c.sign_in(env={"INXT_PASSWORD": "two words-here"}, text="Error: Unexpected argument: words-here")
+    c.sign_in(
+        env={"INXT_PASSWORD": "two words-here"}, text="Error: Unexpected argument: words-here"
+    )
     assert "words-here" not in c.output
 
 
@@ -228,3 +232,26 @@ def test_the_reason_is_the_line_that_says_what_happened(tmp_path: Path) -> None:
     c = Container(tmp_path)
     c.sign_in(text=" \u203a   Error: Unexpected argument: x\nHELPER FLAGS\n  and will throw errors")
     assert "Unexpected argument" in c.said and "will throw" not in c.said
+
+
+@needs_node
+@pytest.mark.parametrize(
+    "password",
+    ['a "quoted" \'one\'', "pa$word $(id) `id`", "star * and ? [a-z]", "back\\slash\\n",
+     "-leading minus", "\u00dcmlaut p\u00e4ssw\u00f6rd", "tab\there"],
+)  # fmt: skip
+def test_any_password_arrives_as_it_is_from_the_images_script(
+    tmp_path: Path, password: str
+) -> None:
+    """The image's script, as far as it matters: it expands its arguments unquoted."""
+    Container(tmp_path)
+    script = (
+        'A="-x -e=$INXT_USER -p=$INXT_PASSWORD"; exec node -r ./guard.js ./login.js login-legacy $A'
+    )
+    env = {"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(tmp_path), **SECRETS,
+           "TRIED": str(tmp_path / "tried"), "FAKE": json.dumps({"code": 0}),
+           "INXT_PASSWORD": password, "INXT_OTPTOKEN": ""}  # fmt: skip
+    subprocess.run(["/bin/sh", "-ec", script], cwd=tmp_path, env=env, check=True, timeout=60)
+    assert json.loads((tmp_path / "tried").read_text()) == [
+        "login-legacy", "-x", f"-e={SECRETS['INXT_USER']}", f"-p={password}"
+    ]  # fmt: skip

@@ -187,6 +187,9 @@ backup_paths: []
 architectures: [amd64, arm64]
 notes:
   - >-
+    If the check after installing fails, the reason is in the application's log, for
+    example a rejected sign-in.
+  - >-
     An alternative to the direct way under Settings, Storage, Internxt, which stays
     the recommended one. Here every copy passes the machine that runs this
     application on its way to Internxt.
