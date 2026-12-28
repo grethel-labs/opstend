@@ -45,7 +45,10 @@ async def test_a_rule_still_open_on_the_server_that_is_away_stays_noted_and_is_n
     world.store.set_meta(service.APPLIED, json.dumps(record))
     back = away(world, HOME)
     result = (await world.publish(**OTHER_APP))["result"]
-    assert result["note"] == "Not yet set on home; it is tried again until it is confirmed."
+    assert result["note"] == (
+        "The rules for public access are not yet set on home; OpsTend keeps trying "
+        "until they are confirmed."
+    )
     assert service.stale(world.store, CATALOG), "noted as open"
     back()
     await service.run(world.ctx, "entry.apply", {})
