@@ -292,6 +292,64 @@ def restore_forwards(path: Path = FORWARDS) -> str:
     return f"{len(wanted.forwards)} forward(s) for the entry"
 
 
+def _route_device(address: str) -> str | None:
+    done = subprocess.run(
+        ["ip", "-j", "-4", "route", "get", address],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+    try:
+        return str(json.loads(done.stdout)[0]["dev"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
+def _has_network_card(net: Path, bridge: str) -> bool:
+    """Whether a port of this bridge leads to a network: a card, a bond or a VLAN on one.
+    What only guests are plugged into does not."""
+    ports = net / bridge / "brif"
+    if not ports.is_dir():
+        return False
+    return any(
+        (net / p.name / "device").exists()
+        or (net / p.name / "bonding").exists()
+        or any((net / p.name).glob("lower_*"))
+        for p in ports.iterdir()
+    )
+
+
+def bridged(
+    forwards: list[Any],
+    net: Path = Path("/sys/class/net"),
+    switch: Path = Path("/proc/sys/net/bridge/bridge-nf-call-iptables"),
+    device: Any = _route_device,
+) -> list[str]:
+    """The forwards ("tcp 2301") whose packets the kernel loses when they come from the
+    network the target is in: a bridge with a network card, bridged traffic filtered
+    (br_netfilter, as the Proxmox firewall needs it). After the new target is set, the
+    kernel bridges such a packet instead of routing it, and it cannot leave through the
+    port it came in by."""
+
+    def on(path: Path) -> bool:
+        try:
+            return path.read_text().strip() == "1"
+        except OSError:
+            return False
+
+    out = []
+    for f in sorted(forwards, key=lambda f: f.key()):
+        dev = device(f.target)
+        if (
+            dev
+            and (on(switch) or on(net / dev / "bridge" / "nf_call_iptables"))
+            and _has_network_card(net, dev)
+        ):
+            out.append(f"{f.protocol} {f.public_port}")
+    return out
+
+
 # --- counting requests ------------------------------------------------------------------
 
 LOG_FILE = "access.log"

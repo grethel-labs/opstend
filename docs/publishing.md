@@ -398,6 +398,10 @@ to everyone. Only the entry OpsTend runs can do this.
   access; publishing it without says so.
   A UDP port of an application in Proxmox containers or in a virtual machine on libvirt
   cannot be published yet; publishing says so.
+- Where the entry's host has its address on a bridge with a network card and filters
+  bridged traffic (`bridge-nf-call-iptables`, as with an active Proxmox firewall), a port
+  forwarded to a target in that same network does not answer from that network; through the
+  VPN it does. The job and the publication's page say so.
 - Ports 22, 80, 443, 8443 and the VPN's port are never forwarded, and a public port is
   forwarded for one public entry only; TCP and UDP of the same number are two ports.
 - For an entry at another site, the VPN hub gets a passage of the same protocol to the

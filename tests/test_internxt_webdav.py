@@ -58,6 +58,9 @@ def test_fixed_settings_network_and_health():
         "WEBDAV_PROTOCOL": "http",
         "WEBDAV_PORT": "3005",
         "WEBDAV_CUSTOM_AUTH": "true",
+        "PM2_HOME": "/tmp/pm2",
+        "NODE_ENV": "production",
+        "NODE_OPTIONS": "--require=/opstend/signin.js",
     }
     assert adapter.network.egress == "internet"
     assert service.health.kind == "tcp" and service.health.port == 3005

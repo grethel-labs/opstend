@@ -102,7 +102,7 @@ from opstend.api.auth import (
 from opstend.api.forwarded import ForwardedFor
 from opstend.api.names import by_id_or_name
 from opstend.builder import sources, webdocs
-from opstend.cluster import controllers, follow, rollout, vote_notes, webauthority
+from opstend.cluster import controllers, follow, moved, rollout, vote_notes, webauthority
 from opstend.cluster.consensus import NotLeader
 from opstend.cluster.enrollment import EnrollmentError
 from opstend.cluster.node import web_routes
@@ -2400,6 +2400,46 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         )
         return {"text": text, "open": found["open"]}
 
+    def moved_said(node_id: str) -> str:
+        """An ordinary node found at another address (#977), and what helps."""
+        name = name_of_node(node_id)
+        if node_id == rt.config.node.id and rt.moved_note:
+            why, new = rt.moved_note["why"], rt.moved_note["new"]
+        elif found := moved.said(rt, node_id):
+            why, new = found
+        else:
+            return ""
+        said = {"node": name, "address": new}
+        if why in ("proposed", "open"):
+            return tr("{node} now has the address {address}: approve the job to follow it.", **said)
+        if why == "settling":
+            return tr(
+                "{node} now has the address {address}. OpsTend waits a few minutes before "
+                "it follows.",
+                **said,
+            )
+        if why in ("taken", "never"):
+            return tr(
+                "{node} now has the address {address}, which belongs to something else or "
+                "to no machine. Give it a free address.",
+                **said,
+            )
+        if why in ("too-old", "leader-too-old"):
+            return tr(
+                "{node} now has the address {address}; update OpsTend on your nodes first.", **said
+            )
+        if why == "unproven":
+            return tr(
+                "{node} now has the address {address}, but the others do not get through to "
+                "it there. Check the firewall in front of it.",
+                **said,
+            )
+        return tr(
+            "{node} now has the address {address}, and no node that leads answers. Give it "
+            "its former address in the router, or run opstend node-address on another node.",
+            **said,
+        )
+
     def address_said(node_id: str) -> str:
         """What stands in the way of following this node's address (#923), "" if nothing."""
         node = rt.store.get("node", node_id) or {}
@@ -2417,6 +2457,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 "{node} could not write its new address into its configuration file.",
                 node=name_of_node(node_id),
             )
+        if said := moved_said(node_id):
+            return said
         server = follow.too_old(rt, node_id)
         if server:
             return tr(

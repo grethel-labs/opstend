@@ -350,6 +350,13 @@ def build_parser() -> argparse.ArgumentParser:
         "config-address",
         help="write this node's followed address into its configuration (JSON on stdin, root)",
     )
+    where = sub.add_parser(
+        "node-address",
+        help="after a change of addresses: tell this machine where another node is now (root)",
+    )
+    where.add_argument("node", help="the other node's name")
+    where.add_argument("address", help="its address now")
+    where.add_argument("--config", default="/etc/opstend/opstend.yaml")
     sub.add_parser(
         "boot-start",
         help="before the containers at boot: firewall, then what may start (root)",
@@ -594,6 +601,9 @@ def main(argv: list[str] | None = None) -> int:
 
         forwards = forward.Forwards.model_validate_json(sys.stdin.read(256 * 1024))
         try:
+            if forwards.look:
+                print(json.dumps({"bridged": hostside.bridged(forwards.forwards)}))
+                return 0
             applied = hostside.apply_forwards(forwards)
         except (subprocess.CalledProcessError, RuntimeError, OSError) as exc:
             print(getattr(exc, "stderr", None) or exc, file=sys.stderr)
@@ -695,6 +705,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.cluster import own_address
 
         return own_address.cli()
+    if args.command == "node-address":
+        from opstend.cluster import moved
+
+        return moved.command(args.config, args.node, args.address)
     if args.command == "boot-start":
         from opstend.workloads import bootgate
 

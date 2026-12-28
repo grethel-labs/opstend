@@ -25,6 +25,8 @@ from opstend.i18n import tr
 TABLE = "opstend_entry_l4"
 COMMENT = "opstend-l4"
 FEATURE = "entry-l4"  # a node of this version forwards TCP and UDP for the entry
+# ... and says which of them the local network cannot reach (`hostside.bridged`).
+LOOK_FEATURE = "entry-l4-look"
 # Ports of the entry's host that are never forwarded: SSH, the entry's own HTTP and HTTPS,
 # OpsTend's web app and cluster port, and WireGuard.
 RESERVED = frozenset({22, 80, 443, 8443, 51820})
@@ -77,6 +79,8 @@ class Forwards(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     forwards: list[Forward] = Field(default_factory=list, max_length=256)
+    # Say what is known about these, and change nothing.
+    look: bool = False
 
     @model_validator(mode="after")
     def _one_target_per_port(self) -> Forwards:
@@ -84,6 +88,14 @@ class Forwards(BaseModel):
         if len(set(keys)) != len(keys):
             raise ValueError("a public port is forwarded to one target only")
         return self
+
+
+def given(forwards: list[Forward], look: bool = False) -> str:
+    """What the command is sent. An earlier version reads it strictly and does not know
+    `look`: it is named only where it is meant."""
+    return Forwards(forwards=forwards, look=look).model_dump_json(
+        exclude=None if look else {"look"}
+    )
 
 
 def ruleset(forwards: list[Forward]) -> str:

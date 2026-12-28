@@ -357,6 +357,25 @@ dirección en tu router.
 Una aplicación en marcha en la máquina la vuelve a instalar la misma tarea si todavía escucha solo en la dirección anterior; una detenida hay que desplegarla de nuevo antes de que arranque.
 En una flota de un solo nodo, la dirección anterior debe haber desaparecido y la nueva estar presente durante tres minutos, en la tarjeta por la que sale la ruta predeterminada; las direcciones propias de sus aplicaciones nunca cuentan. Una dirección que escribas en su configuración se convierte en una tarea que tú apruebas.
 
+**Ha cambiado la dirección de un nodo** (por un router nuevo, por ejemplo). Un nodo que no
+encuentra su dirección en ninguna de sus interfaces se lo dice a los demás. Se le sigue cuando una
+conexión a la nueva dirección responde con su propio certificado, la antigua ya no, y eso se mantiene
+tres minutos: dentro de la misma red solo (**Seguir la nueva dirección de un equipo**), si no, tú
+apruebas la tarea. Varios nodos son una sola tarea. Si se han movido tantos que ninguno dirige, un
+nodo que no alcanza a ningún otro los busca en el puerto del clúster de su propia red privada (como
+mucho /22; se desactiva con `cluster.search_moved_nodes: false`). Lo que la búsqueda no encuentre,
+dilo en una máquina como root: `opstend node-address <node> <address>`. Una dirección escrita como
+nombre no se toca, y las direcciones IPv6 no se siguen. Revisa tú el cortafuegos de Proxmox VE, las
+reglas de tu router y el certificado web: tienen sus propias páginas y tareas.
+
+Las aplicaciones que escuchan en la dirección de la máquina se vuelven a instalar después, cada
+una con su propia tarea, para que una que falle no frene a las demás. Una fallida se intenta tres
+veces; después vuelve a desplegarla en su página. Vale también para una flota de un solo nodo. Los
+servicios que usan tus aplicaciones, la entrada pública y los nombres del Directory siguen la nueva
+dirección. Una dirección que escribiste tú (en un ajuste de una aplicación o como destino de una
+publicación) se queda como la escribiste.
+Las aplicaciones que nombraba la tarea se instalan con su aprobación. Una que ya había fallado, o que se instaló después de aprobarla, recibe una tarea que te espera.
+
 Se rechaza por ahora: el traslado a una máquina virtual de una aplicación publicada, de un
 puerto UDP en uso, o de una aplicación a la que otras llegan directamente o como servicio (o
 que llega directamente a otras); a una máquina de libvirt también con una dirección propia, o

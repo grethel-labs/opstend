@@ -49,6 +49,9 @@ class ClusterConfig(Strict):
     # (where Python can choose groups, see opstend.tlsgroups); "preferred" also accepts a
     # classical group, for a node whose OpenSSL lacks the hybrid one.
     post_quantum: Literal["required", "preferred"] = "required"
+    # A node that has no leader and reaches no other node looks for them on the cluster
+    # port of its own private network (at most a /22), after a router change for example.
+    search_moved_nodes: bool = True
 
 
 class ProxmoxIntegration(Strict):

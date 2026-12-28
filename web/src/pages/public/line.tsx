@@ -73,6 +73,7 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
       )}
       {live && !external && !s.checked_at && <span className="muted">{t("Not looked at yet.")}</span>}
       {live && s.serving && s.certificate_issuer && <span className="muted public-name">{row.certificate === "internal" ? t("Certificate from Caddy's own authority: devices must trust it.") : s.certificate_issuer}</span>}
+      {live && s.note && <span className="muted public-name">{s.note}</span>}
       {live && s.error && <Warning id={`${id}/problem`} name={t("That did not work")} said={s.error} />}
       {start && (
         <div className="row public-actions">
