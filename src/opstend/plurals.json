@@ -133,6 +133,9 @@
   "Resources: {cpus} CPU, {memory} MB memory, {storage} GB storage",
   "cpus"
  ],
+ "Restarted {count} times since {since:%Y-%m-%d %H:%M} without effect; the next try is not before {due:%Y-%m-%d %H:%M}. See its log. {cause}": [
+  "Restarted {count} time since {since:%Y-%m-%d %H:%M} without effect; the next try is not before {due:%Y-%m-%d %H:%M}. See its log. {cause}"
+ ],
  "Set up OpenBao: {shares} unseal key shares, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up": [
   "Set up OpenBao: {shares} unseal key share, {threshold} needed; OpsTend gets an AppRole of its own and gives the root token up",
   "shares"

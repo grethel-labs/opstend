@@ -872,8 +872,33 @@ async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
         state = found.get(w.container(service.name))
         if state is not None and state.addresses:
             addresses[service.name] = next(iter(state.addresses.values()))
-    steps = guest_forward.forward_plan(w, bind, guest_forward.ways_for(w, addresses))
-    for cmd in steps:
+    await make_forwarders(w, runner, bind, guest_forward.ways_for(w, addresses))
+
+
+def interruption(w: Workload) -> str:
+    """For a job that makes forwarders anew: for that moment nothing answers at the
+    application's ports. "" where it has none."""
+    if publishes_on_host(w) or not ingress.ports(w):
+        return ""
+    return tr("Its ports are unreachable for a moment while their forwarders are made anew.")
+
+
+async def make_forwarders(
+    w: Workload,
+    runner: Runner,
+    bind: str,
+    ways: list[guest_forward.Way],
+    dns: tuple[str, ...] = (),
+) -> None:
+    """Make (or replace) the forwarders to the guests of `w`, in every network they belong
+    in. The one way they are made."""
+    # A failed answer stops here, before anything is replaced: a forwarder made without
+    # one of its networks would stay that way.
+    said = await runner.run(guest_forward.links_command(w), check=False, timeout=30)
+    if said.code != 0:
+        raise RuntimeError((said.stderr or said.stdout).strip()[-300:] or "network ls failed")
+    links = tuple(said.stdout.split())
+    for cmd in guest_forward.forward_plan(w, bind, ways, dns, links):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
 
@@ -897,9 +922,7 @@ async def mend_forwarders(
     if said.code == 0 and said.stdout.strip() == wanted:
         if all(n in found and found[n].running for n in names):
             return False
-    for cmd in guest_forward.forward_plan(w, bind, ways, dns):
-        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
-        await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+    await make_forwarders(w, runner, bind, ways, dns)
     return True
 
 

@@ -2,6 +2,7 @@
 
 import pytest
 
+from opstend import agent
 from opstend.workloads import guest_forward, ingress
 from test_move import workload
 
@@ -71,3 +72,63 @@ def test_the_knock_has_a_network_of_its_own_that_may_reach_the_guest():
     assert name != guest_forward.network_name(w), "the forwarders' network is not touched"
     assert [guest_forward.OPSTEND, "isolate"] in plan
     assert plan[-1] == ["podman", "network", "rm", "-f", name]
+
+
+async def test_a_forwarder_made_again_is_in_the_networks_it_is_linked_to():
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import manager
+
+    class Host(Runner):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[list[str]] = []
+
+        async def run(self, argv, input_data=None, check=True, timeout=None, **_):
+            self.calls.append(list(argv))
+            out = "opstend-link-entry-media\n" if argv[:3] == ["podman", "network", "ls"] else ""
+            return Result(list(argv), 0, out, "")
+
+    w = workload()
+    host = Host()
+    ways = guest_forward.ways_for(w, {"broker": "192.168.1.60"})
+    await manager.make_forwarders(w, host, "10.0.0.1", ways)
+    (ls,) = [a for a in host.calls if a[:3] == ["podman", "network", "ls"]]
+    assert f"label=opstend.link-to={w.id}" in ls
+    runs = [a for a in host.calls if a[:2] == ["podman", "run"]]
+    assert runs
+    for run in runs:
+        nets = [run[i + 1] for i, x in enumerate(run) if x == "--network"]
+        # Its own network first: the way to the guest is the default route.
+        assert nets == [guest_forward.network_name(w), "opstend-link-entry-media"]
+    for argv in host.calls:
+        agent.check(argv)
+
+
+async def test_a_forwarder_is_not_replaced_when_its_networks_cannot_be_asked():
+    from opstend.adapters.runner import Result, Runner
+    from opstend.workloads import manager
+
+    class Host(Runner):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[list[str]] = []
+
+        async def run(self, argv, input_data=None, check=True, timeout=None, **_):
+            self.calls.append(list(argv))
+            return Result(list(argv), 125, "", "Error: cannot connect to Podman")
+
+    w, host = workload(), Host()
+    ways = guest_forward.ways_for(w, {"broker": "192.168.1.60"})
+    with pytest.raises(RuntimeError, match="cannot connect"):
+        await manager.make_forwarders(w, host, "10.0.0.1", ways)
+    assert len(host.calls) == 1
+
+
+def test_a_job_that_makes_forwarders_anew_says_that_the_ports_go_away_for_a_moment():
+    from opstend.workloads import manager
+
+    w = workload()
+    assert manager.interruption(w) == "", "published by Podman on the host itself"
+    assert "unreachable for a moment" in manager.interruption(
+        w.model_copy(update={"runtime": "proxmox-lxc"})
+    )

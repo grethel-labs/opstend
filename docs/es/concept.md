@@ -56,7 +56,7 @@ es la única fuente válida y solo cuenta lo que funciona en sistemas reales.
 
 **Lo que funciona hoy**
 
-- Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes.
+- Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes. Los reinicios que no ayudan se espacian: tras tres, el siguiente espera 1, 3, 6 y después siempre 12 horas, y sabrás por qué.
 - Un nodo que no oye a ningún controlador durante 90 segundos solo se ocupa de su propia máquina, dentro de las reglas de automatización, lleva un diario de lo que hace y lo entrega al registro del clúster cuando vuelve. Probado con tres procesos de OpsTend y en máquinas del laboratorio, también cuando un nodo se reinicia mientras está aislado.
 - Los nodos caídos ceden sus roles a los sanos; el servicio VPN se mueve por sí solo.
 - Análisis de seguridad de los hosts Linux, ordenados por lo que se explota activamente; las actualizaciones de seguridad se ejecutan como tareas en la ventana de mantenimiento. Las actualizaciones se buscan e instalan en Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine y Arch, probadas con actualizaciones reales en máquinas de laboratorio.

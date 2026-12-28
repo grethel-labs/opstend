@@ -38,4 +38,4 @@ export type Workload = {
 };
 export type Line = { ok: boolean; text: string };
 export type Candidate = { host_id: string; name: string; fits: boolean; reasons: string[]; free_cpu: number; free_memory_mb: number; devices: string[]; checks?: { outcome: string }[] };
-export type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[]; runtimes?: Record<string, string>; runtime?: string; kept?: { since: string | null; host: string; version: string | null; machine: string }; lost?: { machine: string; can_take: boolean } };
+export type Preview = { workload: Workload; candidates: Candidate[]; host: string | null; isolation: Line[]; steps: string[]; problems: string[]; runtimes?: Record<string, string>; runtime?: string; kept?: { since: string | null; host: string; version: string | null; machine: string }; lost?: { machine: string; can_take: boolean }; containers?: { settings: boolean; firewall: boolean } | null };

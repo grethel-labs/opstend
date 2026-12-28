@@ -340,7 +340,7 @@ ENTRY_REVERSIBLE = frozenset(
     }
 )
 # After these the public entry looks again at where the application is.
-ENTRY_FOLLOWS = REBUILDS | {"workload.remove"}
+ENTRY_FOLLOWS = REBUILDS | {"workload.remove", "workload.relocate", "workload.relocate_back"}
 # After these the vulnerability data slot reads the connection of the service it uses
 # again (a new authority when its data was lost, a new address when it moved).
 VULNERABILITY_FOLLOWS = REBUILDS - {"workload.deploy"}
@@ -355,6 +355,7 @@ VULNERABILITY_UNDO = {
 OWN_ENDPOINT = frozenset(
     {
         "host.app_firewall",  # POST /api/hosts/{host_id}/app-firewall
+        "containers.configure",  # POST /api/hosts/{host_id}/containers/jobs
         "settings.change",  # POST /api/settings/changes and the PUT of each page
         "settings.change_app",
         "settings.change_connection",
@@ -442,6 +443,7 @@ OWN_ENDPOINT = frozenset(
 ADMIN_ONLY = frozenset(
     {
         "audit.archive",  # takes entries out of the controllers' audit logs
+        "containers.configure",  # POST /api/hosts/{host_id}/containers/jobs
         "settings.change",
         "settings.change_connection",
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
@@ -908,7 +910,7 @@ def _reopens(store: Store, pub_id: str, said: str) -> str:
         return said
     return joined(
         [
-            said,
+            tr("{text}.", text=said),
             tr(
                 "Port {port} of {host} is then open again for everyone who reaches {host}.",
                 port=ports[0],
@@ -2210,6 +2212,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 )
                 if p.get("later")
                 else tr("Deploy {workload} on {host}", workload=w(p), host=wh(p)),
+            ),
+        ),
+        "containers.configure": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Set up containers of applications on {host}: bridge {bridge}, addresses "
+                "{first} to {last} with gateway {gateway}, disks on {storage}",
+                host=name_of(store, p["host"]),
+                bridge=p["settings"]["net"]["bridge"],
+                first=p["settings"]["net"]["first"],
+                last=p["settings"]["net"]["last"],
+                gateway=p["settings"]["net"]["gateway"],
+                storage=p["settings"].get("storage", "local-lvm"),
             ),
         ),
         "host.app_firewall": (
@@ -3792,6 +3807,8 @@ class LiveBackend:
             return await self.host_updates().patch(p)
         if action == "host.update_snapshot":
             return await self.host_updates().take(p)
+        if action == "containers.configure":
+            return await self._containers_configure(p)
         if action == "host.app_firewall":
             return await self._app_firewall(p)
         if action == "host.update_check":
@@ -4078,6 +4095,26 @@ class LiveBackend:
 
     async def _save_workload(self, doc: dict[str, Any]) -> None:
         await self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc})
+
+    async def _containers_configure(self, p: dict[str, Any]) -> dict[str, Any]:
+        from opstend.workloads.backends import proxmox_lxc
+
+        if p["host"] not in self.linux:
+            raise RuntimeError(tr("OpsTend cannot reach this host."))
+        backend = proxmox_lxc.backend({})
+        # Asked again now: somebody may have set the server up since the job was made.
+        now = await backend.probe(self.linux[p["host"]].runner)
+        if now.get("settings") is not None:
+            raise RuntimeError(
+                tr("This server already has container settings. They were left as they are.")
+            )
+        await backend.configure(self.linux[p["host"]].runner, p["settings"])
+        # What the server says now replaces what it said before, so that pages show it at once.
+        found: dict[str, Any] = {"probe": await backend.probe(self.linux[p["host"]].runner)}
+        found["checked_at"] = time.time()
+        kind = proxmox_lxc.HOST_KIND
+        await self.write({"op": "put", "kind": kind, "id": p["host"], "data": found})
+        return {}
 
     async def _app_firewall(self, p: dict[str, Any]) -> dict[str, Any]:
         """Open a ufw for the applications this job names (`workloads.host_ufw`)."""
@@ -4504,7 +4541,7 @@ class LiveBackend:
                     names=", ".join(shared_with),
                 )
             )
-        if silent:
+        if silent and wl.state != "removed":  # a kept machine is switched off
             notes.append(
                 tr(
                     "Nothing could be done inside its virtual machine, which did not answer. "

@@ -1743,6 +1743,26 @@
    ],
    "body": []
   },
+  "POST /api/hosts/{host_id}/containers/jobs": {
+   "required": [
+    "path:host_id",
+    "body:net"
+   ],
+   "body": [
+    "host_address",
+    "net",
+    "storage",
+    "template_storage",
+    "vmid_first",
+    "vmid_last"
+   ]
+  },
+  "POST /api/hosts/{host_id}/containers/suggest": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "POST /api/hosts/{host_id}/read": {
    "required": [
     "path:host_id"

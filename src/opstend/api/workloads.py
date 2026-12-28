@@ -1040,6 +1040,8 @@ def routes(
             await containers_api.fresh(rt, result["host"])
         offered = containers_api.runtimes_for(rt, w, result.get("host"))
         result["runtimes"] = offered
+        if result.get("host"):
+            result["containers"] = containers_api.setup_of(rt, result["host"])
         try:
             result["runtime"] = containers_api.chosen_runtime(req.runtime, offered)
         except HTTPException as exc:
@@ -2504,11 +2506,19 @@ def routes(
             [Step(action="workload.network", params=again)],
             s.user,
             reason=sentences(
-                x["text"]
-                for x in isolation_summary(
-                    w,
-                    published=published_names().get(w.id),
-                    beside=bool(entry_ports.notes(rt.store, w.id)),
+                filter(
+                    None,
+                    [
+                        *(
+                            x["text"]
+                            for x in isolation_summary(
+                                w,
+                                published=published_names().get(w.id),
+                                beside=bool(entry_ports.notes(rt.store, w.id)),
+                            )
+                        ),
+                        manager.interruption(w),
+                    ],
                 )
             ),
         )

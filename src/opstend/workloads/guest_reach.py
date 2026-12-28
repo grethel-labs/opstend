@@ -348,7 +348,7 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     here = w.model_copy(update={"runtime": "", "guest": None, "host_id": side.host_id})
     if not through_host(w):
         bind = w.bind(side.address)
-        await _run(side, guest_forward.forward_plan(w, bind, ways, side.dns))
+        await manager.make_forwarders(w, side.runner, bind, ways, side.dns)
         await manager.verify_ingress(here, side.runner, bind, backend_ready=backend_ready)
         return kept
     bind = w.bind(side.address)
