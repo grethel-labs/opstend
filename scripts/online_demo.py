@@ -158,6 +158,7 @@ class Recorder:
             self.read(f"/api/adapter-builds/{i}")
         for node in of("/api/cluster", "nodes"):
             self.read(f"/api/cluster/nodes/{enc(node['id'])}/removal")
+            self.read(f"/api/cluster/nodes/{enc(node['id'])}/port")
             for may in ("true", "false"):
                 self.read(f"/api/cluster/nodes/{enc(node['id'])}/controller?may={may}")
         # The pages of the Applications shop: each program and where it would fit.

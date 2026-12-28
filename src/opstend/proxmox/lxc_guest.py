@@ -67,6 +67,7 @@ from pydantic import (
 
 from opstend.logtext import one_line
 from opstend.proxmox import pct
+from opstend.workloads.isolation import PRIVATE_4, PRIVATE_6
 
 log = logging.getLogger(__name__)
 
@@ -140,6 +141,9 @@ class Failed(RuntimeError):
 # --- the server we run on ----------------------------------------------------------------
 
 
+CORE_STATE = Path("/var/lib/opstend-core-guest")
+
+
 @dataclass
 class Ctx:
     """Everything outside this module that a step touches, so that tests can replace it."""
@@ -147,6 +151,7 @@ class Ctx:
     run: Run
     pve: Path = Path("/etc/pve")
     state: Path = STATE
+    core_state: Path = CORE_STATE  # where `core_guest` notes OpsTend's own guest
     settings_file: Path = SETTINGS_FILE
     audit: Path = AUDIT
     lock_file: Path | None = None
@@ -403,7 +408,8 @@ class Unit(BaseModel):
     allowed: list[str] = Field(default_factory=list, max_length=64)  # programs `exec` may run
     through_proxy: bool = False  # its way out is the application's outbound proxy
     internet: bool = False  # it may reach everything (the outbound proxy; internet egress)
-    direct: list[tuple[str, int]] = Field(default_factory=list, max_length=16)
+    direct: list[tuple[str, int]] = Field(default_factory=list, max_length=64)
+    lan: bool = False  # it may reach the local network (only asked where it has the internet)
 
     @field_validator("name")
     @classmethod
@@ -521,6 +527,7 @@ class Request(BaseModel):
         "fetch",
         "remember",
         "heal",
+        "network",
     ]
     settings: Settings | None = None  # configure
     workload: str = ""
@@ -542,6 +549,13 @@ class Request(BaseModel):
     destination: str = ""  # backup: a folder; restore: the archive's file name
     new_name: str = ""  # restore
     kept: bool = False  # state: the volumes in guests that were taken away without data too
+    lan: bool = False  # network: the application may reach the local network
+    ways: list[tuple[str, int]] = Field(default_factory=list, max_length=64)  # network
+
+    @field_validator("ways")
+    @classmethod
+    def _ways(cls, v: list[tuple[str, int]]) -> list[tuple[str, int]]:
+        return [(str(ipaddress.IPv4Address(a)), int(p)) for a, p in v if 0 < int(p) < 65536]
 
     @field_validator("workload")
     @classmethod
@@ -1366,12 +1380,93 @@ def pick_addresses(ctx: Ctx, settings: Settings, count: int) -> list[str]:
 # --- the firewall of a guest ---------------------------------------------------------------------
 
 
-def firewall_text(*, address: str, host_addresses: list[str], internet: bool) -> str:
+# The rules that end a guest's way out, by their comment: replaced as one when they change.
+NAMESERVER = "OpsTend: name server"
+WAY = "OpsTend: allowed way out"
+THIS_SERVER = "OpsTend: this server"
+LOCAL_NETWORK = "OpsTend: local network"
+WAY_OUT = (NAMESERVER, WAY, THIS_SERVER, LOCAL_NETWORK)
+
+
+def way_out_rules(facts: dict[str, Any]) -> list[dict[str, str]]:
+    """What a guest may reach beyond its application, in order. With the internet its policy
+    lets everything out, so this server and the local network are dropped here (as the
+    isolation table does for Podman), after what it needs of them: the name servers and the
+    ways it was given. `facts` without `server_addresses` come from a node of an older
+    release, which cannot say which addresses are the server's."""
+    ways = [
+        {"type": "out", "action": "ACCEPT", "dest": str(a), "proto": "tcp", "dport": str(n),
+         "comment": WAY}
+        for a, n in facts.get("direct", [])
+    ]  # fmt: skip
+    if not facts.get("internet") or "server_addresses" not in facts:
+        return ways
+    rules = [
+        {"type": "out", "action": "ACCEPT", "dest": a, "proto": proto, "dport": "53",
+         "comment": NAMESERVER}
+        for a in facts.get("nameservers", [])
+        for proto in ("udp", "tcp")
+    ] + ways  # fmt: skip
+    own = [ipaddress.ip_address(a) for a in facts["server_addresses"]]
+    for version in (4, 6):
+        found = [str(a) for a in own if a.version == version]
+        rules += [
+            {"type": "out", "action": "DROP", "dest": ",".join(found[i : i + 4]),
+             "comment": THIS_SERVER}
+            for i in range(0, len(found), 4)
+        ]  # fmt: skip
+    if not facts.get("lan"):
+        rules += [
+            {"type": "out", "action": "DROP", "dest": nets.replace(" ", ""),
+             "comment": LOCAL_NETWORK}
+            for nets in (PRIVATE_4, PRIVATE_6)
+        ]  # fmt: skip
+    return rules
+
+
+def server_addresses(ctx: Ctx, bridge: str) -> list[str]:
+    """Every address of this server's own network cards, and that of OpsTend's own guest
+    on it, which is one of the server's services. Of the link-local ones only the guests'
+    `bridge` has one they can reach."""
+    found = ctx.run(["ip", "-j", "addr", "show"]).out
+    own = set()
+    for path in ctx.core_state.glob("*.json") if ctx.core_state.is_dir() else []:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            if address := json.loads(path.read_text()).get("address"):
+                own.add(str(ipaddress.ip_address(address)))
+    return sorted(
+        own
+        | {
+            str(a["local"])
+            for card in json.loads(found or "[]")
+            if card.get("ifname") != "lo"
+            for a in card.get("addr_info", [])
+            if a.get("local")
+            and (card.get("ifname") == bridge or not ipaddress.ip_address(a["local"]).is_link_local)
+        }
+    )
+
+
+def _rule_line(rule: dict[str, str]) -> str:
+    words = [rule["type"].upper(), rule["action"], "-dest", rule["dest"]]
+    if rule.get("proto"):
+        words += ["-p", rule["proto"], "-dport", rule["dport"]]
+    return " ".join([*words, "-log", "nolog"])
+
+
+def firewall_text(
+    *, address: str, host_addresses: list[str], internet: bool, facts: dict[str, Any] | None = None
+) -> str:
     """The firewall file a guest starts with: closed. Nothing comes in but from this
     server (checks, the wait for the outbound proxy) and nothing goes out unless the guest
     is the one that has the way out. The rules of its application are made right after by
     OpsTend through the Proxmox API (`firewall_job`), which replaces them."""
     rules = [f"IN ACCEPT -source {source} -log nolog" for source in host_addresses]
+    if internet and facts:
+        # Closed to this server and the local network from its first start on.
+        own = [*facts.get("peers", []), *([facts["proxy"]] if facts.get("proxy") else [])]
+        rules += [f"OUT ACCEPT -dest {a} -log nolog" for a in own]
+        rules += [_rule_line(r) for r in way_out_rules(facts)]
     return "\n".join(
         [
             "[OPTIONS]",
@@ -1850,7 +1945,6 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     peer_addresses = sorted(a for n, a in plan_peers(peers, unit) if a != address)
     # Closed to begin with; the rules of its application come next, from OpsTend, through
     # the Proxmox API (what the backend does with `firewall`, below).
-    fw = firewall_text(address=address, host_addresses=host_addresses, internet=unit.internet)
     firewall = {
         "address": address,
         "peers": peer_addresses,
@@ -1860,7 +1954,13 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
         "internet": unit.internet,
         "ports": [{"port": p.port, "protocol": p.protocol} for p in unit.ports if p.open],
         "direct": [[a, n] for a, n in unit.direct],
+        "lan": unit.lan,
+        "nameservers": settings.net.nameservers,
+        "server_addresses": server_addresses(ctx, settings.net.bridge),
     }
+    fw = firewall_text(
+        address=address, host_addresses=host_addresses, internet=unit.internet, facts=firewall
+    )
     _write(ctx.fw(vmid), fw, 0o640)
     meta = {
         "vmid": vmid,
@@ -2281,6 +2381,28 @@ def destroy(ctx: Ctx, req: Request) -> dict[str, Any]:
     return {"removed": removed}
 
 
+def network(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """What the firewall of each container of an application is made from, as it is now:
+    for containers that were made before the rules were as today. Changes nothing."""
+    settings = read_settings(ctx)
+    members = pool_members(ctx)
+    own = server_addresses(ctx, settings.net.bridge)
+    units = {}
+    for m in all_meta(ctx):
+        if m.get("workload") != req.workload or m.get("replaced") or int(m["vmid"]) not in members:
+            continue
+        facts = {
+            **m["firewall"],
+            "address": m["address"],
+            "direct": [[a, n] for a, n in req.ways],
+            "lan": req.lan,
+            "nameservers": settings.net.nameservers,
+            "server_addresses": own,
+        }
+        units[m["unit"]] = {"vmid": int(m["vmid"]), "firewall": facts}
+    return {"units": units, "node": ctx.node}
+
+
 def state(ctx: Ctx, req: Request) -> dict[str, Any]:
     members = pool_members(ctx)
     out = []
@@ -2671,6 +2793,7 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         "fetch": fetch, "remember": remember, "heal": heal,
         "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
+        "network": network,
     }  # fmt: skip
     with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():
         return handlers[req.action](ctx, req)

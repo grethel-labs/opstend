@@ -71,6 +71,7 @@ from opstend.cluster import (
     follow,
     guest_probe,
     lent_votes,
+    moved,
     own_address,
     placement,
     quorum,
@@ -194,6 +195,7 @@ from opstend.workloads import (
     fence,
     guest_door,
     guest_images,
+    guest_network,
     guest_reach,
     guests,
     holdback,
@@ -281,6 +283,7 @@ FEATURES = [
     refile.FEATURE,
     entry_forward.FEATURE,
     entry_hostside.UDP_GUARD,
+    entry_forward.LOOK_FEATURE,
     entry_guard.FEATURE,
     quorum.FEATURE,
     PROGRAMS_FEATURE,
@@ -489,6 +492,16 @@ class Runtime:
         self.doors = guest_door.Doors()
         self.own_address_note: dict[str, str] = {}  # cluster.own_address
         self.own_moved: tuple[str, float] = ("", 0.0)  # cluster.follow.own: what, since
+        # cluster.moved: what a moved node was told; on the leader what was reported
+        # (address, first, last) and why a node is not followed (why, address, when);
+        # the search's times.
+        self.moved_note: dict[str, str] = {}
+        self.moved_reports: dict[str, tuple[str, float, float]] = {}
+        self.moved_why: dict[str, tuple[str, str, float]] = {}
+        self.moved_deciding = asyncio.Lock()
+        self.rebinding = asyncio.Lock()  # cluster.follow: the applications to set up again
+        self.moved_lost = 0.0
+        self.moved_searched = float("-inf")  # never: also right after a start
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
@@ -711,6 +724,7 @@ class Runtime:
         self._tasks: list[asyncio.Task[Any]] = []
         # application -> (what was wanted, when to look again, failures in a row)
         self._guest_healed: dict[str, tuple[float, int]] = {}
+        self._guest_network: dict[str, tuple[float, int]] = {}
         self._guest_fit: dict[str, tuple[set[tuple[str, str, int]] | None, float, int]] = {}
         self.started_at = datetime.now(UTC)
         self.engine.on_change(
@@ -1270,7 +1284,7 @@ class Runtime:
     async def _forward_indexed(self, path: str, body: dict[str, Any]) -> tuple[Any, int | None]:
         """Send a write or heartbeat to the current leader over mutual TLS."""
         leader = self.raft.leader_id
-        peers = json.loads(self.store.meta("peers") or "{}")
+        peers = moved.peers(self)
         if not leader or leader not in peers or self.identity is None:
             raise NotLeader(leader)
         async with httpx.AsyncClient(verify=self.identity.client_context(leader), timeout=10) as c:
@@ -1367,6 +1381,7 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._retract_entry, 5.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_ports, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._heal_guest_images, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_networks, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
         self._tasks.append(asyncio.create_task(self._loop(self.builds.recover, 15.0)))
@@ -1399,6 +1414,14 @@ class Runtime:
             self._tasks.append(asyncio.create_task(self._loop(self._collect, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.tick, self), 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(partial(follow.own, self), 60.0)))
+            again = partial(follow.rebind, self)
+            self._tasks.append(asyncio.create_task(self._loop(again, 20.0)))
+            look = partial(moved.tick, self)
+            self._tasks.append(
+                asyncio.create_task(
+                    self._loop(look, moved.EVERY, leader_only=False, without_leader=True)
+                )
+            )
             self._tasks.append(
                 asyncio.create_task(self._loop(self._collect_own, 60.0, leader_only=False))
             )
@@ -1511,10 +1534,7 @@ class Runtime:
         """Followers report to the leader; the leader refreshes the peer list for Raft."""
         while True:
             try:
-                peers = {
-                    **json.loads(self.store.meta("peers") or "{}"),
-                    **self.config.cluster.peers,
-                }
+                peers = moved.peers(self)
                 if isinstance(self.raft.transport, HttpTransport):
                     self.raft.transport.peers = peers
                 # Nodes that live from views are not part of the consensus.
@@ -3515,6 +3535,34 @@ class Runtime:
         await entry_ports.keep_note(self.store, self.write, workload_id, [*hint, *said])
         return off, said
 
+    async def _fit_guest_networks(self) -> None:
+        """The way out of Proxmox containers, as their network rules say (`guest_network`).
+        A node of an older release cannot be asked yet: tried again, and only logged."""
+        if self.demo:
+            return
+        busy = (
+            WorkloadState.DEPLOYING,
+            WorkloadState.UPDATING,
+            WorkloadState.MOVING,
+            WorkloadState.RESTORING,
+        )
+        for doc in self.store.list("workload"):
+            state = doc.get("state")
+            if doc.get("runtime") != "proxmox-lxc" or state in (*entry_service.GONE, *busy):
+                continue
+            wid = str(doc["id"])
+            again, failed = self._guest_network.get(wid, (0.0, 0))
+            now = time.monotonic()
+            if now < again:
+                continue
+            try:
+                runner = self.entry_ctx().runner(str(doc.get("host_id") or ""))
+                await guest_network.apply(self.store, self.write, runner, wid)
+                self._guest_network[wid] = (now + 600, 0)
+            except Exception as exc:
+                log.info("the way out of the containers of %s is not set yet: %s", wid, exc)
+                self._guest_network[wid] = (now + min(60 * 2**failed, 900), failed + 1)
+
     async def _fit_guest_ports(self) -> None:
         """The net below publishing: containers from before an update, or changed by hand.
         A failure waits longer each time, up to a quarter of an hour."""
@@ -4316,6 +4364,7 @@ class Runtime:
         if not scope:
             return
         self._tell_reach()
+        own_address.report(self)
         snapshot = await self.integrations.collect_own()
         me = self.store.get("node", self.config.node.id) or {}
         labels = me.get("labels", self.config.node.labels)

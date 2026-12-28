@@ -1918,7 +1918,7 @@ async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> li
     """Give a host its TCP and UDP forwards and read back what its table holds."""
     res = await ctx.runner(host_id).run(
         [OPSTEND, "entry-forward-apply"],
-        input_data=forward.Forwards(forwards=wanted).model_dump_json().encode(),
+        input_data=forward.given(wanted).encode(),
         check=False,
         timeout=120,
     )
@@ -1938,6 +1938,45 @@ async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> li
             )
         )
     return holds
+
+
+async def out_of_reach(
+    ctx: Ctx, pub: Publication, asked: dict[str, list[str]] | None = None
+) -> str:
+    """Why this forwarded port does not answer from the local network of an entry's host
+    ("" where it does, or where the host cannot tell). `asked`: what the hosts said
+    already, so that a round asks each only once."""
+    asked = {} if asked is None else asked
+    if not ctx.live or pub.protocol == "http":
+        return ""
+    want = desired(ctx.store, ctx.adapters())
+    nodes = {n.get("host_id"): n for n in ctx.store.list("node")}
+    for host_id, forwards in sorted(want.forwards.items()):
+        if forward.LOOK_FEATURE not in (nodes.get(host_id) or {}).get("features", []):
+            continue
+        if host_id not in asked:
+            try:
+                res = await ctx.runner(host_id).run(
+                    [OPSTEND, "entry-forward-apply"],
+                    input_data=forward.given(forwards, look=True).encode(),
+                    check=False,
+                    timeout=60,
+                )
+                asked[host_id] = json.loads(res.stdout)["bridged"] if res.code == 0 else []
+            except Exception as exc:  # a host that does not answer is named elsewhere
+                log.info("could not ask %s how it forwards: %s", host_id, exc)
+                asked[host_id] = []
+        if f"{pub.protocol} {pub.public_port}" in asked[host_id]:
+            return tr(
+                "From the local network of {host}, {protocol} port {port} does not answer: "
+                "{host} has its address on a bridge and filters bridged traffic "
+                "(br_netfilter, as the Proxmox firewall needs it), so what it forwards "
+                "within that network is lost. Through the VPN it answers.",
+                host=name_of(ctx.store, host_id),
+                protocol=pub.protocol.upper(),
+                port=pub.public_port,
+            )
+    return ""
 
 
 _SYNCING: weakref.WeakKeyDictionary[Store, asyncio.Lock] = weakref.WeakKeyDictionary()
@@ -3232,9 +3271,13 @@ async def _note_silent_target(ctx: Ctx, publication_id: str, result: dict[str, A
     connection. It stays published: the application may only be starting."""
     doc = ctx.store.get("publication", publication_id)
     found = entries(ctx.store, ctx.adapters())
-    if not found or not doc or doc.get("protocol") != "tcp":
+    if not found or not doc or doc.get("protocol") not in ("tcp", "udp"):
         return
     pub = Publication.model_validate(doc)
+    if lost := await out_of_reach(ctx, pub):
+        result["note"] = " ".join(filter(None, [result.get("note"), lost]))
+    if pub.protocol != "tcp":
+        return
     reached, why = await reach(ctx, found[0], pub)
     if reached is False:
         silent = _cannot_reach(why, pub.target)
@@ -3596,6 +3639,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
     if only is None:
         await note_versions(ctx, found)
     counts = await new_requests(ctx)
+    asked: dict[str, list[str]] = {}  # entry hosts, how they forward
     reached = (
         await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol != "udp"])
         if found
@@ -3643,6 +3687,8 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                     status.error = tr("The entry's host does not forward this port.")
                 elif status.target_reached is False:
                     status.error = _cannot_reach(status.target_unreached, pub.target)
+                status.note = await out_of_reach(ctx, pub, asked)
+                status.remember_texts("note")
                 problem = desired(ctx.store, adapters).problems.get(pub.id)
                 if problem:
                     status.error = problem

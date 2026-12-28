@@ -197,6 +197,7 @@ RESTRICTED_MAY = (
     "/cluster/web-certificate/sign",  # only the names written down for it
     "/cluster/web-certificate/key",  # refused to anyone without a vote
     "/cluster/boot-question",  # about its own machine only (see workloads.bootgate)
+    "/cluster/moved",  # where it is reached, itself only (see moved)
 )
 
 

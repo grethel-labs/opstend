@@ -397,6 +397,27 @@ router.
 A running application in the machine is set up again by the same job where it still listens on the old address only; a stopped one has to be deployed again before it starts.
 For a fleet of one node the old address must have been gone and the new one there, on the card the default route leaves by, for three minutes; its applications’ own addresses never count. An address you write into its configuration becomes a job you approve.
 
+**A node's address changed** (a new router, for example). A node that finds its address on
+none of its interfaces tells the others. It is followed once a connection to the new address
+answers with its own certificate, the old one no longer does, and that stayed so for three
+minutes: within the same network by itself (**Follow a machine's new address**), otherwise a
+person approves the job. Several nodes are one job. Where so many moved that no node leads,
+a node that reaches no other looks for them on the cluster port of its own private network
+(at most a /22; switch off with `cluster.search_moved_nodes: false`). What the search cannot
+find, say on one machine as root: `opstend node-address <node> <address>`. An address
+written as a name is left alone, and IPv6 addresses are not followed. Check the firewall of
+Proxmox VE, your router's rules and the web certificate yourself: their own pages and jobs
+do that.
+
+Applications that listen on the machine's address are then set up again, each by a job of its
+own, so that one that fails holds up no other. A failed one is tried three times; after that,
+deploy it again on its page. The same holds for a fleet of one node. Services your applications
+use, the public entry and the Directory's names follow the new address. An address you typed
+yourself (in a setting of an application or as the target of a publication) stays as you wrote
+it.
+Those applications the job named run with its approval. One that had already failed, or that was installed after the approval, gets a job that waits for you. So does one whose settings, or
+anything else in its record that setting it up takes over, changed after the approval.
+
 Refused for now: a move into a virtual machine for a published application, a UDP port in
 use, or an application that other applications reach directly or as a service (or that
 reaches them directly); into a libvirt machine also with an address of its own, or where

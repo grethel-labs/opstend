@@ -131,6 +131,7 @@ class Host:
             run=self.run,
             pve=tmp / "pve",
             state=tmp / "state",
+            core_state=tmp / "core",
             settings_file=tmp / "lxc-guests.json",
             audit=tmp / "audit.log",
             now=lambda: 1_800_000_000.0,
@@ -186,6 +187,12 @@ class Host:
         elif prog == "lxc-attach":
             self.attach.append(argv)
             out = g.Out(0, "result", "")
+        elif prog == "ip" and "addr" in argv:
+            out = g.Out(0, json.dumps([
+                {"ifname": "lo", "addr_info": [{"local": "127.0.0.1"}]},
+                {"ifname": "vmbr0", "addr_info": [{"local": "192.0.2.2"}, {"local": "fe80::1"}]},
+                {"ifname": "veth1", "addr_info": [{"local": "fe80::2"}]},
+            ]))  # fmt: skip
         elif prog == "ip":
             out = g.Out(0, '[{"gateway": "192.0.2.1", "dev": "vmbr0"}]')
         if check and out.code != 0:
@@ -743,6 +750,19 @@ def test_the_firewall_of_a_guest_drops_by_default(host: Host):
     assert facts["ports"] == [{"port": 8444, "protocol": "tcp"}]
     open_text = (host.tmp / "pve" / "firewall" / f"{egress['vmid']}.fw").read_text()
     assert "policy_out: ACCEPT" in open_text
+
+
+def test_a_container_made_before_is_told_about_the_server_and_the_network(host: Host):
+    deploy(host, unit(internet=True))
+    host.ctx.core_state.mkdir()
+    (host.ctx.core_state / "1.json").write_text('{"address": "192.0.2.9"}')
+    req = g.Request(action="network", workload="app", lan=False, ways=[("192.0.2.50", 636)])
+    (found,) = g.handle(req, host.ctx)["units"].values()
+    facts = found["firewall"]
+    # OpsTend's own guest with them, not the loopback.
+    assert facts["server_addresses"] == ["192.0.2.2", "192.0.2.9", "fe80::1"]
+    assert facts["direct"] == [["192.0.2.50", 636]] and facts["lan"] is False
+    assert [r["action"] for r in g.way_out_rules(facts)][-3:] == ["DROP", "DROP", "DROP"]
 
 
 def test_the_outbound_proxy_starts_first_and_is_waited_for(host: Host):

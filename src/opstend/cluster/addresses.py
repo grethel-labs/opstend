@@ -7,7 +7,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -49,16 +49,26 @@ def _inside(value: Any) -> Iterable[str]:
             yield from _inside(one)
 
 
-def taken(store: Any, node_id: str, *, gateway: str = "", dns: Iterable[str] = ()) -> set[str]:
+def taken(
+    store: Any,
+    node_id: str,
+    *,
+    gateway: str = "",
+    dns: Iterable[str] = (),
+    gone: Collection[str] = (),
+) -> set[str]:
     """Addresses the node `node_id` must never be pointed at: everything else the fleet
-    knows of, and the gateway and DNS servers its server uses."""
+    knows of, and the gateway and DNS servers its server uses. `gone`: nodes proven to
+    have moved, whose recorded addresses are free again."""
     nodes = store.list("node")
     own = next((n.get("host_id") for n in nodes if n["id"] == node_id), None)
     found = {a for a in (gateway, *dns) if a}
-    found.update(str(n.get("address") or "") for n in nodes if n["id"] != node_id)
+    left = {node_id, *gone}
+    found.update(str(n.get("address") or "") for n in nodes if n["id"] not in left)
     peers: dict[str, str] = json.loads(store.meta("peers") or "{}")
-    found.update(urlsplit(url).hostname or "" for n, url in peers.items() if n != node_id)
-    found.update(str(h.get("address") or "") for h in store.list("host") if h["id"] != own)
+    found.update(urlsplit(url).hostname or "" for n, url in peers.items() if n not in left)
+    hosts = {own, *(n.get("host_id") for n in nodes if n["id"] in gone)}
+    found.update(str(h.get("address") or "") for h in store.list("host") if h["id"] not in hosts)
     for kind in _WHOLE:
         found.update(_inside(store.list(kind)))
     return found - {""}
