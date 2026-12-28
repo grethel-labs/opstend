@@ -21,11 +21,13 @@ def _group(
     }
 
 
-def found(host_id: str, ours: bool = False) -> dict[str, Any]:
+def found(host_id: str, switched: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "format": 1,
         "systemd": True,
-        "ours": ours,
+        "ours": bool((switched or {}).get("on")),
+        "early": bool((switched or {}).get("early")),
+        "about": {"soft": 6, "hard": 2},
         "earlyoom": {"installed": False, "settings": None},
         # One machine has a setup of its own, which OpsTend leaves alone.
         "writers": ["/etc/systemd/system/vm-priorities.service"]

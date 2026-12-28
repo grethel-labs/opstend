@@ -8,7 +8,7 @@ without OpsTend:
     rm /etc/systemd/system/earlyoom.service.d/opstend.conf /etc/opstend/memory-guard-early.json
     systemctl daemon-reload && systemctl restart earlyoom   # or: disable --now earlyoom
 
-`plan` is also used by the controller, to say beforehand at about how much it will act.
+`inspect.plan` decides the levels.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.memory_guard import inspect
+from opstend.memory_guard.inspect import plan
 from opstend.workloads import hostprep
 
 DROP_IN = "etc/systemd/system/earlyoom.service.d/opstend.conf"
@@ -35,24 +36,6 @@ SYSTEMCTL = "/usr/bin/systemctl"
 
 Run = Callable[[list[str]], str | None]
 Install = Callable[[list[str]], str]
-
-
-def plan(
-    total_mb: int, available_mb: int, anon_mb: int, version: tuple[int, ...] | None
-) -> dict[str, Any]:
-    """The percentages that come closest to the design's levels on this host now.
-
-    From 1.8 on, earlyoom measures against available plus anonymous memory, not against
-    all of it: graphics memory and cache are not in there. `version` None: not installed
-    yet, taken for a current one."""
-    of = total_mb if version and version < (1, 8) else max(available_mb + anon_mb, 1)
-    soft = min(max(max(total_mb * 5 / 100, 2048) * 100 / of, 5.0), 10.0)
-    hard = min(max(max(total_mb * 2 / 100, 1024) * 100 / of, 2.0), soft / 2)
-    soft, hard = round(soft, 1), round(hard, 1)
-    return {
-        "soft_pct": soft, "hard_pct": hard,
-        "soft_mb": int(of * soft / 100), "hard_mb": int(of * hard / 100),
-    }  # fmt: skip
 
 
 def binary(root: Path) -> str:

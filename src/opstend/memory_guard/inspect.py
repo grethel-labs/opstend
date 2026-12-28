@@ -88,12 +88,44 @@ def _earlyoom(root: Path) -> dict[str, Any]:
     return {"installed": installed, "settings": settings}
 
 
+def plan(
+    total_mb: int, available_mb: int, anon_mb: int, version: tuple[int, ...] | None
+) -> dict[str, Any]:
+    """The percentages that come closest to the design's levels on this host now.
+
+    From 1.8 on, earlyoom measures against available plus anonymous memory, not against
+    all of it: graphics memory and cache are not in there. `version` None: not installed
+    yet, taken for a current one."""
+    of = total_mb if version and version < (1, 8) else max(available_mb + anon_mb, 1)
+    soft = min(max(max(total_mb * 5 / 100, 2048) * 100 / of, 5.0), 10.0)
+    hard = min(max(max(total_mb * 2 / 100, 1024) * 100 / of, 2.0), soft / 2)
+    soft, hard = round(soft, 1), round(hard, 1)
+    return {
+        "soft_pct": soft, "hard_pct": hard,
+        "soft_mb": int(of * soft / 100), "hard_mb": int(of * hard / 100),
+    }  # fmt: skip
+
+
+def _about(root: Path) -> dict[str, int] | None:
+    """At about how many GB earlyoom would be told to act here, asked and ending."""
+    text = _read(root / "proc/meminfo") or ""
+    kib = {k: int(v) for k, v in re.findall(r"^(\w+):\s+(\d+) kB", text, re.MULTILINE)}
+    if not {"MemTotal", "MemAvailable", "AnonPages"} <= kib.keys():
+        return None
+    found = plan(
+        kib["MemTotal"] // 1024, kib["MemAvailable"] // 1024, kib["AnonPages"] // 1024, None
+    )
+    return {k: max(1, round(found[f"{k}_mb"] / 1024)) for k in ("soft", "hard")}
+
+
 def tuned(settings: str | None) -> bool:
     return bool(TUNED.search(settings or ""))
 
 
 def inspect(root: Path = Path("/")) -> dict[str, Any]:
+    about = _about(root)
     return {
+        **({"about": about} if about else {}),
         "format": 1,
         # OpsTend's own order is switched on here.
         "systemd": (root / "run/systemd/system").is_dir(),

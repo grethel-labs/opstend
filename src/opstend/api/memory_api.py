@@ -51,7 +51,14 @@ def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
     ours = bool(found.get("ours"))
     tuned = (found.get("earlyoom") or {}).get("settings") or ""
     taken = bool(found.get("writers")) or own_setup(tuned)
-    return {**found, "ours": ours, "can": ours or (bool(found.get("systemd")) and not taken)}
+    early = bool(found.get("early"))
+    return {
+        **found,
+        "ours": ours,
+        "can": ours or (bool(found.get("systemd")) and not taken),
+        "early": early,
+        "can_early": ours and (early or not own_setup(tuned)),
+    }
 
 
 def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
@@ -83,7 +90,7 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                     )
                 )
             found = (
-                demo.found(host_id, bool((switched or {}).get("on")))
+                demo.found(host_id, switched or {})
                 if rt.demo
                 else await facts_of(rt, host_id, INSPECT)
             )

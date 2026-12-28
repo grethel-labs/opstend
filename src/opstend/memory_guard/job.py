@@ -57,6 +57,38 @@ async def switch(runner: Any, store: Any, on: bool, name: str) -> dict[str, Any]
     return config
 
 
+async def early_guard(runner: Any, on: bool, name: str) -> dict[str, Any] | None:
+    """earlyoom on or off, where the order is on. Returns its levels, None once it is off."""
+    # "config": null makes a version that does not know "early" refuse the request.
+    request = {"on": True, "config": None, "early": on}
+    try:
+        done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=3900)
+    except (PermissionError, RuntimeError) as exc:  # an earlier version refuses it
+        raise JobError(
+            tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
+        ) from exc
+    answer = dict(json.loads(done.stdout.strip().splitlines()[-1]))
+    if refused := str(answer.pop("refused")):
+        raise JobError(early_refusal(refused))
+    return answer if on else None
+
+
+def early_refusal(reason: str) -> str:
+    said = {
+        "off": tr("Nothing was changed: OpsTend's order has to be set on this machine first."),
+        "guard": tr(
+            "Nothing was changed: another program already ends processes when memory runs "
+            "short here (systemd-oomd or nohang). Two of them would end twice."
+        ),
+        "earlyoom": refusal("earlyoom"),
+        "package": tr(
+            "earlyoom could not be installed on this machine. OpsTend's order stays as it is."
+        ),
+        "busy": tr("Another program is installing packages on this machine. Try again in a while."),
+    }
+    return said.get(reason) or tr("earlyoom could not be started; its settings are as before.")
+
+
 def _changed(before: dict[str, Any], now: dict[str, Any]) -> list[str]:
     def classes(config: dict[str, Any]) -> dict[str, int]:
         return {**dict(config["tags"]), **config["names"], **dict(config["prefixes"])}
@@ -93,16 +125,21 @@ async def keep(
         elif not refused:
             changed = {"changed": _changed(doc["config"], config)}
             record("opstend", "host.memory_guard.classes", doc["id"], detail=changed)
-            await write(switched(doc["id"], True, config))
+            await write(switched(doc["id"], True, config, doc.get("early")))
 
 
-def switched(host_id: str, on: bool, config: dict[str, Any] | None) -> dict[str, Any]:
+def switched(
+    host_id: str,
+    on: bool,
+    config: dict[str, Any] | None,
+    early: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """The replicated write of what a host has now: every node knows it, so a new leader
     goes on where the old one was."""
-    data = {"id": host_id, "on": on, "at": time.time(), "config": config}
+    data = {"id": host_id, "on": on, "at": time.time(), "config": config, "early": early}
     return {"op": "put", "kind": SWITCHED, "id": host_id, "data": data}
 
 
-async def is_on(runner: Any) -> bool:
+async def is_on(runner: Any, what: str = "ours") -> bool:
     done = await runner.run([*COMMAND, "--inspect"], check=False, timeout=60)
-    return bool(json.loads(done.stdout)["ours"])
+    return bool(json.loads(done.stdout)[what])
