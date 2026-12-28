@@ -72,7 +72,7 @@ class Fleet:
             moved_deciding=asyncio.Lock(),
             rebinding=asyncio.Lock(),
             moved_lost=0.0,
-            moved_searched=0.0,
+            moved_searched=float("-inf"),
         )
 
         async def proven(rt, node_id, address):
@@ -616,6 +616,8 @@ async def test_a_node_without_leader_and_peers_searches_after_a_while(fleet, mon
     monkeypatch.setattr(moved, "_open_port", open_port)
     monkeypatch.setattr(moved.guest_door, "_gets_through", gets_through)
     f.rt.raft.leader_heard_at = lambda: float("-inf")
+    clock = SimpleNamespace(monotonic=lambda: moved.LOST + 80.0, time=time.time)  # less than PAUSE
+    monkeypatch.setattr(moved, "time", clock)
     shown = [(A, 24, "eth0")]
     await moved._search_when_lost(f.rt, shown)
     assert opened == []  # not at once

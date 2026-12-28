@@ -498,7 +498,7 @@ class Runtime:
         self.moved_deciding = asyncio.Lock()
         self.rebinding = asyncio.Lock()  # cluster.follow: the applications to set up again
         self.moved_lost = 0.0
-        self.moved_searched = 0.0
+        self.moved_searched = float("-inf")  # never: also right after a start
         self.probing: set[str] = set()  # machines an address is tried for (guest_probe)
         joined = self.identity.membership() if self.identity is not None else {}
         voters = config.cluster.voters or list(joined.get("voters") or [config.node.id])
