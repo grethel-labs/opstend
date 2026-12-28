@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from opstend import agent_rules
 from opstend.adapters.runner import Result
 from opstend.core.jobs import PERSON, Context, JobError, JobState
 from opstend.proxmox import (
@@ -62,6 +63,7 @@ class Agent:
         self.requests: list[dict[str, Any]] = []
         self.down = False
         self.on_arm: list[Any] = []
+        self.ahead = 0.0  # how far the host's clock is ahead of OpsTend's, in seconds
         self.sockets = ""  # what `ss -Htulnp` prints
         self.links = "[]"  # `ip -j -4 addr`
         self.route = "[]"  # `ip -j -4 route show default`
@@ -75,6 +77,8 @@ class Agent:
     async def run(self, argv, check=True, input_data=None, timeout=None, **kw):
         if self.down:
             raise OSError("no route to host")
+        if argv[0] != OPSTEND:  # what the real agent lets through, and nothing else
+            agent_rules.check(argv[0], list(argv[1:]))
         if argv == ["cat", "/proc/loadavg"]:
             return Result(argv, 0, "0.1 0.1 0.1 1/100 1\n", "")
         if argv[0] == "ss":
@@ -91,13 +95,22 @@ class Agent:
         return Result(argv, 0, json.dumps(answer), "")
 
 
-def world(tmp_path, agent_on_node: bool = True):
-    fake = FakePve(nodes=("cn-1",), guests={9740: "lxc"})
+def world(tmp_path, agent_on_node: bool = True, nodes: tuple[str, ...] = ("cn-1",)):
+    fake = FakePve(nodes=nodes, guests={9740: "lxc"})
     agent = Agent(tmp_path)
+    agents = {"linux:cn-1": agent}
+    for name in nodes[1:]:
+        (tmp_path / name).mkdir()
+        agents[f"linux:{name}"] = Agent(tmp_path / name)
     hosts = [
         {"id": "pve:home:node:cn-1", "platform": "proxmox", "address": "192.0.2.2"},
         {"id": "linux:cn-1", "platform": "linux", "address": "192.0.2.2"},
     ]
+    for number, name in enumerate(nodes[1:], 3):
+        hosts.append(
+            {"id": f"pve:home:node:{name}", "platform": "proxmox", "address": f"192.0.2.{number}"}
+        )
+        hosts.append({"id": f"linux:{name}", "platform": "linux", "address": f"192.0.2.{number}"})
     pve = fake.client()
     fake.level("/nodes/cn-1/firewall").options["log_level_in"] = "nolog"
     node = SimpleNamespace(
@@ -111,7 +124,7 @@ def world(tmp_path, agent_on_node: bool = True):
         ),
         machines={"linux:cn-1": object()} if agent_on_node else {},
         proxmox_adapter=lambda c: pve if c == CLUSTER else None,
-        host_runner=lambda h: agent if agent_on_node and h == "linux:cn-1" else None,
+        host_runner=lambda h: agents.get(h) if agent_on_node else None,
         fleet=lambda: SimpleNamespace(nodes=lambda: [node]),
         load_vpn=lambda: None,
     )
@@ -122,10 +135,11 @@ def world(tmp_path, agent_on_node: bool = True):
 
 
 def dropped(agent: Agent, src: str, dport: int) -> None:
-    """The firewall logs a dropped packet (Proxmox's format), now."""
-    from datetime import datetime
+    """The firewall logs a dropped packet (Proxmox's format), now by the host's clock."""
+    from datetime import datetime, timedelta
 
-    at = datetime.now().astimezone().strftime("%d/%b/%Y:%H:%M:%S %z")
+    now = datetime.now().astimezone() + timedelta(seconds=agent.ahead)
+    at = now.strftime("%d/%b/%Y:%H:%M:%S %z")
     with agent.guard.log.open("a") as log:
         log.write(f"0 6 PVEFW-HOST-IN {at} policy DROP: IN=vmbr0 SRC={src} "
                   f"DST=192.0.2.2 LEN=60 PROTO=TCP SPT=40000 DPT={dport} SYN\n")  # fmt: skip
@@ -304,7 +318,7 @@ async def test_an_enabling_the_readback_does_not_confirm_is_taken_back_before_co
     monkeypatch.setattr(firewall, "read_level", lost_a_rule)
     with pytest.raises(JobError, match="taken back"):
         await action.run(step.params, ctx)
-    assert [r["op"] for r in agent.requests] == ["arm", "restore"]
+    assert [r["op"] for r in agent.requests] == ["drops", "arm", "restore"]
     monkeypatch.setattr(firewall, "read_level", real)
     level = await firewall.read_level(fake.client(), Place("cluster"))
     assert level.options == {} and level.rules == []
@@ -512,12 +526,112 @@ async def test_the_watch_takes_back_an_enabling_that_drops_somebody_who_must_get
     agent.run = run  # type: ignore[method-assign]
     with pytest.raises(JobError, match=r"198\.51\.100\.7 → tcp/22"):
         await action.run(step.params, ctx)
-    assert logged == ["info"]  # the drops were logged while watched
-    assert [r["op"] for r in agent.requests] == ["arm", "drops", "restore"]
+    assert logged == ["info", "info"]  # logged when first read and while watched
+    assert [r["op"] for r in agent.requests] == ["drops", "arm", "drops", "restore"]
     level = await firewall.read_level(fake.client(), Place("cluster"))
     assert level.options == {} and level.rules == []
     # The node's log is as it was, although the job failed.
     assert fake.level("/nodes/cn-1/firewall").options == {"log_level_in": "nolog"}
+
+
+def on_enabling(monkeypatch, then) -> None:
+    """Call `then` right after the firewall was turned on, before the watch looks."""
+    real = firewall_job.apply
+
+    async def apply(*args, **kwargs):
+        await real(*args, **kwargs)
+        then()
+
+    monkeypatch.setattr(firewall_job, "apply", apply)
+
+
+@pytest.mark.parametrize("ahead", [-3600, -2, 0, 3600])
+async def test_a_drop_counts_whatever_the_hosts_clock_says(tmp_path, monkeypatch, ahead):
+    """The log carries the host's clock; OpsTend's may differ from it."""
+    _fake, agent, rt, action = world(tmp_path)
+    agent.ahead = ahead
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    action.watch_seconds = 0
+    on_enabling(monkeypatch, lambda: dropped(agent, "198.51.100.7", 22))
+    with pytest.raises(JobError, match=r"198\.51\.100\.7 → tcp/22"):
+        await action.run(step.params, ctx)
+
+
+async def test_a_clock_set_back_during_the_watch_does_not_blind_it(tmp_path, monkeypatch):
+    _fake, agent, rt, action = world(tmp_path)
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    action.watch_seconds = 0
+
+    def set_back_and_drop() -> None:
+        agent.ahead = -3600
+        dropped(agent, "198.51.100.7", 22)
+
+    on_enabling(monkeypatch, set_back_and_drop)
+    with pytest.raises(JobError, match=r"198\.51\.100\.7 → tcp/22"):
+        await action.run(step.params, ctx)
+
+
+async def test_a_drop_on_another_node_of_the_cluster_counts(tmp_path, monkeypatch):
+    _fake, _agent, rt, action = world(tmp_path, nodes=("cn-1", "cn-2"))
+    other = rt.host_runner("linux:cn-2")
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    on_enabling(monkeypatch, lambda: dropped(other, "198.51.100.7", 22))
+    with pytest.raises(JobError, match=r"198\.51\.100\.7 → tcp/22"):
+        await action.run(step.params, ctx)
+
+
+async def test_without_the_log_of_a_node_nothing_is_turned_on(tmp_path):
+    fake, agent, rt, action = world(tmp_path, nodes=("cn-1", "cn-2"))
+    other = rt.host_runner("linux:cn-2")
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+
+    def no_log() -> list:
+        raise PermissionError("pve-firewall.log")
+
+    real = other.run
+
+    async def run(argv, **kw):
+        if argv == [OPSTEND, "proxmox-firewall"] and json.loads(kw["input_data"])["op"] == "drops":
+            return Result(argv, 1, "", "PermissionError: pve-firewall.log")
+        return await real(argv, **kw)
+
+    other.run = run  # type: ignore[method-assign]
+    with pytest.raises(JobError, match="firewall log of cn-2 could not be read"):
+        await action.run(step.params, ctx)
+    assert [r["op"] for r in agent.requests] == ["drops"]  # not even armed
+    assert "enable" not in (await firewall.read_level(fake.client(), Place("cluster"))).options
+
+
+def test_a_rotation_during_the_watch_takes_no_line_away(tmp_path):
+    agent = Agent(tmp_path)
+    dropped(agent, "203.0.113.1", 1)
+    held = agent.guard.drops(0.0)
+    dropped(agent, "203.0.113.1", 2)
+    agent.guard.log.rename(agent.guard.log.with_name(agent.guard.log.name + ".1"))
+    dropped(agent, "203.0.113.1", 3)
+    assert [d["dport"] for d in firewall_job._beyond(agent.guard.drops(0.0), held)] == [2, 3]
+
+
+def test_many_drops_between_two_looks_keep_the_one_that_counts(tmp_path):
+    agent = Agent(tmp_path)
+    dropped(agent, "198.51.100.7", 22)
+    for port in range(2000):
+        dropped(agent, "203.0.113.1", port + 1)
+    assert any(d["dport"] == 22 and d["src"] == "198.51.100.7" for d in agent.guard.drops(0.0))
+
+
+async def test_a_drop_the_log_held_before_does_not_count(tmp_path):
+    _fake, agent, rt, action = world(tmp_path)
+    agent.ahead = 3600  # by the time it would look like a drop made after the enabling
+    _job, step, ctx = await propose(rt, action, Change(scope="cluster", options={"enable": 1}))
+    action.watch_seconds = 0
+    dropped(agent, "198.51.100.7", 22)
+    assert (await action.run(step.params, ctx))["watch"]["dropped"] == 0
+
+
+def test_the_same_drop_twice_is_new_the_second_time():
+    drop = {"at": 1.0, "src": "a", "dst": "b", "proto": "tcp", "dport": 22, "iface": "x"}
+    assert firewall_job._beyond([drop, drop], [drop]) == [drop]
 
 
 async def test_a_drop_the_change_wanted_does_not_stop_it_and_the_result_says_what_was_seen(

@@ -1,0 +1,8 @@
+{
+ "The firewall log of {node} could not be read, so what the firewall drops could not be watched. Nothing was turned on: {reason}": {
+  "de": "Das Firewall-Protokoll von {node} ließ sich nicht lesen, deshalb hätte nicht beobachtet werden können, was die Firewall verwirft. Es wurde nichts eingeschaltet: {reason}",
+  "es": "No se pudo leer el registro del cortafuegos de {node}, así que no se habría podido observar lo que descarta. No se ha activado nada: {reason}",
+  "fr": "Le journal du pare-feu de {node} n'a pas pu être lu ; ce que le pare-feu rejette n'aurait donc pas pu être observé. Rien n'a été activé : {reason}",
+  "it": "Non è stato possibile leggere il registro del firewall di {node}, quindi non si sarebbe potuto osservare cosa scarta. Non è stato attivato nulla: {reason}"
+ }
+}

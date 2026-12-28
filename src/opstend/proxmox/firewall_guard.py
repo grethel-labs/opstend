@@ -47,7 +47,7 @@ from opstend.proxmox.firewall_write import OPTIONS, ChangeError, clean_options
 
 STATE = Path("/var/lib/opstend/firewall-guard")
 LOG = Path("/var/log/pve-firewall.log")
-MAX_DROPS = 500
+MAX_DROPS = 20000  # far more than a look apart adds: none may fall out
 LOG_TAIL = 4 * 1024 * 1024  # bytes of the log that are read, from its end
 # `0 6 PVEFW-HOST-IN 21/Dec/2026:05:42:10 +0100 policy DROP: IN=vmbr0 ... SRC=... DPT=22`
 _LINE = re.compile(
@@ -204,13 +204,16 @@ class Guard:
 
     def drops(self, since: float) -> list[dict[str, Any]]:
         """What the firewall dropped since `since`; nothing when it keeps no log."""
-        try:
-            with self.log.open("rb") as handle:
-                handle.seek(0, os.SEEK_END)
-                handle.seek(max(0, handle.tell() - LOG_TAIL))
-                text = handle.read().decode("utf-8", "replace")
-        except FileNotFoundError:
-            return []
+        text = ""
+        # The rotated log first: a rotation during a watch must not take lines away.
+        for path in (self.log.with_name(self.log.name + ".1"), self.log):
+            try:
+                with path.open("rb") as handle:
+                    handle.seek(0, os.SEEK_END)
+                    handle.seek(max(0, handle.tell() - LOG_TAIL))
+                    text += handle.read().decode("utf-8", "replace") + "\n"
+            except FileNotFoundError:
+                continue
         return parse_drops(text, since)
 
     def arm(self, req: Request) -> dict[str, Any]:
