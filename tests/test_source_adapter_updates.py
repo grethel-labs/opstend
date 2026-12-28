@@ -23,7 +23,7 @@ from opstend.runtime import Runtime
 from opstend.workloads import backups, redefine, updates
 from opstend.workloads.catalog import Adapter
 from opstend.workloads.models import Workload
-from opstend.workloads.update_ops import UpdateOps
+from opstend.workloads.update_ops import NotAsTried, UpdateOps
 from test_app_updates import Updating
 from test_backups import cluster, puller, sides
 
@@ -135,6 +135,10 @@ class Built:
         self.on_host = on_host  # image IDs that are, or can be carried, on the host
         self.ensured: list[tuple[str, str]] = []
         self.builds: list[tuple[str, str, str | None]] = []
+        self.records: dict[str, BuiltImage] = {}
+
+    def get(self, image_id):
+        return self.records.get(image_id)
 
     async def ensure(self, image_id, host_id):
         if image_id not in self.on_host:
@@ -152,6 +156,7 @@ class Built:
         name = image.image_name(adapter.id, "panel", adapter.build.commit, None)
         record = BuiltImage(id=OTHER_ID[7:], image=name, image_id=OTHER_ID, repository=REPO,
                             commit=adapter.build.commit, hosts=[host_id])  # fmt: skip
+        self.records[OTHER_ID] = record
         return {"panel": record}
 
 
@@ -242,6 +247,65 @@ async def test_another_build_than_the_one_approved_is_refused_before_anything_ch
         await ops.update_adapter("panel", panel(image_id=OTHER_ID), "0.1.1", approved.images)
     assert store.get("workload", "panel")["adapter_version"] == "0.1.0"
     assert ops.built.builds == [] and ops.built.ensured == []
+
+
+# --- the takeover of what a review tried (#447) -------------------------------------------
+
+
+async def _trial(monkeypatch):
+    """A version never built, tried on a copy as a review tries it."""
+    store, ops, _tried = setup(monkeypatch, {OLD_ID})
+    found = panel(built=False)
+    offered = redefine.offer(running(), found)
+    assert offered is not None
+    result = await ops.update_adapter("panel", found, "0.1.1", offered.images, only_try=True)
+    assert result["tried"] == {"panel": OTHER_ID} and result["basis"]
+    assert store.get("workload", "panel")["adapter_version"] == "0.1.0"
+
+    def take_over(new=found):
+        offer = redefine.offer(Workload.model_validate(store.get("workload", "panel")), new)
+        assert offer is not None
+        return ops.update_adapter(
+            "panel", new, "0.1.1", offer.images, tried=result["tried"], basis=result["basis"]
+        )
+
+    return store, ops, take_over
+
+
+async def test_the_takeover_installs_the_very_image_the_trial_ran(monkeypatch):
+    store, ops, take_over = await _trial(monkeypatch)
+    await take_over()
+    assert ops.built.builds == [("panel", "linux:a", NEW_COMMIT)], "the trial's build only"
+    after = Workload.model_validate(store.get("workload", "panel"))
+    service = next(s for s in after.services if s.name == "panel")
+    assert after.adapter_version == "0.1.1" and service.image_id == OTHER_ID
+    kept = next(s for s in after.definition["services"] if s["name"] == "panel")
+    assert kept["image_id"] == OTHER_ID
+
+
+async def test_a_tried_image_that_is_gone_is_not_built_again(monkeypatch):
+    store, ops, take_over = await _trial(monkeypatch)
+    before = store.get("workload", "panel")
+    ops.built.on_host.discard(OTHER_ID)
+    with pytest.raises(NotAsTried, match="not to be had"):
+        await take_over()
+    assert ops.built.builds == [("panel", "linux:a", NEW_COMMIT)]
+    assert store.get("workload", "panel") == before
+
+
+@pytest.mark.parametrize("changed", ["commit", "settings", "host"])
+async def test_what_changed_since_the_trial_is_not_installed(monkeypatch, changed):
+    store, ops, take_over = await _trial(monkeypatch)
+    new = panel(built=False, commit="f" * 40 if changed == "commit" else NEW_COMMIT)
+    doc = store.get("workload", "panel")
+    if changed == "settings":
+        store.put("workload", "panel", {**doc, "settings": {**doc["settings"], "extra": "1"}})
+    elif changed == "host":
+        store.put("workload", "panel", {**doc, "host_id": "linux:b"})
+    with pytest.raises((NotAsTried, RuntimeError), match=r"changed since the trial|preview"):
+        await take_over(new)
+    assert store.get("workload", "panel")["adapter_version"] == "0.1.0"
+    assert ops.built.builds == [("panel", "linux:a", NEW_COMMIT)]
 
 
 # --- through the API ----------------------------------------------------------------------

@@ -354,6 +354,14 @@ class Reviews:
             # Nothing was tried: it is reviewed again, or waits for a person after too many.
             await store.drop(self.rt, review.id)
             return
+        elif job.state == JobState.FAILED and any(
+            (s.output or {}).get("not_as_tried") for s in job.steps
+        ):
+            # Nothing changed: a person decides, and may have it built again.
+            review.state, changed = ReviewState.WAITS, True
+            review.tried, review.basis = {}, ""
+            review.job, review.scheduled_for = None, None
+            review.reasons.append(Reason(kind="rebuilt", text=_why(job)))
         elif job.state in (JobState.FAILED, JobState.ROLLED_BACK):
             review.state, changed = ReviewState.TAKEN_BACK, True
             review.reasons.append(Reason(kind="other", text=_why(job)))

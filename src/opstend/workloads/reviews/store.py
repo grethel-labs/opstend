@@ -138,8 +138,9 @@ def vouches(store: Any, job: Any) -> bool:
         return False
     rid = key.removeprefix(REVIEW_START if start else TAKEOVER)
     action = "app.update.review" if start else "workload.update"
-    # Not `source`: a takeover that builds again installs other bytes than were tried.
-    allowed = {"workload", "images", "review", "adapter"}
+    # `source` only with `tried`: a takeover that builds again installs other bytes than
+    # were tried, one that names the tried images never builds.
+    allowed = {"workload", "images", "review", "adapter", "source", "tried", "basis"}
     switch = None if start else vulndata.switch_in(store, job.steps)
     if switch is None and any(step.action != action for step in job.steps):
         return False
@@ -180,9 +181,19 @@ def vouches(store: Any, job: Any) -> bool:
         and (w.update_options.marked_fixes or not found.despite_marks)
         and all(dict(p.get("images") or {}) == found.images for p in judged)
         and all(p.get("adapter", "") == _adapter_of(found) for p in judged)
+        and all(_binds(p, found) for p in judged)
         and (switch is None or found.adapter is None)
         and (found.adapter is None or all(adapt.found_for(store, p) for p in judged))
     )
+
+
+def _binds(p: dict[str, Any], found: UpdateReview) -> bool:
+    """Whether the step installs what the review tried where it was built from source."""
+    tried = dict(p.get("tried") or {})
+    if tried != found.tried or str(p.get("basis") or "") != found.basis:
+        return False
+    source = p.get("source")
+    return not source or (bool(tried) and set(source.get("services") or []) <= set(tried))
 
 
 def _adapter_of(found: UpdateReview) -> str:

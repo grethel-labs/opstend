@@ -114,7 +114,10 @@ class LiveTools:
             # application is busy, its host cannot be reached). It is tried again later.
             raise NotNow(said(exc)) from exc
         outcome: Outcome = result["outcome"]
-        return TrialResult(outcome, result.get("no_trial") or "", list(outcome.inspected or []))
+        return TrialResult(
+            outcome, result.get("no_trial") or "", list(outcome.inspected or []),
+            result.get("tried") or {}, result.get("basis") or "",
+        )  # fmt: skip
 
     async def probe_running(self, specs: list[ProbeSpec]) -> list[ProbeRun]:
         runner = self._runner()

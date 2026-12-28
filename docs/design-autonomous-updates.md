@@ -199,9 +199,16 @@ stops the application for a moment. The setting for security updates may start i
 as it may the takeover. A review that passes while the window is still open is taken over
 in the same window.
 
-An adapter update whose images are built from source is reviewed as any other, but its
-takeover would build them again, and their bytes may differ from the ones tried: such a
-review waits for a person (reason `rebuilt`), and the policy never takes it over by itself.
+An adapter update whose images are built from source is reviewed as any other. Its trial
+builds the images, and the review keeps their image IDs together with a fingerprint of the
+adapter and the application they were tried for (`tried`, `basis`). Under the rule
+`autonomous` the takeover names both and installs exactly those images, carried to the
+application's host where needed, without asking a person; nothing is ever built at that
+step. If an image is gone, or the fingerprint differs (another commit or version of the
+adapter, other rights, settings or host), nothing changes and the review waits for a person
+(reason `rebuilt`), who may have it built again. Under every other rule such a review waits
+for a person as before. OpsTend removes no built image by itself, so none has to be kept
+back for a review.
 
 A passed review creates the update job of today with `not_before` set to the start of the
 next maintenance window of the application's host (`policy.window`). The job keeps its
@@ -279,7 +286,8 @@ taken back, waits for you (on by default).
                                 # "failed_trial"|"failed_check"|"failed_probe"|"moved"|"rebuilt"|"other"
   job: str|null, scheduled_for: str|null, created_at, updated_at,
   note?: str,                   # what a rule switched on later did to it
-  category?: "patch"|"upgrade" }  # the policy category of its takeover, when known
+  category?: "patch"|"upgrade",   # the policy category of its takeover, when known
+  tried?: {service: image id}, basis?: str }  # built from source: what the trial ran
 ```
 
 - Node feature `update-reviews`.
