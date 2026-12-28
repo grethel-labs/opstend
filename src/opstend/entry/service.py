@@ -36,12 +36,12 @@ from urllib.parse import urlsplit
 
 from opstend import directory_resolver, i18n, webtls
 from opstend.adapters.runner import Runner
-from opstend.core.host_names import named
+from opstend.core.host_names import name_of, named
 from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure
-from opstend.entry import caddy, forward, guard, paths, preflight, trust
+from opstend.entry import caddy, forward, guard, passed, paths, preflight, trust
 from opstend.entry import image as own_image
 from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
@@ -540,6 +540,8 @@ class Desired:
     forwards: dict[str, list[forward.Forward]] = field(default_factory=dict)  # host id -> L4
     # entry id -> what it serves (not part of the digests: `configs` holds the same)
     routes: dict[str, list[caddy.Route]] = field(default_factory=dict)
+    # "host/application" -> forwarders that follow publications (`entry.passed`)
+    forwarders: passed.Wanted = field(default_factory=dict)
 
     def digests(self) -> dict[str, Any]:
         # Named only where there are any, so that what was applied before TCP and UDP
@@ -556,6 +558,10 @@ class Desired:
                     [f.model_dump(mode="json") for f in sorted(v, key=forward.Forward.key)]
                 )
                 for k, v in sorted(self.forwards.items())
+            }
+        if self.forwarders:
+            out["forwarders"] = {
+                k: caddy.digest(passed.spec(v)) for k, v in sorted(self.forwarders.items())
             }
         return out
 
@@ -578,8 +584,9 @@ class Desired:
 
 def _compared(digests: dict[str, Any]) -> dict[str, Any]:
     out = {k: digests.get(k) for k in ("confirmed", "configs", "hosts", "links", "passages")}
-    if digests.get("forwards"):
-        out["forwards"] = digests["forwards"]
+    for part in ("forwards", "forwarders"):
+        if digests.get(part):
+            out[part] = digests[part]
     return out
 
 
@@ -806,17 +813,63 @@ def _toward(
         )
 
 
-def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None:
+def _beside(w: Workload, entry_host: str, port: int, service: str) -> str:
     """How an entry on `entry_host` reaches `w` beside it: the container `<id>-<this>` that
     joins a network with it (the service's own, or for an application in a Proxmox
     container its forwarder), "" when the way goes to an address like from any other
-    host, None when there is no way."""
-    if publishes_on_host(w):
-        return service if entry_host == w.host_id else ""
+    host."""
     if entry_host != w.host_id:
         return ""
-    forwarded = [spec.container for _, spec in ingress.ports(w)]  # where forwarders are made
-    return f"in-{port}" if port in forwarded else None
+    return service if publishes_on_host(w) else f"in-{port}"
+
+
+def _passes(out: Desired, w: Workload, port: int, sources: set[str] | None = None) -> None:
+    """A publication asks for the forwarder of this port; `sources`: an entry elsewhere,
+    so the server listens for it."""
+    ports = out.forwarders.setdefault(f"{w.host_id}/{w.id}", {})
+    before = ports.get(port, guest_forward.Passed())
+    ports[port] = guest_forward.Passed(
+        publish=before.publish or sources is not None,
+        beside=before.beside or sources is None,
+        sources=tuple(sorted({*before.sources, *(sources or ())})),
+    )
+
+
+def _taken(
+    store: Store,
+    w: Workload,
+    server: Host,
+    port: int,
+    workloads: dict[str, Workload],
+    out: Desired,
+) -> str:
+    """Why `server` cannot listen for port `port` of `w`: another application does. Where
+    a forwarder was made already, it stays with its application: a new publication never
+    takes a port from a running one."""
+    outside = w.host_port(port)
+    held = passed.made(store)
+    mine = held.get(f"{server.id}/{w.id}", {}).get("ports", {}).get(str(port))
+    for other in workloads.values():
+        if other.id == w.id or other.reached_on() != server.id or other.state in GONE:
+            continue
+        if passed.follows_publication(other):
+            noted = held.get(f"{server.id}/{other.id}", {}).get("ports", {})
+            listens = [other.host_port(int(c)) for c, v in noted.items() if v[0]]
+            if not (mine and mine[0]):
+                asked = out.forwarders.get(f"{server.id}/{other.id}", {})
+                listens += [other.host_port(c) for c, p in asked.items() if p.publish]
+        else:
+            listens = [other.host_port(spec.container) for _, spec in ingress.ports(other)]
+        if outside in listens:
+            return tr(
+                "Port {port} of {host} is used by {application}, so the entry cannot reach "
+                "{name} there.",
+                port=outside,
+                host=server.name,
+                application=other.name,
+                name=w.name,
+            )
+    return ""
 
 
 def _guard_sources(addresses: set[str]) -> set[str]:
@@ -883,6 +936,21 @@ def _forward(
             )
             return
         plans.append((entry_host, passage, {entry_host.address, *arriving}))
+    opened: Workload | None = None
+    if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
+        w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
+        if passed.follows_publication(w) and plans:
+            let_in = _guard_sources({s for _, _, sources in plans for s in sources})
+            workloads = {d["id"]: Workload.model_validate(d) for d in store.list("workload")}
+            server = hosts.get(target.node_host)
+            why = guest_forward.unknown_entry()
+            if let_in and server:
+                why = _taken(store, w, server, int(p.endpoint.port), workloads, out)
+            if why:
+                out.problems[p.id] = why
+                return
+            opened = w
+            _passes(out, w, int(p.endpoint.port), let_in)
     ranges = []
     for r in p.access:
         with contextlib.suppress(ValueError):
@@ -903,7 +971,7 @@ def _forward(
         if p.endpoint.kind == "workload" and p.protocol == "tcp" and target.node_host:
             w = Workload.model_validate(store.get("workload", p.endpoint.workload or ""))
             port = _port(w, p.endpoint.service, p.endpoint.port)
-            if port is not None and port.exposure == Exposure.PUBLIC:
+            if port is not None and (opened is not None or port.exposure == Exposure.PUBLIC):
                 # Meant for the entry: nobody else opens this port while it is forwarded.
                 guards.setdefault(target.node_host, {}).setdefault(
                     (target.address, target.port), set()
@@ -971,10 +1039,12 @@ def desired(
     without: str | None = None,
     extra: Workload | None = None,
     adding: Publication | None = None,
+    only: str | None = None,
 ) -> Desired:
     """What every entry serves and what the hosts must allow for it. `extra` is an
     entry that is not stored yet: what it would serve is worked out before it exists.
     `adding` is a publication that is not stored yet, planned as if it were live.
+    `only` plans for that publication alone: what it needs of the hosts.
     """
     out = Desired()
     found = [e for e in entries(store, adapters, without) if e.host_id]
@@ -1024,6 +1094,8 @@ def desired(
     if adding is not None:
         live = adding.model_copy(update={"state": PublicationState.LIVE})
         every = [x for x in every if x.id != adding.id] + [live]
+    if only is not None:
+        every = [x for x in every if x.id == only]
     for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
@@ -1051,15 +1123,10 @@ def desired(
             if entry_host is None:
                 continue
             member = _beside(w, e.host_id or "", int(p.port or 0), str(p.service))
-            if member is None:
-                out.problems[p.id] = tr(
-                    "{application} cannot be published through an entry on the same server "
-                    "yet: the entry has no way to it there.",
-                    application=w.name,
-                )
-                break
             if member:
                 # Same host: a network of their own, nothing passes the host.
+                if passed.follows_publication(w):
+                    _passes(out, w, int(p.port or 0))
                 upstream = f"{w.id}-{member}:{p.port}"
                 out.links[e.id].append(
                     Connection(
@@ -1071,6 +1138,18 @@ def desired(
                     )
                 )
             else:
+                if passed.follows_publication(w):
+                    let_in = _guard_sources({entry_host.address, *_tunnel_sources(
+                        store, entry_host.id, host.id)[1]})  # fmt: skip
+                    why = (
+                        _taken(store, w, host, int(p.port or 0), workloads, out)
+                        if let_in
+                        else guest_forward.unknown_entry()
+                    )
+                    if why:
+                        out.problems[p.id] = why
+                        continue
+                    _passes(out, w, int(p.port or 0), let_in)
                 upstream = f"{bind}:{outside}"
                 reach.setdefault(entry_host.id, set()).add(
                     Reach(network=e.network_name, address=bind, port=outside)
@@ -1095,8 +1174,13 @@ def desired(
                     sign_in_paths=_asked_paths(p),
                 )
             )
-        if port.exposure == Exposure.PUBLIC:
-            # Meant for the entry: nobody else opens this port while the entry serves it.
+        # Meant for the entry: nobody else opens this port while the entry serves it.
+        # A port opened for the entry alone is kept to it whatever it is meant for, and
+        # where nothing listens on the host there is nothing to keep.
+        keep = port.exposure == Exposure.PUBLIC
+        if passed.follows_publication(w):
+            keep = bool(sources)
+        if keep:
             valid = set()
             for s in sources:
                 try:
@@ -1145,7 +1229,41 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the hosts were given something else than what is stored now."""
     if not entries(store, adapters) and not applied(store):
         return False
-    return _compared(desired(store, adapters).digests()) != _compared(applied(store))
+    want = desired(store, adapters)
+    if passed.pending(store, want.forwarders):
+        return True  # a forwarder that could not be taken away, on a host that was away
+    return _compared(want.digests()) != _compared(applied(store))
+
+
+def _unmet(store: Store, adapters: dict[str, Any], about: str | None) -> list[str]:
+    """What the hosts and entries were not given as wanted, by name. With `about`, only
+    what that publication needs: every entry, the hosts its own rules are on, its
+    forwarders and, where it takes one, the way through the VPN."""
+    want = desired(store, adapters)
+    planned, was = _compared(want.digests()), _compared(applied(store))
+    own = desired(store, adapters, only=about) if about else None
+    entry_hosts = {e.host_id for e in entries(store, adapters)}
+    hosts = None if own is None else {*own.rules, *own.forwards, *entry_hosts}
+
+    def differing(part: str) -> list[str]:
+        new, old = planned.get(part) or {}, was.get(part) or {}
+        return sorted(k for k in {*new, *old} if new.get(k) != old.get(k))
+
+    out = {name_of(store, h) for part in ("hosts", "forwards") for h in differing(part)
+           if hosts is None or h in hosts}  # fmt: skip
+    ids = {*differing("configs"), *differing("links")}
+    if planned.get("confirmed") != was.get("confirmed"):
+        ids |= {e.id for e in entries(store, adapters)}
+    out |= {str((store.get("workload", i) or {}).get("name") or i) for i in ids}
+    forwarders = None if own is None else set(own.forwarders)
+    open_keys = {*differing("forwarders"), *passed.unfinished(store, want.forwarders)}
+    out |= {name_of(store, k.partition("/")[0]) for k in open_keys
+            if forwarders is None or k in forwarders}  # fmt: skip
+    if planned.get("passages") != was.get("passages") and (
+        own is None or own.passages or own.udp_passages
+    ):
+        out.add("VPN")
+    return sorted(out)
 
 
 def serves(store: Store) -> dict[str, list[str]]:
@@ -1456,7 +1574,8 @@ async def _unmarked(runner: Runner, network: str) -> bool:
     return said.code == 0 and said.stdout.strip() in ("", "<no value>")
 
 
-async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+async def _link_networks(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+    """The networks the entry shares with an application beside it, closed to this host."""
     if not entry.host_id:
         return
     runner = ctx.runner(entry.host_id)
@@ -1506,6 +1625,13 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
                     reason=(res.stderr or res.stdout).strip()[-300:],
                 )
             )
+
+
+async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
+    if not entry.host_id:
+        return
+    await _link_networks(ctx, entry, links)
+    runner = ctx.runner(entry.host_id)
     for c in links:
         link = _link(entry, c)
         for argv in (
@@ -1689,8 +1815,24 @@ async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> li
 _SYNCING: weakref.WeakKeyDictionary[Store, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
+def _left_open(store: Store, synced: dict[str, Any]) -> str:
+    """The sentence of a job about hosts it went on without."""
+    ids = sorted({key.partition("/")[0] for key in synced.get("open", [])})
+    if not ids:
+        return ""
+    names = ["VPN" if i == "vpn" else name_of(store, i) for i in ids]
+    return tr(
+        "Not yet set on {hosts}; it is tried again until it is confirmed.",
+        hosts=", ".join(names),
+    )
+
+
 async def sync(
-    ctx: Ctx, strict: bool = True, without: str | None = None, behind: bool = False
+    ctx: Ctx,
+    strict: bool = True,
+    without: str | None = None,
+    behind: bool = False,
+    about: str | None = None,
 ) -> dict[str, Any]:
     """Make the hosts match what is stored. With `strict` off, a host that cannot be
     given its firewall rules does not stop the entry from loading its configuration
@@ -1700,13 +1842,18 @@ async def sync(
     the others from being loaded (with `strict` on, publishing, it stops there: the name
     is taken back anyway), and nothing is opened on a host before every entry has let go.
     With `behind`, only the entries that have not confirmed what is stored are loaded.
+    A strict change of one publication names it as `about`: it is stopped only by what
+    that publication needs, on its application's host, the entries' hosts and the way
+    through the VPN. Everything else is noted as failed and tried again.
     """
     # One at a time: a slower one must not load what a newer one has taken away.
     async with _SYNCING.setdefault(ctx.store, asyncio.Lock()):
-        return await _sync(ctx, strict, without, behind)
+        return await _sync(ctx, strict, without, behind, about)
 
 
-async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> dict[str, Any]:
+async def _sync(
+    ctx: Ctx, strict: bool, without: str | None, behind: bool, about: str | None
+) -> dict[str, Any]:
     adapters = ctx.adapters()
     await look_up_authority(ctx)
     want = desired(ctx.store, adapters, without)
@@ -1714,6 +1861,14 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
     was = applied(ctx.store)
     found = {e.id: e for e in entries(ctx.store, adapters, without)}
     failed: dict[str, str] = {}
+    own = desired(ctx.store, adapters, without, only=about) if about else None
+    needed = (
+        None if own is None else {*own.rules, *own.forwards, *(e.host_id for e in found.values())}
+    )
+
+    def stops(host_id: str) -> bool:
+        return strict and (needed is None or host_id in needed)
+
     legacy = _legacy(was)
     if legacy:
         # Nothing says what the entries have: any name stored may be served by each.
@@ -1755,7 +1910,7 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
             try:
                 await _host_rules(ctx, host_id, rules)
             except Exception as exc:
-                if strict:
+                if stops(host_id):
                     raise EntryError(
                         tr(
                             "The firewall of {host} could not be set: {reason}",
@@ -1777,7 +1932,7 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
             except Exception as exc:
-                if strict:
+                if stops(host_id):
                     raise EntryError(
                         tr(
                             "The forwarding on {host} could not be set: {reason}",
@@ -1801,7 +1956,7 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
             try:
                 await ctx.vpn().set_passages(wanted)
             except Exception as exc:
-                if strict:
+                if strict and (own is None or own.passages or own.udp_passages):
                     raise EntryError(
                         tr(
                             "The way through the VPN could not be set: {reason}",
@@ -1810,6 +1965,29 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
                     ) from exc
                 failed["vpn"] = i18n.said(exc, 300)
                 digests["passages"] = was.get("passages", "")
+    if ctx.live and (want.forwarders or passed.made(ctx.store)):
+        # Before the entry joins a network with one, and after the host's rules: a port
+        # is closed to everyone else before anything listens on it.
+        for entry in found.values():
+            # A forwarder is made in the networks it belongs in: they come first.
+            beside = [c for c in want.links.get(entry.id, []) if c.forwarder]
+            if beside:
+                # An entry that cannot be reached is found and named below, where the
+                # others are still loaded.
+                with contextlib.suppress(Exception):
+                    await _link_networks(ctx, entry, beside)
+        for key, why in (await passed.converge(ctx, want.forwarders)).items():
+            its_own = own is None or key in own.forwarders
+            if strict and key in want.forwarders and its_own:
+                raise EntryError(
+                    tr(
+                        "The forwarding on {host} could not be set: {reason}",
+                        host=key.partition("/")[0],
+                        reason=why,
+                    )
+                )
+            failed[key] = why
+            digests.get("forwarders", {}).pop(key, None)
     loaded: set[str] = set()
     errors: list[Exception] = []
     for entry in found.values():
@@ -1874,9 +2052,11 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
         for host_id in later:
             if legacy and host_id not in digests["hosts"]:
                 digests["hosts"][host_id] = ""
-    if digests.get("forwards") == {}:
-        del digests["forwards"]
-    if _compared(digests) != _compared(was):
+    for part in ("forwards", "forwarders"):
+        if digests.get(part) == {}:
+            del digests[part]
+    # Against the record as it is now: sending took out what was about to be confirmed.
+    if _compared(digests) != _compared(applied(ctx.store)):
         await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(digests)})
     if forwarded != held(ctx.store):
         await ctx.write({"op": "meta", "key": FORWARDED, "value": json.dumps(forwarded)})
@@ -1888,7 +2068,19 @@ async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> di
     await note_versions(ctx, list(found.values()))
     if errors:
         raise errors[0]
-    return {"entries": sorted(found), "failed": failed, "problems": want.problems}
+    # What failed and is not as wanted; a host that only kept what it confirmed is not.
+    planned = want.digests()
+    unset = [
+        key
+        for key in failed
+        if (key == "vpn" and planned.get("passages") != digests.get("passages"))
+        or any(
+            planned.get(part, {}).get(key) != digests.get(part, {}).get(key)
+            for part in ("hosts", "forwards")
+        )
+        or key in want.forwarders
+    ]
+    return {"entries": sorted(found), "failed": failed, "open": unset, "problems": want.problems}
 
 
 # --- the image an entry runs ---------------------------------------------------------------
@@ -2728,9 +2920,10 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
         raise EntryError(problem)
     added = await _guards_before(ctx, before, doc)
     await _put(ctx, doc)
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2738,6 +2931,7 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
                 await guard_remove(ctx, pub.hostname)
             raise await _kept(ctx, exc) from exc
     note = await _guards_after(ctx, before, doc)
+    note = " ".join(filter(None, [note, left]))
     return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
 
 
@@ -2769,14 +2963,15 @@ async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     if why := plan_problem(ctx.store, ctx.adapters(), pub):
         raise EntryError(why)
     await _put(ctx, doc)
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
             raise await _kept(ctx, exc) from exc
-    return {"before": before, "hostname": pub.hostname}
+    return {"before": before, "hostname": pub.hostname, **({"note": left} if left else {})}
 
 
 async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
@@ -2794,9 +2989,10 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
                 tr("The target shows another certificate than the one in this job by now.")
             )
     await _put(ctx, {**before, "upstream_trust": wanted.model_dump(mode="json")})
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx)
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2806,6 +3002,7 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
         "hostname": pub.hostname,
         "from": trust.described(pub.upstream_trust),
         "to": trust.described(wanted),
+        **({"note": left} if left else {}),
     }
 
 
@@ -2934,10 +3131,13 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
         raise RuntimeError(f"unknown action {action}")
     target = str((ctx.store.get("publication", pub_id) or before or {}).get("workload_id") or "")
     said: list[str] = []
+    left = ""
     if managed:
         hostname = str((before or doc if action != "publication.publish" else doc)["hostname"])
         try:
-            await sync(ctx, strict=action == "publication.publish")
+            synced = await sync(ctx, strict=action == "publication.publish", about=pub_id)
+            if action == "publication.publish":
+                left = _left_open(ctx.store, synced)
             # Published only once the containers keep the port to the entry, read back.
             if action == "publication.publish" and target and ctx.guest_ports:
                 off, said = await ctx.guest_ports(target)
@@ -2986,8 +3186,8 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
                 log.warning("the rules of %s are not yet as before: %s", target, exc)
     after = ctx.store.get("publication", pub_id)
     out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
-    if said:
-        out["note"] = " ".join(said)
+    if said or left:
+        out["note"] = " ".join(filter(None, [*said, left]))
     if waiting:
         # The sign-in service keeps protecting the name until the entry has let go.
         out["note"] = " ".join(str(x) for x in (out.get("note"), waiting) if x)
@@ -3027,11 +3227,24 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         doc = ctx.store.get("workload", p["workload"]) or {}
         services = doc.get("services") or [{}]
         return bool(services[0].get("image") == result.get("image"))
-    if action in (
-        "entry.apply", "entry.release", "publication.sign_in", "publication.access",
-        "publication.paths",
-    ):  # fmt: skip
-        return action == "entry.release" or not stale(ctx.store, adapters)
+    if action == "entry.release":
+        return True
+    if action in ("publication.sign_in", "publication.access", "publication.paths"):
+        # Only what this publication needs: a server that is away is not this job's.
+        if not entries(ctx.store, adapters) and not applied(ctx.store):
+            return True
+        return not _unmet(ctx.store, adapters, str(p["publication"]))
+    if action == "entry.apply":
+        if not stale(ctx.store, adapters):
+            return True
+        if not (unmet := _unmet(ctx.store, adapters, None)):
+            return False
+        raise EntryError(
+            tr(
+                "Not yet set on {hosts}; it is tried again until it is confirmed.",
+                hosts=", ".join(unmet),
+            )
+        )
     if action == "entry.guards":
         held = dict(guard.seen(ctx.store).get("guards") or {})
         added = dict(p.get("add") or {})

@@ -138,6 +138,7 @@ from opstend.disaster import audit_archive, auditlogs
 from opstend.disaster import copies as state_copies
 from opstend.entry import forward as entry_forward
 from opstend.entry import guard as entry_guard
+from opstend.entry import passed as entry_passed
 from opstend.entry import paths as entry_paths
 from opstend.entry import service as entry_service
 from opstend.entry import trust as entry_trust
@@ -1996,7 +1997,7 @@ class Runtime:
             return
         self._reviving.add(target)
         try:
-            if await guest_reach.mend(self, w, mine):
+            if await self._mend(w, mine):
                 self._forwarders.made(w.id, now)
                 log.warning("the forwarders of %s were made again", w.id)
             else:
@@ -2006,6 +2007,19 @@ class Runtime:
             log.warning("forwarders of %s not looked after: %s", w.id, exc)
         finally:
             self._reviving.discard(target)
+
+    async def _mend(self, w: Workload, mine: set[str]) -> bool:
+        if not entry_passed.follows_publication(w):
+            return await guest_reach.mend(self, w, mine)
+        # Its forwarders follow what is published (#1024).
+        if str(w.host_id) not in mine:
+            return False
+        ctx = self.entry_ctx()
+        wanted = entry_service.desired(self.store, ctx.adapters()).forwarders
+        before = entry_passed.made(self.store)
+        if failed := await entry_passed.converge(ctx, wanted, look=w.id):
+            raise RuntimeError("; ".join(failed.values()))
+        return entry_passed.made(self.store) != before
 
     async def _podman_updates_health(self, host_id: str) -> bool:
         """Whether Podman on this machine changes a health check interval in place (5.3

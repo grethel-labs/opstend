@@ -51,6 +51,11 @@ def network_name(w: Workload) -> str:
     return f"{w.network_name}-gin"
 
 
+def network_name_of(workload_id: str) -> str:
+    """`network_name` of an application that is not stored any more."""
+    return f"opstend-wl-{workload_id}-gin"
+
+
 def reach_label(ways: list[tuple[str, int]]) -> str:
     """What the forwarders' network says it may reach (`isolation.REACH_LABEL`)."""
     return ",".join(f"{address}/{port}" for address, port in ways)
@@ -67,14 +72,50 @@ def links_command(w: Workload) -> list[str]:
     return ["podman", "network", "ls", "--filter", wanted, "--format", "{{.Name}}"]
 
 
+def subnets_command(network: str) -> list[str]:
+    """The address ranges of a network, one after another."""
+    shown = "{{range .Subnets}}{{.Subnet}} {{end}}"
+    return ["podman", "network", "inspect", "--format", shown, network]
+
+
+def drop_commands(workload_id: str, ports: list[int], keep_units: bool) -> list[list[str]]:
+    """Take the forwarders of these ports and their network away, also of an application
+    that is not stored any more. `keep_units`: what carries these names now is the
+    application's own (it moved to Podman on this host); only the network goes."""
+    out = []
+    for port in [] if keep_units else ports:
+        name = ingress.container_name(workload_id, port)
+        out.append(["podman", "rm", "-f", "--time", "0", name])
+        out.append(["podman", "secret", "rm", ingress.config_name(workload_id, port)])
+    out.append(["podman", "network", "rm", "-f", network_name_of(workload_id)])
+    # The host's rules still let that network's subnet to the guest; another may get it.
+    out.append([OPSTEND, "isolate"])
+    return out
+
+
 def look_command(w: Workload) -> list[str]:
     """What the forwarders' network says it may reach."""
     said = '{{index .Labels "' + isolation.REACH_LABEL + '"}}'
     return ["podman", "network", "inspect", "--format", said, network_name(w)]
 
 
+@dataclass(frozen=True)
+class Passed:
+    """What the public entry needs of one port of an application with internet access,
+    whose ports are otherwise at its own address only."""
+
+    publish: bool = False  # an entry on another host: the server listens for it
+    sources: tuple[str, ...] = ()  # who the forwarder lets in there, nobody else
+    beside: bool = False  # an entry on the server itself: it shares a network with it
+
+
 def forwarder_command(
-    w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (), links: tuple[str, ...] = ()
+    w: Workload,
+    way: Way,
+    bind: str,
+    dns: tuple[str, ...] = (),
+    links: tuple[str, ...] = (),
+    publish: bool = True,
 ) -> list[str]:
     """Like `plan.forwarder_command`, without the workload's own network (it has none on
     this host) and with the check aimed at the guest."""
@@ -93,7 +134,8 @@ def forwarder_command(
         "--read-only",
         "--memory=32m",
         "--restart=always",
-        "--publish", f"{ingress.endpoint(bind, w.host_port(way.port))}:{way.port}/tcp",
+        *(("--publish", f"{ingress.endpoint(bind, w.host_port(way.port))}:{way.port}/tcp")
+          if publish else ()),
         "--secret",
         f"{ingress.config_name(w.id, way.port)},type=mount,target={ingress.CONFIG_PATH},mode=0444",
         "--health-cmd",
@@ -119,12 +161,20 @@ def _network_create(
     ]  # fmt: skip
 
 
+def unknown_entry() -> str:
+    return tr(
+        "No IPv4 address of the entry is known, so its server cannot be let in and "
+        "nothing is opened."
+    )
+
+
 def forward_plan(
     w: Workload,
     bind: str,
     ways: list[Way],
     dns: tuple[str, ...] = (),
     links: tuple[str, ...] = (),
+    passed: dict[int, Passed] | None = None,
 ) -> list[Command]:
     """What the host runs to pass the ports on: the entry network, then per port its
     configuration and its forwarder. Safe to run again (it replaces what is there)."""
@@ -149,6 +199,11 @@ def forward_plan(
         Command([OPSTEND, "isolate"], tr("Update the host firewall")),
     ]
     for way in ways:
+        only = None if passed is None else passed[way.port]
+        if only and only.publish and not only.sources:
+            raise ValueError(unknown_entry())  # never a port without a list of who may
+        sources = only.sources if only and only.publish else ()
+        publish = only is None or only.publish
         cfg = ingress.config_name(w.id, way.port)
         steps.append(
             Command(["podman", "secret", "rm", cfg], tr("Replace the configuration"), check=False)
@@ -157,13 +212,15 @@ def forward_plan(
             Command(
                 ["podman", "secret", "create", cfg, "-"],
                 tr("Configure the TCP forwarder for {service}", service=way.service),
-                stdin_text=ingress.config(way.service, way.port, way.address, way.target_port),
+                stdin_text=ingress.config(
+                    way.service, way.port, way.address, way.target_port, sources=sources
+                ),
                 creates=cfg,
             )
         )
         steps.append(
             Command(
-                forwarder_command(w, way, bind, dns, links),
+                forwarder_command(w, way, bind, dns, links, publish),
                 tr("Open port {port} for {service}", port=way.port, service=way.service),
                 undo=["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, way.port)],
             )
@@ -175,7 +232,7 @@ def removal_plan(w: Workload) -> list[Command]:
     """Take the forwarders and their network away (what `plan.removal_plan` does for the
     ones of a Podman application)."""
     steps: list[Command] = []
-    for _, port in ingress.ports(w):
+    for _, port in ingress.offered(w):  # also those made for a publication
         steps.append(
             Command(
                 ["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, port.container)],
