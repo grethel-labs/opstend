@@ -7,9 +7,11 @@ import os
 import sqlite3
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+import conftest
 import host_guard
 from opstend.adapters.runner import Runner
 from opstend.config import Config, LinuxIntegration
@@ -102,3 +104,17 @@ def test_other_programs_start_as_before():
     plain = ["true"]
     subprocess.run(plain, check=True)
     assert not host_guard.reached
+
+
+@pytest.mark.parametrize(("marks", "may"), [({"entry"}, True), ({"asyncio"}, False)])
+def test_an_integration_test_may_from_its_first_fixture_on(monkeypatch, marks, may):
+    """A module's fixtures are set up before the test's own: the leave has to stand before
+    them (seen in CI, where the real host's fixtures were refused)."""
+    monkeypatch.setattr(host_guard, "real_host", False)
+    item = SimpleNamespace(get_closest_marker=lambda name: name if name in marks else None)
+    steps = conftest.pytest_runtest_protocol(item)
+    next(steps)  # before the first fixture
+    assert host_guard.real_host is may
+    with pytest.raises(StopIteration):
+        next(steps)  # after the last one was taken down
+    assert host_guard.real_host is False

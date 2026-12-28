@@ -20,13 +20,23 @@ from quiet_window import close_default_window  # noqa: E402
 close_default_window()
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item):
+    """An integration test works on a real host, from the first fixture of its module to
+    the last one taken down."""
+    before = host_guard.real_host
+    host_guard.real_host = any(item.get_closest_marker(m) for m in host_guard.REAL_HOST_MARKS)
+    try:
+        return (yield)
+    finally:
+        host_guard.real_host = before
+
+
 @pytest.fixture(autouse=True)
-def not_the_installed_opstend(request, monkeypatch):
+def not_the_installed_opstend():
     """Fails the test that reached for the installation or started a program of the machine
     (see host_guard.py for what counts). An access from a thread that outlives its test is
     reported by the next one."""
-    real = any(request.node.get_closest_marker(m) for m in host_guard.REAL_HOST_MARKS)
-    monkeypatch.setattr(host_guard, "real_host", real)
     yield
     if host_guard.reached:
         found = sorted(set(host_guard.reached))
