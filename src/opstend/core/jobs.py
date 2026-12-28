@@ -131,6 +131,7 @@ PERSON_WITH = {
     "opstend.self_update": "interrupt",  # it ends other people's jobs (#839)
     "host.reboot": "anyway",  # it cuts off what still works on the computer (#972)
     "workload.deploy": "replaces_vm",  # it deletes a virtual machine (#966)
+    "host.memory_guard": "on",  # it changes what a machine ends first (#568)
 }
 
 
