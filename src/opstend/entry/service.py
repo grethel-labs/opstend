@@ -36,7 +36,7 @@ from urllib.parse import urlsplit
 
 from opstend import directory_resolver, i18n, webtls
 from opstend.adapters.runner import Runner
-from opstend.core.host_names import named
+from opstend.core.host_names import name_of, named
 from opstend.core.jobs import JobError
 from opstend.core.models import Host, Publication, PublicationState, PublicationStatus
 from opstend.core.store import Store
@@ -1789,9 +1789,7 @@ def _left_open(store: Store, synced: dict[str, Any]) -> str:
     ids = sorted({key.partition("/")[0] for key in synced.get("open", [])})
     if not ids:
         return ""
-    names = [
-        "VPN" if i == "vpn" else str((store.get("host", i) or {}).get("name") or i) for i in ids
-    ]
+    names = ["VPN" if i == "vpn" else name_of(store, i) for i in ids]
     return tr(
         "Not yet set on {hosts}; it is tried again until it is confirmed.",
         hosts=", ".join(names),
