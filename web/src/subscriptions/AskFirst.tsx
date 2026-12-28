@@ -1,6 +1,6 @@
 // The setting "ask a person before an application gets their entry", on the page whose
 // entries it is about (design-element-system.md, section 9).
-import { Section, Waits } from "../elements";
+import { Section } from "../elements";
 import { useT } from "../lib";
 import { Band } from "../pages/settings/Band";
 import { Described } from "../pages/settings/Described";
@@ -8,7 +8,8 @@ import { useDraft, useSettings, type Entry } from "../pages/settings/draft";
 
 export function AskFirst() {
   const { entries, reload } = useSettings();
-  if (!entries) return <Waits on />;
+  // Under the services: it arrives by itself and moves nothing a person is about to press.
+  if (!entries) return null;
   return <Chosen entries={entries} reload={reload} />;
 }
 

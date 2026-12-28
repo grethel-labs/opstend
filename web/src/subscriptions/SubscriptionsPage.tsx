@@ -73,7 +73,6 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
           {!mine && !isAdmin && canSeeJobs && vault.connected && <ReadNow base="subscriptions/order" uses={uses} onRead={load} />}
         </div>
       </Section>
-      {!mine && isAdmin && <AskFirst />}
       {!mine && isAdmin && <VaultCard uses={uses} reload={load} onState={setVaultState} />}
       <div className="sub-filter">
         <Field id="subscriptions/search" name={t("Search services")} labelHidden type="search" placeholder={t("Search services")} value={filter.q}
@@ -96,6 +95,7 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
         footer={<Button id="subscriptions/service/close" name={t("Close")} effect="look" onPress={() => setOpen(null)} />}>
         {service && <ServicePanel key={service.id} service={service} mine={mine} person={data.person ?? null} isAdmin={isAdmin} canSeeJobs={canSeeJobs} who={who} reload={load} />}
       </Dialog>
+      {!mine && isAdmin && <AskFirst />}
       {adding && <AddService categories={data.categories} onClose={() => setAdding(false)} onAdded={async (id) => { await load(); setAdding(false); setOpen(id); }} />}
     </>
   );
