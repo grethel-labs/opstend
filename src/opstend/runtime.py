@@ -107,10 +107,12 @@ from opstend.core.jobs import (
 from opstend.core.models import (
     DOWN_AFTER,
     SUSPECT_AFTER,
+    Health,
     Node,
     NodeState,
     Platform,
     Resources,
+    Service,
     Severity,
     Trust,
     Usage,
@@ -152,7 +154,7 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
-from opstend.selfmanage import computers, own_update, resume, start_check
+from opstend.selfmanage import computers, own_update, restarts, resume, start_check
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
@@ -1899,13 +1901,42 @@ class Runtime:
             if found.unchecked and await self._podman_updates_health(w.host_id or ""):
                 found.unchecked = []  # its agent does that in place when it starts
             previous = self.store.get("service", sid)
-            data = app_health.record(w, found, previous).model_dump(mode="json")
+            data = self._followed(w, app_health.record(w, found, previous), previous)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    def _followed(
+        self, w: Workload, entry: Service, previous: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """The service entry with its restarts counted (`selfmanage.restarts`), and, once
+        they became rarer, what a person should know about it."""
+        now = datetime.now(UTC)
+        came_back = []
+        for use in w.uses:
+            with contextlib.suppress(Exception):  # no such service now: nothing came back
+                provider = uses.provided(self, use.slot).workload
+                other = self.store.get("service", app_health.service_id(provider)) or {}
+                if since := other.get("healthy_since"):
+                    came_back.append(datetime.fromisoformat(since))
+        entry = restarts.follow(entry, previous, self.engine.list(), came_back, now)
+        if (due := restarts.next_try(entry)) and entry.restarts >= restarts.FREE:
+            if entry.health != Health.OK:
+                entry.detail = trn(
+                    "Restarted {count} time since {since:%Y-%m-%d %H:%M} without effect; the "
+                    "next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.",
+                    "Restarted {count} times since {since:%Y-%m-%d %H:%M} without effect; the "
+                    "next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.",
+                    count=entry.restarts,
+                    since=entry.restarting_since,
+                    due=due,
+                    cause=f"{str(entry.detail).rstrip('.')}." if entry.detail else "",
+                )
+                entry.remember_texts("detail")
+        return entry.model_dump(mode="json")
 
     async def _podman_updates_health(self, host_id: str) -> bool:
         """Whether Podman on this machine changes a health check interval in place (5.3
@@ -3613,6 +3644,18 @@ class Runtime:
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},
         )
+        found += [
+            Incident(
+                f"restarts:{svc.id}",
+                f"service/{svc.id}",
+                tr("{name} keeps failing", name=svc.name),
+                svc.detail,
+                Severity.HIGH,
+                "needs_operator",
+            )
+            for svc in obs.services
+            if svc.workload_id and svc.restarts >= restarts.FREE and svc.health != Health.OK
+        ]
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(
                 Incident(

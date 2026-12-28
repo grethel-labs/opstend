@@ -1,0 +1,20 @@
+{
+ "Restarted {count} time since {since:%Y-%m-%d %H:%M} without effect; the next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.": {
+  "de": "{count}-mal neu gestartet seit {since:%d.%m.%Y %H:%M}, ohne Wirkung; der nächste Versuch kommt frühestens am {due:%d.%m.%Y %H:%M}. {cause} Sieh ins Protokoll.",
+  "es": "Reiniciada {count} vez desde el {since:%d/%m/%Y %H:%M} sin efecto; el próximo intento no será antes del {due:%d/%m/%Y %H:%M}. {cause} Mira su registro.",
+  "fr": "Redémarrée {count} fois depuis le {since:%d/%m/%Y %H:%M} sans effet ; le prochain essai n'aura pas lieu avant le {due:%d/%m/%Y %H:%M}. {cause} Consultez son journal.",
+  "it": "Riavviata {count} volta dal {since:%d/%m/%Y %H:%M} senza effetto; il prossimo tentativo non sarà prima del {due:%d/%m/%Y %H:%M}. {cause} Vedi il suo registro."
+ },
+ "Restarted {count} times since {since:%Y-%m-%d %H:%M} without effect; the next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.": {
+  "de": "{count}-mal neu gestartet seit {since:%d.%m.%Y %H:%M}, ohne Wirkung; der nächste Versuch kommt frühestens am {due:%d.%m.%Y %H:%M}. {cause} Sieh ins Protokoll.",
+  "es": "Reiniciada {count} veces desde el {since:%d/%m/%Y %H:%M} sin efecto; el próximo intento no será antes del {due:%d/%m/%Y %H:%M}. {cause} Mira su registro.",
+  "fr": "Redémarrée {count} fois depuis le {since:%d/%m/%Y %H:%M} sans effet ; le prochain essai n'aura pas lieu avant le {due:%d/%m/%Y %H:%M}. {cause} Consultez son journal.",
+  "it": "Riavviata {count} volte dal {since:%d/%m/%Y %H:%M} senza effetto; il prossimo tentativo non sarà prima del {due:%d/%m/%Y %H:%M}. {cause} Vedi il suo registro."
+ },
+ "{name} keeps failing": {
+  "de": "{name} fällt immer wieder aus",
+  "es": "{name} falla una y otra vez",
+  "fr": "{name} échoue sans cesse",
+  "it": "{name} continua a non funzionare"
+ }
+}
