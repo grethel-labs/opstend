@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import ai_keys
+from opstend import ai_keys, person_binding
 from opstend.api.auth import Role, Session
 from opstend.i18n import tr
 
@@ -32,7 +32,7 @@ def routes(
         return s.role == Role.ADMIN and not s.ai
 
     def mine(s: Session) -> str | None:
-        return ai_keys.person_of(rt.store.get("user", s.user))
+        return person_binding.person_of(rt, rt.store.get("user", s.user))
 
     def failed(exc: ai_keys.Failed) -> HTTPException:
         return HTTPException(409, exc.reason)
@@ -49,6 +49,8 @@ def routes(
         who = mine(s)
         out: dict[str, Any] = {
             "person": who,
+            "blocked": who is None
+            and bool(person_binding.about(rt, rt.store.get("user", s.user))["blocked"]),
             "admin": is_admin(s),
             "gateway": ai_keys.gateway(rt),
             "address": ai_keys.public_address(rt),
@@ -74,13 +76,12 @@ def routes(
         group) get one; it stops working when they leave it."""
         who = mine(s)
         if who is None:
-            raise HTTPException(
-                409,
-                tr(
-                    "API keys are for people from the Directory. Sign in with your "
-                    "Directory account to make one."
-                ),
+            otherwise = tr(
+                "API keys are for people from the Directory. Sign in with your "
+                "Directory account to make one."
             )
+            user = rt.store.get("user", s.user)
+            raise HTTPException(409, person_binding.refusal(rt, user, otherwise))
         try:
             return await ai_keys.create(rt, who, body.name, s.user)
         except ai_keys.Failed as exc:

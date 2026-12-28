@@ -111,6 +111,11 @@ def _private_key(code: str) -> X25519PrivateKey:
     return X25519PrivateKey.from_private_bytes(data[:32])
 
 
+def public_of(code: str) -> str:
+    """The public key a recovery code belongs to (what the cluster keeps)."""
+    return _public_hex(_private_key(code))
+
+
 def _key(shared: bytes, header: bytes) -> bytes:
     salt = hashlib.sha256(header).digest()
     return HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=INFO).derive(shared)

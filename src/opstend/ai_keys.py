@@ -64,7 +64,8 @@ class Failed(ForReader, RuntimeError):
 
 def person_of(user: dict[str, Any] | None) -> str | None:
     """The Directory user name of an OpsTend account, or None: only people who signed in
-    through the identity provider have one; local accounts are not in the Directory."""
+    through the identity provider have one; local accounts are not in the Directory.
+    Whether the account may use what the name holds: `person_binding.person_of`."""
     if not user or user.get("source") != "oidc":
         return None
     name = str(user.get("directory_name") or "")
@@ -307,7 +308,9 @@ async def request_check(rt: Runtime) -> None:
 
 async def forget_account(rt: Runtime, user: dict[str, Any] | None, by: str) -> None:
     """An OpsTend account is removed: its person's keys go with it, at once."""
-    person = person_of(user)
+    from opstend import person_binding
+
+    person = person_binding.person_of(rt, user)
     if person is None or gateway(rt) is None:
         return
     try:
