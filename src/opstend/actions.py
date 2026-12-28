@@ -889,7 +889,9 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
 def _reopens(store: Store, pub_id: str, said: str) -> str:
     """`said`, and where the entry kept a port closed to everyone else: that it opens
     again when the last name for it goes."""
+    from opstend.core.models import Host
     from opstend.deploy.spec import Exposure
+    from opstend.entry.service import passed_on_from
     from opstend.workloads.models import Workload
 
     doc = store.get("publication", pub_id) or {}
@@ -912,13 +914,21 @@ def _reopens(store: Store, pub_id: str, said: str) -> str:
     ]
     if others or not ports or w.reached_on() is None:
         return said
+    opening = [w.reached_on()]
+    # A virtual machine's server may pass the port on: it opens there as well.
+    hosts = {h["id"]: Host.model_validate(h) for h in store.list("host")}
+    if passed_by := passed_on_from(hosts, w, int(doc.get("port") or 0)):
+        opening.append(passed_by[0])
     return joined(
         [
             tr("{text}.", text=said),
-            tr(
-                "Port {port} of {host} is then open again for everyone who reaches {host}.",
-                port=ports[0],
-                host=_name(store, "host", w.reached_on()),
+            *(
+                tr(
+                    "Port {port} of {host} is then open again for everyone who reaches {host}.",
+                    port=ports[0],
+                    host=_name(store, "host", host_id),
+                )
+                for host_id in opening
             ),
         ],
         " ",
