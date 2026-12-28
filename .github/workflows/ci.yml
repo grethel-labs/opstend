@@ -38,7 +38,7 @@ jobs:
 
   # A pull request may run less, to keep the runners free: documentation leaves out what it
   # cannot affect, other changes leave some systems to the merge queue (scripts/ci/changes.py).
-  # The queue always runs everything, and "CI passed" checks that (scripts/ci/gate.py).
+  # The queue runs everything (unless its whole group is documentation), and "CI passed" checks that (scripts/ci/gate.py).
   changes:
     name: What changed
     runs-on: ubuntu-24.04

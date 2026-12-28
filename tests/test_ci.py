@@ -711,12 +711,14 @@ SHORT = {"docs_only": "false", "full": "false", "pythons": '["3.15"]'}
 DOCS = ["docs/concept.md", "docs/de/konzept.md", "mkdocs.yml", "ROADMAP.md"]
 
 
-def test_only_documentation_runs_fewer_jobs(tmp_path):
-    assert changed(tmp_path, DOCS) == REDUCED
+@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
+def test_only_documentation_runs_fewer_jobs(tmp_path, event):
+    assert changed(tmp_path, DOCS, event) == REDUCED
 
 
-def test_the_merge_queue_runs_everything_also_for_documentation(tmp_path):
-    assert changed(tmp_path, DOCS, "merge_group") == FULL
+@pytest.mark.parametrize("files", [["src/a.py"], [*DOCS, "src/a.py"], []])
+def test_the_merge_queue_runs_everything_but_documentation(tmp_path, files):
+    assert changed(tmp_path, files, "merge_group") == FULL
 
 
 @pytest.mark.parametrize(
@@ -824,6 +826,14 @@ def test_the_gate_accepts_a_left_out_job_only_for_documentation():
     for needed in ("checks", "docs", "python", "package", "changes"):
         assert not gate("true", "false", **{needed: "skipped"}), needed
     assert not gate("true", "false", changes="failure")
+    queue = {"event": "merge_group", "pythons": '["3.13"]'}
+    assert gate("true", "false", **queue, **skipped)
+    assert not gate("true", "false", event="merge_group", pythons="[]", **skipped)
+    assert not gate("true", "false", **queue, cluster="failure")
+    assert not gate("true", "false", **queue, cluster="cancelled")
+    for needed in ("checks", "docs", "python", "package", "changes"):
+        assert not gate("true", "false", **queue, **{needed: "skipped"}), needed
+    assert not gate("true", "false", event="push", pythons='["3.13"]', **skipped)
 
 
 def test_a_pull_request_may_leave_only_the_listed_jobs_to_the_queue():
@@ -839,10 +849,14 @@ def test_a_pull_request_may_leave_only_the_listed_jobs_to_the_queue():
 @pytest.mark.parametrize("event", ["merge_group", "push", "schedule", "workflow_dispatch", ""])
 def test_outside_a_pull_request_every_job_must_have_run(event):
     assert gate(event=event)
+    # Documentation alone is the merge queue's only reason to leave a job out.
+    reasons = [("false", "true"), ("false", "false")]
+    if event != "merge_group":
+        reasons.append(("true", "false"))
     for name in jobs("ci.yml")["ci-ok"]["needs"]:
         for result in ("skipped", "cancelled", "failure"):
             # whatever the script said, also when it claims a reason to leave jobs out
-            for said in (("false", "true"), ("false", "false"), ("true", "false")):
+            for said in reasons:
                 assert not gate(*said, event=event, **{name.replace("-", "_"): result}), name
     assert not gate(full="false", event=event)
     assert not gate(pythons='["3.15"]', event=event)

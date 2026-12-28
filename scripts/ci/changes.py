@@ -1,9 +1,10 @@
 """What does this pull request need to run? Everything else runs everything.
 
-Writes `docs_only`, `full` and the Python versions to test to $GITHUB_OUTPUT. The merge
-queue, a release and the nightly run are always full: what is merged has been tested with
-every job, in the very state it is merged in. Only a pull request may run less, to show a
-mistake soon without keeping the runners busy:
+Writes `docs_only`, `full` and the Python versions to test to $GITHUB_OUTPUT. A release and
+the nightly run are always full. The merge queue is too, unless the whole group it tests,
+with every entry ahead, is only documentation: what is merged has been tested in the very
+state it is merged in. Only a pull request may run less than that, to show a mistake soon
+without keeping the runners busy:
 
 - Documentation only (`docs/**/*.md`, `mkdocs.yml`, the Markdown files at the top) leaves
   out the jobs documentation cannot affect. Titles do not decide this.
@@ -45,11 +46,14 @@ def git(*args: str) -> str:
 
 
 def changed_files(event: str) -> list[str]:
-    if event != "pull_request":
+    if event == "pull_request":
+        git("rev-parse", "--verify", "-q", "HEAD^2")  # the merge into the base
+        span = ["HEAD^1", "HEAD"]
+    elif event == "merge_group":
+        span = ["origin/main...HEAD"]  # with every entry ahead in the queue
+    else:
         return []
-    git("rev-parse", "--verify", "-q", "HEAD^2")  # the merge into the base
-    listed = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD")
-    return [f for f in listed.split("\0") if f]
+    return [f for f in git("diff", "--name-only", "--no-renames", "-z", *span).split("\0") if f]
 
 
 def is_documentation(name: str) -> bool:
@@ -91,14 +95,14 @@ def decide(event: str) -> tuple[bool, bool]:
     """Whether only documentation changed, and whether every job has to run."""
     try:
         files = changed_files(event)
-        if not files or asks_for_full(pull_request()):
+        if not files or (event == "pull_request" and asks_for_full(pull_request())):
             return False, True
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
         print(f"::warning::What changed could not be told ({error}).")
         return False, True
     if all(map(is_documentation, files)):
         return True, False
-    return False, any(map(needs_full, files))
+    return False, event != "pull_request" or any(map(needs_full, files))
 
 
 def main() -> None:
