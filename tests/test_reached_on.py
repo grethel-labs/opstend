@@ -62,6 +62,8 @@ def test_taking_a_name_away_says_when_the_port_opens_again(action, exposure):
     said = actions.descriptions(store)[action][1]({"publication": "pub"})
     again = "Port 1883 of server is then open again for everyone who reaches server."
     assert (again in said) is (exposure == "public")
+    if exposure == "public":
+        assert f". {again}" in said, "the sentence before it ends"
     # A second name for the same port keeps it closed.
     store.put("publication", "other", {**pub, "hostname": "b.example.org"})
     assert again not in actions.descriptions(store)[action][1]({"publication": "pub"})

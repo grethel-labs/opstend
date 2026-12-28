@@ -269,6 +269,11 @@ your local network. For each publication OpsTend opens exactly one way:
 
 - **Application on the same host**: a network of their own between the entry and that
   one service, which leads nowhere else.
+  An application in a Proxmox container has an address of its own: there the server
+  passes its ports on through a forwarder, and the entry shares that network with the
+  forwarder. Where there is no such forwarder (an application with internet
+  access in a Proxmox container) publishing on the same server says that it does not work
+  yet.
 - **Application on another host**: the firewall of the entry's host lets the entry's
   network reach that one address and port. If the port is one the adapter marks as for
   the public (`exposure: public`), the application's host accepts new connections to it

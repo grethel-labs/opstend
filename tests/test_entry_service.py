@@ -1260,3 +1260,76 @@ async def test_a_stricter_change_that_fails_says_that_it_does_not_apply():
     world.hosts.broken = {"linux:far"}
     with pytest.raises(service.EntryError, match="still in force"):
         await service.run(world.ctx, "publication.access", {**PUB, "access": ["10.0.0.0/8"]})
+
+
+# --- #1023: entry and an application in a Proxmox container on one server -------------------
+
+
+def in_a_container(workload_id: str, host_id: str, egress: str = "none") -> dict:
+    """As stored for a Proxmox container: no guest record; its forwarders follow from its
+    ports and from having no internet access of its own."""
+    doc = app(workload_id, host_id)
+    doc["network"] = {**doc["network"], "egress": egress}
+    return {**doc, "runtime": "proxmox-lxc"}
+
+
+async def test_an_entry_beside_a_container_application_reaches_it_through_its_forwarder():
+    port = app("media", EDGE)["services"][0]["ports"][0]["container"]
+    world = World(entry(), in_a_container("media", EDGE))
+    await world.publish()
+    want = world.desired()
+    assert want.problems == {}
+    assert [r.upstream for r in want.routes["entry"]] == [f"media-in-{port}:{port}"]
+    assert EDGE not in want.rules or not want.rules[EDGE].reach, "no way past the server"
+    connected = [
+        a[-2:] for _, a, _ in world.hosts.calls if a[:3] == ["podman", "network", "connect"]
+    ]
+    assert ["opstend-link-entry-media", f"media-in-{port}"] in connected
+    (made,) = world.hosts.did("network", "create", "opstend-link-entry-media")
+    assert "--internal" in made and "opstend.link-to=media" in made
+
+
+async def test_without_a_forwarder_to_join_publishing_says_so():
+    world = World(entry(), in_a_container("media", EDGE, "internet"))
+    with pytest.raises(Exception, match="cannot be published through an entry on the same server"):
+        await world.publish()
+    assert not world.hosts.did("network", "connect")
+
+
+@pytest.mark.parametrize(("label", "anew"), [("", True), ("media", False)])
+async def test_a_link_network_from_before_gets_the_label_forwarders_are_made_by(label, anew):
+    world = World(entry(), in_a_container("media", EDGE))
+    plain, there = world.hosts.run, {"left": True}
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "network", "create"] and there["left"]:
+            world.hosts.calls.append((world.hosts.host, list(argv), None))
+            return Result(list(argv), 125, "", "Error: network already exists")
+        if argv[:3] == ["podman", "network", "inspect"] and "link-to" in argv[4]:
+            return Result(list(argv), 0, label + "\n", "")
+        if argv[:3] == ["podman", "network", "rm"]:
+            there["left"] = False
+        return await plain(argv, **kw)
+
+    world.hosts.run = run
+    await world.publish()
+    assert bool(world.hosts.did("network", "rm", "opstend-link-entry-media")) is anew
+
+
+async def test_the_network_of_a_podman_application_from_before_is_left_alone():
+    world = World(entry(), app("media", EDGE))
+    plain = world.hosts.run
+
+    async def run(argv, **kw):
+        if argv[:3] == ["podman", "network", "create"]:
+            world.hosts.calls.append((world.hosts.host, list(argv), None))
+            return Result(list(argv), 125, "", "Error: network already exists")
+        if argv[:3] == ["podman", "network", "inspect"] and "link-to" in argv[4]:
+            return Result(list(argv), 0, "\n", "")
+        return await plain(argv, **kw)
+
+    world.hosts.run = run
+    await world.publish()
+    assert not world.hosts.did("network", "rm") and not world.hosts.did("network", "disconnect")
+    (link,) = world.desired().links["entry"]
+    assert "forwarder" not in link.model_dump(mode="json"), "what was stored stays the same"

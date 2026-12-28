@@ -56,13 +56,26 @@ def reach_label(ways: list[tuple[str, int]]) -> str:
     return ",".join(f"{address}/{port}" for address, port in ways)
 
 
+# Marks a network that a forwarder of this application joins beside its own: the path to a
+# public entry on the same server (#1023).
+LINK_LABEL = "opstend.link-to"
+
+
+def links_command(w: Workload) -> list[str]:
+    """The networks that say a forwarder of `w` belongs in them."""
+    wanted = f"label={LINK_LABEL}={w.id}"
+    return ["podman", "network", "ls", "--filter", wanted, "--format", "{{.Name}}"]
+
+
 def look_command(w: Workload) -> list[str]:
     """What the forwarders' network says it may reach."""
     said = '{{index .Labels "' + isolation.REACH_LABEL + '"}}'
     return ["podman", "network", "inspect", "--format", said, network_name(w)]
 
 
-def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = ()) -> list[str]:
+def forwarder_command(
+    w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (), links: tuple[str, ...] = ()
+) -> list[str]:
     """Like `plan.forwarder_command`, without the workload's own network (it has none on
     this host) and with the check aimed at the guest."""
     name = ingress.container_name(w.id, way.port)
@@ -70,7 +83,8 @@ def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (
         "podman", "run", "--detach", "--replace",
         "--name", name,
         "--label", f"opstend.workload={w.id}",
-        "--network", network_name(w),
+        "--network", network_name(w),  # first: the way to the guest is the default route
+        *(x for n in links for x in ("--network", n)),
         *(x for s in dns for x in ("--dns", s)),
         "--cap-drop=ALL",
         UNPRIVILEGED_PORTS,
@@ -106,7 +120,11 @@ def _network_create(
 
 
 def forward_plan(
-    w: Workload, bind: str, ways: list[Way], dns: tuple[str, ...] = ()
+    w: Workload,
+    bind: str,
+    ways: list[Way],
+    dns: tuple[str, ...] = (),
+    links: tuple[str, ...] = (),
 ) -> list[Command]:
     """What the host runs to pass the ports on: the entry network, then per port its
     configuration and its forwarder. Safe to run again (it replaces what is there)."""
@@ -145,7 +163,7 @@ def forward_plan(
         )
         steps.append(
             Command(
-                forwarder_command(w, way, bind, dns),
+                forwarder_command(w, way, bind, dns, links),
                 tr("Open port {port} for {service}", port=way.port, service=way.service),
                 undo=["podman", "rm", "-f", "--time", "0", ingress.container_name(w.id, way.port)],
             )

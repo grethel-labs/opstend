@@ -2218,11 +2218,19 @@ def routes(
             [Step(action="workload.network", params=again)],
             s.user,
             reason=sentences(
-                x["text"]
-                for x in isolation_summary(
-                    w,
-                    published=published_names().get(w.id),
-                    beside=bool(entry_ports.notes(rt.store, w.id)),
+                filter(
+                    None,
+                    [
+                        *(
+                            x["text"]
+                            for x in isolation_summary(
+                                w,
+                                published=published_names().get(w.id),
+                                beside=bool(entry_ports.notes(rt.store, w.id)),
+                            )
+                        ),
+                        manager.interruption(w),
+                    ],
                 )
             ),
         )
