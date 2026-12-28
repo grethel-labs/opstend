@@ -123,9 +123,17 @@ def push_targets(store: Store, copy_nodes: set[str]) -> list[tuple[str, str, set
     """For the reconciler: each target copies go to now, by id and name, with the
     machines among `copy_nodes` (those that may copy) that reach it."""
     return [
-        (found.id, found.name, {n for n in copy_nodes if reaches(found, n)})
+        (found.id, shown_name(store, found), {n for n in copy_nodes if reaches(found, n)})
         for found, _keep in ready_targets(store)
     ]
+
+
+def shown_name(store: Store, loc: Location) -> str:
+    """The name of a location in a sentence: with its address where another has the same
+    name, as two kinds of storage on one machine have by default."""
+    if any(o.name == loc.name and o.id != loc.id for o in list_locations(store)):
+        return f"{loc.name} ({describe(loc)})"
+    return loc.name
 
 
 def chosen(store: Store, location_id: str | None) -> Location | None:

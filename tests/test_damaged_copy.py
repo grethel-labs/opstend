@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 
 from opstend.selfmanage import backups as planner
+from opstend.workloads import locations
 from opstend.workloads.backups import Backup
 from test_backups import app
 from test_dr_verify import RESTIC_DAMAGED, WHERE, Damaged, ops
@@ -85,3 +86,23 @@ async def test_bringing_back_a_damaged_copy_says_where_else_there_are_copies(
         await made.fetch_outside("notes", "aa11" * 16, "n", "l1")
     said = str(failed.value)
     assert "is damaged" in said and words in said and "github" not in said
+
+
+async def test_places_of_one_address_are_told_apart():
+    made, store = ops(CannotFetch())
+    for loc_id, kind, target in (
+        ("l1", "sftp", {"host": "10.0.0.5", "user": "u", "path": "/srv", "port": 22}),
+        ("l2", "s3", {"endpoint": "http://10.0.0.5:3900", "bucket": "b"}),
+    ):
+        doc = {**store.get(locations.KIND, loc_id), "name": "10.0.0.5"}
+        store.put(locations.KIND, loc_id, {**doc, "kind": kind, "target": target})
+    record = made.record("0123456789ab")
+    record.outside = {
+        loc: {"state": "copied", "to": WHERE, "snapshot": "aa11" * 16} for loc in ("l1", "l2")
+    }
+    await made.save(record)
+    said = made._damaged_copy("notes", made.location("l1"))
+    assert "10.0.0.5 (u@10.0.0.5:/srv) is damaged" in said
+    assert "also has copies in: 10.0.0.5 (http://10.0.0.5:3900/b)." in said
+    targets = locations.push_targets(store, {"n"})
+    assert len({name for _, name, _ in targets}) == len(targets)
