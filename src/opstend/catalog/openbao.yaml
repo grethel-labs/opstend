@@ -1,6 +1,6 @@
 id: openbao
 name: OpenBao
-version: "1.2.0"
+version: "1.2.1"
 description: Secrets store (the open fork of Vault) that holds the secrets of your applications and services. OpsTend runs it as a system service.
 program: {variant: Standard}
 category: security
@@ -20,9 +20,10 @@ services:
     # The TLS key arrives as a secret; it is written to memory only, then the server
     # starts. OpsTend issues the certificate from the cluster's own authority.
     # The forwarder in front tells OpenBao each client's address, and OpenBao takes it
-    # only from its own network, which Podman hands out at start: it is read here and
-    # put into the listener. Where it cannot be read, the list stays 127.0.0.1: OpenBao
-    # starts all the same and reads the forwarder's line without believing it.
+    # only from its own network without the host's address in it (without-host.awk), so
+    # that no process on the host can name an address of its choosing. The networks are
+    # handed out at start: they are read here. Outside Podman there is no forwarder, and
+    # nobody is believed (127.0.0.1); OpenBao starts all the same.
     command:
       - sh
       - -c
@@ -30,7 +31,9 @@ services:
         umask 077 && mkdir -p /tmp/tls &&
         printf '%s\n' "$TLS_CERT" > /tmp/tls/cert.pem &&
         printf '%s\n' "$TLS_KEY" > /tmp/tls/key.pem || exit 1;
-        net="$(ip -4 route 2>/dev/null | awk '/ scope link/ {print $1}' | paste -sd, -)";
+        net="$([ -f /run/.containerenv ] && { ip -4 route; ip -6 route; } 2>/dev/null |
+        awk -f /openbao/config/without-host.awk /etc/resolv.conf -)";
+        echo "opstend: client addresses are believed from ${net:-127.0.0.1/32}";
         config=/openbao/config/opstend.hcl;
         if sed "s#^\( *proxy_protocol_authorized_addrs = \).*#\1\"${net:-127.0.0.1/32}\"#"
         "$config" > /tmp/tls/opstend.hcl; then config=/tmp/tls/opstend.hcl; fi;
@@ -39,6 +42,65 @@ settings:
   - {name: tls_cert, label: Server certificate (PEM), type: string, required: true, env: TLS_CERT, help: Issued by OpsTend when it sets OpenBao up.}
   - {name: tls_key, label: Key of the server certificate (PEM), type: secret, required: true, env: TLS_KEY}
 files:
+  - service: server
+    path: /openbao/config/without-host.awk
+    content: |
+      # The networks of this container without the host's own address in them: its gateway,
+      # which is also the name server Podman writes to resolv.conf. Only the forwarder is left
+      # to be believed. A network with no such address in it is left out altogether.
+      function hexval(c) { return index("0123456789abcdef", tolower(c)) - 1 }
+      function bin(v, n,   s, i) { for (i = 0; i < n; i++) { s = (v % 2) s; v = int(v / 2) } return s }
+      function num(s,   v, i) { for (i = 1; i <= length(s); i++) v = v * 2 + substr(s, i, 1); return v }
+      function bits(a,   p, n, i, s, h, t, l, r, g, m, j, v) {
+        if (a !~ /:/) {
+          if (split(a, p, ".") != 4) return ""
+          for (i = 1; i <= 4; i++) s = s bin(p[i], 8)
+          return s
+        }
+        sub(/%.*/, "", a)
+        if (a ~ /\./) return ""
+        h = a; t = ""
+        if ((i = index(a, "::"))) { h = substr(a, 1, i - 1); t = substr(a, i + 2) }
+        l = split(h, p, ":"); r = split(t, g, ":")
+        for (j = l + 1; j <= 8 - r; j++) p[j] = "0"
+        for (j = 1; j <= r; j++) p[8 - r + j] = g[j]
+        for (j = 1; j <= 8; j++) {
+          v = 0
+          for (m = 1; m <= length(p[j]); m++) v = v * 16 + hexval(substr(p[j], m, 1))
+          s = s bin(v, 16)
+        }
+        return s
+      }
+      function text(s,   w, i, out, len) {
+        len = length(s)
+        while (length(s) < w_of) s = s "0"
+        if (w_of == 32) {
+          for (i = 0; i < 4; i++) out = out (i ? "." : "") num(substr(s, i * 8 + 1, 8))
+        } else {
+          for (i = 0; i < 8; i++) out = out (i ? ":" : "") sprintf("%x", num(substr(s, i * 16 + 1, 16)))
+        }
+        return out "/" len
+      }
+      function cover(prefix,   i, hit) {
+        for (i = 1; i <= hosts; i++) if (index(host[i], prefix) == 1) hit = 1
+        if (!hit) { list = list (list == "" ? "" : ",") text(prefix); return }
+        if (length(prefix) < w_of) { cover(prefix "0"); cover(prefix "1") }
+      }
+      FNR == NR { if ($1 == "nameserver") servers[++count] = $2; next }
+      $1 ~ /\// && $1 !~ /^fe80:/ && !/ via / {
+        split($1, net, "/")
+        all = bits(net[1])
+        if (all == "") next
+        w_of = length(all)
+        prefix = substr(all, 1, net[2])
+        hosts = 0
+        for (i = 1; i <= count; i++) {
+          b = bits(servers[i])
+          if (length(b) == w_of && index(b, prefix) == 1) host[++hosts] = b
+        }
+        if (hosts) cover(prefix)
+      }
+      END { print list }
   - service: server
     path: /openbao/config/opstend.hcl
     content: |

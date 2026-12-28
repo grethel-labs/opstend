@@ -838,6 +838,29 @@ def _app_firewall_effect(store: Store, p: dict[str, Any]) -> str:
     return joined(said, " ")
 
 
+def _and_secrets_pause(store: Store, p: dict[str, Any], text: str) -> str:
+    """`text`, and what a new version of the secrets store itself interrupts."""
+    from opstend import secretstore
+
+    raw = store.meta(secretstore.CONFIG)
+    if not raw or _is_stopped(store, p):
+        return text
+    settings = secretstore.Settings.model_validate_json(raw)
+    if settings.workload != p.get("workload"):
+        return text
+    how = (
+        tr("OpsTend then unseals it again")
+        if settings.unseal == "auto"
+        else tr("It then stays sealed until a person unseals it")
+    )
+    restarts = tr(
+        "OpenBao restarts: now and then for up to a minute no secret can be read; "
+        "applications that run keep running"
+    )
+    said = tr("{update}. {checks}", update=text, checks=restarts)
+    return tr("{update}. {checks}", update=said, checks=how)
+
+
 def _and_new_ports(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and the ports an adapter update makes the host newly pass on to the guest of
     the application (#951)."""
@@ -1856,36 +1879,40 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 candidates.with_checks(
                     store,
                     p,
-                    _stays_stopped(
+                    _and_secrets_pause(
                         store,
                         p,
-                        _and_new_ports(
+                        _stays_stopped(
                             store,
                             p,
-                            _adapter_update_text(
-                                p, w(p), not (_trial_gap(store, p) or p.get("failed"))
-                            )
-                            if p.get("adapter")
-                            else tr(
-                                "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
-                                workload=w(p),
-                                versions=", ".join(
-                                    f"{name} {_version(image)}"
-                                    for name, image in sorted(p["images"].items())
-                                ),
-                            )
-                            if any(
-                                str(i).startswith("localhost/opstend-built/")
-                                for i in p["images"].values()
-                            )
-                            else tr(
-                                "Update {workload}: {versions}. First tried on a copy of its data"
-                                if not _trial_gap(store, p)
-                                else "Update {workload}: {versions}",
-                                workload=w(p),
-                                versions=", ".join(
-                                    f"{name} {_version(image)}"
-                                    for name, image in sorted(p["images"].items())
+                            _and_new_ports(
+                                store,
+                                p,
+                                _adapter_update_text(
+                                    p, w(p), not (_trial_gap(store, p) or p.get("failed"))
+                                )
+                                if p.get("adapter")
+                                else tr(
+                                    "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
+                                    workload=w(p),
+                                    versions=", ".join(
+                                        f"{name} {_version(image)}"
+                                        for name, image in sorted(p["images"].items())
+                                    ),
+                                )
+                                if any(
+                                    str(i).startswith("localhost/opstend-built/")
+                                    for i in p["images"].values()
+                                )
+                                else tr(
+                                    "Update {workload}: {versions}. First tried on a copy of its data"
+                                    if not _trial_gap(store, p)
+                                    else "Update {workload}: {versions}",
+                                    workload=w(p),
+                                    versions=", ".join(
+                                        f"{name} {_version(image)}"
+                                        for name, image in sorted(p["images"].items())
+                                    ),
                                 ),
                             ),
                         ),
@@ -3259,6 +3286,7 @@ class DemoBackend:
         self.model_service: Any = None  # set by the runtime: (action, params) -> result
         self.vulnerability: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # the demo has no OpenBao
+        self.client_address: Any = None
         self.router: Any = None  # the demo's routers are only its data
         # Set by the runtime, as for `LiveBackend`.
         self.in_the_way: Callable[[str], tuple[list[str], list[str]]] | None = None
@@ -3702,6 +3730,7 @@ class LiveBackend:
         self.emergency: Any = None  # set by the runtime: (action, params) -> result
         self.zorec: Any = None  # set by the runtime: (action, params) -> result
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
+        self.client_address: Any = None  # set by the runtime: (w) -> why not, or ""
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
         # Set by the runtime: (node id) -> the jobs a restart of OpsTend there would cut
@@ -5082,6 +5111,7 @@ class LiveBackend:
         )
         ops.built = self.images
         ops.guests = self.guests
+        ops.client_address = self.client_address
         ops.policy = self._restart_policy
         return ops
 
