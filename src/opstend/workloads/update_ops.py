@@ -47,7 +47,7 @@ from opstend.workloads import (
     runtime_resume,
     updates,
 )
-from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
+from opstend.workloads.backends import DEFAULT_RUNTIME, Unsupported, backend_for, runtime_of
 from opstend.workloads.backup_ops import BackupOps, explain
 from opstend.workloads.backups import Backup, BackupKind, data_volumes
 from opstend.workloads.catalog import Adapter, SettingType, sealed, secret_values
@@ -1169,7 +1169,7 @@ class UpdateOps(BackupOps):
         name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
         backend = backend_for(w)
         if getattr(backend, "run_one_off", None) is not None:
-            raise RuntimeError(
+            raise Unsupported(
                 tr("Panels of an application in a Proxmox container are not available yet.")
             )
         argv = backend.one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
