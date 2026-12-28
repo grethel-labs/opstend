@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -1472,3 +1473,20 @@ def test_no_console_in_a_container_that_does_not_run(host: Host):
     deploy(host, unit(), start=False)
     with pytest.raises(g.Refused, match="not running"):
         lxc_console.argv("app-server", None, host.ctx)
+
+
+def test_an_image_without_a_shell_is_said_in_a_sentence(host: Host):
+    deploy(host, unit())
+    original = host.ctx.run
+
+    def run(argv, **kw):
+        if argv[0] == "lxc-attach" and argv[-1] == ":":
+            return g.Out(127, "", 'Failed to exec "/bin/sh"')
+        return original(argv, **kw)
+
+    host.ctx.run = run
+    found = lxc_console.argv("app-server", None, host.ctx)
+    assert found is not None and found[0] == "/bin/sh" and "lxc-attach" not in found
+    assert found[-2:] == [lxc_console.NO_SHELL_TEXT, str(lxc_console.NO_SHELL)]
+    out = subprocess.run(found, capture_output=True, text=True, check=False)
+    assert out.returncode == 113 and "has no shell" in out.stderr

@@ -180,6 +180,7 @@ async def run_shell(target: str, command: str, timeout: float = 60) -> dict[str,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,  # so that all of it can be ended, also inside a container
         env={
             "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "LANG": "C.UTF-8",
@@ -189,7 +190,9 @@ async def run_shell(target: str, command: str, timeout: float = 60) -> dict[str,
     try:
         out, err = await asyncio.wait_for(proc.communicate(), min(timeout, 600))
     except TimeoutError:
-        proc.kill()
+        # The whole group: `lxc-attach` alone would leave the command running inside.
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, signal.SIGKILL)
         await proc.wait()
         return {"code": 124, "stdout": "", "stderr": "timed out"}
     return {

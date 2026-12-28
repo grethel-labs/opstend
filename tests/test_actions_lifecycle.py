@@ -1,6 +1,8 @@
 """Starting, stopping and consoles of applications go through the runtime interface,
 in the order and with the fallbacks they had before."""
 
+import asyncio
+
 import pytest
 
 from opstend import console
@@ -109,3 +111,15 @@ def test_console_rejects_bad_name(monkeypatch):
     assert console.command_for("container:who-web") == ["lxc-attach", "who-web"]
     assert console.shell_argv("container:who-web", "ls") == ["lxc-attach", "who-web"]
     assert len(asked) == 2
+
+
+async def test_a_command_that_takes_too_long_is_ended_with_everything_it_started(
+    monkeypatch, tmp_path
+):
+    """Ending only the outer program (`lxc-attach`) left its command running."""
+    mark = tmp_path / "still-there"
+    later = f"(sleep 1; touch {mark}) & wait"
+    monkeypatch.setattr(console, "shell_argv", lambda _t, _c: ["/bin/sh", "-c", later])
+    assert (await console.run_shell("host", "x", timeout=0.2))["code"] == 124
+    await asyncio.sleep(1.5)
+    assert not mark.exists()

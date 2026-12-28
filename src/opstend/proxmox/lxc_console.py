@@ -10,6 +10,11 @@ from __future__ import annotations
 from opstend.proxmox import lxc_guest
 from opstend.workloads.backends.podman import INTERACTIVE
 
+# The exit code that says "this image has no shell"; the web app says it in the reader's
+# language (`ConsolePanel`).
+NO_SHELL = 113
+NO_SHELL_TEXT = "The image of this application has no shell, so there is no console in it."
+
 
 def argv(name: str, command: str | None, ctx: lxc_guest.Ctx | None = None) -> list[str] | None:
     """What opens a shell (`command` None) or runs one command in the container of the
@@ -27,6 +32,10 @@ def argv(name: str, command: str | None, ctx: lxc_guest.Ctx | None = None) -> li
     for key in ("PATH", "HOME", "LANG"):
         if key in env:
             found += ["-v", f"{key}={env[key]}"]
+    look = ctx.run([*found, "--", "/bin/sh", "-c", ":"], check=False, timeout=15)
+    if look.code in (126, 127):  # there is no /bin/sh to run
+        echo = 'echo "$1" >&2; exit "$2"'
+        return ["/bin/sh", "-c", echo, "sh", NO_SHELL_TEXT, str(NO_SHELL)]
     if command is None:
         found += ["-v", "TERM=xterm-256color"]
     lxc_guest.audit(ctx, "console" if command is None else "command", unit=name, vmid=entry["vmid"])
