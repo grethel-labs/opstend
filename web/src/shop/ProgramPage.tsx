@@ -8,6 +8,7 @@ import { Button, Fact, Facts, Link, List, Section, State, type ActionResult, typ
 import { go, useCan, useData, useT } from "../lib";
 import { Flow, type Thing } from "../look/drawings";
 import { useCategoryName } from "./categories";
+import { discardDraft } from "./discard";
 import { useConfirm } from "./Confirm";
 import { FoundFacts } from "./FoundFacts";
 import { useSlotSetups } from "./slots";
@@ -57,7 +58,7 @@ export function ProgramPage({ id }: { id: string }) {
   });
   const discard = (i: Instance) => confirm.ask({
     title: t("Discard {name}?", { name: i.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
-    run: async () => { await api.post(`/api/workloads/${encodeURIComponent(i.workload)}/discard`); reload(); },
+    run: async () => { if (!await discardDraft(i.workload)) reload(); },
   });
   const waiting = data.waiting;
   const setups = slotSetups(data).filter((x) => !x.admin || isAdmin);

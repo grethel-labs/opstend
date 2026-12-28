@@ -23,7 +23,7 @@ from opstend.builder import draft as draft_rules
 from opstend.builder import image as image_build
 from opstend.builder.built import containerfile_path, needs_build
 from opstend.core.host_names import name_of
-from opstend.core.jobs import PERSON, Job, JobState, Step
+from opstend.core.jobs import PERSON, Job, JobError, JobState, Step
 from opstend.core.models import Host, NodeState, Platform, Trust, trust_of, utcnow
 from opstend.deploy import analyzer
 from opstend.deploy.spec import WorkloadSpec, validate
@@ -56,7 +56,7 @@ from opstend.workloads import (
 )
 from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
-from opstend.workloads.backends import backend_for, proxmox_lxc
+from opstend.workloads.backends import backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
 from opstend.workloads.backups import Backup, data_volumes, no_sandbox
@@ -2167,6 +2167,31 @@ def routes(
             )
         raise HTTPException(422, tr("Unknown action"))
 
+    async def discard_with_machine(w: Workload, user: str) -> str:
+        """Where a failed installation left an unfinished VM, discarding is a job that
+        deletes exactly that one, approved by a person. Returns its id, else ""."""
+        if w.runtime != "proxmox-vm" or w.guest or not w.host_id:
+            return ""
+        vmid = await declined.unfinished_machine(rt, w.model_dump(mode="json"), w.host_id)
+        if not vmid:
+            return ""
+        step = Step(
+            action="workload.discard_machine",
+            params={
+                "workload": w.id, "vmid": vmid, "host": w.host_id,
+                "name": vm.guest_name(w), PERSON: True,
+            },
+        )  # fmt: skip
+        job = Job(title="", category="deploy", target=f"workload/{w.id}", steps=[step],
+                  requested_by=user)  # fmt: skip
+        try:
+            created = await rt.engine.preview(job)
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return str(created.id)
+
     @app.post("/api/workloads/{workload_id}/discard")
     async def discard_draft(workload_id: str, s: Any = Depends(operator)) -> dict[str, Any]:
         """Clear away an application that never started (a draft whose installation failed,
@@ -2185,6 +2210,8 @@ def routes(
             raise HTTPException(
                 409, tr("A job still waits to start {name}. Reject it first.", name=w.name)
             )
+        if job := await discard_with_machine(w, s.user):
+            return {"workload": w.id, "discarded": False, "job": job}
         await declined.discard(rt, w.id)
         rt.audit.record(s.user, "workload.discard", f"workload/{w.id}")
         return {"workload": w.id, "discarded": True}

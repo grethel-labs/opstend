@@ -855,6 +855,23 @@ class Engine:
                 job.message = message
                 await self._save(job)
 
+    async def finished(self, job_id: str, message: str) -> bool:
+        """An adopted job whose work was found done after all. Only where every other step
+        ran: one that never did is not said to be done."""
+        async with self._locks.setdefault(job_id, asyncio.Lock()):
+            job = self.get(job_id)
+            left = [s for s in job.steps if s.state != StepState.DONE]
+            if job.state != JobState.FAILED or job.ended_by or len(left) != 1:
+                return False
+            if left[0].state != StepState.FAILED:
+                return False
+            left[0].state = StepState.DONE
+            job.state = JobState.SUCCEEDED
+            job.message = message
+            await self._save(job)
+            self.audit.record("opstend", "job.found_finished", job.target, job_id=job.id)
+            return True
+
     async def give_up(self, job_id: str) -> Job:
         """End a job that could not be taken up (`adopt` failed): it frees its target."""
         async with self._locks.setdefault(job_id, asyncio.Lock()):

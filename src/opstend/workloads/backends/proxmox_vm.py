@@ -220,6 +220,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 "nameservers": nameservers or [], "storage": storage,
                 "memory_mb": size.memory_mb, "cores": size.cores, "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb, "id_from": id_range[0], "id_to": id_range[1],
+                **({"job": job} if (job := inflight.job_id()) else {}),
             },
             address=address,
             find_address=find,
@@ -359,6 +360,14 @@ class RuntimeFleet:
     ) -> dict[str, Any]:
         from opstend import directory_vm
 
+        try:
+            return await directory_vm.on_server(self.rt, server, request, timeout, self.command)
+        except JobError as exc:
+            # An OpsTend there that does not know the job yet refuses the whole request
+            # before it does anything: ask again without it.
+            if "job" not in request or "invalid request: job" not in str(exc):
+                raise
+        request = {k: v for k, v in request.items() if k != "job"}
         return await directory_vm.on_server(self.rt, server, request, timeout, self.command)
 
     async def first_boot(self, address: str, host_key: str, private: str) -> None:

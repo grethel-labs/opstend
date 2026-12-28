@@ -20,6 +20,7 @@ import { behind, useStateWord, waits as waitsForPerson } from "../jobs/way";
 import { go, useCan, useData, useLang, useRoute, useT, when } from "../lib";
 import { Flow, HostBox, Stations, Timeline } from "../look/drawings";
 import { NetworkEditor } from "./NetworkEditor";
+import { discardDraft } from "./discard";
 import { paths } from "./paths";
 import type { Adapter, Connection, Line, Network, Workload } from "./workload";
 import { AppPublicEntries } from "../pages/PublicEntry";
@@ -80,7 +81,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const listPath = shopPath(sandbox ? "?filter=sandboxes" : "");
   const discard = () => confirm.ask({
     title: t("Discard {name}?", { name: w.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
-    run: async () => { await api.post(`/api/workloads/${w.id}/discard`); go(listPath); },
+    run: async () => { if (!await discardDraft(w.id)) go(listPath); },
   });
   // Something of a person: an approval, a decision, a time they set. A job that only runs is under way.
   const forPerson = draft || promotable || !!w.closed_off || (canAct && !!flow.blocked) || (!!waitingJob && waitsForPerson(waitingJob));

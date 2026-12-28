@@ -196,6 +196,7 @@ from opstend.workloads import (
     holdback,
     ingress,
     locations,
+    made_machine,
     operations,
     outside,
     panel,
@@ -3123,6 +3124,7 @@ class Runtime:
                 self._stuck.pop(job.id, None)
                 if adopted.state == JobState.FAILED:
                     await self._update_left_halfway(adopted)
+                    made_machine.look(self, adopted)
             except Exception as exc:  # not even that could be written: the next round tries
                 log.exception("job %s could not be ended", job.id)
                 self._not_written(job, exc)

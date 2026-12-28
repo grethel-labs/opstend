@@ -186,6 +186,7 @@ WORKLOAD_ACTIONS = (
     "workload.remove",
     "workload.forwarders",
     "workload.own_data",
+    "workload.discard_machine",
 )
 
 
@@ -353,6 +354,7 @@ VULNERABILITY_UNDO = {
 # jobs would skip those checks, so `POST /api/jobs` refuses them.
 OWN_ENDPOINT = frozenset(
     {
+        "workload.discard_machine",  # POST /api/workloads/{workload_id}/discard
         "host.app_firewall",  # POST /api/hosts/{host_id}/app-firewall
         "containers.configure",  # POST /api/hosts/{host_id}/containers/jobs
         "settings.change",  # POST /api/settings/changes and the PUT of each page
@@ -2205,6 +2207,17 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
+        "workload.discard_machine": (
+            Category.DEPLOY,
+            lambda p: tr(
+                "Delete the unfinished virtual machine {name} (number {vmid}) on {host} and "
+                "discard {workload}. It was never finished and held no data.",
+                name=p["name"],
+                vmid=p["vmid"],
+                host=name_of(store, p["host"]),
+                workload=w(p),
+            ),
+        ),
         "workload.own_data": (
             Category.DEPLOY,
             lambda p: tr(
@@ -2672,6 +2685,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "workload.forwarders": _app_facts,
     "workload.move": _app_facts,
     "workload.own_data": _app_facts,
+    "workload.discard_machine": _app_facts,
     "workload.remove": _app_facts,
     "workload.reopen": lambda p, s: [
         _app_facts(p, s),
@@ -4136,6 +4150,10 @@ class LiveBackend:
                 cleared = {**service, "unchecked_forwarders": []}
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": cleared})
             return {"recreated": made}
+        if action == "workload.discard_machine":  # nothing of the draft is written again
+            if self.guests is not None:
+                await self.guests("discard_machine", p)
+            return {}
         if action == "workload.own_data":  # leaves the application and its message be
             if not wl.host_id or wl.host_id not in self.linux:
                 raise RuntimeError(tr("No managed Linux host for this workload"))
