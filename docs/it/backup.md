@@ -279,6 +279,30 @@ copie più vecchie. Lo sfoltimento allora fallisce (e lo dice nel log), a meno c
 segni la posizione come rifiutante l'eliminazione; lascia invece che sia lo storage a far
 scadere gli oggetti vecchi.
 
+### Una copia danneggiata
+
+OpsTend rilegge di tanto in tanto le copie esterne. Quando ciò che torna non è ciò che è
+stato salvato, dice una sola volta per quella posizione di archiviazione che lì c'è una
+copia danneggiata. Il controllo legge tutto il repository, quindi non dice quale
+applicazione è interessata; altre copie lì possono essere integre, e le altre posizioni non
+sono interessate.
+
+1. **La via semplice:** aggiungi una cartella o un bucket vuoti come nuova posizione di
+   archiviazione e rendila una destinazione dei backup. Il backup più recente di ogni
+   applicazione viene inviato lì.
+2. **Solo se ti serve una copia più vecchia che non esiste altrove,** ripara il repository
+   danneggiato con restic e la password del repository. Il primo comando nomina i file
+   danneggiati (usa l'ID completo che mostra):
+
+   ```sh
+   restic -r <repository> check --read-data
+   restic -r <repository> repair packs <pack-id>
+   restic -r <repository> repair snapshots --forget
+   ```
+
+   A una copia riparata **manca** ciò che era danneggiato, e il controllo di OpsTend non se
+   ne accorge. Dopo aver ripristinato da essa, controlla che l'applicazione abbia tutti i dati.
+
 ## Dove si trovano i file
 
 Sull'host che li conserva, sotto `/var/lib/opstend-backups/<application>/`, leggibile solo

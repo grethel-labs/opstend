@@ -295,6 +295,31 @@ machines ne peut pas détruire les copies plus anciennes. L'éclaircissement éc
 (et le dit dans le journal) tant que vous ne marquez pas l'emplacement comme refusant la
 suppression ; laissez plutôt le stockage faire expirer les anciens objets.
 
+### Une copie endommagée
+
+OpsTend relit de temps en temps les copies externes. Quand ce qui revient n'est pas ce qui
+a été enregistré, il dit une seule fois pour cet emplacement de stockage qu'une copie y est
+endommagée. La vérification lit tout le dépôt ; elle ne dit donc pas quelle application est
+touchée. D'autres copies à cet endroit peuvent être intactes, et les autres emplacements ne
+sont pas touchés.
+
+1. **La voie simple :** ajoutez un dossier ou un bucket vide comme nouvel emplacement de
+   stockage et faites-en une cible de sauvegarde. La sauvegarde la plus récente de chaque
+   application y est envoyée.
+2. **Seulement s'il vous faut une copie plus ancienne qui n'existe nulle part ailleurs,**
+   réparez le dépôt endommagé avec restic et le mot de passe du dépôt. La première commande
+   nomme les fichiers endommagés (prenez l'identifiant complet qu'elle affiche) :
+
+   ```sh
+   restic -r <repository> check --read-data
+   restic -r <repository> repair packs <pack-id>
+   restic -r <repository> repair snapshots --forget
+   ```
+
+   Il **manque** à une copie réparée ce qui était endommagé, et la vérification d'OpsTend ne
+   le remarque pas. Après une restauration à partir d'elle, vérifiez que l'application a
+   toutes ses données.
+
 ## Où sont les fichiers
 
 Sur l'hôte qui les garde, sous `/var/lib/opstend-backups/<application>/`, lisible par root

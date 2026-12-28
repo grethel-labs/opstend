@@ -1440,9 +1440,8 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                said = _check_reason(exc, loc)
-                sent["verify_failed"] = {"at": utcnow().isoformat(), "error": said}
-                problems.append(said)
+                sent["verify_failed"] = _failed_check(exc, loc)
+                problems.append(sent["verify_failed"]["error"])
             else:
                 self._mark_verified(sent, done)
             await self._keep_check(backup_id, loc.id, sent)
@@ -1512,10 +1511,7 @@ class BackupOps:
                     protect=not loc.append_only,
                 )
             except Exception as exc:
-                sent["verify_failed"] = {
-                    "at": utcnow().isoformat(),
-                    "error": _check_reason(exc, loc),
-                }
+                sent["verify_failed"] = _failed_check(exc, loc)
                 raise
             else:
                 self._mark_verified(sent, done)
@@ -1527,6 +1523,25 @@ class BackupOps:
                     await self.write(
                         {"op": "meta", "key": copies.OUTSIDE, "value": json.dumps(found)}
                     )
+
+    def _damaged_copy(self, workload_id: str, loc: Location) -> str:
+        """Why a copy could not be brought back, and where else the application has some."""
+        places = {
+            place
+            for record in self.records(workload_id)
+            for place, copy in self._copies(record).items()
+            if place != loc.id and copy.get("state") == "copied"
+        }
+        names = sorted(doc["name"] for p in places if (doc := self.store.get(locations.KIND, p)))
+        said = tr(
+            "The copy in {place} is damaged and cannot be brought back. Nothing that runs "
+            "was changed. The steps are in the documentation under Backups, “A damaged copy”.",
+            place=loc.name,
+        )
+        if not names:
+            return f"{said} " + tr("This application has no copy in another storage location.")
+        other = tr("This application also has copies in: {places}.", places=", ".join(names))
+        return f"{said} {other}"
 
     async def fetch_outside(
         self, workload_id: str, snapshot: str, node_id: str, location_id: str
@@ -1549,9 +1564,14 @@ class BackupOps:
                 expect |= {"backup": stored, "record_sha256": sent.get("record_sha256", "")}
                 break
         named: dict[str, Any] = {"as": new_id}
-        found = await self.storage_call(
-            side.runner, loc, "fetch", snapshot=snapshot, expect=expect, **named
-        )
+        try:
+            found = await self.storage_call(
+                side.runner, loc, "fetch", snapshot=snapshot, expect=expect, **named
+            )
+        except outside.Failed as exc:
+            if not _is_damage(exc):
+                raise
+            raise RuntimeError(self._damaged_copy(workload_id, loc)) from exc
         if found.get("workload") != workload_id:
             raise RuntimeError(tr("This copy belongs to another application."))
         original = str(found.get("backup"))
@@ -2085,6 +2105,20 @@ def _stored_as(record: Backup, sent: dict[str, Any]) -> str:
     return record.fetched_from or record.id
 
 
+def _is_damage(exc: BaseException) -> bool:
+    kind = getattr(exc, "kind", "")
+    return kind in ("corrupt", "damaged") and bool(_DAMAGE.search(str(exc)))
+
+
+def _failed_check(exc: BaseException, loc: Location) -> dict[str, Any]:
+    """What is kept of a check that did not pass."""
+    return {
+        "at": utcnow().isoformat(),
+        "error": _check_reason(exc, loc),
+        "damaged": _is_damage(exc),
+    }
+
+
 def _check_reason(exc: BaseException, loc: Location) -> str:
     """Why a check did not pass, in words a person can act on."""
     kind = getattr(exc, "kind", "")
@@ -2101,13 +2135,14 @@ def _check_reason(exc: BaseException, loc: Location) -> str:
             "backup is sent there as usual.",
             place=loc.name,
         )
-    if kind not in ("corrupt", "damaged") or not _DAMAGE.search(str(exc)):
+    if not _is_damage(exc):
         return _reason(exc)
     return tr(
         "The copy in {place} is damaged and cannot be read back whole. Other backups kept "
         "there may be damaged too; other storage locations are not affected. Add an empty "
         "folder or bucket as a new storage location, or repair this repository with restic, "
-        "then check again.",
+        "then check again. The steps are in the documentation under Backups, "
+        "“A damaged copy”.",
         place=loc.name,
     )
 

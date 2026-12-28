@@ -101,7 +101,21 @@ def propose(
                     if found:
                         state_sent.add(location_id)
             out += found
-    return out + _state_alone(backup_targets or [], pending, state_to_verify or {}, state_sent)
+    out += _state_alone(backup_targets or [], pending, state_to_verify or {}, state_sent)
+    return _once(out)
+
+
+def _once(proposals: list[Proposal]) -> list[Proposal]:
+    """A damaged place is named once, however many copies there were found damaged."""
+    seen: set[str] = set()
+    out = []
+    for p in proposals:
+        if p.key and p.key.startswith("offsite-damaged:"):
+            if p.key in seen:
+                continue
+            seen.add(p.key)
+        out.append(p)
+    return out
 
 
 def _state_alone(
@@ -247,7 +261,8 @@ def _state_outside(
         return []
     if verify is not None:
         now, status = verify
-        return _checked(w, newest, status, now, lambda _id: w.name, location_id, state_only=True)
+        at = (location_id, where[1])
+        return _checked(w, newest, status, now, lambda _id: w.name, at, state_only=True)
     key = f"offsite-state:{state}:{location_id}"
     return [
         Proposal(
@@ -291,7 +306,7 @@ def _outside(
         newest.model_dump(mode="json"), location_id, legacy[1] if legacy and old else None
     )
     if last.get("state") == "copied":
-        return _checked(w, newest, last, now, name, location_id) if nodes else []
+        return _checked(w, newest, last, now, name, (location_id, place)) if nodes else []
     if not nodes:
         # Nothing can be done until a machine of yours reaches it: a person should know.
         return [
@@ -346,7 +361,7 @@ def _checked(
     last: dict[str, Any],
     now: datetime,
     name: Callable[[str], str],
-    location_id: str,
+    where: tuple[str, str],
     *,
     state_only: bool = False,
 ) -> list[Proposal]:
@@ -354,11 +369,26 @@ def _checked(
     so often: copies rot, and the storage may lose or change an object."""
     if last.get("state") != "copied":
         return []
+    location_id, place = where
     scope = f"state:{last.get('name')}" if state_only else newest.id
     failed = (last.get("verify_failed") or {}).get("at")
     passed = (last.get("verified") or {}).get("at")
     open_failure = bool(failed) and (not passed or str(failed) > passed)
     if open_failure and now - datetime.fromisoformat(str(failed)) < RETRY:
+        if last["verify_failed"].get("damaged"):
+            # The check reads the whole repository: one matter of the place, not of each
+            # application that keeps copies there (see `_once`).
+            return [
+                Proposal(
+                    Category.BACKUP,
+                    f"storage/{location_id}",
+                    tr("A copy in {place} is damaged", place=place),
+                    str(last["verify_failed"].get("error", "")),
+                    [],
+                    urgent=True,
+                    key=f"offsite-damaged:{location_id}",
+                )
+            ]
         return [
             Proposal(
                 Category.BACKUP,
