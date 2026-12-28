@@ -98,7 +98,7 @@ pillars:
       title: Servers and applications maintain themselves
       short: OpsTend notices problems and fixes them on its own, within rules, budgets and a kill switch you control.
       works:
-        - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone.
+        - Every node checks its applications every 30 seconds; after three failures OpsTend restarts them, or deploys them again when parts are gone. Restarts that do not help become rarer – after three, the next one waits 1, 3, 6, then always 12 hours – and you are told why.
         - A node that hears no controller for 90 seconds looks after its own machine only, within the automation rules, keeps a journal of what it did and hands it to the cluster's log when it is back. Tested with three OpsTend processes and on lab machines, also when a node restarts while cut off.
         - Failed nodes lose their roles to healthy ones; the VPN service moves by itself.
         - Security scans of Linux hosts, ranked by what is actively exploited; security updates run as jobs in the maintenance window. Updates are looked up and installed on Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine and Arch, tested with real updates on lab machines.
@@ -129,7 +129,7 @@ pillars:
       title: Server und Anwendungen warten sich selbst
       short: OpsTend bemerkt Probleme und behebt sie selbst, innerhalb von Regeln, Budgets und einem Notaus, die du festlegst.
       works:
-        - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen.
+        - Jeder Knoten prüft seine Anwendungen alle 30 Sekunden; nach drei Fehlschlägen startet OpsTend sie neu oder rollt sie neu aus, wenn Teile fehlen. Neustarts, die nicht helfen, werden seltener – nach dreien wartet der nächste 1, 3, 6, dann immer 12 Stunden – und du erfährst, warum.
         - Ein Knoten, der 90 Sekunden lang keinen Controller hört, kümmert sich nur noch um seine eigene Maschine, im Rahmen der Automatik-Regeln, führt ein Journal über das, was er tut, und übergibt es dem Protokoll des Clusters, sobald er zurück ist. Mit drei OpsTend-Prozessen und auf Lab-Maschinen erprobt, auch wenn ein Knoten neu startet, während er abgeschnitten ist.
         - Ausgefallene Knoten geben ihre Rollen an gesunde ab; der VPN-Dienst zieht selbst um.
         - Sicherheitsscans der Linux-Hosts, sortiert danach, was gerade ausgenutzt wird; Sicherheitsupdates laufen als Aufträge im Wartungsfenster. Updates werden unter Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine und Arch gefunden und installiert, mit echten Updates auf Lab-Maschinen erprobt.
@@ -160,7 +160,7 @@ pillars:
       title: "Les serveurs et les applications s'entretiennent d'eux-mêmes"
       short: "OpsTend remarque les problèmes et les corrige de lui-même, dans le cadre de règles, de budgets et d'un arrêt d'urgence que vous maîtrisez."
       works:
-        - "Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu."
+        - "Chaque nœud vérifie ses applications toutes les 30 secondes ; après trois échecs, OpsTend les redémarre, ou les redéploie quand des éléments ont disparu. Les redémarrages sans effet s'espacent – après trois, le suivant attend 1, 3, 6, puis toujours 12 heures – et vous savez pourquoi."
         - "Un nœud qui n'entend aucun contrôleur pendant 90 secondes ne s'occupe plus que de sa propre machine, dans le cadre des règles d'automatisation, tient un journal de ce qu'il fait et le remet au journal du cluster à son retour. Testé avec trois processus OpsTend et sur des machines du labo, y compris quand un nœud redémarre pendant qu'il est coupé."
         - "Les nœuds en panne cèdent leurs rôles aux nœuds en bonne santé ; le service VPN se déplace de lui-même."
         - "Analyses de sécurité des hôtes Linux, classées selon ce qui est activement exploité ; les mises à jour de sécurité s'exécutent comme tâches dans la fenêtre de maintenance. Les mises à jour sont recherchées et installées sur Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine et Arch, testées avec de vraies mises à jour sur des machines de laboratoire."
@@ -191,7 +191,7 @@ pillars:
       title: "Server e applicazioni si curano da soli"
       short: "OpsTend nota i problemi e li risolve da solo, entro regole, budget e un interruttore di emergenza che controlli tu."
       works:
-        - "Ogni nodo verifica le sue applicazioni ogni 30 secondi; dopo tre errori OpsTend le riavvia, oppure le distribuisce di nuovo quando mancano delle parti."
+        - "Ogni nodo verifica le sue applicazioni ogni 30 secondi; dopo tre errori OpsTend le riavvia, oppure le distribuisce di nuovo quando mancano delle parti. I riavvii che non aiutano diventano più rari – dopo tre, il successivo attende 1, 3, 6, poi sempre 12 ore – e vieni a sapere perché."
         - "Un nodo che non sente nessun controller per 90 secondi si occupa solo della propria macchina, entro le regole di automazione, tiene un diario di ciò che fa e lo consegna al registro del cluster quando torna. Provato con tre processi OpsTend e su macchine del laboratorio, anche quando un nodo si riavvia mentre è isolato."
         - "I nodi guasti cedono i loro ruoli a quelli sani; il servizio VPN si sposta da solo."
         - "Scansioni di sicurezza degli host Linux, ordinate per ciò che viene sfruttato attivamente; gli aggiornamenti di sicurezza girano come operazioni nella finestra di manutenzione. Gli aggiornamenti vengono cercati e installati su Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine e Arch, provati con aggiornamenti reali su macchine di laboratorio."
@@ -222,7 +222,7 @@ pillars:
       title: "Los servidores y las aplicaciones se cuidan solos"
       short: "OpsTend detecta los problemas y los arregla por sí solo, dentro de reglas, presupuestos y un interruptor de emergencia que controlas tú."
       works:
-        - "Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes."
+        - "Cada nodo comprueba sus aplicaciones cada 30 segundos; tras tres fallos, OpsTend las reinicia, o las vuelve a desplegar cuando faltan partes. Los reinicios que no ayudan se espacian: tras tres, el siguiente espera 1, 3, 6 y después siempre 12 horas, y sabrás por qué."
         - "Un nodo que no oye a ningún controlador durante 90 segundos solo se ocupa de su propia máquina, dentro de las reglas de automatización, lleva un diario de lo que hace y lo entrega al registro del clúster cuando vuelve. Probado con tres procesos de OpsTend y en máquinas del laboratorio, también cuando un nodo se reinicia mientras está aislado."
         - "Los nodos caídos ceden sus roles a los sanos; el servicio VPN se mueve por sí solo."
         - "Análisis de seguridad de los hosts Linux, ordenados por lo que se explota activamente; las actualizaciones de seguridad se ejecutan como tareas en la ventana de mantenimiento. Las actualizaciones se buscan e instalan en Debian, Ubuntu, AlmaLinux, Fedora, openSUSE, Alpine y Arch, probadas con actualizaciones reales en máquinas de laboratorio."
