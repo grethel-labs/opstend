@@ -79,6 +79,21 @@ PROGRAMS = frozenset(
         "reboot",
         "shutdown",
         "poweroff",
+        "lxc-attach",
+        "lxc-info",
+        "lxc-start",
+        "lxc-stop",
+        "crun",
+        "runc",
+        "ssh",
+        "scp",
+        "crontab",
+        "resolvectl",
+        "hostnamectl",
+        "timedatectl",
+        "useradd",
+        "usermod",
+        "userdel",
     ]
 )
 # The integration tests, which work on a real host on purpose.
