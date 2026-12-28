@@ -839,6 +839,35 @@ def test_a_failed_replacement_starts_only_what_ran_before(host: Host, ran: bool)
     assert failed and host.running == ({9700} if ran else set())
 
 
+def test_a_read_only_guest_can_write_where_one_of_podman_can(host: Host):
+    """Podman gives `--read-only` containers /run, /tmp and /var/tmp, with the folders the
+    image has there; PostgreSQL keeps its socket in one of them."""
+    real = host.run
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        out = real(argv, **kw)
+        if argv[:2] == ["pct", "create"]:
+            folder = host.ctx.lxc_dir / argv[2] / "rootfs" / "run" / "postgresql"
+            folder.mkdir(parents=True)
+            folder.chmod(0o3775)
+        return out
+
+    host.ctx.run = run
+    deploy(host, unit(read_only=True))
+    mounts = [x.split()[2:] for x in host.conf(9700).splitlines() if " tmpfs " in f"{x} "]
+    where = {m[0]: m for m in mounts if m}
+    assert {"tmp", "run", "var/tmp", "run/postgresql"} <= set(where), host.conf(9700)
+    assert all("nosuid,nodev" in " ".join(m) and "size=" in " ".join(m) for m in where.values())
+    assert "mode=3775" in " ".join(where["run/postgresql"])
+    order = list(where)
+    assert order.index("run") < order.index("run/postgresql")
+
+
+def test_a_volume_under_run_is_not_covered(host: Host):
+    deploy(host, unit(read_only=True, volumes=[g.Volume(name="data", path="/run/app")]))
+    assert "tmpfs run " not in host.conf(9700) and "tmpfs var/tmp " in host.conf(9700)
+
+
 def test_destroy_keeps_the_data_unless_purged(host: Host):
     deploy(host, unit())
     g.handle(g.Request(action="destroy", workload="app"), host.ctx)

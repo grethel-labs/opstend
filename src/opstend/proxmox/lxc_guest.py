@@ -85,6 +85,8 @@ PROXY_WAIT = 60
 LOW_PORTS_HOOK = "#!/bin/sh\necho 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start\n"
 STARTER_DIR = Path(__file__).resolve().parent / "starter"
 SCRATCH = "tmp"  # the writable scratch place of a guest with a read-only root
+SCRATCH_OPTIONS = "rw,nosuid,nodev,size=64m"
+SCRATCH_FOLDERS = 16  # folders an image brings in /run that are made there again
 STARTER_TARGET = "/.opstend/starter"
 ENV_TARGET = "/.opstend/env"
 
@@ -1045,6 +1047,40 @@ def ensure_system_dirs(ctx: Ctx, rootfs: Path, base: int) -> None:
         ctx.chown(str(place), base, base)
 
 
+def scratch_entries(ctx: Ctx, rootfs: Path, base: int, volumes: list[str]) -> list[str]:
+    """What a container with a read-only root may write besides /tmp, as Podman gives it
+    with `--read-only`: /run and /var/tmp, in memory and limited. /run keeps the folders
+    the image has there, with their owner and mode. A place with a data volume below it
+    is left as it is: the memory would cover the volume."""
+    entries: list[str] = []
+    for target, mode in (("run", 0o755), ("var/tmp", 0o1777)):
+        if any(f"{v.strip('/')}/".startswith(f"{target}/") for v in volumes):
+            continue
+        ensure_target(ctx, rootfs, "/" + target, "dir", base)
+        entries.append(f"tmpfs {target} tmpfs {SCRATCH_OPTIONS},mode={mode:o},create=dir 0 0")
+    if not any(e.startswith("tmpfs run ") for e in entries):
+        return entries
+    found: list[Path] = []
+    for folder, names, _ in os.walk(rootfs / "run"):  # links are not followed
+        names.sort()
+        found += [p for n in names if not (p := Path(folder) / n).is_symlink()]
+        if len(found) >= SCRATCH_FOLDERS:
+            break
+    for place in sorted(found[:SCRATCH_FOLDERS]):
+        target = place.relative_to(rootfs).as_posix()
+        if not PATH.fullmatch("/" + target) or " " in target:
+            continue
+        st = place.stat()
+        owner = f"uid={max(0, st.st_uid - base)},gid={max(0, st.st_gid - base)}"
+        if st.st_uid < base:  # not shifted: the root of the guest
+            owner = "uid=0,gid=0"
+        entries.append(
+            f"tmpfs {target} tmpfs {SCRATCH_OPTIONS},mode={st.st_mode & 0o7777:o},{owner},"
+            "create=dir 0 0"
+        )
+    return entries
+
+
 def secret_dir(ctx: Ctx, workload: str, unit: str) -> Path:
     return ctx.secrets_dir / workload / unit
 
@@ -1246,6 +1282,8 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             ctx.chown(str(rootfs / SCRATCH), base, base)
             (rootfs / SCRATCH).chmod(0o1777)
             entries.append(f"tmpfs {SCRATCH} tmpfs rw,nosuid,nodev,size=64m,create=dir 0 0")
+        if unit.read_only:  # before what is mounted inside them
+            entries += scratch_entries(ctx, rootfs, base, [v.path for v in unit.volumes])
         secret_entries, targets = write_secret_files(ctx, workload, unit, base, uid, gid)
         entries += secret_entries
         for target in targets:
