@@ -178,9 +178,9 @@ async def test_a_change_through_a_people_panel_asks_for_a_check(world):
         "id": "panel", "name": "Directory panel", "uses": [{"slot": "directory"}]}})  # fmt: skip
     await rt.write({"op": "put", "kind": "workload", "id": "other", "data": {
         "id": "other", "name": "Other", "uses": []}})  # fmt: skip
-    await panel_run._people_may_have_changed(rt, "other")
+    await panel_run._people_may_have_changed(rt, "other", "job-1")
     assert not rt.store.meta(ai_keys.CHECK_NOW)
-    await panel_run._people_may_have_changed(rt, "panel")
+    await panel_run._people_may_have_changed(rt, "panel", "job-1")
     assert rt.store.meta(ai_keys.CHECK_NOW)
 
 
