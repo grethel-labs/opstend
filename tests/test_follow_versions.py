@@ -493,3 +493,38 @@ def test_a_known_problem_is_forgiven_only_with_verified_signatures(web):
 def test_a_new_service_keeps_every_rule():
     """Without an entry it is a version of, nothing is forgiven."""
     assert follow.known_problems(None, "https://github.com/acme/notes") == set()
+
+
+# -- trying a waiting version of a service that reaches the internet -------------------------
+
+
+def waiting_public(web, new: str = PUBLIC) -> dict:
+    """The built-in version publishes a port to the internet, following is off."""
+    acme(web)
+    doc = yaml.safe_load(PUBLIC)
+    doc["version"] = "1.0.0"
+    web.rt.catalog["notes"] = Adapter.model_validate(doc)
+    body = {"sources": [{"id": "acme", "kind": "github", "owner": "acme", "follow": False}]}
+    assert settled(web, web.put("/api/catalog/sources", json=body)).status_code == 200
+    (item,) = look(web, World(new))["found"]
+    assert item["follow"]["state"] == "waits", item
+    return item
+
+
+def test_a_waiting_version_with_what_the_one_in_use_has_can_be_tried(web):
+    item = waiting_public(web)
+    tried = web.post(
+        "/api/catalog/published/take", json={"key": item["key"]}, headers=operator(web)
+    )
+    assert tried.status_code == 200, tried.text
+    assert web.rt.adapters()["notes"].version == "1.0.0", "the one in use stays"
+
+
+def test_a_waiting_version_that_publishes_something_new_is_not_tried(web):
+    more = PUBLIC.replace(
+        "exposure: public}", "exposure: public}, {container: 9999, exposure: public}", 1
+    )
+    assert more != PUBLIC
+    item = waiting_public(web, more)
+    refused = web.post("/api/catalog/published/take", json={"key": item["key"]})
+    assert refused.status_code == 409 and "cannot publish" in refused.json()["detail"]

@@ -909,3 +909,37 @@ def test_a_look_that_finds_nothing_new_writes_no_notes_again(demo, monkeypatch):
     assert rt.store.get(upstream.KIND, "kuma")["checked_at"] == written[0]["checked_at"]
     look(version="1.23.15")  # another running version: something changed
     assert len(written) == 2
+
+
+def test_releases_of_versions_below_one_count_whatever_githubs_flag_says():
+    """Release workflows flag every 0.x release as a pre-release."""
+    found = upstream.parse_api(
+        "acme/guard",
+        [
+            {"tag_name": "v0.2.1", "prerelease": True},
+            {"tag_name": "v0.3.0-rc.1", "prerelease": True},
+            {"tag_name": "v2.0.0", "prerelease": True},
+        ],
+    )
+    assert [r.tag for r in found] == ["v0.2.1"]
+
+
+async def test_a_kept_list_without_the_offered_version_is_asked_again():
+    asked = []
+
+    def github(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers.get("if-none-match"))
+        tags = ["v1.0.0", "v1.1.0"][: len(asked)]
+        return httpx.Response(200, json=[{"tag_name": t} for t in tags], headers={"etag": '"a"'})
+
+    cache = upstream.Cache()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(github)) as client:
+        await upstream.releases(client, cache, "acme/app", [(1, 0, 0)])
+        for entry in cache.data["entries"].values():
+            entry["at"] -= upstream.SETTLED + 1
+        await upstream.releases(client, cache, "acme/app", [(1, 0, 0)])
+        assert len(asked) == 1, "what it has is enough"
+        found, _ = await upstream.releases(client, cache, "acme/app", [(1, 1, 0)])
+        assert [r.tag for r in found] == ["v1.0.0", "v1.1.0"] and asked == [None, '"a"']
+        await upstream.releases(client, cache, "acme/app", [(9, 0, 0)])
+        assert len(asked) == 2, "just asked: not again at once"

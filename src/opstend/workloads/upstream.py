@@ -40,6 +40,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -70,6 +71,9 @@ FULL_LIST = 10  # the shortest list of releases that may leave out older ones (A
 MAX_ADVISORIES = 20
 MAX_SUMMARY = 300
 FRESH = 6 * 3600.0  # seconds an answer is used without asking again
+# Unless it lacks a version that is offered: that one may be released a moment after the
+# list was read. Then it is asked again, but not sooner than this.
+SETTLED = 300.0
 SOURCE = "org.opencontainers.image.source"
 VERSION = "org.opencontainers.image.version"
 
@@ -532,12 +536,17 @@ def _release_at(url: str, tag: str, name: str, published: str, body: str) -> Rel
 
 
 def parse_api(repo: str, releases: Any) -> list[Release]:
-    """Releases from GitHub's API, without drafts and pre-releases."""
+    """Releases from GitHub's API, without drafts and pre-releases. A plain 0.x version
+    counts although GitHub's flag says pre-release: release workflows set it for all of
+    them (`builder.published` reads them the same way)."""
     out = []
     for r in releases if isinstance(releases, list) else []:
-        if not isinstance(r, dict) or r.get("draft") or r.get("prerelease"):
+        if not isinstance(r, dict) or r.get("draft"):
             continue
         tag = str(r.get("tag_name") or "")
+        version = tag_version(tag)
+        if r.get("prerelease") and not (version and version[0] == 0 and _plain(tag)):
+            continue
         if not tag:
             continue
         out.append(
@@ -806,12 +815,21 @@ GITHUB_HEADERS = {"accept": "application/vnd.github+json", "x-github-api-version
 
 
 async def _api(
-    client: httpx.AsyncClient, cache: Cache, key: str, url: str, params: dict[str, Any]
+    client: httpx.AsyncClient,
+    cache: Cache,
+    key: str,
+    url: str,
+    params: dict[str, Any],
+    lacks: Callable[[Any], bool] = lambda _data: False,
 ) -> tuple[Any, bool]:
     """GitHub's answer to one question: (data, False), or (None, True) when the API's
     limit is used up. Asks again only after `FRESH`, and then with the answer's ETag."""
     kept = cache.get(key)
-    if kept is not None and cache.fresh(kept):
+    if (
+        kept is not None
+        and cache.fresh(kept)
+        and not (time.time() - float(kept.get("at", 0)) > SETTLED and lacks(kept["data"]))
+    ):
         return kept["data"], False
     if cache.limited():
         if kept is not None:
@@ -842,11 +860,18 @@ async def _api(
     return data, False
 
 
-async def releases(client: httpx.AsyncClient, cache: Cache, repo: str) -> tuple[list[Release], str]:
-    """The releases of a GitHub repository, and where they came from (api or atom)."""
-    found, limited = await _api(
-        client, cache, f"releases:{repo}", f"{API}/repos/{repo}/releases", {"per_page": 100}
-    )
+async def releases(
+    client: httpx.AsyncClient, cache: Cache, repo: str, offered: Sequence[tuple[int, ...]] = ()
+) -> tuple[list[Release], str]:
+    """The releases of a GitHub repository, and where they came from (api or atom).
+    `offered`: the versions the notes are wanted for."""
+
+    def lacks(data: Any) -> bool:
+        have = [v for r in parse_api(repo, data) if (v := tag_version(r.tag)) is not None]
+        return any(not any(v[: len(w)] >= w for v in have) for w in offered)
+
+    url = f"{API}/repos/{repo}/releases"
+    found, limited = await _api(client, cache, f"releases:{repo}", url, {"per_page": 100}, lacks)
     if not limited:
         return parse_api(repo, found), "api"
     # GitHub's API allows 60 questions an hour per address without an account; the feed
@@ -1152,7 +1177,10 @@ async def lookup(
             found: list[Release] = []
             try:
                 if host == "github.com":
-                    found, source.via = await releases(client, cache, repo)
+                    wanted_for = [
+                        v for i in offered if (v := image_version(reference(i.candidate)[1]))
+                    ]
+                    found, source.via = await releases(client, cache, repo, wanted_for)
                 else:
                     found, source.via = await _forge_releases(client, cache, host, repo), "api"
             except UpstreamError as exc:
