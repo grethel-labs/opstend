@@ -89,7 +89,6 @@ class Failed(RuntimeError):
         self.remote = remote
         self.stopped = False  # the command was ended with its job
         self.silent = False  # it ended without a word: cut off rather than refused
-        self.silent = False  # it ended without a word: cut off rather than refused
 
 
 class Refused(Failed):

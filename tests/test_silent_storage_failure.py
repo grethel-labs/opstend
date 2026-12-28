@@ -3,6 +3,7 @@ what happened."""
 
 from __future__ import annotations
 
+import json
 import os
 import socket
 import subprocess
@@ -82,11 +83,23 @@ def gone() -> int:
     return ran.pid
 
 
-def commands(said: str) -> list[str]:
+def held(pid: int, host: str, time: str = "2026-12-28T21:02:47.1Z") -> dict:
+    return {"time": time, "exclusive": False, "hostname": host, "username": "root", "pid": pid}
+
+
+def commands(said: str, locks: list[dict]) -> list[str]:
+    """What restic is asked for when a thinning out meets these locks, the first one named
+    in the refusal; looking at the locks is left out."""
     calls: list[str] = []
 
     def run(argv, **_):
-        command = next(a for a in argv[1:] if a in ("forget", "unlock"))
+        command = next(a for a in argv[1:] if a in ("forget", "unlock", "list", "cat"))
+        if command == "list":
+            ids = "".join(f"{number:064x}\n" for number in range(len(locks)))
+            return subprocess.CompletedProcess(argv, 0, ids, "")
+        if command == "cat":
+            found = locks[int(argv[argv.index("lock") + 1], 16)]
+            return subprocess.CompletedProcess(argv, 0, json.dumps(found, indent=2), "")
         calls.append(command)
         failed = command == "forget" and calls.count("forget") == 1
         return subprocess.CompletedProcess(argv, int(failed), "", said if failed else "")
@@ -97,19 +110,30 @@ def commands(said: str) -> list[str]:
 
 def test_the_lock_of_a_run_that_died_is_removed_while_waiting(monkeypatch):
     monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
-    assert commands(locked(gone(), socket.gethostname())) == ["forget", "unlock", "forget"]
+    pid, here = gone(), socket.gethostname()
+    assert commands(locked(pid, here), [held(pid, here)]) == ["forget", "unlock", "forget"]
 
 
-@pytest.mark.parametrize("holder", ["another machine", "a living run"])
-def test_a_lock_that_may_be_alive_is_left_alone(holder, monkeypatch):
-    """Also an old looking one of another machine: its clock may be wrong."""
+@pytest.mark.parametrize(
+    "other",
+    [
+        held(7, "another-machine", "2020-01-01T00:00:00Z"),  # looks old: its clock?
+        held(os.getpid(), socket.gethostname()),  # a run that lives
+    ],
+    ids=["another machine, old looking", "a living run"],
+)
+def test_nothing_is_unlocked_while_another_lock_may_be_alive(other, monkeypatch):
+    """`restic unlock` removes every lock that looks stale, so it is only asked for when
+    all there are belong to dead processes of this machine."""
     monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
-    said = (
-        locked(gone(), "another-machine")
-        if holder == "another machine"
-        else locked(os.getpid(), socket.gethostname())
-    )
-    assert commands(said) == ["forget", "forget"]
+    pid, here = gone(), socket.gethostname()
+    assert commands(locked(pid, here), [held(pid, here), other]) == ["forget", "forget"]
+
+
+def test_a_refusal_naming_another_machine_looks_no_further(monkeypatch):
+    monkeypatch.setattr(offsite, "_sleep", lambda _s: None)
+    said = locked(7, "another-machine")
+    assert commands(said, [held(7, "another-machine")]) == ["forget", "forget"]
 
 
 def test_a_lock_that_stays_ends_the_wait(monkeypatch):
