@@ -127,6 +127,8 @@ def _refused(root: Path) -> str:
 
 def _off(root: Path, run: Run) -> None:
     run(["/usr/bin/systemctl", "disable", "--now", TIMER])
+    # The settings go first: a run still waiting for its turn then writes nothing.
+    (root / CONFIG).unlink(missing_ok=True)
     if (root / RANKER).is_file():
         run(["/usr/bin/python3", "-I", str(root / RANKER), "restore"])
     for name in [CONFIG, RANKER, *FILES]:

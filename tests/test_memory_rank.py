@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import threading
 from pathlib import Path
 
 from opstend.memory_guard import rank
@@ -194,3 +196,21 @@ def test_switching_off_reaches_children_started_since(tmp_path: Path) -> None:
     process(root, 41, -899, "/user.slice/user-0.slice/session-3.scope")
     rank.restore(before, root)
     assert [adj(root, p) for p in (10, 40, 41)] == [0, 0, 0]
+
+
+def test_a_run_that_waited_for_switching_off_writes_nothing(tmp_path: Path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    config = tmp_path / "memory-guard.json"
+    config.write_text(json.dumps(CONFIG))
+    before = tmp_path / "before.json"
+    ran: list[int] = []
+    monkeypatch.setattr(rank, "CONFIG", config)
+    monkeypatch.setattr(rank, "BEFORE", before)
+    monkeypatch.setattr(rank, "_rank", lambda *_: ran.append(1) or 0)
+    with rank._alone(before):  # switching off holds it
+        waiting = threading.Thread(target=rank.main, args=(["rank"],))
+        waiting.start()
+        waiting.join(0.3)
+        assert waiting.is_alive()
+        config.unlink()
+    waiting.join(10)
+    assert not ran

@@ -276,14 +276,16 @@ def main(argv: list[str]) -> int:
     if argv != ["rank"]:
         print("rank.py rank|restore", file=sys.stderr)
         return 2
-    try:
-        config = json.loads(CONFIG.read_text())
-        if config["format"] != 1:
-            raise ValueError("unknown format")
-    except (OSError, ValueError, KeyError) as exc:
-        print(f"no settings, nothing written: {exc}", file=sys.stderr)
-        return 1
-    print(f"changed {rank(config, BEFORE)}")
+    # The settings are read in turn: a run that waited for switching off finds none.
+    with _alone(BEFORE):
+        try:
+            config = json.loads(CONFIG.read_text())
+            if config["format"] != 1:
+                raise ValueError("unknown format")
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"no settings, nothing written: {exc}", file=sys.stderr)
+            return 1
+        print(f"changed {_rank(config, BEFORE, Path('/'), _run)}")
     return 0
 
 
