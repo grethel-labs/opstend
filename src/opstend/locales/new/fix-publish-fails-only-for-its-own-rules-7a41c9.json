@@ -1,0 +1,8 @@
+{
+ "Not yet set on {hosts}; it is tried again until it is confirmed.": {
+  "de": "Auf {hosts} noch nicht gesetzt; es wird erneut versucht, bis es bestätigt ist.",
+  "es": "Todavía no aplicado en {hosts}; se vuelve a intentar hasta que se confirme.",
+  "fr": "Pas encore appliqué sur {hosts} ; nouvel essai jusqu'à confirmation.",
+  "it": "Non ancora impostato su {hosts}; si riprova finché non è confermato."
+ }
+}

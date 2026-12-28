@@ -1039,10 +1039,12 @@ def desired(
     without: str | None = None,
     extra: Workload | None = None,
     adding: Publication | None = None,
+    only: str | None = None,
 ) -> Desired:
     """What every entry serves and what the hosts must allow for it. `extra` is an
     entry that is not stored yet: what it would serve is worked out before it exists.
     `adding` is a publication that is not stored yet, planned as if it were live.
+    `only` plans for that publication alone: what it needs of the hosts.
     """
     out = Desired()
     found = [e for e in entries(store, adapters, without) if e.host_id]
@@ -1092,6 +1094,8 @@ def desired(
     if adding is not None:
         live = adding.model_copy(update={"state": PublicationState.LIVE})
         every = [x for x in every if x.id != adding.id] + [live]
+    if only is not None:
+        every = [x for x in every if x.id == only]
     for p in every:
         if p.state != PublicationState.LIVE or not found:
             continue
@@ -1780,6 +1784,20 @@ async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> li
 _SYNCING: weakref.WeakKeyDictionary[Store, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
+def _left_open(store: Store, synced: dict[str, Any]) -> str:
+    """The sentence of a job about hosts it went on without."""
+    ids = sorted({key.partition("/")[0] for key in synced.get("open", [])})
+    if not ids:
+        return ""
+    names = [
+        "VPN" if i == "vpn" else str((store.get("host", i) or {}).get("name") or i) for i in ids
+    ]
+    return tr(
+        "Not yet set on {hosts}; it is tried again until it is confirmed.",
+        hosts=", ".join(names),
+    )
+
+
 async def sync(
     ctx: Ctx,
     strict: bool = True,
@@ -1795,8 +1813,9 @@ async def sync(
     the others from being loaded (with `strict` on, publishing, it stops there: the name
     is taken back anyway), and nothing is opened on a host before every entry has let go.
     With `behind`, only the entries that have not confirmed what is stored are loaded.
-    A strict change of one publication gives its application as `about`: a forwarder of
-    another one that cannot be made does not stop it, and is tried again.
+    A strict change of one publication names it as `about`: it is stopped only by what
+    that publication needs, on its application's host, the entries' hosts and the way
+    through the VPN. Everything else is noted as failed and tried again.
     """
     # One at a time: a slower one must not load what a newer one has taken away.
     async with _SYNCING.setdefault(ctx.store, asyncio.Lock()):
@@ -1813,6 +1832,14 @@ async def _sync(
     was = applied(ctx.store)
     found = {e.id: e for e in entries(ctx.store, adapters, without)}
     failed: dict[str, str] = {}
+    own = desired(ctx.store, adapters, without, only=about) if about else None
+    needed = (
+        None if own is None else {*own.rules, *own.forwards, *(e.host_id for e in found.values())}
+    )
+
+    def stops(host_id: str) -> bool:
+        return strict and (needed is None or host_id in needed)
+
     legacy = _legacy(was)
     if legacy:
         # Nothing says what the entries have: any name stored may be served by each.
@@ -1854,7 +1881,7 @@ async def _sync(
             try:
                 await _host_rules(ctx, host_id, rules)
             except Exception as exc:
-                if strict:
+                if stops(host_id):
                     raise EntryError(
                         tr(
                             "The firewall of {host} could not be set: {reason}",
@@ -1876,7 +1903,7 @@ async def _sync(
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
             except Exception as exc:
-                if strict:
+                if stops(host_id):
                     raise EntryError(
                         tr(
                             "The forwarding on {host} could not be set: {reason}",
@@ -1900,7 +1927,7 @@ async def _sync(
             try:
                 await ctx.vpn().set_passages(wanted)
             except Exception as exc:
-                if strict:
+                if strict and (own is None or own.passages or own.udp_passages):
                     raise EntryError(
                         tr(
                             "The way through the VPN could not be set: {reason}",
@@ -1921,7 +1948,7 @@ async def _sync(
                 with contextlib.suppress(Exception):
                     await _link_networks(ctx, entry, beside)
         for key, why in (await passed.converge(ctx, want.forwarders)).items():
-            its_own = about is None or key.partition("/")[2] == about
+            its_own = own is None or key in own.forwarders
             if strict and key in want.forwarders and its_own:
                 raise EntryError(
                     tr(
@@ -2011,7 +2038,19 @@ async def _sync(
     await note_versions(ctx, list(found.values()))
     if errors:
         raise errors[0]
-    return {"entries": sorted(found), "failed": failed, "problems": want.problems}
+    # What failed and is not as wanted; a host that only kept what it confirmed is not.
+    planned = want.digests()
+    unset = [
+        key
+        for key in failed
+        if (key == "vpn" and planned.get("passages") != digests.get("passages"))
+        or any(
+            planned.get(part, {}).get(key) != digests.get(part, {}).get(key)
+            for part in ("hosts", "forwards")
+        )
+        or key in want.forwarders
+    ]
+    return {"entries": sorted(found), "failed": failed, "open": unset, "problems": want.problems}
 
 
 # --- the image an entry runs ---------------------------------------------------------------
@@ -2851,9 +2890,10 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
         raise EntryError(problem)
     added = await _guards_before(ctx, before, doc)
     await _put(ctx, doc)
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx, about=pub.workload_id or "")
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2861,6 +2901,7 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
                 await guard_remove(ctx, pub.hostname)
             raise await _kept(ctx, exc) from exc
     note = await _guards_after(ctx, before, doc)
+    note = " ".join(filter(None, [note, left]))
     return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
 
 
@@ -2892,14 +2933,15 @@ async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     if why := plan_problem(ctx.store, ctx.adapters(), pub):
         raise EntryError(why)
     await _put(ctx, doc)
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx, about=pub.workload_id or "")
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
             raise await _kept(ctx, exc) from exc
-    return {"before": before, "hostname": pub.hostname}
+    return {"before": before, "hostname": pub.hostname, **({"note": left} if left else {})}
 
 
 async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
@@ -2917,9 +2959,10 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
                 tr("The target shows another certificate than the one in this job by now.")
             )
     await _put(ctx, {**before, "upstream_trust": wanted.model_dump(mode="json")})
+    left = ""
     if entries(ctx.store, ctx.adapters()):
         try:
-            await sync(ctx, about=pub.workload_id or "")
+            left = _left_open(ctx.store, await sync(ctx, about=pub.id))
         except Exception as exc:
             await _put(ctx, before)
             await _again(ctx)
@@ -2929,6 +2972,7 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
         "hostname": pub.hostname,
         "from": trust.described(pub.upstream_trust),
         "to": trust.described(wanted),
+        **({"note": left} if left else {}),
     }
 
 
@@ -3057,10 +3101,13 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
         raise RuntimeError(f"unknown action {action}")
     target = str((ctx.store.get("publication", pub_id) or before or {}).get("workload_id") or "")
     said: list[str] = []
+    left = ""
     if managed:
         hostname = str((before or doc if action != "publication.publish" else doc)["hostname"])
         try:
-            await sync(ctx, strict=action == "publication.publish", about=target)
+            synced = await sync(ctx, strict=action == "publication.publish", about=pub_id)
+            if action == "publication.publish":
+                left = _left_open(ctx.store, synced)
             # Published only once the containers keep the port to the entry, read back.
             if action == "publication.publish" and target and ctx.guest_ports:
                 off, said = await ctx.guest_ports(target)
@@ -3109,8 +3156,8 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
                 log.warning("the rules of %s are not yet as before: %s", target, exc)
     after = ctx.store.get("publication", pub_id)
     out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
-    if said:
-        out["note"] = " ".join(said)
+    if said or left:
+        out["note"] = " ".join(filter(None, [*said, left]))
     if waiting:
         # The sign-in service keeps protecting the name until the entry has let go.
         out["note"] = " ".join(str(x) for x in (out.get("note"), waiting) if x)

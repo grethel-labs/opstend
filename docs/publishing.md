@@ -288,6 +288,10 @@ your local network. For each publication OpsTend opens exactly one way:
 - **Entry on an external host**: through OpsTend's VPN. An external host may otherwise
   reach only OpsTend itself; the hub lets it reach the one address and port.
 
+A server that does not answer stops a publication only where that publication needs a rule on
+it: the application's server, the servers of the entries and the way through the VPN. Rules of
+other servers are noted as open, tried again until confirmed, and the job names them.
+
 A web name cannot be published for a stopped application: nothing would answer there, so
 OpsTend says so right away. Start it first. Stopping it later keeps the publication.
 
