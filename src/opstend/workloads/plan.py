@@ -519,6 +519,9 @@ class Command:
     # leaves nothing half done and starts nothing that lives on. Unsaid means it is
     # waited for.
     stoppable: bool = False
+    # Downloads images and changes nothing else: run before anything is taken down
+    # (`comeback.fetch`). On the way back it may fail: what is there is used.
+    fetches: bool = False
     # The data volume this command creates or deletes.
     volume: str = ""
     # For a data volume of an application that never had data: the application a volume

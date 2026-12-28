@@ -194,6 +194,7 @@ from opstend.workloads import (
     entry_ports,
     fence,
     guest_door,
+    guest_images,
     guest_network,
     guest_reach,
     guests,
@@ -722,6 +723,7 @@ class Runtime:
         self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
         # application -> (what was wanted, when to look again, failures in a row)
+        self._guest_healed: dict[str, tuple[float, int]] = {}
         self._guest_network: dict[str, tuple[float, int]] = {}
         self._guest_fit: dict[str, tuple[set[tuple[str, str, int]] | None, float, int]] = {}
         self.started_at = datetime.now(UTC)
@@ -1378,6 +1380,7 @@ class Runtime:
             # Short: an entry that starts again resumes what it had before.
             self._tasks.append(asyncio.create_task(self._loop(self._retract_entry, 5.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_ports, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._heal_guest_images, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._fit_guest_networks, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._send_views, 2.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._watch_model_table, 600.0)))
@@ -3582,6 +3585,30 @@ class Runtime:
             except Exception as exc:
                 log.warning("the rules of the containers of %s are not as published: %s", wid, exc)
                 self._guest_fit[wid] = (wanted, now + min(60 * 2**failed, 900), failed + 1)
+
+    async def _heal_guest_images(self) -> None:
+        """Proxmox containers from an earlier version that remembered a digest their
+        registry does not know (`guest_images`). Once for each application."""
+        if self.demo:
+            return
+        for doc in self.store.list("workload"):
+            if doc.get("runtime") != "proxmox-lxc" or doc.get("state") != WorkloadState.RUNNING:
+                continue
+            wid = str(doc["id"])
+            again, failed = self._guest_healed.get(wid, (0.0, 0))
+            if time.monotonic() < again:
+                continue
+            try:
+                runner = self.entry_ctx().runner(str(doc.get("host_id") or ""))
+                if await guest_images.heal(self.store, self.write, runner, wid):
+                    self._guest_healed[wid] = (float("inf"), 0)
+                else:
+                    wait = min(60 * 2**failed, 6 * 3600)
+                    self._guest_healed[wid] = (time.monotonic() + wait, failed + 1)
+            except Exception as exc:
+                log.info("the images of %s are not looked at yet: %s", wid, exc)
+                wait = min(60 * 2**failed, 6 * 3600)
+                self._guest_healed[wid] = (time.monotonic() + wait, failed + 1)
 
     async def _watch_guards(self) -> None:
         """What the sign-in service protects, for the reconciler (`entry.guard`)."""

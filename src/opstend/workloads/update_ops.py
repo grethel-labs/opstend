@@ -32,7 +32,7 @@ from opstend.builder import trial as trials
 from opstend.builder.image import BUILT
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, StepFailed, Untouched
+from opstend.core.jobs import NOTE, StepFailed, TookBack, Untouched
 from opstend.core.models import NodeState
 from opstend.i18n import joined, tr
 from opstend.selfmanage import known_causes
@@ -692,7 +692,7 @@ class UpdateOps(BackupOps):
             await self._go_back(target, current, final)
             reason = i18n.said(exc, 300)
             await failed(reason, False)
-            raise RuntimeError(not_for_real(reason)) from exc
+            raise TookBack(not_for_real(reason)) from exc
 
         await comeback.clear(self.write, current.id)
 

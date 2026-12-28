@@ -5193,6 +5193,21 @@ class LiveBackend:
 
         # Closing off has no way back to the open state: whether it was stopped at all.
         closing = back is new
+        # While it still runs: what cannot be downloaded changes nothing. (Closing off
+        # must not wait for a registry.)
+        if not closing and new.get("runtime") == "proxmox-lxc":
+            from opstend.workloads.backends import proxmox_lxc
+
+            try:
+                await proxmox_lxc.backend({}).fetch_images(running, Workload.model_validate(new))
+            except Exception as exc:
+                raise Untouched(
+                    tr(
+                        "The image could not be loaded, so nothing was changed and the application "
+                        "stays as it is: {error}",
+                        error=i18n.said(exc, 300),
+                    )
+                ) from exc
         down = stopped
 
         async def set_up(target: dict[str, Any], instead_of: dict[str, Any]) -> None:

@@ -428,6 +428,14 @@ async def fetch(
     the plan. `run` carries commands of a plan out. `missing`: only what is not there yet
     (the way back, or after it was downloaded for this change); otherwise a tag that
     moved is followed, as the plan itself would."""
+    for command in (c for c in plan if getattr(c, "fetches", False)):
+        try:
+            await run([command])
+        except Exception:
+            if not missing:
+                raise
+            log.warning("the images could not be fetched ahead", exc_info=True)
+    plan = [c for c in plan if not getattr(c, "fetches", False)]
     pulls = [c for c in plan if podman_backend.is_pull(c.argv)]
     new: list[str] = []  # downloaded here: removed again if the disk got too full
     try:

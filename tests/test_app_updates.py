@@ -10,7 +10,7 @@ from opstend.api.app import build_app
 from opstend.builder import trial
 from opstend.config import Config
 from opstend.core import inflight
-from opstend.core.jobs import NOTE, Untouched
+from opstend.core.jobs import NOTE, TookBack, Untouched
 from opstend.core.models import NodeState
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -421,7 +421,7 @@ async def test_after_a_change_the_checks_say_how_they_went(monkeypatch):
 
 async def test_a_version_that_fails_for_real_goes_back_with_its_data(monkeypatch):
     log, store, ops = setup(monkeypatch, bad_live=NEW)
-    with pytest.raises(RuntimeError, match="old version again"):
+    with pytest.raises(TookBack, match="old version again"):
         await ops.update("notes", {"web": NEW})
     after = store.get("workload", "notes")
     assert after["state"] == "running" and after["services"][1]["image"].endswith(":2.1")
