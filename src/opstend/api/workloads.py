@@ -930,6 +930,22 @@ def routes(
             "on a copy."
         )
 
+    def corrected_title(w: Workload, steps: list[Step]) -> str:
+        """The job says what it is about, not only the backup it starts with."""
+        first = steps[0].action == "workload.backup"
+        if steps[int(first)].action == "workload.update":
+            if first:
+                return tr(
+                    "Update {workload}: backed up first, then deployed again", workload=w.name
+                )
+            return tr("Update {workload} and deploy it again", workload=w.name)
+        if first:
+            return tr(
+                "Change settings of {workload}: backed up first, then deployed again",
+                workload=w.name,
+            )
+        return tr("Change settings of {workload} and deploy it again", workload=w.name)
+
     async def corrected(w: Workload, change: Step) -> list[Step]:
         """The change of a failed application, then its deployment, as one job. What ran
         before may hold data, so it is backed up first."""
@@ -2018,7 +2034,7 @@ def routes(
         step = Step(action="workload.configure", params=params)
         steps = await corrected(w, step) if w.state == WorkloadState.FAILED else [step]
         return await job(
-            "",
+            corrected_title(w, steps) if w.state == WorkloadState.FAILED else "",
             f"workload/{w.id}",
             steps,
             s.user,
@@ -2310,8 +2326,9 @@ def routes(
             if body.allow_without_trial:
                 steps = [untried(step) for step in steps]
             if correctable(w) and [x.action for x in steps] == ["workload.update"]:
+                again = await corrected(w, steps[0])
                 return await job(
-                    "", target, await corrected(w, steps[0]), s.user, reason=not_tried()
+                    corrected_title(w, again), target, again, s.user, reason=not_tried()
                 )
             return await job(
                 "",

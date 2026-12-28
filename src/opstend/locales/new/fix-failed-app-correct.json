@@ -1,4 +1,16 @@
 {
+ "Change settings of {workload} and deploy it again": {
+  "de": "Einstellungen von {workload} ändern und neu bereitstellen",
+  "es": "Cambiar los ajustes de {workload} y volver a desplegarlo",
+  "fr": "Modifier les réglages de {workload} et la redéployer",
+  "it": "Modificare le impostazioni di {workload} e distribuirlo di nuovo"
+ },
+ "Change settings of {workload}: backed up first, then deployed again": {
+  "de": "Einstellungen von {workload} ändern: erst sichern, dann neu bereitstellen",
+  "es": "Cambiar los ajustes de {workload}: primero copia de seguridad, después nuevo despliegue",
+  "fr": "Modifier les réglages de {workload} : d'abord la sauvegarde, puis le redéploiement",
+  "it": "Modificare le impostazioni di {workload}: prima il backup, poi la nuova distribuzione"
+ },
  "Change settings of {workload}: {names}. It has failed, so nothing is tried on a copy": {
   "de": "Einstellungen von {workload} ändern: {names}. Die App ist fehlgeschlagen, deshalb wird nichts an einer Kopie erprobt",
   "es": "Cambiar los ajustes de {workload}: {names}. Ha fallado, así que no se prueba nada en una copia",
@@ -16,5 +28,17 @@
   "es": "Actualizar y volver a desplegar",
   "fr": "Mettre à jour et redéployer",
   "it": "Aggiorna e distribuisci di nuovo"
+ },
+ "Update {workload} and deploy it again": {
+  "de": "{workload} aktualisieren und neu bereitstellen",
+  "es": "Actualizar {workload} y volver a desplegarlo",
+  "fr": "Mettre à jour {workload} et la redéployer",
+  "it": "Aggiornare {workload} e distribuirlo di nuovo"
+ },
+ "Update {workload}: backed up first, then deployed again": {
+  "de": "{workload} aktualisieren: erst sichern, dann neu bereitstellen",
+  "es": "Actualizar {workload}: primero copia de seguridad, después nuevo despliegue",
+  "fr": "Mettre à jour {workload} : d'abord la sauvegarde, puis le redéploiement",
+  "it": "Aggiornare {workload}: prima il backup, poi la nuova distribuzione"
  }
 }

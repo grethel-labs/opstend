@@ -84,7 +84,10 @@ def test_an_application_that_ran_before_is_backed_up_first(client) -> None:
     doc = installed(client)
     doc["services"][0]["volumes"][0]["backup"] = True
     client.rt.store.put("workload", "ix", doc)
-    assert steps(change(client)) == ["workload.backup", "workload.configure", "workload.deploy"]
+    response = change(client)
+    assert steps(response) == ["workload.backup", "workload.configure", "workload.deploy"]
+    title = response.json()["title"]
+    assert title == "Change settings of ix: backed up first, then deployed again", title
 
 
 def test_a_failed_application_is_not_touched_while_its_data_may_be_half_written(client) -> None:
