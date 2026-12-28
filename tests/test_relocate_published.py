@@ -1,0 +1,67 @@
+"""A published application moves into a Proxmox virtual machine only where its ports can
+be kept to the public entry on the whole way."""
+
+from types import SimpleNamespace
+
+import pytest
+
+from opstend.core.jobs import JobError
+from opstend.core.store import Store
+from opstend.entry import service
+from opstend.workloads import relocate_job
+from test_relocate_api import _app
+
+ENTRY = "linux:edge"
+
+
+def rt(patch, *, entry_state="running", boot_rules="", silent=()):
+    store = Store(":memory:")
+    w = _app(exposure="public")
+    store.put("publication", "p", {"id": "p", "workload_id": "mqtt", "state": "live",
+                                   "hostname": "mqtt.example.org"})  # fmt: skip
+    for host in (w.host_id, ENTRY):
+        note = {"boot_rules": boot_rules} if boot_rules and host == w.host_id else {}
+        node = {"id": f"node-{host}", "host_id": host, "name": host, "address_note": note}
+        store.put("node", node["id"], node)
+
+    def runner(host_id):
+        async def run(argv, **kw):
+            if host_id in silent:
+                raise ConnectionError("no answer")
+
+        return SimpleNamespace(run=run)
+
+    entry = SimpleNamespace(host_id=ENTRY, state=entry_state, name="Public entry")
+    found = SimpleNamespace(store=store, entries=[entry], runner=runner, patch=patch)
+    return found, w
+
+
+async def ask(found, w):
+    fleet = SimpleNamespace(store=found.store, adapters=dict, host_runner=found.runner)
+    found.patch.setattr(service, "entries", lambda store, adapters: found.entries)
+    await relocate_job.ports_can_be_kept(fleet, w)
+
+
+async def test_with_the_entry_running_and_every_host_answering_it_may_move(monkeypatch):
+    await ask(*rt(monkeypatch))
+
+
+@pytest.mark.parametrize(
+    ("given", "said"),
+    [
+        ({"entry_state": "failed"}, "is not running"),
+        ({"silent": (ENTRY,)}, "does not answer"),
+        ({"boot_rules": "failed"}, "Restart"),
+    ],
+    ids=["entry down", "a host silent", "rules missing at the last start"],
+)
+async def test_it_stays_where_a_port_could_not_be_kept(monkeypatch, given, said):
+    found, w = rt(monkeypatch, **given)
+    with pytest.raises(JobError, match=said):
+        await ask(found, w)
+
+
+async def test_an_application_that_is_not_published_is_not_asked_about(monkeypatch):
+    found, w = rt(monkeypatch, entry_state="failed")
+    found.store.delete("publication", "p")
+    await ask(found, w)

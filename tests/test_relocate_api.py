@@ -98,7 +98,9 @@ def _app(**port):
         ("proxmox-vm", {"exposure": "lan"}, False, "internet", True),
         ("proxmox-vm", {"exposure": "lan", "protocol": "udp"}, False, "none", True),
         ("proxmox-vm", {"exposure": "internal"}, True, "none", True),
-        ("proxmox-vm", {"exposure": "lan"}, True, "none", True),
+        # Published: its ports are kept to the entry on the way (test_entry_moving.py).
+        ("proxmox-vm", {"exposure": "lan"}, True, "none", False),
+        ("proxmox-vm", {"exposure": "public"}, True, "none", False),
         ("libvirt-vm", {"exposure": "lan"}, False, "none", False),
         ("libvirt-vm", {"exposure": "public"}, False, "none", False),
         # A libvirt server listens itself, so internet access costs no port there.
@@ -190,12 +192,13 @@ def test_a_move_into_a_vm_is_refused_while_another_application_reaches_it(runtim
 
 
 @pytest.mark.parametrize("runtime", ["libvirt-vm", "proxmox-vm"])
-def test_a_published_application_moves_neither_into_a_vm_nor_out_of_one(runtime):
-    """The entry's rule keeps the port of its server; no move carries it along (#945)."""
+def test_where_a_published_application_moves(runtime):
+    """Into a Proxmox machine its ports are kept along (#945); into libvirt, and out of
+    a machine of its own, not yet."""
     store = Store(":memory:")
     store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
     into = relocate_job.refusal(_app(exposure="public"), runtime, {runtime: ""}, None, store)
-    assert NOT_YET in into
+    assert (NOT_YET in into) is (runtime == "libvirt-vm")
     inside = _app(exposure="public").model_copy(
         update={"runtime": runtime, "guest": {"server": "node-a"}}
     )
