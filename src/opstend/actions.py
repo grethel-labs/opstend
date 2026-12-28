@@ -907,7 +907,7 @@ def _reopens(store: Store, pub_id: str, said: str) -> str:
         return said
     return joined(
         [
-            said,
+            tr("{text}.", text=said),
             tr(
                 "Port {port} of {host} is then open again for everyone who reaches {host}.",
                 port=ports[0],

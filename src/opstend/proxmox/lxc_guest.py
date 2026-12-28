@@ -1028,6 +1028,23 @@ def ensure_target(ctx: Ctx, rootfs: Path, target: str, kind: Literal["dir", "fil
         ctx.chown(str(top), base + uid, base + gid) if top == place and kind == "file" else None
 
 
+def ensure_system_dirs(ctx: Ctx, rootfs: Path, base: int) -> None:
+    """The folders a container's start mounts onto. An image built on an empty one has
+    none, and `pct start` cannot make them in a read-only root (#1021). What the image
+    brings stays as it is; a link there is refused, so nothing is made outside the root."""
+    for name, mode in (("dev", 0o755), ("proc", 0o555), ("sys", 0o555)):
+        place = rootfs / name
+        if place.is_symlink():
+            raise Failed(f"/{name} in the image is a link; the container is not started with it")
+        if place.is_dir():
+            continue
+        if place.exists():
+            raise Failed(f"/{name} in the image is a file, but the container needs a folder there")
+        place.mkdir()
+        place.chmod(mode)
+        ctx.chown(str(place), base, base)
+
+
 def secret_dir(ctx: Ctx, workload: str, unit: str) -> Path:
     return ctx.secrets_dir / workload / unit
 
@@ -1215,6 +1232,7 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     rootfs = ctx.lxc_dir / str(vmid) / "rootfs"
     try:
         shift_tree(ctx, rootfs, base)
+        ensure_system_dirs(ctx, rootfs, base)
         entries: list[str] = []
         env: dict[str, str] = base_env(text)
         env.update(unit.env)

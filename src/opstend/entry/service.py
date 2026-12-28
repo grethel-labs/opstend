@@ -47,6 +47,8 @@ from opstend.entry.endpoint import Endpoint, PathRule, Problem, SignIn, resolve
 from opstend.entry.hostside import Guard, HostRules, Reach
 from opstend.i18n import in_one_line, tr, trn
 from opstend.system_services import Slot
+from opstend.workloads import guest_forward, ingress
+from opstend.workloads.backends import publishes_on_host
 from opstend.workloads.isolation import PRIVATE_4
 from opstend.workloads.models import ENTRY_LINK as LINK_REASON
 from opstend.workloads.models import Connection, Workload, WorkloadState
@@ -804,6 +806,19 @@ def _toward(
         )
 
 
+def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None:
+    """How an entry on `entry_host` reaches `w` beside it: the container `<id>-<this>` that
+    joins a network with it (the service's own, or for an application in a Proxmox
+    container its forwarder), "" when the way goes to an address like from any other
+    host, None when there is no way."""
+    if publishes_on_host(w):
+        return service if entry_host == w.host_id else ""
+    if entry_host != w.host_id:
+        return ""
+    forwarded = [spec.container for _, spec in ingress.ports(w)]  # where forwarders are made
+    return f"in-{port}" if port in forwarded else None
+
+
 def _guard_sources(addresses: set[str]) -> set[str]:
     valid = set()
     for a in addresses:
@@ -1035,13 +1050,22 @@ def desired(
             entry_host = hosts.get(e.host_id or "")
             if entry_host is None:
                 continue
-            if e.host_id == w.host_id:
+            member = _beside(w, e.host_id or "", int(p.port or 0), str(p.service))
+            if member is None:
+                out.problems[p.id] = tr(
+                    "{application} cannot be published through an entry on the same server "
+                    "yet: the entry has no way to it there.",
+                    application=w.name,
+                )
+                break
+            if member:
                 # Same host: a network of their own, nothing passes the host.
-                upstream = f"{w.id}-{p.service}:{p.port}"
+                upstream = f"{w.id}-{member}:{p.port}"
                 out.links[e.id].append(
                     Connection(
                         to_workload=w.id,
-                        to_service=str(p.service),
+                        to_service=member,
+                        forwarder=not publishes_on_host(w),
                         port=int(p.port or 0),
                         reason=LINK_REASON,
                     )
@@ -1423,6 +1447,15 @@ def _link(entry: Workload, c: Connection) -> str:
     return f"opstend-link-{entry.id}-{c.to_workload}"
 
 
+async def _unmarked(runner: Runner, network: str) -> bool:
+    """Whether a link network lacks the label that forwarders are made by."""
+    label = '{{index .Labels "' + guest_forward.LINK_LABEL + '"}}'
+    said = await runner.run(
+        ["podman", "network", "inspect", "--format", label, network], check=False, timeout=30
+    )
+    return said.code == 0 and said.stdout.strip() in ("", "<no value>")
+
+
 async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
     if not entry.host_id:
         return
@@ -1432,11 +1465,27 @@ async def _attach(ctx: Ctx, entry: Workload, links: list[Connection]) -> None:
            for x in ("--dns", s)]  # fmt: skip
     for c in links:
         # Not `network create --ignore`: Podman 4.3 (Debian 12) does not know it.
-        made = await runner.run(
-            ["podman", "network", "create", "--internal", "--label",
-             f"opstend.workload={entry.id}", *dns, _link(entry, c)],
-            check=False, timeout=60,
-        )  # fmt: skip
+        create = [
+            "podman", "network", "create", "--internal", "--label",
+            f"opstend.workload={entry.id}", "--label",
+            f"{guest_forward.LINK_LABEL}={c.to_workload}", *dns, _link(entry, c),
+        ]  # fmt: skip
+        made = await runner.run(create, check=False, timeout=60)
+        if made.code != 0 and "already exists" in made.stderr:
+            # Only a forwarder is made by the label; other links stay as they are.
+            if c.forwarder and await _unmarked(runner, _link(entry, c)):
+                # Left by an earlier release: a forwarder made again would not know it
+                # belongs there. Both leave it (never `rm -f`, which removes them), then
+                # it is made anew.
+                for container in (_container(entry), f"{c.to_workload}-{c.to_service}"):
+                    await runner.run(
+                        ["podman", "network", "disconnect", "-f", _link(entry, c), container],
+                        check=False, timeout=60,
+                    )  # fmt: skip
+                await runner.run(
+                    ["podman", "network", "rm", _link(entry, c)], check=False, timeout=60
+                )
+                made = await runner.run(create, check=False, timeout=60)
         if made.code != 0 and "already exists" not in made.stderr:
             raise EntryError(
                 tr(
