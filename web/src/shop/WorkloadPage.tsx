@@ -81,7 +81,7 @@ export function WorkloadDetail({ id }: { id: string }) {
   const listPath = shopPath(sandbox ? "?filter=sandboxes" : "");
   const discard = () => confirm.ask({
     title: t("Discard {name}?", { name: w.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
-    run: async () => { if (!await discardDraft(w.id)) go(listPath); },
+    run: () => discardDraft(w.id, () => go(listPath)),
   });
   // Something of a person: an approval, a decision, a time they set. A job that only runs is under way.
   const forPerson = draft || promotable || !!w.closed_off || (canAct && !!flow.blocked) || (!!waitingJob && waitsForPerson(waitingJob));

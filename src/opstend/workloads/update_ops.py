@@ -800,6 +800,7 @@ class UpdateOps(BackupOps):
         self, current: Workload, target: Workload, *, running: bool, backup: Backup | None
     ) -> None:
         """What a job about to replace `current` leaves, so that it can be brought back."""
+        await comeback.keep_left(self.write, self.store, current.id)
         await comeback.put(
             self.write,
             comeback.Mark(
@@ -836,6 +837,13 @@ class UpdateOps(BackupOps):
         for mark in self.store.list(comeback.KIND):
             if mark.get("cleanup") and self._left(str(mark["other"])):
                 await comeback.clear(self.write, str(mark["id"]))  # nothing to reach any more
+        await comeback.settle_left(
+            self.store, self.write, running, held, self._quiet, self.come_back
+        )
+        for kept in map(comeback.Mark.model_validate, self.store.list(comeback.LEFT)):
+            if self._left(kept.other):  # nothing to reach any more
+                gone = {"op": "delete", "kind": comeback.LEFT, "id": comeback.left_id(kept)}
+                await self.write(gone)
         busy = running()
         for doc in self.store.list("workload"):
             ident = str(doc["id"])

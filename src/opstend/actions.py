@@ -5038,6 +5038,7 @@ class LiveBackend:
                 "workload.deploy", start | {k: p[k] for k in ("job", "opens") if k in p}
             )
 
+        await comeback.keep_left(self.write, self.store, ident)
         await comeback.put(
             self.write,
             comeback.Mark(
@@ -5218,6 +5219,8 @@ class LiveBackend:
                 ),
             )
 
+        # A copy an earlier cut-off move left elsewhere stays known.
+        await comeback.keep_left(self.write, self.store, wl.id)
         # The mark first: a new leader never finds the state without it.
         copy_left: list[bool] = []
         await reached("down")

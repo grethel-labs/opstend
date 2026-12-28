@@ -148,6 +148,25 @@ def test_discarding_with_an_unfinished_machine_is_a_job_for_a_person(
     assert rt.store.get("workload", "adminer") is not None
 
 
+@pytest.mark.parametrize(("found", "note"), [(0, False), (None, True)])
+def test_discarding_says_when_the_server_could_not_be_asked(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+    found: int | None, note: bool,
+) -> None:  # fmt: skip
+    rt = client.rt  # type: ignore[attr-defined]
+    doc = Workload(id="adminer", name="Adminer", runtime="proxmox-vm", host_id="h")
+    rt.store.put("workload", "adminer", doc.model_dump(mode="json"))
+
+    async def look(*_a: Any) -> int | None:
+        return found
+
+    monkeypatch.setattr(declined, "unfinished_machine", look)
+    r = client.post("/api/workloads/adminer/discard")
+    assert r.status_code == 200 and r.json()["discarded"] is True, r.text
+    assert rt.store.get("workload", "adminer") is None
+    assert note is (NAME in r.json().get("note", ""))
+
+
 @pytest.mark.parametrize(
     ("answer", "discarded", "says"),
     [

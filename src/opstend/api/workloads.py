@@ -1217,7 +1217,7 @@ def routes(
         if failed and old is not None and old["id"] == w.id:
             gone = await declined.machine_gone(rt, old)
             if not gone and w.runtime == "proxmox-vm":
-                replaces = await declined.unfinished_machine(rt, old, w.host_id)
+                replaces = await declined.unfinished_machine(rt, old, w.host_id) or 0
             if not gone and not replaces:
                 raise HTTPException(
                     409,
@@ -2167,14 +2167,15 @@ def routes(
             )
         raise HTTPException(422, tr("Unknown action"))
 
-    async def discard_with_machine(w: Workload, user: str) -> str:
+    async def discard_with_machine(w: Workload, user: str) -> str | None:
         """Where a failed installation left an unfinished VM, discarding is a job that
-        deletes exactly that one, approved by a person. Returns its id, else ""."""
+        deletes exactly that one, approved by a person. Returns its id, else "". None: the
+        server did not answer, so there may be one that nobody knows of."""
         if w.runtime != "proxmox-vm" or w.guest or not w.host_id:
             return ""
         vmid = await declined.unfinished_machine(rt, w.model_dump(mode="json"), w.host_id)
         if not vmid:
-            return ""
+            return None if vmid is None else ""
         step = Step(
             action="workload.discard_machine",
             params={
@@ -2214,7 +2215,14 @@ def routes(
             return {"workload": w.id, "discarded": False, "job": job}
         await declined.discard(rt, w.id)
         rt.audit.record(s.user, "workload.discard", f"workload/{w.id}")
-        return {"workload": w.id, "discarded": True}
+        said = {"workload": w.id, "discarded": True}
+        if job is None:
+            said["note"] = tr(
+                "Discarded. The server did not answer, so an unfinished virtual machine "
+                "named {name} may still be there.",
+                name=vm.guest_name(w),
+            )
+        return said
 
     @app.put("/api/workloads/{workload_id}/network")
     async def change_network(

@@ -58,7 +58,7 @@ export function ProgramPage({ id }: { id: string }) {
   });
   const discard = (i: Instance) => confirm.ask({
     title: t("Discard {name}?", { name: i.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
-    run: async () => { if (!await discardDraft(i.workload)) reload(); },
+    run: () => discardDraft(i.workload, reload),
   });
   const waiting = data.waiting;
   const setups = slotSetups(data).filter((x) => !x.admin || isAdmin);

@@ -61,3 +61,17 @@ test("a draft that stays offers Discard next to Open the job; one that waits for
   await expect(old.getByRole("link", { name: "Open the job" })).toBeVisible();
   await expect(old.getByRole("button", { name: "Discard" })).toBeVisible();
 });
+
+test("what the server still had to say about a discard stays until it is closed", async ({ page }) => {
+  // Answered here, not by the demo: its drafts are shared, and no server of its own falls silent.
+  const note = "Discarded. The server did not answer, so an unfinished virtual machine named vm-old may still be there.";
+  await page.route("**/api/workloads/*/discard", (route) => route.fulfill({ json: { discarded: true, note } }));
+  await page.goto("/#/apps/program/speech");
+  await page.getByTestId("instance-row").filter({ hasText: "Speech old" }).getByRole("button", { name: "Discard" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await expect(dialog.getByRole("status")).toHaveText(note);
+  await expect(dialog.getByRole("button", { name: "Discard" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).last().click();
+  await expect(dialog).toHaveCount(0);
+});

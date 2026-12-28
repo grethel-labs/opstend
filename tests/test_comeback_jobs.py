@@ -14,8 +14,9 @@ from opstend.config import Config
 from opstend.core import inflight
 from opstend.core.jobs import FunctionAction, Job, JobState, Step
 from opstend.runtime import Runtime
-from opstend.workloads import backups, comeback
+from opstend.workloads import backups, bootgate, comeback
 from opstend.workloads.backups import BackupKind
+from opstend.workloads.models import Workload
 from test_app_updates import NEW, Updating, setup
 
 NAME = "notes-web"
@@ -828,3 +829,52 @@ async def test_half_written_data_is_restored_while_the_application_says_it_is_bu
     await ops.restore(good)
     assert store.list(comeback.KIND) == []
     assert store.get("workload", "notes")["state"] == "running"
+
+
+async def test_a_later_job_keeps_what_a_cut_off_move_left_in_mind(monkeypatch):
+    """Its own mark replaces the one of the move; the copy still has to go."""
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN)
+    doc = store.get("workload", "notes") | {"state": "running"}
+    store.put("workload", "notes", doc)
+    store.put(comeback.KIND, "notes", store.get(comeback.KIND, "notes") | {"cleanup": True})
+    w = Workload.model_validate(doc)
+    await ops._mark(w, w, running=True, backup=None)
+    assert [m["other"] for m in store.list(comeback.LEFT)] == ["linux:b"]
+    await comeback.clear(ops.write, "notes")  # the job ended
+    store.put("node", "node-b", {"id": "node-b", "host_id": "linux:b"})
+    assert bootgate.moved_from(store, "node-b") == ["notes"], "it must not start at boot"
+    del log[:]
+
+    async def out_of_reach(mark):
+        return False
+
+    await comeback.settle_left(store, ops.write, set, set(), out_of_reach, ops.come_back)
+    assert not log and store.list(comeback.LEFT), "asked again later"
+
+    async def quiet(mark):
+        return True
+
+    await comeback.settle_left(store, ops.write, set, set(), quiet, ops.come_back)
+    assert [x for x in log if x.startswith("b: podman rm")]
+    assert not [x for x in log if "volume rm" in x]
+    assert store.list(comeback.LEFT) == []
+    assert (
+        "A copy left by a cut-off move on b was removed"
+        in store.get("workload", "notes")["message"]
+    )
+
+
+async def test_a_copy_kept_apart_is_left_alone_where_the_application_now_lives(monkeypatch):
+    _log, store, ops = setup(monkeypatch)
+    log = moving(store, ops, comeback.Phase.DOWN)
+    await comeback.keep_left(ops.write, store, "notes")
+    await comeback.clear(ops.write, "notes")
+    store.put("workload", "notes", store.get("workload", "notes") | {"host_id": "linux:b"})
+    del log[:]
+
+    async def quiet(mark):
+        return True
+
+    await comeback.settle_left(store, ops.write, set, set(), quiet, ops.come_back)
+    assert not log and store.list(comeback.LEFT) == []

@@ -1,0 +1,8 @@
+{
+ "Discarded. The server did not answer, so an unfinished virtual machine named {name} may still be there.": {
+  "de": "Verworfen. Der Server hat nicht geantwortet: Dort kann noch eine unfertige virtuelle Maschine namens {name} liegen.",
+  "es": "Descartado. El servidor no respondió, así que puede que allí siga una máquina virtual sin terminar llamada {name}.",
+  "fr": "Abandonné. Le serveur n'a pas répondu : une machine virtuelle inachevée nommée {name} s'y trouve peut-être encore.",
+  "it": "Scartato. Il server non ha risposto: lì potrebbe esserci ancora una macchina virtuale incompleta di nome {name}."
+ }
+}
