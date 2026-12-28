@@ -18,6 +18,7 @@ for (const width of [1280, 320]) {
     await expect(memory).toContainText("OpsTend does not change this order yet.");
     await expect(memory.locator('[data-el="host/memory/events"]')).toContainText("cc1plus");
     await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("mail-server");
+    await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("Holds 25 % of the memory alone.");
     await expect(memory.locator('[data-el="host/memory/found"]')).toContainText("ai.slice has a memory limit");
     expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
     expect(await contrast(page)).toEqual([]);

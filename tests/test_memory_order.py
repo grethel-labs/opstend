@@ -24,11 +24,12 @@ def test_who_goes_first_with_opstends_order() -> None:
     assert named == ["trial", "lab", "mail", "desk", "web", "directory"]
 
 
-def test_the_largest_unknown_never_goes_before_a_test_or_throwaway_one() -> None:
-    rows = [row("huge", "unknown", 60000, adj=200), row("tiny", "test", 1)]
+def test_an_unknown_that_holds_very_much_goes_before_a_small_test_machine() -> None:
+    """Design 4.1 and live test 3: ending the small one would free little."""
+    rows = [row("tiny", "test", 1), row("huge", "unknown", 60000, adj=200)]
     first, second = order.would(rows, 65536)
-    assert first["name"] == "tiny"
-    assert second["would_points"] <= 399 and second["would_adj"] < 0
+    assert (first["name"], first["would_adj"], first["share_pct"]) == ("huge", 200, 91)
+    assert second["name"] == "tiny"
 
 
 def test_an_ordinary_unknown_keeps_what_the_kernel_has() -> None:

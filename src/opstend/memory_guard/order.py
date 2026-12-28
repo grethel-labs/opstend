@@ -16,9 +16,9 @@ ADJ = {
     "test": 400,
     "throwaway": 800,
 }
-# What OpsTend does not know keeps the kernel's own value, but so large a one never comes
-# before the smallest test or throwaway machine.
-MOST_UNKNOWN = ADJ["test"] - 1
+# What OpsTend does not know has no entry: it keeps the kernel's own value, and nothing is
+# ever written for it. So one that holds very much goes before a small test machine: ending
+# that would free little, and the cause would stay.
 NEVER = -1000
 
 
@@ -28,9 +28,9 @@ def would(rows: list[dict[str, Any]], total_mb: int) -> list[dict[str, Any]]:
     for r in rows:
         share = r["rss_mb"] * 1000 // max(total_mb, 1)
         if r["class"] == "unknown":
-            adj = min(r["adj"], MOST_UNKNOWN - share)
+            adj = r["adj"]
         else:
             # What is never ended today stays so.
             adj = NEVER if r["adj"] == NEVER else ADJ[r["class"]]
-        out.append({**r, "would_adj": adj, "would_points": share + adj})
+        out.append({**r, "would_adj": adj, "would_points": share + adj, "share_pct": share // 10})
     return sorted(out, key=lambda r: (-r["would_points"], -r["rss_mb"]))

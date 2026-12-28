@@ -11,6 +11,12 @@
   "fr": "Déjà configuré ici",
   "it": "Già configurato qui"
  },
+ "Holds {percent} % of the memory alone.": {
+  "de": "Belegt allein {percent} % des Speichers.",
+  "es": "Ocupa por sí solo el {percent} % de la memoria.",
+  "fr": "Occupe à lui seul {percent} % de la mémoire.",
+  "it": "Occupa da solo il {percent} % della memoria."
+ },
  "Not known: what is already set up here.": {
   "de": "Nicht bekannt: was hier schon eingerichtet ist.",
   "es": "No se sabe qué está ya configurado aquí.",

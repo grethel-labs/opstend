@@ -23,7 +23,7 @@ export type Memory =
       parts: { key: Class | "gtt" | "unassigned" | "free"; mb: number }[] | null;
       rows: Row[]; left_out: { groups: number; rss_mb: number };
       guard: { earlyoom: boolean; oomd: boolean }; events: Event[] | null;
-      would: Row[] | null; found: Found | null;
+      would: (Row & { share_pct: number })[] | null; found: Found | null;
     };
 
 /** So many rows stand open. */
@@ -123,7 +123,12 @@ export function HostMemory({ hostId }: { hostId: string }) {
             <span className="muted small">{t("A preview. Nothing is set on the machine.")}</span>
           </div>
           <List id="host/memory/would" name={t("With OpsTend's order, ended first would be")} items={data.would} idOf={(r) => `${r.kind}-${r.id}`} nameOf={called}>
-            {(r) => <div className="item small wide-line"><div className="row between"><b>{called(r)}</b><span className="muted">{names[r.class]}</span></div></div>}
+            {(r) => (
+              <div className="item small wide-line">
+                <div className="row between"><b>{called(r)}</b><span className="muted">{names[r.class]}</span></div>
+                {r.class === "unknown" && r.share_pct >= 10 && <span className="muted">{t("Holds {percent} % of the memory alone.", { percent: r.share_pct })}</span>}
+              </div>
+            )}
           </List>
         </>
       )}
