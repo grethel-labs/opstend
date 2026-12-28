@@ -3325,6 +3325,8 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
                 "host_name": hosts[e.host_id].name if e.host_id in hosts else e.host_id,
                 "address": hosts[e.host_id].address if e.host_id in hosts else "",
                 "state": e.state,
+                # An entry set up as a Proxmox container never loads its configuration.
+                "never_loads": e.runtime == "proxmox-lxc",
                 "acme_directory": options_of(e).acme_directory,
                 "lets_encrypt": options_of(e).acme_directory == caddy.LETS_ENCRYPT,
                 "acme_email": options_of(e).acme_email,

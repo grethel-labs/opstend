@@ -1333,3 +1333,28 @@ async def test_the_network_of_a_podman_application_from_before_is_left_alone():
     assert not world.hosts.did("network", "rm") and not world.hosts.did("network", "disconnect")
     (link,) = world.desired().links["entry"]
     assert "forwarder" not in link.model_dump(mode="json"), "what was stored stays the same"
+
+
+def test_an_entry_is_not_offered_as_a_proxmox_container():
+    from opstend.workloads.backends import proxmox_lxc
+    from opstend.workloads.models import Workload
+
+    found = Workload.model_validate(entry())
+    server = {"id": EDGE, "facts": {"proxmox": {"node": "n"}}}
+    assert [str(x) for x in proxmox_lxc.unavailable_reasons(found, server, Store())] == [
+        "The public entry does not run as a Proxmox container yet."
+    ]
+
+
+def test_the_entry_looks_again_after_a_move():
+    from opstend import actions
+
+    assert {"workload.relocate", "workload.relocate_back"} <= actions.ENTRY_FOLLOWS
+
+
+async def test_an_entry_that_was_moved_is_loaded_when_it_is_followed():
+    world = World(entry(), app("media", HOME))
+    await world.publish()
+    world.hosts.loaded = None
+    await service.follow(world.ctx, "entry")
+    assert routes(world.hosts.loaded) == {"media.example.org": "192.168.1.21:80"}

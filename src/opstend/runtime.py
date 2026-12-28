@@ -108,10 +108,12 @@ from opstend.core.jobs import (
 from opstend.core.models import (
     DOWN_AFTER,
     SUSPECT_AFTER,
+    Health,
     Node,
     NodeState,
     Platform,
     Resources,
+    Service,
     Severity,
     Trust,
     Usage,
@@ -153,12 +155,12 @@ from opstend.secrets import DataKey, MissingKey, Vault
 from opstend.security import candidates
 from opstend.security import fleet as security_scan
 from opstend.security.catalog import CatalogAssessment, approved_images
-from opstend.selfmanage import computers, own_update, resume, start_check
+from opstend.selfmanage import computers, own_update, restarts, resume, start_check
 from opstend.selfmanage import island as island_mode
 from opstend.selfmanage import workloads as app_health
 from opstend.selfmanage.health import ProbeResult
 from opstend.selfmanage.proposal import Proposal
-from opstend.selfmanage.reconciler import Incident, Observations, Reconciler
+from opstend.selfmanage.reconciler import BUSY, Incident, Observations, Reconciler
 from opstend.state import Fleet
 from opstend.subscriptions import changes
 from opstend.subscriptions.vault import job as vault_job
@@ -1917,13 +1919,22 @@ class Runtime:
             if doc.get("state") in app_health.WATCHED:
                 await self._mend_forwarders(Workload.model_validate(doc), mine)
         for doc in self.store.list("workload"):
+            sid = app_health.service_id(str(doc.get("id")))
+            if doc.get("host_id") in mine and doc.get("state") in BUSY:
+                # A job works on it: nothing to check, and no alarm. What its restarts
+                # said stays.
+                if (kept := self.store.get("service", sid)) and kept.get("restarts"):
+                    wanted.add(sid)
+                    quiet = {**kept, "health": Health.MAINTENANCE, "checks": [], "detail": ""}
+                    if quiet != kept:
+                        await self.write({"op": "put", "kind": "service", "id": sid, "data": quiet})
+                continue
             if doc.get("host_id") in mine and doc.get("state") == WorkloadState.STOPPED:
                 await self._stopped_but_running(doc)
                 continue
             if doc.get("host_id") not in mine or doc.get("state") not in app_health.WATCHED:
                 continue
             w = Workload.model_validate(doc)
-            sid = app_health.service_id(w.id)
             wanted.add(sid)
             try:
                 found, counts = await app_health.check(
@@ -1943,13 +1954,32 @@ class Runtime:
                 if found.result == ProbeResult.HEALTHY:
                     found.result = ProbeResult.DEGRADED
             previous = self.store.get("service", sid)
-            data = app_health.record(w, found, previous).model_dump(mode="json")
+            data = self._followed(w, app_health.record(w, found, previous), previous)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    def _followed(
+        self, w: Workload, entry: Service, previous: dict[str, Any] | None
+    ) -> dict[str, Any]:
+        """The service entry with its restarts counted (`selfmanage.restarts`), and, once
+        they became rarer, what a person should know about it."""
+        now = datetime.now(UTC)
+        came_back = []
+        for use in w.uses:
+            with contextlib.suppress(Exception):  # no such service now: nothing came back
+                provider = uses.provided(self, use.slot).workload
+                other = self.store.get("service", app_health.service_id(provider)) or {}
+                if since := other.get("healthy_since"):
+                    came_back.append(datetime.fromisoformat(since))
+        entry = restarts.follow(entry, previous, self.engine.list(), came_back, now)
+        if entry.restarts >= restarts.FREE and entry.health != Health.OK:
+            entry.detail = restarts.told(entry)
+            entry.remember_texts("detail")
+        return entry.model_dump(mode="json")
 
     async def _mend_forwarders(self, w: Workload, mine: set[str]) -> None:
         """The forwarders of an application in a guest (`guest_reach.mend`), not while a
@@ -3713,6 +3743,20 @@ class Runtime:
             gone=self.reconciler.gone(obs, datetime.now(UTC)),
             known={w["id"] for w in obs.workloads},
         )
+        found += [
+            Incident(
+                f"restarts:{svc.id}",
+                f"service/{svc.id}",
+                tr("{name} keeps failing", name=svc.name),
+                svc.stored_text("detail"),
+                Severity.HIGH,
+                "needs_operator",
+            )
+            for svc in obs.services
+            if svc.workload_id
+            and svc.restarts >= restarts.FREE
+            and svc.health not in (Health.OK, Health.MAINTENANCE)
+        ]
         if (apps := await asyncio.to_thread(secretstore.waits_for_a_person, self)) is not None:
             found.append(
                 Incident(

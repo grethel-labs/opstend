@@ -952,6 +952,8 @@ def routes(
             await containers_api.fresh(rt, result["host"])
         offered = containers_api.runtimes_for(rt, w, result.get("host"))
         result["runtimes"] = offered
+        if result.get("host"):
+            result["containers"] = containers_api.setup_of(rt, result["host"])
         try:
             result["runtime"] = containers_api.chosen_runtime(req.runtime, offered)
         except HTTPException as exc:

@@ -49,6 +49,7 @@ from opstend.selfmanage import (
     known_causes,
     own_update,
     recovery,
+    restarts,
     resume,
     security_timing,
     service_uses,
@@ -488,7 +489,11 @@ class Reconciler:
         for svc in obs.services:
             history = obs.probes.get(svc.id, [])
             recent = history[-self.failures :]
-            if len(recent) == self.failures and all(r == ProbeResult.UNHEALTHY for r in recent):
+            if (
+                len(recent) == self.failures
+                and all(r == ProbeResult.UNHEALTHY for r in recent)
+                and not (svc.workload_id and restarts.held(svc, now))
+            ):
                 out.append(
                     Proposal(
                         Category.RESTART,

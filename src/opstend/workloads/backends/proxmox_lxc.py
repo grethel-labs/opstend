@@ -89,6 +89,9 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
     """Why a Proxmox container cannot run `w` on `host`, every reason, plain words."""
     if not is_proxmox(host):
         return [tr("It is not a Proxmox VE server.")]
+    if w.listen_all:
+        # Its configuration is loaded through Podman (`entry.service`).
+        return [tr("The public entry does not run as a Proxmox container yet.")]
     probe = host_doc(store, host).get("probe") or {}
     if not probe:
         return [tr("OpsTend has not looked at the containers of this server yet.")]
@@ -436,6 +439,11 @@ class ProxmoxLxcBackend:
 
     async def probe(self, runner: Runner) -> dict[str, Any]:
         return await self.call(runner, {"action": "probe"}, timeout=60)
+
+    async def suggest(self, runner: Runner) -> dict[str, Any]:
+        """Settings that would work on a server that is not set up yet; each free address
+        costs about a second of waiting for an answer."""
+        return await self.call(runner, {"action": "suggest"}, timeout=300)
 
     async def configure(self, runner: Runner, settings: dict[str, Any]) -> dict[str, Any]:
         return await self.call(runner, {"action": "configure", "settings": settings}, timeout=60)
