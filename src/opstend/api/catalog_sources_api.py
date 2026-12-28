@@ -190,7 +190,8 @@ def routes(
             )
         adapter_id = published.taken_id(item, rt.catalog)
         try:
-            adapter = published.adapter_from(item, text, adapter_id)
+            known = follow.forgiven_to_try(item, text, rt.adapters(), follow.taken_from(rt.store))
+            adapter = published.adapter_from(item, text, adapter_id, known)
             # A newer release of an approved service waits beside it (`workloads.pending`).
             kind = pending.place(rt.store, adapter)
         except ValueError as exc:
