@@ -372,6 +372,10 @@ to everyone. Only the entry OpsTend runs can do this.
   through the root command `opstend entry-forward-apply` (the forwards as JSON on stdin).
   The table is replaced in one step and read back; what the host holds is what the page
   shows. It is loaded again at boot.
+- For TCP, OpsTend also connects from the entry's host to the target, without sending
+  anything: in the publish job and at every look afterwards. When nothing takes the
+  connection the job says so and the page shows *target cannot be reached*; the name stays
+  published. UDP has no connection to ask for, so only the forward itself is checked.
 - The target sees the entry's host as the sender, so its answers go back the same way.
 - Ports 22, 80, 443, 8443 and the VPN's port are never forwarded, and a public port is
   forwarded for one public entry only; TCP and UDP of the same number are two ports.
