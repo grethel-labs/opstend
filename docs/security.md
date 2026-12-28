@@ -192,6 +192,10 @@ Connect** provider: authentik, Keycloak, Zitadel, Microsoft Entra ID, Google and
 1. At the provider, create a client for OpsTend and register the redirect addresses the
    page shows, one per controller (`https://<controller>:8443/api/auth/oidc/callback`).
    A confidential client gets a secret; a public one works too, with PKCE alone.
+   With the fleet's own sign-in service, a new client admits only the members of its
+   **group** (`<name>-users` unless you name another; `*` means every account): put
+   everyone who should sign in there, in authentik's admin interface, or name a group of
+   the Directory. Whoever is missing from it is refused; your local account keeps working.
 2. In OpsTend, enter the provider's address (its *issuer*), the client id and secret,
    and which **groups** become administrators, operators or viewers. *Test the
    connection* reads the provider's settings and keys.

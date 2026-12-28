@@ -202,6 +202,11 @@ Google y otros.
    redirección que muestra la página, una por controlador
    (`https://<controller>:8443/api/auth/oidc/callback`). Un cliente confidencial recibe
    un secreto; uno público también funciona, solo con PKCE.
+   Con el servicio de inicio de sesión de la propia flota, un cliente nuevo solo admite a
+   los miembros de su **grupo** (`<name>-users` si no indicas otro; `*` significa todas las
+   cuentas): añade allí a quienes deban entrar, en la interfaz de administración de
+   authentik, o indica un grupo del Directory. Quien no esté en él es rechazado; tu cuenta
+   local sigue funcionando.
 2. En OpsTend, introduce la dirección del proveedor (su *issuer*), el id y el secreto del
    cliente, y qué **grupos** pasan a ser administradores, operadores u observadores.
    *Probar la conexión* lee los ajustes y las claves del proveedor.
