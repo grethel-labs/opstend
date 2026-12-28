@@ -69,6 +69,8 @@ class Request(BaseModel):
     # create: which application of which fleet the VM is made for, kept in its description.
     app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
     fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
+    # create: the job that asks, noted on the VM so that a later leader knows its own (#966)
+    job: str = Field(default="", pattern=r"^[A-Za-z0-9._:-]{0,64}$")
     # Where the data disk is mounted: Podman's folder for an application, or the data folder
     # of OpsTend's own core.
     data_mount: Literal["/var/lib/containers", "/var/lib/opstend"] = "/var/lib/containers"
@@ -197,7 +199,8 @@ DESCRIPTION = "A service's own VM, made and run by OpsTend."
 
 def description(req: Request) -> str:
     more = [f"application {req.app}"] if req.app else []
-    return "; ".join([DESCRIPTION, *more, *([f"fleet {req.fleet}"] if req.fleet else [])])
+    said = "; ".join([DESCRIPTION, *more, *([f"fleet {req.fleet}"] if req.fleet else [])])
+    return f"{said}\nJob: {req.job}" if req.job else said
 
 
 def create(req: Request, run: Run, read_meminfo: Callable[[], str],
@@ -286,7 +289,7 @@ def look(req: Request, run: Run) -> dict[str, Any]:
     config = _config(run, vmid, node) if held.get("type") != "lxc" else {}
     said = dict(
         part.strip().split(" ", 1)
-        for part in unquote(str(config.get("description") or "")).split(";")[1:]
+        for part in unquote(str(config.get("description") or "")).split("\n")[0].split(";")[1:]
         if " " in part.strip()
     )
     return {

@@ -206,6 +206,35 @@ def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
     return adapter
 
 
+async def discard_machine(rt: Runtime, w: Workload, vmid: int) -> None:
+    """Delete the VM a failed installation left unfinished and discard its draft. The
+    server looks at the VM once more, under the lock its creation holds (#966)."""
+    from opstend.workloads import declined
+
+    doc = rt.store.get("workload", w.id)
+    if not declined.never_started(doc) or w.guest:
+        raise JobError(
+            tr("{name} was installed in the meantime. Nothing was deleted.", name=w.name)
+        )
+    request = {"action": "remove_unfinished", "vmid": vmid, "name": vm.guest_name(w)}
+    server = _server_node(rt, str(w.host_id))
+    try:
+        await proxmox_vm.RuntimeFleet(rt).on_server(server, request, 1900)
+    except JobError as exc:
+        if "is not an unfinished VM" not in str(exc):
+            raise
+        raise JobError(
+            tr(
+                "Virtual machine {vmid} is not an unfinished one of {name} any more, so "
+                "nothing was deleted. Look at it on the server.",
+                vmid=vmid,
+                name=w.name,
+            )
+        ) from exc
+    rt.audit.record("opstend", "workload.vm_delete", f"workload/{w.id}", detail={"vmid": vmid})
+    await declined.discard(rt, w.id)
+
+
 async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]:
     if op == "follow":
         await follow.apply(rt, params, params["by"])
@@ -224,6 +253,9 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
 
         await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
+    if op == "discard_machine":
+        await discard_machine(rt, w, int(params["vmid"]))
+        return {}
     if op == "make":
         return await make(
             rt, w, str(params["host"]), static=bool(params.get("static")),

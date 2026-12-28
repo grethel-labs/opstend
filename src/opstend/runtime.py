@@ -198,6 +198,7 @@ from opstend.workloads import (
     ingress,
     kept,
     locations,
+    made_machine,
     operations,
     outside,
     panel,
@@ -3115,6 +3116,7 @@ class Runtime:
         safe, and say so plainly where it is not. One that cannot be taken up ends, so that
         its target is free again, and keeps none of the others waiting.
         """
+        made_machine.resume(self)
         waiting = self._interrupted()
         self._stuck = {j.id: self._stuck[j.id] for j in waiting if j.id in self._stuck}
         # Asked together: a machine that does not answer delays no other job.
@@ -3139,6 +3141,7 @@ class Runtime:
                 self._stuck.pop(job.id, None)
                 if adopted.state == JobState.FAILED:
                     await self._update_left_halfway(adopted)
+                    await made_machine.look(self, adopted)
             except Exception as exc:  # not even that could be written: the next round tries
                 log.exception("job %s could not be ended", job.id)
                 self._not_written(job, exc)

@@ -146,6 +146,12 @@ def copying_here() -> str:
     )
 
 
+def job_id() -> str:
+    """The job this command is part of; empty outside a job."""
+    commands = CURRENT.get()
+    return commands.job if commands else ""
+
+
 def key() -> str:
     """The key to give the agent with a command; empty outside a job."""
     commands = CURRENT.get()
