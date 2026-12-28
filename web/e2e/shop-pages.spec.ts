@@ -71,6 +71,24 @@ test("a waiting version is tried or approved per adapter that has one", async ({
   await expect(items.nth(1).getByRole("link", { name: "Try version 1.8.0 in a sandbox" })).toHaveAttribute("href", /install\/inference-gateway-vulkan\?pending=1$/);
 });
 
+test("trying a waiting version opens what the server made of it", async ({ page }) => {
+  // A newer release of an approved entry waits beside it; one of a built-in adapter becomes a draft of its own.
+  let made: { saved: string; pending: string | null } = { saved: "inference-gateway-1-8-0", pending: null };
+  const waiting = { version: "1.8.0", status: "waits", reasons: [], items: [
+    { adapter: "inference-gateway", version: "1.8.0", status: "waits", key: "grethel-labs/inference@a", reasons: [] } ] };
+  await page.route("**/api/apps/programs/inference", (route) => route.fulfill({ json: { ...detail, waiting } }));
+  await page.route("**/api/catalog/published/take", (route) => route.fulfill({ json: made }));
+  const press = async () => {
+    await page.goto("/#/apps/program/inference");
+    await page.getByTestId("waiting-item").getByRole("button", { name: "Try version 1.8.0 in a sandbox" }).click();
+  };
+  await press();
+  await expect(page).toHaveURL(/install\/inference-gateway-1-8-0$/);
+  made = { saved: "inference-gateway", pending: "1.8.0" };
+  await press();
+  await expect(page).toHaveURL(/install\/inference-gateway\?pending=1$/);
+});
+
 test("installing a program with several variants starts with the variant, then four steps", async ({ page }) => {
   await page.route("**/api/apps/programs/inference/fit", (route) => route.fulfill({ json: { recommended: "inference-gateway-vulkan", variants: [
     { adapter: "inference-gateway", fits: ["cn-0001"], reasons: [] },

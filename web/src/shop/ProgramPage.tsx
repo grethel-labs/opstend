@@ -51,10 +51,11 @@ export function ProgramPage({ id }: { id: string }) {
       return { ok: false, reason };
     }
   };
-  const take = (key: string, pending: boolean) => attempt(async () => {
-    const r = await api.post<{ saved: string }>("/api/catalog/published/take", { key });
+  const take = (key: string) => attempt(async () => {
+    // `pending`: it waits beside an approved entry; else it became an entry of its own.
+    const r = await api.post<{ saved: string; pending: string | null }>("/api/catalog/published/take", { key });
     const path = installPath(r.saved);
-    go(pending ? `${path}${path.includes("?") ? "&" : "?"}pending=1` : path);
+    go(r.pending ? `${path}${path.includes("?") ? "&" : "?"}pending=1` : path);
   });
   const discard = (i: Instance) => confirm.ask({
     title: t("Discard {name}?", { name: i.name }), say: t("What was planned is removed. Nothing runs that could be lost."), yes: t("Discard"), danger: true,
@@ -112,7 +113,7 @@ export function ProgramPage({ id }: { id: string }) {
               <span>{waiting.items!.length > 1 && <b>{data.variants.find((v) => v.adapter === w.adapter)?.label ?? w.adapter} · </b>}{t("Version {version} waits", { version: w.version })}</span>
               <span className="row">
                 {canAct && (w.key
-                  ? <Button id={`waiting/${w.adapter}/try`} name={t("Try version {version} in a sandbox", { version: w.version })} small effect="change" by="person" onPress={() => take(w.key!, true)} />
+                  ? <Button id={`waiting/${w.adapter}/try`} name={t("Try version {version} in a sandbox", { version: w.version })} small effect="change" by="person" onPress={() => take(w.key!)} />
                   : <Link id={`waiting/${w.adapter}/try`} name={t("Try version {version} in a sandbox", { version: w.version })} small to={`${installPath(w.adapter)}?pending=1`} look="plain" />)}
                 {isAdmin && <Button id={`waiting/${w.adapter}/approve`} name={t("Approve version {version}", { version: w.version })} small effect="change" by="person"
                   onPress={() => attempt(() => w.key
@@ -135,7 +136,7 @@ export function ProgramPage({ id }: { id: string }) {
             </div>
             <FoundFacts id={data.found.key} />
             {data.found.problems.length > 0 && <ul className="checklist">{data.found.problems.map((x) => <li key={x.text}><span className="attn">!</span><span>{x.text}</span></li>)}</ul>}
-            {canAct && data.found.problems.length === 0 && <div><Button id="found/take" name={t("Try it in a sandbox")} small look="primary" effect="change" by="person" onPress={() => take(data.found!.key, false)} /></div>}
+            {canAct && data.found.problems.length === 0 && <div><Button id="found/take" name={t("Try it in a sandbox")} small look="primary" effect="change" by="person" onPress={() => take(data.found!.key)} /></div>}
           </div>
         </Section>
       )}
