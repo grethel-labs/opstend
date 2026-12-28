@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
 COMMAND = [OPSTEND, "memory-facts"]
+INSPECT = [OPSTEND, "memory-guard-apply", "--inspect"]
 KEPT_S = 30.0  # the page does not make the host read itself more often
 
 
@@ -25,14 +26,16 @@ def unknown(reason: str) -> dict[str, Any]:
     return {"known": False, "reason": reason}
 
 
-async def facts_of(rt: Runtime, host_id: str) -> dict[str, Any] | None:
+async def facts_of(
+    rt: Runtime, host_id: str, command: list[str] = COMMAND
+) -> dict[str, Any] | None:
     """What the host's own command says; None when it cannot be asked."""
     from opstend.actions import LiveBackend
 
     if not isinstance(rt.backend, LiveBackend) or host_id not in rt.backend.linux:
         return None
     try:
-        result = await rt.backend.linux[host_id].runner.run(COMMAND, check=False, timeout=45)
+        result = await rt.backend.linux[host_id].runner.run(command, check=False, timeout=45)
         found = json.loads(result.stdout) if result.code == 0 else None
     except (RuntimeError, OSError, ValueError):  # PermissionError: an older agent
         return None
@@ -65,6 +68,8 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                         "with this version of OpsTend or a newer one."
                     )
                 )
+            found = demo.found() if rt.demo else await facts_of(rt, host_id, INSPECT)
+            facts = {**facts, "found": found}
             kept[host_id] = (time.monotonic(), facts)
         fleet = classes.known(
             rt.store.list("workload"), rt.store.list(SANDBOX), rt.store.list("node")

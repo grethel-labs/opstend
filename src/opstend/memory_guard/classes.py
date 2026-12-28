@@ -6,11 +6,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from opstend.memory_guard import order
 from opstend.proxmox import core_guest, directory_vm
 
 # Given up last to first.
 CLASSES = ("opstend", "system", "production", "people", "unknown", "test", "throwaway")
 THROWAWAY_PREFIXES = ("opstend-scan-", "upd-")
+FIRST = 5  # of the planned order, those shown
 ENGINE_SLOT = "ai-engine"  # a system service, but not one the others need
 
 
@@ -109,4 +111,12 @@ def view(facts: dict[str, Any], fleet: Known) -> dict[str, Any]:
         "left_out": facts["left_out"],
         "guard": facts["guard"],
         "events": facts["events"],
+        # What would be ended first with OpsTend's order; nothing is set yet.
+        "would": would_first(facts["memory"], rows),
+        "found": facts.get("found"),
     }
+
+
+def would_first(memory: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    total = memory.get("total_mb")
+    return None if not total else order.would(rows, total)[:FIRST]

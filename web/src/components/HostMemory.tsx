@@ -9,6 +9,11 @@ import "./hostmemory.css";
 type Class = "opstend" | "system" | "production" | "people" | "unknown" | "test" | "throwaway";
 type Kind = "vm" | "lxc" | "container" | "service" | "process";
 type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number };
+type Found = {
+  earlyoom: { installed: boolean; settings: string | null };
+  writers: string[];
+  slices: { name: string; high: string | null; max: string | null }[];
+};
 type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
 export type Memory =
   | { known: false; reason: string }
@@ -18,6 +23,7 @@ export type Memory =
       parts: { key: Class | "gtt" | "unassigned" | "free"; mb: number }[] | null;
       rows: Row[]; left_out: { groups: number; rss_mb: number };
       guard: { earlyoom: boolean; oomd: boolean }; events: Event[] | null;
+      would: Row[] | null; found: Found | null;
     };
 
 /** So many rows stand open. */
@@ -58,6 +64,11 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const total = data.memory.total_mb;
   const called = (r: Row) => r.name || `${kinds[r.kind]} ${r.id}`;
   const strangers = data.rows.filter((r) => r.class === "unknown" && (r.kind === "vm" || r.kind === "lxc" || r.kind === "container"));
+  const setUp = [
+    data.found?.earlyoom.settings !== null && data.found && t("earlyoom is set up with: {settings}", { settings: data.found.earlyoom.settings }),
+    ...(data.found?.writers ?? []).map((path) => t("{path} sets what is ended first", { path })),
+    ...(data.found?.slices ?? []).map((s) => t("{name} has a memory limit ({high} / {max})", { name: s.name, high: s.high ?? "–", max: s.max ?? "–" })),
+  ].filter((line): line is string => !!line);
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
     <Section id="host/memory" name={title} flush>
@@ -104,6 +115,28 @@ export function HostMemory({ hostId }: { hostId: string }) {
       )}
       {guards && (
         <div className="item"><Text id="host/memory/guards" name={title}>{t("Also watching the memory here, not set up by OpsTend: {names}", { names: guards })}</Text></div>
+      )}
+      {data.would && (
+        <>
+          <div className="item">
+            <b>{t("With OpsTend's order, ended first would be")}</b>
+            <span className="muted small">{t("A preview. Nothing is set on the machine.")}</span>
+          </div>
+          <List id="host/memory/would" name={t("With OpsTend's order, ended first would be")} items={data.would} idOf={(r) => `${r.kind}-${r.id}`} nameOf={called}>
+            {(r) => <div className="item small wide-line"><div className="row between"><b>{called(r)}</b><span className="muted">{names[r.class]}</span></div></div>}
+          </List>
+        </>
+      )}
+      {data.found === null && (
+        <div className="item"><Text id="host/memory/not-looked" name={title} quiet>{t("Not known: what is already set up here.")}</Text></div>
+      )}
+      {setUp.length > 0 && (
+        <>
+          <div className="item"><b>{t("Already set up here")}</b></div>
+          <List id="host/memory/found" name={t("Already set up here")} items={setUp} idOf={(line) => String(setUp.indexOf(line))} nameOf={(line) => line}>
+            {(line) => <div className="item small wide-line">{line}</div>}
+          </List>
+        </>
       )}
       <div className="item"><b>{t("Ended for lack of memory, last 30 days")}</b></div>
       {data.events === null ? (

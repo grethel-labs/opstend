@@ -151,6 +151,8 @@ def check(argv: list[str]) -> None:
         return
     if prog == "opstend" and len(argv) == 2 and argv[1] in OPSTEND_COMMANDS:
         return
+    if prog == "opstend" and argv[1:] == ["memory-guard-apply", "--inspect"]:  # reads only
+        return
     if prog == "opstend" and argv[1:3] == ["proxmox-token", "--prune"]:
         # The one input: which of OpsTend's own token names to keep (`proxmox.hostside`).
         if len(argv) == 4 and PROXMOX_TOKEN_NAME.fullmatch(argv[3]):
