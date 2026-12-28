@@ -4,6 +4,7 @@ in the order and with the fallbacks they had before."""
 import pytest
 
 from opstend import console
+from opstend.proxmox import lxc_console
 from opstend.workloads.backends.podman import PodmanBackend
 from test_stopped_stays_stopped import Podman, app, backend_with, power
 
@@ -90,6 +91,8 @@ def test_console_rejects_bad_name(monkeypatch):
         return original(self, name, command)
 
     monkeypatch.setattr(PodmanBackend, "console_argv", spy)
+    # No Proxmox container of any name here: the real lookup reads this server's own.
+    monkeypatch.setattr(lxc_console, "argv", lambda name, command: None)
     for bad in ("container:../x", "container:-x", "container:a b"):
         with pytest.raises(ValueError, match="invalid container name"):
             console.command_for(bad)
@@ -101,3 +104,8 @@ def test_console_rejects_bad_name(monkeypatch):
         "podman", "exec", "who-web", "sh", "-c", "ls",
     ]  # fmt: skip
     assert asked == [("who-web", None), ("who-web", "ls")]
+    # Where the server has a Proxmox container of that name, it opens there.
+    monkeypatch.setattr(lxc_console, "argv", lambda name, command: ["lxc-attach", name])
+    assert console.command_for("container:who-web") == ["lxc-attach", "who-web"]
+    assert console.shell_argv("container:who-web", "ls") == ["lxc-attach", "who-web"]
+    assert len(asked) == 2

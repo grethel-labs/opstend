@@ -20,6 +20,7 @@ from pydantic import ValidationError
 
 from opstend import agent
 from opstend.adapters.runner import ALLOWED
+from opstend.proxmox import lxc_console
 from opstend.proxmox import lxc_guest as g
 
 INDEX_DIGEST = ""
@@ -1453,3 +1454,21 @@ def test_a_header_that_would_fill_the_memory_is_not_read(tmp_path: Path):
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="zstd comes with Python 3.14")
 def test_a_layer_packed_with_zstd_is_read(tmp_path: Path):
     assert g.image_links(archive_of(tmp_path, [("a", "-> b")], mode="w:zst")) == {"a": "b"}
+
+
+def test_the_console_of_an_application_opens_in_its_container(host: Host):
+    deploy(host, unit())
+    shell = lxc_console.argv("app-server", None, host.ctx)
+    assert shell is not None and shell[:2] == ["lxc-attach", "-n"]
+    assert shell[-3:-1] == ["/bin/sh", "-c"] and "exec bash -l" in shell[-1]
+    assert "TERM=xterm-256color" in shell
+    one = lxc_console.argv("app-server", "id", host.ctx)
+    assert one is not None and one[-3:] == ["/bin/sh", "-c", "id"]
+    assert [x["event"] for x in lines(host)][-2:] == ["console", "command"]
+    assert lxc_console.argv("somebody-else", None, host.ctx) is None, "that one is Podman's"
+
+
+def test_no_console_in_a_container_that_does_not_run(host: Host):
+    deploy(host, unit(), start=False)
+    with pytest.raises(g.Refused, match="not running"):
+        lxc_console.argv("app-server", None, host.ctx)

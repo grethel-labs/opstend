@@ -1,0 +1,8 @@
+{
+ "Panels of an application in a Proxmox container are not available yet.": {
+  "de": "Panels einer Anwendung in einem Proxmox-Container gibt es noch nicht.",
+  "es": "Los paneles de una aplicación en un contenedor de Proxmox todavía no están disponibles.",
+  "fr": "Les panneaux d'une application dans un conteneur Proxmox ne sont pas encore disponibles.",
+  "it": "I pannelli di un'applicazione in un container Proxmox non sono ancora disponibili."
+ }
+}

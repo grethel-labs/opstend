@@ -1120,14 +1120,18 @@ class UpdateOps(BackupOps):
         if found is None:
             raise RuntimeError(tr("The application has no service {service}.", service=service))
         side, _host = self.side(w.host_id or "")
-        name = f"{w.id}-action-{uuid.uuid4().hex[:8]}"
         backend = backend_for(w)
-        argv = backend.one_off_args(w, found, command, name)
-        try:
-            result = await side.runner.run(argv, check=False, timeout=900)
-        finally:
-            # A command that hung or was interrupted must not stay behind with the data.
-            await backend.discard(side.runner, [name], force=True)
+        inside = getattr(backend, "run_one_off", None)
+        if inside is not None:  # a Proxmox container: inside the running one, nothing beside
+            result = await inside(side.runner, w.container(service), command, timeout=900)
+        else:
+            name = f"{w.id}-action-{uuid.uuid4().hex[:8]}"
+            argv = backend.one_off_args(w, found, command, name)
+            try:
+                result = await side.runner.run(argv, check=False, timeout=900)
+            finally:
+                # A command that hung or was interrupted must not stay behind with the data.
+                await backend.discard(side.runner, [name], force=True)
         output = _ANSI.sub("", f"{result.stdout}\n{_TMPFS_NOTE.sub('', result.stderr)}").strip()
         for value in await self._hidden(w):
             output = output.replace(value, "[secret]")
@@ -1164,6 +1168,10 @@ class UpdateOps(BackupOps):
         side, _host = self.side(w.host_id or "")
         name = f"{w.id}-panel-{uuid.uuid4().hex[:8]}"
         backend = backend_for(w)
+        if getattr(backend, "run_one_off", None) is not None:
+            raise RuntimeError(
+                tr("Panels of an application in a Proxmox container are not available yet.")
+            )
         argv = backend.one_off_args(w, found, command, name, stdin=True, env=env, timeout=timeout)
         started = time.monotonic()
         try:

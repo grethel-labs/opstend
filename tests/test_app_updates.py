@@ -957,3 +957,21 @@ async def test_the_update_says_that_its_backup_stayed_on_the_same_machine(monkey
         stop_it(store, ops)
     result = await ops.update("notes", {"web": NEW})
     assert "because no other host can take it right now" in str(result[NOTE])
+
+
+async def test_a_command_of_an_application_in_a_proxmox_container_runs_inside_it(monkeypatch):
+    _log, _store, ops = setup(monkeypatch)
+    from opstend.workloads import update_ops
+
+    asked: list[tuple] = []
+
+    class Containers:
+        async def run_one_off(self, runner, name, argv, *, timeout):
+            asked.append((name, argv))
+            return Result(argv, 0, "done\n", "")
+
+    monkeypatch.setattr(update_ops, "backend_for", lambda _w: Containers())
+    assert await update_ops.UpdateOps.run_command(ops, "notes", ["tool"], "web") == "done"
+    assert asked == [("notes-web", ["tool"])]
+    with pytest.raises(RuntimeError, match="not available yet"):
+        await update_ops.UpdateOps.exchange(ops, "notes", ["tool"], "web", b"{}", {}, 5)
