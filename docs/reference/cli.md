@@ -35,8 +35,8 @@ positional arguments:
                         (JSON on stdin, root)
     uses-apply          set the ways of applications to the services they use on this
                         host (JSON on stdin, root)
-    reach-probe         which of the names given as JSON on stdin this machine reaches
-                        on port 443
+    reach-probe         which names (on port 443) or TCP targets given as JSON on stdin
+                        this machine reaches
     ingress-probe       check a published workload TCP port on this host (JSON on stdin,
                         root)
     entry-requests      count the requests in the public entry's access log (JSON on
