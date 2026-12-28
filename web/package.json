@@ -10,7 +10,7 @@
     "icons": "node scripts/icons.mjs",
     "docs": "node scripts/docs/zorec.mjs",
     "docs:check": "node scripts/docs/zorec.mjs --check",
-    "test:e2e": "playwright test",
+    "test:e2e": "node scripts/e2e.mjs",
     "lint": "oxlint src e2e scripts --deny-warnings"
   },
   "dependencies": {

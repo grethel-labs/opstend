@@ -78,8 +78,11 @@ const others = {
 const other = others[process.env.E2E_BROWSER as keyof typeof others];
 
 // Repo Guard also passes these names to Playwright as --project arguments.
+// The first of the two passes of a whole local run leaves the speed tests to the second.
+const projects = (other ?? chromium).filter((p) => p.name !== process.env.E2E_WITHOUT);
+
 // Local runs without a selection keep every server for their browser.
-const selected = new Set(process.env.E2E_PROJECTS?.split(/\s+/) ?? (other ?? chromium).map((p) => p.name));
+const selected = new Set(process.env.E2E_PROJECTS?.split(/\s+/) ?? projects.map((p) => p.name));
 const servers = [];
 if (["desktop", "accessibility", "turns", "phone", "narrow", "firefox", "firefox-narrow", "safari", "iphone", "safari-narrow"].some((name) => selected.has(name))) servers.push(demo(port));
 if ([...selected].some((name) => name.endsWith("-management"))) servers.push(demo(managementPort));
@@ -95,6 +98,6 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   // A trace only on the first retry of a failed test (recording every test costs a third of the run), so a failure that shows only in CI can be looked at.
   use: { baseURL: `http://127.0.0.1:${port}`, locale: "en-US", trace: "on-first-retry", screenshot: "only-on-failure" },
-  projects: other ?? chromium,
+  projects,
   webServer: servers,
 });

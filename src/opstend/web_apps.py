@@ -25,23 +25,12 @@ if TYPE_CHECKING:
 TOKEN_FEATURE = "token-only"  # noqa: S105 - a feature name, not a secret
 PATH = "/api/web-apps"
 
-# Adapters OpsTend ships unchanged from their own repository, which do not say `web` yet.
-VENDORED = {
-    ident: WebInterface(service="gateway", port=9445, https=True, path="/ui/")
-    for ident in ("inference-gateway", "inference-gateway-remote", "inference-gateway-vulkan")
-} | {"repo-guard": WebInterface(service="server", port=8446, https=True)}
-
-
-def declared(adapter: Adapter) -> WebInterface | None:
-    """The web interface an adapter names, if it names one."""
-    return adapter.web or VENDORED.get(adapter.id)
-
 
 def _web(rt: Runtime, adapters: dict[str, Adapter], w: Workload) -> WebInterface | None:
     # From the catalog, never from the application's definition: what was installed before
     # an adapter said it counts as well. A followed version may be stored without `web`.
     for adapter in (adapters.get(w.adapter or ""), rt.catalog.get(w.adapter or "")):
-        web = declared(adapter) if adapter else None
+        web = adapter.web if adapter else None
         if web and any(
             s.name == web.service and any(p.container == web.port for p in s.ports)
             for s in w.services
