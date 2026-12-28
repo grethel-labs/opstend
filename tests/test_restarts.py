@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from opstend import i18n
 from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import Health, Service
+from opstend.i18n import tr
 from opstend.selfmanage import restarts
 
 NOW = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
@@ -113,3 +115,13 @@ def test_restarts_of_long_ago_are_not_counted_when_counting_begins():
     old = [job(n * HOUR) for n in (20, 10, 5, 2)]
     assert follow(service(), old).restarts == 0
     assert follow(service(), [*old, job(timedelta(minutes=20))]).restarts == 1
+
+
+def test_the_message_says_its_cause_in_the_readers_language():
+    """Seen live: a German message with "Not running: ..." in the middle of it."""
+    cause = tr("Not running: {names}", names="notes-db")
+    svc = service(restarts=3, restarting_since=NOW, restarted_at=NOW, detail=cause)
+    svc.detail = restarts.told(Service.model_validate(svc.model_dump(mode="json")))
+    svc.remember_texts("detail")
+    said = i18n.render(svc.i18n["detail"], "de")
+    assert "Läuft nicht: notes-db" in said and "Not running" not in said

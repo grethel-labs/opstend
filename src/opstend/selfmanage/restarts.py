@@ -19,6 +19,7 @@ from typing import Any
 
 from opstend.core.jobs import Job, JobState
 from opstend.core.models import Health, Service
+from opstend.i18n import trn
 
 FREE = 3  # restarts before they become rarer
 WAITS = tuple(timedelta(hours=h) for h in (1, 3, 6, 12))
@@ -48,6 +49,22 @@ def held(svc: Service, now: datetime) -> bool:
         return False
     out_of_turn = svc.freed_at is not None and svc.freed_at > (svc.restarted_at or svc.freed_at)
     return not out_of_turn and now < due
+
+
+def told(svc: Service) -> str:
+    """What a person should know once restarts became rarer: how often, when next, and
+    what the checks said."""
+    cause = svc.stored_text("detail")
+    return trn(
+        "Restarted {count} time since {since:%Y-%m-%d %H:%M} without effect; the "
+        "next try is not before {due:%Y-%m-%d %H:%M}. See its log. {cause}",
+        "Restarted {count} times since {since:%Y-%m-%d %H:%M} without effect; the "
+        "next try is not before {due:%Y-%m-%d %H:%M}. See its log. {cause}",
+        count=svc.restarts,
+        since=svc.restarting_since,
+        due=next_try(svc),
+        cause=cause,
+    )
 
 
 def _changes(job: Job, workload: str) -> bool:

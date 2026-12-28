@@ -1923,19 +1923,9 @@ class Runtime:
                 if since := other.get("healthy_since"):
                     came_back.append(datetime.fromisoformat(since))
         entry = restarts.follow(entry, previous, self.engine.list(), came_back, now)
-        if (due := restarts.next_try(entry)) and entry.restarts >= restarts.FREE:
-            if entry.health != Health.OK:
-                entry.detail = trn(
-                    "Restarted {count} time since {since:%Y-%m-%d %H:%M} without effect; the "
-                    "next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.",
-                    "Restarted {count} times since {since:%Y-%m-%d %H:%M} without effect; the "
-                    "next try is not before {due:%Y-%m-%d %H:%M}. {cause} See its log.",
-                    count=entry.restarts,
-                    since=entry.restarting_since,
-                    due=due,
-                    cause=f"{str(entry.detail).rstrip('.')}." if entry.detail else "",
-                )
-                entry.remember_texts("detail")
+        if entry.restarts >= restarts.FREE and entry.health != Health.OK:
+            entry.detail = restarts.told(entry)
+            entry.remember_texts("detail")
         return entry.model_dump(mode="json")
 
     async def _podman_updates_health(self, host_id: str) -> bool:
@@ -3649,7 +3639,7 @@ class Runtime:
                 f"restarts:{svc.id}",
                 f"service/{svc.id}",
                 tr("{name} keeps failing", name=svc.name),
-                svc.detail,
+                svc.stored_text("detail"),
                 Severity.HIGH,
                 "needs_operator",
             )
