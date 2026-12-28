@@ -179,10 +179,8 @@ async def test_over_the_real_exchange_nothing_is_argued_logged_or_stored(rt, cap
     assert len(rt.audit.entries()) == before
 
 
-async def test_a_password_manager_where_nothing_can_be_run_is_said_as_that(rt):
-    """The real `exchange` against an application on Proxmox LXC (#525): it cannot start a
-    one-off there. That is not "unreachable", which would send a person looking for a
-    fault in Vaultwarden or the network."""
+def on_proxmox(rt, node):
+    """The password manager as an application on Proxmox LXC, its server answering as `node`."""
     with_vaultwarden(rt)
     doc = rt.store.get("workload", "vaultwarden")
     service = {"name": client.SERVICE, "image": "example.org/vault-client:1"}
@@ -190,10 +188,41 @@ async def test_a_password_manager_where_nothing_can_be_run_is_said_as_that(rt):
     rt.store.put("workload", "vaultwarden", on_lxc)
     ops = UpdateOps(
         store=rt.store, write=rt.write, vault=rt.vault, pull=None,
-        side=lambda _host: (SimpleNamespace(runner=Runner()), None), restore_checks=lambda _w: [],
+        side=lambda _host: (SimpleNamespace(runner=node), None), restore_checks=lambda _w: [],
     )  # fmt: skip
     rt.backend = SimpleNamespace(backup_ops=lambda: ops)
+
+
+async def test_a_password_manager_where_nothing_can_be_run_is_said_as_that(rt):
+    """The real `exchange` against a Proxmox server whose helper is of an OpsTend that cannot
+    run a command for a panel (#525). That is not "unreachable", which would send a person
+    looking for a fault in Vaultwarden or the network."""
+
+    class OldHelper(Runner):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            return Result(argv, 2, "", "invalid request: env, mode")
+
+    on_proxmox(rt, OldHelper())
     with pytest.raises(RunFailed) as caught:
         await client.read(rt, "vaultwarden", "OpsTend", CREDS)
     assert caught.value.code == "unsupported"
     assert not any(s in everything(caught.value) for s in SECRETS)
+
+
+async def test_a_password_manager_in_a_proxmox_container_is_read(rt):
+    """The secrets reach the server's helper as input only, never in its command line."""
+    seen: list[list[str]] = []
+
+    class Helper(Runner):
+        async def run(self, argv, *, check=True, input_data=None, timeout=None, env=None):
+            seen.append(argv)
+            sent = base64.b64decode(json.loads(input_data)["stdin"])
+            out = sealed(json.loads(sent)["key"], contents(item(1)))
+            return Result(argv, 0, json.dumps({"code": 0, "stdout": out, "stderr": ""}), "")
+
+    on_proxmox(rt, Helper())
+
+    got = await client.read(rt, "vaultwarden", "OpsTend", CREDS)
+
+    assert [i.id for i in got.items] == ["i1"]
+    assert not any(s in " ".join(a for argv in seen for a in argv) for s in SECRETS)

@@ -928,9 +928,11 @@ class ProxmoxLxcBackend:
         stdin: bytes | None = None,
         mode: str = "oneoff",
         timeout: float = 60,
+        env: dict[str, str] | None = None,
     ) -> Result:
         """One command in a running container, as the user of its image. Only programs the
-        adapter named, never a shell; the host agent checks it and writes it to its audit log."""
+        adapter named, never a shell; the host agent checks it and writes it to its audit log.
+        A command of a panel (`mode="panel"`) that runs out of time raises TimeoutError."""
         found = await self.call(
             runner,
             {
@@ -940,9 +942,12 @@ class ProxmoxLxcBackend:
                 "argv": argv,
                 "stdin": base64.b64encode(stdin).decode() if stdin else "",
                 "timeout": timeout,
+                **({"env": env} if env else {}),
             },
             timeout=timeout + 30,
         )
+        if found.get("timed_out"):
+            raise TimeoutError("the command did not finish in time")
         return Result(argv, int(found["code"]), found["stdout"], found["stderr"])
 
     def console_argv(self, name: str, command: str | None) -> list[str]:
