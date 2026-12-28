@@ -1,0 +1,72 @@
+"""Who holds the memory of a host (docs/design-memory-guard.md, stage 1: show)."""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from fastapi import Depends, FastAPI, HTTPException
+
+from opstend.i18n import tr
+from opstend.memory_guard import classes
+from opstend.workloads.backups import SANDBOX
+from opstend.workloads.plan import OPSTEND
+
+if TYPE_CHECKING:
+    from opstend.runtime import Runtime
+
+COMMAND = [OPSTEND, "memory-facts"]
+KEPT_S = 30.0  # the page does not make the host read itself more often
+
+
+def unknown(reason: str) -> dict[str, Any]:
+    return {"known": False, "reason": reason}
+
+
+async def facts_of(rt: Runtime, host_id: str) -> dict[str, Any] | None:
+    """What the host's own command says; None when it cannot be asked."""
+    from opstend.actions import LiveBackend
+
+    if not isinstance(rt.backend, LiveBackend) or host_id not in rt.backend.linux:
+        return None
+    try:
+        result = await rt.backend.linux[host_id].runner.run(COMMAND, check=False, timeout=45)
+        found = json.loads(result.stdout) if result.code == 0 else None
+    except (RuntimeError, OSError, ValueError):  # PermissionError: an older agent
+        return None
+    return found if isinstance(found, dict) and found.get("format") == 1 else None
+
+
+def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
+    kept: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    @app.get("/api/hosts/{host_id}/memory")
+    async def memory(host_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
+        """Who holds the memory of a machine, by class, what the kernel would end first
+        today, and what it ended. Nothing on the machine is changed."""
+        host_id = rt.fleet().host_id(host_id)
+        if not any(h.id == host_id for h in rt.fleet().hosts()):
+            raise HTTPException(404, tr("Host not found"))
+        before = kept.get(host_id)
+        facts = before[1] if before and time.monotonic() - before[0] < KEPT_S else None
+        if facts is None:
+            if rt.demo:
+                from opstend.demo import memory as demo
+
+                facts = demo.facts(host_id)
+            else:
+                facts = await facts_of(rt, host_id)
+            if facts is None:
+                return unknown(
+                    tr(
+                        "Not known: OpsTend reads this on machines its agent runs on, "
+                        "with this version of OpsTend or a newer one."
+                    )
+                )
+            kept[host_id] = (time.monotonic(), facts)
+        fleet = classes.known(
+            rt.store.list("workload"), rt.store.list(SANDBOX), rt.store.list("node")
+        )
+        return classes.view(facts, fleet)

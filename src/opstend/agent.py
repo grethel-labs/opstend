@@ -91,6 +91,7 @@ OPSTEND_COMMANDS = (
     "directory-serve",
     "realm-apply",
     "openbao-rights",
+    "memory-facts",  # reads only: who holds the memory of the host
 )
 
 # OpsTend's Proxmox API token names (onboarding.proxmox.TOKEN_NAMES; the agent stays free

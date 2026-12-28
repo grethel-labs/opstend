@@ -1,0 +1,23 @@
+// A machine's page says who holds its memory: the bar with its parts by name, what the kernel
+// would end first today, and what it ended.
+import { expect, test } from "@playwright/test";
+import { contrast, sticksOut } from "./look-rules";
+import { settled } from "./pages";
+
+test.use({ serviceWorkers: "block" });
+
+for (const width of [1280, 320]) {
+  test(`the memory of a machine is told by name and size (${width} px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await settled(page, "/hosts/linux:nuc-a");
+    const memory = page.locator('[data-el="host/memory"]');
+    for (const part of ["Required services", "People's machines", "Not known to OpsTend", "Graphics memory (GTT)", "Not assigned", "Free"])
+      await expect(memory.locator('[data-el="host/memory/parts"]')).toContainText(part);
+    await expect(memory.locator('[data-el="host/memory/order/vm-104"]')).toContainText("mail-server");
+    await expect(memory).toContainText("OpsTend does not know what these are: mail-server");
+    await expect(memory).toContainText("OpsTend does not change this order yet.");
+    await expect(memory.locator('[data-el="host/memory/events"]')).toContainText("cc1plus");
+    expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
+    expect(await contrast(page)).toEqual([]);
+  });
+}

@@ -1,0 +1,47 @@
+"""The demo's answer to `opstend memory-facts`: made up, the same on every host."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+
+def _group(
+    kind: str, ident: str, name: str, rss_mb: int, score: int, adj: int = 0, *tags: str
+) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "id": ident,
+        "name": name,
+        "tags": list(tags),
+        "rss_mb": rss_mb,
+        "score": score,
+        "adj": adj,
+        "processes": 1,
+    }
+
+
+def facts(_host_id: str) -> dict[str, Any]:
+    now = int(time.time())
+    return {
+        "format": 1,
+        "at": now,
+        "memory": {
+            "total_mb": 65536,
+            "available_mb": 14336,
+            "gtt_used_mb": 8192,
+            "gtt_total_mb": 32768,
+        },
+        "groups": [
+            _group("vm", "104", "mail-server", 16384, 912),
+            _group("vm", "101", "desk", 12288, 850, 0, "opstend-vm", "workstation"),
+            _group("vm", "100", "directory", 4096, 640, 0, "opstend-directory"),
+            _group("process", "4711", "cc1plus", 3072, 610),
+            _group("service", "opstend-agent.service", "opstend-agent.service", 256, 2, -500),
+        ],
+        "left_out": {"groups": 42, "rss_mb": 2048},
+        "guard": {"earlyoom": False, "oomd": False},
+        "events": [
+            {"at": now - 3600, "pid": 312, "name": "cc1plus", "rss_mb": 2900, "limit": False}
+        ],
+    }

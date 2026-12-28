@@ -1,0 +1,123 @@
+"""What `opstend memory-facts` reads on a host, from a made-up /proc, /etc/pve and /sys."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from opstend.agent import check
+from opstend.memory_guard import collect
+
+PODMAN_ID = "a" * 64
+
+
+def process(
+    root: Path, pid: int, comm: str, rss_kb: int | None, score: int, adj: int, cgroup: str
+) -> None:
+    folder = root / "proc" / str(pid)
+    folder.mkdir(parents=True)
+    (folder / "comm").write_text(comm + "\n")
+    status = f"Name:\t{comm}\n" + (f"VmRSS:\t{rss_kb} kB\n" if rss_kb is not None else "")
+    (folder / "status").write_text(status)
+    (folder / "oom_score").write_text(f"{score}\n")
+    (folder / "oom_score_adj").write_text(f"{adj}\n")
+    (folder / "cgroup").write_text(f"0::{cgroup}\n")
+    (folder / "cmdline").write_text("tool\0--password\0hunter2\0")
+
+
+def host(root: Path) -> Path:
+    (root / "proc").mkdir(parents=True)
+    (root / "proc/meminfo").write_text("MemTotal: 8192000 kB\nMemAvailable: 2048000 kB\n")
+    process(root, 10, "kvm", 2048000, 700, 0, "/qemu.slice/101.scope")
+    process(root, 20, "redis-server", 10240, 12, 0, "/lxc/9700/ns/init.scope")
+    process(root, 21, "sleep", 1024, 5, 0, "/lxc/9700/ns/init.scope")
+    process(root, 30, "postgres", 51200, 30, -900, f"/machine.slice/libpod-{PODMAN_ID}.scope")
+    process(root, 40, "sshd", 4096, 1, -1000, "/system.slice/ssh.service")
+    process(root, 50, "earlyoom", 1024, 1, -100, "/system.slice/earlyoom.service")
+    process(root, 60, "bad\x1b[31m\nname", 1024, 2, 0, "/user.slice/session-1.scope")
+    process(root, 2, "kthreadd", None, 0, 0, "/")
+    for folder in ("etc/pve/qemu-server", "etc/pve/lxc"):
+        (root / folder).mkdir(parents=True)
+    (root / "etc/pve/qemu-server/101.conf").write_text(
+        "name: ipa01\ntags: opstend-vm\nmemory: 4096\n[snap]\nname: old\n"
+    )
+    (root / "etc/pve/lxc/9700.conf").write_text("hostname: notes-web\ntags: opstend;wl-notes\n")
+    return root
+
+
+def run(argv: list[str]) -> str | None:
+    if argv[0].endswith("podman"):
+        return f"{PODMAN_ID} directory-db\n"
+    line = (
+        "Out of memory: Killed process 77 (chrome) total-vm:9kB, anon-rss:2048000kB, file-rss:0kB"
+    )
+    return json.dumps({"__REALTIME_TIMESTAMP": "1798470000000000", "MESSAGE": line}) + "\n"
+
+
+def test_groups_are_guests_containers_services_and_processes(tmp_path: Path) -> None:
+    found = collect.collect(host(tmp_path), run)
+    groups = {(g["kind"], g["id"]): g for g in found["groups"]}
+    assert groups["vm", "101"]["name"] == "ipa01"
+    assert groups["vm", "101"]["tags"] == ["opstend-vm"]
+    lxc = groups["lxc", "9700"]
+    assert (lxc["name"], lxc["rss_mb"], lxc["score"], lxc["processes"]) == ("notes-web", 11, 12, 2)
+    assert groups["container", PODMAN_ID[:12]]["name"] == "directory-db"
+    assert groups["container", PODMAN_ID[:12]]["adj"] == -900
+    assert groups["service", "ssh.service"]["adj"] == -1000
+    assert ("process", "2") not in groups  # kernel threads hold no memory of their own
+    assert found["groups"][0]["id"] == "101"  # ended first: the highest score
+
+
+def test_no_command_line_and_no_control_characters_leave_the_host(tmp_path: Path) -> None:
+    said = json.dumps(collect.collect(host(tmp_path), run))
+    assert "hunter2" not in said and "\\u001b" not in said and "\\n" not in said
+
+
+def test_memory_events_and_guard(tmp_path: Path) -> None:
+    found = collect.collect(host(tmp_path), run)
+    assert found["memory"] == {
+        "total_mb": 8000,
+        "available_mb": 2000,
+        "gtt_used_mb": None,
+        "gtt_total_mb": None,
+    }
+    assert found["events"] == [
+        {"at": 1798470000, "pid": 77, "name": "chrome", "rss_mb": 2000, "limit": False}
+    ]
+    assert found["guard"] == {"earlyoom": True, "oomd": False}
+
+
+def test_gtt_of_the_render_nodes(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    for node, used in (("renderD128", 2), ("renderD129", 1)):
+        device = root / "sys/class/drm" / node / "device"
+        device.mkdir(parents=True)
+        (device / "mem_info_gtt_used").write_text(str(used * 2**30))
+        (device / "mem_info_gtt_total").write_text(str(4 * 2**30))
+    memory = collect.collect(root, run)["memory"]
+    assert (memory["gtt_used_mb"], memory["gtt_total_mb"]) == (3072, 8192)
+
+
+def test_what_cannot_be_read_is_unknown_not_zero(tmp_path: Path) -> None:
+    (tmp_path / "proc").mkdir()
+    found = collect.collect(tmp_path, lambda _argv: None)
+    assert found["memory"]["total_mb"] is None and found["memory"]["available_mb"] is None
+    assert found["events"] is None
+
+
+def test_the_answer_is_bounded(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    for pid in range(1000, 1400):
+        process(root, pid, "worker", 100 + pid, 3, 0, "/user.slice/u.scope")
+    found = collect.collect(root, run)
+    assert len(found["groups"]) <= collect.MOST_GROUPS
+    assert found["left_out"]["groups"] > 0 and found["left_out"]["rss_mb"] > 0
+
+
+def test_the_agent_runs_it_only_as_opstend_calls_it() -> None:
+    check(["/opt/opstend/current/bin/opstend", "memory-facts"])
+    for more in (["--root", "/tmp"], ["x"], [""]):
+        with pytest.raises(PermissionError):
+            check(["/opt/opstend/current/bin/opstend", "memory-facts", *more])
