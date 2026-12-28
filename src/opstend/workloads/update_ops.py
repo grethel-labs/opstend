@@ -153,6 +153,10 @@ def _noted(result: dict[str, Any], note: str) -> dict[str, Any]:
     return result
 
 
+class NotAsTried(RuntimeError):
+    """What a review's trial ran cannot be installed: nothing is changed."""
+
+
 class UpdateOps(BackupOps):
     # Asks whether a tag still points to what was approved (set by tests).
     registry: Registry | None = None
@@ -324,6 +328,8 @@ class UpdateOps(BackupOps):
         inspect: trials.Inspect | None = None,
         define_only: bool = False,
         without_trial: bool = False,
+        tried: dict[str, str] | None = None,
+        basis: str = "",
     ) -> dict[str, Any]:
         """Build the application again from a newer version of its adapter, on the same
         careful path as an update: tried on a copy of the data first, with the way out
@@ -365,6 +371,13 @@ class UpdateOps(BackupOps):
                     versions=", ".join(moved),
                 )
             )
+        if tried and redefine.tried_basis(current, found) != basis:
+            raise NotAsTried(
+                tr(
+                    "The application, its settings or the adapter changed since the trial. "
+                    "Nothing was changed."
+                )
+            )
         base = redefine.stored(current)
         # What the new version requires is asked of the host itself before anything is made.
         side, host = self.side(current.host_id or "")
@@ -375,7 +388,11 @@ class UpdateOps(BackupOps):
             current, found, base, digests=digests, values=values, secret_ids=made
         )
         try:
-            target, built = await self._built_here(current, target, found)
+            if tried:
+                target = await self._as_tried(current, target, tried)
+                built: dict[str, str] = {}
+            else:
+                target, built = await self._built_here(current, target, found)
         except Exception:
             for secret_id in made.values():
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
@@ -424,6 +441,13 @@ class UpdateOps(BackupOps):
             # is taken over.
             for secret_id in made.values():
                 await self.write({"op": "delete", "kind": "secret", "id": secret_id})
+            sources = [s for s in target.services if redefine.from_source(s)]
+            if sources and all(s.image_id for s in sources):
+                result = {
+                    **result,
+                    "tried": {s.name: s.image_id for s in sources},
+                    "basis": redefine.tried_basis(current, found),
+                }
             return result
         await self._installed(current.id, offered.images, adapter=found.version)
         return {**result, "adapter": found.version, **({"built": built} if built else {})}
@@ -467,6 +491,34 @@ class UpdateOps(BackupOps):
                 service["image"] = made[service["name"]].image
                 service["image_id"] = made[service["name"]].image_id
         return target, {n: made[n].image_id for n in missing if n in made}
+
+    async def _as_tried(
+        self, current: Workload, target: Workload, tried: dict[str, str]
+    ) -> Workload:
+        """`target` with exactly the images the trial ran, by their IDs, on the
+        application's host: carried there if need be, and never built again."""
+        gone = tr(
+            "The image the trial ran is not to be had any more. Nothing was built and "
+            "nothing was changed."
+        )
+        sources = {s.name: s for s in target.services if redefine.from_source(s)}
+        if self.built is None or set(sources) != set(tried):
+            raise NotAsTried(gone)
+        for name, image_id in tried.items():
+            record = self.built.get(image_id)
+            if record is None:
+                raise NotAsTried(gone)
+            try:
+                await self.built.ensure(image_id, current.host_id or "")
+            except (RuntimeError, OSError, CommandError) as exc:
+                log.info("%s cannot be had any more: %s", image_id, exc)
+                raise NotAsTried(gone) from exc
+            sources[name].image, sources[name].image_id = record.image, image_id
+        for service in (target.definition or {}).get("services") or []:
+            if service.get("name") in tried:
+                chosen = sources[service["name"]]
+                service["image"], service["image_id"] = chosen.image, chosen.image_id
+        return target
 
     async def _new_secrets(
         self, current: Workload, found: Adapter, base: Adapter | None, values: dict[str, Any]

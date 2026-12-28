@@ -10,6 +10,8 @@ import pytest
 
 from opstend import agent, i18n
 from opstend.adapters.runner import Result
+from opstend.builder.image import KIND as BUILT_KIND
+from opstend.builder.image import BuiltImage
 from opstend.core.jobs import Job, JobState, Step
 from opstend.core.models import utcnow
 from opstend.core.policy import Governor, Policy
@@ -399,3 +401,31 @@ async def test_a_job_that_is_not_under_way_keeps_nothing(rt, state):  # noqa: F8
     job_on(rt, state, {"app": CANDIDATE})
     await candidates.check_offer(rt, "blog")
     assert PULLED not in host.images
+
+
+async def test_the_preview_of_a_built_image_says_what_the_build_checked(rt):  # noqa: F811
+    ref = f"localhost/opstend-built/blog-app:d203a64f5eee@sha256:{ID}"
+    assert "was not checked yet" in " ".join(said(rt, {"app": ref}))  # no record of it
+    record = BuiltImage(
+        id=ID,
+        image_id=f"sha256:{ID}",
+        image="localhost/opstend-built/blog-app:d203a64f5eee",
+        adapter="blog",
+        service="app",
+        repository="https://github.com/acme/blog",
+        commit="d" * 40,
+        secrets=[],
+        config=[{"id": "DS-0026", "title": "No HEALTHCHECK defined", "severity": "LOW"}],
+    )
+
+    async def kept(**changes):
+        data = record.model_copy(update=changes).model_dump(mode="json")
+        await rt.write({"op": "put", "kind": BUILT_KIND, "id": ID, "data": data})
+        return " ".join(said(rt, {"app": ref}))
+
+    text = await kept()
+    assert "no embedded secrets" in text and "DS-0026" in text
+    assert "not checked" not in text and "no build history" not in text
+    found = {"rule": "github-pat", "title": "Token", "severity": "CRITICAL", "location": "/app"}
+    assert "github-pat" in await kept(secrets=[found])
+    assert "was not checked: it broke" in await kept(secrets=None, checks_error="it broke")

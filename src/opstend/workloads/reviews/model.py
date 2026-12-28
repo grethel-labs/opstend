@@ -103,6 +103,11 @@ class UpdateReview(Localized):
     category: Literal["patch", "upgrade"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    # For an adapter update built from source: the image ID per such service that the
+    # passed trial ran, and what it was built and tried for (`redefine.tried_basis`).
+    # The takeover of the rule `autonomous` installs exactly these, or nothing.
+    tried: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    basis: str = Field(default="", exclude_if=lambda value: not value)
     from_version: str = ""
     to_version: str = ""
     images: dict[str, str] = Field(default_factory=dict)

@@ -668,6 +668,54 @@ async def test_the_rules_look_does_not_vouch_for_a_takeover_built_again(rt):
     assert rt.engine.get(job.id).state == JobState.AWAITING_APPROVAL
 
 
+TRIED = {"app": "sha256:" + "d" * 64}
+BASIS = "b" * 64
+SOURCE = {"repository": "https://example.org/x", "commit": "a" * 40, "services": ["app"]}
+
+
+@pytest.mark.parametrize(
+    ("params_of_the_step", "approved"),
+    [
+        ({"tried": TRIED, "basis": BASIS, "source": SOURCE}, True),
+        ({"source": SOURCE}, False),
+        ({"tried": {"app": "sha256:" + "e" * 64}, "basis": BASIS, "source": SOURCE}, False),
+        ({"tried": TRIED, "basis": "c" * 64, "source": SOURCE}, False),
+        ({"tried": TRIED, "basis": BASIS,
+          "source": {**SOURCE, "services": ["app", "other"]}}, False),
+    ],
+    ids=["as-tried", "built-again", "another-image", "another-basis", "one-service-untried"],
+)  # fmt: skip
+async def test_the_rule_vouches_only_for_exactly_the_tried_images(rt, params_of_the_step, approved):
+    _, rid = await _passed(rt)
+    doc = rt.store.get("update_review", rid)
+    rt.store.put("update_review", rid, {**doc, "tried": TRIED, "basis": BASIS})
+    job = SimpleNamespace(
+        id="j", idempotency_key=f"app-update-review:{rid}", category="patch",
+        target="workload/kuma",
+        steps=[SimpleNamespace(action="workload.update", params={
+            "workload": "kuma", "images": {"app": NEW}, "review": rid, **params_of_the_step,
+        })],
+    )  # fmt: skip
+    assert store.vouches(rt.store, job) is approved
+
+
+async def test_a_takeover_whose_tried_images_are_gone_waits_for_a_person(rt):
+    reviews, rid = await _passed(rt)
+    doc = rt.store.get("update_review", rid)
+    rt.store.put("update_review", rid, {**doc, "tried": TRIED, "basis": BASIS})
+    why = "The image the trial ran is not to be had any more."
+    rt.store.put("job", "j1", {
+        "id": "j1", "state": "failed", "idempotency_key": f"app-update-review:{rid}",
+        "title": "t", "category": "upgrade", "target": "workload/kuma", "reason": "",
+        "steps": [{"action": "workload.update", "state": "failed", "error": why,
+                   "output": {"not_as_tried": True}}],
+    })  # fmt: skip
+    await reviews.follow()
+    after = store.get(rt.store, rid)
+    assert after.state == ReviewState.WAITS and not after.tried and not after.basis
+    assert [(r.kind, r.text) for r in after.reasons] == [("rebuilt", why)]
+
+
 class Copy(Waiting):
     """A copy that says when it was discarded, as the real trial does in its cleanup."""
 

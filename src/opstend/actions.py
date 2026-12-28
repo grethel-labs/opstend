@@ -1348,6 +1348,25 @@ def _adapter_update_text(p: dict[str, Any], workload: str, tried: bool = True) -
                 f"{name} {_version(image)}" for name, image in sorted(images.items())
             ),
         )
+    if source and p.get("tried"):
+        return tr(
+            "Update {workload} to version {version} of its adapter: {versions}. The image of "
+            "{services} is built from source at commit {commit} of {repository}; exactly the "
+            "image the review tried is installed ({ids}), and nothing is built. First tried "
+            "on a copy of its data",
+            workload=workload,
+            version=p["adapter"],
+            versions=", ".join(
+                f"{name} {_version(image)}" for name, image in sorted(images.items())
+            ),
+            services=", ".join(source["services"]),
+            commit=str(source["commit"])[:12],
+            repository=source["repository"],
+            ids=", ".join(
+                f"{name} {str(i).removeprefix('sha256:')[:12]}"
+                for name, i in sorted(p["tried"].items())
+            ),
+        )
     if source:
         return tr(
             "Update {workload} to version {version} of its adapter: {versions}. The image of "
@@ -5184,16 +5203,21 @@ class LiveBackend:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update" and p.get("adapter"):
             from opstend.workloads.reviews import adapt
+            from opstend.workloads.update_ops import NotAsTried
 
             # A version Zorec adapted, approved by the policy only with its passed review.
             found = adapt.found_for(self.store, p) or adapter_of(self.store, p["workload"])
-            return dict(
-                await ops.update_adapter(
-                    p["workload"], found, p["adapter"], p.get("images") or {},
-                    untried=_untried(p), define_only=bool(p.get("failed")),
-                    **_without_trial(p),
-                )
-            )  # fmt: skip
+            try:
+                return dict(
+                    await ops.update_adapter(
+                        p["workload"], found, p["adapter"], p.get("images") or {},
+                        untried=_untried(p), define_only=bool(p.get("failed")),
+                        tried=p.get("tried"), basis=str(p.get("basis") or ""),
+                        **_without_trial(p),
+                    )
+                )  # fmt: skip
+            except NotAsTried as exc:
+                raise Untouched(i18n.said(exc), {"not_as_tried": True}) from exc
         if action == "workload.update":
             done = await ops.update(
                 p["workload"], p["images"], untried=_untried(p), **_without_trial(p)

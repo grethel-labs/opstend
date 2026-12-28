@@ -58,7 +58,7 @@ La mise à jour qu'OpsTend propose de lui-même attend la vérification, pour qu
 vous approuvez dise ce que contient la nouvelle image ; au plus tard après la limite de
 temps du scanner (45 minutes), elle est proposée sans résultat. Vous pouvez mettre à jour à
 la main à tout moment. Une version construite à partir du code source est vérifiée à sa
-construction, donc après que vous avez approuvé sa mise à jour.
+construction, donc après que vous avez approuvé sa mise à jour. Une mise à jour d'adaptateur vers une version déjà construite dit ce que cette construction a trouvé dans ses images.
 
 ## Notes de version et avis de sécurité
 
@@ -461,7 +461,7 @@ récentes) ; la politique l'approuve grâce à l'examen, tandis que l'arrêt d'u
 budgets, les délais et la fenêtre s'appliquent toujours. Là où cette catégorie ne fait que
 signaler, rien n'est repris. À son heure, la tâche se déroule comme toute mise à jour :
 sauvegarde, la nouvelle version **de nouveau** sur une copie, bascule, vérifications, retour
-en arrière en cas d'échec. Une version annulée n'est pas reprise d'elle-même : aucun nouvel examen ni nouvelle tâche de reprise n'est créé pour elle, et la raison de l'échec figure avec l'offre. L'examen lui-même commence aussi dans la fenêtre de maintenance, car la sauvegarde de son essai arrête brièvement l'application. Une mise à jour d'adaptateur dont les images sont construites à partir des sources attend une personne, car la reprise les reconstruirait. Sur l'examen,
+en arrière en cas d'échec. Une version annulée n'est pas reprise d'elle-même : aucun nouvel examen ni nouvelle tâche de reprise n'est créé pour elle, et la raison de l'échec figure avec l'offre. L'examen lui-même commence aussi dans la fenêtre de maintenance, car la sauvegarde de son essai arrête brièvement l'application. Avec `autonomous`, une mise à jour d'adaptateur dont les images sont construites à partir des sources est reprise comme les autres, avec exactement les images que l'essai a exécutées : rien n'est construit à la reprise. Si l'une d'elles a disparu, ou si la version, l'application ou ses paramètres ont changé depuis l'examen, rien ne change et l'examen attend et dit pourquoi. Avec les autres règles, une telle reprise reconstruit les images manquantes et attend donc une personne. Sur l'examen,
 vous pouvez **reprendre maintenant**, la **déplacer** à plus tard ou la **suspendre**
 (`POST …/reviews/{review}/plan`, opérateur) ; un administrateur **approuve** un examen qui
 attend (`POST …/approve`). *Mise à jour sans essai* reste la décision d'une personne

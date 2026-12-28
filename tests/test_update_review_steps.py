@@ -4,7 +4,7 @@ import pytest
 
 from opstend.builder.trial import Outcome
 from opstend.core.models import Finding as Seen
-from opstend.workloads.models import UpdateOptions, Workload
+from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import steps
 from opstend.workloads.reviews.model import new_review
 from opstend.workloads.reviews.probes import ProbeRun
@@ -54,6 +54,7 @@ class Tools(steps.Tools):
         self.notes = over.pop("notes", None)
         self.moved_images = over.pop("moved", [])
         self.from_source = over.pop("rebuilt", False)
+        self.ran_from_source = over.pop("ran_from_source", {})
         self.current = over.pop("current", None)
 
     async def adapt(self, adapter, key):
@@ -63,7 +64,8 @@ class Tools(steps.Tools):
         self.tried.append(specs)
         runs = [ProbeRun(s, self.copy_ok, "" if self.copy_ok else "Answered 500", (200,))
                 for s in specs]  # fmt: skip
-        return steps.TrialResult(self.outcome, self.no_trial, runs)
+        basis = "b" * 64 if self.ran_from_source else ""
+        return steps.TrialResult(self.outcome, self.no_trial, runs, self.ran_from_source, basis)
 
     async def probe_running(self, specs):
         self.ran.append(specs)
@@ -243,6 +245,37 @@ async def test_images_built_again_for_the_takeover_wait_for_a_person():
                       options=UpdateOptions(wider_rights=True, majors=True))  # fmt: skip
     assert r.state == "waits" and kinds(r) == ["rebuilt"]
     assert r.at("security").state == "attention"
+
+
+TRIED = {"web": "sha256:" + "d" * 64}
+
+
+async def _from_source(updates, **tools):
+    r = review("adapter")
+    ctx = steps.Context(
+        review=r, workload=app().model_copy(update={"updates": UpdatePolicy(updates)}),
+        options=UpdateOptions(wider_rights=True, majors=True),
+        tools=Tools(rebuilt=True, **tools),
+    )  # fmt: skip
+    await steps.run_from(ctx, 1)
+    return r
+
+
+async def test_under_autonomous_the_images_the_trial_ran_need_no_person():
+    r = await _from_source("autonomous", ran_from_source=TRIED)
+    assert r.state == "passed", r.reasons
+    assert r.tried == TRIED and r.basis == "b" * 64
+
+
+@pytest.mark.parametrize("updates", ["automatic", "ask", "off"])
+async def test_every_other_rule_leaves_images_built_from_source_to_a_person(updates):
+    r = await _from_source(updates, ran_from_source=TRIED)
+    assert r.state == "waits" and "rebuilt" in kinds(r)
+
+
+async def test_a_trial_that_failed_binds_the_takeover_to_nothing():
+    r = await _from_source("autonomous", ran_from_source=TRIED, outcome=Outcome(ok=False))
+    assert not r.tried and not r.basis and r.state != "passed"
 
 
 # --- notes that were not read in full (#618) ------------------------------------------------

@@ -19,7 +19,7 @@ from opstend.core.models import Finding
 from opstend.core.policy import Category
 from opstend.i18n import tr, trn
 from opstend.selfmanage.proposal import Proposal
-from opstend.workloads.models import Workload
+from opstend.workloads.models import UpdatePolicy, Workload
 from opstend.workloads.redefine import AdapterUpdate, covered, failed_key, version_keys
 from opstend.workloads.reviews.model import ReviewState, UpdateReview, needs_key, review_id
 from opstend.workloads.updates import (
@@ -193,6 +193,13 @@ def _propose(
                 if review.adapter is not None:
                     # The takeover is an adapter update to the version Zorec adapted.
                     step.params["adapter"] = review.adapter.version
+                if (
+                    review.tried
+                    and w.updates == UpdatePolicy.AUTONOMOUS
+                    and step.params.get("adapter")
+                ):
+                    # Built from source: exactly what the trial ran, or nothing.
+                    step.params.update(tried=review.tried, basis=review.basis)
             elif step.action == "vulnerability_data.https" and review.adapter is None:
                 # The managed vulnerability data service, reached without TLS so far. This
                 # switch installs the catalog's version, so it cannot take over a draft.

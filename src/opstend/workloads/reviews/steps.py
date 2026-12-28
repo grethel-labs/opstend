@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from opstend.core.models import Finding as Seen
 from opstend.i18n import tr, trn
-from opstend.workloads.models import UpdateOptions, Workload
+from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import adapt, prompts
 from opstend.workloads.reviews import probes as probing
 from opstend.workloads.reviews.model import (
@@ -50,6 +50,9 @@ class TrialResult:
     outcome: Outcome | None
     no_trial: str = ""
     copy: list[ProbeRun] = field(default_factory=list)
+    # What it ran that was built from source (`UpdateReview.tried`, `.basis`).
+    tried: dict[str, str] = field(default_factory=dict)
+    basis: str = ""
 
 
 class Tools(Protocol):
@@ -349,6 +352,9 @@ async def function(ctx: Context) -> None:
     running = await ctx.tools.probe_running(specs)
     tried = await ctx.tools.try_copy(specs)
     outcome = tried.outcome
+    worked = outcome is not None and outcome.ok and not tried.no_trial
+    ctx.review.tried = tried.tried if worked else {}
+    ctx.review.basis = tried.basis if worked else ""
     if tried.no_trial:
         _note(ctx, "function", tried.no_trial, "blocker")
         _reasons(ctx, replace(FINE, trial="none", no_trial=tried.no_trial))
@@ -421,7 +427,10 @@ async def security(ctx: Context) -> None:
         if not new and ctx.review.images:
             _note(ctx, "security", tr("No new security findings in the new images."))
     given = _reasons(ctx, facts)
-    if ctx.tools.rebuilt():
+    # The rule `autonomous` installs the very images its trial ran; every other takeover
+    # builds them again where they are missing.
+    bound = ctx.workload.updates == UpdatePolicy.AUTONOMOUS and bool(ctx.review.tried)
+    if ctx.tools.rebuilt() and not bound:
         reason = Reason(kind="rebuilt", text=tr(
             "The takeover builds its images from source again, so they may differ from "
             "the ones tried; a person decides."

@@ -21,6 +21,8 @@ docs/adapters.md.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -660,6 +662,25 @@ def describe(
         if a.id not in {x.id for x in new.actions}:
             lines.append(tr("The command {command} is removed", command=a.label))
     return lines, grows, fixes
+
+
+# What of an application decides what a new version of its adapter becomes on it.
+_BASIS = {
+    "adapter", "adapter_version", "definition", "host_id", "runtime", "address", "services",
+    "settings", "secrets", "subscriptions", "files", "resources", "devices", "needs",
+    "network", "connections", "uses", "wiring", "listen_all", "host_ports", "opens",
+}  # fmt: skip
+
+
+def tried_basis(current: Workload, found: Adapter) -> str:
+    """A fingerprint of what a trial built and tried for: the version of the adapter as
+    it is (its commit, its rights) and the application it was tried for (its settings,
+    its host). Another fingerprint at the takeover means the trial says nothing."""
+    seen = {
+        "adapter": found.model_dump(mode="json", exclude={"status"}),
+        "application": current.model_dump(mode="json", include=_BASIS),
+    }
+    return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()
 
 
 def built_from(current: Workload, target: Workload, new: Adapter) -> dict[str, Any] | None:

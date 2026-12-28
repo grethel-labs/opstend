@@ -61,7 +61,7 @@ def _by_digest(image: str) -> str:
 
 def wanted(doc: dict[str, Any]) -> dict[str, str]:
     """What an offer names in a registry: the key a result is kept under -> what is read.
-    A release built from source is checked when it is built."""
+    A release built from source is checked when it is built (`_as_built`)."""
     from opstend.workloads.updates import reference
 
     out = {
@@ -242,9 +242,9 @@ def described(store: Store, p: dict[str, Any]) -> list[str]:
     out: list[str] = []
     for service, image in sorted((p.get("images") or {}).items()):
         ref = _by_digest(str(image))
-        if not ref:  # built from source: it is checked when it is built
+        if not ref:  # a release built from source has no image yet
             continue
-        found = checks.get(image) or checks.get(ref)
+        found = checks.get(image) or checks.get(ref) or _as_built(store, ref)
         if found is None:
             out.append(
                 tr(
@@ -256,6 +256,31 @@ def described(store: Store, p: dict[str, Any]) -> list[str]:
             continue
         out += _sentences(service, ref.partition("@sha256:")[2][:12], found)
     return out
+
+
+def _as_built(store: Store, ref: str) -> dict[str, Any] | None:
+    """What the build checked in an image OpsTend built, in the shape of a check of a
+    published one; None when nothing was checked."""
+    from opstend.builder.image import BUILT, BuiltImage
+    from opstend.builder.image import KIND as BUILT_KIND
+
+    if not ref.startswith(BUILT):
+        return None
+    doc = store.get(BUILT_KIND, ref.partition("@sha256:")[2])
+    if doc is None:
+        return None
+    built = BuiltImage.model_validate(doc)
+    if built.secrets is None and not built.checks_error:
+        return None
+    return ImageCheck(
+        ref=ref,
+        image_id=built.image_id.removeprefix("sha256:"),
+        secrets=built.secrets or [],
+        config=built.config or [],
+        # Without settings and without a failed check, the image had no build history.
+        history=built.config is not None or bool(built.checks_error),
+        error=built.stored_text("checks_error"),
+    ).model_dump(mode="json")
 
 
 def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:

@@ -2,6 +2,8 @@
 passed review is taken over by its true category, approved by the policy's rule for the
 review (docs/design-autonomous-updates.md, "The plan and the takeover")."""
 
+import pytest
+
 from opstend.core.policy import Category
 from opstend.selfmanage import app_updates as planner
 from opstend.selfmanage import autonomous
@@ -203,3 +205,29 @@ def test_a_passed_adapter_update_whose_images_stay_names_its_versions():
     [p] = autonomous.propose(w, None, redefined, [passed.model_dump(mode="json")], str)
     assert p.key == f"app-update-review:{passed.id}"
     assert str(p.reason) == "The review passed: 1.0.0 → 1.4.0."
+
+
+@pytest.mark.parametrize("updates", ["autonomous", "automatic"])
+def test_only_autonomous_names_the_tried_images_in_the_takeover(updates):
+    from opstend.core.jobs import Step
+    from opstend.workloads.redefine import AdapterUpdate
+
+    offer = AdapterUpdate(current="1.0.0", version="1.1.0", images={"web": NEW})
+    redefined = {
+        "workload": "notes",
+        "offer": offer,
+        "curated": False,
+        "steps": [Step(action="workload.update",
+                       params={"workload": "notes", "images": {"web": NEW}, "adapter": "1.1.0"})],
+    }  # fmt: skip
+    passed = new_review("notes", "adapter", "1.0.0", "1.1.0", {"web": NEW}, "1.1.0")
+    passed.state = "passed"
+    passed.tried, passed.basis = {"web": "sha256:" + "d" * 64}, "b" * 64
+    got = autonomous.propose(
+        app(updates=updates), None, redefined, [passed.model_dump(mode="json")], str
+    )
+    [params] = [s.params for p in got for s in p.steps if s.action == "workload.update"]
+    if updates == "autonomous":
+        assert params["tried"] == passed.tried and params["basis"] == passed.basis
+    else:
+        assert "tried" not in params and "basis" not in params
