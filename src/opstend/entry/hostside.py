@@ -44,6 +44,8 @@ STATE = Path("/etc/opstend/entry.json")
 USES = Path("/etc/opstend/uses.json")
 # In a node's feature list: it knows a guard's `protocol`.
 UDP_GUARD = "udp-guard"
+# In a node's feature list: it reads `HostRules.watch`.
+WATCH_FEATURE = "watch-guarded"
 # An application's network, or the one of its outbound proxy (`-out`).
 NETWORK = re.compile(r"opstend-wl-[a-z0-9][a-z0-9-]{0,44}")
 
@@ -109,14 +111,51 @@ class Guard(BaseModel):
         return tuple(sorted({_ipv4(v) for v in value}))
 
 
+class Watched(BaseModel):
+    """A port that another server keeps for this one among others. What this server sends
+    on under its own address (its containers, its virtual machines) would pass there as
+    this server: only those named here may."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    address: str
+    port: int = Field(ge=1, le=65535)
+    protocol: Literal["tcp", "udp"] = "tcp"
+    # Addresses as the sender used them before anything changed them.
+    sources: tuple[str, ...] = Field(default=(), max_length=256)
+
+    _address = field_validator("address")(staticmethod(_ipv4))
+
+    @model_serializer(mode="wrap")
+    def _leave_out_what_is_unused(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("protocol") == "tcp":
+            data.pop("protocol")
+        return data
+
+    @field_validator("sources")
+    @classmethod
+    def _sources(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(sorted({_ipv4(v) for v in value}))
+
+
 class HostRules(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     reach: list[Reach] = Field(default_factory=list, max_length=256)
     guards: list[Guard] = Field(default_factory=list, max_length=256)
+    watch: list[Watched] = Field(default_factory=list, max_length=1024)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_watch(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """An earlier version reads these rules strictly and does not know `watch`."""
+        data: dict[str, Any] = handler(self)
+        if not data.get("watch"):
+            data.pop("watch", None)
+        return data
 
     def empty(self) -> bool:
-        return not self.reach and not self.guards
+        return not self.reach and not self.guards and not self.watch
 
 
 def reach_lines(rules: HostRules, interfaces: dict[str, str], forwarded: bool = False) -> list[str]:
@@ -162,6 +201,30 @@ def guard_lines(rules: HostRules, interfaces: dict[str, str] | None = None) -> l
             out.append(f"{port} ip saddr != {{ {', '.join(g.sources)} }} drop")
         else:
             out.append(f"{port} drop")
+    return out
+
+
+def watch_lines(rules: HostRules, ways: dict[tuple[str, int], tuple[str, ...]]) -> list[str]:
+    """Rules for a chain that runs after addresses were changed on the way out: a
+    connection toward a watched port that now carries this host's address is dropped, unless
+    the address it started from may use the port. `ways`: the subnets of this host's
+    networks with an approved way to an address and port. What this host opens itself
+    keeps its address and is not looked at. One rule per port, so that an exception and
+    the rule it is an exception from are loaded together.
+    """
+    out = []
+    for k in sorted(set(rules.watch), key=lambda k: (k.address, k.port, k.protocol)):
+        allowed = {*k.sources, *ways.get((k.address, k.port), ())}
+        match = (
+            f"ct direction original ct status snat ct original ip daddr {k.address} "
+            f"meta l4proto {k.protocol} ct original proto-dst {k.port}"
+        )
+        if allowed:
+            listed = ", ".join(sorted(allowed, key=lambda a: ipaddress.IPv4Network(a)))
+            match += f" ct original ip saddr != {{ {listed} }}"
+        # Said in the kernel's log, so that whoever is refused can be found.
+        out.append(f'{match} limit rate 6/minute log prefix "opstend-refused "')
+        out.append(f"{match} counter drop")
     return out
 
 

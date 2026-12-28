@@ -278,6 +278,14 @@ your local network. For each publication OpsTend opens exactly one way:
   only from the entry while the publication is live - the local network no longer
   reaches it directly. That is the same for a UDP port as for a TCP port. A port for the local network (`exposure: lan`) stays reachable
   there.
+- **Containers and virtual machines of a server that may use such a port**: what they
+  send there leaves under their server's address. Their server therefore drops it, unless
+  an approved way leads there (the entry itself, a service the application uses). A
+  program of the server itself is not affected. Refused attempts are in that server's
+  kernel log, marked `opstend-refused` (`journalctl -k | grep opstend-refused`). The
+  address there is already the server's; `IN=` and `PHYSIN=` name the network or the
+  guest's card the attempt came from. An application that talked to such a port directly
+  has to use its published name instead.
 - **Application with internet access in a Proxmox container**: the server passes none of
   its ports on by itself. A publication makes the forwarder for exactly its port, and
   withdrawing it takes the forwarder away again; the application stays reachable at its own

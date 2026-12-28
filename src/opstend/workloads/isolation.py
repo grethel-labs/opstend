@@ -73,6 +73,7 @@ class Network:
     # Directory): everything else from it is dropped, the internet too.
     ways_only: bool = False
     reach: tuple[tuple[str, int], ...] = ()  # see `REACH_LABEL`
+    subnets: tuple[str, ...] = ()  # IPv4
 
 
 def _reach(label: str) -> tuple[tuple[str, int], ...]:
@@ -103,9 +104,11 @@ def parse_networks(data: list[dict[str, Any]]) -> list[Network]:
         published = labels.get(PUBLISHED_LABEL) == "yes"
         ways_only = labels.get(WAYS_LABEL) == "yes"
         lan = labels.get(LAN_LABEL) == "yes" and not ways_only
-        out.append(
-            Network(interface, lan, name, published, ways_only, _reach(labels.get(REACH_LABEL, "")))
+        reach = _reach(labels.get(REACH_LABEL, ""))
+        v4 = tuple(
+            str(s["subnet"]) for s in net.get("subnets") or [] if ":" not in str(s["subnet"])
         )
+        out.append(Network(interface, lan, name, published, ways_only, reach, v4))
     return sorted(out, key=lambda n: n.interface)
 
 
@@ -118,7 +121,19 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
     head = f"table inet {TABLE}\ndelete table inet {TABLE}\n"
     entry = entry or hostside.HostRules()
     guards = hostside.guard_lines(entry, {n.name: n.interface for n in networks if n.name})
-    if not networks and not guards:
+    # What may use a port watched for elsewhere: the forwarders made for it, the entry's ways and
+    # those of applications to their services, loaded in one step with what they are an
+    # exception from.
+    subnets = {n.name: n.subnets for n in networks if n.name}
+    approved: dict[tuple[str, int], tuple[str, ...]] = {}
+    for n in networks:
+        for place in n.reach:
+            approved[place] = (*approved.get(place, ()), *n.subnets)
+    for r in entry.reach:
+        place = (r.address, r.port)
+        approved[place] = (*approved.get(place, ()), *subnets.get(r.network, ()))
+    watched = hostside.watch_lines(entry, approved)
+    if not networks and not guards and not watched:
         return head
 
     def chain(name: str, lines: list[str], hook: str = "", priority: int = -10) -> str:
@@ -183,6 +198,9 @@ def rules(networks: list[Network], entry: hostside.HostRules | None = None) -> s
     if guards:
         # Before port forwarding (-100): the packet still names the published port.
         chains += chain("guard", guards, hook="prerouting", priority=-150)
+    if watched:
+        # After the addresses were changed on the way out (100).
+        chains += chain("watched", watched, hook="postrouting", priority=200)
     return f"{head}table inet {TABLE} {{\n{chains}}}\n"
 
 
@@ -241,7 +259,9 @@ def apply_locked(install: bool = True) -> str:
     # kind, kept in a file of their own.
     used = hostside.stored_uses()
     entry = hostside.HostRules(
-        reach=[*entry.reach, *used.reach], guards=[*entry.guards, *used.guards]
+        reach=[*entry.reach, *used.reach],
+        guards=[*entry.guards, *used.guards],
+        watch=used.watch,
     )
     if shutil.which("nft") is None:
         if not networks and entry.empty():

@@ -316,7 +316,7 @@ def test_rules_that_fail_are_remembered_only_where_ports_are_unprotected(
 def test_without_nft_a_boot_installs_nothing(monkeypatch):
     monkeypatch.setattr(isolation.shutil, "which", {"podman": "/usr/bin/podman"}.get)
     monkeypatch.setattr(isolation, "current_networks", lambda: [object()])
-    nothing = SimpleNamespace(reach=[], guards=[])
+    nothing = SimpleNamespace(reach=[], guards=[], watch=[])
     monkeypatch.setattr(isolation.hostside, "stored", lambda: nothing)
     monkeypatch.setattr(isolation.hostside, "stored_uses", lambda: nothing)
     monkeypatch.setattr(
