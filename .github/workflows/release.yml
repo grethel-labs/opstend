@@ -178,7 +178,12 @@ jobs:
         continue-on-error: true
         run: |
           for _ in 1 2 3; do
-            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0
+            rc=0
+            scripts/ci/install-trivy.sh "$RUNNER_TEMP/trivy-bin" && exit 0 || rc=$?
+            if [ "$rc" = 3 ]; then
+              echo "::error title=Trivy did not pass its check::The downloaded file did not pass its check (SHA-256 or upstream signature). It is not run."
+              exit 3
+            fi
             sleep 30
           done
           exit 1
@@ -204,6 +209,7 @@ jobs:
           # three tries each; a check without a report counts as not run
           thrice() {
             out="$1"; shift
+            [ -x "$t" ] || return 0
             for _ in 1 2 3; do
               "$t" "$@" --format json --output "$out" --exit-code 0 --quiet && return 0
               rm -f "$out"
@@ -229,7 +235,7 @@ jobs:
             [ -f "$s" ] || set -- "$@" --check "$(basename "$s" .json)" "$s"
           done
           rc=0
-          python3 scripts/ci/trivy_report.py --trivy-version 0.76.2 --enforce HIGH "$@" \
+          python3 scripts/ci/trivy_report.py --enforce HIGH "$@" \
             --evidence "$RUNNER_TEMP/reports/evidence.json" --assets artifacts/release/SHA256SUMS || rc=$?
           case "$rc" in
             0) echo "checked=true" >> "$GITHUB_OUTPUT" ;;

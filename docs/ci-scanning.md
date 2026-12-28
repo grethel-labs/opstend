@@ -11,9 +11,22 @@ One pinned Trivy, installed by `scripts/ci/install-trivy.sh`. The script checks 
 release archive against a SHA-256 pinned in the script, and against upstream's Sigstore
 bundle with the identity of Trivy's release workflow
 (`.../reusable-release.yaml@refs/tags/v<version>`, issuer GitHub Actions) with `cosign`,
-installed by a pinned action. A mismatch stops the job. To update: change `VERSION` and
-`SHA256` together, from the release page. The scanner that hosts run is a container
+installed by a pinned action. A file that does not match is never run; the job says that it
+did not pass its check and does not fetch it again. The scanner that hosts run is a container
 checked separately (see [Vulnerability data](vulnerability-data.md)).
+
+## A new release
+
+*Trivy releases* looks once a week and opens an issue when upstream has a newer version than
+the one in `install-trivy.sh`. Nothing is taken over by itself. The pull request that moves
+the pin:
+
+1. `opstend verify-scanner --version <version> --index <digest>` checks upstream's signature
+   of the image and prints the entry for `trivy_policy.json`; its signed index and bundles
+   go into `trivy_evidence/`. Earlier releases stay approved while nodes may still run them.
+2. `VERSION` and `SHA256` in `install-trivy.sh` (the archive's signature is checked by the
+   script), the image in `images.py` and `scripts/ci/images.txt`. A test holds them together.
+3. Upstream's security advisories are read, and the version is run once on a lab node.
 
 ## What runs, and what it can touch
 
