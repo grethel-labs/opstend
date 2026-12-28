@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { LANGUAGES, say } from "./lang.mjs";
 import { runnerImport } from "vite";
 import { check, emit, finish, ROOT } from "./lib.mjs";
+import { catalog } from "../catalog.mjs";
 
 const { module: art } = await runnerImport(ROOT + "web/src/components/mascot/art.ts");
 const appCss = await readFile(ROOT + "web/src/components/mascot/mascot.css", "utf8");
@@ -69,11 +70,11 @@ for (const [name] of gestures) await emit(`docs/zorec/gesture-${name}.svg`, stan
 for (const [name] of moods) await emit(`docs/zorec/mood-${name}.svg`, standalone(name === "embarrassed" ? "embarrassed" : "neutral", name));
 
 for (const { code } of LANGUAGES) {
-  const catalog = code === "en" ? {} : JSON.parse(await readFile(`${ROOT}src/opstend/locales/${code}.json`, "utf8"));
+  const texts = code === "en" ? {} : catalog(code);
   const t = (text) => {
     if (code === "en") return text;
-    if (!(text in catalog)) throw new Error(`missing ${code} text: ${text}`);
-    return catalog[text];
+    if (!(text in texts)) throw new Error(`missing ${code} text: ${text}`);
+    return texts[text];
   };
   const here = code === "en" ? "" : "../";
   const others = LANGUAGES.map((l) => (l.code === code ? `**${l.name}**` : `[${l.name}](${here}${fileOf(l.code).slice(5)})`)).join(" · ");

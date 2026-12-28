@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { catalog } from "../scripts/catalog.mjs";
 
 // The online demo is built from recordings. A page that asks for something that was not
 // recorded would be broken for every visitor, so every page is opened and any such
@@ -89,8 +90,6 @@ test("the online demo speaks English too", async ({ page }) => {
 
 // Every other language, with the expected texts from its catalog.
 const LANGUAGES: { code: string }[] = JSON.parse(readFileSync(new URL("../src/languages.json", import.meta.url), "utf8"));
-const catalog = (code: string): Record<string, string> =>
-  JSON.parse(readFileSync(new URL(`../../src/opstend/locales/${code}.json`, import.meta.url), "utf8"));
 for (const code of LANGUAGES.map((l) => l.code).filter((c) => c !== "en")) {
   const text = catalog(code)["Online demo with example data."];
   const heading = catalog(code)["Applications"];

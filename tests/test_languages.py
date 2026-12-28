@@ -16,6 +16,8 @@ from typing import Any
 import pytest
 import yaml
 
+from opstend import i18n
+
 ROOT = Path(__file__).resolve().parent.parent
 LANGUAGES = json.loads((ROOT / "web/src/languages.json").read_text())
 CODES = [language["code"] for language in LANGUAGES]
@@ -68,7 +70,7 @@ def test_the_list_of_languages_is_complete_and_starts_with_english():
 
 
 def catalogs() -> dict[str, dict[str, str]]:
-    return {code: json.loads((LOCALES / f"{code}.json").read_text()) for code in OTHERS}
+    return {code: i18n.catalog(code) for code in OTHERS}
 
 
 def test_every_catalog_has_the_same_texts():

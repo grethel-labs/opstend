@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { catalog } from "../scripts/catalog.mjs";
 import { settled, sticksOut } from "./pages";
 
-const german = JSON.parse(readFileSync(new URL("../../src/opstend/locales/de.json", import.meta.url), "utf8"));
+const german = catalog("de");
 const word = (lang: string, text: string): string => (lang === "de" ? german[text] : text);
 
 // A job OpsTend withdrew says so, and why, in the list and on its own page.
