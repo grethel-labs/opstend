@@ -1107,3 +1107,37 @@ def test_the_new_guest_takes_the_data_of_the_one_that_holds_it(host: Host):
     (host.ctx.meta_dir / "9799.json").write_text(json.dumps(left))
 
     assert g.holder(host.ctx, "app-server")["vmid"] == 9700
+
+
+def test_an_empty_image_gets_the_folders_the_start_mounts_onto(host: Host):
+    """`pct start` cannot make them in a read-only root (#1021)."""
+    owners: dict[str, tuple[int, int]] = {}
+    host.ctx.chown = lambda path, uid, gid: owners.__setitem__(path, (uid, gid))
+    made = deploy(host, unit(read_only=True))
+    vmid = made["units"]["app-server"]["vmid"]
+    rootfs = host.ctx.lxc_dir / str(vmid) / "rootfs"
+    base = g.id_base(vmid)
+    for name in ("dev", "proc", "sys"):
+        assert (rootfs / name).is_dir() and owners[str(rootfs / name)] == (base, base)
+
+
+@pytest.mark.parametrize("name", ["dev", "proc", "sys"])
+@pytest.mark.parametrize("kind", ["link", "file"])
+def test_a_link_or_file_in_their_place_is_refused(host: Host, name: str, kind: str):
+    """Nothing is made or followed outside the image's own root."""
+    outside = host.tmp / "outside"
+    run = host.run
+
+    def mounting(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "mount"]:
+            place = host.ctx.lxc_dir / argv[2] / "rootfs" / name
+            if kind == "link":
+                place.symlink_to(outside)
+            else:
+                place.write_text("")
+        return run(argv, **kw)
+
+    host.ctx.run = mounting
+    with pytest.raises(g.Failed, match=f"/{name} in the image is a {kind}"):
+        deploy(host, unit())
+    assert not outside.exists() and not host.members  # the guest is taken away again
