@@ -50,9 +50,7 @@ def holds(doc: dict[str, Any] | None) -> bool:
 def machines(docs: list[dict[str, Any]]) -> set[str]:
     """The hosts that are the switched-off virtual machines of kept data."""
     return {
-        str(d["guest"]["host"])
-        for d in docs
-        if holds(d) and (d.get("guest") or {}).get("host")
+        str(d["guest"]["host"]) for d in docs if holds(d) and (d.get("guest") or {}).get("host")
     }
 
 
