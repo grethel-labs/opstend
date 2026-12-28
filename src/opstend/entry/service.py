@@ -2103,14 +2103,19 @@ def parse_reach(stdout: str, stderr: str, exit_code: int) -> tuple[bool | None, 
 
 
 async def reach(ctx: Ctx, entry: Workload, pub: Publication) -> tuple[bool | None, Unreached]:
-    """Whether the entry's host connects to the target of an HTTP publication, asked
-    directly: a request through the entry may be answered before the target is asked (by
-    the sign-in, or a range check). One lost connection is tried once more."""
+    """Whether the entry's host connects to the target of a publication, asked directly:
+    a request through the entry may be answered before the target is asked (by the sign-in,
+    or a range check), and a forwarded port says nothing about what is behind it. UDP has
+    no connection to ask for. One lost connection is tried once more."""
+    if pub.protocol == "udp":
+        return None, ""
     if not ctx.live:
         return True, ""
     if not entry.host_id:
         return None, ""
     want = desired(ctx.store, ctx.adapters())
+    if pub.protocol != "http":
+        return await _connects(ctx, entry.host_id, want.targets.get(pub.id, ""))
     served = want.routes.get(entry.id, [])
     route = next((r for r in served if r.hostname == pub.hostname), None)
     if route is None or not route.upstream:
@@ -2131,6 +2136,30 @@ async def reach(ctx: Ctx, entry: Workload, pub: Publication) -> tuple[bool | Non
         log.info("the way to the target of %s could not be asked: %s", pub.id, exc)
         return None, ""
     return found
+
+
+async def _connects(ctx: Ctx, host_id: str, target: str) -> tuple[bool | None, Unreached]:
+    """A forwarded TCP target, asked from the entry's host itself: the entry's container
+    has no way of its own to it, and nothing is opened for a question."""
+    address, _, port = target.rpartition(":")
+    if not address:
+        return None, ""
+    asked = json.dumps({"targets": [{"address": address, "port": int(port)}]}).encode()
+    try:
+        runner = ctx.runner(host_id)
+        for _ in range(2):
+            res = await runner.run(
+                [OPSTEND, "reach-probe"], input_data=asked, check=False, timeout=30
+            )
+            if res.code != 0:  # an agent of an earlier version does not know the question
+                return None, ""
+            why = json.loads(res.stdout)[target]
+            if not why:
+                return True, ""
+    except Exception as exc:  # the host is away
+        log.info("the forwarded target %s could not be asked: %s", target, exc)
+        return None, ""
+    return False, why
 
 
 async def _reaches(
@@ -2762,6 +2791,7 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
             raise
         if unnamed:
             result["note"] = " ".join(filter(None, [result.get("note"), unnamed]))
+        await _note_silent_target(ctx, str(p["publication"]), result)
         return result
     taken = ctx.store.get("publication", str(p.get("publication") or "")) or {}
     try:
@@ -2772,9 +2802,25 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
         if action in ("publication.withdraw", "publication.remove") and ctx.names and gone:
             await ctx.names.let_go(str(taken.get("hostname") or ""))
         raise
+    if action == "publication.publish":
+        await _note_silent_target(ctx, str(p["publication"]), out)
     if action in ("publication.withdraw", "publication.remove") and ctx.names:
         await ctx.names.let_go(str(out.get("hostname") or ""))
     return out
+
+
+async def _note_silent_target(ctx: Ctx, publication_id: str, result: dict[str, Any]) -> None:
+    """Say in the job that a forwarded TCP port was opened and nothing takes the
+    connection. It stays published: the application may only be starting."""
+    doc = ctx.store.get("publication", publication_id)
+    found = entries(ctx.store, ctx.adapters())
+    if not found or not doc or doc.get("protocol") != "tcp":
+        return
+    pub = Publication.model_validate(doc)
+    reached, why = await reach(ctx, found[0], pub)
+    if reached is False:
+        silent = _cannot_reach(why, pub.target)
+        result["note"] = " ".join(filter(None, [result.get("note"), silent]))
 
 
 async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[str, Any]:
@@ -3114,7 +3160,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
         await note_versions(ctx, found)
     counts = await new_requests(ctx)
     reached = (
-        await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol == "http"])
+        await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol != "udp"])
         if found
         else {}
     )
@@ -3155,8 +3201,11 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # Forwarded by the entry's host as it is: what its table held when it was
                 # read back is what is known (no certificate, no requests counted).
                 status.serving = is_forwarded(ctx.store, pub)
+                status.target_reached, status.target_unreached = reached.get(pub.id, (None, ""))
                 if not status.serving:
                     status.error = tr("The entry's host does not forward this port.")
+                elif status.target_reached is False:
+                    status.error = _cannot_reach(status.target_unreached, pub.target)
                 problem = desired(ctx.store, adapters).problems.get(pub.id)
                 if problem:
                     status.error = problem
