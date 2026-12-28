@@ -47,6 +47,12 @@
   "fr": "Impossible de créer une copie isolée : {error}",
   "it": "Non è stato possibile creare una copia isolata: {error}"
  },
+ "The application started on the data of the backup and passed its checks.": {
+  "de": "Die Anwendung startete mit den Daten des Backups und bestand ihre Prüfungen.",
+  "es": "La aplicación arrancó con los datos de la copia de seguridad y superó sus comprobaciones.",
+  "fr": "L'application a démarré avec les données de la sauvegarde et a réussi ses vérifications.",
+  "it": "L'applicazione si è avviata con i dati del backup e ha superato i suoi controlli."
+ },
  "The application started on the data of the backup and passed its checks. Volumes for downloads started empty: {volumes}.": {
   "de": "Die Anwendung startete mit den Daten des Backups und bestand ihre Prüfungen. Volumes für Downloads starteten leer: {volumes}.",
   "es": "La aplicación arrancó con los datos de la copia de seguridad y superó sus comprobaciones. Los volúmenes de descargas empezaron vacíos: {volumes}.",

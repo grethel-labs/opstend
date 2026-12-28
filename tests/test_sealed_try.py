@@ -118,8 +118,9 @@ async def test_downloads_that_cannot_be_copied_start_empty(monkeypatch, passes):
     assert outcome.ok is passes and bool(outcome.impossible) is not passes
 
 
-async def test_the_restore_test_says_that_downloads_started_empty(monkeypatch):
-    outcome = trial.Outcome(ok=True, emptied=["cache"])
+@pytest.mark.parametrize("emptied", [["cache"], []])
+async def test_the_restore_test_says_what_it_showed(monkeypatch, emptied):
+    outcome = trial.Outcome(ok=True, emptied=emptied)
     store = cluster(("a", "home", NodeState.HEALTHY, False))
     ops = backup_ops.BackupOps.__new__(backup_ops.BackupOps)
     w = app(runtime="proxmox-lxc")
@@ -140,4 +141,5 @@ async def test_the_restore_test_says_that_downloads_started_empty(monkeypatch):
     monkeypatch.setattr(ops, "rehearse", rehearse, raising=False)
     monkeypatch.setattr(ops, "save", save, raising=False)
     result = await ops.restore_test(w.id, record.id)
-    assert "passed its checks" in result["note"] and "cache" in result["note"]
+    assert "passed its checks" in result["note"]
+    assert ("cache" in result["note"]) is bool(emptied)

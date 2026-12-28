@@ -869,8 +869,7 @@ class BackupOps:
             "staged": outcome.staged,
             "not_staged": outcome.not_staged,
         }
-        if not test.started or outcome.emptied:  # what was not as in operation
-            result[NOTE] = test.detail
+        result[NOTE] = test.detail  # what the test showed, and what was not as in operation
         return result
 
     async def verify(self, backup_id: str) -> RestoreTest:
@@ -899,6 +898,8 @@ class BackupOps:
                 "Volumes for downloads started empty: {volumes}.",
                 volumes=", ".join(outcome.emptied),
             )
+        elif outcome.ok and not outcome.not_staged:
+            detail = tr("The application started on the data of the backup and passed its checks.")
         elif outcome.emptied:
             detail = tr(
                 "{result} Volumes for downloads started empty: {volumes}.",
