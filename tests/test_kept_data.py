@@ -177,6 +177,38 @@ def test_while_a_node_is_older_the_old_data_is_left_alone(demo, monkeypatch):
     assert demo.rt.store.get("workload", "safe") == before
 
 
+def node(demo, name, host_id, *, voter=False, state="suspect"):
+    doc = next(iter(demo.rt.store.list("node")))
+    doc = {**doc, "id": name, "name": name, "host_id": host_id, "voter": voter}
+    put(demo, "node", name, {**doc, "state": state, "features": []})
+
+
+@pytest.mark.parametrize(
+    ("voter", "state", "held"),
+    [(False, "suspect", False), (False, "down", False),
+     (False, "healthy", True), (True, "down", True)],
+)  # fmt: skip
+def test_the_switched_off_machine_of_kept_data_holds_nothing_back(
+    demo, monkeypatch, voter, state, held
+):
+    """It is off because OpsTend keeps it, so it cannot be updated before it is taken up."""
+    from opstend.workloads import holdback, kept
+
+    machine = {"kind": "proxmox-vm", "name": "vm-safe", "host": "linux:vm-safe"}
+    removed_with_data(demo, guest=machine)
+    node(demo, "vm-safe", "linux:vm-safe", voter=voter, state=state)
+    monkeypatch.setattr(holdback, "old_nodes", lambda *a, **k: ["vm-safe"])
+    assert kept.old_nodes(demo.rt) == (["vm-safe"] if held else [])
+
+
+def test_a_new_application_is_not_placed_on_the_machine_of_kept_data(demo):
+    machine = {"kind": "proxmox-vm", "name": "vm-safe", "host": "linux:edge-01"}
+    removed_with_data(demo, guest=machine)
+    request = {"adapter": "whoami", "id": "other", "name": "other", "environment": "production"}
+    seen = demo.post("/api/workloads/preview", json=request).json()
+    assert machine["host"] not in {c["host_id"] for c in seen["candidates"]}
+
+
 # -- what a removal on a real fleet notes ------------------------------------------------
 
 

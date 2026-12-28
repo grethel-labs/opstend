@@ -1299,7 +1299,7 @@ def routes(
             )
             for env, i in w.secrets.items()
         }
-        if older := holdback.old_nodes(rt, kept.FEATURE):
+        if older := kept.old_nodes(rt):
             raise HTTPException(
                 409,
                 tr("Update OpsTend on these nodes first: {names}. An older one could lose the "
@@ -2361,7 +2361,7 @@ def routes(
         if body.action == "remove":
             params = {"workload": w.id, "purge": body.purge}
             if body.purge and not body.backups:
-                if older := holdback.old_nodes(rt, kept.FEATURE):
+                if older := kept.old_nodes(rt):
                     raise HTTPException(
                         409,
                         tr(

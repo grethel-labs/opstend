@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from opstend.core.host_names import name_of
-from opstend.core.models import Host
+from opstend.core.models import Host, NodeState
 from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.workloads import guests, holdback
@@ -45,6 +45,31 @@ def holds(doc: dict[str, Any] | None) -> bool:
         and doc.get("state") == "removed"
         and bool(doc.get("has_data") or doc.get("guest"))
     )
+
+
+def machines(docs: list[dict[str, Any]]) -> set[str]:
+    """The hosts that are the switched-off virtual machines of kept data."""
+    return {
+        str(d["guest"]["host"])
+        for d in docs
+        if holds(d) and (d.get("guest") or {}).get("host")
+    }
+
+
+def old_nodes(rt: Runtime) -> list[str]:
+    """The nodes that do not know kept data and so could lose its passwords. The machine
+    of kept data is not one while it is off: OpsTend keeps it off, so it cannot be updated
+    before the data is taken up, and without a vote it decides nothing."""
+    behind = holdback.old_nodes(rt, FEATURE)
+    if not behind:
+        return []
+    resting = machines(rt.store.list("workload"))
+    off = {
+        n.name
+        for n in rt.fleet().nodes()
+        if n.host_id in resting and not n.voter and NodeState(n.state) != NodeState.HEALTHY
+    }
+    return [name for name in behind if name not in off]
 
 
 async def remember(write: Write, store: Store, doc: dict[str, Any] | None) -> None:
@@ -208,7 +233,7 @@ def missing(rt: Runtime, w: Workload) -> list[str]:
                 name=w.name,
             )
         )
-    if old := holdback.old_nodes(rt, FEATURE):
+    if old := old_nodes(rt):
         out.append(
             tr(
                 "Update OpsTend on these nodes first: {names}. An older one could lose the "
