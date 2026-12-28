@@ -1,0 +1,124 @@
+// Who holds the memory of a machine (docs/design-memory-guard.md, stage 1): one bar by class,
+// what the kernel would end first today, and what it ended. Read once when the page opens;
+// nothing on the machine is changed. Names in it are chosen by others and shown as text.
+import { useState } from "react";
+import { Button, List, Section, Table, Text } from "../elements";
+import { gb, useData, useLang, useT, useTn, when } from "../lib";
+import "./hostmemory.css";
+
+type Class = "opstend" | "system" | "production" | "people" | "unknown" | "test" | "throwaway";
+type Kind = "vm" | "lxc" | "container" | "service" | "process";
+type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number };
+type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
+export type Memory =
+  | { known: false; reason: string }
+  | {
+      known: true; at: number;
+      memory: { total_mb: number | null; available_mb: number | null; gtt_used_mb: number | null; gtt_total_mb: number | null };
+      parts: { key: Class | "gtt" | "unassigned" | "free"; mb: number }[] | null;
+      rows: Row[]; left_out: { groups: number; rss_mb: number };
+      guard: { earlyoom: boolean; oomd: boolean }; events: Event[] | null;
+    };
+
+/** So many rows stand open. */
+const ROWS_SHOWN = 10;
+/** The order of the bar; each part keeps its colour, whatever else is there. */
+const PARTS = ["required", "production", "people", "unknown", "test", "throwaway", "gtt", "unassigned", "free"] as const;
+type Part = (typeof PARTS)[number];
+
+export function HostMemory({ hostId }: { hostId: string }) {
+  const t = useT();
+  const tn = useTn();
+  const lang = useLang();
+  const { data } = useData<Memory>(`/api/hosts/${encodeURIComponent(hostId)}/memory`, []);
+  const [all, setAll] = useState(false);
+  if (!data) return null;
+  const title = t("Who holds the memory");
+  if (!data.known)
+    return (
+      <Section id="host/memory" name={title}>
+        <Text id="host/memory/unknown" name={title} quiet>{data.reason}</Text>
+      </Section>
+    );
+  const names: Record<Part | Class, string> = {
+    required: t("Required services"), opstend: t("OpsTend"), system: t("Required services"),
+    production: t("Production"), people: t("People's machines"), unknown: t("Not known to OpsTend"),
+    test: t("Test"), throwaway: t("Throwaway"), gtt: t("Graphics memory (GTT)"),
+    unassigned: t("Not assigned"), free: t("Free"),
+  };
+  const kinds: Record<Kind, string> = {
+    vm: t("VM"), lxc: t("Container"), container: t("Podman container"), service: t("System service"), process: t("Process"),
+  };
+  const size = new Map<Part, number>();
+  for (const part of data.parts ?? []) {
+    const key: Part = part.key === "opstend" || part.key === "system" ? "required" : part.key;
+    size.set(key, (size.get(key) ?? 0) + part.mb);
+  }
+  const parts = PARTS.filter((p) => size.has(p)).map((key) => ({ key, mb: size.get(key)! }));
+  const total = data.memory.total_mb;
+  const called = (r: Row) => r.name || `${kinds[r.kind]} ${r.id}`;
+  const strangers = data.rows.filter((r) => r.class === "unknown" && (r.kind === "vm" || r.kind === "lxc" || r.kind === "container"));
+  const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
+  return (
+    <Section id="host/memory" name={title} flush>
+      {data.parts && total ? (
+        <div className="item">
+          <div className="memory-bar" aria-hidden="true">
+            {parts.filter((p) => p.mb > 0).map((p) => (
+              <span key={p.key} className={`memory-${p.key}`} style={{ flexGrow: p.mb }} title={`${names[p.key]}: ${gb(p.mb)}`} />
+            ))}
+          </div>
+          <List id="host/memory/parts" name={t("Parts of the memory")} items={parts} idOf={(p) => p.key} nameOf={(p) => names[p.key]}>
+            {(p) => (
+              <div className="memory-part small"><i className={`memory-${p.key}`} aria-hidden="true" /><span>{names[p.key]}</span><b>{gb(p.mb)}</b></div>
+            )}
+          </List>
+          <span className="muted small">{t("Total: {size}", { size: gb(total) })}</span>
+        </div>
+      ) : (
+        <div className="item"><Text id="host/memory/no-total" name={title} quiet>{t("Not known: how much memory the machine has and how much is free.")}</Text></div>
+      )}
+      {strangers.length > 0 && (
+        <div className="item"><Text id="host/memory/strangers" name={names.unknown}>{t("OpsTend does not know what these are: {names}", { names: strangers.map(called).join(", ") })}</Text></div>
+      )}
+      <div className="item">
+        <b>{t("What the kernel would end first today")}</b>
+        <span className="muted small">{t("This is how the machine is set now. OpsTend does not change this order yet.")}</span>
+      </div>
+      <Table
+        id="host/memory/order" name={t("What the kernel would end first today")}
+        items={all ? data.rows : data.rows.slice(0, ROWS_SHOWN)} idOf={(r) => `${r.kind}-${r.id}`} nameOf={called}
+        columns={[
+          { key: "name", name: t("Name"), cell: (r) => <><b>{called(r)}</b><span className="sub">{kinds[r.kind]}{r.kind === "vm" || r.kind === "lxc" ? ` ${r.id}` : ""}</span></> },
+          { key: "class", name: t("Class"), cell: (r) => names[r.class] },
+          { key: "size", name: t("Size"), numbers: true, cell: (r) => gb(r.rss_mb) },
+          { key: "score", name: t("Kernel score"), numbers: true, cell: (r) => r.score },
+          { key: "adj", name: t("Adjustment"), numbers: true, cell: (r) => r.adj },
+        ]}
+      />
+      {!all && data.rows.length > ROWS_SHOWN && (
+        <div className="item"><Button id="host/memory/order/all" name={tn("Show all {count} entry", "Show all {count} entries", data.rows.length)} effect="look" onPress={() => setAll(true)} /></div>
+      )}
+      {data.left_out.groups > 0 && (
+        <div className="item"><Text id="host/memory/left-out" name={title} quiet>{tn("{count} smaller entry is not listed ({size}).", "{count} smaller entries are not listed ({size}).", data.left_out.groups, { count: data.left_out.groups, size: gb(data.left_out.rss_mb) })}</Text></div>
+      )}
+      {guards && (
+        <div className="item"><Text id="host/memory/guards" name={title}>{t("Also watching the memory here, not set up by OpsTend: {names}", { names: guards })}</Text></div>
+      )}
+      <div className="item"><b>{t("Ended for lack of memory, last 30 days")}</b></div>
+      {data.events === null ? (
+        <div className="item"><Text id="host/memory/no-events" name={title} quiet>{t("Not known: the kernel log could not be read.")}</Text></div>
+      ) : (
+        <List id="host/memory/events" name={t("Ended for lack of memory, last 30 days")} items={data.events} idOf={(e) => `${e.at}-${e.pid}`} nameOf={(e) => e.name}
+          empty={t("Nothing was ended.")}>
+          {(e) => (
+            <div className="item small wide-line">
+              <div className="row between"><b>{e.name}</b><span className="muted">{when(new Date(e.at * 1000).toISOString(), lang)}</span></div>
+              <span className="muted">{e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>
+            </div>
+          )}
+        </List>
+      )}
+    </Section>
+  );
+}

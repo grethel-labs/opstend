@@ -93,6 +93,12 @@ starts that did not work, it asks you. An application you stopped, one that fail
 another reason, and one that another job changed meanwhile are left alone. Cut-off
 restores and moves are not part of this.
 
+## Who holds the memory of a machine
+
+The page of a Linux machine that OpsTend's agent runs on shows who holds its memory: one bar with required services, production, people's machines, what OpsTend does not know, test, throwaway, graphics memory (GTT), what no process accounts for, and what is free. Below it stands what the kernel would end first today, with its score and adjustment, and what it ended for lack of memory in the last 30 days. Other guards that run there (earlyoom, systemd-oomd) are named. Zorec and MCP clients read the same with `memory_guard_status`.
+
+This only shows. Nothing on the machine is changed, and OpsTend does not yet decide what is ended first ([design](design-memory-guard.md)). Command lines are not read. A part OpsTend cannot read is called not known.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).

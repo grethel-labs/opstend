@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { platformLabel, type Finding, type Guest, type Host, type Insight } from "../../api";
 import { ConsolePanel } from "../../components/ConsolePanel";
+import { HostMemory } from "../../components/HostMemory";
 import { Loading } from "../../components/Loading";
 import { Pill } from "../../components/Pill";
 import { Button, Fact, Facts, Link, List, Meter, Section, State, Text } from "../../elements";
@@ -121,6 +122,7 @@ export function HostDetail({ id }: { id: string }) {
         </Section>
         {isAdmin && h.platform === "linux" && <ConsolePanel target={`host:${h.id}`} label={h.name} kind="terminal" />}
       </div>
+      {h.platform === "linux" && <HostMemory hostId={h.id} />}
       <h2>{t("VMs and containers")}</h2>
       <GuestTable id="host/guests" guests={data.guests} />
       <div className="grid split">

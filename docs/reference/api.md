@@ -221,6 +221,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/hosts/{host_id}/containers/check` | operator | Ask a Proxmox host again what it offers for containers (programs, firewall, storage) |
 | `POST /api/hosts/{host_id}/containers/suggest` | operator | Bridge, addresses and storages that would work for containers on this host |
 | `POST /api/hosts/{host_id}/containers/jobs` | admin | One job that sets up containers on a host that has no settings for them yet; a person approves it |
+| `GET /api/hosts/{host_id}/memory` | viewer | Who holds the memory of a machine, by class, what the kernel would end first today, and what it ended |
 | `GET /api/hosts` | viewer | All hosts with their number of guests and pending updates |
 | `GET /api/hosts/{host_id}` | viewer | One host with its guests, bridges, updates, findings, OpsTend node and insights |
 | `PUT /api/hosts/{host_id}/update-mode` | admin | Which updates of this Linux machine OpsTend installs by itself in the maintenance window: `auto` (what suits its distribution), `security`, `all` or `manual` (only when a person starts them) |
@@ -3151,6 +3152,17 @@ Body (`opstend__proxmox__lxc_guest__Settings`):
 | `vmid_first` | integer | `9000` |  |
 | `vmid_last` | integer | `9299` |  |
 | `host_address` | string |  |  |
+
+### `GET /api/hosts/{host_id}/memory`
+
+Who holds the memory of a machine, by class, what the kernel would end first
+today, and what it ended. Nothing on the machine is changed.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `host_id` | path | string | yes |
 
 ### `GET /api/hosts`
 

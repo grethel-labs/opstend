@@ -108,6 +108,14 @@ TOOLS: tuple[Tool, ...] = (
         items="",
     ),
     _one("get_system", "System", "One machine in detail.", "/api/hosts/{id}", "system"),
+    _one(
+        "memory_guard_status",
+        "Memory of a host",
+        "Who holds the memory of a machine by class, what the kernel would end first "
+        "today, unknown guests, other guards, and what it ended. Reads only.",
+        "/api/hosts/{id}/memory",
+        "system",
+    ),
     _read(
         "list_vms_and_containers",
         "VMs and containers",

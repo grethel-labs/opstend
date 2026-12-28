@@ -48,6 +48,12 @@ tres inicios sin éxito, te pregunta. Una aplicación que detuviste, una que fal
 motivo y una que otro trabajo cambió entretanto quedan como están. Las restauraciones y
 los traslados interrumpidos no forman parte de esto.
 
+## Quién ocupa la memoria de una máquina
+
+La página de una máquina Linux donde funciona el agente de OpsTend muestra quién ocupa su memoria: una barra con los servicios necesarios, la producción, los equipos de personas, lo que OpsTend no conoce, pruebas, desechable, memoria gráfica (GTT), lo que no corresponde a ningún proceso y lo libre. Debajo está lo que el kernel terminaría primero hoy, con su puntuación y ajuste, y lo que terminó por falta de memoria en los últimos 30 días. Se nombran otros guardianes que funcionen allí (earlyoom, systemd-oomd). Zorec y los clientes MCP leen lo mismo con `memory_guard_status`.
+
+Esto solo muestra. No se cambia nada en la máquina, y OpsTend aún no decide qué se termina primero ([diseño, en inglés](../design-memory-guard.md)). No se leen las líneas de órdenes. Lo que OpsTend no puede leer aparece como desconocido.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).

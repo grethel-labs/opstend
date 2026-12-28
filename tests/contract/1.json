@@ -333,6 +333,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/memory": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -978,6 +984,14 @@
    "body": [
     "limit",
     "search"
+   ]
+  },
+  "MCP memory_guard_status": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
    ]
   },
   "MCP model_table_inspect": {

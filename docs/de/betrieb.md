@@ -49,6 +49,12 @@ hast, die aus einem anderen Grund gescheitert ist oder die inzwischen ein andere
 geändert hat, bleibt, wie sie ist. Abgeschnittene Wiederherstellungen und Umzüge gehören
 nicht dazu.
 
+## Wer den Speicher einer Maschine belegt
+
+Die Seite einer Linux-Maschine, auf der OpsTends Agent läuft, zeigt, wer ihren Speicher belegt: ein Balken mit notwendigen Diensten, Produktion, Rechnern von Personen, dem, was OpsTend nicht kennt, Test, Wegwerf, Grafikspeicher (GTT), dem, was keinem Prozess zuzuordnen ist, und dem freien Rest. Darunter steht, was der Kernel heute zuerst beenden würde, mit Wertung und Anpassung, und was er in den letzten 30 Tagen wegen Speichermangel beendet hat. Andere Wächter dort (earlyoom, systemd-oomd) werden genannt. Zorec und MCP-Clients lesen dasselbe mit `memory_guard_status`.
+
+Das zeigt nur an. Auf der Maschine wird nichts verändert, und OpsTend bestimmt noch nicht, was zuerst beendet wird ([Entwurf, englisch](../design-memory-guard.md)). Befehlszeilen werden nicht gelesen. Was OpsTend nicht lesen kann, heißt nicht bekannt.
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).

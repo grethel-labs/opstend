@@ -67,6 +67,8 @@ def test_asking_whether_a_file_is_there_is_noted_too():
         ["pct", "list"],
         ["qm", "list"],
         ["nft", "list", "ruleset"],
+        ["lxc-attach", "-n", "1"],
+        ["ssh", "host.invalid", "true"],
         ["/opt/opstend/current/bin/opstend", "lxc-guest"],
     ],
 )
