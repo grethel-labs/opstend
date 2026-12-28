@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, ApiError, type Job } from "../api";
 import { RunCatalogTrial } from "../components/RunCatalogTrial";
 import { ReadAgain } from "../components/ReadAgain";
+import { ContainerSetup } from "./ContainerSetup";
 import { SourceBuildCard } from "../components/SourceBuild";
 import { defaultBindings, fromSubscription, InstallBindings, subscribedServices } from "../config/InstallBindings";
 import { InstallBindingsSummary } from "../config/InstallBindingsSummary";
@@ -256,6 +257,9 @@ function Where({ preview, error, host, setHost, assessedHost, onRead, name, envi
             {preview?.runtimes && Object.keys(preview.runtimes).length > 1 && (
               <Choice id="install/runtime" name={t("Runs as")} look="list" field="runtime" value={runtime ?? (preview.runtime || "podman")} onChange={setRuntime}
                 options={Object.entries(preview.runtimes).map(([key, why]) => ({ value: key, name: RUNTIME_NAMES[key] ? t(RUNTIME_NAMES[key]) : key, disabled: !!why, help: why || (RUNTIME_HELP[key] ? t(RUNTIME_HELP[key]) : undefined) }))} />
+            )}
+            {preview?.containers && preview.host && preview.runtimes?.["proxmox-lxc"] && (
+              <ContainerSetup key={preview.host} host={preview.host} missing={preview.containers} onRead={onRead} />
             )}
             {fixed && <>
               <Field id="install/address" name={t("Fixed address of the virtual machine")} help={t("Empty: your network hands one out (DHCP). Else with its prefix, such as 192.168.1.50/24.")}

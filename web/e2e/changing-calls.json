@@ -13,6 +13,7 @@
     "job": [
       "POST /api/subscriptions/follow/{}",
       "POST /api/hosts/{}/app-firewall",
+      "POST /api/hosts/{}/containers/jobs",
       "POST /api/web-certificate/authority",
       "DELETE /api/model-service",
       "DELETE /api/public-entry/{}",
@@ -190,6 +191,8 @@
       "POST /api/catalog/draft",
       "POST /api/catalog/published/look",
       "POST /api/guests/{}/host-key",
+      "POST /api/hosts/{}/containers/check",
+      "POST /api/hosts/{}/containers/suggest",
       "POST /api/hosts/{}/read",
       "POST /api/images/{}/licenses",
       "POST /api/model-table/refresh",

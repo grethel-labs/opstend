@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, FastAPI, HTTPException
 
+from opstend.core.jobs import Job, JobError, Step
 from opstend.i18n import tr
 from opstend.proxmox import lxc_guest
 from opstend.workloads import backends
@@ -42,6 +43,40 @@ async def check_host(
     found = {"probe": probe, "checked_at": time.time()}
     await rt.write({"op": "put", "kind": proxmox_lxc.HOST_KIND, "id": host_id, "data": found})
     return found
+
+
+async def suggest(rt: Runtime, host_id: str) -> dict[str, Any]:
+    """Settings that would work on this server, for a person to confirm."""
+    doc = rt.store.get("host", host_id)
+    if doc is None or not proxmox_lxc.is_proxmox(doc):
+        raise HTTPException(409, tr("It is not a Proxmox VE server."))
+    runner = rt.machines[host_id].runner if host_id in rt.machines else None
+    if runner is None:
+        raise HTTPException(409, tr("OpsTend cannot reach this host."))
+    try:
+        return await proxmox_lxc.backend({}).suggest(runner)
+    except proxmox_lxc.LxcError as exc:
+        if "invalid request: action" in str(exc):  # an OpsTend there that cannot yet
+            raise HTTPException(
+                409, tr("Update OpsTend on this server first, then ask again.")
+            ) from exc
+        raise HTTPException(409, str(exc)) from exc
+
+
+def setup_of(rt: Runtime, host_id: str) -> dict[str, bool] | None:
+    """What a Proxmox server still lacks before applications can run in containers there,
+    as far as OpsTend can help with it; None where nothing is (or it was not asked yet)."""
+    doc = rt.store.get("host", host_id)
+    if doc is None or not proxmox_lxc.is_proxmox(doc):
+        return None
+    probe = (rt.store.get(proxmox_lxc.HOST_KIND, host_id) or {}).get("probe") or {}
+    if not probe:
+        return None
+    found = {
+        "settings": probe.get("settings") is None,
+        "firewall": not proxmox_lxc.firewall_enforces(probe),
+    }
+    return found if any(found.values()) else None
 
 
 async def fresh(rt: Runtime, host_id: str) -> None:
@@ -111,6 +146,45 @@ def routes(
     async def check(host_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
         """Ask a Proxmox host again what it offers for containers (programs, firewall, storage)."""
         return await check_host(rt, host_id)
+
+    @app.post("/api/hosts/{host_id}/containers/suggest")
+    async def suggestion(host_id: str, _: Any = Depends(operator)) -> dict[str, Any]:
+        """Bridge, addresses and storages that would work for containers on this host.
+        Nothing is changed."""
+        return await suggest(rt, host_id)
+
+    @app.post("/api/hosts/{host_id}/containers/jobs")
+    async def configure_job(
+        host_id: str, settings: lxc_guest.Settings, user: Any = Depends(admin)
+    ) -> Any:
+        """One job that sets up containers on a host that has no settings for them yet; a person
+        approves it. Settings that are there are changed with PUT, never by this."""
+        doc = rt.store.get("host", host_id)
+        if doc is None or not proxmox_lxc.is_proxmox(doc):
+            raise HTTPException(409, tr("It is not a Proxmox VE server."))
+        last = (rt.store.get(proxmox_lxc.HOST_KIND, host_id) or {}).get("probe") or {}
+        if last.get("settings") is not None:
+            raise HTTPException(
+                409,
+                tr("This server already has container settings. They were left as they are."),
+            )
+        try:
+            settings.checked()
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        step = Step(
+            action="containers.configure",
+            params={"host": host_id, "settings": settings.model_dump(mode="json")},
+        )
+        job = Job(title="", category="deploy", target=f"host/{host_id}", steps=[step],
+                  requested_by=user.user)  # fmt: skip
+        try:
+            created = await rt.engine.preview(job)
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        created.title = created.steps[0].effect
+        await rt.engine._save(created)
+        return created.model_dump(mode="json")
 
     @app.put("/api/hosts/{host_id}/containers")
     async def configure(
