@@ -49,9 +49,16 @@ uv run ruff check src tests && uv run ruff format --check src tests && uv run my
 Before you push: all of the above green. CI runs the same plus installs the wheel on
 Debian, Ubuntu, Fedora, Alpine, openSUSE and Arch on amd64 and arm64.
 
-A change to documentation only (`docs/**/*.md`, `mkdocs.yml`, top-level `*.md`) runs fewer
-CI jobs: checks, documentation, Python 3.13 and the package (`scripts/ci/changes.py`;
-`scripts/ci/gate.py` decides "CI passed").
+The merge queue runs every CI job on the very state it merges; releases and the nightly run
+do too. A pull request runs less (`scripts/ci/changes.py`; `scripts/ci/gate.py` decides
+"CI passed"):
+
+- Documentation only (`docs/**/*.md`, `mkdocs.yml`, top-level `*.md`): checks,
+  documentation, Python 3.13 and the package.
+- Otherwise Python 3.12 and 3.13, WebKit, Firefox and the installation tests wait for the
+  queue. They run on the pull request when it changes `web/`, `packaging/`, `.github/`,
+  `scripts/ci/`, dependencies or `pyproject.toml`, comes from Dependabot, or has the label
+  `ci:full` (add it, then "Re-run all jobs").
 
 ## Releasing (automatic)
 
