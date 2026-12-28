@@ -43,6 +43,7 @@ from opstend.core.models import (
 from opstend.i18n import tr
 from opstend.updates import zfs_boot
 from opstend.updates.host_way_back import SNAPPER_OS, parse_snapper_configs
+from opstend.workloads import hostprep
 
 log = logging.getLogger("opstend.linux")
 
@@ -402,6 +403,7 @@ class HostFacts:
     memory_mb: int = 0
     podman: bool = False
     podman_version: str = ""
+    id_ranges: bool | None = None  # see `core.models.Facts.id_ranges`
     libvirt: bool = False
     kvm: bool = False  # the processor can virtualise (vmx or svm)
     vm_missing: list[str] | None = None  # see `core.models.Facts.vm_missing`
@@ -528,6 +530,24 @@ def parse_pve_manager(text: str) -> str:
 def parse_podman_version(text: str) -> str:
     found = re.search(r"version\s+(\d+(?:\.\d+)+)", text)
     return found.group(1) if found else ""
+
+
+# What `podman-restart.service` starts at boot.
+ALWAYS_STARTED = ["podman", "ps", "--all", "--filter", "restart-policy=always",
+                  "--format", "json"]  # fmt: skip
+
+
+def parse_always_started(text: str) -> dict[str, tuple[bool, int]]:
+    """The containers of `ALWAYS_STARTED` that are not OpsTend's own (it looks after
+    those itself), by name: whether each runs, and when it was last started."""
+    return {
+        str((c.get("Names") or [c.get("Id", "")[:12]])[0]): (
+            c.get("State") == "running",
+            int(c.get("StartedAt") or 0),
+        )
+        for c in json.loads(text or "[]")
+        if "opstend.workload" not in (c.get("Labels") or {})
+    }
 
 
 async def with_files(runner: Runner, devices: list[HostDevice]) -> list[HostDevice]:
@@ -695,6 +715,23 @@ class Linux:
     async def _out(self, argv: list[str], check: bool = True) -> str:
         return (await self.runner.run(argv, check=check)).stdout
 
+    async def _id_ranges(self) -> bool | None:
+        """`hostprep.gives_id_ranges` as the machine has it; None when it cannot be read
+        (also an older agent, which refuses the question)."""
+        found: list[str] = []
+        try:
+            for path in ("/proc/self/uid_map", "/proc/self/gid_map", "/etc/subuid", "/etc/subgid"):
+                said = await self.runner.run(["cat", path], check=False)
+                if said.code and path.startswith("/proc/"):
+                    return None
+                found.append(said.stdout if not said.code else "")
+        except (CommandError, PermissionError, OSError):
+            return None
+        try:
+            return hostprep.gives_id_ranges(*found)
+        except ValueError:
+            return None
+
     async def _vm_missing(self) -> list[str]:
         async def there(argv: list[str]) -> bool:
             try:
@@ -726,6 +763,7 @@ class Linux:
         f.podman = podman.code == 0
         f.podman_version = parse_podman_version(podman.stdout) if f.podman else ""
         f.libvirt = (await self.runner.run(["virsh", "--version"], check=False)).code == 0
+        f.id_ranges = await self._id_ranges()
         if f.libvirt:
             # An older agent refuses the question: not known.
             with contextlib.suppress(CommandError, PermissionError, OSError):
@@ -855,6 +893,7 @@ class Linux:
                     libvirt=f.libvirt,
                     kvm=f.kvm,
                     vm_missing=f.vm_missing,
+                    id_ranges=f.id_ranges,
                 ),
                 tags=[
                     f"arch={f.arch}",

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlencode
 
 from opstend.cluster import follow
@@ -81,24 +81,48 @@ async def check_role(adapter: Any) -> None:
         raise JobError(reason)
 
 
-async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[str, Any]:
-    """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`."""
+class Place(TypedDict):
+    pve_node: str
+
+
+def proxmox_place(rt: Runtime, host_id: str) -> Place:
+    """`pve_node`: the Proxmox node of the server on `host_id`, by the name its API knows.
+    The Linux host itself may be the node."""
+    host = rt.store.get("host", host_id) or {}
+    own = on_node.node_of(rt.store, host_id)
+    return Place(pve_node=str(host.get("name") or "") if own is None else own[1])
+
+
+async def make(
+    rt: Runtime,
+    w: Workload,
+    host_id: str,
+    log: Any = None,
+    *,
+    static: bool = False,
+    replaces: int = 0,
+) -> dict[str, Any]:
+    """Make the guest of `w` on `host_id`; returns `{"host": <guest's host>, "guest": doc}`.
+    With `static` (a first installation) the machine gets the application's fixed address
+    as its own; a move keeps passing it on as an additional one. `replaces`: the number of
+    an unfinished VM of this application that the server removes first."""
     server = _server_node(rt, host_id)
     mark = lost.mark_for(rt, server, w.id)
-    host = rt.store.get("host", host_id) or {}
     guest: proxmox_vm.Guest | libvirt_vm.Guest
     if w.runtime == "proxmox-vm":
         adapter = rt.proxmox_adapter_for(host_id)
         if adapter is None:
             raise JobError(tr("OpsTend has no access to the Proxmox VE API of this server yet."))
         await check_role(adapter)
-        own = on_node.node_of(rt.store, host_id)  # the Linux host itself may be the node
         pve = proxmox_vm.ProxmoxVmBackend(adapter, proxmox_vm.RuntimeFleet(rt), rt=rt)
         guest = await pve.provision(
             w,
             server=server,
-            pve_node=str(host.get("name") or "") if own is None else own[1],
+            **proxmox_place(rt, host_id),
             bridge=_bridge(rt, host_id),
+            address=(w.address or "") if static else "",
+            gateway=w.gateway if static else "",
+            replaces=replaces,
             log=log,
             mark=mark,
         )
@@ -114,6 +138,7 @@ async def make(rt: Runtime, w: Workload, host_id: str, log: Any = None) -> dict[
             log.warning("removing the guest of %s failed: %s", w.id, inner)
             exc.left_behind = True  # type: ignore[attr-defined]
         raise
+    await inflight.tell("")
     return {"host": guest.host, "guest": {**guest.doc(), "kind": w.runtime}}
 
 
@@ -200,7 +225,10 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "make":
-        return await make(rt, w, str(params["host"]))
+        return await make(
+            rt, w, str(params["host"]), static=bool(params.get("static")),
+            replaces=int(params.get("replaces") or 0),
+        )  # fmt: skip
     if op == "boot":
         if w.guest:
             if w.sandbox_of and (others := also_on(rt, w, w.guest)):

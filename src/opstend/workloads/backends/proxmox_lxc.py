@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
@@ -27,12 +28,12 @@ from urllib.parse import urlsplit
 
 from opstend.adapters.proxmox import guest_id
 from opstend.adapters.runner import Result
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads import hashed
 from opstend.workloads import plan as plans
-from opstend.workloads.backends import Kind, UnitState, Unknown, Unsupported
+from opstend.workloads.backends import CONTEXT, Kind, UnitState, Unknown, Unsupported
 from opstend.workloads.models import Egress
 from opstend.workloads.registry import image_parts, tag_and_digest
 
@@ -146,7 +147,7 @@ def isolation_notes(w: Workload) -> list[str]:
             "A container cannot be stopped from gaining rights through programs with special "
             "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
             "beyond the adapter's, so such a program gains nothing."
-        )
+        ),
     ]
 
 
@@ -314,7 +315,30 @@ def has_api(store: Store, host: Host | dict[str, Any]) -> bool:
     )
 
 
-def guest_change(cluster: str, vmid: int, facts: dict[str, Any]) -> Change:
+# The rule of a published port; the second form once the public entry serves it (then only the
+# server, which passes it on, may open it: `workloads.entry_ports`).
+OPEN = "OpsTend: published port"
+ENTRY = "OpsTend: published port, entry only"
+
+
+async def server_sources(runner: Runner, address: str, declared: Sequence[str]) -> list[str]:
+    """The addresses the server itself comes from when it speaks to `address`."""
+    found = {a for a in declared if a}
+    done = await runner.run(["ip", "-j", "-4", "route", "get", address], check=False)
+    if done.code == 0:
+        with contextlib.suppress(ValueError):
+            routes = json.loads(done.stdout or "[]")
+            found |= {str(r["prefsrc"]) for r in routes if r.get("prefsrc")}
+    return sorted(found)
+
+
+def guest_change(
+    cluster: str,
+    vmid: int,
+    facts: dict[str, Any],
+    entry_only: frozenset[tuple[str, int]] = frozenset(),
+    server: Sequence[str] = (),
+) -> Change:
     """What the firewall of a guest holds: its application's other units, the server's
     checks and its published ports in; its application's other units, the outbound proxy
     and the ways it was given out; everything else dropped (or, for the guest that has
@@ -324,11 +348,16 @@ def guest_change(cluster: str, vmid: int, facts: dict[str, Any]) -> Change:
     inbound: list[dict[str, Any]] = [
         {"action": "ACCEPT", "source": a, "comment": "OpsTend: application"} for a in sources
     ]
-    inbound += [
-        {"action": "ACCEPT", "proto": p["protocol"], "dport": str(p["port"]),
-         "comment": "OpsTend: published port"}
-        for p in facts.get("ports", [])
-    ]  # fmt: skip
+    for p in facts.get("ports", []):
+        rule = {
+            "action": "ACCEPT",
+            "proto": p["protocol"],
+            "dport": str(p["port"]),
+            "comment": OPEN,
+        }
+        if server and (p["protocol"], int(p["port"])) in entry_only:
+            rule |= {"source": ",".join(server), "comment": ENTRY}
+        inbound.append(rule)
     proxy = facts.get("proxy")
     if proxy:
         change = firewall_job.egress_only(
@@ -482,7 +511,7 @@ class ProxmoxLxcBackend:
             if result.code != 0 and cmd.check:
                 raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
             if result.code == 0 and payload.get("action") == "deploy":
-                await self.make_firewalls(result.stdout)
+                await self.make_firewalls(result.stdout, str(payload["workload"]), runner)
             done.append(cmd.argv)
         return done
 
@@ -500,7 +529,9 @@ class ProxmoxLxcBackend:
                 return pve
         raise LxcError(tr("OpsTend has no access to the Proxmox API of this server."))
 
-    async def make_firewalls(self, answer: str) -> None:
+    async def make_firewalls(
+        self, answer: str, workload: str = "", runner: Runner | None = None
+    ) -> None:
         """The rules of every container the host agent just made, through the Proxmox API.
         They start closed; until this is done nothing reaches them but the server."""
         try:
@@ -513,8 +544,20 @@ class ProxmoxLxcBackend:
                 continue
             vmid = int(found["vmid"])
             pve = await self.pve_of(str(doc.get("node") or ""), vmid)
+            only = frozenset(
+                (protocol, port)
+                for unit, protocol, port in CONTEXT.get("entry_only", lambda _: ())(workload)
+                if unit == name
+            )
+            server: list[str] = []
+            if only and runner is not None:
+                server = await server_sources(
+                    runner, str(facts["address"]), facts.get("host_addresses", [])
+                )
             try:
-                await firewall_job.apply_now(pve, guest_change(pve.cluster, vmid, facts))
+                await firewall_job.apply_now(
+                    pve, guest_change(pve.cluster, vmid, facts, only, server)
+                )
             except Exception as exc:
                 raise LxcError(
                     tr("The firewall of {unit} could not be set: {error}", unit=name, error=exc)
@@ -589,10 +632,19 @@ class ProxmoxLxcBackend:
         return []  # images are downloaded for one container, not kept on the host
 
     async def volume_exists(self, runner: Runner, name: str) -> bool:
+        try:
+            found = await self._state(runner, kept=True)
+        except LxcError as exc:
+            if "invalid request: kept" not in str(exc):
+                raise
+            raise LxcError(
+                tr(
+                    "Update OpsTend on this node first. An earlier version cannot say where "
+                    "the data of a Proxmox container is. Nothing was changed."
+                )
+            ) from exc
         return any(
-            f"{SYSTEM}{u['workload']}-{v}" == name
-            for u in await self._state(runner)
-            for v in u.get("volumes", [])
+            f"{SYSTEM}{u['workload']}-{v}" == name for u in found for v in u.get("volumes", [])
         )
 
     # --- lifecycle ---------------------------------------------------------------------------------
@@ -619,10 +671,26 @@ class ProxmoxLxcBackend:
         )
 
     async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
-        await self.call(
-            runner, {"action": "power", "verb": "restart", "names": names}, timeout=600, check=check
-        )
-        return Result(["lxc-guest", "restart", *names], 0, "", "")
+        argv = ["lxc-guest", "restart", *names]
+        try:
+            await self.call(
+                runner, {"action": "power", "verb": "restart", "names": names}, timeout=600
+            )
+        except LxcError as exc:
+            if check:
+                raise
+            for name in names:
+                if not await self.exists(runner, name):
+                    return Result(argv, 1, "", str(exc))  # gone: the caller makes it again
+            # There, and it does not start: making it again would not mend that.
+            raise LxcError(
+                tr(
+                    "Does not start: {names}. {reason}",
+                    names=", ".join(names),
+                    reason=said(exc, 300),
+                )
+            ) from exc
+        return Result(argv, 0, "", "")
 
     async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
         verb = "noboot" if policy == "no" else "onboot"

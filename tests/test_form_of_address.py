@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from opstend import i18n
+
 ROOT = Path(__file__).resolve().parent.parent
 RULES = json.loads((ROOT / "tests/data/address.json").read_text())
 LANGUAGES = [code for code, rule in RULES.items() if isinstance(rule, dict)]
@@ -38,7 +40,7 @@ def test_every_catalog_has_a_rule():
 
 @pytest.mark.parametrize("code", LANGUAGES)
 def test_a_catalog_uses_one_form_of_address(code):
-    catalog = json.loads((ROOT / f"src/opstend/locales/{code}.json").read_text())
+    catalog = i18n.catalog(code)
     excepted = RULES[code]["exceptions"]
     assert not excepted.keys() - catalog.keys(), "an exception for a text that is gone"
     found = {

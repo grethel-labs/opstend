@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from types import SimpleNamespace
 
@@ -85,8 +86,7 @@ async def test_every_command_on_the_host_is_one_its_agent_carries_out(monkeypatc
     await guest_reach.reach(rt, w)
     await guest_reach.unreach(rt, w)
     for argv in sent:
-        if "ingress-probe" not in argv:  # OpsTend's own command
-            agent_rules.check(argv[0], argv[1:])
+        agent.check(argv)  # the whole of what the agent asks of a command
 
 
 async def test_a_port_the_application_gave_up_is_closed_on_the_host(monkeypatch):
@@ -346,3 +346,96 @@ async def test_rules_that_may_drop_what_arrives_are_a_hint_not_a_refusal():
         said = await guest_reach.notes(SimpleNamespace(store=store), moved("libvirt-vm"), "linux:a")
     assert any("may drop" in line and "1883" in line for line in said)
     assert not any("does not reach" in line or "do not reach" in line for line in said)
+
+
+class Forwarding(Server):
+    """A server host with forwarders already there: what their network names, and which
+    of them run."""
+
+    def __init__(self, log, label="", running=()):
+        super().__init__(log)
+        self.label, self.running = label, list(running)
+
+    async def run(self, argv, **kw):
+        if argv[:3] == ["podman", "network", "inspect"]:
+            return Result(argv, 0 if self.label else 125, self.label, "")
+        if argv[:2] == ["podman", "inspect"]:
+            lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in self.running]
+            return Result(argv, 0, "\n".join(lines), "")
+        return await super().run(argv, **kw)
+
+
+NAMED = "192.168.1.61/1883"
+
+
+@pytest.mark.parametrize(
+    "label,running",
+    [("", ["mqtt-in-1883"]), (NAMED, [])],
+    ids=["made by an earlier release", "one is missing"],
+)
+async def test_forwarders_are_made_again_by_themselves_and_the_guest_stays(
+    monkeypatch, label, running
+):
+    log: list[str] = []
+    w = moved(forwarded={"host": "linux:a", "ports": [1883]})
+    rt = server(monkeypatch, Forwarding(log, label, running))
+    assert await guest_reach.mend(rt, w, {"linux:a"})
+    assert position(log, "--publish 10.0.0.1:1883") >= 0
+    assert not any("qm " in x or "guest-vm" in x for x in log)
+
+
+async def test_forwarders_that_are_as_they_should_be_are_left_alone(monkeypatch):
+    log: list[str] = []
+    w = moved(forwarded={"host": "linux:a", "ports": [1883]})
+    fine = Forwarding(log, NAMED, ["mqtt-in-1883"])
+    assert not await guest_reach.mend(server(monkeypatch, fine), w, {"linux:a"})
+    assert not any("--publish" in x or "network rm" in x for x in log)
+    # Another node's host, a port never passed on and an application without ports: not ours.
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), w, {"linux:b"})
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), moved(), {"linux:a"})
+    for service in w.services:
+        service.ports.clear()
+    assert not await guest_reach.mend(server(monkeypatch, Forwarding(log)), w, {"linux:a"})
+    assert not any("--publish" in x for x in log)
+
+
+async def test_the_server_looks_after_a_virtual_machines_forwarders(monkeypatch, tmp_path):
+    """The application's host is the machine itself; the forwarders are on the server,
+    which watches none of that machine's applications."""
+    from opstend.config import Config
+    from opstend.runtime import Runtime
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    rt.store.replace_kind("workload", {})
+    log: list[str] = []
+    server(monkeypatch, Forwarding(log))
+    w = moved(
+        forwarded={"host": "linux:a", "ports": [1883]},
+        update={"host_id": "linux:the-machine", "state": "running"},
+    )
+    rt.store.put("workload", w.id, w.model_dump(mode="json"))
+    monkeypatch.setattr(rt, "own_hosts", lambda: ["linux:a"])
+    monkeypatch.setattr(rt, "write", _nothing)
+    await rt._watch_workloads()
+    assert position(log, "--publish 10.0.0.1:1883") >= 0
+
+
+async def _nothing(*_a):
+    return None
+
+
+def test_forwarders_that_do_not_stay_up_are_made_again_ever_more_rarely():
+    patience = guest_reach.Patience()
+    made, now = [], 0.0
+    while now < 8 * 3600:
+        if not patience.waits("a", now):
+            patience.made("a", now)
+            made.append(now)
+        now += 30
+    gaps = [b - a for a, b in itertools.pairwise(made)]
+    assert gaps[:4] == [30, 60, 120, 240] and max(gaps) == 3600
+    assert patience.gave_up("a") and not patience.gave_up("b")
+    patience.fine("a", made[-1] + 30)
+    assert patience.gave_up("a"), "running for a moment is not yet staying up"
+    patience.fine("a", made[-1] + 601)
+    assert not patience.gave_up("a") and not patience.waits("a", made[-1] + 602)

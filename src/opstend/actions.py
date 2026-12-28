@@ -13,6 +13,7 @@ import contextlib
 import copy
 import json
 import logging
+import math
 import shlex
 import time
 from collections.abc import Awaitable, Callable, Iterable
@@ -43,8 +44,10 @@ from opstend.core.jobs import (
     SKIP,
     ActionRegistry,
     Context,
+    Explained,
     FunctionAction,
     JobError,
+    Step,
     StepFailed,
     Untouched,
 )
@@ -52,10 +55,12 @@ from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.i18n import joined, tr, trn
+from opstend.logtext import one_line
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.selfmanage import computers
+from opstend.state import Fleet
 from opstend.workloads import (
     apply_settings,
     closeoff,
@@ -63,6 +68,7 @@ from opstend.workloads import (
     kept,
     locations,
     outside,
+    relocate,
     requirements,
     subscribed,
 )
@@ -644,17 +650,19 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
         return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
 
     said = tr(
-        "Change settings of {workload}: {names}. First tried on a copy of its data",
+        "Change settings of {workload}: {names}. First tried on a copy of its data"
+        if not _trial_gap(store, p)
+        else "Change settings of {workload}: {names}",
         workload=_name(store, "workload", p["workload"]),
         names=called(changed),
     )
-    if not p.get("removed"):
-        return said
-    return tr(
-        "{said}. Taken out, because the entry does not hold it: {names}",
-        said=said,
-        names=called(p["removed"]),
-    )
+    if p.get("removed"):
+        said = tr(
+            "{said}. Taken out, because the entry does not hold it: {names}",
+            said=said,
+            names=called(p["removed"]),
+        )
+    return _without_trial_said(store, p, said)
 
 
 def _image_effect(store: Store, p: dict[str, Any]) -> str:
@@ -860,6 +868,14 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if p.get("opens"):
         host = name_of(store, str(p.get("host") or w.host_id or ""))
         more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))
+    if p.get("replaces_vm"):
+        more.append(
+            tr(
+                "The virtual machine {vmid}, left unfinished by the installation that failed, "
+                "is deleted first.",
+                vmid=p["replaces_vm"],
+            )
+        )
     more = [x for x in more if x]
     return joined([tr("{text}.", text=said), *more], " ") if more else said
 
@@ -1049,6 +1065,37 @@ def _untried(p: dict[str, Any]) -> bool:
     return p.get("untried") is True and p.get(PERSON) is True
 
 
+# Changes of an application that are tried on a copy of its data first (`UpdateOps.change`).
+TRIED_FIRST = ("workload.update", "workload.configure", "workload.egress", "workload.rewire")
+
+
+def _trial_gap(store: Store, p: dict[str, Any]) -> str:
+    """Why the change of this step cannot be tried on a copy, "" where it can."""
+    from opstend.workloads.backups import no_sandbox
+    from opstend.workloads.models import Workload
+
+    doc = store.get("workload", str(p.get("workload")))
+    return no_sandbox(Workload.model_validate(doc)) if doc else ""
+
+
+def with_a_yes(store: Store, step: Step) -> Step:
+    """Where no trial is possible, that is known when the job is made: the step then waits
+    for a person, whose approval is the yes to a change without one (`_untried`)."""
+    if step.action not in TRIED_FIRST or not _trial_gap(store, step.params):
+        return step
+    return step.model_copy(update={"params": {**step.params, "untried": True, PERSON: True}})
+
+
+def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
+    if not _trial_gap(store, p):
+        return said
+    return tr(
+        "{change}. A trial on a copy is not possible for applications in Proxmox containers "
+        "yet: it is changed without one, and the backup made right before stays the way back",
+        change=said,
+    )
+
+
 def power_text(action: str, workload: str) -> str:
     return {
         "start": tr("Start {workload}", workload=workload),
@@ -1117,11 +1164,48 @@ def _is_stopped(store: Store, p: dict[str, Any]) -> bool:
     return bool((store.get("workload", p["workload"]) or {}).get("state") == "stopped")
 
 
+def _pause(store: Store, p: dict[str, Any], text: str) -> str:
+    """`text` with what a copy of the data costs where it can only be read while the
+    application stands (a Proxmox container): how long, from what the last backup held."""
+    doc = store.get("workload", str(p.get("workload"))) or {}
+    if doc.get("runtime") != "proxmox-lxc" or doc.get("state") == "stopped":
+        return text
+    mine = sorted(
+        (
+            d
+            for d in store.list("backup")
+            if d.get("workload_id") == doc.get("id") and d.get("state") == "complete"
+        ),
+        key=lambda d: str(d.get("created_at")),
+    )
+    held = sum(int(v.get("bytes") or 0) for v in mine[-1].get("volumes", [])) if mine else 0
+    if not held:
+        return tr(
+            "{action}. It stands still while its data is copied: the first time about half "
+            "a minute for each gigabyte",
+            action=text,
+        )
+    from opstend.workloads.backups import size_text
+
+    return trn(
+        "{action}. It stands still while its data is copied: about {minutes} minute, "
+        "going by the last backup ({size})",
+        "{action}. It stands still while its data is copied: about {minutes} minutes, "
+        "going by the last backup ({size})",
+        action=text,
+        size=size_text(held),
+        minutes=max(1, math.ceil(held / relocate.COPY_RATE / 60)),
+        by="minutes",
+    )
+
+
 def _stays_stopped(store: Store, p: dict[str, Any], text: str) -> str:
     """The text of an update; of a stopped application it says that nothing starts."""
     if _is_stopped(store, p):
         text = tr("{update}. It is stopped and stays stopped", update=text)
-    return _untried_text(p, text)
+    if _trial_gap(store, p):
+        return _pause(store, p, _without_trial_said(store, p, text))
+    return _pause(store, p, _untried_text(p, text))
 
 
 def _untried_text(p: dict[str, Any], text: str) -> str:
@@ -1135,10 +1219,26 @@ def _untried_text(p: dict[str, Any], text: str) -> str:
     )
 
 
-def _adapter_update_text(p: dict[str, Any], workload: str) -> str:
-    """The step of an adapter update: the version and the exact images it runs."""
+def _adapter_update_text(p: dict[str, Any], workload: str, tried: bool = True) -> str:
+    """The step of an adapter update: the version and the exact images it runs.
+    `tried`: whether a trial on a copy is possible, and so may be promised."""
     images = p.get("images") or {}
     source = p.get("source") or {}
+    if not tried and not source:
+        if not images:
+            return tr(
+                "Update {workload} to version {version} of its adapter; its images stay",
+                workload=workload,
+                version=p["adapter"],
+            )
+        return tr(
+            "Update {workload} to version {version} of its adapter: {versions}",
+            workload=workload,
+            version=p["adapter"],
+            versions=", ".join(
+                f"{name} {_version(image)}" for name, image in sorted(images.items())
+            ),
+        )
     if source:
         return tr(
             "Update {workload} to version {version} of its adapter: {versions}. The image of "
@@ -1632,7 +1732,14 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.backup": (
             Category.BACKUP,
-            lambda p: tr("Back up {workload} (it stops for a moment)", workload=w(p)),
+            lambda p: _pause(
+                store,
+                p,
+                tr("Back up {workload}", workload=w(p))
+                if (store.get("workload", str(p.get("workload"))) or {}).get("runtime")
+                == "proxmox-lxc"
+                else tr("Back up {workload} (it stops for a moment)", workload=w(p)),
+            ),
         ),
         "workload.verify_backup": (
             Category.BACKUP,
@@ -1650,7 +1757,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     store,
                     p,
                     tr(
-                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first",
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
                         workload=w(p),
                         when=_backup_time(store, p),
                     ),
@@ -1671,7 +1778,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                         _and_new_ports(
                             store,
                             p,
-                            _adapter_update_text(p, w(p))
+                            _adapter_update_text(p, w(p), not _trial_gap(store, p))
                             if p.get("adapter")
                             else tr(
                                 "Update {workload}: build {versions} from source, sealed in on its host; then try it on a copy of its data",
@@ -1686,7 +1793,9 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                                 for i in p["images"].values()
                             )
                             else tr(
-                                "Update {workload}: {versions}. First tried on a copy of its data",
+                                "Update {workload}: {versions}. First tried on a copy of its data"
+                                if not _trial_gap(store, p)
+                                else "Update {workload}: {versions}",
                                 workload=w(p),
                                 versions=", ".join(
                                     f"{name} {_version(image)}"
@@ -1713,15 +1822,21 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.egress": (
             Category.NETWORK,
-            lambda p: tr(
-                "Allow {workload} to reach these hosts: {hosts}",
-                workload=w(p),
-                hosts=", ".join(p["network"]["egress_hosts"]),
+            lambda p: _without_trial_said(
+                store,
+                p,
+                tr(
+                    "Allow {workload} to reach these hosts: {hosts}",
+                    workload=w(p),
+                    hosts=", ".join(p["network"]["egress_hosts"]),
+                ),
             ),
         ),
         "workload.rewire": (
             Category.DEPLOY,
-            lambda p: (
+            lambda p: _without_trial_said(
+                store,
+                p,
                 tr(
                     "Give {workload} new keys for the services it uses (short interruption)",
                     workload=w(p),
@@ -1729,9 +1844,12 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 if p.get("rotate")
                 else tr(
                     "Connect {workload} to the services it uses as they are now (short "
-                    "interruption). First tried on a copy of its data",
+                    "interruption). First tried on a copy of its data"
+                    if not _trial_gap(store, p)
+                    else "Connect {workload} to the services it uses as they are now (short "
+                    "interruption)",
                     workload=w(p),
-                )
+                ),
             ),
         ),
         "workload.recover": (
@@ -2912,8 +3030,25 @@ def _not_restarted(node: str, jobs: list[str]) -> str:
     )
 
 
+def _keeps_quorum(
+    store: Store, action: str, describe: Callable[[dict[str, Any]], str]
+) -> Callable[[dict[str, Any]], str]:
+    """The same preview, with why it would be refused: controllers run in what it takes."""
+
+    def said_with_it(p: dict[str, Any]) -> str:
+        text = describe(p)
+        if not hostpower.takes_away(store, action, p):
+            return text
+        return hostpower.or_refused(store, hostpower.hosts_in(store, str(p.get("guest"))), text)
+
+    return said_with_it
+
+
 def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
     described = descriptions(store)
+    for real in ("guest.power", "guest.snapshot_rollback", "guest.migrate"):
+        category, describe = described[real]
+        described[real] = (category, _keeps_quorum(store, real, describe))
     names = {**{n: n for n in described}, **ALIASES}
     for name, real in names.items():
         category, describe = described[real]
@@ -2942,6 +3077,18 @@ def register(registry: ActionRegistry, store: Store, backend: Backend) -> None:
                 ends = real == "opstend.self_update" and params.get("interrupt")
                 if ends and backend.interrupt is not None:
                     await backend.interrupt(ctx.job, params["interrupt"])
+                if hostpower.takes_away(store, real, params):  # looked at again, right before
+                    voters = getattr(backend, "voters", None)
+                    try:
+                        hostpower.check_quorum(
+                            store,
+                            hostpower.hosts_in(store, str(params.get("guest"))),
+                            voters()
+                            if voters
+                            else [n["id"] for n in store.list("node") if n.get("voter")],
+                        )
+                    except hostpower.RebootRefused as exc:
+                        raise Untouched(exc.args[0]) from exc
                 return await backend.call(real, params)
 
             async def check(params: dict[str, Any], ctx: Context, result: dict[str, Any]) -> bool:
@@ -3379,6 +3526,13 @@ class DemoBackend:
 
 
 # --- live backend ------------------------------------------------------------
+
+
+def _failed_like(exc: BaseException, message: str) -> RuntimeError:
+    """`message` as the error of the step, keeping what `exc` had to show."""
+    if isinstance(exc, StepFailed):
+        return StepFailed(message, exc.output)
+    return RuntimeError(message)
 
 
 class LiveBackend:
@@ -4035,8 +4189,11 @@ class LiveBackend:
                 return await self._deploy_from_sandbox(wl, runner, p)
             # Never had data here: a new installation, or a failed one that is tried
             # again. A volume of its name that is not its own is not taken over.
-            never_ran = bool(p.get("fresh")) or bool(doc.get("never_held_data"))
-            if never_ran:  # saved before anything can fail: a removal has to know too
+            partly = bool(doc.get("kept_volumes"))  # an installation over them is not done
+            never_ran = bool(p.get("fresh") or doc.get("never_held_data")) or partly
+            if (
+                never_ran and not partly
+            ):  # saved before anything can fail: a removal has to know too
                 doc["never_held_data"] = True
                 await self._save_workload(doc)
             if sandbox_start(doc):
@@ -4053,9 +4210,15 @@ class LiveBackend:
             if wl.runtime in VM_RUNTIMES and not wl.guest and self.guests is not None:
                 # A VM runtime: the application goes to a guest of its own, which is made
                 # first and joins the fleet; from here it is deployed there.
-                made = await self.guests("make", {"workload": wl.id, "host": host_id})
+                made = await self.guests(
+                    "make",
+                    {"workload": wl.id, "host": host_id, "static": True,
+                     "replaces": p.get("replaces_vm")},
+                )  # fmt: skip
                 host_id = made["host"]
                 doc.update(host_id=host_id, guest=made["guest"])
+                if wl.runtime == "proxmox-vm" and wl.address:
+                    doc.update(address=None, gateway="")  # it is the machine's own now
                 await self._save_workload(doc)
                 if self.secret_access is not None:
                     # Only now has the new machine's node an application to read for.
@@ -4092,6 +4255,13 @@ class LiveBackend:
                     doc["state"] = "failed"
                     await self._save_workload(doc)
                     raise
+            if never_ran and not partly and (had := await manager.own_data(wl, runner)):
+                # Kept data taken over: from here on it counts, however this try ends.
+                doc.update(host_id=host_id, has_data=True, never_held_data=False)
+                every = {v.name for s in wl.services for v in s.volumes}
+                doc["kept_volumes"] = [] if len(had) == len(every) else had
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
             wiring: dict[str, Any] = {}
             if wl.uses and self.uses is not None:
                 # The services it uses: their address and a key of its own. A required
@@ -4169,6 +4339,10 @@ class LiveBackend:
                     message = tr(
                         "{problem}. {cause}", problem=str(message).rstrip("."), cause=explain(seen)
                     )
+                if blocked := await self._names_blocked(runner):
+                    message = tr(
+                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=blocked
+                    )
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
                 if seen is not None:
@@ -4186,6 +4360,7 @@ class LiveBackend:
             doc["pins"] = {**wl.pins, **await updates.pins(wl, runner)}
             doc["has_data"] = any(s.volumes for s in wl.services)
             doc["never_held_data"] = False  # its volumes are there, and its own
+            doc["kept_volumes"] = []
             await kept.forget(self.write, self.store, wl.id)  # the record holds it all
             if wiring:
                 await self.uses("done", wiring)
@@ -4360,7 +4535,7 @@ class LiveBackend:
             stay = tr("Its backups and passwords were left as they are.")
             return {NOTE: joined([note[NOTE], stay], " ") if NOTE in note else stay}
         if purge:
-            doc["has_data"] = False
+            doc.update(has_data=False, kept_volumes=[])
             # Its data includes its backups on your machines, wherever they are.
             await self._save_workload(doc)
             await kept.forget(self.write, self.store, wl.id)
@@ -4614,10 +4789,30 @@ class LiveBackend:
             plan = kept
         await backend.execute(plan, runner, self.vault, host_name=host.name)
 
+    async def _names_blocked(self, runner: Any) -> str:
+        """Why containers of a Proxmox host with its firewall on may not resolve names."""
+        from opstend.workloads import container_dns
+        from opstend.workloads.plan import OPSTEND
+
+        try:
+            res = await runner.run([OPSTEND, "container-dns-check"], check=False, timeout=200)
+        except Exception:  # the failure at hand is said either way
+            return ""
+        for line in res.stdout.splitlines() if res.code == 0 else []:
+            if line.startswith(container_dns.BLOCKED):
+                return tr(
+                    "The Proxmox firewall rule that lets containers resolve names could not "
+                    "be written, so names may not resolve: {reason}",
+                    reason=line.removeprefix(container_dns.BLOCKED),
+                )
+        return ""
+
     async def _start_app(self, wl: Any) -> bool:
         """Start an application again, or deploy it again where its containers are gone
         (its volumes stay). Then check it. Says whether it was deployed again."""
+        from opstend.core.models import Host
         from opstend.workloads import manager
+        from opstend.workloads.backends import publishes_on_host
         from opstend.workloads.backups import data_is_gone, missing_data
 
         if not wl.host_id or wl.host_id not in self.linux:
@@ -4630,6 +4825,9 @@ class LiveBackend:
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
+        if not publishes_on_host(wl):  # a guest made again while stopped took them along
+            host = shown(self.store, Host.model_validate(self.store.get("host", wl.host_id)))
+            await manager.forward_ports(wl, runner, wl.bind(host.address))
         failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
@@ -4737,7 +4935,7 @@ class LiveBackend:
             target = configure.reconfigured(
                 current, adapter, settings, secret_ids, p.get("subscriptions")
             )
-            return dict(await ops.configure(current, target))
+            return dict(await ops.configure(current, target, untried=_untried(p)))
         if action == "workload.egress":
             from opstend.workloads.backends.podman import PodmanBackend
             from opstend.workloads.models import NetworkPolicy
@@ -4755,7 +4953,7 @@ class LiveBackend:
                     raise
                 await self._save_workload(target.model_dump(mode="json"))
                 return {}
-            return dict(await ops.configure(current, target, way_out=network))
+            return dict(await ops.configure(current, target, way_out=network, untried=_untried(p)))
         if action == "workload.rewire":
             return await self._rewire(ops, p)
         if action == "workload.backup":
@@ -4811,6 +5009,13 @@ class LiveBackend:
         ident = str(new["id"])
         stopped = old.get("state") == "stopped"
         running = self.linux[host_id].runner
+
+        # Asked before anything is taken away: with "no" the application stays as it is.
+        if old.get("has_data") and old.get("host_id") == host_id:
+            from opstend.workloads.backups import data_is_gone, missing_data
+
+            if gone := await missing_data(Workload.model_validate(old), running):
+                raise RuntimeError(data_is_gone(gone))
 
         # Closing off has no way back to the open state: whether it was stopped at all.
         closing = back is new
@@ -4872,10 +5077,58 @@ class LiveBackend:
                 except Exception:
                     await comeback.left_to_a_person(self.write, self.store, ident)
                     log.warning("could not bring %s back", ident, exc_info=True)
-                    raise exc from None
+                    if not isinstance(exc, Exception):
+                        raise exc from None
+                    raise await self._not_taken_back(back, running, exc) from exc
             await comeback.clear(self.write, ident)
-            raise
+            if closing or not isinstance(exc, Exception):
+                raise
+            raise _failed_like(
+                exc,
+                tr(
+                    "The change failed, and {name} is as before: {error}",
+                    name=str(back.get("name") or ident),
+                    error=i18n.said(exc, 600),
+                ),
+            ) from exc
         await comeback.clear(self.write, ident)
+
+    async def _not_taken_back(
+        self, back: dict[str, Any], runner: Any, exc: Exception
+    ) -> RuntimeError:
+        """What a person reads where a change failed and going back did too: first whether
+        the application runs. It is stored with the application as well."""
+        from opstend.workloads.models import Workload
+
+        w = Workload.model_validate(back)
+        try:
+            backend = backend_for(w)
+            found = await backend.states(runner, backend.units(w), strict=True)
+            down = [n for n in backend.units(w) if not (n in found and found[n].running)]
+        except Exception as inner:
+            log.warning("whether %s runs is not known: %s", w.id, inner)
+            down = [w.name]
+        template = (
+            tr(
+                "{name} is not running now ({names}). Its definition and network rules are as "
+                "before the change. Start it on its page; its log says why if it does not come "
+                "up. The change failed because: {error}",
+                name=w.name,
+                names=", ".join(down),
+                error=i18n.said(exc, 600),
+            )
+            if down
+            else tr(
+                "The change failed, and going back did too. {name} runs; check its network "
+                "rules. The change failed because: {error}",
+                name=w.name,
+                error=i18n.said(exc, 600),
+            )
+        )
+        doc = self.store.get("workload", w.id) or back
+        state = "failed" if down else doc.get("state")
+        await self._save_workload(i18n.with_text({**doc, "state": state}, "message", template))
+        return _failed_like(exc, template)
 
     async def _rewire(self, ops: Any, p: dict[str, Any]) -> dict[str, Any]:
         """Give an application the services it uses as they are now (new address, new
@@ -4891,7 +5144,7 @@ class LiveBackend:
         )
         target = Workload.model_validate({**current.model_dump(mode="json"), **made["fields"]})
         try:
-            result = dict(await ops.configure(current, target))
+            result = dict(await ops.configure(current, target, untried=_untried(p)))
         except Exception:
             await self.uses("undo", made)
             raise
@@ -5022,14 +5275,14 @@ class LiveBackend:
     voters: Callable[[], list[str]] = staticmethod(lambda: [])  # set by the runtime
 
     async def _reboot(self, p: dict[str, Any]) -> dict[str, Any]:
-        host_id = p["host"]
+        # A Proxmox server OpsTend runs on is one machine under two identifiers.
+        host_id = Fleet(self.store).host_id(p["host"])
         under_way = hostpower.under_way(self.store, host_id, p["job"])
         if under_way is not None:  # a new leader carries the job on: wait, do not ask
             return under_way
         hostpower.check_quorum(self.store, host_id, self.voters())
-        doc = self.store.get("host", host_id) or {}
-        if doc.get("platform") == "proxmox":
-            pve, node = self._pve_node(host_id)
+        if pve_id := await self._restart_through(p["host"], host_id):
+            pve, node = self._pve_node(pve_id)
 
             async def uptime() -> str:
                 return str((await pve.get(f"/nodes/{node}/status")).get("uptime", ""))
@@ -5037,7 +5290,9 @@ class LiveBackend:
             async def command() -> Any:
                 return await pve.post(f"/nodes/{node}/status", command="reboot")
 
-            return await hostpower.start(self.store, self.write, host_id, p["job"], uptime, command)
+            return await hostpower.start(
+                self.store, self.write, host_id, p["job"], uptime, command, pve=pve_id
+            )
         machine = self.linux[host_id]
         facts = await machine.detect()
         argv = hostpower.reboot_command(facts.init, bool(p.get("anyway")))
@@ -5064,6 +5319,20 @@ class LiveBackend:
             said = packages.busy_note(exc.found, computers.window_zone(self.store))
             raise Untouched(said, {"refused_by_computer": True}) from exc
 
+    async def _restart_through(self, asked: str, host_id: str) -> str:
+        """The Proxmox node to send the restart to; "" where OpsTend there restarts its
+        computer, which refuses while packages are worked on."""
+        doc = self.store.get("host", asked) or {}
+        if doc.get("platform") != "proxmox":
+            return ""
+        if host_id != asked and host_id in self.linux and hostpower.answers(self.store, host_id):
+            try:
+                await self.linux[host_id].detect()
+                return ""
+            except Exception:  # it does not answer just now: Proxmox does it
+                log.info("no answer from %s, restarting it through Proxmox", one_line(host_id))
+        return asked
+
     def _pve_node(self, host_id: str) -> tuple[Any, str]:
         prefix, _, node = host_id.rpartition(":node:")
         adapter = self.compute.get(f"{prefix}:")
@@ -5073,34 +5342,54 @@ class LiveBackend:
 
     def _node_healthy(self, host_id: str, since: float) -> bool:
         """Its node, if any, is healthy and has reported since the reboot began."""
-        nodes = [n for n in self.store.list("node") if n.get("host_id") == host_id]
+        fleet = Fleet(self.store)
+        nodes = [
+            n for n in self.store.list("node") if fleet.host_id(str(n.get("host_id"))) == host_id
+        ]
         return all(
             n.get("state") == "healthy" and hostpower.seconds(n.get("last_seen")) > since
             for n in nodes
         )
 
-    async def _back(self, p: dict[str, Any], result: dict[str, Any]) -> bool:
-        host_id = p["host"]
+    async def _back(
+        self, p: dict[str, Any], result: dict[str, Any], last: list[str] | None = None
+    ) -> bool:
+        """Wait for a restarted machine, until the time counted from when it was restarted:
+        a leader that carries the job on waits for what is left of it."""
+        host_id = Fleet(self.store).host_id(p["host"])
         since = float((self.store.get(hostpower.KIND, host_id) or {}).get("at", 0))
-        doc = self.store.get("host", host_id) or {}
-        if doc.get("platform") == "proxmox":
-            pve, node = self._pve_node(host_id)
+        left = self.reboot_patience
+        if since:
+            left = max(since + self.reboot_patience - time.time(), 0.0)
+        healthy = lambda: self._node_healthy(host_id, since)  # noqa: E731
+        if pve_id := result.get("pve"):
+            pve, node = self._pve_node(pve_id)
             before = float(result["before"] or 0)
 
             async def now() -> str | None:
                 up = float((await pve.get(f"/nodes/{node}/status")).get("uptime", 0))
                 return "rebooted" if up < before else None
 
-            return await hostpower.wait_until_back(
-                now, "", lambda: self._node_healthy(host_id, since), self.reboot_patience
-            )
+            return await hostpower.wait_until_back(now, "", healthy, left, last=last)
         runner = self.linux[host_id].runner
         return await hostpower.wait_until_back(
-            lambda: hostpower.boot_id(runner),
-            result["before"],
-            lambda: self._node_healthy(host_id, since),
-            self.reboot_patience,
+            lambda: hostpower.boot_id(runner), result["before"], healthy, left, last=last
         )
+
+    async def _restarted(self, p: dict[str, Any], result: dict[str, Any]) -> bool:
+        """`_back` for a restart that is a job of its own: it says on the job what it waits
+        for and until when, and why it is not done."""
+        host_id = Fleet(self.store).host_id(p["host"])
+        record = self.store.get(hostpower.KIND, host_id) or {}
+        at = float(record.get("at") or time.time()) + self.reboot_patience
+        until = datetime.fromtimestamp(at, computers.window_zone(self.store)).strftime("%H:%M")
+        name = name_of(self.store, host_id)
+        if record.get("job") and self.progress is not None:
+            await self.progress(record["job"], hostpower.waiting_note(name, until))
+        last: list[str] = []
+        if await self._back(p, result, last):
+            return True
+        raise Explained(hostpower.missed_note(last[-1], name, until))
 
     reboot_patience = hostpower.PATIENCE
     vote_patience = 180.0  # how long a controller may take to hand over its vote
@@ -5109,7 +5398,7 @@ class LiveBackend:
 
     async def verify(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> bool:
         if action == "host.reboot":
-            return await self._back(p, result)
+            return await self._restarted(p, result)
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
         if action in ENTRY_ACTIONS:

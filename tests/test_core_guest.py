@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -262,3 +263,219 @@ def test_a_gateway_that_answers_no_ping_does_not_hold_up_a_container(
     ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state", run=run)
     st = {"vmid": 100, "gateway": "10.0.0.1", "host_address": "10.0.0.2"}
     assert cg._up(ctx, st) is up
+
+
+def test_the_containers_own_folder_is_open_to_the_user_pct_unpacks_as(tmp_path: Path):
+    from opstend.proxmox import pct
+
+    left = tmp_path / "9771"
+    before = os.umask(0o077)
+    try:
+        left.mkdir()
+        with pct.open_to_guest(tmp_path, 9771):
+            (tmp_path / "made").mkdir()
+    finally:
+        os.umask(before)
+    assert left.stat().st_mode & 0o777 == 0o755
+    assert (tmp_path / "made").stat().st_mode & 0o777 == 0o755
+
+
+def _made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> list[str]:
+    """`create` with everything on the server stood in for; returns what was written or run."""
+    did: list[str] = []
+    net = {"bridge": "vmbr0", "gateway": "10.0.0.1", "host": "10.0.0.5"}
+    for name, value in (
+        ("host_network", lambda ctx, bridge: net),
+        ("old_facts", lambda ctx: {}),
+        ("data_size_gb", lambda facts: 8),
+        ("rootdir_storage", lambda *a: "local"),
+        ("template_name", lambda *a: ("local", "local:vztmpl/debian.tar.zst")),
+        ("pick_vmid", lambda ctx, req: 9771),
+        ("free_address", lambda ctx, n: "10.0.0.9/24"),
+        ("own_wheel", lambda ctx: tmp_path / "opstend.whl"),
+        ("own_version", lambda ctx: "1.0.0"),
+        ("installer", lambda: b""),
+        ("ensure_pool", lambda ctx: None),
+        ("_wait", lambda *a: None),
+        ("_name_servers", lambda *a: None),
+        ("push", lambda *a: None),
+        ("gexec", lambda *a, **k: ""),
+        ("ensure_sweeper", lambda ctx: None),
+        ("_write", lambda path, *a: did.append(str(path))),
+    ):
+        monkeypatch.setattr(cg, name, value)
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path, lxc_dir=tmp_path,
+        run=lambda argv, **_: did.append(" ".join(argv)) or "",
+    )  # fmt: skip
+    cg.create(ctx, cg.Request(action="create", mode=mode))
+    return did
+
+
+def test_a_new_opstend_takes_no_address_of_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """With a forward, the server could not join: its address led back into the guest, and
+    OpsTend saved nothing any more."""
+    did = _made(tmp_path, monkeypatch, "new")
+    assert any(d.startswith("pct create 9771") for d in did)
+    assert not any("nft" in d or "forward" in d for d in did)
+
+
+@pytest.mark.parametrize("mode", ["new", "move"])
+def test_the_forward_is_only_applied_again_after_a_move(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+):
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path / "state")
+    ctx.state.mkdir()
+    cg.save(ctx, {"id": "a1b2c3d4e5f6", "state": "confirmed", "mode": mode})
+    done: list[str] = []
+    monkeypatch.setattr(cg, "apply_forward", lambda *a: done.append("apply"))
+    monkeypatch.setattr(cg, "drop_forward", lambda *a: done.append("drop"))
+    cg.handle(cg.Request(action="forward", id="a1b2c3d4e5f6"), ctx)
+    assert done == ["drop" if mode == "new" else "apply"]
+
+
+def test_a_move_forwards_the_old_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    done: list[str] = []
+    monkeypatch.setattr(cg, "read_config", lambda lay: {})
+    monkeypatch.setattr(cg, "old_run", lambda *a, **k: "")
+    monkeypatch.setattr(cg, "_fill_container", lambda *a: None)
+    monkeypatch.setattr(cg, "gexec", lambda *a, **k: "")
+    monkeypatch.setattr(cg, "apply_forward", lambda *a: done.append("apply"))
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path), state=tmp_path, run=lambda argv, **_: "",
+        command="opstend",
+    )  # fmt: skip
+    st = {"id": "a1b2c3d4e5f6", "address": "10.0.0.9", "host_address": "10.0.0.5", "name": "c"}
+    cg._move(ctx, st)
+    assert done == ["apply"]
+
+
+@pytest.mark.parametrize(("mode", "proposed"), [("new", "10.0.0.9/24"), ("move", "")])
+def test_the_probe_names_the_address_a_new_guest_would_get(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, proposed: str
+):
+    for name, value in (
+        ("host_network", lambda ctx, bridge: {"bridge": "vmbr0", "gateway": "10.0.0.1"}),
+        ("old_facts", lambda ctx: {}),
+        ("data_size_gb", lambda facts: 8),
+        ("rootdir_storage", lambda *a: "local"),
+        ("node", lambda ctx: "pve"),
+        ("storages", lambda ctx: []),
+        ("own_version", lambda ctx: "1.0.0"),
+        ("all_moves", lambda ctx: []),
+        ("free_address", lambda ctx, net: "10.0.0.9/24"),
+    ):
+        monkeypatch.setattr(cg, name, value)
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path)
+    found = cg.probe(ctx, cg.Request(action="probe", mode=mode))
+    assert found["proposed_address"] == proposed
+    # an address typed in its place needs the gateway too
+    assert found["proposed_gateway"] == "10.0.0.1"
+
+
+@pytest.mark.parametrize("taken", ["10.0.0.1", "10.0.0.5", "10.0.0.7", "10.0.0.8"])
+def test_a_typed_address_that_is_in_use_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, taken: str
+):
+    """The gateway, this server, a guest's own setting, and whatever answers a ping."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: {"10.0.0.7"})
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path),
+        state=tmp_path,
+        run=lambda argv, **_: "1 received" if argv[-1] == "10.0.0.8" else "0 received",
+    )
+    net = {"host": "10.0.0.5", "gateway": "10.0.0.1", "prefix": 24}
+    with pytest.raises(cg.Refused, match="already in use"):
+        cg.check_free(ctx, net, f"{taken}/24")
+    cg.check_free(ctx, net, "10.0.0.9/24")
+
+
+def _lan(tmp_path: Path, neighbours: dict[str, str], flushed: list[str]) -> Any:
+    """A bridge whose machines answer ARP but no ping (a firewall), with `neighbours`."""
+
+    def run(argv: list[str], **_: object) -> str:
+        if argv[:3] == ["ip", "neigh", "flush"]:
+            flushed.append(argv[4])
+            return ""
+        if argv[:4] == ["ip", "-j", "neigh", "show"]:
+            mac = neighbours.get(argv[5])
+            state = ["REACHABLE"] if mac else ["FAILED"]
+            return json.dumps([{"dst": argv[5], "lladdr": mac, "state": state}])
+        return "0 received"
+
+    return cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, run=run)
+
+
+LAN = {"bridge": "vmbr0", "host": "10.0.0.5", "gateway": "10.0.0.1", "prefix": 24}
+
+
+def test_a_machine_that_answers_no_ping_has_its_address_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """#1018: a firewall drops the ping, ARP is still answered."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    flushed: list[str] = []
+    ctx = _lan(tmp_path, {"10.0.0.6": "bc:24:11:00:00:06", "10.0.0.1": "02:00:00:00:00:01"},
+               flushed)  # fmt: skip
+    with pytest.raises(cg.Refused, match="already in use"):
+        cg.check_free(ctx, LAN, "10.0.0.6/24")
+    assert cg.free_address(ctx, LAN) == "10.0.0.7/24"
+    # What was remembered of a machine that is gone does not count: it is asked anew.
+    assert "10.0.0.7" in flushed
+
+
+def test_a_router_answering_for_others_takes_no_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    router = "02:00:00:00:00:01"
+    ctx = _lan(tmp_path, {"10.0.0.6": router, "10.0.0.1": router}, [])
+    cg.check_free(ctx, LAN, "10.0.0.6/24")
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("10.0.1.50/24", "gateway 10.0.0.1 is not in its network"),
+        ("10.0.0.50/28", "gateway 10.0.0.1 is not in its network"),
+        ("10.0.0.0/24", "not of one machine"),
+        ("10.0.0.255/24", "not of one machine"),
+    ],
+)
+def test_a_typed_address_that_cannot_work_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, said: str
+):
+    """The likeliest typo is another network or prefix: minutes of waiting otherwise."""
+    monkeypatch.setattr(cg, "guest_addresses", lambda ctx: set())
+    ctx = cg.Ctx(layout=cg.Layout(root=tmp_path), state=tmp_path, run=lambda argv, **_: "")
+    net = {"host": "10.0.0.20", "gateway": "10.0.0.1", "prefix": 24}
+    with pytest.raises(cg.Refused, match=said) as refused:
+        cg.check_free(ctx, net, typed)
+    assert "10.0.0.20/24" in str(refused.value)  # an example that would work
+
+
+@pytest.mark.parametrize(("typed", "problem"), [("10.0.1.50/24", True), ("10.0.0.50/24", False)])
+def test_the_probe_judges_a_typed_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, typed: str, problem: bool
+):
+    net = {"bridge": "vmbr0", "gateway": "10.0.0.1", "host": "10.0.0.5", "prefix": 24}
+    for name, value in (
+        ("host_network", lambda ctx, bridge: net),
+        ("old_facts", lambda ctx: {}),
+        ("data_size_gb", lambda facts: 8),
+        ("rootdir_storage", lambda *a: "local"),
+        ("node", lambda ctx: "pve"),
+        ("storages", lambda ctx: []),
+        ("own_version", lambda ctx: "1.0.0"),
+        ("all_moves", lambda ctx: []),
+        ("free_address", lambda ctx, net: "10.0.0.9/24"),
+        ("guest_addresses", lambda ctx: set()),
+    ):
+        monkeypatch.setattr(cg, name, value)
+    ctx = cg.Ctx(
+        layout=cg.Layout(root=tmp_path), state=tmp_path, pve=tmp_path, run=lambda argv, **_: ""
+    )
+    asked = cg.Request(action="probe", mode="new", address=typed, gateway="10.0.0.1")
+    assert bool(cg.probe(ctx, asked)["address_problem"]) is problem

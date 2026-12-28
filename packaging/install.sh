@@ -36,6 +36,8 @@ SERVICE="yes"
 APPLY=""
 STAGE="no"
 CORE=""
+GUEST_ADDRESS=""                    # Proxmox: the address of OpsTend's guest, like 192.168.1.50/24
+SERVER="ask"                        # Proxmox with OpsTend in a guest: this server joins too
 LOSE="no"
 
 say() { printf '\033[1;36mopstend\033[0m %s\n' "$*"; }
@@ -56,12 +58,17 @@ while [ $# -gt 0 ]; do
     --stage) STAGE="yes"; shift ;;              # set everything up but do not start the services
     --lose-newer-settings) LOSE="yes"; shift ;;
     --core) CORE="$2"; shift 2 ;;               # on Proxmox: guest (own container, default), vm (own VM) or host
+    --guest-address) GUEST_ADDRESS="$2"; shift 2 ;;
+    --no-server) SERVER="no"; shift ;;          # with a guest of its own: leave this server out
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) die "unknown option $1" ;;
   esac
 done
 
 [ "$(id -u)" = "0" ] || die "run as root (sudo sh install.sh)"
+# Proxmox VE, installed from its own image, has no sudo: then the hints go without it.
+AS_ROOT=""
+if command -v sudo >/dev/null 2>&1; then AS_ROOT="sudo "; fi
 [ -z "$APPLY" ] || [ -r "$APPLY" ] || die "cannot read $APPLY"
 
 case "$(uname -m)" in
@@ -131,7 +138,7 @@ fetch() {
   url="$1"; dest="$2"; shown="${url%%\?*}"
   for pause in 5 15 0; do
     rm -f "$dest.part"
-    answer="$(curl -sSL --connect-timeout 20 -o "$dest.part" -w '%{http_code} %{url_effective}' "$url" 2>/dev/null)" && rc=0 || rc=$?
+    answer="$(curl -sSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$dest.part" -w '%{http_code} %{url_effective}' "$url" 2>/dev/null)" && rc=0 || rc=$?
     code="${answer%% *}"; FETCHED="${answer#* }"
     if [ "$rc" = 0 ] && [ "$code" = 200 ]; then mv -f "$dest.part" "$dest"; return 0; fi
     rm -f "$dest.part"
@@ -397,6 +404,21 @@ if [ -z "$JOIN" ] && [ -z "$APPLY" ] && [ "$STAGE" = "no" ] && [ "$INIT" = "syst
   esac
 fi
 
+# This server already has a new OpsTend in a guest: then no OpsTend of its own starts here.
+CARRIED="no"
+CORE_STATE="/var/lib/opstend-core-guest"
+for f in "$CORE_STATE"/*.json; do
+  [ -f "$f" ] || continue
+  grep -q '"mode": *"new"' "$f" && grep -q '"state": *"running"' "$f" && CARRIED="yes"
+done
+if [ "$CARRIED" = "yes" ] && { [ -n "$JOIN" ] || [ -n "$APPLY" ] || [ "$STAGE" = "yes" ] \
+     || [ -e "$DATA/cluster/node.crt" ]; }; then
+  CARRIED="member"   # it is or becomes a node the usual way; only the forward is in its way
+fi
+[ "$CARRIED" != "yes" ] || say "OpsTend already runs in a guest of its own on this server. This run removes a
+  forward of this server's ports left from earlier, updates OpsTend in the guest, and adds
+  this server to its fleet."
+
 if ! id opstend >/dev/null 2>&1; then
   if need useradd; then useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin opstend
   else adduser -S -D -H -h "$DATA" -s /sbin/nologin opstend; addgroup -S opstend 2>/dev/null || true; fi
@@ -419,7 +441,9 @@ for pair in $LABELS; do
   case "$key$value" in *[!A-Za-z0-9._-]*) die "invalid --label $pair" ;; esac
   LABEL_YAML="$LABEL_YAML${LABEL_YAML:+, }$key: \"$value\""
 done
+WROTE_CONF=no
 if [ ! -f "$CONF/opstend.yaml" ]; then
+  WROTE_CONF=yes
   cat > "$CONF/opstend.yaml" <<YAML
 node:
   id: node-$NAME
@@ -468,8 +492,8 @@ if [ "$INIT" = "systemd" ]; then
   systemctl daemon-reload
   # Enabled, then started once: a new install starts each unit a single time, an update
   # restarts them on the new release.
-  if [ "$GUEST" = "yes" ]; then
-    # only the agent here; the controller is made in its container below
+  if [ "$GUEST" = "yes" ] || [ "$CARRIED" = "yes" ]; then
+    # only the agent here; the controller is in its container
     systemctl enable -q opstend-agent.service
     systemctl restart opstend-agent.service
   else
@@ -488,18 +512,137 @@ if [ "$STAGE" = "yes" ]; then
   exit 0
 fi
 
+OWN_COMMAND="/opt/opstend/current/bin/opstend"
+core_guest() { printf '%s' "$1" | "$PREFIX/current/bin/opstend" core-guest; }
+field() { "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$1"; }
+
+# This server joins the OpsTend in its guest, unless the person says no.
+join_server() {
+  if [ "$SERVER" = "ask" ]; then
+    say "OpsTend also adds this server to its fleet: its agent runs here as root. The store"
+    say "for passwords (OpenBao) and applications need it. --no-server leaves the server out."
+    if [ -r /dev/tty ] && [ -t 2 ]; then
+      printf 'Add this server? [Y/n] ' >&2
+      ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+      case "$ans" in n|N|no|No) SERVER="no" ;; esac
+    fi
+  fi
+  if [ "$SERVER" = "no" ]; then
+    say "this server was left out. OpsTend works, but it has no place for its password store"
+    say "and cannot run applications on this server or make Proxmox guests until you add it"
+    say "(run this installer again and answer yes)."
+    return 0
+  fi
+  say "adding this server to the fleet (a minute or two)"
+  if JOINED="$(core_guest '{"action":"join-server"}')"; then
+    if [ "$(printf '%s' "$JOINED" | field joined)" = "True" ]; then
+      say "this server is part of the fleet; OpsTend adds its Proxmox VE by itself."
+    else
+      say "this server has its code, but OpsTend has not heard from it as part of the fleet yet."
+      say "Look under Hosts in a few minutes."
+    fi
+  else
+    say "this server COULD NOT JOIN. The reason is in the line above. OpsTend keeps working;"
+    say "run this installer again to try once more."
+  fi
+}
+
+if [ "$CARRIED" != "no" ]; then
+  if ANSWER="$(core_guest '{"action":"repair"}')"; then
+    say "no port of this server is forwarded to OpsTend's guest"
+    [ "$(printf '%s' "$ANSWER" | field updated)" != "True" ] || say "OpsTend in its guest is updated"
+    [ "$CARRIED" != "yes" ] || join_server
+    ADDR_OF_GUEST="$(printf '%s' "$ANSWER" | field address)"
+    [ "$CARRIED" != "yes" ] || { say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"; exit 0; }
+  else
+    say "OpsTend's guest COULD NOT BE BROUGHT UP TO DATE. The reason is in the line above;"
+    say "run this installer again once it is gone."
+    [ "$CARRIED" != "yes" ] || exit 1
+  fi
+fi
+
+# The address of the guest is said, and can be changed, before anything is made: it is set
+# fixed, so a router that hands it out by DHCP would give it away a second time.
+valid_address() {
+  "$REL/bin/python" -I -c 'import ipaddress, sys
+text = sys.argv[1]
+face = ipaddress.IPv4Interface(text)
+sys.exit(not ("/" in text and face.ip.is_private and face.network.prefixlen <= 30))' "$1" 2>/dev/null
+}
+
+# Why this address cannot be the guest's; nothing when it can.
+address_problem() {
+  if ! valid_address "$1"; then
+    printf '%s' "$1 is not a private address with its prefix; it looks like 192.168.1.50/24"
+    return 0
+  fi
+  core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\",\"address\":\"$1\",\"gateway\":\"$GUEST_GATEWAY\"}" \
+    | field address_problem
+}
+
+ask_address() {
+  FOUND=""; GUEST_GATEWAY=""
+  if PROBE="$(core_guest "{\"action\":\"probe\",\"mode\":\"new\",\"kind\":\"$GUESTKIND\"}")"; then
+    FOUND="$(printf '%s' "$PROBE" | field proposed_address)"
+    GUEST_GATEWAY="$(printf '%s' "$PROBE" | field proposed_gateway)"
+  fi
+  TYPED="$GUEST_ADDRESS"
+  if [ -n "$TYPED" ]; then
+    WRONG="$(address_problem "$TYPED")" || WRONG=""
+    [ -n "$WRONG" ] || return 0
+    say "$WRONG"
+  else
+    [ -n "$FOUND" ] || return 0   # making it says what is wrong
+    say "OpsTend's $GUESTKIND gets the fixed address $FOUND (free now). Pick one your router"
+    say "does not hand out by itself; --guest-address sets it without this question."
+  fi
+  if [ ! -r /dev/tty ] || [ ! -t 2 ]; then
+    if [ -z "$TYPED" ]; then GUEST_ADDRESS="$FOUND"; return 0; fi
+    # as with a no below: nothing of this run stays, the next one offers the guest again
+    [ "$WROTE_CONF" != "yes" ] || rm -f "$CONF/opstend.yaml"
+    die "nothing is set up. Give --guest-address another address."
+  fi
+  while :; do
+    printf 'Press Enter to take %s, or type another address (like 192.168.1.50/24): ' "${FOUND:-the proposed one}" >&2
+    ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+    [ -n "$ans" ] || { GUEST_ADDRESS="$FOUND"; return 0; }
+    WRONG="$(address_problem "$ans")" || WRONG=""
+    [ -n "$WRONG" ] || { GUEST_ADDRESS="$ans"; return 0; }
+    say "$WRONG"
+  done
+}
+
+# A guest that could not be made: the server is only taken instead when the person agrees.
+instead_on_server() {
+  [ -r /dev/tty ] && [ -t 2 ] || return 0   # nobody to ask: as before, on the server
+  printf 'Set OpsTend up directly on this server instead? [y/N] ' >&2
+  ans=""; read -r ans </dev/tty 2>/dev/null || ans=""
+  case "$ans" in y|Y|yes|Yes) return 0 ;; esac
+  # nothing of this run's settings stays, so that running it again offers the guest again
+  [ "$WROTE_CONF" != "yes" ] || rm -f "$CONF/opstend.yaml"
+  return 1
+}
+
 if [ "$GUEST" = "yes" ]; then
+  ask_address
   say "making OpsTend's own $GUESTKIND (a few minutes)"
-  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s"}' "$GUESTKIND" "${SITE:-default}" \
+  if ANSWER="$(printf '{"action":"create","mode":"new","kind":"%s","site":"%s","address":"%s","gateway":"%s"}' \
+      "$GUESTKIND" "${SITE:-default}" "${GUEST_ADDRESS:-auto}" "$GUEST_GATEWAY" \
       | "$PREFIX/current/bin/opstend" core-guest)"; then
-    URL="$(printf '%s' "$ANSWER" | "$REL/bin/python" -I -c 'import json, sys; print(json.load(sys.stdin).get("url", ""))')"
+    URL="$(printf '%s' "$ANSWER" | field url)"
     say "ready. OpsTend runs in its own $GUESTKIND; the controller is not on this server."
-    say "Open this link to set it up (the old address of this server forwards to it too):"
+    join_server
+    say "Open this link to set it up. OpsTend has an address of its own, the one in the link,"
+    say "not the address of this server:"
     printf '\n    %s\n\n' "$URL"
-    say "This server is not part of OpsTend yet: add it under Hosts after the setup."
+    say "certificate SHA-256:  $(printf '%s' "$ANSWER" | field certificate_sha256)"
+    say "compare it with what the browser shows in its warning."
+    [ "$GUESTKIND" != "container" ] \
+      || say "the setup code again: pct exec $(printf '%s' "$ANSWER" | field vmid) -- $OWN_COMMAND setup-code"
     exit 0
   fi
   say "the $GUESTKIND COULD NOT BE MADE. The reason is in the line above."
+  instead_on_server || die "nothing is set up. Run this installer again once the reason is gone."
   say "OpsTend is set up directly on this server instead: its web app, data and keys are"
   say "here, not in a $GUESTKIND of their own. You can move it into one later, once the"
   say "reason is gone; the documentation says how (\"OpsTend in its own container\")."
@@ -520,7 +663,7 @@ if [ "$ok" != "yes" ]; then
     ln -sfn "$PREV" "$PREFIX/current.new" && mv -T "$PREFIX/current.new" "$PREFIX/current"
     [ "$INIT" = "systemd" ] && systemctl restart opstend.service || rc-service opstend restart
   fi
-  die "OpsTend did not answer on port 8443; see the service log (not set up yet? sudo $PREFIX/current/bin/opstend setup-code shows the code)"
+  die "OpsTend did not answer on port 8443; see the service log (not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code)"
 fi
 
 URL="https://${ADDR:-$(hostname)}:8443"
@@ -541,9 +684,12 @@ if [ "$FRESH" = yes ]; then
   FP="$("$REL/bin/python" -c 'import hashlib, ssl; print(":".join(f"{b:02X}" for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(open("/etc/opstend/tls.crt").read())).digest()))')"
   say "ready. Open this link to set it up (new, or connected to your existing OpsTend):"
   printf '\n    %s/#/setup?code=%s\n\n' "$URL" "$CODE"
-  say "setup code:           $CODE   (again: sudo $PREFIX/current/bin/opstend setup-code)"
+  say "setup code:           $CODE   (again: ${AS_ROOT}$PREFIX/current/bin/opstend setup-code)"
   say "certificate SHA-256:  $FP"
+elif [ "$CARRIED" = "member" ] && [ -z "$JOIN" ] && [ -n "${ADDR_OF_GUEST:-}" ]; then
+  # A member of the OpsTend in this server's guest: that address is the one to open.
+  say "ready. OpsTend is at https://$ADDR_OF_GUEST:8443"
 else
   say "ready: $URL"
-  [ "$FRESH" != unknown ] || say "not set up yet? sudo $PREFIX/current/bin/opstend setup-code shows the code"
+  [ "$FRESH" != unknown ] || say "not set up yet? ${AS_ROOT}$PREFIX/current/bin/opstend setup-code shows the code"
 fi

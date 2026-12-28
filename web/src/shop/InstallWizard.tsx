@@ -43,7 +43,6 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const { data: existing } = useData<Workload[]>("/api/workloads", []);
   // Data kept of a removed application: installing under its name takes it up again (`?kept=`).
   const { data: keptData } = useData<Kept[]>("/api/kept-data", ["workload"]);
-  const [address, setAddress] = useState("");
   // A virtual machine no record points at, which a person asked to take up with its data.
   const [machine, setMachine] = useState("");
   // Settings taken from a subscription: which entry each service uses (`subscriptions` of the request).
@@ -65,6 +64,12 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
   const [host, setHost] = useState<string | null>(assessedHost);
   const [runtime, setRuntime] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  // A fixed address of a virtual machine. What runs it is kept from the last answer, so that the
+  // fields stay while a half-typed address is refused.
+  const [address, setAddress] = useState("");
+  const [gateway, setGateway] = useState("");
+  const [answered, setAnswered] = useState("");
+  const asVm = (runtime ?? answered) === "proxmox-vm";
   const [read, setRead] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // After the start the list is back: the tile shows the way of the job (#473).
@@ -104,8 +109,9 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
       adapter: adapterId, id, name, settings: keep(settings), secrets: keep(secrets), resources, devices, network, connections, environment, host, assessment, pending: wantsPending, runtime,
       ...(services.size && subs ? { subscriptions: bound } : {}),
       ...(machine ? { machine } : {}),
+      ...(asVm && address.trim() ? { address: address.trim(), gateway: gateway.trim() } : {}),
     };
-  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, old, address, machine]);
+  }, [adapterId, adapter, id, name, settings, secrets, resources, devices, network, connections, environment, host, assessment, wantsPending, runtime, services, subs, bound, old, asVm, address, gateway, machine]);
 
   useEffect(() => {
     if (step < ids.indexOf("where")) return;
@@ -113,7 +119,7 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
     let current = true;
     const timer = window.setTimeout(() => {
       api.post<Preview>("/api/workloads/preview", { ...request, secrets: {} }).then(
-        (p) => { if (current) { setPreview(p); setError(null); } },
+        (p) => { if (current) { setPreview(p); setError(null); setAnswered(p.runtime ?? ""); } },
         (e) => { if (current) { setPreview(null); setError(String(e.message)); } });
     }, 250);
     return () => { current = false; window.clearTimeout(timer); };
@@ -246,7 +252,8 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
         </div>
       )}
       {cur === "where" && !old && <Where preview={preview} error={error} host={host} setHost={setHost} assessedHost={assessedHost} onRead={() => setRead((n) => n + 1)}
-        name={name} environment={environment} setEnvironment={setEnvironment} ready={ready} taken={sandboxTaken ? taken : null} runtime={runtime} setRuntime={setRuntime} existing={existing ?? []} />}
+        name={name} environment={environment} setEnvironment={setEnvironment} ready={ready} taken={sandboxTaken ? taken : null} runtime={runtime} setRuntime={setRuntime} existing={existing ?? []}
+        fixed={asVm ? { address, setAddress, gateway, setGateway } : null} />}
 
       {cur === "check" && (preview
         ? <Check preview={preview} name={name} services={services} subs={subs ?? null} bound={bound} />
@@ -266,10 +273,11 @@ export function InstallWizard({ adapterId, shop }: { adapterId: string; shop?: S
 }
 
 /** Where and how: the choice, and the chosen host drawn with what runs on it. */
-function Where({ preview, error, host, setHost, assessedHost, onRead, name, environment, setEnvironment, ready, taken, runtime, setRuntime, existing }: {
+function Where({ preview, error, host, setHost, assessedHost, onRead, name, environment, setEnvironment, ready, taken, runtime, setRuntime, existing, fixed }: {
   preview: Preview | null; error: string | null; host: string | null; setHost: (h: string) => void; assessedHost: string | null; onRead: () => void;
   name: string; environment: "sandbox" | "production"; setEnvironment: (e: "sandbox" | "production") => void; ready: boolean; taken: string | null;
   runtime: string | null; setRuntime: (r: string) => void; existing: Workload[];
+  fixed: { address: string; setAddress: (v: string) => void; gateway: string; setGateway: (v: string) => void } | null;
 }) {
   const t = useT();
   const chosen = preview?.candidates.find((c) => c.host_id === (host ?? preview.host));
@@ -291,6 +299,12 @@ function Where({ preview, error, host, setHost, assessedHost, onRead, name, envi
               <Choice id="install/runtime" name={t("Runs as")} look="list" field="runtime" value={runtime ?? (preview.runtime || "podman")} onChange={setRuntime}
                 options={Object.entries(preview.runtimes).map(([key, why]) => ({ value: key, name: RUNTIME_NAMES[key] ? t(RUNTIME_NAMES[key]) : key, disabled: !!why, help: why || (RUNTIME_HELP[key] ? t(RUNTIME_HELP[key]) : undefined) }))} />
             )}
+            {fixed && <>
+              <Field id="install/address" name={t("Fixed address of the virtual machine")} help={t("Empty: your network hands one out (DHCP). Else with its prefix, such as 192.168.1.50/24.")}
+                field="vm-address" mono value={fixed.address} onChange={fixed.setAddress} maxLength={18} />
+              {fixed.address.trim() && <Field id="install/gateway" name={t("Gateway of this address")} help={t("Empty: the same as the server's.")}
+                field="vm-gateway" mono value={fixed.gateway} onChange={fixed.setGateway} maxLength={15} />}
+            </>}
           </div>
         </Section>
         <Section id="install/hosts" name={t("Where")} sub={t("Hosts are ranked by what is not yet promised to applications, and by the requested devices. A host can be idle and still have little left: what applications were promised is held for them.")}>

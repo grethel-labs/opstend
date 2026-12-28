@@ -14,8 +14,10 @@ forward of the old address, and removing what is left.
 - `cutover`: move the running controller into the container, with a way back that the
   host holds (below). Returns at once; the work runs on the host, not in the controller
   that is being moved.
-- `status`, `back` (go back to the old controller), `remove`, `cleanup` (delete the old
-  copy once the hold time has passed, or now), `forward` (apply the forward again).
+- `join-server` (a new installation: this server joins as a managed node), `repair` (bring
+  an earlier new installation up to that), `status`, `back` (go back to the old controller), `remove`, `cleanup` (delete the old
+  copy once the hold time has passed, or now), `forward` (apply the forward again; after a
+  new installation there is none, and one left there is removed).
 
 The way back works like "commit confirmed" on a router. Before the controller is
 stopped, a timer is set on the host. The host itself asks the new controller, every few
@@ -62,7 +64,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, f
 
 from opstend import i18n, start_pause
 from opstend.proxmox import directory_vm as shared
-from opstend.proxmox import guest_vm
+from opstend.proxmox import guest_vm, pct
 from opstend.workloads.backends import vm as vm_backend
 
 PVE = Path("/etc/pve")
@@ -131,7 +133,18 @@ class Layout:
 class Request(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    action: Literal["probe", "create", "cutover", "status", "back", "remove", "cleanup", "forward"]
+    action: Literal[
+        "probe",
+        "create",
+        "cutover",
+        "status",
+        "back",
+        "remove",
+        "cleanup",
+        "forward",
+        "join-server",
+        "repair",
+    ]
     id: str = ""
     mode: Literal["move", "new"] = "move"
     kind: Literal["container", "vm"] = "container"
@@ -309,6 +322,7 @@ class Ctx:
     # (url, nonce) -> the answer of the new controller (or None)
     ask: Callable[[str, str], dict[str, Any] | None] = _ask
     pve: Path = PVE
+    lxc_dir: Path = Path("/var/lib/lxc")
     command: str = ""  # what a timer starts; empty: this program
 
 
@@ -563,9 +577,62 @@ def guest_addresses(ctx: Ctx) -> set[str]:
     return found
 
 
+def _answers(ctx: Ctx, ip: str, net: dict[str, Any]) -> bool:
+    """Whether a machine has this address now. One behind a firewall answers no ping but
+    still answers ARP (#1018): what is remembered is dropped, the ping asks again, and the
+    neighbour table of the bridge says who answered."""
+    bridge = str(net.get("bridge") or "")
+    if bridge:
+        ctx.run(["ip", "neigh", "flush", "to", ip, "dev", bridge], check=False)
+    if "1 received" in ctx.run(["ping", "-c", "1", "-W", "1", ip], check=False):
+        return True
+    if not bridge:
+        return False
+    mac = _neighbour(ctx, ip, bridge)
+    # A router that answers ARP for others (proxy ARP) is nobody who has the address.
+    return bool(mac) and mac != _neighbour(ctx, str(net.get("gateway") or ""), bridge)
+
+
+def _neighbour(ctx: Ctx, ip: str, bridge: str) -> str:
+    """The hardware address that answered for `ip`; "" for none."""
+    if not ip:
+        return ""
+    said = ctx.run(["ip", "-j", "neigh", "show", "to", ip, "dev", bridge], check=False)
+    try:
+        entries = json.loads(said or "[]")
+    except ValueError:
+        return ""
+    return next(
+        (
+            str(e["lladdr"])
+            for e in entries
+            if e.get("lladdr") and not {"FAILED", "INCOMPLETE"} & set(e.get("state") or [])
+        ),
+        "",
+    )
+
+
+def check_free(ctx: Ctx, net: dict[str, Any], address: str) -> None:
+    """An address somebody typed: two machines with one address would break both."""
+    face = ipaddress.IPv4Interface(address)
+    ip, own = str(face.ip), f"{net['host']}/{net['prefix']}"
+    if net["gateway"] and ipaddress.IPv4Address(net["gateway"]) not in face.network:
+        raise Refused(
+            f"{address} cannot work: your gateway {net['gateway']} is not in its network. "
+            f"This server has {own}; take a free address like it"
+        )
+    if face.ip in (face.network.network_address, face.network.broadcast_address):
+        raise Refused(
+            f"{address} is the address of the whole network, not of one machine. "
+            f"This server has {own}; take a free address like it"
+        )
+    if ip in guest_addresses(ctx) | {net["host"], net["gateway"]} or _answers(ctx, ip, net):
+        raise Refused(f"the address {ip} is already in use; choose another one")
+
+
 def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
     """The first address after the host's own that nobody uses: not in a guest's settings
-    and not answering a ping."""
+    and not answering a ping or ARP."""
     iface = ipaddress.IPv4Interface(f"{net['host']}/{net['prefix']}")
     taken = guest_addresses(ctx) | {net["host"], net["gateway"]}
     tried = 0
@@ -575,7 +642,7 @@ def free_address(ctx: Ctx, net: dict[str, Any]) -> str:
         tried += 1
         if tried > 60:
             break
-        if ctx.run(["ping", "-c", "1", "-W", "1", str(ip)], check=False).count("1 received"):
+        if _answers(ctx, str(ip), net):
             continue
         return f"{ip}/{net['prefix']}"
     raise Refused("no free address was found next to this server's own; name one")
@@ -663,7 +730,22 @@ def probe(ctx: Ctx, req: Request) -> dict[str, Any]:
             store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
     except Refused as exc:
         problem = i18n.said(exc)
+    proposed = ""
+    if req.mode == "new":  # the installer says it, and asks, before anything is made
+        try:
+            proposed = free_address(ctx, net)
+        except Refused as exc:
+            problem = problem or i18n.said(exc)
+    wrong = ""
+    if req.mode == "new" and req.address != "auto":  # what the person typed, before making it
+        try:
+            check_free(ctx, {**net, "gateway": req.gateway}, req.address)
+        except Refused as exc:
+            wrong = i18n.said(exc)
     return {
+        "address_problem": wrong,
+        "proposed_address": proposed,
+        "proposed_gateway": str(net.get("gateway") or ""),
         "pve": ctx.pve.is_dir(),
         "node": node(ctx),
         "network": net,
@@ -801,6 +883,19 @@ def _make_vm(
     guest_vm.finish(guest_vm.Request(action="finish", vmid=vmid), ctx.run)
 
 
+def _install_in_guest(ctx: Ctx, st: dict[str, Any], wheel: Path, args: list[str]) -> None:
+    folder = "/root/opstend-install"
+    gexec(ctx, st, ["mkdir", "-p", folder])
+    push(ctx, st, wheel, f"{folder}/{wheel.name}")
+    with tempfile.TemporaryDirectory(prefix="opstend-core-") as tmp:
+        script = Path(tmp) / "install.sh"
+        script.write_bytes(installer())
+        push(ctx, st, script, f"{folder}/install.sh")
+    argv = ["sh", f"{folder}/install.sh", "--wheel", f"{folder}/{wheel.name}", *args]
+    gexec(ctx, st, argv, timeout=1800)
+    gexec(ctx, st, ["rm", "-rf", folder], check=False)
+
+
 def create(ctx: Ctx, req: Request) -> dict[str, Any]:
     if not ctx.pve.is_dir():
         raise Refused("this machine is not a Proxmox VE server")
@@ -818,10 +913,14 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         store = rootdir_storage(ctx, req.storage, req.disk_gb + data_gb)
         template = template_name(ctx, req.template_storage)[1]
     vmid = pick_vmid(ctx, req)
-    address = free_address(ctx, net) if req.address == "auto" else req.address
     gateway = req.gateway or net["gateway"]
     if not gateway:
         raise Refused("no gateway is known; name one")
+    if req.address == "auto":
+        address = free_address(ctx, net)
+    else:
+        address = req.address
+        check_free(ctx, {**net, "gateway": gateway}, address)
     nameservers = req.nameservers or _resolvers()
     ip, prefix = address.split("/")
     wheel = own_wheel(ctx)
@@ -848,35 +947,28 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         if vm:
             _make_vm(ctx, st, req, f"{ip}/{prefix}", gateway, nameservers)
         else:
-            ctx.run(
-                [
-                    "pct", "create", str(vmid), template,
-                    "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
-                    "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
-                    "--rootfs", f"{store}:{req.disk_gb}",
-                    "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
-                    "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
-                    *(["--nameserver", " ".join(nameservers)] if nameservers else []),
-                    "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
-                    "--description", "OpsTend's own container. Made and run by OpsTend.",
-                ],
-                timeout=600,
-            )  # fmt: skip
+            with pct.open_to_guest(ctx.lxc_dir, vmid):
+                ctx.run(
+                    [
+                        "pct", "create", str(vmid), template,
+                        "--hostname", req.name, "--unprivileged", "1", "--features", "nesting=1",
+                        "--cores", str(req.cores), "--memory", str(req.memory_mb), "--swap", "0",
+                        "--rootfs", f"{store}:{req.disk_gb}",
+                        "--mp0", f"{store}:{data_gb},mp={DATA_MOUNT},backup=0",
+                        "--net0", f"name=eth0,bridge={net['bridge']},ip={address},gw={gateway},type=veth",
+                        *(["--nameserver", " ".join(nameservers)] if nameservers else []),
+                        "--tags", TAG, "--pool", POOL, "--onboot", "1", "--startup", "order=1",
+                        "--description", "OpsTend's own container. Made and run by OpsTend.",
+                    ],
+                    timeout=600,
+                )  # fmt: skip
             ctx.run(["pct", "start", str(vmid)], timeout=120)
             _wait(ctx, lambda: _up(ctx, st), 90, "the container's network")
             _name_servers(ctx, st, nameservers, gateway)
-        folder = "/root/opstend-install"
-        gexec(ctx, st, ["mkdir", "-p", folder])
-        push(ctx, st, wheel, f"{folder}/{wheel.name}")
-        with tempfile.TemporaryDirectory(prefix="opstend-core-") as tmp:
-            script = Path(tmp) / "install.sh"
-            script.write_bytes(installer())
-            push(ctx, st, script, f"{folder}/install.sh")
-        args = ["--wheel", f"{folder}/{wheel.name}", "--name", req.name, "--address", ip]
-        args += ["--site", req.site] + (["--stage"] if req.mode == "move" else [])
+        args = ["--name", req.name, "--address", ip, "--site", req.site]
+        args += ["--stage"] if req.mode == "move" else []
         args += ["--lose-newer-settings"]  # a guest of our own: nothing of it is to lose
-        gexec(ctx, st, ["sh", f"{folder}/install.sh", *args], timeout=1800)
-        gexec(ctx, st, ["rm", "-rf", folder], check=False)
+        _install_in_guest(ctx, st, wheel, args)
     except BaseException as exc:
         note(st, f"making the container failed: {str(exc)[-200:]}", ctx.now())
         st["state"] = "failed"
@@ -893,11 +985,104 @@ def create(ctx: Ctx, req: Request) -> dict[str, Any]:
         for k in ("id", "vmid", "name", "address", "state", "version", "storage", "data_gb")
     }
     if req.mode == "new":
-        apply_forward(ctx, st, ctx.layout)
+        # no forward of this server's address: nobody knows OpsTend under it, and the
+        # server itself could not join any more, as its address would lead to the guest
         code = gexec(ctx, st, [OWN, "setup-code"], check=False).strip()
         out["setup_code"] = code
         out["url"] = f"https://{ip}:{WEB_PORT}/#/setup?code={code}"
+        # what the browser's warning is compared with
+        said = gexec(
+            ctx, st,
+            ["openssl", "x509", "-in", "/etc/opstend/tls.crt", "-noout", "-fingerprint",
+             "-sha256"],
+            check=False,
+        )  # fmt: skip
+        out["certificate_sha256"] = said.strip().partition("=")[2]
     return out
+
+
+# -- the server of a new installation -----------------------------------------------------
+
+
+def carried(ctx: Ctx, id_: str = "") -> dict[str, Any]:
+    """The guest a new installation on this server made (`mode: new`)."""
+    found = [
+        m
+        for m in all_moves(ctx)
+        if m.get("mode") == "new" and m.get("state") == "running" and m["id"] == (id_ or m["id"])
+    ]
+    if not found:
+        raise Refused("this server has no container or VM of a new OpsTend")
+    return max(found, key=lambda m: float(m.get("created") or 0))
+
+
+def _release(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", text)[:3])
+
+
+def repair(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """An installation made earlier, brought to where a new one starts: the old address is
+    no longer forwarded (with it the server could not join, and OpsTend saved nothing
+    any more), and the guest has at least this server's release. Harmless to repeat."""
+    st = carried(ctx, req.id)
+    drop_forward(ctx)
+    wheel = own_wheel(ctx)
+    there = _release(gexec(ctx, st, [OWN, "--version"], check=False))
+    if not there:
+        # not "older": it may well be newer, and putting ours over it would lose what it holds
+        raise Refused(
+            "the OpsTend in the guest does not say its version (is the guest running?); "
+            "nothing was changed in it"
+        )
+    updated = there < _release(own_version(ctx))
+    if updated:
+        _install_in_guest(ctx, st, wheel, [])  # never over what a newer release kept
+        st["version"] = own_version(ctx)
+        note(st, f"updated to {st['version']} from the server", ctx.now())
+        save(ctx, st)
+    return {"id": st["id"], "address": st["address"], "updated": updated}
+
+
+def _has_joined(ctx: Ctx, st: dict[str, Any]) -> bool:
+    return gexec(ctx, st, [OWN, "carrier", "--joined"], check=False).strip() == "yes"
+
+
+def join_server(ctx: Ctx, req: Request) -> dict[str, Any]:
+    """This server joins the OpsTend in its guest as a managed node (`opstend.carrier`):
+    its agent is there already, now its service starts with a code only the guest gives
+    root. When it does not get there, the server is left as before, to be tried again."""
+    st = carried(ctx, req.id)
+    lay = ctx.layout
+    member = lay.data / "cluster" / "node.crt"
+    if member.exists():
+        # it may have got that far in a run that was given up: its service runs from now on
+        old_run(ctx, ["systemctl", "enable", "--now", lay.service], timeout=120)
+        # it needs a moment to be heard; a member that is not this carrier never says yes
+        with contextlib.suppress(Refused):
+            _wait(ctx, lambda: _has_joined(ctx, st), 120, "the server joining OpsTend")
+        return {"joined": _has_joined(ctx, st), "already": True}
+    node = read_config(lay).get("node") or {}
+    code = gexec(
+        ctx, st,
+        [OWN, "carrier", "--node", str(node["id"]), "--address", str(node["address"]),
+         "--vmid", str(st["vmid"]), "--guest", str(st["name"])],
+        timeout=120,
+    ).strip()  # fmt: skip
+    token = lay.etc / "secrets" / "join-token"
+    _write(token, code + "\n")
+    try:
+        old_run(ctx, ["chown", "opstend:opstend", str(token)])
+        old_run(ctx, ["systemctl", "enable", lay.service])
+        old_run(ctx, ["systemctl", "restart", lay.service], timeout=120)
+        _wait(ctx, lambda: _has_joined(ctx, st), 120, "the server joining OpsTend")
+    except BaseException:
+        if not member.exists():  # once it is a member it stays one: keep it running
+            old_run(ctx, ["systemctl", "disable", "--now", lay.service], check=False)
+        token.unlink(missing_ok=True)
+        raise
+    note(st, "the server joined as a managed node", ctx.now())
+    save(ctx, st)
+    return {"joined": True, "already": False}
 
 
 # -- the forward of the old address -------------------------------------------------------
@@ -1583,8 +1768,15 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         return cleanup(ctx, req)
     if req.action == "remove":
         return remove(ctx, req)
+    if req.action == "repair":
+        return repair(ctx, req)
+    if req.action == "join-server":
+        return join_server(ctx, req)
     st = load(ctx, req.id)
-    apply_forward(ctx, st, ctx.layout)
+    if st.get("mode") == "new":
+        drop_forward(ctx)
+    else:
+        apply_forward(ctx, st, ctx.layout)
     return {"state": st.get("state")}
 
 

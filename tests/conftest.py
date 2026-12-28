@@ -58,6 +58,17 @@ def no_release_downloads(request, monkeypatch):
         monkeypatch.setattr(release, "verified_sboms", lambda version, get: [])
 
 
+@pytest.fixture(autouse=True)
+def no_package_manager_of_this_machine(monkeypatch):
+    """Preparing a computer takes its lock and looks whether it installs something; a test
+    has neither /run nor this machine's package manager (test_one_preparation.py)."""
+    from opstend.workloads import hostprep
+
+    # No tmp_path here: tests decide by whether they asked for one (test_entry_trust.py).
+    monkeypatch.setattr(hostprep, "PREPARE_LOCK", Path("/dev/null/packages.lock"))
+    monkeypatch.setattr(hostprep, "in_use", lambda: False)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--ci-half", type=int, choices=(1, 2), help="Run one half of the unit tests")
 
@@ -80,6 +91,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             (selected if bucket == half else other).append(item)
         config.hook.pytest_deselected(items=other)
         items[:] = selected
+
+
+@pytest.fixture(autouse=True)
+def no_proxmox_rules(monkeypatch):
+    """The machine the tests run on may be a Proxmox host: its firewall stays out of it."""
+    from opstend.workloads import container_dns
+
+    monkeypatch.setattr(container_dns, "PVE", Path("/dev/null/pve"))
 
 
 @pytest.fixture(autouse=True)
@@ -152,3 +171,11 @@ def one_portal_per_app(monkeypatch):
     monkeypatch.setattr(TestClient, "__enter__", entering)
     monkeypatch.setattr(TestClient, "__exit__", leaving)
     monkeypatch.setattr(TestClient, "_portal_factory", portal_factory)
+
+
+@pytest.fixture(autouse=True)
+def vm_locks_of_the_test(tmp_path_factory, monkeypatch):
+    """The server's command locks under /run; a test has none."""
+    from opstend.proxmox import guest_vm
+
+    monkeypatch.setattr(guest_vm, "LOCKS", tmp_path_factory.mktemp("guest-vm"))

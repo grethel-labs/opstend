@@ -344,7 +344,9 @@ def _due(
     if mine and mine[0].state == "failed" and now - mine[0].created_at < RETRY:
         return []
     overdue = stale or (good is not None and now - good.created_at > interval * 2)
-    if w.backup.every_hours >= 24 and not overdue and not _night(now, timezone):
+    # A Proxmox container stands for the whole of its first copy: that waits for the night.
+    first_stands = w.runtime == "proxmox-lxc" and good is None
+    if (first_stands or (w.backup.every_hours >= 24 and not overdue)) and not _night(now, timezone):
         return []
     return [
         Proposal(
@@ -407,6 +409,8 @@ def _tests(
         None,
     )
     if newest is None or newest.restore_test is not None:
+        return []
+    if newest.workload.get("runtime") == "proxmox-lxc":  # no sandbox for it yet
         return []
     if tested and now - tested[0].at < timedelta(days=w.backup.test_every_days):
         return []

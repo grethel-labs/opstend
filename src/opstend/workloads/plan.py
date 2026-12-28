@@ -392,6 +392,15 @@ def candidates(
                 )
         if h.health in ("critical",):
             lacks("health", tr("the host is not healthy"))
+        if h.facts is not None and h.facts.id_ranges is False:
+            lacks(
+                "container",
+                tr(
+                    "it is a container itself and has no user ids to give applications of "
+                    "their own; choose the server it runs on (on Proxmox VE, add it by running "
+                    "OpsTend's installer there), or a virtual machine"
+                ),
+            )
         if "role=directory" in h.tags:
             lacks("role", tr("it is the Directory's own machine"))
         # What its adapter requires. What already lies on its own host is not asked again.
@@ -844,13 +853,47 @@ def volume_owners(w: Workload) -> dict[str, str]:
     return out
 
 
+# How a Podman volume is named on the host and where a guest's data is read and written:
+# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
+LXC_PREFIX = "lxc:"
+
+
+# In a node's feature list: it copies a container's data only while it stands, keeps IDs
+# apart and says why a copy failed.
+LXC_DATA_FEATURE = "lxc-data"
+
+
+def read_only_stopped(backend: Any) -> bool:
+    """Whether the data of `backend`'s units is readable only while they are stopped: a
+    Proxmox container's volumes are not on its server while it runs."""
+    return str(backend.name) == "proxmox-lxc"
+
+
+def bare_volume(w: Workload, volume: str) -> str:
+    """`opstend-<id>-<name>` -> `<name>`."""
+    prefix = f"opstend-{w.id}-"
+    return volume[len(prefix) :] if volume.startswith(prefix) else volume
+
+
+def volume_ref(backend: Any, w: Workload, volume: str, owner: str) -> str:
+    """What the host agent reads or writes for one volume: its Podman name, or for a
+    Proxmox container the container and the volume's own name."""
+    if backend.name == "proxmox-lxc":
+        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
+    return volume
+
+
 def _isolate_first(plan: list[Command]) -> list[Command]:
     """Create every network and close it off before the first container starts."""
     start = 1  # after preparing the host
     networks = [c for c in plan[start:] if c.argv[:3] == ["podman", "network", "create"]]
     others = [c for c in plan[start:] if c.argv[:3] != ["podman", "network", "create"]]
     isolate = Command(
-        [OPSTEND, "isolate"], tr("Close the new networks off from this host and your network")
+        [OPSTEND, "isolate"],
+        tr(
+            "Close the new networks off from this host and your network; on a Proxmox host its "
+            "firewall lets them resolve names"
+        ),
     )
     return [*plan[:start], *networks, isolate, *others]
 
@@ -1382,7 +1425,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                         tr("Delete data volume {name}", name=v.name),
                         check=False,
                         volume=f"opstend-{w.id}-{v.name}",
-                        own_of=w.id if w.never_held_data else None,
+                        own_of=w.id if w.never_held_data or w.kept_volumes else None,
                     )
                 )
         # What the host knew of the owners of the deleted volumes goes with them.
@@ -1406,9 +1449,10 @@ def public_address(address: str) -> bool:
         return False  # a name: where it points is not known here
 
 
-def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
+def _reachable(w: Workload, published: list[str], beside: bool = False) -> tuple[bool, str]:
     """Who reaches the application, as a fact: `published` are the host names the
-    public entry serves for it now.
+    public entry serves for it now; `beside`: its port is open beside the entry although it
+    should not be.
     """
     level = w.exposure()
     if w.listen_all:
@@ -1418,7 +1462,7 @@ def _reachable(w: Workload, published: list[str]) -> tuple[bool, str]:
         )
     if published:
         names = ", ".join(published)
-        if level == Exposure.PUBLIC:
+        if level == Exposure.PUBLIC and not beside:
             return False, tr(
                 "Reachable through the public entry under {names}. Its port is open to the "
                 "entry only.",
@@ -1445,10 +1489,13 @@ def _allowed_only(hosts: list[str]) -> str:
 
 
 def isolation_summary(
-    w: Workload, host_address: str | None = None, published: list[str] | None = None
+    w: Workload,
+    host_address: str | None = None,
+    published: list[str] | None = None,
+    beside: bool = False,
 ) -> list[dict[str, Any]]:
-    """Plain statements the UI shows before deployment."""
-    reach_ok, reach_text = _reachable(w, published or [])
+    """Plain statements the UI shows before deployment (`_reachable`)."""
+    reach_ok, reach_text = _reachable(w, published or [], beside)
     egress = Egress(w.network.egress)
     lan = w.network.lan and egress == Egress.INTERNET
     lines = [

@@ -324,3 +324,10 @@ def test_the_setup_link_shows_only_while_the_node_is_fresh(tmp_path, answer, lin
     assert ("code=ABCD-EFGH-JKMN" in out) is link
     assert ("opstend setup-code" in out) is (link or hint)
     assert "https://h:8443" in out
+
+
+def test_a_download_that_stands_still_is_given_up_and_tried_again():
+    """Met in the lab: a transfer stopped half way and the installer waited for ever."""
+    text = INSTALLER.read_text()
+    line = re.search(r'answer="\$\(curl [^\n]*', text).group(0)
+    assert "--speed-limit" in line and "--speed-time" in line

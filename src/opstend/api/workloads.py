@@ -43,6 +43,7 @@ from opstend.workloads import (
     config_view,
     configure,
     declined,
+    entry_ports,
     first_start,
     guest_reach,
     holdback,
@@ -62,7 +63,7 @@ from opstend.workloads.address import lan_address
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc
 from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
-from opstend.workloads.backups import Backup, data_volumes
+from opstend.workloads.backups import Backup, data_volumes, no_sandbox
 from opstend.workloads.catalog import (
     Adapter,
     AdapterStatus,
@@ -225,6 +226,16 @@ class DeployFromSpec(BaseModel):
     # As for `/api/workloads`: values of the drafted adapter's settings; secrets write-only.
     settings: dict[str, Any] = Field(default_factory=dict)
     secrets: dict[str, str] = Field(default_factory=dict)
+
+
+def tried_reason(w: Workload, said: str) -> str:
+    """`said` of a trial on a copy, unless none is possible for this application."""
+    if not no_sandbox(w):
+        return said
+    return tr(
+        "A backup first. A trial on a copy beforehand is not possible for applications in "
+        "Proxmox containers yet. If the change fails, the application goes back to how it was."
+    )
 
 
 def untried(step: Step) -> Step:
@@ -711,12 +722,14 @@ def routes(
         found = redefine.definition(w, rt.adapters().get(w.adapter or ""))
         shown["host_down"] = w.host_id in holdback.silent_hosts(rt)
         address = next((h.address for h in hosts() if h.id == w.reached_on()), None)
+        not_kept = dump(entry_ports.notes(rt.store, w.id))
         return {
             "workload": shown,
             "isolation": [
-                *isolation_summary(w, address, published_names().get(w.id)),
+                *isolation_summary(w, address, published_names().get(w.id), bool(not_kept)),
                 # A service it uses that it has not, or cannot reach as it is now.
                 *({"ok": False, "text": n} for n in dump(uses.notes(rt, w))),
+                *({"ok": False, "text": n} for n in not_kept),
             ],
             "guests": dump(guests),
             "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
@@ -879,6 +892,18 @@ def routes(
         })  # fmt: skip
         return await job("", f"workload/{w.id}", [step], s.user, category="network")
 
+    def server_addresses(host_id: str | None) -> list[str]:
+        """The addresses a server itself holds, its own first."""
+        if not host_id:
+            return []
+        own = [str((rt.store.get("host", host_id) or {}).get("address") or "")]
+        own += [
+            str(b.get("address") or "").split("/")[0]
+            for b in rt.store.list("bridge")
+            if b.get("host_id") == host_id
+        ]
+        return [address for address in own if address]
+
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
         if rt.store.get(PURGE, workload_id) or (
             existing
@@ -941,7 +966,11 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         existing = rt.store.get("workload", built.id)
-        if existing and existing.get("state") != WorkloadState.REMOVED:
+        if (
+            existing
+            and existing.get("state") != WorkloadState.REMOVED
+            and not declined.failed_machine(rt, existing)  # `stage` asks its server
+        ):
             raise HTTPException(409, tr("The name {id} is already used.", id=built.id))
         if built.sandbox_of:
             sandbox_id_free(built)
@@ -1018,6 +1047,8 @@ def routes(
             result["problems"] = [*result["problems"], str(exc.detail)]
         if result["runtime"]:
             w.runtime = result["runtime"]
+        if refused := manager.address_refusal(w, server_addresses(result.get("host"))):
+            result["problems"] = [*result["problems"], refused]
         if result["runtime"] == "proxmox-lxc":
             result["isolation"] = [
                 *result["isolation"],
@@ -1375,6 +1406,9 @@ def routes(
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         secret_ids = {name: manager.new_secret_id(req.id, name) for name in values}
+        old = rt.store.get("workload", req.id)
+        if not (failed := declined.failed_machine(rt, old)):
+            old = None
         # Only the entry's own route ends with its configuration being loaded.
         w, adapter_def = resolve(req, secret_ids, own_route=own_route)
         for service in w.services:
@@ -1407,6 +1441,8 @@ def routes(
         w.runtime = containers_api.chosen_runtime(
             req.runtime, containers_api.runtimes_for(rt, w, w.host_id)
         )
+        if refused := manager.address_refusal(w, server_addresses(w.host_id)):
+            raise HTTPException(409, refused)
         old_ones = await take_lost(w, req, list(values), s)
         # Backups of an earlier one of this name were kept: a password OpsTend makes
         # itself stays what they were made with. A typed one is the person's.
@@ -1421,6 +1457,26 @@ def routes(
             }
             old_ones = {**old_ones, **was}
         review_rules.install_default(rt, w)
+        replaces = 0  # the unfinished VM of a failed installation, removed by the job
+        if failed and old is not None and old["id"] == w.id:
+            gone = await declined.machine_gone(rt, old)
+            if not gone and w.runtime == "proxmox-vm":
+                replaces = await declined.unfinished_machine(rt, old, w.host_id)
+            if not gone and not replaces:
+                raise HTTPException(
+                    409,
+                    tr(
+                        "The installation of {name} that failed may have left its virtual "
+                        "machine on the server. Remove that machine there, then install again.",
+                        name=w.name,
+                    ),
+                )
+            await declined.replace(rt, old)
+        others: list[int] = []  # stopped VMs of the name that stay as they are
+        if w.runtime == "proxmox-vm":
+            stopped = await declined.stopped_machines(rt, w, w.host_id)
+            taken = (w.guest or {}).get("vmid")
+            others = [number for number in stopped if number not in (replaces, taken)]
         for name, value in values.items():
             if name in old_ones:  # the data was made with the old one: that one stays
                 continue
@@ -1480,6 +1536,7 @@ def routes(
                     "host": w.host_id,
                     # A machine taken up with its data: only a person lets that run.
                     **({"kept": True, PERSON: True} if w.guest else {"fresh": True}),
+                    **({"replaces_vm": replaces} if replaces else {}),
                 },
             ),
             *([Step(action="workload.first_start", params=waiting(w.id, long))] if long else []),
@@ -1520,6 +1577,15 @@ def routes(
                     else []
                 ),
                 *used,
+                *[
+                    tr(
+                        "A stopped virtual machine of this application is already on the "
+                        "server (number {vmid}). It stays as it is, with what is on it, and "
+                        "a new one is made beside it.",
+                        vmid=number,
+                    )
+                    for number in others
+                ],
                 *uses.warnings(w),
                 *subscribed.bindings_said(
                     rt,
@@ -1916,8 +1982,11 @@ def routes(
             s.user,
             reason=joined(
                 [
-                    tr(
-                        "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                    tried_reason(
+                        w,
+                        tr(
+                            "A backup first; the settings must work on a copy of the data before anything changes. If they fail afterwards, it goes back."
+                        ),
                     ),
                     *subscribed.bindings_said(rt, w.name, rebound),
                 ],
@@ -2043,8 +2112,11 @@ def routes(
                 )
             ],
             s.user,
-            reason=tr(
-                "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+            reason=tried_reason(
+                w,
+                tr(
+                    "A backup first; the change must work on a copy of the data before anything changes. If it fails afterwards, it goes back."
+                ),
             ),
         )
 
@@ -2201,8 +2273,11 @@ def routes(
                 reason=sentences(
                     [
                         *found.changes,
-                        tr(
-                            "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                        tried_reason(
+                            w,
+                            tr(
+                                "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                            ),
                         ),
                     ]
                 ),
@@ -2218,8 +2293,11 @@ def routes(
                 target,
                 [untried(step) if body.allow_without_trial else step],
                 s.user,
-                reason=tr(
-                    "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                reason=tried_reason(
+                    w,
+                    tr(
+                        "A backup first; the new version must pass on a copy of the data before anything changes. If it fails afterwards, data and version go back."
+                    ),
                 ),
             )
         if body.action == "backup":
@@ -2265,7 +2343,7 @@ def routes(
             if opens := await host_ufw.needed(rt, w, str(w.host_id)):
                 params["opens"] = opens.model_dump()
             then: list[Step] = []
-            if w.never_held_data:
+            if w.never_held_data or w.kept_volumes:
                 # A first installation that failed: checked and waited for as one.
                 params["fresh"] = True
                 long = first_start.watch(w, rt.adapters().get(w.adapter or ""))
@@ -2425,5 +2503,12 @@ def routes(
             f"workload/{w.id}",
             [Step(action="workload.network", params=again)],
             s.user,
-            reason=sentences(x["text"] for x in isolation_summary(w)),
+            reason=sentences(
+                x["text"]
+                for x in isolation_summary(
+                    w,
+                    published=published_names().get(w.id),
+                    beside=bool(entry_ports.notes(rt.store, w.id)),
+                )
+            ),
         )

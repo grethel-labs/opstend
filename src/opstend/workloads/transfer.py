@@ -25,6 +25,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -33,6 +34,8 @@ import tarfile
 import time
 from collections.abc import Iterator
 from typing import IO, Any
+
+from opstend.i18n import tr
 
 VOLUME = re.compile(r"^opstend-[a-z0-9][a-z0-9_.-]{0,120}$")
 # A data volume of an application's Proxmox container: lxc:<container>/<volume name>. Its
@@ -45,6 +48,18 @@ BACKUP = re.compile(
 )
 BACKUP_ROOT = "/var/lib/opstend-backups"
 MANIFEST = ".opstend-manifest.json"
+# What stopped the source, as the last entry of a copy. Its name leaves the folder, so a
+# receiver of an earlier release refuses the copy instead of writing it.
+ERROR = "../.opstend-error"
+ERROR_SIZE = 3000  # room for the longest reason: an owner and how to mend it
+PASSED_ON = ERROR_SIZE + 200  # what agents and nodes hand on of an error: never a cut command
+UNKNOWN_OWNER = (
+    "{file} belongs to user {uid} and group {gid} of the server, which its container does "
+    "not know, so it cannot be copied. On that server, with the application stopped: {commands}"
+)
+_VALUES = "opstend-unknown-owner="
+_HEARD = re.compile(r"(?:ValueError: )?the source could not read the data: " + re.escape(_VALUES))
+LXC_ROOT = "/var/lib/lxc"  # where Proxmox mounts a container that stands
 # In an application's backup folder, names that are never a backup's id: the working copy
 # of its newest backup, what that copy holds, and the restic repository of its backups.
 MIRROR = ".current"
@@ -260,10 +275,147 @@ class _Exact(io.RawIOBase):
         return data
 
 
+def send_error(out: IO[bytes], text: str) -> None:
+    """Tell the receiver of a copy why there is none."""
+    body = text[:ERROR_SIZE].encode()
+    with tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+        end = tarfile.TarInfo(ERROR)
+        end.size = len(body)
+        tar.addfile(end, io.BytesIO(body))
+
+
+def _commands(folder: str, vmid: Any, uid: int | None, gid: int | None, base: int) -> str:
+    """What mends an owner. A person runs it as root: it carries the folder of a volume and
+    numbers, never a name the application chose, and follows no link inside the folder."""
+    mend = [
+        f"`find {shlex.quote(folder)} -xdev -{test} {ident} -execdir {tool} -h {base} {{}} +`"
+        for test, tool, ident in (("uid", "chown", uid), ("gid", "chgrp", gid))
+        if ident is not None
+    ]
+    return " ".join([f"`pct mount {vmid}`", *mend, f"`pct unmount {vmid}`"])
+
+
+class OwnerUnknown(ValueError):
+    """A file whose owner the container does not know. `values` are what travels to the
+    leader: numbers, the folder and the file's name, never a command."""
+
+    def __init__(self, values: dict[str, Any]) -> None:
+        self.values = values
+        super().__init__(
+            UNKNOWN_OWNER.format(
+                **values,
+                commands=_commands(
+                    values["folder"],
+                    "<ID>" if values["vmid"] is None else values["vmid"],
+                    values["uid"] if values["mend_uid"] else None,
+                    values["gid"] if values["mend_gid"] else None,
+                    values["base"],
+                ),
+            )
+        )
+
+
+def _printable(name: str) -> str:
+    shown = name if name.isprintable() else ascii(name)
+    if len(shown) > 120:  # the end names the file
+        shown = "…" + shown[-120:]
+    return shown.replace("`", "'")
+
+
+def _unknown_owner(root: str, full: str, info: os.stat_result, idmap: IdMap) -> OwnerUnknown:
+    """What stands in the way of a copy of `full`."""
+    found = re.search(r"/(\d+)/rootfs(?:/|$)", root)
+    return OwnerUnknown(
+        {
+            "vmid": int(found[1]) if found else None,
+            "folder": os.path.normpath(root),
+            "uid": info.st_uid,
+            "gid": info.st_gid,
+            "mend_uid": not _named(info.st_uid, idmap),
+            "mend_gid": not _named(info.st_gid, idmap),
+            "base": idmap[0][1],
+            "file": _printable(full),
+        }
+    )
+
+
+def told(exc: BaseException) -> str:
+    """What the receiver of a copy hears. Values stand at the very start, where no name of
+    a file can put them; agents and nodes hand the line on as it is."""
+    text = str(getattr(exc, "stderr", "") or exc).strip()
+    if isinstance(exc, OwnerUnknown):
+        return f"{_VALUES}{json.dumps(exc.values)} {text}"
+    return text.replace(_VALUES, "opstend unknown owner ")
+
+
+def _number(value: Any) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _checked_commands(values: Any) -> str | None:
+    """The command for what another node said, built here; None if anything is off."""
+    if not isinstance(values, dict):
+        return None
+    vmid, folder = values.get("vmid"), values.get("folder")
+    uid, gid, base = (values.get(key) for key in ("uid", "gid", "base"))
+    if not all(_number(x) for x in (vmid, uid, gid, base)) or not isinstance(folder, str):
+        return None
+    if not folder.isprintable() or "`" in folder or os.path.normpath(folder) != folder:
+        return None
+    if not f"{folder}/".startswith(f"{LXC_ROOT}/{vmid}/rootfs/"):
+        return None
+    return _commands(
+        folder,
+        vmid,
+        uid if values.get("mend_uid", True) else None,
+        gid if values.get("mend_gid", True) else None,
+        values["base"],
+    )
+
+
+def explained(message: str) -> str | None:
+    """A known reason at the start of an error that came through the chain, to be
+    translated. Anywhere else the same words are only text, perhaps a file's name."""
+    heard = _HEARD.match(message)
+    if not heard:
+        return None
+    try:
+        values, _ = json.JSONDecoder().raw_decode(message, heard.end())
+    except ValueError:
+        values = None
+    commands = _checked_commands(values)
+    if commands is None:
+        return tr(
+            "A file of the application belongs to a user its container does not know, so "
+            "it cannot be copied. The log of OpsTend on the server that holds it says which."
+        )
+    return tr(
+        UNKNOWN_OWNER,
+        file=_printable(str(values.get("file", ""))),
+        uid=values["uid"],
+        gid=values["gid"],
+        commands=commands,
+    )
+
+
+def from_older_node(detail: str) -> bool:
+    """Whether a node of an earlier release refused the entry that says why."""
+    return detail.removeprefix("ValueError: ") == f"unsafe path in the copy: {ERROR!r}"
+
+
+def _named(ident: int, idmap: IdMap) -> bool:
+    return any(host <= ident < host + size for _, host, size in idmap)
+
+
 def export(
-    root: str, out: IO[bytes], idmap: IdMap, previous: dict[str, Any] | None = None
+    root: str,
+    out: IO[bytes],
+    idmap: IdMap,
+    previous: dict[str, Any] | None = None,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Write the tar stream of `root`; returns the manifest that ends it."""
+    """Write the tar stream of `root`; returns the manifest that ends it. With `strict`, a
+    file of a user that `idmap` does not name ends the copy (else it becomes root's)."""
     started = time.time_ns()
     known: dict[str, list[int]] = (previous or {}).get("files", {})
     recent = int((previous or {}).get("started", 0)) - RECENT_NS
@@ -275,6 +427,10 @@ def export(
             kind = info.st_mode
             if stat.S_ISSOCK(kind) or stat.S_ISCHR(kind) or stat.S_ISBLK(kind):
                 continue  # recreated by the service itself
+            if strict and not (_named(info.st_uid, idmap) and _named(info.st_gid, idmap)):
+                if path == "lost+found" and not os.listdir(os.path.join(root, path)):
+                    continue  # the file system's own, made again by a check of it
+                raise _unknown_owner(root, os.path.join(root, path), info, idmap)
             signature = _signature(info)
             manifest[path] = signature
             unchanged = known.get(path) == signature and info.st_mtime_ns < recent
@@ -441,6 +597,10 @@ def receive(
     try:
         with tarfile.open(fileobj=source, mode="r|") as tar:
             for member in tar:
+                if member.name == ERROR:
+                    said = tar.extractfile(member)
+                    why = said.read(ERROR_SIZE).decode(errors="replace") if said else ""
+                    raise ValueError(f"the source could not read the data: {why}")
                 if member.name == MANIFEST:
                     handle = tar.extractfile(member)
                     manifest = json.load(handle) if handle else None
@@ -543,16 +703,30 @@ def cli_export(volume: str) -> int:
 
     if hostside.image_id(volume):  # an image built from source, not a volume
         return hostside.export(volume, sys.stdout.buffer)
+    # A container's volume is remembered by the application's name for it.
+    sent_as = str(options.get("sent_as") or volume)
     previous = options.get("previous")
     if previous is None and isinstance(options.get("base"), str):
         # The first pass of a backup into a working copy that holds backup `base`: what
         # was sent for it is there already, unless this host no longer knows what that was.
-        previous = sent_manifest(volume, options["base"])
-    with volume_folder(volume) as root:
-        manifest = export(root, sys.stdout.buffer, parse_idmap(options.get("idmap", [])), previous)
+        previous = sent_manifest(sent_as, options["base"])
+    try:
+        with volume_folder(volume) as root:
+            manifest = export(
+                root,
+                sys.stdout.buffer,
+                parse_idmap(options.get("idmap", [])),
+                previous,
+                strict=LXC_VOLUME.fullmatch(volume) is not None,
+            )
+    except Exception as exc:
+        print(str(getattr(exc, "stderr", "") or exc).strip()[-ERROR_SIZE:], file=sys.stderr)
+        send_error(sys.stdout.buffer, told(exc))
+        sys.stdout.buffer.flush()
+        return 1
     sys.stdout.buffer.flush()
     if isinstance(options.get("keep_as"), str):
-        remember_sent(volume, options["keep_as"], manifest)
+        remember_sent(sent_as, options["keep_as"], manifest)
     return 0
 
 

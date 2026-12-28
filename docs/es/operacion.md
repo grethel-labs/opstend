@@ -334,6 +334,14 @@ Una aplicación que se traslada a una máquina virtual de Proxmox VE conserva su
 servidor del mismo modo. La máquina recibe su dirección por DHCP: resérvala en tu router; si
 no, la aplicación dejará de estar accesible cuando la dirección cambie.
 
+**Instalar en una máquina virtual de Proxmox VE** tarda unos minutos; la página de la tarea dice
+qué se está esperando y, tras tres minutos sin respuesta, los motivos habituales. La máquina
+recibe su dirección por DHCP, salvo que indiques una fija con su prefijo; la puerta de enlace es
+la del servidor, salvo que indiques otra. Una dirección que ya está en uso o que no encaja en la
+red se rechaza antes de crear nada. Si una primera instalación así falla y no queda nada de ella,
+vuelve a instalar con el mismo nombre.
+OpsTend nunca crea una segunda máquina con el mismo nombre. Si la instalación fallida dejó una sin terminar, al instalar de nuevo se ofrece eliminarla primero: la tarea indica su número y siempre espera a una persona.
+
 **Seguir una dirección nueva.** Una máquina virtual que OpsTend creó con libvirt recibe su
 dirección por DHCP. Si cambia, la flota la sigue: el servidor de la máquina debe haber visto
 la nueva dirección en su tarjeta de red, y el nodo debe responder allí con su propio
@@ -629,7 +637,9 @@ actualización se ejecutara enseguida fuera de la ventana de mantenimiento y el
 [ajuste](#cuando-se-instalan-las-actualizaciones-de-seguridad) no sea *Instalar enseguida*;
 entonces el reinicio se propone más tarde); su agente debe responder y su nodo OpsTend, si lo hay,
 volver a estar sano en 15 minutos; y ningún servicio puede haber fallado que antes no
-fallara (en máquinas con systemd). Si el gestor de paquetes o la comprobación falla,
+fallara (en máquinas con systemd), y todo contenedor Podman que no sea de OpsTend, que
+arranque con la máquina (`--restart=always`) y que antes estuviera en marcha debe volver a
+estarlo. Si el gestor de paquetes o la comprobación falla,
 OpsTend vuelve atrás. Cuando la actualización ha demostrado estar bien, se eliminan las
 instantáneas de actualizaciones anteriores; la más reciente se queda como vía de vuelta
 hasta que la siguiente actualización haya demostrado estar bien.
@@ -733,6 +743,26 @@ máquina informa de un nuevo arranque y su nodo OpsTend ha vuelto a informar des
 entonces. OpsTend rechaza, ya en la vista previa, un reinicio que dejaría demasiado pocos
 controladores para decidir. Un controlador puede reiniciarse a sí mismo: otro continúa la
 tarea y espera, sin reiniciarlo dos veces.
+
+Mientras espera, la tarea dice hasta cuándo. Si para entonces la máquina no ha vuelto
+(15 minutos después del reinicio, también si entretanto otro controlador se hizo cargo de
+la tarea), la tarea dice lo que ha visto: la máquina no responde, sigue con el mismo
+arranque o su nodo OpsTend no ha vuelto a informar, y dónde mirar.
+
+Un servidor Proxmox en el que se ejecuta OpsTend es una sola máquina, tanto si lo eliges
+por su propio nombre como si lo eliges como nodo Proxmox: el OpsTend de allí lo reinicia y
+se niega mientras se instalan paquetes. Si ese OpsTend no responde, o no hay ninguno,
+Proxmox reinicia el servidor y la vista previa dice que no se pueden comprobar las
+instalaciones en curso.
+
+Los controladores pueden ejecutarse como máquinas virtuales o contenedores en el servidor
+que reinicias. Si con ello se pierde la mayoría, la vista previa los nombra y dice que
+OpsTend no puede cambiar nada hasta que vuelvan, y el reinicio espera siempre a una
+persona, también donde los reinicios se aprueban automáticamente.
+
+Apagar, reiniciar, suspender, volver a una instantánea o mover un contenedor (lo que lo
+detiene) se rechaza igual que un reinicio cuando dentro se ejecuta un controlador y
+quedarían muy pocos para decidir.
 
 Sin vía de vuelta, instalar una actualización nunca reinicia la máquina; el reinicio es
 una tarea aparte y espera a la ventana de mantenimiento. Con vía de vuelta, la comprobación

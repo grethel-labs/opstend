@@ -74,6 +74,9 @@ class Interrupted(ConnectionError):
 
 
 def incomplete(message: str) -> bool:
+    # What the source itself could not read is no broken line, whatever its file is called.
+    if message.removeprefix("ValueError: ").startswith("the source could not read the data: "):
+        return False
     return any(mark in message for mark in _INCOMPLETE)
 
 

@@ -7,7 +7,9 @@ import hashlib
 import io
 import itertools
 import json
+import os
 import re
+import shutil
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -193,7 +195,7 @@ class Host:
             (self.tmp / "pve" / "lxc" / f"{vmid}.conf").write_text("\n".join(lines) + "\n")
             self.members.add(vmid)
             self.vms.add(vmid)
-            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True)
+            (self.ctx.lxc_dir / str(vmid) / "rootfs" / "etc").mkdir(parents=True, exist_ok=True)
             return g.Out(0)
         if verb == "status":
             return g.Out(0, "status: running" if int(a[1]) in self.running else "status: stopped")
@@ -347,6 +349,276 @@ def test_deploy_makes_an_unprivileged_guest_in_the_pool(host: Host):
     assert 9700 in host.running
 
 
+def test_proxmox_can_read_the_image_although_the_agent_keeps_files_to_itself(host: Host):
+    """Proxmox VE reads an image archive without root rights when it makes an unprivileged
+    container; the agent runs with umask 0077."""
+    seen: list[tuple[int, int]] = []
+    run = host.run
+
+    def watching(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "create"]:
+            archive = host.tmp / "vz" / "template" / "cache" / argv[3].split("/")[-1]
+            seen.append((archive.stat().st_mode & 0o777, archive.parent.stat().st_mode & 0o777))
+        return run(argv, **kw)
+
+    host.ctx.run = watching
+    shutil.rmtree(host.tmp / "vz", ignore_errors=True)
+    before = os.umask(0o077)
+    try:
+        deploy(host, unit())
+    finally:
+        os.umask(before)
+    assert seen == [(0o644, 0o755)]
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
+
+
+def test_pct_runs_with_a_folder_its_unpacking_user_can_enter(host: Host, tmp_path: Path):
+    """pct makes the container's folder with the caller's umask; a folder an earlier try
+    left closed is opened again."""
+    seen: list[tuple[str, int]] = []
+    closed: list[int] = []
+    run = host.run
+
+    def watching(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] in (["pct", "create"], ["pct", "restore"]):
+            now = os.umask(0o077)
+            os.umask(now)
+            seen.append((argv[1], now))
+            left = host.ctx.lxc_dir / argv[2]
+            if left.exists():
+                closed.append(left.stat().st_mode & 0o777)
+                left.rmdir()
+        return run(argv, **kw)
+
+    host.ctx.run = watching
+    stale = host.ctx.lxc_dir / "9700"
+    before = os.umask(0o077)
+    try:
+        stale.mkdir(parents=True)
+        deploy(host, unit())
+        archive = tmp_path / "vzdump-lxc-9700-x.tar.zst"
+        archive.write_bytes(b"x")
+        host.ctx.chown = lambda path, uid, gid: None
+        g.handle(g.Request(action="restore", names=["app-server"], destination=str(archive),
+                           new_name="app-restored"), host.ctx)  # fmt: skip
+        after = os.umask(0o077)
+    finally:
+        os.umask(before)
+    assert seen == [("create", 0o022), ("restore", 0o022)]
+    assert closed == [0o755] and after == 0o077
+
+
+def test_what_the_guest_reaches_is_open_to_it_although_the_agent_keeps_files_to_itself(
+    host: Host,
+):
+    """The guest's users are ordinary users to the server: every folder on the way to what
+    is mounted into it, and the names it looks up, must be open to them (agent: umask 0077)."""
+    left = host.ctx.state / "hooks"
+    before = os.umask(0o077)
+    try:
+        left.mkdir(parents=True)
+        deploy(host, unit(files=[g.File(path="/etc/app.conf", content="a=1")]))
+    finally:
+        os.umask(before)
+    rootfs = host.ctx.lxc_dir / "9700" / "rootfs"
+    trees = [rootfs, host.ctx.state / "bin", left, host.ctx.secrets_dir]
+    shut = [
+        str(d.relative_to(host.tmp))
+        for top in trees
+        for d in [top, *(x for x in top.rglob("*") if x.is_dir())]
+        if not d.stat().st_mode & 0o001
+    ]
+    assert shut == []
+    # An earlier run left the folder of the starter closed; the program is there already.
+    (host.ctx.state / "bin").chmod(0o700)
+    deploy(host, unit())
+    assert (host.ctx.state / "bin").stat().st_mode & 0o001
+    assert (rootfs / "etc" / "hosts").stat().st_mode & 0o004
+    assert (rootfs / "etc" / "resolv.conf").stat().st_mode & 0o004
+
+
+def test_a_container_that_does_not_start_says_why(host: Host):
+    run = host.run
+    log = (
+        "lxc_mkdir_p: 240 Permission denied - noise\n"
+        "ERROR    utils - ../src/lxc/utils.c:lxc_mkdir_p:240 - Permission denied - Failed to"
+        ' create directory "/usr/lib/lxc/rootfs/.opstend/env"\n'
+        "ERROR    conf - ../src/lxc/conf.c:lxc_setup:3820 - Failed to setup mount entries\n"
+        "ERROR    sync - ../src/lxc/sync.c:sync_wait:34 - An error occurred in another process\n"
+        "startup for container '9700' failed\n"
+    )
+
+    def failing(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            assert "--debug" in argv and kw.get("check") is False
+            return g.Out(1, "", log)
+        return run(argv, **kw)
+
+    host.ctx.run = failing
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    said = str(why.value)[-300:]
+    assert "pct start 9700" in said and "Failed to create directory" in said
+    assert "Failed to setup mount entries" in said and "../src/" not in said
+
+
+def test_a_new_volume_is_empty_as_the_software_expects_it(host: Host):
+    """A new ext4 volume carries `lost+found`; databases refuse such a folder."""
+    run = host.run
+
+    def mounting(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "mount"]:
+            data = host.ctx.lxc_dir / argv[2] / "rootfs" / "data"
+            (data / "lost+found").mkdir(parents=True)
+        return run(argv, **kw)
+
+    host.ctx.run = mounting
+    deploy(host, unit())
+    assert not (host.ctx.lxc_dir / "9700" / "rootfs" / "data" / "lost+found").exists()
+
+
+def test_a_program_that_ends_at_once_is_quoted_without_the_passwords(host: Host):
+    run = host.run
+
+    def ending(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            log = host.ctx.log(int(argv[2]))
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text("find: /data: Permission denied for s3cret-value-of-the-key\n")
+            return g.Out(255, "", "DEBUG    terminal - x.c:f:1 - noise\nlxc-info: 9700: gone\n")
+        return run(argv, **kw)
+
+    host.ctx.run = ending
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    assert "find: /data: Permission denied for ***" in str(why.value)
+    assert "s3cret" not in str(why.value)
+
+
+def test_nothing_that_holds_a_password_is_open_to_others(host: Host):
+    before = os.umask(0o022)
+    try:
+        deploy(host, unit(files=[g.File(path="/etc/key.conf", content="k3y-in-a-file",
+                                        secret=True)]))  # fmt: skip
+    finally:
+        os.umask(before)
+    held = ("s3cret-value-of-the-key", "k3y-in-a-file")
+    open_to_others = [
+        str(f.relative_to(host.tmp))
+        for f in host.tmp.rglob("*")
+        if f.is_file()
+        and f.stat().st_mode & 0o004
+        and any(v.encode() in f.read_bytes() for v in held)
+    ]
+    assert open_to_others == []
+    assert [f.stat().st_mode & 0o777 for f in (host.tmp / "state" / "meta").glob("*.json")] == [
+        0o600
+    ]
+
+
+def test_a_backup_can_be_made_and_only_root_reaches_the_archive(host: Host, tmp_path: Path):
+    """vzdump's program runs as the container's root, an ordinary user to the server: it
+    reads the configuration vzdump lays in the working folder. The archive holds the data."""
+    deploy(host, unit())
+    seen: dict[str, Any] = {}
+    run = host.run
+    out = tmp_path / "out"
+
+    def vzdump(argv: list[str], **kw: Any) -> g.Out:
+        if argv[0] != "vzdump":
+            return run(argv, **kw)
+        now = os.umask(0o077)
+        os.umask(now)
+        work = Path(argv[argv.index("--tmpdir") + 1])
+        seen.update(umask=now, work=work.stat().st_mode & 0o777, out=out.stat().st_mode & 0o777)
+        (out / "vzdump-lxc-9700-x.tar.zst").write_bytes(b"data")
+        (out / "vzdump-lxc-9700-x.log").write_text("log")
+        return g.Out(0)
+
+    host.ctx.run = vzdump
+    before = os.umask(0o077)
+    try:
+        made = g.handle(
+            g.Request(action="backup", names=["app-server"], destination=str(out)), host.ctx
+        )
+    finally:
+        os.umask(before)
+    assert seen == {"umask": 0o022, "work": 0o711, "out": 0o700}
+    assert made["file"] == "vzdump-lxc-9700-x.tar.zst"
+    assert [f.stat().st_mode & 0o777 for f in sorted(out.iterdir())] == [0o600, 0o600]
+
+
+def test_the_debug_log_is_passed_on_without_the_passwords(host: Host):
+    run = host.run
+
+    def ending(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            return g.Out(255, "", "DEBUG env TOKEN=s3cret-value-of-the-key\n")
+        return run(argv, **kw)
+
+    host.ctx.run = ending
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    assert "TOKEN=***" in str(why.value) and "s3cret" not in str(why.value)
+
+
+def test_a_restored_guest_has_empty_new_volumes_and_its_own_log(host: Host, tmp_path: Path):
+    """pct restore makes the volumes anew, with `lost+found`, and copies the log's path."""
+    deploy(host, unit())
+    host.ctx.conf(9700).write_text(
+        host.conf(9700) + "mp0: local-lvm:vm-9700-disk-1,mp=/data,backup=1,size=2G\n"
+    )
+    original = host.conf(9700)
+    archive = tmp_path / "vzdump-lxc-9700-x.tar.zst"
+    archive.write_bytes(b"x")
+    host.ctx.chown = lambda path, uid, gid: None
+    run = host.run
+
+    def restoring(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "restore"]:
+            vmid = int(argv[2])
+            host.ctx.conf(vmid).write_text(original)
+            host.members.add(vmid)
+            return g.Out(0)
+        if argv[:2] == ["pct", "mount"]:
+            data = host.ctx.lxc_dir / argv[2] / "rootfs" / "data"
+            (data / "lost+found").mkdir(parents=True)
+        return run(argv, **kw)
+
+    host.ctx.run = restoring
+    out = g.handle(g.Request(action="restore", names=["app-server"], destination=str(archive),
+                             new_name="app-restored"), host.ctx)  # fmt: skip
+    vmid = out["vmid"]
+    assert not (host.ctx.lxc_dir / str(vmid) / "rootfs" / "data" / "lost+found").exists()
+    assert f"lxc.console.logfile: {host.ctx.log(vmid)}\n" in host.conf(vmid)
+
+
+def test_an_image_left_behind_by_a_stopped_run_is_cleared_away(host: Host):
+    cache = host.tmp / "vz" / "template" / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    left = cache / "opstend-0123456789abcdef.tar"
+    other = cache / "debian-13-standard_13.6-1_amd64.tar.zst"
+    left.write_bytes(b"x")
+    other.write_bytes(b"x")
+    deploy(host, unit())
+    assert not left.exists() and other.exists()
+
+
+def test_a_download_that_breaks_off_leaves_no_archive(host: Host):
+    run = host.run
+
+    def breaking(argv: list[str], **kw: Any) -> g.Out:
+        out = run(argv, **kw)
+        if argv[:2] == ["skopeo", "copy"]:
+            raise g.Failed("the connection was lost")
+        return out
+
+    host.ctx.run = breaking
+    with pytest.raises(g.Failed):
+        deploy(host, unit())
+    assert not list((host.tmp / "vz" / "template" / "cache").glob("*.tar"))
+
+
 def test_the_guest_gets_its_own_id_range_and_only_the_adapters_capabilities(host: Host):
     deploy(host, unit(capabilities=["net_bind_service"]))
     conf = host.conf(9700)
@@ -476,6 +748,58 @@ def test_deploying_again_replaces_the_guest_and_hands_its_volume_over(host: Host
     assert new[0]["address"] == old["address"] and new[0]["base"] == old["base"]
     assert [v["name"] for v in new[0]["volumes"]] == ["data"]
     assert 9700 not in host.members  # the replaced guest is gone
+
+
+def kept_with_data(host: Host) -> None:
+    """An application was removed and its data kept."""
+    deploy(host, unit())
+    conf = host.ctx.conf(9700)  # the data volume as Proxmox names it
+    conf.write_text(conf.read_text().replace("local-lvm:2,", "local-lvm:vm-9700-disk-1,"))
+    assert "vm-9700-disk-1" in conf.read_text()
+    g.handle(g.Request(action="destroy", workload="app"), host.ctx)
+
+
+def disks(host: Host) -> list[int]:
+    return [v for v in host.members if "vm-9700-disk-1" in host.conf(v)]
+
+
+def failing_at(host: Host, *verbs: tuple[str, int]) -> None:
+    """`(verb, n)`: the n-th and later `pct verb` fail."""
+    real, seen = host.run, dict.fromkeys(verb for verb, _ in verbs)
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        for verb, n in verbs:
+            if argv[:2] == ["pct", verb]:
+                seen[verb] = (seen[verb] or 0) + 1
+                if seen[verb] >= n:
+                    host.calls.append(argv)
+                    raise g.Failed(f"{verb} failed")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        [("start", 1)],
+        [("start", 1), ("move-volume", 2)],  # and the data cannot go back either
+    ],
+)
+def test_installing_again_over_kept_data_never_loses_it(host: Host, broken):
+    kept_with_data(host)
+    real = host.ctx.run
+    failing_at(host, *broken)
+    with pytest.raises(g.Failed, match="start failed"):
+        deploy(host, unit())
+    [holds] = disks(host)
+    found = g.holder(host.ctx, "app-server")
+    assert found and int(found["vmid"]) == holds
+    assert [v["name"] for v in found["volumes"]] == ["data"]
+    host.ctx.run = real
+    deploy(host, unit())  # once what was wrong is mended, the data is there again
+    [now] = disks(host)
+    assert not (g.read_meta(host.ctx, now) or {}).get("replaced")
 
 
 def test_destroy_keeps_the_data_unless_purged(host: Host):
@@ -746,3 +1070,40 @@ def test_a_changed_copy_of_the_starter_is_made_again(host: Host):
 def test_no_shipped_starter_and_no_compiler_is_refused_in_words(host: Host):
     host.ctx.has = lambda program: program != "gcc"
     assert g.probe(host.ctx)["starter"] is False
+
+
+def volumes_seen(host: Host, **kw: Any) -> list[str]:
+    units = g.handle(g.Request(action="state", workload="app", **kw), host.ctx)["units"]
+    return [v for u in units for v in u["volumes"]]
+
+
+def test_a_guest_taken_away_without_its_data_still_holds_it(host: Host):
+    """To set an application up again its containers are taken away and the data stays in
+    the stopped guest. Asked for the data, the guest still counts, until it is deleted."""
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+
+    assert volumes_seen(host) == []  # it is not one of the application's containers
+    assert volumes_seen(host, kept=True) == ["data"]
+
+    g.handle(g.Request(action="destroy", names=["app-server"], purge=True), host.ctx)
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_data_of_a_kept_guest_is_not_there_without_its_disk(host: Host):
+    deploy(host, unit())
+    g.handle(g.Request(action="destroy", names=["app-server"]), host.ctx)
+    conf = host.ctx.conf(9700)
+    conf.write_text("\n".join(x for x in conf.read_text().splitlines() if "mp0" not in x) + "\n")
+
+    assert volumes_seen(host, kept=True) == []
+
+
+def test_the_new_guest_takes_the_data_of_the_one_that_holds_it(host: Host):
+    """An earlier guest that stays for a volume nobody uses any more is not the one."""
+    deploy(host, unit())
+    meta = json.loads((host.ctx.meta_dir / "9700.json").read_text())
+    left = {**meta, "vmid": 9799, "replaced": True, "kept": True, "volumes": []}
+    (host.ctx.meta_dir / "9799.json").write_text(json.dumps(left))
+
+    assert g.holder(host.ctx, "app-server")["vmid"] == 9700

@@ -54,6 +54,11 @@ when:
   starts;
 - OpsTend is missing, fails or has not decided within two minutes.
 
+A container that does not start at boot shows as stopped on the computer's page. It takes
+nothing from the others: they keep being restarted and are stopped properly at shutdown.
+The distribution's unit does not count as failed for it
+(`journalctl -u podman-restart` names the container).
+
 If the firewall could not be loaded, the containers start all the same: the computer's
 journal says why (`journalctl -u podman-restart`), and the Security page shows it.
 

@@ -1095,16 +1095,14 @@ FEATURES = {
 
 def with_catalog(text: str, lang: str) -> str:
     """The page "OpsTend in detail" with its application table built from the curated catalog."""
-    from opstend import vulndata
+    from opstend import i18n, vulndata
     from opstend.workloads.catalog import load_builtin
 
     name = FEATURES[lang]
     if CATALOG_START not in text or CATALOG_END not in text:
         problems.append(f"{name} lacks the generated catalog markers")
         return text
-    words = (
-        json.loads((ROOT / f"src/opstend/locales/{lang}.json").read_text()) if lang != "en" else {}
-    )
+    words = i18n.catalog(lang) if lang != "en" else {}
     rows = [
         [
             f"[{a.name}]({a.homepage})" if a.homepage else a.name,

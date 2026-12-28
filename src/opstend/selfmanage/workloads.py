@@ -22,7 +22,7 @@ from opstend.core.models import Health, Service
 from opstend.i18n import tr
 from opstend.selfmanage.health import ProbeResult
 from opstend.workloads import ingress, manager
-from opstend.workloads.backends import UnitState, backend_for
+from opstend.workloads.backends import UnitState, backend_for, publishes_on_host
 from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.plan import container_names
 
@@ -58,7 +58,13 @@ def parse_inspect(states: dict[str, UnitState]) -> dict[str, Container]:
 
 async def containers(w: Workload, runner: Runner) -> dict[str, Container]:
     backend = backend_for(w)
-    return parse_inspect(await backend.states(runner, backend.units(w)))
+    units = backend.units(w)
+    found = dict(await backend.states(runner, units))
+    if not publishes_on_host(w):  # the forwarders of its ports are Podman's, on the host
+        forwarders = [n for n in container_names(w) if n not in units]
+        if forwarders:
+            found.update(await backend_for().states(runner, forwarders))
+    return parse_inspect(found)
 
 
 Answers = Callable[[str, int, dict[str, Any]], Awaitable[str]]

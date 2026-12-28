@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from opstend.adapters.proxmox import agent_addresses
+from opstend.core import inflight
 from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.logtext import one_line
@@ -128,6 +129,24 @@ def address_of(interfaces: Any, mac: str) -> str:
     return ""
 
 
+def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
+    """What the server's check of a fixed address refused, for a person."""
+    if why == "no_gateway":
+        return tr("This server has no gateway the virtual machine could use. Name one.")
+    if why == "gateway":
+        return tr(
+            "The gateway {gateway} is not in the network of the address {address}. This "
+            "server has {own}: take a free address like it.",
+            gateway=checked.get("gateway", ""),
+            address=address,
+            own=checked.get("own", ""),
+        )
+    return tr(
+        "The address {address} is already in use. Choose a free one and install again.",
+        address=address,
+    )
+
+
 class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
@@ -178,6 +197,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
         nameservers: list[str] | None = None,
         id_range: tuple[int, int] = (0, 0),
         log: Callable[[str], Awaitable[None] | None] | None = None,
+        replaces: int = 0,
         mark: dict[str, str] | None = None,
     ) -> Guest:
         """Make the guest, wait for its address, join it to the fleet."""
@@ -185,6 +205,18 @@ class ProxmoxVmBackend(vm.GuestBackend):
 
         async def find(made: dict[str, Any]) -> str:
             return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
+
+        if replaces:  # before the address is looked at: the left-over VM may hold it
+            request = {"action": "remove_unfinished", "vmid": replaces, "name": vm.guest_name(w)}
+            await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
+            self._note("workload.vm_delete", w, replaces)
+        if address:  # before anything is made
+            request = {"action": "check_address", "bridge": bridge, "address": address,
+                       "gateway": gateway}  # fmt: skip
+            checked = await self.fleet.on_server(server, request, 60)
+            if why := checked.get("refused"):
+                raise JobError(address_text(str(why), address, checked))
+            gateway = str(checked.get("gateway") or gateway)
 
         done = await self.make_guest(
             w,
@@ -200,16 +232,31 @@ class ProxmoxVmBackend(vm.GuestBackend):
             find_address=find,
             log=log,
         )  # fmt: skip
+        self._note("workload.vm_create", w, int(done.made["vmid"]))
         return Guest(
             server=server, pve_node=pve_node, vmid=int(done.made["vmid"]), name=done.name,
             mac=str(done.made.get("mac") or ""), address=done.address, node=done.node,
             host=done.host, storage=str(done.made.get("storage") or storage),
         )  # fmt: skip
 
+    def _note(self, action: str, w: Workload, vmid: int) -> None:
+        """The log names a VM that is deleted and one that is made each by itself: the
+        new one may well get the number of the old one."""
+        if audit := getattr(self.rt, "audit", None):
+            audit.record("opstend", action, f"workload/{w.id}", detail={"vmid": vmid})
+
     async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
         """The guest's address, once its guest agent reports one (#379: from the agent,
-        not from a guess)."""
-        deadline = self._clock() + ADDRESS_WAIT_S
+        not from a guess). The job's page says what is waited for, and after a while what
+        the common reasons for no address are."""
+        started = self._clock()
+        deadline, slow = started + ADDRESS_WAIT_S, started + vm.NOTICE_S
+        await inflight.tell(
+            tr(
+                "The virtual machine is starting. OpsTend waits for its address; on its "
+                "first start it installs its packages, which takes some minutes."
+            )
+        )
         while True:
             with contextlib.suppress(Exception):  # the agent is not up yet: look again
                 data = await self.api.get(
@@ -218,7 +265,22 @@ class ProxmoxVmBackend(vm.GuestBackend):
                 if found := address_of((data or {}).get("result"), mac):
                     return found
             if self._clock() > deadline:
-                raise JobError(tr("The new VM reports no address (is its guest agent running?)."))
+                raise JobError(
+                    tr(
+                        "The new VM reported no address. Common reasons: nobody hands out "
+                        "addresses in this network (DHCP), or the VM cannot reach the package "
+                        "sources. Give a fixed address or check the network, then install again."
+                    )
+                )
+            if self._clock() > slow:
+                slow = float("inf")
+                await inflight.tell(
+                    tr(
+                        "The VM has no address yet. Common reasons: nobody hands out addresses "
+                        "in this network (DHCP), or the VM cannot reach the package sources. "
+                        "You can cancel and give a fixed address."
+                    )
+                )
             await self._sleep(5)
 
     async def deprovision(self, guest: Guest, *, purge: bool) -> bool:

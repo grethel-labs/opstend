@@ -38,11 +38,18 @@ from opstend.core.jobs import TookBack
 from opstend.core.models import HostDevice, Model
 from opstend.i18n import said, tr, trn
 from opstend.secrets import Vault
-from opstend.workloads import apply_settings, ingress, manager, plan, volume_owner
+from opstend.workloads import (
+    access_today,
+    apply_settings,
+    ingress,
+    manager,
+    plan,
+    volume_owner,
+)
 from opstend.workloads.backends import VM_RUNTIMES, Backend, runtime_of
-from opstend.workloads.models import Workload
+from opstend.workloads.models import Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _address
-from opstend.workloads.plan import volume_owners
+from opstend.workloads.plan import read_only_stopped, volume_owners, volume_ref
 
 log = logging.getLogger("opstend.relocate")
 
@@ -51,10 +58,6 @@ DEFAULT_HOLD_DAYS = 14
 MAX_HOLD_DAYS = 365
 # Rough copy speed for the preview (bytes per second): a LAN or a local disk.
 COPY_RATE = 40_000_000
-
-# How a Podman volume is named on the host and where a guest's data is read and written:
-# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
-LXC_PREFIX = "lxc:"
 
 Note = Callable[[str], Awaitable[None]]
 
@@ -112,21 +115,15 @@ def due(record: Relocation, at: datetime | None = None) -> bool:
     return datetime.fromisoformat(record.hold_until) <= (at or now())
 
 
+def in_old_place(record: Relocation, w: Workload) -> bool:
+    """The note says an old copy is kept, and the application runs there: a restore put
+    it back (earlier releases), or a way back was cut off between its two notes. There is
+    no old copy then, and nothing may be deleted as one."""
+    there = w.host_id == record.from_host and runtime_of(w) == record.from_runtime
+    return record.state == State.HELD and there
+
+
 # --- volumes on either side ------------------------------------------------------------
-
-
-def bare_volume(w: Workload, volume: str) -> str:
-    """`opstend-<id>-<name>` -> `<name>`."""
-    prefix = f"opstend-{w.id}-"
-    return volume[len(prefix) :] if volume.startswith(prefix) else volume
-
-
-def volume_ref(backend: Backend, w: Workload, volume: str, owner: str) -> str:
-    """What the host agent reads or writes for one volume: its Podman name, or for a
-    Proxmox container the container and the volume's own name."""
-    if backend.name == "proxmox-lxc":
-        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
-    return volume
 
 
 # --- what the two sides are ------------------------------------------------------------
@@ -536,8 +533,12 @@ async def relocate(
         source_maps = {v: await backend.id_map(source.runner, c) for v, c in volumes.items()}
         target_maps = {v: await there.id_map(target.side.runner, c) for v, c in volumes.items()}
         passes: dict[str, dict[str, Any]] = {}
-        await tell(tr("Copying the data while the application runs"))
-        for volume in volumes:
+        # A Proxmox container's volumes are on its server only while it is stopped: there
+        # the data is copied once, in the pause.
+        at_once = read_only_stopped(backend)
+        if not at_once:
+            await tell(tr("Copying the data while the application runs"))
+        for volume in [] if at_once else volumes:
             out = await pull(
                 target.side.node_id,
                 owners[volume][0],
@@ -567,10 +568,11 @@ async def relocate(
                 target.side.node_id,
                 owners[volume][0],
                 source.node_id,
-                {"idmap": source_maps[volume], "previous": passes[volume]},
+                {"idmap": source_maps[volume]} | ({} if at_once else {"previous": passes[volume]}),
                 {"idmap": target_maps[volume], "into": owners[volume][1]},
             )
             stats["final_bytes"] += out["bytes"]
+            stats["bytes"] += out["bytes"] if at_once else 0
         if current.address:
             await _address(source.runner, "remove", current.address)
             old_address_removed = True
@@ -773,6 +775,7 @@ async def go_back(
     pull: Pull,
     *,
     restore_old: Callable[[], Awaitable[None]] | None = None,
+    remake: Callable[[Workload, Workload], Awaitable[None]] | None = None,
     say: Note | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     commit: Callable[[Workload], Awaitable[None]] | None = None,
@@ -781,10 +784,17 @@ async def go_back(
     to the old one, start and check it, have it noted (`commit`), and only then take the
     new place away. Until it is noted, a failure or an ended job leaves the application in
     the new place; after that, what could not be removed is kept in the record (`LEFT`).
-    Returns the definition to keep (the one from before the move)."""
+    Returns the definition to keep: the one from before the move, with the access of
+    today (`access_today`)."""
     if record.state != State.HELD:
         raise RuntimeError(tr("There is no old copy to go back to."))
-    before = Workload.model_validate(record.before)
+    then = Workload.model_validate(record.before)
+    # Data goes back; who reaches it and whether it runs are what they are today.
+    before = access_today.keep(then, now_workload)
+    if now_workload.keep_stopped or now_workload.state == "stopped":
+        before.state = WorkloadState.STOPPED
+    elif before.state == "stopped":
+        before.state = WorkloadState.RUNNING
     # What was said before the move is about another time and, at worst, another place.
     before.message = ""
     before.i18n.pop("message", None)
@@ -819,6 +829,9 @@ async def go_back(
             await _address(old_side.runner, "add", before.address)
         if new.unreach is not None:
             await new.unreach()
+        if remake is not None and access_today.differs(then, before):
+            await tell(tr("Making the containers of the old place again, with today's access"))
+            await remake(then, before)
         await restore_forwarders(old_backend, before, old_side, vault, restore_old)
         unset = ""
         try:

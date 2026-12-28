@@ -11,7 +11,40 @@ On a Proxmox VE server the installer preselects the container (`--core guest`); 
 terminal it asks once. `--core vm` makes a VM instead of a container (the controller's
 then runs in a VM with its data on a second disk). `--core host` installs the controller on
 the server as before.
-If the container cannot be made, the installer falls back to the server and says so.
+Before it makes the guest, the installer names the fixed address the guest gets and lets you type
+another one (`--guest-address 192.168.1.50/24` without the question). Pick one your router does not
+hand out by itself. At the end it prints the certificate's fingerprint and how to see the setup
+code again. Proxmox VE installed from its own image has no `sudo`: run the command as root, without
+it.
+
+If the guest cannot be made, the installer asks whether to set OpsTend up on the server instead;
+answering no leaves nothing set up, and running it again offers the guest again. Without a
+terminal it sets OpsTend up on the server and says so.
+
+OpsTend then has an address of its own: the installer's link names it, and that is where you
+open OpsTend and where other machines join it. The server's address does not lead to it.
+
+## This server in the fleet
+
+After making the guest the installer adds the server itself: its agent runs there already, and
+it joins as a managed node, without a vote and without a copy of the fleet's data. The installer
+asks first on a terminal; `--no-server` leaves it out, also without one. Without the server there
+is no place for OpenBao, and OpsTend can neither run applications on it nor make Proxmox guests.
+
+This one server, and no other managed node, may run the system services such as OpenBao: whoever
+is root on it can read the guest anyway. OpsTend knows it by the way it got its join code: only
+root on the server can reach into the guest, where `opstend carrier` asks the running OpsTend with
+a key that only root and OpsTend can read.
+
+A container that has no user ids to give to applications of their own (an unprivileged LXC)
+cannot run Podman applications; OpsTend says so and offers the server.
+
+## An earlier installation
+
+Run the installer on the Proxmox server again. It says what it does, removes a forward of the
+server's ports that older versions made (with it the server could not join and OpsTend saved
+nothing any more), updates OpsTend in the guest and adds the server. It can be run any number of
+times, and nothing is set up anew.
 
 ## Container or VM
 

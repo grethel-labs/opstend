@@ -146,6 +146,12 @@ versión* de la aplicación tal como estaban en la copia. Si eso falla, OpsTend 
 los datos y la versión de hoy. El lugar (host, dirección, reglas de red, dispositivos) se
 queda como está ahora.
 
+Restaurar devuelve los datos y el software, nunca más acceso que hoy: quién puede llegar a la
+aplicación (puertos, nombres de host, reglas de red y lo que se cerró), lo que deja pasar el
+cortafuegos y las claves de los servicios que usa son los de hoy. Un puerto que solo tiene la
+versión anterior recibe como mucho lo que le daría una instalación nueva. Una aplicación que
+has detenido solo funciona para la comprobación y vuelve a detenerse.
+
 Si todos los datos de una aplicación han desaparecido de su host (un disco cambiado, una
 máquina reconstruida), no queda nada que guardar antes, y la restauración sigue sin ello.
 OpsTend nunca vuelve a crear volúmenes de datos que faltan: una reparación o un nuevo
@@ -293,6 +299,19 @@ Los archivos llevan los ID de usuario de dentro del contenedor, así que una cop
 restaurar en cualquier host. El host de la aplicación guarda, en `.sent/`, la lista de
 archivos (nombres, tamaños, fechas; ningún contenido) que envió por última vez, para saber
 qué ha cambiado en la copia siguiente.
+
+## Aplicaciones en contenedores de Proxmox
+
+Los datos de un contenedor de Proxmox solo se pueden leer mientras está parado. Por eso una
+aplicación así **permanece parada durante toda la copia** de una copia de seguridad o de un
+cambio de entorno de ejecución; la vista previa dice cuánto tiempo aproximadamente. Su primera
+copia automática espera a la noche. Si la copia se interrumpe, la aplicación vuelve a
+arrancar.
+
+Todavía no hay un entorno aislado y sellado para estas aplicaciones. Para ellas no se ejecuta
+ni cuenta ninguna prueba de restauración, y una actualización no se puede probar antes en una
+copia: espera a una persona y solo se hace con una copia recién tomada, que es el camino de
+vuelta.
 
 ## Límites hoy
 

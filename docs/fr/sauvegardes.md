@@ -155,6 +155,13 @@ version* de l'application telles qu'elles étaient dans la sauvegarde. Si cela �
 OpsTend revient aux données et à la version du jour. L'emplacement (hôte, adresse, règles
 réseau, appareils) reste tel qu'il est maintenant.
 
+La restauration ramène les données et le logiciel, jamais plus d’accès qu’aujourd’hui : qui
+peut atteindre l’application (ports, noms d’hôte, règles réseau et ce qui a été fermé), ce
+que le pare-feu laisse passer et les clés des services utilisés restent ceux d’aujourd’hui.
+Un port que seule l’ancienne version possède reçoit au plus ce qu’une nouvelle installation
+lui donnerait. Une application que vous avez arrêtée ne tourne que le temps de la
+vérification, puis est de nouveau arrêtée.
+
 Si toutes les données d'une application ont disparu de son hôte (un disque remplacé, une
 machine reconstruite), il n'y a rien à sauvegarder d'abord, et la restauration se fait
 sans cela. OpsTend ne recrée jamais des volumes de données manquants : une réparation ou
@@ -307,6 +314,18 @@ Les fichiers portent les identifiants d'utilisateur de l'intérieur du conteneur
 sauvegarde peut être restaurée sur n'importe quel hôte. L'hôte de l'application garde,
 sous `.sent/`, la liste des fichiers (noms, tailles, dates ; aucun contenu) qu'il a
 envoyés en dernier, pour savoir ce qui a changé à la sauvegarde suivante.
+
+## Applications dans des conteneurs Proxmox
+
+Les données d'un conteneur Proxmox ne peuvent être lues que lorsqu'il est arrêté. Une telle
+application **reste donc arrêtée pendant toute la copie** d'une sauvegarde ou d'un changement
+d'environnement d'exécution ; l'aperçu indique pour combien de temps environ. Sa première
+sauvegarde automatique attend la nuit. Si la copie s'interrompt, l'application est redémarrée.
+
+Il n'existe pas encore de bac à sable étanche pour ces applications. Aucun test de
+restauration n'est lancé ni compté pour elles, et une mise à jour ne peut pas être essayée
+d'abord sur une copie : elle attend une personne et ne s'exécute qu'avec une sauvegarde faite
+juste avant, qui est le moyen de revenir en arrière.
 
 ## Limites aujourd'hui
 

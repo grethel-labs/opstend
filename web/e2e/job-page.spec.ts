@@ -93,12 +93,17 @@ test("a restart that waits or was refused offers to restart without waiting", as
   const button = page.getByRole("button", { name: "Restart anyway …" });
   for (const each of cases) {
     shown = each;
+    // Loaded anew: going to the address the page is on already would show the case before.
+    await page.reload();
     await settled(page, "/jobs/lines-1");
     await expect(button).toHaveCount(each.offered ? 1 : 0);
   }
   shown = cases[0];
   await page.setViewportSize({ width: 375, height: 800 });
+  await page.reload();
   await settled(page, "/jobs/lines-1");
+  // The frame follows a new width a moment later; before that it has the desktop's columns.
+  await expect(page.locator('.shell[data-room="bar"]')).toBeVisible();
   expect((await sticksOut(page)).out).toEqual([]);
   await button.click();
   await expect(page).toHaveURL(/jobs\/lines-2/);

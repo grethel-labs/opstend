@@ -35,6 +35,7 @@ import fcntl
 import hashlib
 import ipaddress
 import json
+import logging
 import math
 import os
 import platform
@@ -61,6 +62,10 @@ from pydantic import (
     ValidationError,
     field_validator,
 )
+
+from opstend.proxmox import pct
+
+log = logging.getLogger(__name__)
 
 POOL = "opstend"
 TAG = "opstend"
@@ -526,6 +531,7 @@ class Request(BaseModel):
     path: str = "/"
     destination: str = ""  # backup: a folder; restore: the archive's file name
     new_name: str = ""  # restore
+    kept: bool = False  # state: the volumes in guests that were taken away without data too
 
     @field_validator("workload")
     @classmethod
@@ -690,6 +696,29 @@ def ensure_pool(ctx: Ctx) -> None:
                  "Applications of OpsTend"])  # fmt: skip
 
 
+def holder(ctx: Ctx, unit: str) -> dict[str, Any] | None:
+    """The guest that has a unit's data: the one in use; else the one that was taken away
+    without its data and keeps it (not one that stays for a volume out of use)."""
+    found = [m for m in all_meta(ctx) if m.get("unit") == unit]
+    for having in (lambda m: not m.get("replaced"), lambda m: bool(m.get("volumes"))):
+        if best := [m for m in found if having(m)]:
+            return best[-1]
+    return found[-1] if found else None
+
+
+def _keeps(ctx: Ctx, entry: dict[str, Any]) -> list[str]:
+    """The volumes a guest that is not in use still has on its disks."""
+    vmid = int(entry["vmid"])
+    if not entry.get("kept") or holder(ctx, str(entry.get("unit"))) != entry:
+        return []
+    try:
+        text = ctx.conf(vmid).read_text()
+    except FileNotFoundError:
+        return []  # deleted outside OpsTend; any other error stays one: unknown
+    return [str(v["name"]) for v in entry.get("volumes", [])
+            if conf_value(text, str(v["key"])) is not None]  # fmt: skip
+
+
 def guest_of(ctx: Ctx, unit: str) -> dict[str, Any]:
     """The registry entry of a unit's guest; it must be in the pool `opstend` too."""
     found = [m for m in all_meta(ctx) if m.get("unit") == unit and not m.get("replaced")]
@@ -848,10 +877,23 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
         expected = platform_manifest(json.loads(raw_text), unit.digest, ctx.arch)
     name = "opstend-" + hashlib.sha256(f"{source}{ctx.arch}".encode()).hexdigest()[:16] + ".tar"
     archive = folder / name
+    missing = [p for p in (folder, *folder.parents) if not p.exists()]
     folder.mkdir(parents=True, exist_ok=True)
-    archive.unlink(missing_ok=True)
-    ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
-             f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+    for made in missing:
+        made.chmod(0o755)
+    # A run that was stopped half-way leaves its archive; guests are made one at a time.
+    for left in folder.glob("opstend-*.tar"):
+        left.unlink(missing_ok=True)
+    try:
+        ctx.run(["skopeo", "copy", "--override-os", "linux", "--override-arch", ctx.arch, source,
+                 f"oci-archive:{archive}:{tag}"], timeout=1800)  # fmt: skip
+        # Proxmox VE reads the archive without root rights when it makes an unprivileged
+        # container, and the agent's umask would keep it to root. It holds what the registry
+        # serves and no settings or passwords, and is removed once the container is made.
+        archive.chmod(0o644)
+    except BaseException:
+        archive.unlink(missing_ok=True)
+        raise
     got = archive_manifest(archive)
     if expected and got != expected:
         archive.unlink(missing_ok=True)
@@ -1049,6 +1091,8 @@ def ensure_starter(ctx: Ctx) -> Path:
     that only reads a secret from its environment: the one the release ships (its checksum
     checked, and checked again on the copy that guests use), else one compiled here."""
     binary = ctx.state / "bin" / "opstend-envfile"
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.parent.chmod(0o755)
     stamp = binary.with_suffix(".sha256")
     shipped = shipped_starter(ctx)
     source = (ctx.starter_dir / "envfile.c").read_text()
@@ -1056,7 +1100,6 @@ def ensure_starter(ctx: Ctx) -> Path:
     have = stamp.read_text().strip() if stamp.exists() else ""
     if binary.exists() and have == wanted and (not shipped or _sha256(binary) == wanted):
         return binary
-    binary.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     if shipped:
         part = binary.with_name(binary.name + ".new")
         shutil.copy(shipped, part)
@@ -1086,6 +1129,8 @@ def ensure_starter(ctx: Ctx) -> Path:
 
 def ensure_hook(ctx: Ctx) -> Path:
     hook = ctx.state / "hooks" / "low-ports.sh"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.parent.chmod(0o755)
     if not hook.exists() or hook.read_text() != LOW_PORTS_HOOK:
         _write(hook, LOW_PORTS_HOOK, 0o755)
     return hook
@@ -1140,7 +1185,8 @@ def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
             spec = f"{settings.storage}:{v.size_gb},mp={v.path},backup={1 if v.backup else 0}"
             argv += [f"--mp{i}", spec]
             mp.append((f"mp{i}", v.name))
-        ctx.run(argv, timeout=900)
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=900)
     finally:
         archive.unlink(missing_ok=True)
     try:
@@ -1206,6 +1252,9 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
                 owner = (max(0, st.st_uid - base), max(0, st.st_gid - base)) \
                     if st.st_uid >= base else (uid, gid)  # fmt: skip
             ctx.chown(str(place), base + owner[0], base + owner[1])
+            # A new ext4 volume carries an empty `lost+found`, which databases refuse.
+            with contextlib.suppress(OSError):
+                (place / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
     # Raw options, only root writes them.
@@ -1356,9 +1405,48 @@ def start_in_order(ctx: Ctx, entries: list[dict[str, Any]]) -> None:
             _start(ctx, int(e["vmid"]))
 
 
+def _without_passwords(ctx: Ctx, vmid: int, text: str) -> str:
+    """`text` with what the secret files of this guest hold left out."""
+    meta = read_meta(ctx, vmid)
+    if not meta:
+        return text
+    values: set[str] = set()
+    for path in secret_dir(ctx, str(meta["workload"]), str(meta["unit"])).rglob("*"):
+        if path.is_file():
+            held = path.read_text(errors="replace")
+            values.update([held.strip(), *(x.strip() for x in held.splitlines() if len(x) > 5)])
+    for value in sorted(filter(None, values), key=len, reverse=True):
+        text = text.replace(value, "***")
+    return text
+
+
+def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
+    """Why a start failed, short enough to be passed on: the first causes LXC's log names,
+    else the last lines the program itself wrote, else the end of LXC's log. Passwords are
+    left out before anything is cut short."""
+    said = [
+        line.split(" - ", 1)[1].split(" - ", 1)[1]
+        for line in log.splitlines()
+        if line.startswith("ERROR ") and line.count(" - ") >= 2
+    ]
+    if said:
+        return _without_passwords(ctx, vmid, "; ".join(dict.fromkeys(said[:2])))[:260]
+    wrote = ""
+    with contextlib.suppress(OSError), ctx.log(vmid).open("rb") as f:
+        f.seek(printed)
+        wrote = f.read()[-8192:].decode(errors="replace")
+    lines = " | ".join(
+        x.strip() for x in _without_passwords(ctx, vmid, wrote).splitlines() if x.strip()
+    )
+    return lines[-260:] or _without_passwords(ctx, vmid, log).strip()[-260:]
+
+
 def _start(ctx: Ctx, vmid: int) -> None:
     if status_of(ctx, vmid) != "running":
-        ctx.run(["pct", "start", str(vmid)], timeout=300)
+        printed = ctx.log(vmid).stat().st_size if ctx.log(vmid).exists() else 0
+        done = ctx.run(["pct", "start", str(vmid), "--debug"], check=False, timeout=300)
+        if done.code != 0:
+            raise Failed(f"pct start {vmid}: {_why_not(ctx, vmid, done.err + done.out, printed)}")
 
 
 # --- actions ------------------------------------------------------------------------------------
@@ -1428,11 +1516,7 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
     if not ctx.has("skopeo"):
         raise Refused("skopeo is not installed on this server")
     with _locked(ctx):
-        olds: dict[str, dict[str, Any]] = {}
-        for u in req.units:
-            found = [m for m in all_meta(ctx) if m.get("unit") == u.name]
-            if found:
-                olds[u.name] = found[-1]
+        olds = {u.name: old for u in req.units if (old := holder(ctx, u.name))}
         new = [u for u in req.units if u.name not in olds]
         ids = pick_vmids(ctx, settings, len(req.units))
         addresses = pick_addresses(ctx, settings, len(new))
@@ -1462,16 +1546,20 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         try:
             for p, meta in zip(plans, made, strict=True):
                 if p.old:
-                    handed.append((p, meta, _handover(ctx, p, meta)))
+                    handed.append((p, meta, []))
+                    _handover(ctx, p, meta, handed[-1][2])
             if req.start:
                 start_in_order(ctx, made)
-        except BaseException:
+        except BaseException as exc:
             for p, meta, moved in reversed(handed):
                 with contextlib.suppress(Exception):
                     _take_back(ctx, p, meta, moved)
-            for m in made:
-                with contextlib.suppress(Exception):
-                    destroy_guest(ctx, int(m["vmid"]), purge=True)
+            stranded = _undo_new(ctx, plans, made)
+            if stranded and isinstance(exc, Exception):
+                raise Failed(
+                    f"{exc}; data stayed on container {', '.join(map(str, stranded))}, which "
+                    "was stopped and kept: installing again finds it"
+                ) from exc
             raise
         for p, _meta, _moved in handed:
             _drop_old(ctx, p)
@@ -1484,15 +1572,14 @@ def _mp_keys(text: str) -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r"(?m)^mp(\d+): ", text)}
 
 
-def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
+def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
     """The new guest takes the old one's place: the old stops and its data volumes go over
-    to the new one. Returns (old key, new key) of each. The old guest stays until the new
-    one runs."""
+    to the new one. `moved` gets (old key, new key) of each as it goes, and the new guest
+    names it at once: whatever stops this, it is known where each volume is."""
     old = p.old or {}
     old_vmid, new_vmid = int(old["vmid"]), int(meta["vmid"])
     stop_guest(ctx, old_vmid, 30)
     wanted = {v.name for v in p.unit.volumes}
-    moved: list[tuple[str, str]] = []
     names = {str(v["key"]): str(v["name"]) for v in meta.get("volumes", [])}
     for entry in old.get("volumes", []):
         if (
@@ -1506,10 +1593,9 @@ def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any]) -> list[tuple[str, str]]:
                  "--target-volume", f"mp{n}"], timeout=3600)  # fmt: skip
         moved.append((entry["key"], f"mp{n}"))
         names[f"mp{n}"] = entry["name"]
-    _write(meta_path(ctx, new_vmid), json.dumps(
-        {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
+        _write(meta_path(ctx, new_vmid), json.dumps(
+            {**meta, "volumes": [{"key": k, "name": v} for k, v in names.items()]}, indent=1))  # fmt: skip
     _write(meta_path(ctx, old_vmid), json.dumps({**old, "replaced": True, "volumes": []}, indent=1))
-    return moved
 
 
 def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
@@ -1523,6 +1609,32 @@ def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, s
     _write(meta_path(ctx, old_vmid), json.dumps(old, indent=1))
     if not old.get("kept"):
         _start(ctx, old_vmid)
+
+
+def _undo_new(ctx: Ctx, plans: list[Plan], made: list[dict[str, Any]]) -> list[int]:
+    """Remove the guests of a deploy that failed. One that carries a volume it did not get
+    empty is never removed: it stays, stopped, as the unit's guest. Returns those."""
+    stranded: list[int] = []
+    for p, m in zip(plans, made, strict=True):
+        vmid = int(m["vmid"])
+        try:
+            own = {int(str(v["key"])[2:]) for v in m.get("volumes", [])}
+            carries = bool(_mp_keys(ctx.conf(vmid).read_text()) - own)
+        except OSError:
+            carries = True  # not known: nothing is deleted
+        if not carries:
+            with contextlib.suppress(Exception):
+                destroy_guest(ctx, vmid, purge=True)
+            continue
+        stranded.append(vmid)
+        with contextlib.suppress(Exception):
+            stop_guest(ctx, vmid, 10)
+        ctx.run(["pct", "set", str(vmid), "--onboot", "0"], check=False)
+        if p.old:  # `holder` finds the guest that has the data
+            old = read_meta(ctx, int(p.old["vmid"])) or p.old
+            _write(meta_path(ctx, int(p.old["vmid"])),
+                   json.dumps({**old, "replaced": True}, indent=1))  # fmt: skip
+    return stranded
 
 
 def _drop_old(ctx: Ctx, p: Plan) -> None:
@@ -1581,15 +1693,18 @@ def state(ctx: Ctx, req: Request) -> dict[str, Any]:
     members = pool_members(ctx)
     out = []
     for m in all_meta(ctx):
-        if int(m["vmid"]) not in members or m.get("replaced"):
+        if int(m["vmid"]) not in members or (m.get("replaced") and not req.kept):
             continue
         if req.names and m["unit"] not in req.names:
             continue
         if not req.names and req.workload and m.get("workload") != req.workload:
             continue
+        volumes = [v["name"] for v in m.get("volumes", [])]
+        if m.get("replaced") and not (volumes := _keeps(ctx, m)):
+            continue
         out.append({"unit": m["unit"], "vmid": m["vmid"], "status": status_of(ctx, int(m["vmid"])),
                     "address": m["address"], "workload": m.get("workload"), "pin": m.get("pin"),
-                    "base": m["base"], "volumes": [v["name"] for v in m.get("volumes", [])],
+                    "base": m["base"], "volumes": volumes,
                     "image": m.get("image"), "check": bool(m.get("check")), "secret_env": m.get("secret_env", []),
                     "last_check": m.get("last_check")})  # fmt: skip
     return {"units": out}
@@ -1669,12 +1784,19 @@ def backup(ctx: Ctx, req: Request) -> dict[str, Any]:
     folder = Path(req.destination)
     if not folder.is_absolute() or ".." in folder.parts:
         raise Refused("the backup folder must be an absolute path")
-    folder.mkdir(parents=True, exist_ok=True, mode=0o711)
-    # The archive is made by a program inside the guest's ID range: it must be able to walk
-    # to the working folder (not list the folder, and the archives are root's alone).
-    folder.chmod(0o711)
-    ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
-             "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.chmod(0o700)  # the archives hold the application's data
+    # vzdump's tar runs as the guest's root, an ordinary user to the server, and reads the
+    # configuration vzdump lays in its working folder: it must be able to walk there.
+    work = ctx.state / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    for made in (ctx.state, work):
+        made.chmod(0o711)
+    with pct.usual_umask():
+        ctx.run(["vzdump", str(entry["vmid"]), "--mode", "stop", "--compress", "zstd",
+                 "--tmpdir", str(work), "--dumpdir", str(folder)], timeout=3600)  # fmt: skip
+    for written in folder.glob(f"vzdump-lxc-{entry['vmid']}-*"):
+        written.chmod(0o600)
     newest = max(
         folder.glob(f"vzdump-lxc-{entry['vmid']}-*.tar.zst"), key=lambda p: p.stat().st_mtime
     )
@@ -1690,8 +1812,11 @@ def _own_volumes(ctx: Ctx, vmid: int, text: str, base: int, uid: int, gid: int) 
     ctx.run(["pct", "mount", str(vmid)])
     try:
         for place in places:
-            ctx.chown(str(ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")), base + uid,
-                      base + gid)  # fmt: skip
+            folder = ctx.lxc_dir / str(vmid) / "rootfs" / place.lstrip("/")
+            ctx.chown(str(folder), base + uid, base + gid)
+            # As at the first making: the new volume carries an empty `lost+found`.
+            with contextlib.suppress(OSError):
+                (folder / "lost+found").rmdir()
     finally:
         ctx.run(["pct", "unmount", str(vmid)], check=False)
 
@@ -1707,12 +1832,16 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
     with _locked(ctx):
         (vmid,) = pick_vmids(ctx, settings, 1)
         (address,) = pick_addresses(ctx, settings, 1)
-        ctx.run(["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
-                 settings.storage, "--unprivileged", "1"], timeout=3600)  # fmt: skip
+        argv = ["pct", "restore", str(vmid), str(archive), "--pool", POOL, "--storage",
+                 settings.storage, "--unprivileged", "1"]  # fmt: skip
+        with pct.open_to_guest(ctx.lxc_dir, vmid):
+            ctx.run(argv, timeout=3600)
         conf = ctx.conf(vmid)
         text = conf.read_text()
         text = re.sub(r"ip=[0-9.]+/", f"ip={address}/", text)
         text = re.sub(r"(?m)^hostname: .*$", f"hostname: {req.new_name}", text)
+        text = re.sub(r"(?m)^lxc\.console\.logfile: .*$",
+                      f"lxc.console.logfile: {ctx.log(vmid)}", text)  # fmt: skip
         conf.write_text(text)
         _own_volumes(ctx, vmid, text, int(source["base"]), int(source["uid"]), int(source["gid"]))
         meta = {**source, "vmid": vmid, "unit": req.new_name, "address": address, "replaced": False}
@@ -1722,10 +1851,63 @@ def restore(ctx: Ctx, req: Request) -> dict[str, Any]:
 
 
 @contextlib.contextmanager
+def _volume_lock(ctx: Ctx, vmid: int, wait: bool = True) -> Iterator[bool]:
+    """Held while the volumes of a container are mounted by this program. Yields whether
+    it is held; with `wait` False it does not wait for another holder."""
+    ctx.state.mkdir(parents=True, exist_ok=True)
+    with (ctx.state / f"volume-{vmid}.lock").open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _left_mounted(ctx: Ctx, vmid: int) -> bool:
+    """`pct mount` locks a container; a program that is ended in between leaves it so,
+    and it does not start any more."""
+    try:
+        return re.search(r"(?m)^lock: mounted$", ctx.conf(vmid).read_text()) is not None
+    except OSError:
+        return False
+
+
+def _unmount(ctx: Ctx, vmid: int) -> bool:
+    """Let go of a container's mount; whether its lock is gone."""
+    ctx.run(["pct", "unmount", str(vmid)], check=False)
+    return not _left_mounted(ctx, vmid)
+
+
+def _stays_locked(vmid: int) -> str:
+    return (
+        f"container {vmid} stays mounted and locked, so it does not start; on its server: "
+        f"`pct unmount {vmid}`"
+    )
+
+
+def release_mounts(ctx: Ctx) -> list[int]:
+    """Let go of the containers of OpsTend that an ended copy left mounted and locked."""
+    released = []
+    for meta in all_meta(ctx):
+        vmid = int(meta["vmid"])
+        with _volume_lock(ctx, vmid, wait=False) as held:
+            if held and _left_mounted(ctx, vmid):
+                if _unmount(ctx, vmid):
+                    released.append(vmid)
+                else:
+                    log.warning("%s", _stays_locked(vmid))
+    return released
+
+
+@contextlib.contextmanager
 def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
-    """The folder of one data volume of a container of OpsTend, while it is read or written
-    (a move to another runtime, and back). A container that does not run is mounted for the
-    time and let go again; one that runs has its folders mounted already."""
+    """The folder of one data volume of a container of OpsTend, while it is read or
+    written. The container must be stopped: while it runs, its volumes are mounted in its
+    own view only and the folder on this server is empty. It is mounted for the time."""
     entry = guest_of(ctx, unit)
     vmid = int(entry["vmid"])
     key = next((str(v["key"]) for v in entry.get("volumes", []) if v["name"] == volume), "")
@@ -1734,18 +1916,27 @@ def volume_dir(ctx: Ctx, unit: str, volume: str) -> Iterator[Path]:
     found = re.search(rf"(?m)^{re.escape(key)}:.*?\bmp=([^,\s]+)", ctx.conf(vmid).read_text())
     if not found:
         raise Refused(f"{unit}: the data volume {volume} has no place in the container")
-    running = status_of(ctx, vmid) == "running"
-    if not running:
+    with _volume_lock(ctx, vmid):
+        if status_of(ctx, vmid) == "running":
+            raise Refused(f"{unit}: stop the container first; its data is not readable while "
+                          "it runs")  # fmt: skip
+        if _left_mounted(ctx, vmid) and not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
         ctx.run(["pct", "mount", str(vmid)])
-    try:
-        root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
-        place = (root / found.group(1).lstrip("/")).resolve()
-        if root not in place.parents:
-            raise Refused(f"{unit}: the data volume {volume} is outside the container")
-        yield place
-    finally:
-        if not running:
-            ctx.run(["pct", "unmount", str(vmid)], check=False)
+        try:
+            root = (ctx.lxc_dir / str(vmid) / "rootfs").resolve()
+            place = (root / found.group(1).lstrip("/")).resolve()
+            if root not in place.parents:
+                raise Refused(f"{unit}: the data volume {volume} is outside the container")
+            if not place.is_dir():
+                raise Refused(f"{unit}: the folder of the data volume {volume} is not there")
+            yield place
+        except BaseException:
+            if not _unmount(ctx, vmid):
+                log.warning("%s", _stays_locked(vmid))
+            raise
+        if not _unmount(ctx, vmid):
+            raise Refused(f"{unit}: {_stays_locked(vmid)}")
 
 
 def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
@@ -1757,13 +1948,16 @@ def handle(req: Request, ctx: Ctx | None = None) -> dict[str, Any]:
         if req.settings is None:
             raise ValueError("configure needs settings")
         return configure(ctx, req.settings)
+    # Not for backups: an archive holds the application's data and stays the server's own.
     if req.action == "deploy":
-        return deploy(ctx, req)
+        with pct.usual_umask():
+            return deploy(ctx, req)
     handlers: dict[str, Callable[[Ctx, Request], dict[str, Any]]] = {
         "power": power, "destroy": destroy, "state": state, "logs": logs, "exec": exec_,
         "probe_tcp": probe_tcp, "probe_http": probe_http, "backup": backup, "restore": restore,
     }  # fmt: skip
-    return handlers[req.action](ctx, req)
+    with pct.usual_umask() if req.action == "restore" else contextlib.nullcontext():
+        return handlers[req.action](ctx, req)
 
 
 def cli(is_pve: Callable[[], bool] = lambda: Path("/etc/pve").is_dir()) -> int:

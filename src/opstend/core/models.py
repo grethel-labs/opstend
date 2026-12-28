@@ -223,6 +223,9 @@ class Facts(Stored):
     # What a virtual machine needs on it and is not there: "qemu-img", "seed-tool" (the
     # tool that makes the cloud-init disk). None: not read (also an older agent).
     vm_missing: list[str] | None = None
+    # Whether Podman can give each container user ids of its own (see
+    # `hostprep.gives_id_ranges`). None: not read.
+    id_ranges: bool | None = None
 
 
 class ProxmoxSide(Stored):

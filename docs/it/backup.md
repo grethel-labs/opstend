@@ -145,6 +145,12 @@ versione* dell'applicazione com'erano nel backup. Se questo fallisce, OpsTend to
 dati e alla versione di oggi. La collocazione (host, indirizzo, regole di rete,
 dispositivi) resta com'è ora.
 
+Il ripristino riporta dati e software, mai più accesso di oggi: chi può raggiungere
+l’applicazione (porte, nomi host, regole di rete e ciò che è stato chiuso), cosa lascia
+passare il firewall e le chiavi dei servizi usati restano quelli di oggi. Una porta che solo
+la versione precedente ha riceve al massimo ciò che le darebbe una nuova installazione.
+Un’applicazione che hai fermato viene avviata solo per la verifica e poi di nuovo fermata.
+
 Se tutti i dati di un'applicazione sono spariti dal suo host (un disco sostituito, una
 macchina ricostruita), non c'è niente da salvare prima, e il ripristino procede senza.
 OpsTend non ricrea mai volumi di dati mancanti: una riparazione o una nuova distribuzione
@@ -290,6 +296,18 @@ I file portano gli ID utente dell'interno del container, quindi un backup si pu�
 ripristinare su qualsiasi host. L'host dell'applicazione conserva, sotto `.sent/`, l'elenco
 dei file (nomi, dimensioni, orari; nessun contenuto) che ha inviato per ultimo, per sapere
 cosa è cambiato al backup successivo.
+
+## Applicazioni in container Proxmox
+
+I dati di un container Proxmox si possono leggere solo mentre è fermo. Una simile
+applicazione **resta quindi ferma per tutta la copia** di un backup o di un cambio di
+ambiente di esecuzione; l'anteprima dice per quanto tempo circa. Il suo primo backup
+automatico aspetta la notte. Se la copia si interrompe, l'applicazione viene riavviata.
+
+Per queste applicazioni non esiste ancora una sandbox isolata. Per loro non si esegue né si
+conta alcun test di ripristino, e un aggiornamento non può essere provato prima su una copia:
+aspetta una persona e procede solo con un backup fatto subito prima, che è la via del
+ritorno.
 
 ## Limiti di oggi
 

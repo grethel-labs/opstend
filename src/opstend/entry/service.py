@@ -25,6 +25,8 @@ import ipaddress
 import json
 import logging
 import re
+import time
+import weakref
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -53,7 +55,11 @@ log = logging.getLogger("opstend.entry")
 
 OPSTEND = "/opt/opstend/current/bin/opstend"
 PROVIDER = "entry.provider"  # store meta: "external" while a reverse proxy of your own is used
-APPLIED = "entry.applied"  # store meta: digests of what the hosts were given last
+APPLIED = "entry.applied"  # store meta: digests of what the hosts confirmed last
+# store meta: entry -> the names it confirmed last, and those it may have been sent since.
+SERVES = "entry.serves"
+# store meta: host -> the guards it was given last, or may have been.
+GUARDED = "entry.guarded"
 COUNTED = "entry.counted"  # store meta: per entry, where the last count of its log stopped
 # store meta: the private addresses a certificate authority's host name leads to
 AUTHORITY = "entry.authority"
@@ -100,6 +106,9 @@ class Ctx:
     own_certificate: Path | None = None  # the web app's certificate on this node
     # Names in the Directory's zone, which OpsTend enters itself (`directory_dns.Published`).
     names: Any = None
+    # application -> (why its published ports are not kept to the entry, what else to say);
+    # fits the rules of its containers to what is published (`workloads.entry_ports`).
+    guest_ports: Callable[[str], Awaitable[tuple[list[str], list[str]]]] | None = None
 
 
 # --- what is stored ---------------------------------------------------------------------
@@ -536,6 +545,9 @@ class Desired:
         passages: list[Any] = sorted(self.passages)
         passages += [("udp", *p) for p in sorted(self.udp_passages)]
         out = self._digests(passages)
+        # A record without this was written when it did not say what each entry had
+        # confirmed: it counts as out of date.
+        out["confirmed"] = 1
         if self.forwards:
             out["forwards"] = {
                 k: caddy.digest(
@@ -563,7 +575,7 @@ class Desired:
 
 
 def _compared(digests: dict[str, Any]) -> dict[str, Any]:
-    out = {k: digests.get(k) for k in ("configs", "hosts", "links", "passages")}
+    out = {k: digests.get(k) for k in ("confirmed", "configs", "hosts", "links", "passages")}
     if digests.get("forwards"):
         out["forwards"] = digests["forwards"]
     return out
@@ -1112,6 +1124,206 @@ def stale(store: Store, adapters: dict[str, Any]) -> bool:
     return _compared(desired(store, adapters).digests()) != _compared(applied(store))
 
 
+def serves(store: Store) -> dict[str, list[str]]:
+    """Entry -> the names it may serve, as far as its own answers say."""
+    try:
+        return {str(k): list(v) for k, v in json.loads(store.meta(SERVES) or "{}").items()}
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _legacy(was: dict[str, Any]) -> bool:
+    return bool(was) and "confirmed" not in was
+
+
+def lingering(store: Store, adapters: dict[str, Any]) -> dict[str, list[str]]:
+    """What is not published and may still be served: the name (or the TCP or UDP port)
+    -> the entries, or the hosts, that have not confirmed that they let go of it."""
+    out: dict[str, set[str]] = {}
+    every = publications(store)
+    live = [p for p in every if p.state == PublicationState.LIVE]
+    names = {p.hostname for p in live if p.protocol == "http"}
+    ports = {(p.protocol, p.public_port) for p in live if p.protocol != "http"}
+    legacy, known = _legacy(applied(store)), serves(store)
+    found = entries(store, adapters)
+    for e in found:
+        had = [p.hostname for p in every if p.protocol == "http"] if legacy else known.get(e.id, [])
+        for name in set(had) - names:
+            out.setdefault(name, set()).add(e.id)
+    for host_id, table in held(store).items():
+        for f in table:
+            port = (f.get("protocol"), f.get("public_port"))
+            if port in ports:
+                continue
+            name = next(
+                (p.hostname for p in every if (p.protocol, p.public_port) == port),
+                f"{str(port[0]).upper()} {port[1]}",
+            )
+            out.setdefault(name, set()).update(e.id for e in found if e.host_id == host_id)
+    return {name: sorted(by) for name, by in sorted(out.items()) if by}
+
+
+def _unconfirmed(store: Store, adapters: dict[str, Any]) -> list[Workload]:
+    """The entries that may serve what they should not, or of which it is not known."""
+    was, known = applied(store), serves(store)
+    named = {e for by in lingering(store, adapters).values() for e in by}
+    return [
+        e
+        for e in entries(store, adapters)
+        if _legacy(was) or e.id in named or (e.id in known and e.id not in was.get("configs", {}))
+    ]
+
+
+# The pause between two tries that did not work: doubled from the first up to the longest.
+RETRY_FIRST, RETRY_LONGEST = 5.0, 60.0
+_clock = time.monotonic
+
+
+@dataclass
+class _Retry:
+    seen: str = ""  # what was found: another one is tried at once
+    delay: float = 0.0
+    after: float = 0.0
+    said: str = ""  # why it did not work, as logged last
+
+
+_RETRIES: weakref.WeakKeyDictionary[Store, _Retry] = weakref.WeakKeyDictionary()
+
+
+async def _started(ctx: Ctx, entry: Workload) -> str:
+    """When the entry's container was started; empty when it does not run or its host
+    does not answer."""
+    if not entry.host_id:
+        return ""
+    try:
+        res = await ctx.runner(entry.host_id).run(
+            ["podman", "container", "inspect", "--format",
+             "{{.State.Running}} {{.State.StartedAt}}", _container(entry)],
+            check=False, timeout=60,
+        )  # fmt: skip
+    except Exception:
+        return ""
+    said = res.stdout.strip()
+    return "" if res.code != 0 or said.startswith("false") else said or "running"
+
+
+async def retract(ctx: Ctx, term: int = 0) -> None:
+    """The background's part, every few seconds: taking away what is not published, and
+    asking again where an entry's answer was lost, waits for nobody. An entry that does
+    not run serves nothing; it is loaded as soon as it does. A try that does not work
+    waits longer each time; a started entry, a changed publication or a new leader
+    (`term`) is tried at once.
+    """
+    behind = _unconfirmed(ctx.store, ctx.adapters())
+    if not behind:
+        _RETRIES.pop(ctx.store, None)
+        return
+    # A host forwards its TCP and UDP ports whether or not the entry's container runs.
+    ports = {p.public_port for p in publications(ctx.store) if p.state == PublicationState.LIVE}
+    forwards = any(
+        f.get("public_port") not in ports for table in held(ctx.store).values() for f in table
+    )
+    started = [await _started(ctx, e) for e in behind] if ctx.live else []
+    if ctx.live and not forwards and not any(started):
+        _RETRIES.pop(ctx.store, None)
+        return
+    stored = sorted(
+        (p.id, p.model_dump_json(exclude={"status", "hsts"})) for p in publications(ctx.store)
+    )
+    seen = json.dumps([term, stored, [(e.id, e.state) for e in behind], started])
+    retry = _RETRIES.setdefault(ctx.store, _Retry())
+    if seen == retry.seen and _clock() < retry.after:
+        return
+    if seen != retry.seen:
+        retry.seen, retry.delay = seen, 0.0
+    held_for = lingering(ctx.store, ctx.adapters())
+    waiting = {p.workload_id for p in publications(ctx.store) if p.hostname in held_for}
+    why = await _again(ctx)
+    if not _unconfirmed(ctx.store, ctx.adapters()):
+        _RETRIES.pop(ctx.store, None)
+    else:
+        retry.delay = min(max(retry.delay * 2, RETRY_FIRST), RETRY_LONGEST)
+        retry.after = _clock() + retry.delay
+        if why and why != retry.said:
+            log.warning("the public entry could not be brought up to date: %s", why)
+        retry.said = why
+    if ctx.guest_ports and not lingering(ctx.store, ctx.adapters()):
+        for workload_id in filter(None, waiting):
+            try:
+                await ctx.guest_ports(workload_id)
+            except Exception as exc:  # the round in the background tries again
+                log.warning("the rules of %s are not yet as before: %s", workload_id, exc)
+
+
+async def _again(ctx: Ctx) -> str:
+    """Make the hosts match what is stored once more; what does not work stays recorded.
+    Gives why it did not."""
+    try:
+        result = await sync(ctx, strict=False, behind=True)
+    except Exception as exc:
+        return str(exc) or type(exc).__name__
+    return "; ".join(f"{k}: {v}" for k, v in sorted(result["failed"].items()))
+
+
+async def _doubt(ctx: Ctx, entry: Workload, hostname: str) -> None:
+    """The entry was seen to answer for a name it should not: what it confirmed does not
+    count, and it is loaded again."""
+    record = applied(ctx.store)
+    record.get("configs", {}).pop(entry.id, None)
+    known = serves(ctx.store)
+    known[entry.id] = sorted({*known.get(entry.id, []), hostname})
+    await ctx.write({"op": "meta", "key": SERVES, "value": json.dumps(known, sort_keys=True)})
+    await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(record)})
+
+
+async def _still_served(ctx: Ctx, hostname: str) -> str:
+    """Who may still serve a name that is not published, asked after taking it away: the
+    entries are looked at as well, not only their answers to the loading."""
+    if any(p.hostname == hostname and p.state == PublicationState.LIVE
+           for p in publications(ctx.store)):  # fmt: skip
+        return ""
+    found = entries(ctx.store, ctx.adapters())
+    if ctx.live:
+        for e in found:
+            with contextlib.suppress(Exception):
+                if (await probe(ctx, e, hostname)).serving:
+                    await _doubt(ctx, e, hostname)
+    by = lingering(ctx.store, ctx.adapters()).get(hostname, [])
+    return ", ".join(e.name for e in found if e.id in by)
+
+
+async def _switched_off(ctx: Ctx, hostname: str) -> bool:
+    """Whether the node of every entry that may still serve the name says that it does
+    not run. No answer, or one that says neither, counts as running."""
+    by = lingering(ctx.store, ctx.adapters()).get(hostname, [])
+    for e in entries(ctx.store, ctx.adapters()):
+        if e.id not in by:
+            continue
+        if not e.host_id:
+            return False
+        try:
+            res = await ctx.runner(e.host_id).run(
+                ["podman", "container", "inspect", "--format", "{{.State.Running}}",
+                 _container(e)],
+                check=False, timeout=60,
+            )  # fmt: skip
+        except Exception:
+            return False
+        stopped = res.code == 0 and res.stdout.strip() == "false"
+        if not stopped and not (res.code == 125 and "no such container" in res.stderr):
+            return False
+    return True
+
+
+def _may_still(hostname: str, by: str) -> str:
+    return tr(
+        "{name} is not published, but may still be served by {entries}. OpsTend keeps "
+        "trying to take it away.",
+        name=hostname,
+        entries=by,
+    )
+
+
 def due(store: Store, adapters: dict[str, Any]) -> bool:
     """Whether the entry should be brought up to date now: it is out of date, and every
     entry runs. One that is being set up, moved, updated or restored has no container to
@@ -1130,7 +1342,12 @@ def _container(entry: Workload) -> str:
     return entry.container(SERVICE)
 
 
-async def _load(ctx: Ctx, entry: Workload, document: dict[str, Any]) -> None:
+async def _load(
+    ctx: Ctx,
+    entry: Workload,
+    document: dict[str, Any],
+    sending: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     """Caddy checks the configuration, then loads it. Its own answer decides."""
     if not entry.host_id:
         raise EntryError(tr("The public entry has no host."))
@@ -1141,6 +1358,9 @@ async def _load(ctx: Ctx, entry: Workload, document: dict[str, Any]) -> None:
         ("validate", ["caddy", "validate", "--config", "-"]),
         ("reload", ["caddy", "reload", "--config", "-", "--address", caddy.ADMIN]),
     ):
+        if step == "reload" and sending:
+            # From here on only the answer says what the entry has.
+            await sending()
         res = await runner.run(
             ["podman", "exec", "-i", name, *argv], input_data=text, check=False, timeout=120
         )
@@ -1275,6 +1495,35 @@ async def _detach(
         await runner.run(["podman", "network", "rm", link], check=False, timeout=60)
 
 
+def _note_rules(digests: dict[str, Any], host_id: str, rules: HostRules) -> None:
+    digests["hosts"].pop(host_id, None)
+    if not rules.empty():
+        digests["hosts"][host_id] = caddy.digest(rules.model_dump(mode="json"))
+
+
+def _publication_hosts(store: Store) -> set[str]:
+    """The hosts of everything a publication leads to, published or not."""
+    out = set()
+    for p in publications(store):
+        doc = store.get("workload", p.workload_id or "")
+        if doc and doc.get("host_id"):
+            out.add(str(doc["host_id"]))
+    return out
+
+
+async def _note_sending(ctx: Ctx, host_id: str, rules: HostRules) -> None:
+    """Before a host is given other rules than it confirmed: should the job stop on the
+    way, the record says that it is not known what this host has."""
+    record = applied(ctx.store)
+    if rules.empty() or record.get("hosts", {}).get(host_id) == caddy.digest(
+        rules.model_dump(mode="json")
+    ):
+        return
+    record.setdefault("confirmed", 1)
+    record.setdefault("hosts", {})[host_id] = ""
+    await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(record)})
+
+
 async def _host_rules(ctx: Ctx, host_id: str, rules: HostRules) -> None:
     res = await ctx.runner(host_id).run(
         [OPSTEND, "entry-apply"],
@@ -1284,6 +1533,40 @@ async def _host_rules(ctx: Ctx, host_id: str, rules: HostRules) -> None:
     )
     if res.code != 0:
         raise EntryError((res.stderr or res.stdout).strip()[-300:] or "entry-apply failed")
+
+
+def guarded(store: Store) -> dict[str, list[Guard]]:
+    try:
+        return {
+            str(h): [Guard.model_validate(g) for g in v]
+            for h, v in json.loads(store.meta(GUARDED) or "{}").items()
+        }
+    except (ValueError, AttributeError, TypeError):
+        return {}
+
+
+async def _note_guards(ctx: Ctx, host_id: str, guards: list[Guard]) -> None:
+    known = guarded(ctx.store)
+    if known.get(host_id, []) == guards:
+        return
+    known[host_id] = guards
+    data = {h: [g.model_dump(mode="json") for g in v] for h, v in sorted(known.items()) if v}
+    await ctx.write({"op": "meta", "key": GUARDED, "value": json.dumps(data, sort_keys=True)})
+
+
+def _holding(rules: HostRules, before: list[Guard]) -> HostRules:
+    """`rules` without opening anything yet that `before` kept closed: an entry may
+    still serve what the guards were for."""
+    out = {(g.address, g.port): g for g in rules.guards}
+    for old in before:
+        key = (old.address, old.port)
+        new = out.get(key)
+        out[key] = (
+            old
+            if new is None
+            else Guard(address=key[0], port=key[1], sources=(*{*old.sources, *new.sources},))
+        )
+    return HostRules(reach=rules.reach, guards=[out[k] for k in sorted(out)])
 
 
 def held(store: Store) -> dict[str, list[dict[str, Any]]]:
@@ -1307,6 +1590,14 @@ def is_forwarded(store: Store, pub: Publication) -> bool:
             for f in tables.get(h, [])
         )
         for h in hosts
+    )
+
+
+def forwarded_anywhere(store: Store, pub: Publication) -> bool:
+    return any(
+        f.get("protocol") == pub.protocol and f.get("public_port") == pub.public_port
+        for table in held(store).values()
+        for f in table
     )
 
 
@@ -1346,11 +1637,27 @@ async def _forwards(ctx: Ctx, host_id: str, wanted: list[forward.Forward]) -> li
     return holds
 
 
-async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dict[str, Any]:
+_SYNCING: weakref.WeakKeyDictionary[Store, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+async def sync(
+    ctx: Ctx, strict: bool = True, without: str | None = None, behind: bool = False
+) -> dict[str, Any]:
     """Make the hosts match what is stored. With `strict` off, a host that cannot be
     given its firewall rules does not stop the entry from loading its configuration
     (withdrawing must work while an application's host is away).
+
+    Recorded as applied is only what was confirmed. An entry that fails does not keep
+    the others from being loaded (with `strict` on, publishing, it stops there: the name
+    is taken back anyway), and nothing is opened on a host before every entry has let go.
+    With `behind`, only the entries that have not confirmed what is stored are loaded.
     """
+    # One at a time: a slower one must not load what a newer one has taken away.
+    async with _SYNCING.setdefault(ctx.store, asyncio.Lock()):
+        return await _sync(ctx, strict, without, behind)
+
+
+async def _sync(ctx: Ctx, strict: bool, without: str | None, behind: bool) -> dict[str, Any]:
     adapters = ctx.adapters()
     await look_up_authority(ctx)
     want = desired(ctx.store, adapters, without)
@@ -1358,6 +1665,23 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
     was = applied(ctx.store)
     found = {e.id: e for e in entries(ctx.store, adapters, without)}
     failed: dict[str, str] = {}
+    legacy = _legacy(was)
+    if legacy:
+        # Nothing says what the entries have: any name stored may be served by each.
+        all_names = sorted(p.hostname for p in publications(ctx.store) if p.protocol == "http")
+        await ctx.write(
+            {"op": "meta", "key": SERVES, "value": json.dumps({e: all_names for e in found})}
+        )
+        await ctx.write(
+            {"op": "meta", "key": APPLIED, "value": json.dumps({**was, "confirmed": 1,
+                                                                "configs": {}})}
+        )  # fmt: skip
+    names = sorted(
+        p.hostname for p in publications(ctx.store)
+        if p.protocol == "http" and p.state == PublicationState.LIVE
+    )  # fmt: skip
+    # Hosts whose rules would open something: given only once every entry has let go.
+    later: list[str] = []
     # What each host's table holds now; the demo has no hosts and holds what it is given.
     forwarded = {
         h: [f.applied() for f in sorted(v, key=forward.Forward.key)]
@@ -1365,8 +1689,20 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
         if not ctx.live
     }
     if ctx.live:
-        for host_id in sorted(set(want.rules) | set(was.get("hosts", {}))):
-            rules = want.rules.get(host_id, HostRules())
+        given = guarded(ctx.store)
+        hosts = set(want.rules) | set(was.get("hosts", {})) | set(given)
+        if legacy:
+            hosts |= _publication_hosts(ctx.store)
+        for host_id in sorted(hosts):
+            wanted_rules = want.rules.get(host_id, HostRules())
+            rules = _holding(wanted_rules, given.get(host_id, []))
+            if legacy and not rules.guards:
+                later.append(host_id)
+                continue
+            if rules != wanted_rules:
+                later.append(host_id)
+            await _note_guards(ctx, host_id, rules.guards)
+            await _note_sending(ctx, host_id, rules)
             try:
                 await _host_rules(ctx, host_id, rules)
             except Exception as exc:
@@ -1384,7 +1720,11 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                 digests["hosts"].pop(host_id, None)
                 if host_id in was.get("hosts", {}):
                     digests["hosts"][host_id] = was["hosts"][host_id]
-        for host_id in sorted(set(want.forwards) | set(was.get("forwards") or {})):
+                continue
+            _note_rules(digests, host_id, rules)
+        # A host that still holds a forward is given its table, whatever was recorded.
+        holding = {h for h, table in held(ctx.store).items() if table}
+        for host_id in sorted(set(want.forwards) | set(was.get("forwards") or {}) | holding):
             try:
                 forwarded[host_id] = await _forwards(ctx, host_id, want.forwards.get(host_id, []))
             except Exception as exc:
@@ -1421,19 +1761,70 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
                     ) from exc
                 failed["vpn"] = i18n.said(exc, 300)
                 digests["passages"] = was.get("passages", "")
+    loaded: set[str] = set()
+    errors: list[Exception] = []
     for entry in found.values():
         before = [c for c in entry.connections if c.reason == LINK_REASON]
         now = want.links.get(entry.id, [])
-        if ctx.live:
-            await _attach(ctx, entry, now)
-            await _load(ctx, entry, want.configs[entry.id])
-            await _detach(ctx, entry, before, now)
+        confirmed_now = applied(ctx.store).get("configs", {}).get(entry.id)
+        current = behind and confirmed_now == digests["configs"].get(entry.id)
+        if ctx.live and not current:
+
+            async def sending(entry_id: str = entry.id) -> None:
+                record = applied(ctx.store)
+                record.setdefault("confirmed", 1)
+                record.get("configs", {}).pop(entry_id, None)
+                known = serves(ctx.store)
+                known[entry_id] = sorted({*known.get(entry_id, []), *names})
+                await ctx.write({"op": "meta", "key": SERVES, "value": json.dumps(known)})
+                await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(record)})
+
+            try:
+                await _attach(ctx, entry, now)
+                await _load(ctx, entry, want.configs[entry.id], sending)
+                loaded.add(entry.id)
+                await _detach(ctx, entry, before, now)
+            except Exception as exc:
+                errors.append(exc)
+                failed[entry.id] = i18n.said(exc, 300)
+                if strict:
+                    break
+                continue
+        loaded.add(entry.id)
         if before != now:
             doc = ctx.store.get("workload", entry.id)
             if doc is not None:
                 others = [c for c in entry.connections if c.reason != LINK_REASON]
                 doc["connections"] = [c.model_dump(mode="json") for c in [*others, *now]]
                 await ctx.write({"op": "put", "kind": "workload", "id": entry.id, "data": doc})
+    known = serves(ctx.store)
+    kept = {e: names if e in loaded else known.get(e, []) for e in found}
+    kept = {e: v for e, v in kept.items() if e in loaded or e in known}
+    if kept != known:
+        await ctx.write({"op": "meta", "key": SERVES, "value": json.dumps(kept)})
+    confirmed = applied(ctx.store).get("configs", {})
+    for entry_id in set(found) - loaded:
+        # What it confirmed before still counts; nothing does if it was sent another.
+        digests["configs"].pop(entry_id, None)
+        if entry_id in confirmed:
+            digests["configs"][entry_id] = confirmed[entry_id]
+        digests["links"].pop(entry_id, None)
+        if entry_id in was.get("links", {}):
+            digests["links"][entry_id] = was["links"][entry_id]
+    if ctx.live and set(found) <= loaded:
+        for host_id in later:
+            rules = want.rules.get(host_id, HostRules())
+            try:
+                await _host_rules(ctx, host_id, rules)
+            except Exception as exc:
+                failed[host_id] = i18n.said(exc, 300)
+                continue
+            await _note_guards(ctx, host_id, rules.guards)
+            _note_rules(digests, host_id, rules)
+    else:
+        for host_id in later:
+            if legacy and host_id not in digests["hosts"]:
+                digests["hosts"][host_id] = ""
     if digests.get("forwards") == {}:
         del digests["forwards"]
     if _compared(digests) != _compared(was):
@@ -1446,6 +1837,8 @@ async def sync(ctx: Ctx, strict: bool = True, without: str | None = None) -> dic
         if doc is not None and doc.get("target") != target:
             await _put(ctx, {**doc, "target": target})
     await note_versions(ctx, list(found.values()))
+    if errors:
+        raise errors[0]
     return {"entries": sorted(found), "failed": failed, "problems": want.problems}
 
 
@@ -1710,14 +2103,19 @@ def parse_reach(stdout: str, stderr: str, exit_code: int) -> tuple[bool | None, 
 
 
 async def reach(ctx: Ctx, entry: Workload, pub: Publication) -> tuple[bool | None, Unreached]:
-    """Whether the entry's host connects to the target of an HTTP publication, asked
-    directly: a request through the entry may be answered before the target is asked (by
-    the sign-in, or a range check). One lost connection is tried once more."""
+    """Whether the entry's host connects to the target of a publication, asked directly:
+    a request through the entry may be answered before the target is asked (by the sign-in,
+    or a range check), and a forwarded port says nothing about what is behind it. UDP has
+    no connection to ask for. One lost connection is tried once more."""
+    if pub.protocol == "udp":
+        return None, ""
     if not ctx.live:
         return True, ""
     if not entry.host_id:
         return None, ""
     want = desired(ctx.store, ctx.adapters())
+    if pub.protocol != "http":
+        return await _connects(ctx, entry.host_id, want.targets.get(pub.id, ""))
     served = want.routes.get(entry.id, [])
     route = next((r for r in served if r.hostname == pub.hostname), None)
     if route is None or not route.upstream:
@@ -1738,6 +2136,30 @@ async def reach(ctx: Ctx, entry: Workload, pub: Publication) -> tuple[bool | Non
         log.info("the way to the target of %s could not be asked: %s", pub.id, exc)
         return None, ""
     return found
+
+
+async def _connects(ctx: Ctx, host_id: str, target: str) -> tuple[bool | None, Unreached]:
+    """A forwarded TCP target, asked from the entry's host itself: the entry's container
+    has no way of its own to it, and nothing is opened for a question."""
+    address, _, port = target.rpartition(":")
+    if not address:
+        return None, ""
+    asked = json.dumps({"targets": [{"address": address, "port": int(port)}]}).encode()
+    try:
+        runner = ctx.runner(host_id)
+        for _ in range(2):
+            res = await runner.run(
+                [OPSTEND, "reach-probe"], input_data=asked, check=False, timeout=30
+            )
+            if res.code != 0:  # an agent of an earlier version does not know the question
+                return None, ""
+            why = json.loads(res.stdout)[target]
+            if not why:
+                return True, ""
+    except Exception as exc:  # the host is away
+        log.info("the forwarded target %s could not be asked: %s", target, exc)
+        return None, ""
+    return False, why
 
 
 async def _reaches(
@@ -2221,6 +2643,25 @@ async def look_at_guards(ctx: Ctx, force: bool = False) -> bool:
     return True
 
 
+async def _kept(ctx: Ctx, exc: Exception) -> EntryError:
+    """A change did not work: the job says that it does not apply, and where an entry may
+    not have gone back yet."""
+    said = tr(
+        "{reason} The change does not apply: what was set before is still in force.",
+        reason=i18n.said(exc, 300),
+    )
+    if behind := _unconfirmed(ctx.store, ctx.adapters()):
+        said = tr(
+            "{reason} {rest}",
+            reason=said,
+            rest=tr(
+                "{entries} may not have gone back to it yet; OpsTend keeps trying.",
+                entries=", ".join(e.name for e in behind),
+            ),
+        )
+    return EntryError(said)
+
+
 async def _sign_in(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     """`publication.sign_in`: another sign-in in front of a live web publication."""
     from opstend.entry.endpoint import SignIn
@@ -2241,11 +2682,12 @@ async def _behind_sign_in(ctx: Ctx, before: dict[str, Any], doc: dict[str, Any])
     if entries(ctx.store, ctx.adapters()):
         try:
             await sync(ctx)
-        except Exception:
+        except Exception as exc:
             await _put(ctx, before)
+            await _again(ctx)
             if added:
                 await guard_remove(ctx, pub.hostname)
-            raise
+            raise await _kept(ctx, exc) from exc
     note = await _guards_after(ctx, before, doc)
     return {"before": before, "hostname": pub.hostname, "added": added, "note": note}
 
@@ -2281,9 +2723,10 @@ async def _access(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     if entries(ctx.store, ctx.adapters()):
         try:
             await sync(ctx)
-        except Exception:
+        except Exception as exc:
             await _put(ctx, before)
-            raise
+            await _again(ctx)
+            raise await _kept(ctx, exc) from exc
     return {"before": before, "hostname": pub.hostname}
 
 
@@ -2305,9 +2748,10 @@ async def _target_certificate(ctx: Ctx, p: dict[str, Any]) -> dict[str, Any]:
     if entries(ctx.store, ctx.adapters()):
         try:
             await sync(ctx)
-        except Exception:
+        except Exception as exc:
             await _put(ctx, before)
-            raise
+            await _again(ctx)
+            raise await _kept(ctx, exc) from exc
     return {
         "before": before,
         "hostname": pub.hostname,
@@ -2347,11 +2791,36 @@ async def run(ctx: Ctx, action: str, p: dict[str, Any]) -> dict[str, Any]:
             raise
         if unnamed:
             result["note"] = " ".join(filter(None, [result.get("note"), unnamed]))
+        await _note_silent_target(ctx, str(p["publication"]), result)
         return result
-    out = await _run(ctx, action, p, managed)
+    taken = ctx.store.get("publication", str(p.get("publication") or "")) or {}
+    try:
+        out = await _run(ctx, action, p, managed)
+    except Exception:
+        now = ctx.store.get("publication", str(p.get("publication") or ""))
+        gone = not now or now.get("state") != PublicationState.LIVE
+        if action in ("publication.withdraw", "publication.remove") and ctx.names and gone:
+            await ctx.names.let_go(str(taken.get("hostname") or ""))
+        raise
+    if action == "publication.publish":
+        await _note_silent_target(ctx, str(p["publication"]), out)
     if action in ("publication.withdraw", "publication.remove") and ctx.names:
         await ctx.names.let_go(str(out.get("hostname") or ""))
     return out
+
+
+async def _note_silent_target(ctx: Ctx, publication_id: str, result: dict[str, Any]) -> None:
+    """Say in the job that a forwarded TCP port was opened and nothing takes the
+    connection. It stays published: the application may only be starting."""
+    doc = ctx.store.get("publication", publication_id)
+    found = entries(ctx.store, ctx.adapters())
+    if not found or not doc or doc.get("protocol") != "tcp":
+        return
+    pub = Publication.model_validate(doc)
+    reached, why = await reach(ctx, found[0], pub)
+    if reached is False:
+        silent = _cannot_reach(why, pub.target)
+        result["note"] = " ".join(filter(None, [result.get("note"), silent]))
 
 
 async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[str, Any]:
@@ -2380,6 +2849,7 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
     pub_id = p["publication"]
     before = ctx.store.get("publication", pub_id)
     added = False
+    waiting = ""  # what still happens by itself after this step
     if action == "publication.publish":
         doc = dict(p["document"]) if p.get("document") else dict(_doc(ctx, pub_id))
         doc["id"] = pub_id
@@ -2413,23 +2883,72 @@ async def _run(ctx: Ctx, action: str, p: dict[str, Any], managed: bool) -> dict[
         await ctx.write({"op": "delete", "kind": "publication", "id": pub_id})
     else:
         raise RuntimeError(f"unknown action {action}")
+    target = str((ctx.store.get("publication", pub_id) or before or {}).get("workload_id") or "")
+    said: list[str] = []
     if managed:
+        hostname = str((before or doc if action != "publication.publish" else doc)["hostname"])
         try:
             await sync(ctx, strict=action == "publication.publish")
-        except Exception:
-            # Nothing half done: what was stored before counts again.
-            await _restore(ctx, pub_id, before)
-            if added:
-                await guard_remove(ctx, str(doc["hostname"]))
-            raise
+            # Published only once the containers keep the port to the entry, read back.
+            if action == "publication.publish" and target and ctx.guest_ports:
+                off, said = await ctx.guest_ports(target)
+                if off:
+                    from opstend.workloads import entry_ports  # it imports this module
+
+                    raise EntryError(entry_ports.cannot_keep(" ".join(off)))
+        except Exception as exc:
+            if action == "publication.publish":
+                # Nothing half done: what was stored before counts again, at every entry.
+                await _restore(ctx, pub_id, before)
+                if any(hostname in names for names in serves(ctx.store).values()):
+                    await _again(ctx)
+                by = await _still_served(ctx, hostname)
+                if added and not by:
+                    await guard_remove(ctx, hostname)
+            else:
+                # Taking away is never taken back: it stays withdrawn.
+                by = await _still_served(ctx, hostname)
+            if by and action != "publication.publish" and await _switched_off(ctx, hostname):
+                # What does not run serves nothing now, and the rest happens by itself.
+                waiting = tr(
+                    "{name} is withdrawn. {entries} is not running just now and may still "
+                    "serve the name for a moment when it starts; OpsTend takes it away there "
+                    "as soon as it runs. You need do nothing.",
+                    name=hostname,
+                    entries=by,
+                )
+                by = ""
+            # The containers' rules follow what may still be served (`entry_ports`).
+            if ctx.guest_ports and target:
+                with contextlib.suppress(Exception):
+                    await ctx.guest_ports(target)
+            if by:
+                raise EntryError(
+                    tr("{reason} {rest}", reason=i18n.said(exc, 300), rest=_may_still(hostname, by))
+                ) from exc
+            if action == "publication.publish":
+                raise
+            log.warning("%s is withdrawn; an entry is out of date: %s", hostname, exc)
+        # Withdrawn or removed: the entry let go first, then the port opens again.
+        if action != "publication.publish" and target and ctx.guest_ports:
+            try:
+                await ctx.guest_ports(target)
+            except Exception as exc:  # the round in the background tries again
+                log.warning("the rules of %s are not yet as before: %s", target, exc)
     after = ctx.store.get("publication", pub_id)
     out = {"before": before, "hostname": (before or {}).get("hostname") or p.get("hostname")}
-    if note := await _guards_after(ctx, before, after):
-        out["note"] = tr(
+    if said:
+        out["note"] = " ".join(said)
+    if waiting:
+        # The sign-in service keeps protecting the name until the entry has let go.
+        out["note"] = " ".join(str(x) for x in (out.get("note"), waiting) if x)
+    elif note := await _guards_after(ctx, before, after):
+        later = tr(
             "The sign-in service still protects {name}; OpsTend removes that later: {reason}",
             name=out["hostname"],
             reason=note,
         )
+        out["note"] = " ".join(str(x) for x in (out.get("note"), later) if x)
     return out
 
 
@@ -2481,7 +3000,12 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         return True  # kept for when the name is published again
     if pub is not None and pub.protocol != "http":
         # Forwarded by the entry's host: its table was read back when it was given it.
-        ok = action == "publication.remove" or is_forwarded(ctx.store, pub) == want
+        # Published: every entry's host forwards it. Withdrawn: none of them does.
+        ok = (
+            is_forwarded(ctx.store, pub)
+            if want
+            else action == "publication.remove" or not forwarded_anywhere(ctx.store, pub)
+        )
         if not ok and want:
             with contextlib.suppress(Exception):
                 await undo(ctx, action, p, result)
@@ -2522,15 +3046,17 @@ async def verify(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any
         # a name that does not answer is taken back here, so nothing half done stays.
         with contextlib.suppress(Exception):
             await undo(ctx, action, p, result)
-        raise EntryError(
-            tr(
-                "{name} does not answer through the entry and was taken back: {reason}",
-                name=hostname,
-                reason=why or tr("no certificate yet"),
-            )
+        said = tr(
+            "{name} does not answer through the entry and was taken back: {reason}",
+            name=hostname,
+            reason=why or tr("no certificate yet"),
         )
+        if by := await _still_served(ctx, hostname):
+            said = tr("{reason} {rest}", reason=said, rest=_may_still(hostname, by))
+        raise EntryError(said)
     if not ok:
         # It stays withdrawn in what is stored; OpsTend keeps trying to make the entry match.
+        await _still_served(ctx, hostname)
         raise EntryError(tr("{name} still answers through the entry.", name=hostname))
     if ok and want:
         await observe(ctx, only=p["publication"])
@@ -2559,8 +3085,10 @@ async def undo(ctx: Ctx, action: str, p: dict[str, Any], result: dict[str, Any])
         await _guards_before(ctx, now, was)
     await _restore(ctx, p["publication"], was)
     if entries(ctx.store, ctx.adapters()):
-        await sync(ctx, strict=False)
-    await _guards_after(ctx, now, was)
+        await _again(ctx)
+    name = str((now or was or {}).get("hostname") or "")
+    if not lingering(ctx.store, ctx.adapters()).get(name):
+        await _guards_after(ctx, now, was)
     if ctx.names:
         if was and was.get("state") == PublicationState.LIVE:
             with contextlib.suppress(Exception):
@@ -2576,17 +3104,27 @@ async def follow(ctx: Ctx, workload_id: str) -> dict[str, Any]:
     """
     adapters = ctx.adapters()
     found = entries(ctx.store, adapters)
-    if not found:
+    # An entry removed by any way lets go of its rules on the hosts.
+    removed = workload_id in serves(ctx.store) or workload_id in applied(ctx.store).get(
+        "configs", {}
+    )
+    if not found and not removed:
         return {}
-    if not of_workload(ctx.store, workload_id) and all(e.id != workload_id for e in found):
+    if (
+        not removed
+        and not of_workload(ctx.store, workload_id)
+        and all(e.id != workload_id for e in found)
+    ):
         return {}
     try:
-        return await sync(ctx, strict=False)
+        result = await sync(ctx, strict=False)
+        if removed and not entries(ctx.store, adapters):
+            await _nothing_serves(ctx)
+        return result
     except Exception as exc:
         log.warning("the public entry could not follow %s: %s", workload_id, exc)
-        await ctx.write(
-            {"op": "meta", "key": APPLIED, "value": json.dumps({"failed": str(exc)[:300]})}
-        )
+        record = {**applied(ctx.store), "confirmed": 0, "failed": str(exc)[:300]}
+        await ctx.write({"op": "meta", "key": APPLIED, "value": json.dumps(record)})
         return {}
 
 
@@ -2622,7 +3160,7 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
         await note_versions(ctx, found)
     counts = await new_requests(ctx)
     reached = (
-        await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol == "http"])
+        await _reaches(ctx, found[0], [p for p in every if due(p) and p.protocol != "udp"])
         if found
         else {}
     )
@@ -2663,8 +3201,11 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # Forwarded by the entry's host as it is: what its table held when it was
                 # read back is what is known (no certificate, no requests counted).
                 status.serving = is_forwarded(ctx.store, pub)
+                status.target_reached, status.target_unreached = reached.get(pub.id, (None, ""))
                 if not status.serving:
                     status.error = tr("The entry's host does not forward this port.")
+                elif status.target_reached is False:
+                    status.error = _cannot_reach(status.target_unreached, pub.target)
                 problem = desired(ctx.store, adapters).problems.get(pub.id)
                 if problem:
                     status.error = problem
@@ -2750,6 +3291,10 @@ def overview(store: Store, adapters: dict[str, Any]) -> dict[str, Any]:
         ],
         "can_add": len(found) < MAX_ENTRIES,
         "stale": due(store, adapters),
+        "lingering": [
+            {"name": name, "entries": [e.name for e in found if e.id in by]}
+            for name, by in lingering(store, adapters).items()
+        ],
         "publications": len(store.list("publication")),
     }
 
@@ -2810,4 +3355,6 @@ def shown(
     out["target_check"] = trust.described(pub.upstream_trust) if pub.upstream_https else ""
     # What the adapter wants closed under this name and nobody decided about yet.
     out["undecided_paths"] = paths.told(paths.undecided(store, adapters or {}, pub))
+    by = lingering(store, adapters or {}).get(pub.hostname, [])
+    out["still_served_by"] = [e.name for e in entries(store, adapters or {}) if e.id in by]
     return out

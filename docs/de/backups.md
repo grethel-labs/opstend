@@ -146,6 +146,12 @@ Version* der Anwendung so zurück, wie sie im Backup waren. Schlägt das fehl, k
 zu den heutigen Daten und der heutigen Version zurück. Der Ort (Host, Adresse,
 Netzwerkregeln, Geräte) bleibt, wie er jetzt ist.
 
+Das Zurückspielen bringt Daten und Software zurück, nie mehr Zugriff als heute: Wer die
+Anwendung erreichen darf (Ports, Hostnamen, Netzregeln und was abgeschottet wurde), was die
+Firewall durchlässt und die Schlüssel der genutzten Dienste bleiben wie heute. Ein Port, den
+nur die ältere Version hat, bekommt höchstens, was eine Neuinstallation ihm gäbe. Eine
+Anwendung, die du angehalten hast, läuft nur zur Prüfung und wird wieder angehalten.
+
 Sind alle Daten einer Anwendung von ihrem Host verschwunden (eine getauschte Festplatte,
 ein neu aufgesetzter Rechner), gibt es nichts, was vorher zu sichern wäre, und die
 Wiederherstellung läuft ohne das. OpsTend legt fehlende Daten-Volumes nie neu an: Eine
@@ -294,6 +300,18 @@ Dateien tragen die Benutzer-IDs aus dem Container, sodass sich ein Backup auf je
 wiederherstellen lässt. Der Host der Anwendung bewahrt unter `.sent/` die Liste der
 Dateien (Namen, Größen, Zeiten; kein Inhalt) auf, die er zuletzt gesendet hat, um beim
 nächsten Backup zu wissen, was sich geändert hat.
+
+## Anwendungen in Proxmox-Containern
+
+Die Daten eines Proxmox-Containers lassen sich nur lesen, während er angehalten ist. Eine
+solche Anwendung **steht deshalb für die ganze Kopie** eines Backups oder eines Wechsels der
+Laufzeit; die Vorschau nennt, wie lange ungefähr. Ihr erstes automatisches Backup wartet bis
+zur Nacht. Bricht die Kopie ab, wird die Anwendung wieder gestartet.
+
+Eine abgeschottete Sandbox gibt es für diese Anwendungen noch nicht. Für sie läuft und zählt
+kein Wiederherstellungstest, und ein Update lässt sich nicht vorher an einer Kopie probieren:
+Es wartet auf einen Menschen und läuft nur mit einem frischen Backup unmittelbar davor, das
+der Rückweg ist.
 
 ## Grenzen heute
 

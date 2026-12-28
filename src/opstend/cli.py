@@ -254,6 +254,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("isolate", help="rebuild the firewall around workload networks (root)")
     sub.add_parser(
+        "container-dns",
+        help="let containers resolve names on a Proxmox host; print what changed (root)",
+    )
+    sub.add_parser(
+        "container-dns-check",
+        help="the same, only printing what stood in the way (root)",
+    )
+    sub.add_parser(
         "router-apply", help="set the blocks between networks of this router (JSON on stdin, root)"
     )
     sub.add_parser(
@@ -270,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser(
         "reach-probe",
-        help="which of the names given as JSON on stdin this machine reaches on port 443",
+        help="which names (on port 443) or TCP targets given as JSON on stdin this machine reaches",
     )
     sub.add_parser(
         "ingress-probe",
@@ -423,6 +431,17 @@ def build_parser() -> argparse.ArgumentParser:
     code = sub.add_parser("setup-code", help="show the code that sets up a new installation (root)")
     code.add_argument("--config", default="/etc/opstend/opstend.yaml")
 
+    carry = sub.add_parser(
+        "carrier",
+        help="a join code for the Proxmox server that carries OpsTend's own guest (root)",
+    )
+    carry.add_argument("--config", default="/etc/opstend/opstend.yaml")
+    carry.add_argument("--node", default="", help="the node id the server will have")
+    carry.add_argument("--address", default="", help="and its address")
+    carry.add_argument("--vmid", default="", help="the Proxmox number of this guest")
+    carry.add_argument("--guest", default="", help="and its name there")
+    carry.add_argument("--joined", action="store_true", help="say whether it has joined")
+
     island = sub.add_parser(
         "island",
         help="show what this node did for its own machine while cut off from the cluster (root)",
@@ -504,6 +523,8 @@ def main(argv: list[str] | None = None) -> int:
         return _verify_scanner(args)
     if args.command == "setup-code":
         return _setup_code(args)
+    if args.command == "carrier":
+        return _carrier(args)
     if args.command == "web-certificate":
         return _web_certificate(args)
     if args.command == "island":
@@ -528,6 +549,16 @@ def main(argv: list[str] | None = None) -> int:
         return _newer_settings(args)
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
+    if args.command in ("container-dns", "container-dns-check"):
+        from opstend.workloads import container_dns
+
+        problem = container_dns.keep_up()
+        # A check leaves the changes to whoever writes them into the audit log.
+        for line in container_dns.report() if args.command == "container-dns" else []:
+            print(line)
+        if problem:
+            print(container_dns.said(problem))
+        return 0
     if args.command == "isolate":
         import socket
         import subprocess
@@ -581,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import reach
 
         wanted = reach.Request.model_validate_json(sys.stdin.read(64 * 1024))
-        print(json.dumps(reach.probe(wanted.hosts)))
+        print(json.dumps(reach.answer(wanted)))
         return 0
     if args.command == "ingress-probe":
         import json
@@ -814,6 +845,39 @@ def _setup_code(args: argparse.Namespace) -> int:
     port = config.listen.web.rpartition(":")[2]
     print(code)
     print(f"https://{config.node.address}:{port}/#/setup?code={code}", file=sys.stderr)
+    return 0
+
+
+def _carrier(args: argparse.Namespace) -> int:
+    """Asks the OpsTend running here through its local door (`api.carrier_api`)."""
+    from pathlib import Path
+
+    from opstend import carrier
+    from opstend.api.carrier_api import PATH
+    from opstend.config import Config
+
+    config = Config.load(args.config)
+    port = config.listen.web.rpartition(":")[2]
+    data = Path(config.data_dir)
+    try:
+        key = carrier.key(data)
+        context = ssl.create_default_context(cafile=str(Path(args.config).parent / "tls.crt"))
+        with httpx.Client(verify=context, timeout=30, headers={carrier.HEADER: key}) as client:
+            url = f"https://127.0.0.1:{port}{PATH}"
+            if args.joined:
+                answer = client.get(url).raise_for_status()
+                print("yes" if answer.json()["joined"] else "no")
+            else:
+                body = {
+                    "node": args.node,
+                    "address": args.address,
+                    "vmid": args.vmid,
+                    "guest": args.guest,
+                }
+                print(client.post(url, json=body).raise_for_status().json()["token"])
+    except (OSError, httpx.HTTPError) as exc:
+        print(f"could not ask OpsTend: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 

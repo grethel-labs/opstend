@@ -4,23 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import ipaddress
 import json
 import re
 import secrets as pysecrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from typing import Any
 
 from pydantic import Field
 
 from opstend import i18n
-from opstend.adapters.runner import CommandError, Runner
-from opstend.core import inflight
+from opstend.adapters.runner import CommandError, Result, Runner
+from opstend.core import inflight, journal
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
     guest_forward,
     hashed,
+    hostprep,
     ingress,
     prep_diagnostics,
     pulling,
@@ -75,6 +77,8 @@ class InstallRequest(Model):
     sandbox_hours: int = 4
     host: str | None = None
     address: str | None = None
+    # Of a VM's fixed address; none: the gateway of its server.
+    gateway: str = Field(default="", max_length=15)
     assessment: str | None = Field(default=None, pattern=r"^[a-f0-9]{12}$")
     # The new version of an approved adapter that waits for approval (sandbox only).
     pending: bool = False
@@ -122,8 +126,59 @@ def build(req: InstallRequest, adapter: Adapter, secret_ids: dict[str, str]) -> 
     # person gives here is the sandbox's, the way past ports the host already uses.
     if req.address:
         w.address = Workload.model_validate({**w.model_dump(), "address": req.address}).address
+    if req.gateway:
+        w.gateway = str(ipaddress.IPv4Address(req.gateway))
     w.host_id = req.host
     return w
+
+
+def address_refusal(w: Workload, server: Iterable[str] = ()) -> str:
+    """Why the fixed address or gateway asked for would not be used; "" when it will be.
+    What a person typed is never dropped in silence, and what can be told from the numbers
+    alone (with the `server`'s own addresses) is told before a job is made."""
+    if w.runtime == "libvirt-vm" and w.address:
+        return tr(
+            "A fixed address is not possible for this virtual machine: it is behind "
+            "libvirt's network, where other computers would not reach it. Leave the address "
+            "empty, or run {name} as a container.",
+            name=w.name,
+        )
+    if w.gateway and not (w.runtime == "proxmox-vm" and w.address):
+        return tr(
+            "A gateway is only used with a fixed address of a virtual machine on Proxmox VE. "
+            "Leave the gateway empty."
+        )
+    if w.runtime != "proxmox-vm" or not w.address:
+        return ""
+    face = ipaddress.IPv4Interface(w.address)
+    own = [ipaddress.IPv4Address(a) for a in server if _is_ipv4(a)]
+    if w.gateway and ipaddress.IPv4Address(w.gateway) not in face.network:
+        return tr(
+            "The gateway {gateway} is not in the network of the address {address}.",
+            gateway=w.gateway,
+            address=w.address,
+        )
+    if face.ip in own or str(face.ip) == w.gateway:
+        return tr(
+            "The address {address} is already in use. Choose a free one and install again.",
+            address=w.address,
+        )
+    if not w.gateway and own and not any(a in face.network for a in own):
+        return tr(
+            "{address} is not in the network of this server. Take a free address like "
+            "{own}, or name the gateway of that network.",
+            address=w.address,
+            own=own[0],
+        )
+    return ""
+
+
+def _is_ipv4(value: str) -> bool:
+    try:
+        ipaddress.IPv4Address(value)
+    except ValueError:
+        return False
+    return True
 
 
 def secret_placeholders(adapter: Adapter) -> dict[str, str]:
@@ -449,6 +504,8 @@ async def execute(
         with inflight.stoppable(cmd.stoppable):
             if podman_backend.is_pull(cmd.argv):
                 res = await pulling.retried(cmd.argv[-1], cmd.argv, run)
+            elif cmd.argv[:1] == [OPSTEND] and cmd.argv[1:] in PREPARES:
+                res = await _when_free(run, host_name or tr("this host"))
             else:
                 res = await run()
         if res.code != 0 and cmd.volume and cmd.check:
@@ -484,9 +541,103 @@ async def execute(
             if cmd.argv == [OPSTEND, "volume-owner"]:
                 container = json.loads(cmd.stdin_text or "{}").get("container", "")
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
+            if podman_backend.is_podman(cmd.argv) and res.stderr.strip():
+                raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
             raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
         done.append(cmd)
     return [c.argv for c in done]
+
+
+# The message inside a line of Podman's own log: time="…" level=error msg="…"
+LOGGED = re.compile(r'\bmsg="((?:[^"\\]|\\.)*)"')
+
+
+def _reason(said: str) -> str:
+    """What went wrong, without the log's timestamps, levels and escaped quotes."""
+    lines = [line.strip() for line in said.splitlines() if line.strip()]
+    errors = [line.removeprefix("Error:").strip() for line in lines if line.startswith("Error:")]
+    if errors:
+        text = errors[-1]
+    else:
+        found = LOGGED.search(lines[-1])
+        text = found.group(1).replace('\\"', '"') if found else lines[-1]
+    return text[:160].rstrip(" .")
+
+
+# Causes OpsTend knows, by what Podman says. Anything else gets no advice: a wrong one
+# sends a person the wrong way.
+NO_IDS = re.compile(r"enough (?:available )?IDs|subuid|subgid|insufficient UIDs", re.IGNORECASE)
+DISK_FULL = re.compile(r"no space left on device", re.IGNORECASE)
+NO_REGISTRY = re.compile(r"initializing source|pinging container registry", re.IGNORECASE)
+
+
+def _advice(said: str, host: str) -> str:
+    if NO_IDS.search(said):
+        # Never "remove the line": the files of applications belong to ids of that range.
+        return tr(
+            "The range of user ids for application containers on {host} is too small. In "
+            "/etc/subuid and /etc/subgid there, raise only the last number of the line that "
+            "starts with \u201ccontainers:\u201d to at least 65536, without reaching into "
+            "another user's range, then try again. Leave the number before it: the files of "
+            "applications belong to ids of this range.",
+            host=host,
+        )
+    if DISK_FULL.search(said):
+        return tr("The disk of {host} is full. Free space there, then try again.", host=host)
+    if NO_REGISTRY.search(said):
+        return tr(
+            "{host} could not fetch the image. Check that it reaches the image registry, "
+            "then try again.",
+            host=host,
+        )
+    return ""
+
+
+def _engine_failure(step: str, said: str, host: str) -> str:
+    """One sentence with the cause, the next step where it is known, and everything Podman
+    said in the step's record."""
+    journal.note(said.strip()[-2000:])
+    host = host or tr("this host")
+    what = tr(
+        "{step} did not work: Podman, which runs the containers on {host}, reported "
+        "\u201c{reason}\u201d.",
+        step=step,
+        host=host,
+        reason=_reason(said),
+    )
+    more = tr("Everything Podman said is listed under this step.")
+    return i18n.joined([t for t in (what, _advice(said, host), more) if t], " ")
+
+
+# The commands that may install packages, and so meet another installation.
+PREPARES = (["prepare-containers"], ["isolate"])
+
+
+async def _when_free(run: Callable[[], Awaitable[Result]], host: str) -> Result:
+    """`run`, again for as long as somebody else is installing on the host, and at most
+    `hostprep.LOCK_WAIT_S`. The job says what it waits for, and can be ended meanwhile:
+    nothing of it runs on the host between two attempts."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + hostprep.LOCK_WAIT_S
+    told = False
+    try:
+        while True:
+            res = await run()
+            if res.code != hostprep.PackageFailure.BUSY or loop.time() >= deadline:
+                return res
+            if not told:
+                told = True
+                await inflight.tell(
+                    tr(
+                        "Another program is installing software on {host}. The job waits "
+                        "until it is done.",
+                        host=host,
+                    )
+                )
+            await asyncio.sleep(hostprep.BUSY_PAUSE)
+    finally:
+        if told and not inflight.ended():
+            await inflight.tell("")
 
 
 # What Podman says when a port it should publish is held by another program.
@@ -684,6 +835,20 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
     return given
 
 
+async def own_data(w: Workload, runner: Runner) -> list[str]:
+    """The application's volumes that are on this host already and are its own: what an
+    installation finds where data was kept."""
+    backend = backend_for(w)
+    found = []
+    for name in sorted({f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes}):
+        if not await backend.volume_exists(runner, name):
+            continue
+        owned = getattr(backend, "volume_application", None)  # else its name says it
+        if not owned or await owned(runner, name) == w.id:
+            found.append(name)
+    return found
+
+
 async def remove(w: Workload, runner: Runner, purge: bool) -> None:
     for cmd in backend_for(w).removal_plan(w, purge):
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
@@ -711,6 +876,31 @@ async def forward_ports(w: Workload, runner: Runner, bind: str) -> None:
     for cmd in steps:
         data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
         await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+
+
+async def mend_forwarders(
+    w: Workload,
+    runner: Runner,
+    bind: str,
+    ways: list[guest_forward.Way],
+    dns: tuple[str, ...] = (),
+) -> bool:
+    """Make the forwarders of an application in a guest again where one is missing or
+    does not run, or where their network does not name the way to the guest (an earlier
+    release made it, and the host's firewall closes it off). The guest is not touched."""
+    if not ways:
+        return False
+    said = await runner.run(guest_forward.look_command(w), check=False, timeout=30)
+    names = [ingress.container_name(w.id, way.port) for way in ways]
+    found = await backend_for().states(runner, names, timeout=60, strict=True)
+    wanted = guest_forward.reach_label([(way.address, way.target_port) for way in ways])
+    if said.code == 0 and said.stdout.strip() == wanted:
+        if all(n in found and found[n].running for n in names):
+            return False
+    for cmd in guest_forward.forward_plan(w, bind, ways, dns):
+        data = cmd.stdin_text.encode() if cmd.stdin_text is not None else None
+        await runner.run(cmd.argv, check=cmd.check, input_data=data, timeout=300)
+    return True
 
 
 class IngressError(RuntimeError):
