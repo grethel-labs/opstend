@@ -45,7 +45,7 @@ from opstend.workloads.catalog import Adapter, load_builtin
 from opstend.workloads.locations import Keep, Location
 from opstend.workloads.models import Environment, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Policy, Pull, Side, set_policy
-from opstend.workloads.plan import match_devices
+from opstend.workloads.plan import LXC_DATA_FEATURE, match_devices, read_only_stopped
 
 log = logging.getLogger("opstend.backups")
 # How often every machine is asked what it holds of each application besides its
@@ -339,6 +339,16 @@ class BackupOps:
         ) and not comeback.half_written(self.store, w.id):
             raise RuntimeError(tr("{name} cannot be backed up right now.", name=w.name))
         source = self.side(w.host_id or "")[0]
+        if read_only_stopped(backend_for(w)):
+            held = self.store.get("node", source.node_id) or {}
+            if LXC_DATA_FEATURE not in (held.get("features") or []):
+                raise RuntimeError(
+                    tr(
+                        "Update OpsTend on this node first: {name}. An earlier version cannot "
+                        "copy the data of a Proxmox container.",
+                        name=held.get("name") or source.node_id,
+                    )
+                )
         node = storage_node(self.store, w)
         if node is None or not node.host_id:
             raise RuntimeError(tr("No healthy node can keep the backup."))
@@ -858,6 +868,8 @@ class BackupOps:
             raise RuntimeError(tr("This backup is not complete."))
         w = self.workload(record.workload_id)
         snapshot = record.snapshot()
+        if gap := backups.no_sandbox(snapshot):
+            raise RuntimeError(gap)
         self.restore_checks(snapshot)
         outcome = await self.rehearse(record, snapshot, partial=True)
         side = self.side(w.host_id or "")[0]
@@ -1595,6 +1607,7 @@ class BackupOps:
             done = tr("{done} It was stopped and stays stopped.", done=done)
         target.has_data = True
         target.never_held_data = False
+        target.kept_volumes = []
         target.message = done
         target.remember_texts("message")
         await self.write(
@@ -1648,9 +1661,12 @@ class BackupOps:
             if _stopped(current):
                 await self._rest(current, side)
         except Exception as again:
+            log.warning("going back after the restore of %s failed: %s", current.id, again)
             message = tr(
-                "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}.",
+                "Restoring failed, and so did going back. The data before the attempt is in the backup of {when:%Y-%m-%d %H:%M}. Restoring: {why} Going back: {again}",
                 when=safety.created_at,
+                why=why,
+                again=i18n.said(again, 300),
             )
             await self._state(current.id, WorkloadState.FAILED, message)
             await comeback.left_to_a_person(self.write, self.store, current.id)
@@ -1818,7 +1834,9 @@ class BackupOps:
                     record, target, side, storage, self.pull, key=key, before_start=always
                 )
             else:
-                outcome = await trials.observe(target, side.runner, [])
+                outcome = await trials.observe(
+                    target, side.runner, [], bind=target.address or side.address
+                )
                 if not outcome.ok:
                     raise RuntimeError(explain(outcome))
         except Exception as exc:
@@ -1945,8 +1963,12 @@ def restored(current: Workload, record: Backup) -> Workload:
         "abandoned_on",
         "created_at",
         "has_data",
+        "host_ports",
+        "listen_all",
     ):
         data[key] = current.model_dump()[key]
+    # Where it runs now belongs to its place too, not to the backup.
+    data.update(runtime=current.runtime, guest=current.guest)
     data.update(state=WorkloadState.RUNNING, message="", i18n=current.i18n, tests=then.tests)
     return Workload.model_validate(data)
 

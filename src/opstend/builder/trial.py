@@ -21,6 +21,7 @@ from opstend.adapters.runner import Runner
 from opstend.deploy.spec import Exposure
 from opstend.i18n import I18nStr, tr, trn
 from opstend.workloads import manager, uses
+from opstend.workloads.backends import backend_for, publishes_on_host
 from opstend.workloads.catalog import Adapter, SettingType, secret_values
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
 from opstend.workloads.plan import container_names, podman_plan
@@ -125,11 +126,34 @@ def trial_workload(adapter: Adapter, trial_id: str) -> tuple[Workload, dict[str,
     return seal(w), {ids[n]: v for n, v in values.items()}
 
 
+def _own_runtime(w: Workload) -> tuple[Any, set[str]]:
+    """The runtime of an application in guests of its own and the names it answers for.
+    What else belongs to the application (the forwarders of its ports) is Podman's."""
+    backend = backend_for(w)
+    # A virtual machine runs Podman itself and is asked like a server.
+    return backend, set() if publishes_on_host(w) else set(backend.units(w))
+
+
 async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
     out = []
+    backend, guests = _own_runtime(w)
+    found = await backend.states(runner, sorted(guests), timeout=60) if guests else {}
     limits = {w.container(s.name): s.memory_mb for s in w.services}
     for name in container_names(w):
         known = {"service": name.removeprefix(f"{w.id}-"), "memory_mb": limits.get(name)}
+        if name in guests:
+            unit = found.get(name)
+            out.append(
+                {
+                    **known,
+                    "name": name,
+                    "status": unit.status if unit else "missing",
+                    "exit": 0,
+                    "restarts": unit.restarts if unit else 0,
+                    "oom": False,
+                }
+            )
+            continue
         result = await runner.run(
             [
                 "podman",
@@ -162,14 +186,19 @@ async def _states(w: Workload, runner: Runner) -> list[dict[str, Any]]:
 
 async def _logs(w: Workload, runner: Runner, secrets: list[str]) -> dict[str, str]:
     out = {}
+    backend, guests = _own_runtime(w)
     for name in container_names(w):
-        result = await runner.run(
-            ["podman", "logs", "--tail", str(LOG_LINES), name], check=False, timeout=60
-        )
-        text = _ANSI.sub("", f"{result.stdout}\n{result.stderr}").strip()
+        if name in guests:
+            code, printed = 0, await backend.log_tail(runner, name, LOG_LINES)
+        else:
+            result = await runner.run(
+                ["podman", "logs", "--tail", str(LOG_LINES), name], check=False, timeout=60
+            )
+            code, printed = result.code, f"{result.stdout}\n{result.stderr}"
+        text = _ANSI.sub("", printed).strip()
         for value in secrets:
             text = text.replace(value, "[secret]")
-        if result.code == 0 and text:
+        if code == 0 and text:
             out[name.removeprefix(f"{w.id}-")] = text[-LOG_CHARS:]
     return out
 
@@ -184,10 +213,20 @@ def _unstable(before: list[dict[str, Any]], after: list[dict[str, Any]]) -> list
 
 
 async def observe(
-    w: Workload, runner: Runner, hidden: list[str], settle: float = SETTLE_SECONDS
+    w: Workload,
+    runner: Runner,
+    hidden: list[str],
+    settle: float = SETTLE_SECONDS,
+    *,
+    bind: str | None = None,
 ) -> Outcome:
-    """Check running containers, wait, and check again. `hidden` values never leave in logs."""
+    """Check running containers, wait, and check again. `hidden` values never leave in logs.
+    `bind`: the host's address, after containers or machines were replaced or started
+    again. Where the ports are passed on by forwarders, those are made first: they are
+    watched with the rest."""
     outcome = Outcome()
+    if bind is not None and not publishes_on_host(w):
+        await manager.forward_ports(w, runner, w.bind(bind))
     outcome.checks = await manager.smoke_tests(w, runner, hidden=hidden)
     passed = all(c["ok"] for c in outcome.checks)
     before = await _states(w, runner)

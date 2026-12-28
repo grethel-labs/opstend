@@ -330,6 +330,7 @@ Die Maschine bekommt ihre Adresse per DHCP, außer du gibst eine feste mit Präf
 ist das des Servers, außer du nennst ein anderes. Eine Adresse, die schon benutzt wird oder nicht
 ins Netz passt, wird abgelehnt, bevor etwas angelegt wird. Scheitert eine solche erste
 Installation und bleibt nichts davon zurück, installiere einfach erneut unter demselben Namen.
+OpsTend legt nie eine zweite Maschine gleichen Namens an. Hat die gescheiterte Installation eine unfertige zurückgelassen, bietet die neue Installation an, sie zuerst zu löschen: Der Auftrag nennt ihre Nummer und wartet immer auf einen Menschen.
 
 **Einer neuen Adresse folgen.** Eine virtuelle Maschine, die OpsTend mit libvirt angelegt
 hat, bekommt ihre Adresse per DHCP. Ändert sie sich, folgt die Flotte: Der Server der

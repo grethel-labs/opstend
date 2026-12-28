@@ -733,7 +733,7 @@ async def test_a_change_that_fails_leaves_the_application_its_old_key_and_remove
         def running(self, workload_id):
             return world.stored(workload_id)
 
-        async def configure(self, current, target):
+        async def configure(self, current, target, untried=False):
             assert target.wiring[0].key_name != first.key_name
             raise RuntimeError("it did not work on a copy")
 
@@ -758,7 +758,7 @@ async def test_the_job_connects_the_application_through_the_careful_path(world):
         def running(self, workload_id):
             return world.stored(workload_id)
 
-        async def configure(self, current, target):
+        async def configure(self, current, target, untried=False):
             tried.append(target)
             return {}
 

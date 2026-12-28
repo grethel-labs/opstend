@@ -49,6 +49,10 @@ def catalog(lang: str) -> dict[str, str]:
     if path is None:
         return {}
     data: dict[str, str] = json.loads(path.read_text(encoding="utf-8"))
+    # New texts of changes not folded into the catalogs yet, in a fixed order (#733).
+    for fragment in sorted((LOCALES / "new").glob("*.json")):
+        texts = json.loads(fragment.read_text(encoding="utf-8"))
+        data.update({text: said[lang] for text, said in texts.items() if lang in said})
     return data
 
 

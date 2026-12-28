@@ -372,3 +372,25 @@ def test_the_maintenance_category_waits_for_the_window_and_runs_by_itself():
     # A policy stored before the category existed follows self-healing (restarts).
     stored = Policy(autonomy={"restart": "propose", "patch": "auto"})
     assert stored.autonomy[Category.MAINTENANCE] == Autonomy.PROPOSE
+
+
+async def test_the_forwarders_of_a_container_of_proxmox_are_asked_of_podman():
+    """Seen live: "Missing containers: ldb-in-5432", and a restart every ten minutes."""
+    w = whoami()
+    w.runtime = "proxmox-lxc"
+
+    class Host(Runner):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"]:
+                asked = [a for a in argv[4:]]
+                assert all("-in-" in n for n in asked), "the guest is not Podman's"
+                lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in asked]
+                return Result(argv, 0, "\n".join(lines), "")
+            units = json.loads(kw["input_data"])["names"]
+            found = [{"unit": n, "status": "running", "address": "10.0.0.9"} for n in units]
+            return Result(argv, 0, json.dumps({"units": found}), "")
+
+    found = await health.containers(w, Host())
+    from opstend.workloads.plan import container_names
+
+    assert set(found) == set(container_names(w)) and all(c.running for c in found.values())

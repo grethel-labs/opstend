@@ -355,3 +355,26 @@ def test_opstends_own_bridges_of_any_name_are_no_routed_connection():
     for own in ("cni-podman1", "appbr", "cni-podman7", "podman0", "docker0"):
         assert not dropped(own), own
     assert dropped("eth0") and dropped("br-lan")
+
+
+def test_a_closed_network_reaches_only_the_addresses_and_ports_it_names():
+    """The forwarders of an application in a guest of its own: the guest has a private
+    address, which every other way of this network must not reach."""
+    named = {
+        "name": "opstend-wl-c-gin",
+        "network_interface": "podman3",
+        "labels": {
+            "opstend.workload": "c",
+            "opstend.reach": "10.95.0.200/5432,fd00::5/80,x/1,10.0.0.1/99999,10.0.0.2",
+        },
+    }
+    _, through = chains(isolation.rules(isolation.parse_networks([*NETWORKS, named])))
+    lines = through.splitlines()
+    ways = [x.strip() for x in lines if "podman3" in x and "dport" in x]
+    assert ways == [
+        'iifname "podman3" ip daddr 10.95.0.200 tcp dport 5432 accept',
+        'iifname "podman3" ip6 daddr fd00::5 tcp dport 80 accept',
+    ]
+    drop = next(i for i, x in enumerate(lines) if "ip daddr {" in x)
+    assert all(lines.index(f"    {way}") < drop for way in ways)
+    assert '"podman3"' in lines[drop], "everything else of the network stays closed"

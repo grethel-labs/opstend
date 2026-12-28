@@ -301,6 +301,18 @@ wiederherstellen lässt. Der Host der Anwendung bewahrt unter `.sent/` die Liste
 Dateien (Namen, Größen, Zeiten; kein Inhalt) auf, die er zuletzt gesendet hat, um beim
 nächsten Backup zu wissen, was sich geändert hat.
 
+## Anwendungen in Proxmox-Containern
+
+Die Daten eines Proxmox-Containers lassen sich nur lesen, während er angehalten ist. Eine
+solche Anwendung **steht deshalb für die ganze Kopie** eines Backups oder eines Wechsels der
+Laufzeit; die Vorschau nennt, wie lange ungefähr. Ihr erstes automatisches Backup wartet bis
+zur Nacht. Bricht die Kopie ab, wird die Anwendung wieder gestartet.
+
+Eine abgeschottete Sandbox gibt es für diese Anwendungen noch nicht. Für sie läuft und zählt
+kein Wiederherstellungstest, und ein Update lässt sich nicht vorher an einer Kopie probieren:
+Es wartet auf einen Menschen und läuft nur mit einem frischen Backup unmittelbar davor, das
+der Rückweg ist.
+
 ## Grenzen heute
 
 - Das neueste Backup liegt auch als einfache Dateien vor (`.current/`): Wer root auf dem

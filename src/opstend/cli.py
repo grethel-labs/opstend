@@ -254,6 +254,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("isolate", help="rebuild the firewall around workload networks (root)")
     sub.add_parser(
+        "container-dns",
+        help="let containers resolve names on a Proxmox host; print what changed (root)",
+    )
+    sub.add_parser(
+        "container-dns-check",
+        help="the same, only printing what stood in the way (root)",
+    )
+    sub.add_parser(
         "router-apply", help="set the blocks between networks of this router (JSON on stdin, root)"
     )
     sub.add_parser(
@@ -270,7 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser(
         "reach-probe",
-        help="which of the names given as JSON on stdin this machine reaches on port 443",
+        help="which names (on port 443) or TCP targets given as JSON on stdin this machine reaches",
     )
     sub.add_parser(
         "ingress-probe",
@@ -541,6 +549,16 @@ def main(argv: list[str] | None = None) -> int:
         return _newer_settings(args)
     if args.command.startswith("vpn-"):
         return _vpn(args.command)
+    if args.command in ("container-dns", "container-dns-check"):
+        from opstend.workloads import container_dns
+
+        problem = container_dns.keep_up()
+        # A check leaves the changes to whoever writes them into the audit log.
+        for line in container_dns.report() if args.command == "container-dns" else []:
+            print(line)
+        if problem:
+            print(container_dns.said(problem))
+        return 0
     if args.command == "isolate":
         import socket
         import subprocess
@@ -594,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
         from opstend import reach
 
         wanted = reach.Request.model_validate_json(sys.stdin.read(64 * 1024))
-        print(json.dumps(reach.probe(wanted.hosts)))
+        print(json.dumps(reach.answer(wanted)))
         return 0
     if args.command == "ingress-probe":
         import json

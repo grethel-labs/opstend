@@ -234,3 +234,10 @@ def test_a_rule_edited_to_several_ports_is_left_and_named() -> None:
         pve = Pve([rule(dport)])
         said = asyncio.run(entry_ports.set_rules(pve, "n", 7, {("tcp", 80)}, ["192.0.2.2"]))
         assert said and dport in str(said[0]) and not pve.puts
+
+
+def test_a_port_does_not_open_while_an_entry_may_still_serve_it():
+    rule = {"comment": entry_ports.ENTRY, "type": "in", "proto": "tcp", "dport": "8080",
+            "source": "10.0.0.1"}  # fmt: skip
+    assert entry_ports._wanted_rule(rule, set(), [], hold=True) is None
+    assert entry_ports._wanted_rule(rule, set(), [])["comment"] == entry_ports.OPEN

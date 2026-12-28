@@ -853,13 +853,47 @@ def volume_owners(w: Workload) -> dict[str, str]:
     return out
 
 
+# How a Podman volume is named on the host and where a guest's data is read and written:
+# a Proxmox container's volume is reached as `lxc:<unit>/<volume>` (see `volume_ref`).
+LXC_PREFIX = "lxc:"
+
+
+# In a node's feature list: it copies a container's data only while it stands, keeps IDs
+# apart and says why a copy failed.
+LXC_DATA_FEATURE = "lxc-data"
+
+
+def read_only_stopped(backend: Any) -> bool:
+    """Whether the data of `backend`'s units is readable only while they are stopped: a
+    Proxmox container's volumes are not on its server while it runs."""
+    return str(backend.name) == "proxmox-lxc"
+
+
+def bare_volume(w: Workload, volume: str) -> str:
+    """`opstend-<id>-<name>` -> `<name>`."""
+    prefix = f"opstend-{w.id}-"
+    return volume[len(prefix) :] if volume.startswith(prefix) else volume
+
+
+def volume_ref(backend: Any, w: Workload, volume: str, owner: str) -> str:
+    """What the host agent reads or writes for one volume: its Podman name, or for a
+    Proxmox container the container and the volume's own name."""
+    if backend.name == "proxmox-lxc":
+        return f"{LXC_PREFIX}{owner}/{bare_volume(w, volume)}"
+    return volume
+
+
 def _isolate_first(plan: list[Command]) -> list[Command]:
     """Create every network and close it off before the first container starts."""
     start = 1  # after preparing the host
     networks = [c for c in plan[start:] if c.argv[:3] == ["podman", "network", "create"]]
     others = [c for c in plan[start:] if c.argv[:3] != ["podman", "network", "create"]]
     isolate = Command(
-        [OPSTEND, "isolate"], tr("Close the new networks off from this host and your network")
+        [OPSTEND, "isolate"],
+        tr(
+            "Close the new networks off from this host and your network; on a Proxmox host its "
+            "firewall lets them resolve names"
+        ),
     )
     return [*plan[:start], *networks, isolate, *others]
 
@@ -1391,7 +1425,7 @@ def removal_plan(w: Workload, purge_data: bool = False) -> list[Command]:
                         tr("Delete data volume {name}", name=v.name),
                         check=False,
                         volume=f"opstend-{w.id}-{v.name}",
-                        own_of=w.id if w.never_held_data else None,
+                        own_of=w.id if w.never_held_data or w.kept_volumes else None,
                     )
                 )
         # What the host knew of the owners of the deleted volumes goes with them.

@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 
 from opstend.adapters.proxmox import guest_id
 from opstend.adapters.runner import Result
-from opstend.i18n import tr, trn
+from opstend.i18n import said, tr, trn
 from opstend.proxmox import firewall_job, lxc_guest
 from opstend.proxmox.firewall_write import Change
 from opstend.workloads import hashed
@@ -143,21 +143,9 @@ def unavailable_reasons(w: Workload, host: Host | dict[str, Any], store: Store) 
     return out
 
 
-def backup_gap(w: Workload) -> str:
-    """Why this application's data cannot be backed up as a Proxmox container; "" where
-    there is nothing to back up. The copy of its volumes is not written for them yet."""
-    if not any(v.backup for s in w.services for v in s.volumes):
-        return ""
-    return tr(
-        "Backups of applications in Proxmox containers do not work yet. If you need "
-        "backups, choose a virtual machine."
-    )
-
-
 def isolation_notes(w: Workload) -> list[str]:
     """What is weaker than with Podman, for the preview."""
     return [
-        *filter(None, [backup_gap(w)]),
         tr(
             "A container cannot be stopped from gaining rights through programs with special "
             "rights (no_new_privs): Proxmox does not allow the option. It has no capabilities "
@@ -647,10 +635,19 @@ class ProxmoxLxcBackend:
         return []  # images are downloaded for one container, not kept on the host
 
     async def volume_exists(self, runner: Runner, name: str) -> bool:
+        try:
+            found = await self._state(runner, kept=True)
+        except LxcError as exc:
+            if "invalid request: kept" not in str(exc):
+                raise
+            raise LxcError(
+                tr(
+                    "Update OpsTend on this node first. An earlier version cannot say where "
+                    "the data of a Proxmox container is. Nothing was changed."
+                )
+            ) from exc
         return any(
-            f"{SYSTEM}{u['workload']}-{v}" == name
-            for u in await self._state(runner)
-            for v in u.get("volumes", [])
+            f"{SYSTEM}{u['workload']}-{v}" == name for u in found for v in u.get("volumes", [])
         )
 
     # --- lifecycle ---------------------------------------------------------------------------------
@@ -677,10 +674,26 @@ class ProxmoxLxcBackend:
         )
 
     async def restart(self, runner: Runner, names: list[str], *, check: bool = True) -> Result:
-        await self.call(
-            runner, {"action": "power", "verb": "restart", "names": names}, timeout=600, check=check
-        )
-        return Result(["lxc-guest", "restart", *names], 0, "", "")
+        argv = ["lxc-guest", "restart", *names]
+        try:
+            await self.call(
+                runner, {"action": "power", "verb": "restart", "names": names}, timeout=600
+            )
+        except LxcError as exc:
+            if check:
+                raise
+            for name in names:
+                if not await self.exists(runner, name):
+                    return Result(argv, 1, "", str(exc))  # gone: the caller makes it again
+            # There, and it does not start: making it again would not mend that.
+            raise LxcError(
+                tr(
+                    "Does not start: {names}. {reason}",
+                    names=", ".join(names),
+                    reason=said(exc, 300),
+                )
+            ) from exc
+        return Result(argv, 0, "", "")
 
     async def set_restart_policy(self, runner: Runner, name: str, policy: str) -> int:
         verb = "noboot" if policy == "no" else "onboot"

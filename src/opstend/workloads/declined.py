@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.jobs import TERMINAL, JobState
 from opstend.logtext import one_line
+from opstend.workloads import guests
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -87,6 +88,55 @@ async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
         return False
     name = _guest_name(doc)
     return isinstance(found, list) and not any(r.get("name") == name for r in found)
+
+
+async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int:
+    """The number of the VM such an installation left unfinished on the server of
+    `host_id`, which OpsTend may offer to remove: made by OpsTend, of this name and never
+    through its first start, so it never held data. Other VMs of the name stay as they
+    are. 0: none, or several, or one on another server."""
+    adapter = rt.proxmox_adapter_for(host_id)
+    if adapter is None:
+        return 0
+    node = guests.proxmox_place(rt, host_id)["pve_node"]
+    try:
+        found = await adapter.get("/cluster/resources?type=vm")
+        name = _guest_name(doc)
+        half = []
+        for r in found:
+            if r.get("name") != name or "opstend-vm" not in str(r.get("tags") or "").split(";"):
+                continue
+            where = f"/nodes/{r.get('node')}/qemu/{int(r['vmid'])}/config"
+            if (await adapter.get(where) or {}).get("cicustom"):
+                half.append(r)
+    except Exception as exc:
+        log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
+        return 0
+    if len(half) != 1 or half[0].get("node") != node:
+        return 0
+    return int(half[0]["vmid"])
+
+
+async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:
+    """The stopped VMs that already carry the name a new one of `w` gets. They may hold
+    data (a removal or a move kept them, or a job ended late), so they stay; who
+    approves the installation is told."""
+    adapter = rt.proxmox_adapter_for(host_id)
+    if adapter is None:
+        return []
+    try:
+        found = await adapter.get("/cluster/resources?type=vm")
+        name = vm.guest_name(w)
+        return sorted(
+            int(r["vmid"])
+            for r in found
+            if r.get("name") == name
+            and r.get("status") == "stopped"
+            and "opstend-vm" in str(r.get("tags") or "").split(";")
+        )
+    except Exception as exc:
+        log.info("asking for the machines of %s failed: %s", one_line(w.id), one_line(exc))
+        return []
 
 
 async def replace(rt: Runtime, doc: dict[str, Any]) -> None:

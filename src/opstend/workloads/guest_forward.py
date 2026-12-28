@@ -14,9 +14,9 @@ import json
 from dataclasses import dataclass
 
 from opstend.i18n import tr
-from opstend.workloads import ingress
+from opstend.workloads import ingress, isolation
 from opstend.workloads.models import Workload
-from opstend.workloads.plan import UNPRIVILEGED_PORTS, Command
+from opstend.workloads.plan import OPSTEND, UNPRIVILEGED_PORTS, Command
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,17 @@ def network_name(w: Workload) -> str:
     return f"{w.network_name}-gin"
 
 
+def reach_label(ways: list[tuple[str, int]]) -> str:
+    """What the forwarders' network says it may reach (`isolation.REACH_LABEL`)."""
+    return ",".join(f"{address}/{port}" for address, port in ways)
+
+
+def look_command(w: Workload) -> list[str]:
+    """What the forwarders' network says it may reach."""
+    said = '{{index .Labels "' + isolation.REACH_LABEL + '"}}'
+    return ["podman", "network", "inspect", "--format", said, network_name(w)]
+
+
 def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = ()) -> list[str]:
     """Like `plan.forwarder_command`, without the workload's own network (it has none on
     this host) and with the check aimed at the guest."""
@@ -80,11 +91,18 @@ def forwarder_command(w: Workload, way: Way, bind: str, dns: tuple[str, ...] = (
     ]  # fmt: skip
 
 
-def _network_create(w: Workload, dns: tuple[str, ...]) -> list[str]:
-    """The entry network, marked as the application's."""
+def _network_create(
+    w: Workload, dns: tuple[str, ...], ways: list[tuple[str, int]], name: str = ""
+) -> list[str]:
+    """The entry network, marked as the application's, with the only places inside the
+    local network it may reach (`isolation.REACH_LABEL`)."""
     servers = [x for s in dns for x in ("--dns", s)]
     label = f"opstend.workload={w.id}"
-    return ["podman", "network", "create", "--label", label, *servers, network_name(w)]
+    reach = reach_label(ways)
+    return [
+        "podman", "network", "create", "--label", label,
+        "--label", f"{isolation.REACH_LABEL}={reach}", *servers, name or network_name(w),
+    ]  # fmt: skip
 
 
 def forward_plan(
@@ -100,7 +118,17 @@ def forward_plan(
             tr("Download {image}", image=ingress.IMAGE),
             stoppable=True,
         ),
-        Command(_network_create(w, dns), tr("Create the entry network"), check=False),
+        # An earlier network cannot be changed, and it may lack the way to the guest.
+        Command(
+            ["podman", "network", "rm", "-f", network_name(w)],
+            tr("Remove the isolated network"),
+            check=False,
+        ),
+        Command(
+            _network_create(w, dns, [(x.address, x.target_port) for x in ways]),
+            tr("Create the entry network"),
+        ),
+        Command([OPSTEND, "isolate"], tr("Update the host firewall")),
     ]
     for way in ways:
         cfg = ingress.config_name(w.id, way.port)
@@ -155,14 +183,17 @@ def removal_plan(w: Workload) -> list[Command]:
 
 
 def knock_plan(w: Workload, address: str, port: int, dns: tuple[str, ...] = ()) -> list[list[str]]:
-    """The host talks to `address` once, so that its neighbour table says who answered."""
-    net = network_name(w)
+    """The host talks to `address` once, so that its neighbour table says who answered.
+    From a network of its own: the forwarders' stays as it is while they serve."""
+    net = f"{network_name(w)}-knock"
     return [
-        _network_create(w, dns),
+        _network_create(w, dns, [(address, port)], net),
+        [OPSTEND, "isolate"],
         ["podman", "pull", "--quiet", ingress.IMAGE],
         ["podman", "run", "--rm", "--network", net, "--cap-drop=ALL",
          "--security-opt=no-new-privileges", "--userns=auto", "--read-only",
          "--entrypoint", "busybox", ingress.IMAGE, "nc", "-z", "-w", "2", address, str(port)],
+        ["podman", "network", "rm", "-f", net],
     ]  # fmt: skip
 
 

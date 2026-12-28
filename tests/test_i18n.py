@@ -86,14 +86,14 @@ def test_every_text_is_translated_in_every_catalog():
     wanted = server_templates() | web_templates()
     assert len(wanted) > 100
     for path in LOCALES.glob("*.json"):
-        catalog = json.loads(path.read_text())
+        catalog = i18n.catalog(path.stem)
         missing = sorted(wanted - catalog.keys())
         assert not missing, f"{path.name} lacks {len(missing)} texts, e.g. {missing[:5]}"
 
 
 def test_placeholders_match():
     for path in LOCALES.glob("*.json"):
-        for en, translated in json.loads(path.read_text()).items():
+        for en, translated in i18n.catalog(path.stem).items():
             assert placeholders(en) == placeholders(translated), (path.name, en)
 
 
@@ -154,7 +154,7 @@ def test_the_german_web_app_gets_no_english_texts(hour, monkeypatch):
     from opstend.config import Config
     from opstend.runtime import Runtime
 
-    german = json.loads((LOCALES / "de.json").read_text())
+    german = i18n.catalog("de")
     # Whole sentences without parameters, long enough not to be a name or a single word.
     english = {k for k, v in german.items() if k != v and "{" not in k and " " in k and len(k) > 12}
 

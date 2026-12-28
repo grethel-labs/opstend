@@ -45,3 +45,29 @@ def test_removal_takes_forwarders_and_network():
         ["podman", "secret", "rm"],
         ["podman", "network", "rm"],
     ]
+
+
+def test_the_forwarders_network_may_reach_the_guest_before_they_start():
+    """Closed like every network of an application, it could not reach the guest's
+    private address once the host rebuilt its firewall."""
+    w = workload()
+    ways = guest_forward.ways_for(w, {"broker": "192.168.1.60"})
+    argv = [c.argv for c in guest_forward.forward_plan(w, "10.0.0.1", ways)]
+    name = guest_forward.network_name(w)
+    removed = argv.index(["podman", "network", "rm", "-f", name])
+    made = next(i for i, a in enumerate(argv) if a[:3] == ["podman", "network", "create"])
+    isolated = argv.index([guest_forward.OPSTEND, "isolate"])
+    run = next(i for i, a in enumerate(argv) if a[:2] == ["podman", "run"])
+    assert removed < made < isolated < run, "an earlier network is replaced: it lacks the way"
+    assert "opstend.reach=192.168.1.60/1883" in argv[made]
+
+
+def test_the_knock_has_a_network_of_its_own_that_may_reach_the_guest():
+    w = workload()
+    plan = guest_forward.knock_plan(w, "192.168.1.60", 1883)
+    create = plan[0]
+    assert "opstend.reach=192.168.1.60/1883" in create
+    name = create[-1]
+    assert name != guest_forward.network_name(w), "the forwarders' network is not touched"
+    assert [guest_forward.OPSTEND, "isolate"] in plan
+    assert plan[-1] == ["podman", "network", "rm", "-f", name]
