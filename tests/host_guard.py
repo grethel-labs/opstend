@@ -1,29 +1,94 @@
-"""Keeps the tests away from an OpsTend that is installed on the same host (#747).
+"""Keeps the tests away from the machine they run on: the OpsTend installed there (#747) and
+the programs that change or ask the machine itself.
 
-Two parts, both set up by conftest.py:
+Both set up by conftest.py:
 
 - `redirect` points the paths a test would otherwise reach into a temporary directory:
   the defaults of the configuration, and the module constants the tests touch.
 - `watch` notices any other access to the installation's folders. The access answers
-  "not there", as on a host without OpsTend, and the test that made it fails.
+  "not there", as on a host without OpsTend, and the test that made it fails. So does the
+  start of a program in `PROGRAMS` (or of one in the installation): it is not started,
+  the start says it is not there, and the test fails. A program a test wrote itself into a
+  temporary folder is started; a link from there to the machine's one is not. Integration
+  tests (the marks in `REAL_HOST_MARKS`) may start them.
 
 What `watch` sees: `os.stat`, `os.lstat`, `os.access` (so `Path.exists`, `is_file` and the
 like) and, through Python's audit events, opening, listing, creating, changing and removing
-files, opening SQLite databases and connecting to sockets. It does not see what a
-subprocess does, a path relative to a folder (`dir_fd`, or after `chdir`), a symbolic link
+files, opening SQLite databases, connecting to sockets and starting programs. It does not
+see what a subprocess does (a shell's commands among them), a path relative to a folder (`dir_fd`, or after `chdir`), a symbolic link
 that leads into these folders, or files outside `INSTALLATION` (such as systemd units).
 """
 
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 # Prefixes on purpose: /var/lib/opstend-backups or /run/opstend-isolation.lock count too.
 INSTALLATION = ("/etc/opstend", "/var/lib/opstend", "/opt/opstend", "/run/opstend")
 
+# What only the machine's owner starts: they change the machine or tell about it.
+PROGRAMS = frozenset(
+    [
+        "sudo",
+        "su",
+        "doas",
+        "pkexec",
+        "opstend",
+        "podman",
+        "docker",
+        "systemctl",
+        "systemd-run",
+        "loginctl",
+        "journalctl",
+        "pct",
+        "qm",
+        "pvesh",
+        "pvesm",
+        "pveum",
+        "pveam",
+        "pvecm",
+        "pmxcfs",
+        "vzdump",
+        "qmrestore",
+        "virsh",
+        "nft",
+        "iptables",
+        "ip6tables",
+        "iptables-restore",
+        "ufw",
+        "firewall-cmd",
+        "ip",
+        "wg",
+        "wg-quick",
+        "mount",
+        "umount",
+        "zfs",
+        "zpool",
+        "lvs",
+        "lvcreate",
+        "lvremove",
+        "vgs",
+        "pvs",
+        "apt",
+        "apt-get",
+        "dpkg",
+        "reboot",
+        "shutdown",
+        "poweroff",
+    ]
+)
+# The integration tests, which work on a real host on purpose.
+REAL_HOST_MARKS = ("cluster", "entry", "restic")
+# Where a test's own stand-in programs live.
+OWN = (tempfile.gettempdir(), str(Path(__file__).resolve().parents[1]))
+
 reached: list[str] = []
+real_host = False  # set for an integration test, and only for it
+_which = shutil.which  # tests replace it to pretend what is installed
 # Folders a test of a real host works with; it sets them for itself and only for itself.
 allowed: tuple[str, ...] = ()
 
@@ -57,7 +122,32 @@ def _check(value: object) -> None:
         raise FileNotFoundError(2, "the tests do not reach the installed OpsTend", path)
 
 
+def _program(executable: object, env: object) -> None:
+    if real_host:
+        return
+    try:
+        name = os.fsdecode(executable)  # type: ignore[call-overload]
+        path = env.get("PATH") if env is not None else None  # type: ignore[attr-defined]
+    except (TypeError, AttributeError):
+        return
+    found = name if os.sep in name else _which(name, path=path)
+    real = os.path.realpath(found) if found else ""
+    # The installation is never a test's own, wherever the link to it lies.
+    if not real.startswith(INSTALLATION):
+        if {os.path.basename(name), os.path.basename(real)}.isdisjoint(PROGRAMS):
+            return
+        if any(real and Path(real).is_relative_to(folder) for folder in OWN):
+            return
+    test = os.environ.get("PYTEST_CURRENT_TEST", "while loading the tests")
+    reached.append(f"starts {name} ({test})")
+    raise FileNotFoundError(2, "the tests do not start the machine's own programs", name)
+
+
 def _audit(event: str, args: tuple[object, ...]) -> None:
+    if event == "subprocess.Popen":
+        _program(args[0], args[3])
+    elif event in ("os.exec", "os.posix_spawn"):
+        _program(args[0], args[2])
     if event not in _EVENTS:
         return
     if event == "socket.connect":

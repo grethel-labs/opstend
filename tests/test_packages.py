@@ -398,6 +398,10 @@ def test_repairing_and_waiting_count_against_the_runs_limit(tmp_path, monkeypatc
 
 
 def test_what_the_repair_said_is_part_of_the_result(tmp_path, monkeypatch):
+    # Whether other runs are under way is asked of systemd: a stand-in answers.
+    (tmp_path / "systemctl").write_text("#!/bin/sh\necho inactive\n")
+    (tmp_path / "systemctl").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     monkeypatch.setattr(packages, "changes_packages", lambda argv: "apt-get")
     monkeypatch.setattr(packages, "lock_held", lambda: False)
     monkeypatch.setattr(packages, "repair", lambda manager, run: True)

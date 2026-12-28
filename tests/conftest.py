@@ -21,14 +21,19 @@ close_default_window()
 
 
 @pytest.fixture(autouse=True)
-def not_the_installed_opstend():
-    """Fails the test that reached for the installation (see host_guard.py for what counts).
-    An access from a thread that outlives its test is reported by the next one."""
+def not_the_installed_opstend(request, monkeypatch):
+    """Fails the test that reached for the installation or started a program of the machine
+    (see host_guard.py for what counts). An access from a thread that outlives its test is
+    reported by the next one."""
+    real = any(request.node.get_closest_marker(m) for m in host_guard.REAL_HOST_MARKS)
+    monkeypatch.setattr(host_guard, "real_host", real)
     yield
     if host_guard.reached:
         found = sorted(set(host_guard.reached))
         host_guard.reached.clear()
-        pytest.fail("the test reached the installed OpsTend:\n" + "\n".join(found))
+        pytest.fail(
+            "the test reached the installed OpsTend or the machine's programs:\n" + "\n".join(found)
+        )
 
 
 @pytest.fixture(autouse=True)
