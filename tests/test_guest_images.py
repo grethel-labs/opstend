@@ -42,7 +42,9 @@ async def test_a_proven_digest_replaces_the_one_remembered(tmp_path: Path) -> No
 
     store.put("workload", "web", application())
     found = {"pins": {"server": {"old": OLD, "new": NEW}}, "lost": []}
-    await guest_images.heal(store, write, Host(found), "web")
+    assert await guest_images.heal(store, write, Host(found), "web") is True
+    left = {"pins": {}, "lost": [], "later": ["server"]}
+    assert await guest_images.heal(store, write, Host(left), "web") is False
     doc = store.get("workload", "web")
     assert doc and doc["pins"]["server"] == f"docker.io/library/web@{NEW}"
     assert guest_images.notes(store, "web") == []

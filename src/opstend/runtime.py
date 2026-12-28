@@ -3599,8 +3599,11 @@ class Runtime:
                 continue
             try:
                 runner = self.entry_ctx().runner(str(doc.get("host_id") or ""))
-                await guest_images.heal(self.store, self.write, runner, wid)
-                self._guest_healed[wid] = (float("inf"), 0)
+                if await guest_images.heal(self.store, self.write, runner, wid):
+                    self._guest_healed[wid] = (float("inf"), 0)
+                else:
+                    wait = min(60 * 2**failed, 6 * 3600)
+                    self._guest_healed[wid] = (time.monotonic() + wait, failed + 1)
             except Exception as exc:
                 log.info("the images of %s are not looked at yet: %s", wid, exc)
                 wait = min(60 * 2**failed, 6 * 3600)

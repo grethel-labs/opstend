@@ -35,8 +35,8 @@ def notes(store: Store, workload_id: str) -> list[str]:
         return []
     return [
         tr(
-            "The registry no longer has the image this application runs. Before its "
-            "containers can be made again, update the application to a newer image."
+            "OpsTend cannot find the image this application runs in the registry again. "
+            "Before its containers can be made anew, update the application to a newer image."
         )
     ]
 
@@ -46,20 +46,21 @@ async def heal(
     write: Callable[[dict[str, Any]], Awaitable[Any]],
     runner: Runner,
     workload_id: str,
-) -> None:
+) -> bool:
+    """False where the host left something for later."""
     doc = store.get("workload", workload_id)
     if not doc:
-        return
+        return True
     w = Workload.model_validate(doc)
     if w.runtime != "proxmox-lxc":
-        return
+        return True
     try:
         found = await proxmox_lxc.backend({}).call(
             runner, {"action": "heal", "workload": w.id}, timeout=1800
         )
     except proxmox_lxc.LxcError as exc:
         if "invalid request" in str(exc):
-            return  # an older release on the server: asked again when OpsTend starts again
+            return True  # an older release on the server: asked again when OpsTend starts again
         raise
     pins = dict(doc.get("pins") or {})
     for service in w.services:
@@ -78,3 +79,4 @@ async def heal(
         lost.append(w.id)
     if lost != before:
         await write({"op": "meta", "key": UNPROVEN, "value": json.dumps(lost)})
+    return not found.get("later")

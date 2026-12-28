@@ -3,6 +3,7 @@ requests, refusals, what it writes, with a stand-in for `pct`, `pvesh` and `skop
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import io
 import itertools
@@ -47,7 +48,12 @@ def _index_json() -> str:
     return text
 
 
-DOCKER_MANIFEST = json.dumps({"mediaType": "application/vnd.docker.distribution.manifest.v2+json"})
+DOCKER_MANIFEST = json.dumps(
+    {
+        "mediaType": "application/vnd.docker.distribution.manifest.v2+json",
+        "layers": [{"size": 5 << 30}],
+    }
+)
 DOCKER_PLATFORM = "sha256:" + hashlib.sha256(DOCKER_MANIFEST.encode()).hexdigest()
 
 
@@ -125,6 +131,7 @@ class Host:
         # A registry that serves Docker's format, and what a conversion of it gives.
         self.docker = False
         self.registry_down = False
+        self.image_size = 1000
         for sub in ("pve/lxc", "pve/firewall", "pve/qemu-server", "vz/template/cache"):
             (tmp / sub).mkdir(parents=True)
         self.ctx = g.Ctx(
@@ -237,6 +244,9 @@ class Host:
         if self.registry_down and source.startswith("docker://"):
             return g.Out(1, "", "dial tcp: connection refused")
         if a[0] == "inspect":
+            if dest.endswith("@" + (DOCKER_PLATFORM if self.docker else PLATFORM_DIGEST)):
+                sized = {"layers": [{"size": self.image_size}]}
+                return g.Out(0, DOCKER_MANIFEST if self.docker else json.dumps(sized))
             if not self.docker:
                 return g.Out(0, _index_json())
             index = _docker_index()
@@ -1698,7 +1708,7 @@ def test_a_converted_digest_is_taken_only_where_the_image_is_proven(host: Host):
     # Another image under the name now: said, and what runs stays.
     host.archive_manifest = "sha256:" + "ef" * 32
     before = set(host.members)
-    with pytest.raises(g.Failed, match="is another one"):
+    with pytest.raises(g.Failed, match="cannot find the image"):
         deploy(host, unit(digest=converted))
     assert host.members == before
 
@@ -1708,7 +1718,8 @@ def test_remembered_digests_are_corrected_without_making_anything(host: Host):
     deploy(host, unit())
     converted = _as_an_earlier_version_left_it(host, 9700)
     out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
-    assert out == {"pins": {"server": {"old": converted, "new": DOCKER_PIN}}, "lost": []}
+    found = {"server": {"old": converted, "new": DOCKER_PIN}}
+    assert out == {"pins": found, "lost": [], "later": []}
     assert _meta(host, 9700)["pin"] == DOCKER_PIN
     # Said again: where the answer could not be kept, it is not lost.
     assert g.handle(g.Request(action="heal", workload="app"), host.ctx) == out
@@ -1717,7 +1728,7 @@ def test_remembered_digests_are_corrected_without_making_anything(host: Host):
     g.meta_path(host.ctx, 9700).write_text(json.dumps(meta))
     host.archive_manifest = "sha256:" + "ef" * 32
     out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
-    assert out == {"pins": {}, "lost": ["server"]}
+    assert out == {"pins": {}, "lost": ["server"], "later": []}
     assert _meta(host, 9700)["pin"] == converted
 
 
@@ -1771,3 +1782,67 @@ def test_a_registry_that_is_away_is_said_in_one_sentence(host: Host):
     text = str(said.value)
     assert text.startswith("the image docker.io/traefik/whoami:v1 could not be loaded")
     assert text.endswith("connection refused") and "level=" not in text and len(text) < 300
+
+
+def _lock_is_free(host: Host) -> bool:
+    path = host.ctx.lock_file or (host.ctx.state / "lock")
+    with path.open("a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return True
+
+
+def test_nothing_waits_while_a_digest_is_looked_up(host: Host, monkeypatch: pytest.MonkeyPatch):
+    host.docker = True
+    monkeypatch.setattr(g, "_free", lambda _folder: 1 << 50)
+    deploy(host, unit())
+    converted = _as_an_earlier_version_left_it(host, 9700)
+    free: list[bool] = []
+    run = host.run
+
+    def during(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["skopeo", "copy"]:
+            free.append(_lock_is_free(host))
+            # The entry changes while the image is downloaded: it is left as it is then.
+            if len(free) == 2:
+                meta = {**_meta(host, 9700), "last_check": "now"}
+                g.meta_path(host.ctx, 9700).write_text(json.dumps(meta))
+        return run(argv, **kw)
+
+    host.ctx.run = during
+    out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
+    assert free == [True, True]
+    assert out == {"pins": {}, "lost": [], "later": ["server"]}
+    assert _meta(host, 9700)["pin"] == converted and _meta(host, 9700)["last_check"] == "now"
+
+
+def test_an_image_that_does_not_fit_is_not_downloaded(host: Host, monkeypatch: pytest.MonkeyPatch):
+    host.docker = True
+    # Room for the image once; Docker's format is kept twice on the way.
+    monkeypatch.setattr(g, "_free", lambda _folder: 8 << 30)
+    with pytest.raises(g.Failed, match="not enough room"):
+        deploy(host, unit())
+    assert not any(c[:2] == ["skopeo", "copy"] for c in host.calls)
+    monkeypatch.setattr(g, "_free", lambda _folder: 1 << 50)
+    deploy(host, unit())
+    converted = _as_an_earlier_version_left_it(host, 9700)
+    monkeypatch.setattr(g, "_free", lambda _folder: 8 << 30)
+    out = g.handle(g.Request(action="heal", workload="app"), host.ctx)
+    assert out == {"pins": {}, "lost": [], "later": ["server"]}
+    assert _meta(host, 9700)["pin"] == converted and not _meta(host, 9700).get("pin_checked")
+
+
+def test_working_folders_left_behind_go_and_one_in_use_stays(host: Host):
+    cache = host.tmp / "vz" / "template" / "cache"
+    old = [cache / "opstend-dir-a", cache / "opstend-heal-b"]
+    for folder in old:
+        folder.mkdir()
+        (folder / "blob").write_text("x")
+    with g._scratch(cache, "opstend-heal-") as running:
+        for folder in (*old, running):
+            os.utime(folder, (0, 0))
+        g._clear_scratch(cache)
+        assert running.exists() and not any(f.exists() for f in old)

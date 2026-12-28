@@ -971,6 +971,51 @@ def registry_image(ctx: Ctx, ref: str) -> tuple[str, str] | None:
     return "sha256:" + hashlib.sha256(found.out.encode()).hexdigest(), found.out
 
 
+ROOM_KEPT = 256 << 20  # left free beside an image
+SCRATCH_YOUNG = 60.0  # a working folder this new may not be marked as in use yet
+
+
+class NoRoom(Failed):
+    """The image does not fit; nothing of it was downloaded."""
+
+
+def _free(folder: Path) -> int:
+    return shutil.disk_usage(folder).free
+
+
+def _image_bytes(ctx: Ctx, name: str, expected: str, doc: dict[str, Any]) -> int:
+    """The size of the image as its manifest states it; 0 where it cannot be read."""
+    if "manifests" in doc:
+        found = registry_image(ctx, f"docker://{name}@{expected}")
+        if found is None:
+            return 0
+        doc = json.loads(found[1])
+    parts = [doc.get("config") or {}, *(doc.get("layers") or [])]
+    return sum(int(x.get("size") or 0) for x in parts)
+
+
+@contextlib.contextmanager
+def _scratch(folder: Path, prefix: str) -> Iterator[Path]:
+    """A working folder that says it is in use, for `_clear_scratch`."""
+    with (
+        tempfile.TemporaryDirectory(dir=folder, prefix=prefix) as path,
+        (Path(path) / ".running").open("w") as f,
+    ):
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield Path(path)
+
+
+def _clear_scratch(folder: Path) -> None:
+    """Working folders of runs that were stopped half-way; never that of one that runs."""
+    for left in [*folder.glob("opstend-dir-*"), *folder.glob("opstend-heal-*")]:
+        with contextlib.suppress(OSError):  # held by its run, or gone meanwhile
+            if time.time() - left.stat().st_mtime < SCRATCH_YOUNG:
+                continue
+            with (left / ".running").open("a") as f:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                shutil.rmtree(left, ignore_errors=True)
+
+
 def _download(ctx: Ctx, name: str, pin: str, raw: str, tag: str, archive: Path) -> str:
     """Download what `pin` names into an OCI archive; the digest of what the archive holds.
 
@@ -985,13 +1030,21 @@ def _download(ctx: Ctx, name: str, pin: str, raw: str, tag: str, archive: Path) 
     docker = "vnd.docker" in (kinds[0] if kinds else doc.get("mediaType", ""))
     pick = ["--override-os", "linux", "--override-arch", ctx.arch]
     target = f"oci-archive:{archive}:{tag}"
+    # Docker's format is kept twice on the way: as downloaded, and converted.
+    need = _image_bytes(ctx, name, expected, doc) * (2 if docker else 1)
+    free = _free(archive.parent)
+    if need and free < need + ROOM_KEPT:
+        raise NoRoom(
+            f"not enough room for the image: it needs about {(need + ROOM_KEPT) / 1e9:.1f} GB, "
+            f"{free / 1e9:.1f} GB are free in the template storage. Nothing was downloaded"
+        )
     if not docker:
         ctx.run(["skopeo", "copy", *pick, f"docker://{name}@{pin}", target], timeout=1800)
         if archive_manifest(archive) != expected:
             raise Failed(f"{name}: the downloaded image is not the pinned one")
         return expected
-    with tempfile.TemporaryDirectory(dir=archive.parent, prefix="opstend-dir-") as scratch:
-        layout = Path(scratch) / "image"
+    with _scratch(archive.parent, "opstend-dir-") as scratch:
+        layout = scratch / "image"
         ctx.run(["skopeo", "copy", *pick, f"docker://{name}@{expected}", f"dir:{layout}"],
                 timeout=1800)  # fmt: skip
         got = "sha256:" + hashlib.sha256((layout / "manifest.json").read_bytes()).hexdigest()
@@ -1017,6 +1070,7 @@ def _ready(archive: Path, note: Path, digest: str) -> tuple[str, str] | None:
 def _clear_left(folder: Path) -> None:
     """A run that was stopped half-way leaves its archive; guests are made one at a time.
     An image that was fetched ahead waits for its container."""
+    _clear_scratch(folder)
     for left in folder.glob("opstend-*.tar"):
         note = left.with_suffix(".json")
         with contextlib.suppress(OSError):
@@ -1059,9 +1113,8 @@ def fetch_image(ctx: Ctx, unit: Unit, folder: Path, storage: str) -> tuple[str, 
         got = _download(ctx, repository, pin, raw, tag, archive)
         if converted and got != unit.digest:
             raise Failed(
-                f"{unit.image}: the registry no longer has the image this application runs, "
-                "and what it has under this name now is another one. Nothing was replaced; "
-                "update the application to take the new image"
+                f"{unit.image[:60]}: OpsTend cannot find the image this application runs in "
+                "the registry again. Nothing was replaced; update the application to a newer image"
             )
         # Proxmox VE reads the archive without root rights when it makes an unprivileged
         # container, and the agent's umask would keep it to root. It holds what the registry
@@ -1098,41 +1151,61 @@ def _proven_pin(ctx: Ctx, image: str, pin: str, folder: Path) -> str:
     now = registry_image(ctx, f"docker://{repository}:{tag}")
     if now is None:
         return ""
-    with tempfile.TemporaryDirectory(dir=folder, prefix="opstend-heal-") as scratch:
-        got = _download(ctx, repository, now[0], now[1], tag, Path(scratch) / "image.tar")
+    with _scratch(folder, "opstend-heal-") as scratch:
+        got = _download(ctx, repository, now[0], now[1], tag, scratch / "image.tar")
     return now[0] if got == pin else ""
 
 
 def heal(ctx: Ctx, req: Request) -> dict[str, Any]:
     """Containers whose remembered digest an earlier version took from a converted copy get
     the registry's, where it is proven to be the same image. Each is looked at once; what
-    was corrected is said every time, so that it is not lost where it could not be kept."""
+    was corrected is said every time, so that it is not lost where it could not be kept.
+
+    Downloads run outside the lock, so that nothing else waits for them; an entry that
+    changed meanwhile, or has no room for its image, is left for later."""
     settings = read_settings(ctx)
-    changed: dict[str, dict[str, str]] = {}
-    lost: list[str] = []
-    with _locked(ctx):
+
+    def mine() -> list[dict[str, Any]]:
         members = pool_members(ctx)
-        for m in all_meta(ctx):
-            if m.get("workload") != req.workload or int(m["vmid"]) not in members:
-                continue
-            if m.get("pin") != m.get("manifest") or m.get("pin_checked"):
-                if m.get("converted"):
-                    changed[str(m["service"])] = {"old": m["converted"], "new": m["pin"]}
-                if m.get("pin_lost") and not m.get("replaced"):
-                    lost.append(str(m["service"]))
-                continue
+        return [
+            m for m in all_meta(ctx)
+            if m.get("workload") == req.workload and int(m["vmid"]) in members
+        ]  # fmt: skip
+
+    with _locked(ctx):
+        todo = [
+            m for m in mine()
+            if m.get("pin") == m.get("manifest") and not m.get("pin_checked")
+        ]  # fmt: skip
+        if todo:
             folder = template_folder(ctx, settings.template_storage)
             folder.mkdir(parents=True, exist_ok=True)
+            _clear_scratch(folder)
+    later: list[str] = []
+    for m in todo:
+        try:
             found = _proven_pin(ctx, str(m["image"]), str(m["pin"]), folder)
-            if found and found != m["pin"]:
-                changed[str(m["service"])] = {"old": str(m["pin"]), "new": found}
+        except NoRoom as exc:
+            log.warning("the image of %s is looked at later: %s", m["unit"], exc)
+            later.append(str(m["service"]))
+            continue
+        with _locked(ctx):
+            if read_meta(ctx, int(m["vmid"])) != m:
+                later.append(str(m["service"]))
+                continue
             meta = {**m, "pin": found or m["pin"], "pin_checked": True, "pin_lost": not found}
             if found and found != m["pin"]:
                 meta["converted"] = m["pin"]
             _write(meta_path(ctx, int(m["vmid"])), json.dumps(meta, indent=1), 0o600)
-            if not found and not m.get("replaced"):
-                lost.append(str(m["service"]))
-    return {"pins": changed, "lost": sorted(set(lost))}
+    changed: dict[str, dict[str, str]] = {}
+    lost: set[str] = set()
+    with _locked(ctx):
+        for m in mine():
+            if m.get("converted"):
+                changed[str(m["service"])] = {"old": m["converted"], "new": m["pin"]}
+            if m.get("pin_lost") and not m.get("replaced"):
+                lost.add(str(m["service"]))
+    return {"pins": changed, "lost": sorted(lost), "later": sorted(set(later))}
 
 
 def definition(unit: Unit) -> str:
