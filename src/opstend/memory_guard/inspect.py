@@ -90,6 +90,7 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
     return {
         "format": 1,
         # OpsTend's own order is switched on here.
+        "systemd": (root / "run/systemd/system").is_dir(),
         "ours": (root / "etc/opstend/memory-guard.json").is_file(),
         "earlyoom": _earlyoom(root),
         "writers": _adjusts(root),

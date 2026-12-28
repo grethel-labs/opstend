@@ -48,6 +48,7 @@ def test_a_host_with_nothing_of_its_own(tmp_path: Path) -> None:
     found = inspect.inspect(tmp_path)
     assert found == {
         "format": 1,
+        "systemd": False,
         "ours": False,
         "earlyoom": {"installed": True, "settings": None},
         "writers": [],

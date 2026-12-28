@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from opstend.memory_guard import order
+from opstend.memory_guard import apply, order
 
 
 def row(name: str, kind: str, rss_mb: int, adj: int = 0) -> dict[str, Any]:
@@ -40,3 +40,15 @@ def test_an_ordinary_unknown_keeps_what_the_kernel_has() -> None:
 def test_what_is_never_ended_today_stays_so() -> None:
     rows = [row("ssh", "unknown", 8, adj=-1000), row("core", "opstend", 8, adj=-1000)]
     assert [r["would_adj"] for r in order.would(rows, 1024)] == [-1000, -1000]
+
+
+def test_the_settings_for_a_host_are_accepted_there() -> None:
+    made = order.settings(
+        {"notes": "production", "lab": "test", "id-x": "system"},
+        {"lab-web": "test", "notes-db": "production"},
+        frozenset({"ipa"}),
+    )
+    assert apply.checked(made) is made
+    tags = dict(made["tags"])
+    assert (tags["wl-lab"], tags["wl-id-x"], tags["wl-"]) == (400, -900, -600)
+    assert "wl-notes" not in tags and made["names"]["ipa"] == -900

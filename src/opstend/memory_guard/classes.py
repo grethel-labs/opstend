@@ -7,11 +7,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from opstend.memory_guard import order
+from opstend.memory_guard.order import THROWAWAY_PREFIXES
 from opstend.proxmox import core_guest, directory_vm
 
 # Given up last to first.
 CLASSES = ("opstend", "system", "production", "people", "unknown", "test", "throwaway")
-THROWAWAY_PREFIXES = ("opstend-scan-", "upd-")
 FIRST = 5  # of the planned order, those shown
 ENGINE_SLOT = "ai-engine"  # a system service, but not one the others need
 

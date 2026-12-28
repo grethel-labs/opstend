@@ -83,7 +83,7 @@ def _wanted(config: dict[str, Any], kind: str, name: str, tags: set[str]) -> int
         if name.startswith(prefix):
             return int(adj)
     for tag, adj in config["tags"]:  # the first that the guest carries
-        if tag in tags:
+        if tag in tags or (tag.endswith("-") and any(t.startswith(tag) for t in tags)):
             return int(adj)
     found = config["names"].get(name)
     return None if found is None else int(found)

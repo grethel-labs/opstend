@@ -6,8 +6,13 @@ about its share of the memory in thousandths plus its `oom_score_adj`.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
+from opstend.proxmox import core_guest, directory_vm
+
+THROWAWAY_PREFIXES = ("opstend-scan-", "upd-")
+WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 ADJ = {
     "opstend": -950,
     "system": -900,
@@ -20,6 +25,30 @@ ADJ = {
 # ever written for it. So one that holds very much goes before a small test machine: ending
 # that would free little, and the cause would stay.
 NEVER = -1000
+
+
+def settings(applications: dict[str, str], containers: dict[str, str],
+             directory_vms: frozenset[str]) -> dict[str, Any]:  # fmt: skip
+    """What the ranker of a host is given: the classes of what OpsTend made, as numbers.
+    An application it does not list counts as production, by the tag of its machine."""
+    named = [[f"wl-{i}", ADJ[c]] for i, c in applications.items() if c != "production" and c in ADJ]
+    return {
+        "format": 1,
+        # The first tag a guest carries counts, as in `classes.class_of`.
+        "tags": [
+            [directory_vm.TAG, ADJ["system"]],
+            *sorted(named),
+            ["wl-", ADJ["production"]],
+            ["workstation", ADJ["people"]],
+            [core_guest.TAG, ADJ["opstend"]],
+        ],
+        "names": {
+            **{n: ADJ[c] for n, c in containers.items() if c in ADJ and WORD.fullmatch(n)},
+            **{n: ADJ["system"] for n in directory_vms if WORD.fullmatch(n)},
+        },
+        "prefixes": [[p, ADJ["throwaway"]] for p in THROWAWAY_PREFIXES],
+        "services": [["opstend", ADJ["opstend"]]],
+    }
 
 
 def would(rows: list[dict[str, Any]], total_mb: int) -> list[dict[str, Any]]:

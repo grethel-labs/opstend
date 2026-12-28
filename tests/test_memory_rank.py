@@ -81,3 +81,11 @@ def test_the_ranker_needs_nothing_of_opstend() -> None:
     """It keeps working when OpsTend is removed: it is copied out and run alone."""
     source = Path(rank.__file__).read_text()
     assert "from opstend" not in source and "import opstend" not in source
+
+
+def test_an_application_made_later_counts_by_the_tag_of_its_kind(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    (root / "etc/pve/qemu-server/104.conf").write_text("name: new\ntags: opstend;wl-later\n")
+    config = {**CONFIG, "tags": [*CONFIG["tags"], ["wl-", -600]]}
+    rank.rank(config, tmp_path / "before.json", root, podman)
+    assert adj(root, 11) == -600
