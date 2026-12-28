@@ -5,9 +5,9 @@
 
 Only rule, severity, file, line and title leave this script: never Trivy's `Match`,
 `Code` or `Layer` fields, which can hold the secret itself. A report that is missing or
-unreadable is a failed scan (exit 2), never a clean one. Findings are only reported
-(exit 0) until `--enforce` names a threshold: the baseline comes first
-(docs/ci-scanning.md).
+unreadable is a failed scan (exit 2), never a clean one. With `--enforce`, secrets and
+misconfigurations at the threshold block (exit 1); known vulnerabilities of components are
+only reported (docs/ci-scanning.md).
 """
 
 from __future__ import annotations
@@ -100,6 +100,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         counts = {s: sum(r["severity"] == s for r in found) for s in ORDER}
         hit = at_least(found, args.enforce) if args.enforce else []
+        # Known vulnerabilities of components are the dependency audits' to block.
+        hit = [r for r in hit if r["kind"] != "vulnerability"]
         blocking += len(hit)
         text = ", ".join(f"{n} {s.lower()}" for s, n in counts.items() if n) or "none"
         lines.append(f"| {name} | {'findings' if found else 'clean'} | {text} |")
@@ -119,11 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.evidence:
         if args.assets:
             evidence["assets"] = sums(args.assets.read_text())
-        evidence["result"] = "failed" if failed else ("blocked" if blocking else "reported")
+        evidence["result"] = "blocked" if blocking else ("failed" if failed else "reported")
         args.evidence.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n")
-    if failed:
-        return 2
-    return 1 if blocking else 0
+    if blocking:
+        return 1  # what was found blocks, whatever else could not be checked
+    return 2 if failed else 0
 
 
 if __name__ == "__main__":

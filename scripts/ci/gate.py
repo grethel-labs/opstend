@@ -29,6 +29,7 @@ EVERY = {
     "install",
     "python-move",
     "installer-lint",
+    "trivy",
 }
 NOT_FOR_DOCUMENTATION = {
     "cluster",
