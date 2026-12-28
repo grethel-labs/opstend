@@ -54,6 +54,8 @@ test("every setting of these pages is an element on them, and every such element
   for (const id of await settingElements(tab)) seen.add(id);
   await settled(tab, "/settings?tab=recovery");
   for (const id of await settingElements(tab)) seen.add(id);
+  await settled(tab, "/subscriptions");
+  for (const id of await settingElements(tab)) seen.add(id);
   await settled(tab, "/settings?tab=ai");
   // A source's key stands in the source once it is opened.
   for (const id of await tab.evaluate(async () => { await page.ready(); return page.index().map((e) => e.id).filter((i) => /^ai\/providers\/[^/]+\/edit$/.test(i)); }))

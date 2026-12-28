@@ -28,6 +28,11 @@ const RULES: Rule[] = [
     reason: t("Only you can change people, their roles and their keys."),
   },
   {
+    names: [],
+    calls: /^POST \/api\/subscriptions\/agreements\/[^/]+$/,
+    reason: t("Only you can say whether your entry may be used."),
+  },
+  {
     names: ["confirm-access"],
     calls: /^POST \/api\/proxmox\/firewall\/[^/]+\/jobs\/[^/]+\/confirm$/,
     reason: t("Only you can say that you still get in."),
