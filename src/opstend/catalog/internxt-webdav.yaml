@@ -89,9 +89,26 @@ files:
         const fs = require('fs'), crypto = require('crypto'), env = process.env;
         const file = require('os').homedir() + '/.internxt-cli/opstend-signin.json';
         const relogin = process.argv.includes('--json');
+        // The image passes the account data unquoted: a password with a space would arrive in
+        // pieces. So the arguments are made again from the environment.
+        process.argv.splice(3, Infinity, '-x', '-e=' + env.INXT_USER, '-p=' + env.INXT_PASSWORD,
+          ...(env.INXT_OTPTOKEN ? ['-t=' + env.INXT_OTPTOKEN]
+            : env.INXT_TWOFACTORCODE ? ['-w=' + env.INXT_TWOFACTORCODE] : []),
+          ...(relogin ? ['--json'] : []));
         const secrets = [env.INXT_USER, env.INXT_PASSWORD, env.INXT_OTPTOKEN, env.INXT_TWOFACTORCODE];
         const key = (salt) => crypto.scryptSync(secrets.join('\n'), salt, 32).toString('hex');
-        const say = (line) => process.stdout.write('[opstend] ' + line + '\n');
+        // At a sign-in while it runs, the image keeps this command's output to itself and
+        // reads it as JSON: our lines go to the container's log directly.
+        const say = (line) => {
+          line = '[opstend] ' + line + '\n';
+          if (relogin) try { return fs.appendFileSync('/proc/1/fd/1', line); } catch {}
+          process.stdout.write(line);
+        };
+        // Also in parts: the image splits a password at its spaces before passing it on.
+        const parts = secrets.flatMap((s) => s ? [s, ...s.split(/\s+/)] : [])
+          .filter((s) => s.length > 2).sort((a, b) => b.length - a.length);
+        const black = (s) => parts.reduce(
+          (out, p) => out.replace(new RegExp(p.replace(/\W/g, '\\$&'), 'gi'), '***'), String(s));
         const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
         const save = (data) => {
           fs.mkdirSync(require('path').dirname(file), {recursive: true});
@@ -109,7 +126,7 @@ files:
         let text = '', status = 0, after = 0;
         for (const out of [process.stdout, process.stderr]) {
           const write = out.write.bind(out);
-          out.write = (chunk, ...rest) => { text += chunk; return write(chunk, ...rest); };
+          out.write = (chunk, ...rest) => { text += chunk; return write(black(chunk), ...rest); };
         }
         require('diagnostics_channel').subscribe('http.client.response.finish', ({response}) => {
           if (response.statusCode >= 400) {
@@ -119,9 +136,11 @@ files:
         });
         process.on('exit', (code) => {
           if (!code) return fs.rmSync(file, {force: true});
-          let why = (text.split('\n').filter((l) => /error|"message"/i.test(l)).pop() || '').slice(0, 300);
-          for (const s of secrets) if (s) why = why.replace(new RegExp(s.replace(/\W/g, '\\$&'), 'gi'), '***');
-          why = why.replace(/\x1b\[[0-9;]*m/g, '').replace(/-[petw]=\S+/g, '***') + (status ? ' (HTTP ' + status + ')' : '');
+          const lines = text.split('\n');
+          let why = lines.find((l) => /(⚠|›)\s*error|^error|"message"/i.test(l.trim()))
+            || lines.filter((l) => /error/i.test(l)).pop() || '';
+          why = black(why.replace(/\x1b\[[0-9;]*m/g, '')).replace(/-[petw]=\S+/g, '***').slice(0, 300)
+            + (status ? ' (HTTP ' + status + ')' : '');
           const passing = status === 429 || status === 408 || status >= 500 || /CLIENT_VERSION|EAI_AGAIN|ENOTFOUND|ECONN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EPIPE|timed? ?out|socket hang up|network error|too many requests/i.test(text);
           const clear = status === 401 || status === 403 || /wrong (login|credentials|password|email|2)|invalid (credentials|password|2fa|two)/i.test(text);
           if (!passing && (clear || !relogin)) {

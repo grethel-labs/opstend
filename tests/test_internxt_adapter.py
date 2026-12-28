@@ -26,7 +26,7 @@ SECRETS = {"INXT_USER": "someone@example.invalid", "INXT_PASSWORD": "pw-4f9a-sec
 # Answers as FAKE says: asks a local server (for the status), prints, ends.
 LOGIN = """
 const http = require('http'), fake = JSON.parse(process.env.FAKE);
-require('fs').appendFileSync(process.env.TRIED, 'x');
+require('fs').appendFileSync(process.env.TRIED, JSON.stringify(process.argv.slice(2)));
 const end = () => { if (fake.text) console.log(fake.text); process.exitCode = fake.code; };
 if (!fake.status) end(); else {
   const s = http.createServer((q, r) => { r.writeHead(fake.status, fake.headers || {}); r.end(); });
@@ -53,14 +53,17 @@ class Container:
         self.tmp = tmp
         (tmp / ".internxt-cli").mkdir()
         [guard] = adapter().files
-        (tmp / "guard.js").write_text(guard.content)
+        # The container's log, as PID 1 has it.
+        self.log = tmp / "container.log"
+        assert "/proc/1/fd/1" in guard.content
+        (tmp / "guard.js").write_text(guard.content.replace("/proc/1/fd/1", str(self.log)))
         (tmp / "login.js").write_text(LOGIN)
         (tmp / "clock.js").write_text(CLOCK)
         self.state = tmp / ".internxt-cli" / "opstend-signin.json"
 
     def sign_in(self, *, relogin=False, command="login-legacy", env=None, **fake):
         """One run of the command; what it printed, how often it tried, what it waited."""
-        for name in ("tried", "waited"):
+        for name in ("tried", "waited", "container.log"):
             (self.tmp / name).unlink(missing_ok=True)
         argv = ["node", "-r", "./clock.js", "-r", "./guard.js", "./login.js", command]
         argv += ["--json"] if relogin else []
@@ -77,7 +80,10 @@ class Container:
         self.tried = (self.tmp / "tried").exists()
         waited = self.tmp / "waited"
         self.waited = [float(x) for x in waited.read_text().split()] if waited.exists() else []
-        self.said = "".join(x for x in done.stdout.splitlines(True) if "[opstend]" in x)
+        self.output = done.stdout + done.stderr
+        log = self.log.read_text() if self.log.exists() else ""
+        printed = log if relogin else done.stdout
+        self.said = "".join(x for x in printed.splitlines(True) if "[opstend]" in x)
         return done.returncode
 
 
@@ -159,6 +165,10 @@ def test_while_it_runs_only_a_clear_rejection_takes_the_server_away(tmp_path: Pa
     path = {"PATH": f"{bin_}:/usr/bin:/bin:/usr/local/bin"}
     c.sign_in(relogin=True, env=path, text="Error: something new")
     assert not called.exists() and c.waited == [60000]
+    assert "[opstend]" not in c.output, "the image reads this output as JSON"
+    assert "Next try" in c.said, "and still the container's log says it"
+    c.sign_in(relogin=True, env=path, text="getaddrinfo EAI_AGAIN gateway.internxt.com")
+    assert not called.exists() and c.waited
     c.sign_in(relogin=True, env=path, status=401)
     assert called.read_text() == "webdav disable\n" and "Sign-in rejected" in c.said
 
@@ -181,3 +191,40 @@ def test_it_does_nothing_in_other_commands(tmp_path: Path) -> None:
     c.sign_in(status=401)
     assert c.sign_in(command="webdav", code=0, text="ok") == 0
     assert c.tried and not c.waited and not c.said
+
+
+@needs_node
+def test_a_password_cut_by_the_length_limit_does_not_stay_in_part(tmp_path: Path) -> None:
+    c = Container(tmp_path)
+    c.sign_in(text="Error: " + "x" * 289 + SECRETS["INXT_PASSWORD"] + " and more")
+    assert "Sign-in rejected" in c.said
+    assert "pw-" not in c.said and "pw-" not in c.state.read_text()
+
+
+@needs_node
+def test_what_the_command_itself_prints_is_blacked_out_too(tmp_path: Path) -> None:
+    c = Container(tmp_path)
+    echoed = "Error: Unexpected argument {INXT_PASSWORD}\n  at run -e={INXT_USER} -t={INXT_OTPTOKEN}"
+    c.sign_in(text=echoed.format(**SECRETS))
+    for value in SECRETS.values():
+        assert value.lower() not in c.output.lower()
+    c.sign_in(env={"INXT_PASSWORD": "two words-here"}, text="Error: Unexpected argument: words-here")
+    assert "words-here" not in c.output
+
+
+@needs_node
+def test_a_password_with_spaces_reaches_the_command_whole(tmp_path: Path) -> None:
+    # The image's script passes it unquoted, so the command gets it in pieces.
+    c = Container(tmp_path)
+    password = "alpha --bravo *"
+    c.sign_in(relogin=True, env={"INXT_PASSWORD": password, "INXT_OTPTOKEN": ""}, code=0)
+    assert json.loads((tmp_path / "tried").read_text()) == [
+        "login-legacy", "-x", f"-e={SECRETS['INXT_USER']}", f"-p={password}", "--json"
+    ]  # fmt: skip
+
+
+@needs_node
+def test_the_reason_is_the_line_that_says_what_happened(tmp_path: Path) -> None:
+    c = Container(tmp_path)
+    c.sign_in(text=" \u203a   Error: Unexpected argument: x\nHELPER FLAGS\n  and will throw errors")
+    assert "Unexpected argument" in c.said and "will throw" not in c.said
