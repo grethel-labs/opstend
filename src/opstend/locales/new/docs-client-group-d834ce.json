@@ -1,0 +1,8 @@
+{
+ "Needs the three settings below and the public address. The sign-in service makes the client (client-key-add) for <public address>/identity/connect/oidc-signin. Only its group may sign in (<name>-users unless you name one, * is everyone): add members in authentik, or name a Directory group.": {
+  "de": "Braucht die drei Einstellungen darunter und die öffentliche Adresse. Der Anmeldedienst legt den Client an (client-key-add), für <public address>/identity/connect/oidc-signin. Nur seine Gruppe darf sich anmelden (<name>-users, wenn du keine nennst; * ist jeder): Mitglieder in authentik eintragen oder eine Gruppe des Directory nennen.",
+  "es": "Necesita los tres ajustes de abajo y la dirección pública. El servicio de inicio de sesión crea el cliente (client-key-add) para <public address>/identity/connect/oidc-signin. Solo su grupo puede entrar (<name>-users si no indicas otro; * es cualquiera): añade miembros en authentik o indica un grupo del Directory.",
+  "fr": "Nécessite les trois réglages ci-dessous et l'adresse publique. Le service de connexion crée le client (client-key-add) pour <public address>/identity/connect/oidc-signin. Seul son groupe peut se connecter (<name>-users si vous n'en nommez pas ; * : tout le monde) : ajoutez les membres dans authentik ou nommez un groupe de l'annuaire.",
+  "it": "Richiede le tre impostazioni qui sotto e l'indirizzo pubblico. Il servizio di accesso crea il client (client-key-add) per <public address>/identity/connect/oidc-signin. Può accedere solo il suo gruppo (<name>-users se non ne indichi uno; * è chiunque): aggiungi i membri in authentik o indica un gruppo della Directory."
+ }
+}

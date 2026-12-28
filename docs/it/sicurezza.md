@@ -202,6 +202,11 @@ altri.
    reindirizzamento che la pagina mostra, uno per controller
    (`https://<controller>:8443/api/auth/oidc/callback`). Un client confidenziale riceve
    un segreto; anche uno pubblico funziona, con il solo PKCE.
+   Con il servizio di accesso della flotta, un nuovo client ammette solo i membri del suo
+   **gruppo** (`<name>-users` se non ne indichi un altro; `*` significa ogni account):
+   aggiungi lì chi deve accedere, nell'interfaccia di amministrazione di authentik, oppure
+   indica un gruppo della Directory. Chi non ne fa parte viene rifiutato; il tuo account
+   locale continua a funzionare.
 2. In OpsTend inserisci l'indirizzo del provider (il suo *issuer*), l'id e il segreto del
    client, e quali **gruppi** diventano amministratori, operatori o osservatori. *Prova la
    connessione* legge le impostazioni e le chiavi del provider.

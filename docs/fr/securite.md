@@ -212,6 +212,11 @@ Entra ID, Google et d'autres.
    redirection que la page affiche, une par contrôleur
    (`https://<controller>:8443/api/auth/oidc/callback`). Un client confidentiel reçoit un
    secret ; un client public fonctionne aussi, avec PKCE seul.
+   Avec le service de connexion de la flotte, un nouveau client n'admet que les membres de
+   son **groupe** (`<name>-users` si vous n'en nommez pas un autre ; `*` signifie tous les
+   comptes) : ajoutez-y celles et ceux qui doivent se connecter, dans l'interface
+   d'administration d'authentik, ou nommez un groupe de l'annuaire (Directory). Qui n'y
+   figure pas est refusé ; votre compte local continue de fonctionner.
 2. Dans OpsTend, saisissez l'adresse du fournisseur (son *issuer*), l'identifiant et le
    secret du client, et quels **groupes** deviennent administrateurs, opérateurs ou
    lecteurs. *Tester la connexion* lit les paramètres et les clés du fournisseur.

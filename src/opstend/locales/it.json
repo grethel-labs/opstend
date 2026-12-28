@@ -2344,7 +2344,6 @@
  "Needs an Internxt plan that allows rclone. If your account uses two-factor sign-in, OpsTend asks for a code once.": "Richiede un piano Internxt che consenta rclone. Se il tuo account usa l'accesso a due fattori, OpsTend chiede un codice una volta.",
  "Needs attention": "Richiede attenzione",
  "Needs the permission “{name}”.": "Richiede l'autorizzazione “{name}”.",
- "Needs the three settings below and the public address. The client is made by the sign-in service (action client-key-add of the identity service) for the redirect address <public address>/identity/connect/oidc-signin.": "Richiede le tre impostazioni seguenti e l'indirizzo pubblico. Il client viene creato dal servizio di accesso (azione client-key-add del servizio di identità) per l'indirizzo di reindirizzamento <indirizzo pubblico>/identity/connect/oidc-signin.",
  "Needs you": "Serve il tuo intervento",
  "Needs you.": "Serve il tuo intervento.",
  "Needs your decision": "Attende la tua decisione",

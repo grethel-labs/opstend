@@ -210,6 +210,11 @@ Entra ID, Google und andere.
    ein, die die Seite zeigt, eine je Controller
    (`https://<controller>:8443/api/auth/oidc/callback`). Ein vertraulicher Client bekommt
    ein Geheimnis; ein öffentlicher geht auch, allein mit PKCE.
+   Beim eigenen Anmeldedienst der Flotte lässt ein neuer Client nur die Mitglieder seiner
+   **Gruppe** herein (`<name>-users`, wenn du keine andere nennst; `*` heißt jedes Konto):
+   Trage dort alle ein, die sich anmelden sollen, in der Verwaltungsoberfläche von
+   authentik, oder nenne eine Gruppe des Directory. Wer darin fehlt, wird abgewiesen; dein
+   lokales Konto geht weiterhin.
 2. Gib in OpsTend die Adresse des Anbieters ein (seinen *Issuer*), die Client-ID und das
    Geheimnis, und welche **Gruppen** Administratoren, Bediener oder Betrachter werden.
    *Verbindung testen* liest die Einstellungen und Schlüssel des Anbieters.
