@@ -5086,7 +5086,8 @@ class LiveBackend:
             except Exception as exc:
                 raise Untouched(
                     tr(
-                        "The images could not be fetched, so nothing was changed: {error}",
+                        "The image could not be loaded, so nothing was changed and the application "
+                        "stays as it is: {error}",
                         error=i18n.said(exc, 300),
                     )
                 ) from exc

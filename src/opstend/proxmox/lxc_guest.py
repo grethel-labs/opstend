@@ -936,13 +936,24 @@ UNKNOWN_IMAGE = "manifest unknown"
 FETCH_KEPT = 3600.0  # how long an image fetched ahead waits for its container
 
 
+def _said_by(err: str) -> str:
+    """What skopeo said went wrong: its message without the time and level, from its end,
+    where the cause is."""
+    found = re.search(r'msg="((?:[^"\\]|\\.)*)"', err)
+    said = (found.group(1) if found else err).replace('\\"', '"').strip()
+    return said.rsplit(": ", 2)[-1][:120] if len(said) > 120 else said
+
+
 def registry_image(ctx: Ctx, ref: str) -> tuple[str, str] | None:
     """(digest, text) of what the registry has under `ref`; None where it has nothing."""
     found = ctx.run(["skopeo", "inspect", "--raw", ref], check=False, timeout=300)
     if found.code != 0:
         if UNKNOWN_IMAGE in found.err:
             return None
-        raise Failed(f"the image could not be read from the registry: {found.err.strip()[-300:]}")
+        raise Failed(
+            f"the image {ref.removeprefix('docker://')[:80]} could not be loaded from the "
+            f"registry: {_said_by(found.err)}"
+        )
     return "sha256:" + hashlib.sha256(found.out.encode()).hexdigest(), found.out
 
 

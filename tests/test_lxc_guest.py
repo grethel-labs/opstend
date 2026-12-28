@@ -1737,3 +1737,17 @@ def test_images_fetched_ahead_need_no_registry_when_the_container_is_made(host: 
 def test_a_first_installation_fetches_nothing_ahead(host: Host):
     out = g.handle(g.Request(action="fetch", workload="app", units=[unit()]), host.ctx)
     assert out == {"fetched": []} and not any(c[0] == "skopeo" for c in host.calls)
+
+
+def test_a_registry_that_is_away_is_said_in_one_sentence(host: Host):
+    err = (
+        'time="2026-01-01T00:00:00Z" level=fatal msg="Error parsing image name '
+        '\\"docker://x\\": pinging container registry r.example: Get \\"https://r.example/v2/\\": '
+        'dial tcp 192.0.2.1:443: connect: connection refused"'
+    )
+    host.ctx.run = lambda *_a, **_k: g.Out(1, "", err)
+    with pytest.raises(g.Failed) as said:
+        g.registry_image(host.ctx, "docker://docker.io/traefik/whoami:v1")
+    text = str(said.value)
+    assert text.startswith("the image docker.io/traefik/whoami:v1 could not be loaded")
+    assert text.endswith("connection refused") and "level=" not in text and len(text) < 300
