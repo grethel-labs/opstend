@@ -14,20 +14,28 @@ ASKED = httpx.Request("GET", "https://registry.example.org/v2/")
 
 
 @pytest.mark.parametrize(
-    ("exc", "words"),
+    ("exc", "told"),
     [
-        (httpx.ConnectTimeout("", request=ASKED), ["registry.example.org", "time-out"]),
-        (httpx.ReadTimeout("timed out", request=ASKED), ["registry.example.org", "time-out"]),
-        (httpx.ConnectError("", request=ASKED), ["registry.example.org", "ConnectError"]),
-        (httpx.ConnectTimeout(""), ["time-out"]),  # no request is known
-        (TimeoutError(), ["time-out"]),
-        (RuntimeError(), ["RuntimeError"]),
-        (RuntimeError("  "), ["RuntimeError"]),
+        (
+            httpx.ConnectTimeout("", request=ASKED),
+            "registry.example.org does not answer (time-out).",
+        ),
+        (
+            httpx.ReadTimeout("timed out", request=ASKED),
+            "registry.example.org does not answer (time-out).",
+        ),
+        (
+            httpx.ConnectError("", request=ASKED),
+            "registry.example.org does not answer (ConnectError).",
+        ),
+        (httpx.ConnectTimeout(""), "Nothing answered in time (time-out)."),  # no request is known
+        (TimeoutError(), "Nothing answered in time (time-out)."),
+        (RuntimeError(), "It failed without saying why (RuntimeError)."),
+        (RuntimeError("  "), "It failed without saying why (RuntimeError)."),
     ],
 )
-def test_an_error_is_never_told_with_nothing(exc, words):
-    text = i18n.said(exc)
-    assert all(word in text for word in words), text
+def test_an_error_is_never_told_with_nothing(exc, told):
+    assert i18n.said(exc) == told
 
 
 def test_an_error_with_a_message_stays_as_it_is():
@@ -45,4 +53,4 @@ def test_a_server_that_does_not_answer_is_named_by_the_api(monkeypatch):
         monkeypatch.setattr(rt, "fleet", silent)
         answer = client.get("/api/guests", headers={"accept-language": "en"})
     assert answer.status_code == 502, answer.text
-    assert "registry.example.org" in answer.json()["detail"]
+    assert answer.json() == {"detail": "registry.example.org does not answer (time-out)."}
