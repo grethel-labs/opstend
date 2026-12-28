@@ -387,6 +387,10 @@ class ActionRegistry:
         return bool(says(step.params)) if callable(says) else False
 
 
+async def _never(node: str) -> bool:
+    return False
+
+
 class Engine:
     """Creates, approves and runs jobs. Only the current leader runs jobs."""
 
@@ -422,6 +426,8 @@ class Engine:
         self.node_id: Callable[[], str] = lambda: ""
         self.runner_of: Callable[[str], Any] = lambda node: None
         self.is_gone: Callable[[str], bool] = lambda node: False
+        # Whether a node is a virtual machine its server says is switched off (#971).
+        self.is_off: Callable[[str], Awaitable[bool]] = _never
         # What the fleet says of a step when its job is made (`actions.with_a_yes`).
         self.prepare: Callable[[Step], Step] = lambda step: step
 
@@ -774,12 +780,12 @@ class Engine:
         async def asked(node: str) -> bool:
             runner = self.runner_of(node)
             if runner is None:
-                return True
+                return not await self.is_off(node)
             try:
                 found = await runner.commands(record["key"], stop)
-            except Exception as exc:  # out of reach: it cannot say
+            except Exception as exc:  # out of reach: it cannot say, its server may
                 log.info("could not ask %s for commands under way: %s", node, exc)
-                return True
+                return not await self.is_off(node)
             return found is None or bool(found)
 
         # A machine that counts as down is not waited for: OpsTend gives its roles and,

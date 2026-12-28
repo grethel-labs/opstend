@@ -16,6 +16,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
+import logging
 import re
 import secrets as pysecrets
 import string
@@ -29,11 +30,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import openbao, openbao_rights, secretstore
 from opstend.core.host_names import name_of
 from opstend.i18n import said, tr, trn
+from opstend.logtext import one_line
 from opstend.openbao import MOUNT, Unavailable
 from opstend.workloads import ingress
 from opstend.workloads.backends import VM_RUNTIMES, publishes_on_host
-from opstend.workloads.backends.podman import networks_command
+from opstend.workloads.backends.podman import PODMAN, gateways_command, networks_command
 from opstend.workloads.models import Workload
+
+log = logging.getLogger("opstend.secrets")
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -341,6 +345,63 @@ async def _forwarder_addresses(rt: Runtime, w: Workload) -> set[str]:
         return {str(n["IPAddress"]) for n in networks.values() if n.get("IPAddress")}
     except Exception:
         return set()
+
+
+UNSEAL_WAIT_S = 60
+# The adapter version that reads its networks this way carries this file.
+NETWORKS_FILE = "without-host.awk"
+# The line its start command writes, with the list it gives OpenBao.
+_LIST = re.compile(r"opstend: client addresses are believed from (\S+)")
+
+
+def _believes(listed: str, addresses: list[str]) -> bool:
+    nets = [ipaddress.ip_network(x.strip(), strict=False) for x in listed.split(",") if x.strip()]
+    return any(ipaddress.ip_address(a) in n for a in addresses for n in nets)
+
+
+async def client_address_problem(rt: Runtime, w: Workload) -> str:
+    """After the secrets store was changed: why it does not take a client's address from
+    its forwarder alone; "" when it does, or when that cannot be told. Raises nothing."""
+    settings = secretstore.load(rt)
+    if settings.provider != "managed" or settings.workload != w.id:
+        return ""
+    if not any(str(f.get("path", "")).endswith(NETWORKS_FILE) for f in w.files):
+        return ""  # an earlier version of its adapter, which does not claim this
+    if not publishes_on_host(w) or not ingress.ports(w):
+        return ""
+    runner = rt.host_runner(w.host_id or "")
+    if runner is None:
+        return ""
+    try:
+        found = await runner.run(gateways_command(w.network_name), timeout=60)
+        said_at_start = await PODMAN.log_tail(runner, w.container(w.services[0].name), 5000)
+        lists = _LIST.findall(said_at_start)  # the last start counts
+        if lists and _believes(lists[-1], found.stdout.split()):
+            return tr(
+                "OpenBao would still take a client's address from its host, not only from "
+                "the forwarder in front of it."
+            )
+    except Exception as exc:
+        log.warning("which addresses OpenBao believes cannot be read: %s", one_line(exc))
+    bao = secretstore.client(rt, settings)
+    if bao is None:
+        return ""
+    # Sealed, it signs nobody in; in manual mode a person unseals it later.
+    deadline = time.monotonic() + UNSEAL_WAIT_S
+    while settings.unseal == "auto" and time.monotonic() < deadline:
+        await asyncio.to_thread(secretstore.watch_sync_with, rt, bao)
+        with contextlib.suppress(Unavailable):
+            if not (await asyncio.to_thread(bao.status)).sealed:
+                break
+        await asyncio.sleep(2)
+    forwarder = await _forwarder_addresses(rt, w)
+    seen = await asyncio.to_thread(_address_seen, bao)
+    if seen and seen in forwarder:
+        return tr(
+            "OpenBao does not take the client's address from the forwarder in front of it: "
+            "accesses limited to networks could not sign in."
+        )
+    return ""
 
 
 async def network_limit_refusal(rt: Runtime, bao: openbao.Client) -> str:

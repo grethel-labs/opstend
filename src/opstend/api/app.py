@@ -488,6 +488,12 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         reason = exc.args[0] if exc.args else ""
         return JSONResponse({"detail": i18n.localize(reason)}, status_code=409)
 
+    @app.exception_handler(httpx.TransportError)
+    async def server_silent(_request: Request, exc: httpx.TransportError) -> JSONResponse:
+        # A server OpsTend asked while answering this did not answer: say which, not 500.
+        log.warning("a server did not answer", exc_info=exc)
+        return JSONResponse({"detail": i18n.localize(i18n.said(exc))}, status_code=502)
+
     @app.exception_handler(MissingKey)
     async def secrets_not_ready(_request: Request, exc: MissingKey) -> JSONResponse:
         # A secret this node cannot open now, or one that belongs in OpenBao before OpenBao

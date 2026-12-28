@@ -2314,6 +2314,47 @@ async def test_a_container_is_started_again_when_its_copy_breaks_off(monkeypatch
     assert fake.up and "start" in log
 
 
+@pytest.mark.parametrize(
+    ("answered", "asked", "copied"),
+    [
+        ("all", False, True),  # the call that stopped them says they are off
+        ("not all", False, False),  # what is not known to be off counts as running
+        (None, True, True),  # an older node does not say: it is looked at as before
+    ],
+)
+async def test_containers_stopped_in_one_call_are_copied_only_when_known_to_be_off(
+    monkeypatch, answered, asked, copied
+):
+    log = []
+    fake = containers(monkeypatch, log)
+    states = fake.states
+
+    async def stop_together(runner, names, *, grace, timeout):
+        log.append(f"stop {' '.join(names)}")
+        fake.up = False
+        return {"all": set(names), "not all": set(names[1:]), None: None}[answered]
+
+    async def looked(runner, names, **kw):
+        log.append("state")
+        return await states(runner, names, **kw)
+
+    fake.stop_together, fake.states = stop_together, looked
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    source, storage = sides(log)
+    w = app(runtime="proxmox-lxc")
+    if copied:
+        await backups.create(w, new_record(w), source, storage, puller(log))
+    else:
+        with pytest.raises(RuntimeError, match="did not stop"):
+            await backups.create(w, new_record(w), source, storage, puller(log))
+    assert fake.up and "start" in log
+    stops = [x for x in log if x.startswith("stop ")]
+    assert stops == [f"stop {' '.join(reversed(fake.units(w)))}"]
+    before_copy = log[: log.index("start")]
+    assert ("state" in before_copy) is asked
+
+
 async def test_an_application_of_a_kind_without_a_sandbox_is_never_tried(monkeypatch):
     """Where there is no sealed sandbox, nothing may count as tried or tested."""
     log = []
@@ -2596,3 +2637,17 @@ async def test_a_restore_leaves_a_stopped_application_stopped(monkeypatch, faili
     last = max(i for i, line in enumerate(log) if "podman start" in line)
     assert [line for line in log[last:] if "podman stop" in line], log[last:]
     assert [line for line in log[last:] if "--restart=no" in line], log[last:]
+
+
+@pytest.mark.parametrize(
+    ("downtime", "said"),
+    [
+        (0, ""),  # it was not stopped for the backup
+        (0.4, "It stood for 1 second for the backup."),
+        (3.5, "It stood for 4 seconds for the backup."),
+    ],
+)
+def test_a_person_reads_how_long_the_application_stood(downtime, said):
+    record = new_record(app())
+    record.downtime_s = downtime
+    assert str(backups.stood_said(record)) == said

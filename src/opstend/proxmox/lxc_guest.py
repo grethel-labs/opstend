@@ -720,7 +720,34 @@ def audit(ctx: Ctx, event: str, **fields: Any) -> None:
         f.write(line + "\n")
 
 
+def _listed_members(ctx: Ctx) -> set[int] | None:
+    """The containers of this server in the pool, read from the file Proxmox keeps them
+    in; None for anything this does not fully understand."""
+    try:
+        lines = (ctx.pve / "user.cfg").read_text().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    pools = [
+        parts
+        for parts in (line.split(":") for line in lines if line.startswith("pool:"))
+        if len(parts) > 1 and parts[1] == POOL
+    ]
+    # pool:<name>:<comment>:<guests>:<storages>: and, in later versions, further empty fields
+    if len(pools) != 1 or len(pools[0]) < 6 or any(pools[0][5:]):
+        return None
+    listed = pools[0][3].split(",") if pools[0][3] else []
+    if not all(re.fullmatch(r"[1-9][0-9]*", v) for v in listed):
+        return None
+    return {int(v) for v in listed if ctx.conf(int(v)).is_file()}
+
+
 def pool_members(ctx: Ctx) -> set[int]:
+    """The containers in the pool. Asking Proxmox takes half a second, reading its file
+    nothing; but that a guest of OpsTend is *not* one of them is only ever believed from
+    Proxmox itself."""
+    listed = _listed_members(ctx)
+    if listed is not None and all(int(m["vmid"]) in listed for m in all_meta(ctx)):
+        return listed
     found = ctx.run(["pvesh", "get", f"/pools/{POOL}", "--output-format", "json"], check=False)
     if found.code != 0:
         return set()
@@ -2117,6 +2144,14 @@ def _with_rootfs_ro(text: str, ro: bool) -> str:
 
 
 def status_of(ctx: Ctx, vmid: int) -> str:
+    """ "running", "stopped", or "unknown". `lxc-info` answers at once where `pct` takes half
+    a second; whatever else it says, `pct` is asked."""
+    quick = ctx.run(["lxc-info", "-n", str(vmid), "-s", "-H"], check=False)
+    said = quick.out.strip() if quick.code == 0 else ""
+    if said == "RUNNING":
+        return "running"
+    if said == "STOPPED" and ctx.conf(vmid).is_file():  # a container of this server
+        return "stopped"
     found = ctx.run(["pct", "status", str(vmid)], check=False)
     return found.out.split(":", 1)[-1].strip() if found.code == 0 else "unknown"
 
@@ -2645,7 +2680,10 @@ def power(ctx: Ctx, req: Request) -> dict[str, Any]:
         for e in sorted(entries, key=lambda e: e.get("role") == "egress"):
             stop_guest(ctx, int(e["vmid"]), req.grace)
         start_in_order(ctx, entries)
-    return {"units": [e["unit"] for e in entries]}
+    out: dict[str, Any] = {"units": [e["unit"] for e in entries]}
+    if req.verb == "stop":  # looked at here, so that the leader need not ask again
+        out["down"] = [e["unit"] for e in entries if status_of(ctx, int(e["vmid"])) == "stopped"]
+    return out
 
 
 def _entries(ctx: Ctx, req: Request) -> list[dict[str, Any]]:
