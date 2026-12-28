@@ -112,6 +112,8 @@ devono restare attivi. Un test fallito mostra cosa diceva il log dell'applicazio
 resta in **Operatività → Serve il tuo intervento** finché un test più recente non passa o
 finché non elimini quel backup.
 
+I volumi che l'adattatore esclude dai backup (download come modelli o file multimediali) non si possono leggere mentre l'applicazione è in funzione. In una copia isolata partono vuoti; se allora la copia fallisce, nemmeno questo è un verdetto.
+
 I download vengono misurati prima di essere copiati. Se una copia lasciasse all'host meno
 spazio libero di quello che riserva alle sue applicazioni (2 GB, o un decimo del file
 system se è di più), o se la copia si interrompe, i download **non vengono predisposti**:

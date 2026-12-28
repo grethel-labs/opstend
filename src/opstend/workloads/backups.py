@@ -809,6 +809,7 @@ async def try_out(
     try:
         restored: list[dict[str, Any]] = []
         staging = Staging()
+        emptied: list[str] = []
         try:
             backend = backend_for(copy)
             if sealed:
@@ -830,6 +831,10 @@ async def try_out(
                     restored = await _fill(record, copy, side, storage, pull, key)
             if production is not None:
                 staging = await copy_caches(copy, production, side, pull)
+            if sealed and staging.left:
+                # They cannot be read while the application runs, and a copy without a way
+                # out downloads nothing into them: they start empty.
+                emptied, staging.left = [str(v["volume"]) for v in staging.left], []
             if staging.left and not partial:
                 raise RuntimeError(not_staged(staging.left))
             if staging.left:
@@ -848,12 +853,13 @@ async def try_out(
             if sealed and (not started or lxc_seal.NOT_SHOWN in str(exc)):
                 outcome.impossible = tr("No sealed copy could be made: {error}", error=said)
             elif sealed:
-                _without_internet(copy, outcome)
+                _no_verdict(copy, outcome, emptied)
             return outcome
         outcome = await trial.observe(copy, side.runner, hidden, settle)
         outcome.restored, outcome.staged = restored, staging.copied
+        outcome.emptied = emptied
         if sealed and not outcome.ok:
-            _without_internet(copy, outcome)
+            _no_verdict(copy, outcome, emptied)
         if inspect is not None and outcome.ok:
             # While it still runs, before everything of it is removed (probes of a review).
             outcome.inspected = await inspect(copy, side.runner)
@@ -862,14 +868,22 @@ async def try_out(
         await trial.discard(copy, side.runner)
 
 
-def _without_internet(copy: Workload, outcome: trial.Outcome) -> None:
-    """A copy that did not pass without the way out its application has: that says nothing
-    about the application."""
+def _no_verdict(copy: Workload, outcome: trial.Outcome, emptied: list[str]) -> None:
+    """A sealed copy that did not pass without what the application has, the way out or
+    its downloads: that says nothing about the application."""
+    reason = outcome.error or tr("the copy did not start")
     if copy.network.egress != Egress.NONE:
         outcome.impossible = tr(
             "It was tried without a way to the internet and did not pass: {reason}. With "
             "the internet it may well work.",
-            reason=outcome.error or tr("the copy did not start"),
+            reason=reason,
+        )
+    elif emptied:
+        outcome.impossible = tr(
+            "It was tried with empty volumes for downloads ({volumes}) and did not pass: "
+            "{reason}. With them it may well work.",
+            volumes=", ".join(emptied),
+            reason=reason,
         )
 
 

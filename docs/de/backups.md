@@ -310,6 +310,8 @@ zur Nacht. Bricht die Kopie ab, wird die Anwendung wieder gestartet.
 
 Ein Update wird zuerst an einer Kopie erprobt, und der Wiederherstellungstest funktioniert, in einer **abgeschotteten Sandbox**: Die Probe-Container haben keine Netzwerkkarte. LXC gibt jedem ein eigenes leeres Netz und ein Kabel in einen Netz-Namensraum, der nur für diese Probe angelegt wird. Darin liegt eine Bridge und sonst nichts: keine Schnittstelle des Servers, keine Route, keine Weiterleitung. Sie erreichen also einander und sonst nichts, auch wenn die Proxmox-Firewall aus ist. Das wird vor und nach jedem Start geprüft; wo es sich nicht zeigen lässt, startet nichts. Ein Probe-Container bekommt einen eigenen ID-Bereich, eine eigene Nummer und Adresse, die Speicher-, CPU- und Prozessgrenzen der Anwendung und erscheint nie in Listen oder Backups. Je Server läuft nur eine Probe, und keine, wenn sie dem Server Speicher oder Platz knapp machen würde.
 
+Volumes, die der Adapter aus Backups ausnimmt (Downloads wie Modelle oder Medien), lassen sich nicht lesen, während die Anwendung läuft. In einer abgeschotteten Kopie starten sie leer; scheitert die Kopie dann, ist auch das kein Urteil.
+
 Eine solche Kopie **erreicht das Internet nicht**, was auch immer die Anwendung darf:
 
 - Eine Anwendung ohne Weg nach außen wird wie jede andere erprobt: Scheitert die Kopie, stoppt das das Update, und der Wiederherstellungstest zählt. Sie können das Update danach bewusst **ohne Probe** freigeben.

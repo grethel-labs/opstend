@@ -324,6 +324,8 @@ sauvegarde automatique attend la nuit. Si la copie s'interrompt, l'application e
 
 Une mise à jour est d'abord essayée sur une copie, et le test de restauration fonctionne, dans un **bac à sable étanche** : les conteneurs d'essai n'ont pas de carte réseau. LXC donne à chacun un réseau vide à lui et un câble vers un espace de noms réseau créé pour cet essai, qui contient un pont et rien d'autre : aucune interface du serveur, aucune route, aucun transfert. Ils se joignent donc entre eux et rien d'autre, même si le pare-feu Proxmox est désactivé. Cela est vérifié avant et après chaque démarrage ; si on ne peut pas le montrer, rien ne démarre. Un conteneur d'essai reçoit sa propre plage d'identifiants, son numéro et son adresse, les limites de mémoire, de processeur et de processus de l'application, et n'apparaît jamais dans les listes ni les sauvegardes. Un seul essai tourne à la fois sur un serveur, et aucun s'il laissait le serveur à court de mémoire ou de disque.
 
+Les volumes que l'adaptateur exclut des sauvegardes (des téléchargements comme des modèles ou des médias) ne peuvent pas être lus pendant que l'application tourne. Dans une copie isolée, ils démarrent vides ; si la copie échoue alors, ce n'est pas non plus un verdict.
+
 Une telle copie **n'atteint pas internet**, quels que soient les droits de l'application :
 
 - Une application sans sortie est essayée comme les autres : si la copie échoue, la mise à jour s'arrête, et le test de restauration compte. Vous pouvez ensuite approuver la mise à jour **sans essai**, en connaissance de cause.

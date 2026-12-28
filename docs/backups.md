@@ -291,6 +291,8 @@ number and an address of its own, the memory, CPU and process limits of the appl
 and it never appears in lists or backups. Only one trial runs on a server at a time, and
 none where it would leave the server short of memory or disk space.
 
+Volumes the adapter leaves out of backups (downloads such as models or media) cannot be read while the application runs. In a sealed copy they start empty; a copy that then fails is no verdict either.
+
 Such a copy **cannot reach the internet**, whatever the application may:
 
 - An application without a way out is tried like any other: a copy that fails stops the

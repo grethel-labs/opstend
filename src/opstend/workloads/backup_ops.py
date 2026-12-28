@@ -893,6 +893,12 @@ class BackupOps:
             raise RuntimeError(outcome.impossible)
         side = self.side(w.host_id or "")[0]
         detail = backups.partly(outcome) if outcome.not_staged else explain(outcome)
+        if outcome.emptied:
+            detail = tr(
+                "{result} Volumes for downloads started empty: {volumes}.",
+                result=detail,
+                volumes=", ".join(outcome.emptied),
+            )
         test = RestoreTest(
             ok=outcome.ok,
             detail=detail,

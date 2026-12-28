@@ -17,6 +17,12 @@
   "fr": "Les applications en conteneurs Proxmox sont essayées sur une copie qui n'atteint pas internet. Là où ce n'est pas possible, elles sont modifiées sans essai.",
   "it": "Le applicazioni in container Proxmox vengono provate su una copia che non raggiunge internet. Dove non è possibile, vengono modificate senza prova."
  },
+ "It was tried with empty volumes for downloads ({volumes}) and did not pass: {reason}. With them it may well work.": {
+  "de": "Die Probe lief mit leeren Volumes für Downloads ({volumes}) und bestand nicht: {reason}. Mit ihnen kann es durchaus funktionieren.",
+  "es": "Se probó con volúmenes de descargas vacíos ({volumes}) y no superó la prueba: {reason}. Con ellos puede que funcione.",
+  "fr": "L'essai s'est fait avec des volumes de téléchargements vides ({volumes}) et a échoué : {reason}. Avec eux, cela peut très bien fonctionner.",
+  "it": "La prova è avvenuta con volumi dei download vuoti ({volumes}) e non è riuscita: {reason}. Con essi potrebbe funzionare."
+ },
  "It was tried without a way to the internet and did not pass: {reason}. With the internet it may well work.": {
   "de": "Die Probe lief ohne Weg ins Internet und bestand nicht: {reason}. Mit Internet kann es durchaus funktionieren.",
   "es": "Se probó sin salida a internet y no superó la prueba: {reason}. Con internet puede que funcione.",
@@ -52,5 +58,11 @@
   "es": "{done} Antes se probó en una copia que no llega a internet.",
   "fr": "{done} L'essai a d'abord été fait sur une copie qui n'atteint pas internet.",
   "it": "{done} Prima è stato provato su una copia che non raggiunge internet."
+ },
+ "{result} Volumes for downloads started empty: {volumes}.": {
+  "de": "{result} Volumes für Downloads starteten leer: {volumes}.",
+  "es": "{result} Los volúmenes de descargas empezaron vacíos: {volumes}.",
+  "fr": "{result} Les volumes de téléchargements ont démarré vides : {volumes}.",
+  "it": "{result} I volumi dei download sono partiti vuoti: {volumes}."
  }
 }

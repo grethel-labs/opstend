@@ -38,7 +38,9 @@ class Sealing:
             raise RuntimeError(self.text)
 
 
-async def tried(monkeypatch, egress="none", fail_at="", text="it broke", passes=True):
+async def tried(
+    monkeypatch, egress="none", fail_at="", text="it broke", passes=True, production=None
+):
     fake = Sealing(fail_at, text)
     monkeypatch.setattr(backups, "backend_for", lambda *_a: fake)
 
@@ -57,7 +59,8 @@ async def tried(monkeypatch, egress="none", fail_at="", text="it broke", passes=
     source, _storage = sides([])
     copy = app(runtime="proxmox-lxc", network={"egress": egress})
     vault = SimpleNamespace(reveal=lambda _i: "x")
-    return await backups.try_out(copy, source, vault, puller([])), fake
+    outcome = await backups.try_out(copy, source, vault, puller([]), production=production)
+    return outcome, fake
 
 
 @pytest.mark.parametrize("egress", ["none", "internet"])
@@ -93,3 +96,17 @@ def test_the_plan_of_a_trial_asks_for_a_sealed_one():
     sent = json.loads(make.stdin_text or "{}")
     assert sent["sealed"] is True and sent["of"] == "notes" and sent["data_bytes"] == 7
     assert sent["start"] is False and sent["restart_on_boot"] is False and sent["hosts"] == {}
+
+
+@pytest.mark.parametrize("passes", [True, False])
+async def test_downloads_that_cannot_be_copied_start_empty(monkeypatch, passes):
+    """The copy has no way out, so nothing is downloaded a second time: it starts with the
+    volumes empty. A failure then says nothing about the application."""
+
+    async def left(*_a):
+        return backups.Staging(left=[{"volume": "cache", "bytes": None, "reason": "running"}])
+
+    monkeypatch.setattr(backups, "copy_caches", left)
+    outcome, fake = await tried(monkeypatch, passes=passes, production=app(runtime="proxmox-lxc"))
+    assert outcome.emptied == ["cache"] and not outcome.not_staged and fake.asked[0][0] == "notes"
+    assert outcome.ok is passes and bool(outcome.impossible) is not passes
