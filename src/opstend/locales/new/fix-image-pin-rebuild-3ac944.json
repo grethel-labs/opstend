@@ -11,6 +11,12 @@
   "fr": "Noter de quoi les conteneurs Proxmox ont été faits",
   "it": "Annotare di che cosa sono stati fatti i container Proxmox"
  },
+ "The images could not be fetched, so nothing was changed: {error}": {
+  "de": "Die Images konnten nicht geholt werden, deshalb wurde nichts geändert: {error}",
+  "es": "No se han podido descargar las imágenes, así que no se ha cambiado nada: {error}",
+  "fr": "Les images n’ont pas pu être récupérées, rien n’a donc été modifié : {error}",
+  "it": "Non è stato possibile scaricare le immagini, quindi non è stato modificato nulla: {error}"
+ },
  "The registry no longer has the image this application runs. Before its containers can be made again, update the application to a newer image.": {
   "de": "Die Registry hat das Image nicht mehr, mit dem diese App läuft. Bevor ihre Container neu gemacht werden können, aktualisiere die App auf ein neueres Image.",
   "es": "El registro ya no tiene la imagen con la que funciona esta aplicación. Antes de que sus contenedores puedan crearse de nuevo, actualiza la aplicación a una imagen más reciente.",

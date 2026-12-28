@@ -5081,7 +5081,15 @@ class LiveBackend:
         if not closing and new.get("runtime") == "proxmox-lxc":
             from opstend.workloads.backends import proxmox_lxc
 
-            await proxmox_lxc.backend({}).fetch_images(running, Workload.model_validate(new))
+            try:
+                await proxmox_lxc.backend({}).fetch_images(running, Workload.model_validate(new))
+            except Exception as exc:
+                raise Untouched(
+                    tr(
+                        "The images could not be fetched, so nothing was changed: {error}",
+                        error=i18n.said(exc, 300),
+                    )
+                ) from exc
         down = stopped
 
         async def set_up(target: dict[str, Any], instead_of: dict[str, Any]) -> None:
