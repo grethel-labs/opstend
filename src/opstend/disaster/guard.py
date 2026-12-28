@@ -50,6 +50,7 @@ from cryptography import x509
 from cryptography.exceptions import InvalidSignature
 from cryptography.x509.oid import NameOID
 
+from opstend.cluster.peers import peer_context
 from opstend.core.store import Store
 from opstend.i18n import tr, trn
 
@@ -73,7 +74,7 @@ class Network(Protocol):
         something else answers; None when nothing answers.
         """
 
-    def ask(self, url: str, node_id: str) -> dict[str, Any] | None:
+    def ask(self, url: str, node_id: str, of: str) -> dict[str, Any] | None:
         """What the controller at `url` knows about `node_id`; None without an answer."""
 
 
@@ -224,7 +225,7 @@ def check(
     addresses = _addresses(payload, me)
     with ThreadPoolExecutor(max_workers=16) as pool:
         identities = list(pool.map(lambda a: network.identity_at(*a), addresses))
-        answers = list(pool.map(lambda v: network.ask(str(peers[v]), me), others))
+        answers = list(pool.map(lambda v: network.ask(str(peers[v]), me, v), others))
     asked = {
         str(nodes.get(v, {}).get("name") or v): answer
         for v, answer in zip(others, answers, strict=True)
@@ -325,23 +326,33 @@ class ClusterNetwork:
 
     def __init__(self, ca_pem: bytes, cert_pem: bytes, key_pem: bytes) -> None:
         self.ca_pem = ca_pem
+        self._cert, self._key = cert_pem, key_pem
+        probe = ssl.create_default_context()
+        probe.minimum_version = ssl.TLSVersion.TLSv1_3  # as the cluster port
+        # Only read here; the certificate is checked against the authority after.
+        probe.check_hostname = False
+        probe.verify_mode = ssl.CERT_NONE
+        self._load(probe)
+        self.probe = probe
+
+    def _load(self, ctx: ssl.SSLContext) -> None:
         # ssl loads a key only from a file: one of its own, gone once it is loaded.
         with tempfile.TemporaryDirectory(prefix="opstend-restore-") as folder:
             cert, key = Path(folder, "node.crt"), Path(folder, "node.key")
-            cert.write_bytes(cert_pem)
+            cert.write_bytes(self._cert)
             key.touch(mode=0o600)
-            key.write_bytes(key_pem)
-            probe = ssl.create_default_context()
-            probe.minimum_version = ssl.TLSVersion.TLSv1_3  # as the cluster port
-            # Only read here; the certificate is checked against the authority after.
-            probe.check_hostname = False
-            probe.verify_mode = ssl.CERT_NONE
-            probe.load_cert_chain(str(cert), str(key))
-            asking = ssl.create_default_context(cadata=ca_pem.decode())
-            asking.minimum_version = ssl.TLSVersion.TLSv1_3
-            asking.check_hostname = False  # node certificates name nodes, as in the cluster
-            asking.load_cert_chain(str(cert), str(key))
-        self.probe, self.asking = probe, asking
+            key.write_bytes(self._key)
+            ctx.load_cert_chain(str(cert), str(key))
+
+    def _asking(self, of: str) -> ssl.SSLContext:
+        """For a question to the node `of`, which nobody else may answer for."""
+        with tempfile.TemporaryDirectory(prefix="opstend-restore-") as folder:
+            ca = Path(folder, "ca.crt")
+            ca.write_bytes(self.ca_pem)
+            ctx = peer_context(of, str(ca))
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        self._load(ctx)
+        return ctx
 
     def identity_at(self, host: str, port: int) -> str | None:
         try:
@@ -354,9 +365,9 @@ class ClusterNetwork:
             return None
         return _subject(der, self.ca_pem) if der else ""
 
-    def ask(self, url: str, node_id: str) -> dict[str, Any] | None:
+    def ask(self, url: str, node_id: str, of: str) -> dict[str, Any] | None:
         try:
-            with httpx.Client(verify=self.asking, timeout=ASK_TIMEOUT) as client:
+            with httpx.Client(verify=self._asking(of), timeout=ASK_TIMEOUT) as client:
                 answer = client.post(f"{url.rstrip('/')}{PATH}", json={"node": node_id})
             if answer.status_code != 200:  # an older version, or it would not say
                 return None

@@ -28,6 +28,9 @@ pytestmark = pytest.mark.skipif(
 HYBRID = "X25519MLKEM768"
 
 
+PEER = "node-a"  # the node these tests' servers are
+
+
 def server_hello_group(stream: bytes) -> str | None:
     """The group in the key_share of the (last) ServerHello among TLS records."""
     group = None
@@ -185,17 +188,17 @@ def identity(tmp_path: Path) -> Identity:
 
 def test_nodes_agree_on_the_hybrid_group(identity):
     with cluster_port(identity) as server:
-        assert connect(server.port, identity.client_context()) == HYBRID
+        assert connect(server.port, identity.client_context(PEER)) == HYBRID
 
 
 def test_the_cluster_port_refuses_a_classical_only_client(identity):
     with cluster_port(identity) as server:
-        client = classical_only(identity.client_context())
+        client = classical_only(identity.client_context(PEER))
         if tlsgroups.enforced():
             # The server ends the handshake (an alert, or it just closes).
             with pytest.raises((ssl.SSLError, ConnectionError)):
                 connect(server.port, client)
-            assert connect(server.port, identity.client_context()) == HYBRID
+            assert connect(server.port, identity.client_context(PEER)) == HYBRID
         else:
             # This Python cannot choose groups per connection (see tlsgroups): the port
             # prefers the hybrid group but has to accept the client.
@@ -207,8 +210,8 @@ def test_preferred_lets_a_classical_node_in(tmp_path):
     identity.bootstrap("test", "node-a", ["127.0.0.1"])
     assert not tlsgroups.enforced(require=False)
     with cluster_port(identity) as server:
-        assert connect(server.port, identity.client_context()) == HYBRID
-        assert connect(server.port, classical_only(identity.client_context())) == "X25519"
+        assert connect(server.port, identity.client_context(PEER)) == HYBRID
+        assert connect(server.port, classical_only(identity.client_context(PEER))) == "X25519"
 
 
 def test_the_web_port_prefers_the_hybrid_group_and_keeps_older_clients(tmp_path):
@@ -218,7 +221,7 @@ def test_the_web_port_prefers_the_hybrid_group_and_keeps_older_clients(tmp_path)
 
 
 def test_cluster_contexts_speak_only_tls_1_3(identity):
-    for ctx in (identity.server_context(), identity.client_context()):
+    for ctx in (identity.server_context(), identity.client_context(PEER)):
         assert ctx.minimum_version == ssl.TLSVersion.TLSv1_3
 
 
@@ -276,8 +279,8 @@ def test_a_node_of_an_earlier_version_keeps_contact(identity):
         assert connect(server.port, earlier) == HYBRID
         ctx = server.server.config.ssl
         tlsgroups.cluster(ctx, require=False)
-        assert connect(server.port, classical_only(identity.client_context())) == "X25519"
-        assert connect(server.port, identity.client_context()) == HYBRID
+        assert connect(server.port, classical_only(identity.client_context(PEER))) == "X25519"
+        assert connect(server.port, identity.client_context(PEER)) == HYBRID
 
 
 async def test_the_runtime_follows_what_the_nodes_can(tmp_path, caplog):
@@ -288,7 +291,6 @@ async def test_the_runtime_follows_what_the_nodes_can(tmp_path, caplog):
     rt = Runtime(Config(data_dir=str(tmp_path)), demo=False)
     rt.identity.bootstrap("test", rt.config.node.id, ["127.0.0.1"])
     server_ctx = rt.identity.server_context()
-    rt._client_tls = rt.identity.client_context()
 
     class Loaded:
         ssl = server_ctx

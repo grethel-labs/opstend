@@ -7,6 +7,7 @@ the network OpsTend's own session came from. The owner works from another VLAN (
 from __future__ import annotations
 
 import json
+import ssl
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -209,7 +210,7 @@ async def test_every_node_is_asked_who_signed_in_there(monkeypatch):
     nodes = [{"id": n, "name": f"node {n}"} for n in "abcde"]  # e has no address
     rt = SimpleNamespace(
         audit=SimpleNamespace(entries=lambda **_kw: [mine]),
-        identity=SimpleNamespace(client_context=lambda: None),
+        identity=SimpleNamespace(client_context=lambda node: ssl.create_default_context()),
         config=SimpleNamespace(node=SimpleNamespace(id="a")),
         store=SimpleNamespace(meta=lambda _key: json.dumps(peers), list=lambda _kind: nodes),
     )

@@ -25,7 +25,7 @@ class Nobody:
     def identity_at(self, host, port):
         return None
 
-    def ask(self, url, node_id):
+    def ask(self, url, node_id, of):
         return None
 
 

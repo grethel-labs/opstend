@@ -259,9 +259,9 @@ async def test_an_answer_counts_only_from_the_node_that_was_asked(tmp_path):
         context.load_cert_chain(folder / "node.crt", folder / "node.key")
         servers.append(await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context))
     urls = [f"https://127.0.0.1:{s.sockets[0].getsockname()[1]}" for s in servers]
-    async with httpx.AsyncClient(verify=identity.client_context(), timeout=3) as client:
+    async with httpx.AsyncClient(verify=identity.client_context("node-a"), timeout=3) as client:
         assert await bootgate.question(client, urls[0], "node-a") == {"leader": True, "apps": []}
-        with pytest.raises(PermissionError):
+        with pytest.raises(httpx.ConnectError, match="not node-a"):
             await bootgate.question(client, urls[1], "node-a")
     for server in servers:
         server.close()

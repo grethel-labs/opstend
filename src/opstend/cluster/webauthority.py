@@ -713,7 +713,7 @@ async def _adopt_on(rt: Runtime, node_id: str, ca: bytes) -> None:
     peers = json.loads(rt.store.meta("peers") or "{}")
     if node_id not in peers or rt.identity is None:
         raise RuntimeError(tr("It has no address in the cluster."))
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=90) as client:
+    async with httpx.AsyncClient(verify=rt.identity.client_context(node_id), timeout=90) as client:
         response = await client.post(
             f"{peers[node_id]}/cluster/web-certificate/adopt", json={"authority": fingerprint}
         )
@@ -726,7 +726,7 @@ async def _revert_on(rt: Runtime, node_id: str) -> None:
         return revert(rt)
     peers = json.loads(rt.store.meta("peers") or "{}")
     assert rt.identity is not None  # noqa: S101 - it took the certificate a moment ago
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=60) as client:
+    async with httpx.AsyncClient(verify=rt.identity.client_context(node_id), timeout=60) as client:
         response = await client.post(f"{peers[node_id]}/cluster/web-certificate/revert")
     response.raise_for_status()
 

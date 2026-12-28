@@ -27,7 +27,7 @@ class Fake:
         self.probed.append((host, port))
         return self.at.get(host)
 
-    def ask(self, url, node_id):
+    def ask(self, url, node_id, of):
         self.asked.append((url, node_id))
         return self.says.get(url)
 
@@ -350,8 +350,9 @@ def test_the_real_check_asks_with_a_certificate_of_the_cluster(tmp_path):
     url = f"https://127.0.0.1:{server.server_address[1]}"
     try:
         network = mine(tmp_path, ca, "node-b")
-        assert network.ask(url, "node-b") == heard(4)
-        assert network.ask("https://127.0.0.1:1", "node-b") is None
+        assert network.ask(url, "node-b", "node-a") == heard(4)
+        assert network.ask("https://127.0.0.1:1", "node-b", "node-a") is None
+        assert network.ask(url, "node-b", "node-c") is None  # somebody else answers there
         assert seen == [(guard.PATH, ((("commonName", "node-b"),),))]
     finally:
         server.shutdown()

@@ -10,12 +10,10 @@ from __future__ import annotations
 import ssl
 from collections.abc import Callable
 from dataclasses import fields, is_dataclass
-from pathlib import Path
 from typing import Any
 
 import httpx
 
-from opstend import tlsgroups
 from opstend.cluster.consensus import (
     AppendRequest,
     AppendResponse,
@@ -25,13 +23,6 @@ from opstend.cluster.consensus import (
     VoteRequest,
     VoteResponse,
 )
-
-
-def client_context(ca: Path, cert: Path, key: Path) -> ssl.SSLContext:
-    ctx = ssl.create_default_context(cafile=str(ca))
-    ctx.load_cert_chain(str(cert), str(key))
-    ctx.check_hostname = False  # peers are identified by the certificate's node id
-    return tlsgroups.cluster(ctx)
 
 
 def _fields(obj: Any) -> Any:
@@ -69,31 +60,57 @@ class HttpTransport:
     def __init__(
         self,
         peers: dict[str, str],
-        ctx: ssl.SSLContext | None,
+        context: Callable[[str], ssl.SSLContext],
         timeout: float = 5.0,
         refused: Callable[[str], None] | None = None,
     ) -> None:
         self.peers = peers
         self.refused = refused
-        # `timeout` is for reaching a peer. How long a message may take depends on its
-        # size, which only the caller knows; every caller sets its own deadline.
-        self.client = httpx.AsyncClient(
-            verify=ctx if ctx else True,
-            timeout=httpx.Timeout(None, connect=timeout),
-            cert=None,
-        )
+        self._context = context
+        self._timeout = timeout
+        # One client for each peer: its connections are only ever to that node.
+        self._clients: dict[str, tuple[ssl.SSLContext, httpx.AsyncClient]] = {}
+
+    def contexts(self) -> list[ssl.SSLContext]:
+        """The TLS contexts in use, to load a renewed certificate or other groups into."""
+        return [ctx for ctx, _ in self._clients.values()]
+
+    def _client(self, peer: str) -> httpx.AsyncClient:
+        found = self._clients.get(peer)
+        if found is None:
+            ctx = self._context(peer)
+            if not isinstance(ctx, ssl.SSLContext) or ctx.verify_mode != ssl.CERT_REQUIRED:
+                raise TypeError("nodes talk only with the other's certificate checked")
+            # `timeout` is for reaching a peer. How long a message may take depends on
+            # its size, which only the caller knows; every caller sets its own deadline.
+            limit = httpx.Timeout(None, connect=self._timeout)
+            found = self._clients[peer] = ctx, httpx.AsyncClient(verify=ctx, timeout=limit)
+        return found[1]
+
+    async def _send(self, peer: str, path: str, body: dict[str, Any]) -> httpx.Response | None:
+        base = self.peers.get(peer)
+        return await self._client(peer).post(f"{base}{path}", json=body) if base else None
 
     async def _post(self, peer: str, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
-        base = self.peers.get(peer)
-        if not base:
+        return self._answer(await self._send(peer, path, body))
+
+    def _answer(self, resp: httpx.Response | None) -> dict[str, Any] | None:
+        if resp is None:
             return None
-        resp = await self.client.post(f"{base}{path}", json=body)
         if resp.status_code == 403 and self.refused is not None:
             self.refused(str(resp.json().get("detail", "")))
         if resp.status_code != 200:
             return None
         data: dict[str, Any] = resp.json()
         return data
+
+    async def pre_vote(self, peer: str, req: VoteRequest) -> VoteResponse | None:
+        resp = await self._send(peer, "/cluster/raft/pre-vote", encode(req))
+        if resp is not None and resp.status_code == 404:
+            # An earlier version does not know the question: the vote itself decides.
+            return VoteResponse(req.term - 1, True, req.history)
+        data = self._answer(resp)  # a removed node learns it here
+        return decode(VoteResponse, data) if data else None
 
     async def vote(self, peer: str, req: VoteRequest) -> VoteResponse | None:
         data = await self._post(peer, "/cluster/raft/vote", encode(req))
@@ -114,6 +131,9 @@ class HttpTransport:
 
 class LocalTransport:
     """Single-node cluster: no peers to talk to."""
+
+    async def pre_vote(self, peer: str, req: VoteRequest) -> VoteResponse | None:
+        return None
 
     async def vote(self, peer: str, req: VoteRequest) -> VoteResponse | None:
         return None

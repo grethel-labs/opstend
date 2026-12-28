@@ -160,7 +160,7 @@ def routes(app: FastAPI, rt: Runtime, session_of: Callable[[WebSocket], Any]) ->
                     url = peers[node["id"]].replace("https://", "wss://", 1)
                     await relay_remote(
                         f"{url}/cluster/pty?target={quote(agent_target)}&cols={cols}&rows={rows}",
-                        rt.identity.client_context(),
+                        rt.identity.client_context(node["id"]),
                         send,
                         receive,
                     )
@@ -363,7 +363,7 @@ def screen_routes(
                     raise RuntimeError("this node has no cluster identity")
                 await relay_remote(
                     f"{url}/cluster/screen/{info['session']}",
-                    rt.identity.client_context(),
+                    rt.identity.client_context(info["remote"]),
                     send,
                     receive,
                 )
@@ -441,7 +441,9 @@ async def shell_on(rt: Runtime, target: str, command: str, timeout: float = 60) 
         raise LookupError("no node manages this host")
     import httpx
 
-    async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=timeout + 15) as c:
+    async with httpx.AsyncClient(
+        verify=rt.identity.client_context(node["id"]), timeout=timeout + 15
+    ) as c:
         resp = await c.post(
             f"{peers[node['id']]}/cluster/shell",
             json={"target": agent_target, "command": command, "timeout": timeout},

@@ -91,17 +91,17 @@ def _write(path: Path, data: bytes) -> None:
     os.replace(temporary, path)
 
 
-def _holders(rt: Runtime) -> list[str]:
-    """Addresses of other voters; any of them may hold the CA key."""
+def _holders(rt: Runtime) -> list[tuple[str, str]]:
+    """The other voters and their addresses; any of them may hold the CA key."""
     peers: dict[str, str] = json.loads(rt.store.meta("peers") or "{}")
-    return [peers[v] for v in rt.raft.voters if v in peers and v != rt.config.node.id]
+    return [(v, peers[v]) for v in rt.raft.voters if v in peers and v != rt.config.node.id]
 
 
 async def _ask(rt: Runtime, path: str, body: dict[str, Any]) -> dict[str, Any] | None:
     assert rt.identity is not None  # noqa: S101 - only called on cluster nodes
-    for url in _holders(rt):
+    for voter, url in _holders(rt):
         try:
-            async with httpx.AsyncClient(verify=rt.identity.client_context(), timeout=10) as c:
+            async with httpx.AsyncClient(verify=rt.identity.client_context(voter), timeout=10) as c:
                 response = await c.post(f"{url}{path}", json=body)
             if response.status_code == 200:
                 data: dict[str, Any] = response.json()
