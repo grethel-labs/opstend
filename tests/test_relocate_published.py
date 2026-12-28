@@ -65,3 +65,17 @@ async def test_an_application_that_is_not_published_is_not_asked_about(monkeypat
     found, w = rt(monkeypatch, entry_state="failed")
     found.store.delete("publication", "p")
     await ask(found, w)
+
+
+@pytest.mark.parametrize(("reason", "refused"), [("public entry", False), ("lab", True)])
+def test_the_entrys_own_way_in_is_no_other_application(reason, refused):
+    """A published container is reached by the entry over a way OpsTend made itself and
+    remakes after the move (seen live: it refused every published application)."""
+    w = _app(exposure="public")
+    store = Store(":memory:")
+    store.put("publication", "p", {"id": "p", "workload_id": "mqtt"})
+    link = {"to_workload": "mqtt", "to_service": "in-1883", "port": 1883, "reason": reason}
+    entry = {**_app().model_dump(mode="json"), "id": "entry", "connections": [link]}
+    store.put("workload", "entry", entry)
+    why = relocate_job.refusal(w, "proxmox-vm", {"proxmox-vm": ""}, None, store)
+    assert ("other applications" in why) is refused

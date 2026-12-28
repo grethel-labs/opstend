@@ -28,7 +28,7 @@ from opstend.i18n import joined, said, tr, trn
 from opstend.workloads import backends, comeback, guest_reach, guests, relocate, runtime_resume
 from opstend.workloads.backends import load, runtime_of
 from opstend.workloads.guest_reach import side_of
-from opstend.workloads.models import Workload
+from opstend.workloads.models import ENTRY_LINK, Workload
 from opstend.workloads.move import Side
 from opstend.workloads.plan import volume_owners
 
@@ -102,7 +102,11 @@ def _tied_to_others(w: Workload, store: Store) -> bool:
         x for x in store.list("workload") if x["id"] != w.id and str(x.get("state")) != "removed"
     ]
     return bool(w.connections) or any(
-        any(c.get("to_workload") == w.id for c in x.get("connections") or [])
+        # The entry's own way in does not count: it is made again wherever it runs.
+        any(
+            c.get("to_workload") == w.id and c.get("reason") != ENTRY_LINK
+            for c in x.get("connections") or []
+        )
         or any(u.get("provider") == w.id for u in x.get("wiring") or [])
         for x in others
     )
