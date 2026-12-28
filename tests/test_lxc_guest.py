@@ -802,6 +802,43 @@ def test_installing_again_over_kept_data_never_loses_it(host: Host, broken):
     assert not (g.read_meta(host.ctx, now) or {}).get("replaced")
 
 
+def test_the_folder_of_a_handed_over_volume_is_there_before_the_guest_starts(host: Host):
+    """The volume arrives after the guest is set up, so `pct create` makes no folder for
+    it; in a read-only root the start cannot make one either."""
+    kept_with_data(host)
+    conf = host.ctx.conf(9700)
+    conf.write_text(conf.read_text().replace("mp=/data", "mp=/var/log/app"))
+    real, seen = host.run, []
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            seen.append((host.ctx.lxc_dir / argv[2] / "rootfs" / "var/log/app").is_dir())
+        return real(argv, **kw)
+
+    host.ctx.run = run
+    deploy(host, unit())
+    assert seen == [True]
+
+
+@pytest.mark.parametrize("ran", [True, False])
+def test_a_failed_replacement_starts_only_what_ran_before(host: Host, ran: bool):
+    """A copy that a move left stopped must not come up beside the application."""
+    deploy(host, unit(), start=ran)
+    assert (9700 in host.running) is ran
+    real, failed = host.run, []
+
+    def run(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"] and argv[2] != "9700":
+            failed.append(argv)
+            raise g.Failed("startup failed")
+        return real(argv, **kw)
+
+    host.ctx.run = run
+    with pytest.raises(g.Failed, match="startup failed"):
+        deploy(host, unit())
+    assert failed and host.running == ({9700} if ran else set())
+
+
 def test_destroy_keeps_the_data_unless_purged(host: Host):
     deploy(host, unit())
     g.handle(g.Request(action="destroy", workload="app"), host.ctx)

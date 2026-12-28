@@ -1170,6 +1170,7 @@ class Plan:
     address: str
     base: int
     old: dict[str, Any] | None = None  # the guest this one replaces
+    ran: bool = False  # the replaced guest ran when this call began
 
 
 def make_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
@@ -1233,6 +1234,10 @@ def _finish_guest(ctx: Ctx, settings: Settings, workload: str, plan: Plan,
     try:
         shift_tree(ctx, rootfs, base)
         ensure_system_dirs(ctx, rootfs, base)
+        # A volume taken over arrives after the setup (`_handover`), so `pct create` made
+        # no folder for it, and a read-only root cannot get one at the start.
+        for place_of in _carried_paths(ctx, plan):
+            ensure_target(ctx, rootfs, place_of, "dir", base)
         entries: list[str] = []
         env: dict[str, str] = base_env(text)
         env.update(unit.env)
@@ -1543,7 +1548,8 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
         for u, vmid in zip(req.units, ids, strict=True):
             old = olds.get(u.name)
             if old:
-                plans.append(Plan(u, vmid, str(old["address"]), int(old["base"]), old))
+                ran = status_of(ctx, int(old["vmid"])) == "running"
+                plans.append(Plan(u, vmid, str(old["address"]), int(old["base"]), old, ran))
             else:
                 plans.append(Plan(u, vmid, next(spare), id_base(vmid)))
         by_service = {p.unit.service: p.address for p in plans}
@@ -1586,6 +1592,21 @@ def deploy(ctx: Ctx, req: Request) -> dict[str, Any]:
                       for m in made}, "node": ctx.node}  # fmt: skip
 
 
+def _carried_paths(ctx: Ctx, p: Plan) -> list[str]:
+    """Where the volumes `_handover` gives the new guest are mounted: where the old one
+    has them."""
+    if not p.old:
+        return []
+    wanted = {v.name for v in p.unit.volumes}
+    text = ctx.conf(int(p.old["vmid"])).read_text()
+    found = []
+    for entry in p.old.get("volumes", []):
+        spec = conf_value(text, entry["key"]) if entry["name"] in wanted else None
+        if spec and (at := re.search(r"(?:^|,)mp=([^,]+)", spec)):
+            found.append(at.group(1))
+    return found
+
+
 def _mp_keys(text: str) -> set[int]:
     return {int(m.group(1)) for m in re.finditer(r"(?m)^mp(\d+): ", text)}
 
@@ -1617,7 +1638,8 @@ def _handover(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, st
 
 
 def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, str]]) -> None:
-    """The new guest did not start: its volumes go back to the old one, which runs again."""
+    """The new guest did not start: its volumes go back to the old one. That one is started
+    only if it ran before: a copy left stopped, by a move or a person, stays so."""
     old = p.old or {}
     old_vmid, new_vmid = int(old["vmid"]), int(meta["vmid"])
     stop_guest(ctx, new_vmid, 10)
@@ -1625,7 +1647,7 @@ def _take_back(ctx: Ctx, p: Plan, meta: dict[str, Any], moved: list[tuple[str, s
         ctx.run(["pct", "move-volume", str(new_vmid), new_key, "--target-vmid", str(old_vmid),
                  "--target-volume", old_key], timeout=3600)  # fmt: skip
     _write(meta_path(ctx, old_vmid), json.dumps(old, indent=1))
-    if not old.get("kept"):
+    if p.ran:
         _start(ctx, old_vmid)
 
 
