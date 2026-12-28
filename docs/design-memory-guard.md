@@ -97,6 +97,7 @@ People see the class name, never the number.
 | --- | --- | --- |
 | **OpsTend** | the controller, the root agent | −950 |
 | **Required system services** | applications and guests that fill a system-service slot (Directory, secrets, identity, remote access, …), the Directory's VM (`role=directory`), OpsTend's own core guest | −900 |
+| **Basic services of the host** *(change of 2026-12-28)* | services of the system a package brought, while they are small | −899 (only ever lowered) |
 | **Production** | applications with `environment: production`, their VMs and containers; guests a person marked production | −600 |
 | **People's machines** | workstation and TV VMs (tag `workstation`), guests a person marked so | −300 |
 | **Unknown** | everything OpsTend did not make and nobody classified: VMs, services and processes of the host | 0 (the kernel's own choice) |
@@ -107,6 +108,24 @@ People see the class name, never the number.
 The numbers keep room between classes, so the kernel still prefers the larger process
 **within** a class. Inside OpsTend's application VMs and containers, the same classes apply
 to the processes there.
+
+**Basic services of the host (change of 2026-12-28).** Measured on a real host: with only
+the classes above, dozens of small services (Proxmox's daemons, cron, logind, dbus,
+networking) have 666 points, more than a production VM. Ending them frees almost nothing
+and leaves the host unusable. So:
+
+- A service in `system.slice` whose unit comes from a package (`/usr/lib/systemd/system`,
+  not replaced by a file in `/etc`) is basic. No list of names. Units somebody wrote,
+  sessions and everything in `user.slice` stay unknown.
+- A service holding more than 5 % of the memory **and** more than 512 MiB (`anon` + `shmem`
+  of its cgroup, without the file cache) is left as it is, so a runaway service is still
+  found. It is protected again when it shrinks. A service with an open graphics device
+  is never basic: graphics memory is not counted there.
+- Children inherit the value. That is why it is −899 and OpsTend's own −949: a process
+  that carries one of these two outside what gets it has only inherited it, and gets the
+  value from before (0 when nothing was noted), or the value of its own class. This is
+  the only write to something unknown. So OpsTend's row above reads −949 in practice, and
+  what its agent starts is not protected by it.
 
 **Unknown stays neutral on purpose.** On a new host OpsTend cannot know whether a VM it did
 not make is the owner's mail server or a test. Treating it as test (as the stopgap does)

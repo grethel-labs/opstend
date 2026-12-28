@@ -1,4 +1,16 @@
 {
+ "Basic services of the machine": {
+  "de": "Grunddienste der Maschine",
+  "es": "Servicios básicos de la máquina",
+  "fr": "Services de base de la machine",
+  "it": "Servizi di base della macchina"
+ },
+ "Holds {percent} % of the memory, so it is left as it is.": {
+  "de": "Belegt {percent} % des Speichers und bleibt deshalb, wie er ist.",
+  "es": "Ocupa el {percent} % de la memoria, así que se deja como está.",
+  "fr": "Occupe {percent} % de la mémoire, il est donc laissé tel quel.",
+  "it": "Occupa il {percent} % della memoria, quindi resta com’è."
+ },
  "Nothing was changed: OpsTend on {name} has to be updated first.": {
   "de": "Nichts wurde geändert: OpsTend auf {name} muss zuerst aktualisiert werden.",
   "es": "No se cambió nada: primero hay que actualizar OpsTend en {name}.",
@@ -88,6 +100,12 @@
   "es": "Así está configurada la máquina ahora. El orden de OpsTend no está fijado aquí.",
   "fr": "Voici le réglage actuel de la machine. L’ordre d’OpsTend n’est pas fixé ici.",
   "it": "Questa è l’impostazione attuale della macchina. L’ordine di OpsTend qui non è impostato."
+ },
+ "Uses the graphics card, so it is left as it is.": {
+  "de": "Nutzt die Grafikkarte und bleibt deshalb, wie er ist.",
+  "es": "Usa la tarjeta gráfica, así que se deja como está.",
+  "fr": "Utilise la carte graphique, il est donc laissé tel quel.",
+  "it": "Usa la scheda grafica, quindi resta com’è."
  },
  "When memory runs out on {name}, the kernel ends what it likes. This sets the order: required services last, throwaway work first. Decline this job to leave it as it is": {
   "de": "Wenn auf {name} der Speicher ausgeht, beendet der Kernel, was er will. Dies legt die Reihenfolge fest: notwendige Dienste zuletzt, Wegwerfarbeit zuerst. Lehne den Auftrag ab, um es zu lassen, wie es ist",

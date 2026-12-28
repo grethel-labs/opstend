@@ -9,13 +9,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from opstend.memory_guard import rank
 from opstend.proxmox import core_guest, directory_vm
 
 THROWAWAY_PREFIXES = ("opstend-scan-", "upd-")
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 ADJ = {
-    "opstend": -950,
+    # One off the design's -950 and -900 for these two (`rank.MARKS`).
+    "opstend": rank.OPSTEND,
     "system": -900,
+    "base": rank.BASE,
     "production": -600,
     "people": -300,
     "test": 400,
@@ -45,8 +48,13 @@ def settings(applications: dict[str, str], containers: dict[str, str],
         "names": {
             **{n: ADJ[c] for n, c in containers.items() if c in ADJ and WORD.fullmatch(n)},
             **{n: ADJ["system"] for n in directory_vms if WORD.fullmatch(n)},
+            # The proxies beside an application (`workloads.plan`, `workloads.ingress`).
+            **{f"{i}-egress": ADJ[c] for i, c in applications.items() if c in ADJ},
         },
-        "prefixes": [[p, ADJ["throwaway"]] for p in THROWAWAY_PREFIXES],
+        "prefixes": [
+            *([p, ADJ["throwaway"]] for p in THROWAWAY_PREFIXES),
+            *([f"{i}-in-", ADJ[c]] for i, c in sorted(applications.items()) if c in ADJ),
+        ],
         "services": [["opstend", ADJ["opstend"]]],
     }
 
@@ -61,5 +69,7 @@ def would(rows: list[dict[str, Any]], total_mb: int) -> list[dict[str, Any]]:
         else:
             # What is never ended today stays so.
             adj = NEVER if r["adj"] == NEVER else ADJ[r["class"]]
+            if r["class"] == "base":  # only ever lowered
+                adj = min(adj, r["adj"])
         out.append({**r, "would_adj": adj, "would_points": share + adj, "share_pct": share // 10})
     return sorted(out, key=lambda r: (-r["would_points"], -r["rss_mb"]))

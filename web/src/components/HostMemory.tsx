@@ -8,9 +8,9 @@ import { gb, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { useJobFlow } from "./jobFlow";
 import "./hostmemory.css";
 
-type Class = "opstend" | "system" | "production" | "people" | "unknown" | "test" | "throwaway";
+type Class = "opstend" | "system" | "base" | "production" | "people" | "unknown" | "test" | "throwaway";
 type Kind = "vm" | "lxc" | "container" | "service" | "process";
-type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number };
+type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number; base?: "" | "yes" | "big" | "gpu" };
 type Found = {
   earlyoom: { installed: boolean; settings: string | null };
   writers: string[];
@@ -55,7 +55,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
       </Section>
     );
   const names: Record<Part | Class, string> = {
-    required: t("Required services"), opstend: t("OpsTend"), system: t("Required services"),
+    required: t("Required services"), opstend: t("OpsTend"), system: t("Required services"), base: t("Basic services of the machine"),
     production: t("Production"), people: t("People's machines"), unknown: t("Not known to OpsTend"),
     test: t("Test"), throwaway: t("Throwaway"), gtt: t("Graphics memory (GTT)"),
     unassigned: t("Not assigned"), free: t("Free"),
@@ -65,7 +65,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
   };
   const size = new Map<Part, number>();
   for (const part of data.parts ?? []) {
-    const key: Part = part.key === "opstend" || part.key === "system" ? "required" : part.key;
+    const key: Part = part.key === "opstend" || part.key === "system" || part.key === "base" ? "required" : part.key;
     size.set(key, (size.get(key) ?? 0) + part.mb);
   }
   const parts = PARTS.filter((p) => size.has(p)).map((key) => ({ key, mb: size.get(key)! }));
@@ -152,7 +152,9 @@ export function HostMemory({ hostId }: { hostId: string }) {
             {(r) => (
               <div className="item small wide-line">
                 <div className="row between"><b>{called(r)}</b><span className="muted">{names[r.class]}</span></div>
-                {r.class === "unknown" && r.share_pct >= 10 && <span className="muted">{t("Holds {percent} % of the memory alone.", { percent: r.share_pct })}</span>}
+                {r.base === "big" && <span className="muted">{t("Holds {percent} % of the memory, so it is left as it is.", { percent: r.share_pct })}</span>}
+                {r.base === "gpu" && <span className="muted">{t("Uses the graphics card, so it is left as it is.")}</span>}
+                {r.class === "unknown" && r.base !== "big" && r.share_pct >= 10 && <span className="muted">{t("Holds {percent} % of the memory alone.", { percent: r.share_pct })}</span>}
               </div>
             )}
           </List>

@@ -59,7 +59,9 @@ Ansehen ändert nichts auf der Maschine. Befehlszeilen werden nicht gelesen. Was
 
 ### Die Reihenfolge setzen
 
-**OpsTends Reihenfolge setzen** auf der Seite (und der Auftrag, den OpsTend einmal je Maschine unter den Befunden anbietet) legt fest, was der Kernel bei Speichermangel zuerst beendet: notwendige Dienste zuletzt, dann Produktion, Rechner von Personen, was OpsTend nicht kennt (bleibt, wie der Kernel es hat), Testarbeit, und Wegwerfarbeit zuerst. Der Auftrag wartet immer auf eine Person, auch bei automatischer Freigabe. Abgelehnt wird er nicht erneut angeboten. Rückgängig oder **OpsTends Reihenfolge entfernen** stellt die vorherigen Werte wieder her.
+**OpsTends Reihenfolge setzen** auf der Seite (und der Auftrag, den OpsTend einmal je Maschine unter den Befunden anbietet) legt fest, was der Kernel bei Speichermangel zuerst beendet: notwendige Dienste und die Grunddienste der Maschine zuletzt, dann Produktion, Rechner von Personen, was OpsTend nicht kennt (bleibt, wie der Kernel es hat), Testarbeit, und Wegwerfarbeit zuerst. Der Auftrag wartet immer auf eine Person, auch bei automatischer Freigabe. Abgelehnt wird er nicht erneut angeboten. Rückgängig oder **OpsTends Reihenfolge entfernen** stellt die vorherigen Werte wieder her.
+
+Ein Grunddienst ist einer, den ein Paket mitgebracht hat (ohne Namensliste), zum Beispiel cron, das Journal oder die Dienste von Proxmox. Belegt er mehr als 5 % des Speichers und mehr als 512 MiB, oder nutzt er die Grafikkarte, bleibt er, wie er ist, damit ein durchgehender Dienst weiter gefunden wird.
 
 Eine Maschine, auf der eine Unit, ein Skript oder die Einstellungen von earlyoom schon eine solche Reihenfolge setzen, bleibt unberührt, ebenso eine ohne systemd.
 

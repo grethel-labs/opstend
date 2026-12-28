@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from opstend.memory_guard import apply, order
+from opstend.memory_guard import apply, order, rank
 
 
 def row(name: str, kind: str, rss_mb: int, adj: int = 0) -> dict[str, Any]:
@@ -52,3 +52,10 @@ def test_the_settings_for_a_host_are_accepted_there() -> None:
     tags = dict(made["tags"])
     assert (tags["wl-lab"], tags["wl-id-x"], tags["wl-"]) == (400, -900, -600)
     assert "wl-notes" not in tags and made["names"]["ipa"] == -900
+
+
+def test_the_ranker_is_told_the_proxies_of_an_application() -> None:
+    told = order.settings({"vault": "system"}, {}, frozenset())
+    assert rank._wanted(told, "container", "vault-egress", set()) == -900
+    assert rank._wanted(told, "container", "vault-in-8200", set()) == -900
+    assert rank._wanted(told, "container", "other-egress", set()) is None

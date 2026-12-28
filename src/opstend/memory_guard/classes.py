@@ -3,6 +3,7 @@ parts of the host's memory. Pure: what is known about the fleet is handed in."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -11,8 +12,10 @@ from opstend.memory_guard.order import THROWAWAY_PREFIXES
 from opstend.proxmox import core_guest, directory_vm
 
 # Given up last to first.
-CLASSES = ("opstend", "system", "production", "people", "unknown", "test", "throwaway")
+CLASSES = ("opstend", "system", "base", "production", "people", "unknown", "test", "throwaway")
 FIRST = 5  # of the planned order, those shown
+# The proxies OpsTend puts beside an application carry its name (`plan`, `ingress`).
+PROXY = re.compile(r"(.+?)-(?:egress|in-\d+)")
 ENGINE_SLOT = "ai-engine"  # a system service, but not one the others need
 
 
@@ -61,11 +64,16 @@ def known(
 def class_of(group: dict[str, Any], fleet: Known) -> str:
     kind, name, tags = group["kind"], str(group["name"]), set(group.get("tags") or [])
     if kind == "service":
-        return "opstend" if name.startswith("opstend") else "unknown"
+        if name.startswith("opstend"):
+            return "opstend"
+        return "base" if group.get("base") == "yes" else "unknown"
     if name.startswith(THROWAWAY_PREFIXES):
         return "throwaway"
     if kind == "container":
-        return fleet.containers.get(name, "unknown")
+        if found := fleet.containers.get(name):
+            return found
+        beside = PROXY.fullmatch(name)
+        return fleet.applications.get(beside[1], "unknown") if beside else "unknown"
     if kind in ("vm", "lxc"):
         if directory_vm.TAG in tags or name in fleet.directory_vms:
             return "system"

@@ -103,7 +103,9 @@ Looking changes nothing on the machine. Command lines are not read. A part OpsTe
 
 ### Setting the order
 
-**Set OpsTend's order** on the page (and the job OpsTend offers once per machine under the findings) sets what the kernel ends first when memory runs out: required services last, then production, people's machines, what OpsTend does not know (left as the kernel has it), test work, and throwaway work first. The job always waits for a person, also under automatic approval. Declined, it is not offered again. Undo, or **Take OpsTend's order away**, gives back the values that were there before.
+**Set OpsTend's order** on the page (and the job OpsTend offers once per machine under the findings) sets what the kernel ends first when memory runs out: required services and the machine's basic services last, then production, people's machines, what OpsTend does not know (left as the kernel has it), test work, and throwaway work first. The job always waits for a person, also under automatic approval. Declined, it is not offered again. Undo, or **Take OpsTend's order away**, gives back the values that were there before.
+
+A basic service is one a package brought (no list of names), for example cron, the journal or Proxmox's daemons. One that holds more than 5 % of the memory and more than 512 MiB, or uses the graphics card, is left as it is, so a service that runs away is still found.
 
 A machine where a unit, a script or earlyoom's settings already set such an order is left alone, and so is one without systemd.
 

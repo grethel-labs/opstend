@@ -42,6 +42,11 @@ FLEET = classes.known(
         ("container", "upd-notes-1-web", [], "throwaway"),
         ("container", "opstend-scan-0123", [], "throwaway"),
         ("container", "somebody-elses", [], "unknown"),
+        # The proxies OpsTend puts beside an application: without them it is cut off.
+        ("container", "notes-egress", [], "production"),
+        ("container", "vault-in-8200", [], "system"),
+        ("container", "gone-egress", [], "unknown"),
+        ("container", "vault-in-law", [], "unknown"),
         ("vm", "ipa01", [], "system"),
         ("vm", "dir", ["opstend-directory"], "system"),
         ("vm", "desk", ["opstend-vm", "workstation"], "people"),

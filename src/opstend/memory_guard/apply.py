@@ -58,7 +58,7 @@ AccuracySec=5
 [Install]
 WantedBy=timers.target
 """,
-    **{f"{UNITS}/{s}.d/{DROP_IN}": "[Service]\nOOMScoreAdjust=-950\n" for s in SERVICES},
+    **{f"{UNITS}/{s}.d/{DROP_IN}": "[Service]\nOOMScoreAdjust={rank.OPSTEND}\n" for s in SERVICES},
 }
 # What makes earlyoom somebody's own setup: levels and choices, not the package's defaults.
 TUNED = re.compile(r"(^|\s)(-[msMS]\b|-[msMS]\d|--prefer|--avoid|--ignore)")
