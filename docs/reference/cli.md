@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -80,6 +80,8 @@ positional arguments:
     core-guest          OpsTend's own container on this Proxmox VE server: make it, move
                         the controller into it, take the move back (JSON on stdin, root)
     memory-facts        say who holds the memory of this host (reads only; root)
+    memory-guard-apply  say what already guards the memory of this host (reads only;
+                        root)
     lxc-guest           containers of applications on this Proxmox VE server: make,
                         start, stop, check and remove them (JSON on stdin, root)
     directory-serve     install or check FreeIPA in the Directory's own VM (JSON on
@@ -520,6 +522,16 @@ usage: opstend memory-facts [-h]
 
 options:
   -h, --help  show this help message and exit
+```
+
+## `opstend memory-guard-apply`
+
+```text
+usage: opstend memory-guard-apply [-h] --inspect
+
+options:
+  -h, --help  show this help message and exit
+  --inspect   only look
 ```
 
 ## `opstend lxc-guest`

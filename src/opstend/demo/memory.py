@@ -21,6 +21,15 @@ def _group(
     }
 
 
+def found() -> dict[str, Any]:
+    return {
+        "format": 1,
+        "earlyoom": {"installed": False, "settings": None},
+        "writers": ["/etc/systemd/system/vm-priorities.service"],
+        "slices": [{"name": "ai.slice", "high": "40G", "max": "48G"}],
+    }
+
+
 def facts(_host_id: str) -> dict[str, Any]:
     now = int(time.time())
     return {

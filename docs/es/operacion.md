@@ -52,6 +52,8 @@ los traslados interrumpidos no forman parte de esto.
 
 La página de una máquina Linux donde funciona el agente de OpsTend muestra quién ocupa su memoria: una barra con los servicios necesarios, la producción, los equipos de personas, lo que OpsTend no conoce, pruebas, desechable, memoria gráfica (GTT), lo que no corresponde a ningún proceso y lo libre. Debajo está lo que el kernel terminaría primero hoy, con su puntuación y ajuste, y lo que terminó por falta de memoria en los últimos 30 días. Se nombran otros guardianes que funcionen allí (earlyoom, systemd-oomd). Zorec y los clientes MCP leen lo mismo con `memory_guard_status`.
 
+La página muestra además por adelantado qué se terminaría primero con el orden de OpsTend, y nombra lo que ya protege la máquina (ajustes de earlyoom, unidades y scripts que fijan el orden, límites en slices).
+
 Esto solo muestra. No se cambia nada en la máquina, y OpsTend aún no decide qué se termina primero ([diseño, en inglés](../design-memory-guard.md)). No se leen las líneas de órdenes. Lo que OpsTend no puede leer aparece como desconocido.
 
 ## Certificados

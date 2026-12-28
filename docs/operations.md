@@ -97,6 +97,8 @@ restores and moves are not part of this.
 
 The page of a Linux machine that OpsTend's agent runs on shows who holds its memory: one bar with required services, production, people's machines, what OpsTend does not know, test, throwaway, graphics memory (GTT), what no process accounts for, and what is free. Below it stands what the kernel would end first today, with its score and adjustment, and what it ended for lack of memory in the last 30 days. Other guards that run there (earlyoom, systemd-oomd) are named. Zorec and MCP clients read the same with `memory_guard_status`.
 
+The page also previews what would be ended first with OpsTend's order, and names what already guards the machine (earlyoom's settings, units and scripts that set the order, limits on slices).
+
 This only shows. Nothing on the machine is changed, and OpsTend does not yet decide what is ended first ([design](design-memory-guard.md)). Command lines are not read. A part OpsTend cannot read is called not known.
 
 ## Certificates

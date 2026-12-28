@@ -44,3 +44,10 @@ def test_an_agent_that_refuses_the_command_gives_no_facts() -> None:
     backend = LiveBackend.__new__(LiveBackend)
     backend.linux = {"h": SimpleNamespace(runner=Old())}  # type: ignore[dict-item]
     assert asyncio.run(memory_api.facts_of(SimpleNamespace(backend=backend), "h")) is None  # type: ignore[arg-type]
+
+
+def test_the_demo_shows_the_planned_order_and_what_is_there(client) -> None:  # type: ignore[no-untyped-def]
+    host = next(h for h in client.get("/api/hosts").json() if h["platform"] == "linux")
+    found = client.get(f"/api/hosts/{host['id']}/memory").json()
+    assert found["would"][0]["name"] == "mail-server"
+    assert found["found"]["slices"][0]["name"] == "ai.slice"
