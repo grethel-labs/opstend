@@ -813,7 +813,7 @@ def _beside(w: Workload, entry_host: str, port: int, service: str) -> str | None
     host, None when there is no way."""
     if publishes_on_host(w):
         return service if entry_host == w.host_id else ""
-    if entry_host != w.host_id or w.address:
+    if entry_host != w.host_id:
         return ""
     forwarded = [spec.container for _, spec in ingress.ports(w)]  # where forwarders are made
     return f"in-{port}" if port in forwarded else None
