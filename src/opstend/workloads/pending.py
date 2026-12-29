@@ -21,6 +21,7 @@ from typing import Any
 
 from opstend.core.store import Store
 from opstend.i18n import tr
+from opstend.workloads import stored_adapters
 from opstend.workloads.catalog import Adapter, AdapterStatus
 from opstend.workloads.registry import adapted, parse_version
 
@@ -56,7 +57,10 @@ def waiting(store: Store, adapter_id: str) -> Adapter | None:
     current = store.get("adapter", adapter_id)
     if doc is None or current is None or current.get("status") != AdapterStatus.APPROVED:
         return None
-    found = Adapter.model_validate(doc, extra="ignore")
+    try:
+        found = stored_adapters.read(doc)
+    except stored_adapters.Unreadable:
+        return None
     return found if higher(found.version, str(current.get("version", ""))) else None
 
 

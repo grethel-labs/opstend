@@ -75,6 +75,7 @@ from opstend.workloads import (
     outside,
     relocate,
     requirements,
+    stored_adapters,
     subscribed,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, vm
@@ -209,12 +210,15 @@ def _lost_text(volumes: dict[str, Any]) -> str:
 
 def adapter_of(store: Store, workload_id: str) -> Any:
     """The adapter an application was installed from, drafted ones included."""
-    from opstend.workloads.catalog import Adapter, load_builtin
+    from opstend.workloads.catalog import load_builtin
 
     doc = store.get("workload", workload_id) or {}
     name = str(doc.get("adapter"))
     if drafted := store.get("adapter", name):
-        return Adapter.model_validate(drafted, extra="ignore")
+        try:
+            return stored_adapters.read(drafted)
+        except stored_adapters.Unreadable:
+            return None  # not the built-in one instead: that would be another adapter
     return load_builtin().get(name)
 
 
@@ -2614,13 +2618,12 @@ async def build_images(
 ) -> dict[str, Any]:
     """`adapter.image`: build the images an adapter builds from source, on the host the
     application goes to, and name them in the adapter and in that application."""
-    from opstend.workloads.catalog import Adapter
 
     kind = _built_kind(p)
     doc = store.get(kind, p["adapter"])
     if doc is None:
         raise RuntimeError(tr("Adapter not found"))
-    adapter = Adapter.model_validate(doc)
+    adapter = stored_adapters.read(doc)
     made = await images.build_adapter(adapter, p["host"])
     host = store.get("host", p["host"]) or {}
     arch = next(
@@ -3406,6 +3409,8 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
+        if reason := stored_adapters.blocked(s, action, p):
+            raise RuntimeError(reason)
         if action == "cluster.remove_node":
             return await self.remove_node(p["node"])
         if action.startswith("secrets."):
@@ -4398,12 +4403,15 @@ class LiveBackend:
         return ""
 
     def _adapters(self) -> dict[str, Any]:
-        from opstend.workloads.catalog import Adapter, load_builtin
+        from opstend.workloads.catalog import load_builtin
 
-        drafted = {
-            d["id"]: Adapter.model_validate(d, extra="ignore") for d in self.store.list("adapter")
-        }
-        return {**load_builtin(), **drafted}
+        out = dict(load_builtin())
+        for d in self.store.list("adapter"):
+            try:
+                out[d["id"]] = stored_adapters.read(d)
+            except stored_adapters.Unreadable:
+                out.pop(d["id"], None)
+        return out
 
     async def _save_workload(self, doc: dict[str, Any]) -> None:
         if doc.get("unproven") and doc.get("state") in ("running", "testing"):

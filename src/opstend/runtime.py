@@ -225,6 +225,7 @@ from opstend.workloads import (
     reviews,
     runtime_resume,
     silent_machine,
+    stored_adapters,
     subscribed,
     transfer,
     upstream,
@@ -1102,8 +1103,22 @@ class Runtime:
         for doc in self.store.list("adapter"):
             if not follow.in_use(doc, self.catalog.get(doc["id"]), taken):
                 continue
-            out[doc["id"]] = Adapter.model_validate(doc, extra="ignore")
+            try:
+                out[doc["id"]] = stored_adapters.read(doc)
+            except stored_adapters.Unreadable:
+                # Not the built-in one of the same id instead: that would be another adapter.
+                out.pop(doc["id"], None)
         return model_service.live_options(out)
+
+    def unreadable_adapters(self) -> list[str]:
+        """What to say of each stored adapter this version cannot keep."""
+        out = []
+        for doc in self.store.list("adapter"):
+            try:
+                stored_adapters.read(doc)
+            except stored_adapters.Unreadable as exc:
+                out.append(exc.reason)
+        return sorted(out)
 
     def fleet(self) -> Fleet:
         return Fleet(self.store)

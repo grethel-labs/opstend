@@ -26,8 +26,10 @@ def install(client, left):  # noqa: F811
     )
     ops = Ops(client.rt.store, left)
     client.rt.backend.backup_ops = lambda: ops
-    answer = client.post("/api/workloads", json={"adapter": "whoami", "id": "again", "name": "Again",
-                               "environment": "production"})
+    answer = client.post(
+        "/api/workloads",
+        json={"adapter": "whoami", "id": "again", "name": "Again", "environment": "production"},
+    )
     return ops, answer
 
 

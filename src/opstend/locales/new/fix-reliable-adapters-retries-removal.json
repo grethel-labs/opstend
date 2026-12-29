@@ -28,5 +28,11 @@
   "es": "La eliminación de {id} no ha terminado: sus secretos aún no se han podido borrar, el almacén de secretos no responde. Vuelve a intentarlo en unos minutos.",
   "fr": "La suppression de {id} n'est pas terminée : ses secrets n'ont pas encore pu être effacés, le coffre à secrets ne répond pas. Réessayez dans quelques minutes.",
   "it": "La rimozione di {id} non è terminata: non è stato ancora possibile cancellarne i segreti, l'archivio dei segreti non risponde. Riprova tra qualche minuto."
+ },
+ "{name} needs a newer version of OpsTend on this node. Update OpsTend, then try again.": {
+  "de": "{name} braucht auf diesem Knoten eine neuere Version von OpsTend. Aktualisiere OpsTend und versuche es dann erneut.",
+  "es": "{name} necesita una versión más nueva de OpsTend en este nodo. Actualiza OpsTend y vuelve a intentarlo.",
+  "fr": "{name} a besoin d'une version plus récente d'OpsTend sur ce nœud. Mettez OpsTend à jour, puis réessayez.",
+  "it": "{name} richiede una versione più recente di OpsTend su questo nodo. Aggiorna OpsTend e riprova."
  }
 }
