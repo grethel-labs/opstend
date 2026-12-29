@@ -294,7 +294,7 @@ test("the navigation: Subscriptions under Care for administrators, My subscripti
 });
 
 test("an application that guesses its clone address offers the right one", async ({ page }) => {
-  await page.route("**/api/workloads/media-library", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), jobs: [], clone_address: { address: "192.0.2.10", port: "2222" } } }); });
+  await page.route("**/api/workloads/media-library", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), clone_address: { address: "192.0.2.10", port: "2222" } } }); });
   const sent: unknown[] = [];
   await page.route("**/api/workloads/media-library/settings", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 409, json: { detail: "not in the demo" } }); });
   await page.goto("/#/apps/media-library");

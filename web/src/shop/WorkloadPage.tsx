@@ -157,7 +157,7 @@ export function WorkloadDetail({ id }: { id: string }) {
           <Link id={`${base}/ended`} name={t("Look at the memory of {host}", { host: data.ended.name })} to={`/hosts/${encodeURIComponent(data.ended.host)}`} />
         </div>
       )}
-      {data.clone_address && canAct && !waitingJob && (
+      {data.clone_address && canAct && !data.jobs.some((j) => WAITING.includes(j.state) && j.steps.some((step) => step.action === "workload.configure")) && (
         <div className="banner" data-testid="app-clone-address">
           <span>{t("Its clone address is its own guess. SSH answers at {address}.", { address: Object.values(data.clone_address).join(":") })}</span>{" "}
           <Button id={`${base}/clone-address`} name={t("Set this address")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/settings`, { settings: data.clone_address }))} />
