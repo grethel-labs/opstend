@@ -40,7 +40,7 @@ SENT = re.compile(
     r'^sending (SIGTERM|SIGKILL) to process (\d+) uid \d+ "(.{0,64}?)": '
     r"(?:oom_score|badness) \d+, VmRSS (\d+) MiB"
 )
-CONTEXT = re.compile(r"^oom-kill:constraint=\w+,.*?,task_memcg=([^,]*),task=")
+CONTEXT = re.compile(r"^oom-kill:constraint=\w+,(?:.*?,)?task_memcg=([^,]*),task=")
 CONTEXT_PID = re.compile(r",pid=(\d+),uid=\d+$")
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")
