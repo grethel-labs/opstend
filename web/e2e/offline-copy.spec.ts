@@ -1,5 +1,6 @@
 // The offline copy in a real browser: the pages still read without a connection, and
 // signing out leaves nothing of them behind.
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { expect, type Page, test } from "@playwright/test";
 
 const stored = (page: Page) =>
@@ -14,9 +15,32 @@ const stored = (page: Page) =>
     return out.sort();
   });
 
+/** The demo behind an address of its own, which can be taken away. */
+async function doorTo(server: URL) {
+  const open = new Set<Socket>();
+  const door = createServer((from) => {
+    const to = connect(Number(server.port), server.hostname);
+    for (const end of [from, to]) {
+      open.add(end);
+      end.on("error", () => end.destroy());
+      end.on("close", () => open.delete(end));
+    }
+    from.pipe(to).pipe(from);
+  });
+  await new Promise<void>((ready) => door.listen(0, "127.0.0.1", ready));
+  return {
+    address: `http://127.0.0.1:${(door.address() as AddressInfo).port}`,
+    close: () =>
+      new Promise<void>((done) => {
+        door.close(() => done());
+        for (const end of open) end.destroy();
+      }),
+  };
+}
+
 /** A page the worker serves, with the security page read through it. */
-async function read(page: Page) {
-  await page.goto("/#/security");
+async function read(page: Page, from = "") {
+  await page.goto(`${from}/#/security`);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.reload();
   await expect.poll(() => stored(page)).toEqual(expect.arrayContaining(["/api/security", "/api/session"]));
@@ -38,9 +62,12 @@ test("a session that ran out leaves no answer of the offline copy", async ({ pag
   await expect.poll(() => stored(page)).toEqual([]);
 });
 
-test("without a connection the last page is still there", async ({ page, context }) => {
-  await read(page);
-  await context.setOffline(true);
+test("without a connection the last page is still there", async ({ page, baseURL }) => {
+  // A server that really goes away: the browsers' own "offline" switch does not reach the
+  // worker's requests in every engine.
+  const way = await doorTo(new URL(baseURL!));
+  await read(page, way.address);
+  await way.close();
   await page.reload();
   await expect(page.getByText("Offline: you are seeing the last loaded state.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
