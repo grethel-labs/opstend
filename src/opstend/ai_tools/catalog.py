@@ -116,6 +116,15 @@ TOOLS: tuple[Tool, ...] = (
         "/api/hosts/{id}/memory",
         "system",
     ),
+    _one(
+        "host_storage",
+        "Storage space of a host",
+        "How the disks of a machine are divided: partitions, volume groups, pools, volumes "
+        "and file systems, with what is written, what is assigned and which guest a volume "
+        "belongs to. What could not be read is named as unknown. Reads only.",
+        "/api/hosts/{id}/storage",
+        "system",
+    ),
     _read(
         "list_vms_and_containers",
         "VMs and containers",

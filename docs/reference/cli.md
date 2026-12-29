@@ -7,12 +7,12 @@ what the host agent runs; you rarely call them yourself.
 
 ```text
 usage: opstend [-h] [--version]
-               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
+               {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel} ...
 
 OpsTend node
 
 positional arguments:
-  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
+  {serve,demo,agent,newer-settings,self-update,prepare-containers,ssh-keys-only,vpn-apply,vpn-up,vpn-status,vpn-keygen,isolate,container-dns,container-dns-check,router-apply,entry-apply,entry-forward-apply,uses-apply,reach-probe,ingress-probe,entry-requests,entry-certificate,service-address,build-source,host-zfs-boot,proxmox-token,proxmox-firewall,openbao-rights,resolver-apply,proxmox-repositories,guest-vm,libvirt-vm,guest-forward,config-address,node-address,boot-start,boot-containers,directory-vm,core-guest,memory-facts,memory-guard-apply,lxc-guest,directory-serve,realm-apply,backup-delete,backup-store,offsite,volume-room,storage-mounts,storage-facts,volume-owner,volume-export,volume-import,second-factor-off,emergency-reset,recovery,setup-code,carrier,island,web-certificate,plan,apply,fingerprint,verify-scanner,check-config,panel}
     serve               run this node (web app, API, automation)
     demo                try OpsTend with example data on http://127.0.0.1:8080
     agent               run the privileged host agent (root, Unix socket only)
@@ -97,6 +97,7 @@ positional arguments:
                         stdin, root)
     storage-mounts      say whether the file systems of the volumes are mounted (reads
                         only, root)
+    storage-facts       say how the disks of this host are divided (reads only; root)
     volume-owner        give a volume's files to the user range of its container (JSON
                         on stdin, root)
     volume-export       write a workload volume as a stream (root)
@@ -605,6 +606,15 @@ options:
 
 ```text
 usage: opstend storage-mounts [-h]
+
+options:
+  -h, --help  show this help message and exit
+```
+
+## `opstend storage-facts`
+
+```text
+usage: opstend storage-facts [-h]
 
 options:
   -h, --help  show this help message and exit

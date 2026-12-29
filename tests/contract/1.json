@@ -339,6 +339,12 @@
    ],
    "body": []
   },
+  "GET /api/hosts/{host_id}/storage": {
+   "required": [
+    "path:host_id"
+   ],
+   "body": []
+  },
   "GET /api/i18n": {
    "required": [],
    "body": []
@@ -884,6 +890,14 @@
    ]
   },
   "MCP get_vm_or_container": {
+   "required": [
+    "body:id"
+   ],
+   "body": [
+    "id"
+   ]
+  },
+  "MCP host_storage": {
    "required": [
     "body:id"
    ],
