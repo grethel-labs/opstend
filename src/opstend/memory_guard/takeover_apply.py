@@ -59,6 +59,9 @@ def standing(root: Path) -> dict[str, Any] | None:
     if state is None:
         return None
     return {
+        "gone": any(
+            not (root / f["path"].lstrip("/")).is_file() for f in state.get("files", [])
+        ),
         "phase": state["phase"],
         "returned": bool(state.get("returned")),
         "failed": bool(state.get("failed")) or (root / RESCUED).is_file(),

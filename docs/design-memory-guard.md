@@ -359,6 +359,13 @@ any host does this:
 The hand timer and OpsTend never fight over a value for more than one step, because step 4
 follows the read-back in the same job.
 
+**As built (stage 2).** The takeover switches the hand timer off and leaves every file of it
+where it is; a copy goes to `/etc/opstend/memory-guard/replaced/`. earlyoom is not touched.
+A state file says which of the two writes (`preparing`, `ours`, `restoring`), and
+OpsTend's ranker sees to it after a crash or a restart. Only the form "timer that runs a
+script once" is taken. Imported are the values that hold at that moment, not the script's
+rules: a guest that appears later is classified by OpsTend.
+
 ## 11. Stages and live tests
 
 | Stage | Content |

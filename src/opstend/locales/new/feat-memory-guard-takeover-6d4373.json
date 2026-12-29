@@ -1,0 +1,146 @@
+{
+ "A takeover was not finished. Your own setup still acts.": {
+  "de": "Eine Übernahme wurde nicht abgeschlossen. Dein eigener Aufbau wirkt weiter.",
+  "es": "Una toma de control quedó sin terminar. Tu configuración sigue actuando.",
+  "fr": "Une reprise n'a pas été terminée. Votre configuration agit toujours.",
+  "it": "Una presa in carico non è stata completata. La tua configurazione agisce ancora."
+ },
+ "Files of your own setup are gone: take OpsTend's order away all the same, leaving no order": {
+  "de": "Dateien deines eigenen Aufbaus fehlen: OpsTends Reihenfolge trotzdem wegnehmen, dann gibt es keine",
+  "es": "Faltan archivos de tu configuración: quitar el orden de OpsTend de todos modos, sin que quede ninguno",
+  "fr": "Des fichiers de votre configuration ont disparu : retirer quand même l'ordre d'OpsTend, sans qu'il en reste",
+  "it": "Mancano file della tua configurazione: togli comunque l'ordine di OpsTend, senza che ne resti alcuno"
+ },
+ "Its timer is switched off and OpsTend's applies the order instead. Its files stay as they are, and you can switch back.": {
+  "de": "Sein Timer wird abgeschaltet, stattdessen wendet der von OpsTend die Reihenfolge an. Die Dateien bleiben, wie sie sind, und du kannst zurückschalten.",
+  "es": "Su temporizador se desactiva y el de OpsTend aplica el orden. Sus archivos quedan como están y puedes volver atrás.",
+  "fr": "Sa minuterie est désactivée et celle d'OpsTend applique l'ordre à la place. Ses fichiers restent tels quels et vous pouvez revenir en arrière.",
+  "it": "Il suo timer viene disattivato e l'ordine lo applica quello di OpsTend. I suoi file restano come sono e puoi tornare indietro."
+ },
+ "Keep this value for {name}": {
+  "de": "Diesen Wert für {name} behalten",
+  "es": "Conservar este valor para {name}",
+  "fr": "Conserver cette valeur pour {name}",
+  "it": "Mantieni questo valore per {name}"
+ },
+ "Nothing was changed: OpsTend has already taken this setup over.": {
+  "de": "Nichts wurde geändert: OpsTend hat diesen Aufbau bereits übernommen.",
+  "es": "No se cambió nada: OpsTend ya se ha hecho cargo de esta configuración.",
+  "fr": "Rien n'a été modifié : OpsTend a déjà repris cette configuration.",
+  "it": "Non è stato modificato nulla: OpsTend ha già preso in carico questa configurazione."
+ },
+ "Nothing was changed: files of your own setup are gone. Without OpsTend's order nothing would guard this machine. Say so in the job to take it away all the same.": {
+  "de": "Nichts wurde geändert: Dateien deines eigenen Aufbaus fehlen. Ohne OpsTends Reihenfolge würde nichts diese Maschine schützen. Sag es im Auftrag, um sie trotzdem wegzunehmen.",
+  "es": "No se cambió nada: faltan archivos de tu configuración. Sin el orden de OpsTend nada protegería esta máquina. Indícalo en el trabajo para quitarlo de todos modos.",
+  "fr": "Rien n'a été modifié : des fichiers de votre configuration ont disparu. Sans l'ordre d'OpsTend, rien ne protégerait cette machine. Dites-le dans la tâche pour le retirer quand même.",
+  "it": "Non è stato modificato nulla: mancano file della tua configurazione. Senza l'ordine di OpsTend nulla proteggerebbe questa macchina. Dillo nel lavoro per toglierlo comunque."
+ },
+ "Nothing was changed: the files of this setup are not the ones of the preview any more. Look at the page of the machine again and start a new job.": {
+  "de": "Nichts wurde geändert: Die Dateien dieses Aufbaus sind nicht mehr die der Vorschau. Sieh dir die Seite der Maschine noch einmal an und starte einen neuen Auftrag.",
+  "es": "No se cambió nada: los archivos de esta configuración ya no son los de la vista previa. Vuelve a mirar la página de la máquina y empieza un trabajo nuevo.",
+  "fr": "Rien n'a été modifié : les fichiers de cette configuration ne sont plus ceux de l'aperçu. Regardez à nouveau la page de la machine et lancez une nouvelle tâche.",
+  "it": "Non è stato modificato nulla: i file di questa configurazione non sono più quelli dell'anteprima. Guarda di nuovo la pagina della macchina e avvia un nuovo lavoro."
+ },
+ "Nothing was changed: the note of an earlier takeover on this machine cannot be read. Both timers stay as they are.": {
+  "de": "Nichts wurde geändert: Die Notiz einer früheren Übernahme auf dieser Maschine ist nicht lesbar. Beide Timer bleiben, wie sie sind.",
+  "es": "No se cambió nada: no se puede leer la nota de una toma de control anterior en esta máquina. Los dos temporizadores quedan como están.",
+  "fr": "Rien n'a été modifié : la note d'une reprise antérieure sur cette machine est illisible. Les deux minuteries restent telles quelles.",
+  "it": "Non è stato modificato nulla: la nota di una presa in carico precedente su questa macchina non è leggibile. I due timer restano come sono."
+ },
+ "Nothing was changed: the script of this setup does more than order, and the job does not say that this may stop.": {
+  "de": "Nichts wurde geändert: Das Skript dieses Aufbaus tut mehr als ordnen, und der Auftrag sagt nicht, dass das aufhören darf.",
+  "es": "No se cambió nada: el script de esta configuración hace más que ordenar y el trabajo no dice que eso pueda dejar de hacerse.",
+  "fr": "Rien n'a été modifié : le script de cette configuration fait plus qu'ordonner, et la tâche ne dit pas que cela peut cesser.",
+  "it": "Non è stato modificato nulla: lo script di questa configurazione fa più che ordinare, e il lavoro non dice che questo possa cessare."
+ },
+ "Nothing was changed: this setup is not a timer that runs a script once, so OpsTend cannot take it over.": {
+  "de": "Nichts wurde geändert: Dieser Aufbau ist kein Timer, der ein Skript einmal laufen lässt; OpsTend kann ihn daher nicht übernehmen.",
+  "es": "No se cambió nada: esta configuración no es un temporizador que ejecuta un script una vez, así que OpsTend no puede hacerse cargo de ella.",
+  "fr": "Rien n'a été modifié : cette configuration n'est pas une minuterie qui lance un script une fois ; OpsTend ne peut donc pas la reprendre.",
+  "it": "Non è stato modificato nulla: questa configurazione non è un timer che esegue uno script una volta, quindi OpsTend non può prenderla in carico."
+ },
+ "OpsTend has taken over the order set up by hand here.": {
+  "de": "OpsTend hat hier die von Hand eingerichtete Reihenfolge übernommen.",
+  "es": "OpsTend se ha hecho cargo aquí del orden preparado a mano.",
+  "fr": "OpsTend a repris ici l'ordre mis en place à la main.",
+  "it": "Qui OpsTend ha preso in carico l'ordine impostato a mano."
+ },
+ "OpsTend's ranker failed, so your own setup is switched on again.": {
+  "de": "OpsTends Ranker ist gescheitert, deshalb ist dein eigener Aufbau wieder eingeschaltet.",
+  "es": "El ordenador de OpsTend falló, así que tu configuración vuelve a estar activa.",
+  "fr": "Le classeur d'OpsTend a échoué ; votre configuration est donc réactivée.",
+  "it": "L'ordinatore di OpsTend ha fallito, quindi la tua configurazione è di nuovo attiva."
+ },
+ "Say first that this may stop.": {
+  "de": "Sag zuerst, dass das aufhören darf.",
+  "es": "Indica primero que esto puede dejar de hacerse.",
+  "fr": "Dites d'abord que cela peut cesser.",
+  "it": "Indica prima che questo può cessare."
+ },
+ "Switch back to your own setup": {
+  "de": "Zum eigenen Aufbau zurückschalten",
+  "es": "Volver a tu configuración",
+  "fr": "Revenir à votre configuration",
+  "it": "Torna alla tua configurazione"
+ },
+ "Take over": {
+  "de": "Übernehmen",
+  "es": "Hacerse cargo",
+  "fr": "Reprendre",
+  "it": "Prendi in carico"
+ },
+ "Take over the order set up by hand": {
+  "de": "Von Hand eingerichtete Reihenfolge übernehmen",
+  "es": "Hacerse cargo del orden preparado a mano",
+  "fr": "Reprendre l'ordre mis en place à la main",
+  "it": "Prendere in carico l'ordine impostato a mano"
+ },
+ "Take over the order set up by hand on {host}. Its timer is switched off and OpsTend's applies the order instead; its files stay untouched, and earlyoom stays as it is. Kept with their values: {kept}. Everything else follows OpsTend's classes. Taking OpsTend's order away switches the timer on again": {
+  "de": "Die von Hand eingerichtete Reihenfolge auf {host} übernehmen. Ihr Timer wird abgeschaltet, stattdessen wendet der von OpsTend die Reihenfolge an; die Dateien bleiben unberührt, und earlyoom bleibt, wie es ist. Mit ihren Werten behalten: {kept}. Alles andere folgt OpsTends Klassen. OpsTends Reihenfolge wegzunehmen schaltet den Timer wieder ein",
+  "es": "Hacerse cargo del orden preparado a mano en {host}. Su temporizador se desactiva y el de OpsTend aplica el orden; sus archivos no se tocan y earlyoom queda como está. Se conservan con sus valores: {kept}. Todo lo demás sigue las clases de OpsTend. Quitar el orden de OpsTend vuelve a activar el temporizador",
+  "fr": "Reprendre l'ordre mis en place à la main sur {host}. Sa minuterie est désactivée et celle d'OpsTend applique l'ordre à la place ; ses fichiers restent intacts et earlyoom reste tel quel. Conservés avec leurs valeurs : {kept}. Tout le reste suit les classes d'OpsTend. Retirer l'ordre d'OpsTend réactive la minuterie",
+  "it": "Prendere in carico l'ordine impostato a mano su {host}. Il suo timer viene disattivato e al suo posto applica l'ordine quello di OpsTend; i suoi file restano intatti ed earlyoom resta com'è. Conservati con i loro valori: {kept}. Tutto il resto segue le classi di OpsTend. Togliere l'ordine di OpsTend riattiva il timer"
+ },
+ "The note of a takeover on this machine cannot be read. OpsTend writes nothing and switches nothing.": {
+  "de": "Die Notiz einer Übernahme auf dieser Maschine ist nicht lesbar. OpsTend schreibt nichts und schaltet nichts um.",
+  "es": "No se puede leer la nota de una toma de control en esta máquina. OpsTend no escribe ni cambia nada.",
+  "fr": "La note d'une reprise sur cette machine est illisible. OpsTend n'écrit rien et ne bascule rien.",
+  "it": "La nota di una presa in carico su questa macchina non è leggibile. OpsTend non scrive e non commuta nulla."
+ },
+ "The takeover did not work. Your own setup is switched on again and nothing of OpsTend's was left behind.": {
+  "de": "Die Übernahme hat nicht geklappt. Dein eigener Aufbau ist wieder eingeschaltet, von OpsTend ist nichts zurückgeblieben.",
+  "es": "La toma de control no funcionó. Tu configuración vuelve a estar activa y no ha quedado nada de OpsTend.",
+  "fr": "La reprise n'a pas fonctionné. Votre configuration est réactivée et rien d'OpsTend n'est resté.",
+  "it": "La presa in carico non è riuscita. La tua configurazione è di nuovo attiva e non è rimasto nulla di OpsTend."
+ },
+ "The way back to your own setup is not finished yet.": {
+  "de": "Der Rückweg zu deinem eigenen Aufbau ist noch nicht abgeschlossen.",
+  "es": "La vuelta a tu configuración aún no ha terminado.",
+  "fr": "Le retour à votre configuration n'est pas encore terminé.",
+  "it": "Il ritorno alla tua configurazione non è ancora concluso."
+ },
+ "This may stop together with its timer": {
+  "de": "Das darf mit dem Timer aufhören",
+  "es": "Esto puede dejar de hacerse junto con el temporizador",
+  "fr": "Cela peut cesser avec la minuterie",
+  "it": "Questo può cessare insieme al timer"
+ },
+ "Your own setup could not be switched on again, so OpsTend's order stays for now and keeps trying.": {
+  "de": "Dein eigener Aufbau ließ sich nicht wieder einschalten; OpsTends Reihenfolge bleibt vorerst und versucht es weiter.",
+  "es": "No se pudo volver a activar tu configuración, así que el orden de OpsTend sigue de momento y lo seguirá intentando.",
+  "fr": "Votre configuration n'a pas pu être réactivée ; l'ordre d'OpsTend reste pour l'instant et continue d'essayer.",
+  "it": "Non è stato possibile riattivare la tua configurazione, quindi per ora resta l'ordine di OpsTend, che continua a provare."
+ },
+ "Your own timer was switched on again by hand. OpsTend writes nothing while it runs.": {
+  "de": "Dein eigener Timer wurde von Hand wieder eingeschaltet. Solange er läuft, schreibt OpsTend nichts.",
+  "es": "Tu temporizador se volvió a activar a mano. Mientras funcione, OpsTend no escribe nada.",
+  "fr": "Votre minuterie a été réactivée à la main. Tant qu'elle tourne, OpsTend n'écrit rien.",
+  "it": "Il tuo timer è stato riattivato a mano. Finché è attivo, OpsTend non scrive nulla."
+ },
+ "nothing": {
+  "de": "nichts",
+  "es": "nada",
+  "fr": "rien",
+  "it": "nulla"
+ }
+}

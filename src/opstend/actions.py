@@ -2832,7 +2832,25 @@ def _levels(p: dict[str, Any]) -> list[int] | None:
     return [int(soft), int(hard)] if soft and hard else None
 
 
+def _takeover_text(p: dict[str, Any], host: str) -> str:
+    keep = p["takeover"].get("keep") or {}
+    kept = [f"{name} {value}" for name, value in sorted((keep.get("guests") or {}).items())]
+    for entry in keep.get("kept") or []:
+        apart = "".join(f", {n} {v}" for n, v in sorted(entry["except"].items()))
+        kept.append(f"{entry['unit']} {entry['adj']}{apart}")
+    return tr(
+        "Take over the order set up by hand on {host}. Its timer is switched off and OpsTend's "
+        "applies the order instead; its files stay untouched, and earlyoom stays as it is. Kept "
+        "with their values: {kept}. Everything else follows OpsTend's classes. Taking "
+        "OpsTend's order away switches the timer on again",
+        host=host,
+        kept="; ".join(kept) or tr("nothing"),
+    )
+
+
 def _memory_guard_text(p: dict[str, Any], host: str) -> str:
+    if p.get("takeover") and p["on"]:
+        return _takeover_text(p, host)
     if p.get("early") and p["on"]:
         soft, hard = (i18n.tenths(p[k] / 1024) if p.get(k) else "?" for k in ("soft_mb", "hard_mb"))
         return tr(
@@ -4080,7 +4098,10 @@ class LiveBackend:
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == memory_guard.ACTION:
-            await self._memory_guard(p["host"], bool(p["on"]), bool(p.get("early")), _levels(p))
+            await self._memory_guard(
+                p["host"], bool(p["on"]), bool(p.get("early")), _levels(p),
+                p.get("takeover"), bool(p.get("even_without")),
+            )  # fmt: skip
             return {}
         if action == "host.reboot":
             return await self._reboot(p)
@@ -4110,7 +4131,13 @@ class LiveBackend:
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
 
     async def _memory_guard(
-        self, host_id: str, on: bool, early: bool = False, levels: list[int] | None = None
+        self,
+        host_id: str,
+        on: bool,
+        early: bool = False,
+        levels: list[int] | None = None,
+        taking: dict[str, Any] | None = None,
+        even_without: bool = False,
     ) -> None:
         machine = self.linux.get(host_id)
         if machine is None:
@@ -4121,7 +4148,9 @@ class LiveBackend:
             found = await memory_guard.early_guard(machine.runner, on, name, levels)
             doc = memory_guard.switched(host_id, True, before.get("config"), found)
         else:
-            config = await memory_guard.switch(machine.runner, self.store, on, name)
+            config = await memory_guard.switch(
+                machine.runner, self.store, on, name, taking, even_without
+            )
             doc = memory_guard.switched(host_id, on, config)
         await self.write(doc)
 

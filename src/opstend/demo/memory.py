@@ -30,7 +30,7 @@ TAKEOVER = {
     "form": "ok",
     "units": ["vm-priorities.timer", "vm-priorities.service"],
     "files": [],
-    "sum": "",
+    "sum": "0" * 64,
     "extra": [],
     "guests": [
         _guest("100", "directory", -900, "opstend-directory"),
