@@ -77,10 +77,16 @@
   "fr": "{name} garde la valeur qu’elle a et continue de fonctionner. Les nouvelles valeurs de votre entrée ne lui parviennent plus : si vous changez le mot de passe chez {service}, elle ne pourra plus s’y connecter tant que personne ne saisit une valeur ou que vous n’acceptez pas à nouveau. Modifier ce réglage demande de nouveau votre accord.",
   "it": "{name} mantiene il valore che ha e continua a funzionare. I nuovi valori della tua voce non lo raggiungono più: se cambi la password presso {service}, non potrà più accedervi finché qualcuno non inserisce un valore o non acconsenti di nuovo. Modificare questa impostazione richiede di nuovo il tuo consenso."
  },
- "{said}. Taken out, because the yes to the entry was taken back: {names}": {
-  "de": "{said}. Herausgenommen, weil die Zustimmung zum Eintrag zurückgenommen wurde: {names}",
-  "es": "{said}. Retirado porque se ha retirado el consentimiento para la entrada: {names}",
-  "fr": "{said}. Retiré, car l’accord pour l’entrée a été retiré : {names}",
-  "it": "{said}. Rimosso perché il consenso per la voce è stato revocato: {names}"
+ "{person} took back their yes. After this job {name} no longer has the value of their {service} entry, and what it did with {service} stops.": {
+  "de": "{person} hat die Zustimmung zurückgenommen. Nach diesem Auftrag hat {name} den Wert aus dem Eintrag für {service} nicht mehr, und was es damit bei {service} getan hat, hört auf.",
+  "es": "{person} ha retirado su consentimiento. Tras esta tarea, {name} ya no tiene el valor de su entrada {service}, y lo que hacía con {service} deja de funcionar.",
+  "fr": "{person} a retiré son accord. Après cette tâche, {name} n’a plus la valeur de son entrée {service}, et ce qu’elle faisait avec {service} s’arrête.",
+  "it": "{person} ha revocato il consenso. Dopo questa attività {name} non ha più il valore della sua voce {service}, e ciò che faceva con {service} si interrompe."
+ },
+ "{said}. Taken out, because {person} took back their yes: {names}": {
+  "de": "{said}. Herausgenommen, weil {person} die Zustimmung zurückgenommen hat: {names}",
+  "es": "{said}. Retirado porque {person} ha retirado su consentimiento: {names}",
+  "fr": "{said}. Retiré, car {person} a retiré son accord : {names}",
+  "it": "{said}. Rimosso perché {person} ha revocato il consenso: {names}"
  }
 }

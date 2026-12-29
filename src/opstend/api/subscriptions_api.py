@@ -320,7 +320,7 @@ def routes(
         try:
             if body.remove and (names := removable(doc)):
                 job = await configure.take_value_out(
-                    rt, doc["application"], doc["service"], names, s.user
+                    rt, doc["application"], doc["service"], names, doc["person"], s.user
                 )
         except Exception as exc:  # the yes is taken back whatever becomes of the job
             log.warning("no job to remove the value of %s: %s", ident, exc)

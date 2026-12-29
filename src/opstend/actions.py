@@ -65,6 +65,7 @@ from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
 from opstend.selfmanage import computers
 from opstend.state import Fleet
+from opstend.subscriptions import services
 from opstend.workloads import (
     apply_settings,
     clone_address,
@@ -663,9 +664,15 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     adapter = running_adapter(store, p["workload"])
     labels = {s.name: s.label for s in adapter.settings} if adapter else {}
 
+    known = services.known(store) if p.get("subscriptions") else {}
+    entries = {x: known[x].name for x in p.get("subscriptions", {}) if x in known}
+
     def called(names: Iterable[str]) -> str:
-        """The settings' labels, each translated for whoever reads; else the technical name."""
-        return joined(tr(labels[x]) if x in labels else x for x in sorted(set(names)))
+        """The settings' labels, each translated for whoever reads, and the names of the
+        services whose entries are bound; else the technical name."""
+        return joined(
+            tr(labels[x]) if x in labels else entries.get(x, x) for x in sorted(set(names))
+        )
 
     if p.get("failed"):
         return tr(
@@ -682,11 +689,12 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     )
     if p.get("removed"):
         said = tr(
-            "{said}. Taken out, because the yes to the entry was taken back: {names}"
+            "{said}. Taken out, because {person} took back their yes: {names}"
             if p.get("withdrawn")
             else "{said}. Taken out, because the entry does not hold it: {names}",
             said=said,
             names=called(p["removed"]),
+            person=p.get("withdrawn", ""),
         )
     return _without_trial_said(store, p, said)
 

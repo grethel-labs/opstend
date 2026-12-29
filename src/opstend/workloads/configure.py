@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
+from opstend.subscriptions import services
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
 from opstend.workloads.models import Environment, Workload, WorkloadState
 
@@ -185,7 +186,7 @@ def removable(rt: Runtime, workload_id: str, service: str, holder: str) -> list[
 
 
 async def take_value_out(
-    rt: Runtime, workload_id: str, service: str, names: list[str], by: str
+    rt: Runtime, workload_id: str, service: str, names: list[str], person: str, by: str
 ) -> str:
     """A job, approved like any change, that empties these settings; its id."""
     from opstend.core.jobs import Job, Step
@@ -198,12 +199,22 @@ async def take_value_out(
         "subscriptions": {service: subscribed.TYPED},
     }
     take_out(params, names)
-    params["withdrawn"] = True  # only words the job
+    params["withdrawn"] = person  # only words the job
+    doc = rt.store.get("workload", workload_id) or {}
+    known = services.known(rt.store).get(service)
+    why = tr(
+        "{person} took back their yes. After this job {name} no longer has the value of "
+        "their {service} entry, and what it did with {service} stops.",
+        person=person,
+        name=doc.get("name") or workload_id,
+        service=known.name if known else service,
+    )
     created = await rt.engine.preview(
         Job(
             title="",
             category="deploy",
             target=f"workload/{workload_id}",
+            reason=why,
             steps=[Step(action="workload.configure", params=params)],
             requested_by=by,
         )
