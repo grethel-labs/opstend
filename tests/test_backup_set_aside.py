@@ -244,3 +244,38 @@ def test_deleting_what_was_set_aside_does_not_forget_that_the_disk_was_damaged(r
     monkeypatch.setattr(backup_store.time, "time", lambda: later)
     made(THIRD[::-1], b"f")
     assert len(aside()) == 1, "a month on it may be another matter"
+
+
+@pytest.mark.parametrize("left", ["data/ab/abcd", "index/abcd", "snapshots/abcd"])
+@pytest.mark.parametrize("by", ["backup", "survey"])
+def test_nothing_that_could_still_be_recovered_is_removed(root, left: str, by: str):  # noqa: F811
+    """Without its configuration and snapshots, `restic recover` may still find data."""
+    repository = folder() / transfer.REPOSITORY
+    (repository / left).parent.mkdir(parents=True)
+    (repository / left).write_bytes(b"kept")
+
+    if by == "backup":
+        made(OLDER, b"a")
+    else:
+        said = ask("survey", known=[])["aside"]
+        assert [a["name"] for a in said] == [p.name for p in aside()], "the leader learns of it"
+
+    [kept] = aside()
+    assert (kept / left).read_bytes() == b"kept"
+    assert (folder() / backup_store.LAST_ASIDE).is_file()
+
+
+@pytest.mark.parametrize("by", ["backup", "survey"])
+def test_what_an_interrupted_start_left_is_cleared_away(root, by: str):  # noqa: F811
+    repository = folder() / transfer.REPOSITORY
+    (repository / "data" / "ab").mkdir(parents=True)
+    (repository / "keys").mkdir()
+    (repository / "keys" / "abcd").write_bytes(b"key")
+
+    if by == "backup":
+        made(OLDER, b"a")
+    else:
+        ask("survey", known=[])
+
+    assert aside() == [] and not (folder() / backup_store.LAST_ASIDE).exists()
+    assert not (repository / "keys" / "abcd").exists()

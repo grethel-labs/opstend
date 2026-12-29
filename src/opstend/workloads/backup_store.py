@@ -112,14 +112,20 @@ class Local(offsite.Restic):
 
 
 def _clear_the_way(repository: Path) -> None:
-    """A folder where the repository belongs but without its configuration: what an
-    interrupted `init` left holds no backup and goes; one that holds snapshots lost its
-    configuration and is set aside."""
+    """A folder where the repository belongs but without its configuration. What an
+    interrupted `init` left holds no data and goes. One with any file of data, index or
+    snapshots is set aside: `restic recover` may still find something in it."""
     if not repository.is_dir() or not any(repository.iterdir()):
         return
-    snapshots = repository / "snapshots"
-    if snapshots.is_dir() and any(snapshots.iterdir()):
-        os.rename(repository, repository.with_name(ASIDE + time.strftime(_STAMP, time.gmtime())))
+    held = (
+        files or any(os.path.islink(os.path.join(top, d)) for d in dirs)
+        for part in ("data", "index", "snapshots")
+        for top, dirs, files in os.walk(repository / part)
+    )
+    if any(held):
+        stamp = time.strftime(_STAMP, time.gmtime(time.time()))
+        os.rename(repository, repository.with_name(ASIDE + stamp))
+        (repository.parent / LAST_ASIDE).write_text(stamp)
     else:
         shutil.rmtree(repository)
 
@@ -442,6 +448,8 @@ def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, An
         cleared = False
         writing = transfer.mirror_state(workload).get("phase") == "writing"
         if not known and not orphans and not writing:
+            if restic is not None and not restic.exists():
+                _clear_the_way(restic.folder)  # never removes what holds data
             empty = restic is not None and (
                 not restic.exists()
                 or json.loads(restic("snapshots", "--json").stdout or "[]") == []
