@@ -106,6 +106,8 @@ async def during[T](
         if not running.done():
             running.cancel()
             await asyncio.wait({running})
+        elif not running.cancelled():
+            running.exception()  # read, though nobody is told: they have left
 
 
 async def whole(
@@ -167,7 +169,7 @@ def room(context_tokens: int, reply_tokens: int) -> int:
     return max(1000, int((context_tokens - reply_tokens) * 3 * 0.35))
 
 
-def _shares(lengths: list[int], space: int) -> list[int]:
+def shares(lengths: list[int], space: int) -> list[int]:
     """`space` divided over texts: a short one stays whole, the long ones share the rest."""
     shares = [0] * len(lengths)
     order = sorted(range(len(lengths)), key=lengths.__getitem__)
@@ -198,13 +200,36 @@ def asked(question: str, results: Sequence[str] = (), space: int = RESULT * RESU
     bodies = [body for _, body in headed]
     # Each heading and note takes room too.
     left = space - sum(len(head) + 80 for head, _ in headed)
-    shares = _shares([min(len(body), RESULT) for body in bodies], left)
-    for (head, body), share in zip(headed, shares, strict=True):
+    parts_of = shares([min(len(body), RESULT) for body in bodies], left)
+    for (head, body), share in zip(headed, parts_of, strict=True):
         if len(body) > share:
             note = f"[This result was cut: {len(body) - share} characters are left out here]"
             body = f"{note}\n{body[-share:]}" if share else note
         parts.append(f"{head}\n{body}" if head else body)
     return "\n\n".join(parts)
+
+
+_WAITING = re.compile("|".join(p for words in WORDS["waiting"].values() for p in words), re.I)
+_SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?]+|\n|$)")
+_QUOTED = re.compile(
+    r"(?s:```.*?```)|`[^`\n]*`|\"[^\"\n]*\"|„[^“\n]*“|“[^”\n]*”|«[^»\n]*»|(?m:^>.*$)"
+)
+
+
+def without_waiting(text: str) -> str:
+    """`text` without the sentences that say he is waiting: once the answer is written,
+    nothing runs that could still arrive. What he quotes (a log line, code) stays."""
+    quoted: list[str] = []
+
+    def aside(found: re.Match[str]) -> str:
+        quoted.append(found.group())
+        return f"\0{len(quoted) - 1}\0"
+
+    prose = _QUOTED.sub(aside, text)
+    if not _WAITING.search(prose):
+        return text
+    kept = "".join(s for s in _SENTENCE.findall(prose) if not _WAITING.search(s)).strip()
+    return re.sub("\0([0-9]+)\0", lambda m: quoted[int(m[1])], kept)
 
 
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)

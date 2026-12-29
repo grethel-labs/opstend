@@ -4,6 +4,7 @@ with Zorec's tools over MCP, until it can answer. What it answers with is define
 from __future__ import annotations
 
 import functools
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -14,12 +15,13 @@ from mcp import types as mcp_types
 from opstend.ai_tools import bridge, server
 from opstend.api.auth import Role
 from opstend.i18n import tr
-from opstend.zorec import answering
+from opstend.zorec import answering, calls
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
     Provider,
     ProviderError,
     Reply,
+    ToolCall,
     ToolProvider,
     ToolSpec,
     Turn,
@@ -146,7 +148,8 @@ TOOL_RUN_RULE = """- Prefer typed tools. If a command is needed, use propose_com
   wait for output, say in one sentence what you check and give no verdict yet."""
 
 DU_RULE = '- In German, address the person with "du", never with "Sie".'
-ROUNDS = 8  # how often a model may ask for tools in one answer
+ROOM_AT_LEAST = 2000  # characters of results, however full the window is
+ROUNDS = calls.CALLS  # how often a model may ask for tools in one answer
 TOOLS_FROM_TOKENS = 16_000  # smaller windows have no room for tools and their results
 # Models that turned out not to call tools, so that they are not asked again and again.
 _no_tools: set[tuple[str, str]] = set()
@@ -248,7 +251,6 @@ async def with_tools(
     ]
     # About a third of the window for one result, two thirds for all of them.
     per_result = max(3000, min(bridge.MAX_ANSWER, window))
-    left = max(0, window * 2 - len(question))  # command results take their part
     used: list[str] = []
     seconds = 0.0
     failure: ProviderError | answering.Left | None = None
@@ -259,6 +261,29 @@ async def with_tools(
             offered = (await mcp.list_tools()).tools
             titles = {t.name: t.title for t in offered if t.title}
             specs = [ToolSpec(t.name, t.description or "", dict(t.input_schema)) for t in offered]
+            # A tool that does not say it only reads is taken to change something.
+            reading = {t.name for t in offered if t.annotations and t.annotations.read_only_hint}
+
+            async def run(call: ToolCall) -> tuple[str, bool]:
+                result = await mcp.call_tool(call.name, call.arguments)
+                text = "".join(
+                    c.text for c in result.content if isinstance(c, mcp_types.TextContent)
+                )
+                if len(text) > per_result:
+                    text = text[:per_result] + calls.CUT
+                title = titles.get(call.name)
+                if title and not result.is_error and title not in used:
+                    used.append(title)
+                return text, bool(result.is_error)
+
+            # What results may take: what the window keeps after the reply, the
+            # instructions, the tools and what was said, at three characters a token.
+            said = len(system) + sum(len(str(m["content"])) for m in messages)
+            said += sum(len(s.description) + len(json.dumps(s.schema)) for s in specs)
+            free = (window - provider.config.max_reply_tokens) * 3 - said - 500  # the last word
+            room = max(ROOM_AT_LEAST, min(window * 2 - len(question), free))
+            looking = calls.Calls(run, reading.__contains__, calls.seconds_for(question), room)
+            stop = False
             for turn in range(ROUNDS + 1):
                 reply = await answering.during(gone, provider.chat, system, messages, specs)
                 if reply.cut and reply.tool_calls and turn < ROUNDS and not (gone and await gone()):
@@ -268,7 +293,8 @@ async def with_tools(
                     continue
                 if reply.cut and reply.tool_calls:
                     reply = replace(reply, tool_calls=[])
-                if reply.refused or not reply.tool_calls or turn == ROUNDS:
+                if reply.refused or not reply.tool_calls or turn == ROUNDS or stop:
+                    looking.not_run += [c.name for c in reply.tool_calls]
                     send = functools.partial(
                         answering.during, gone, provider.chat, system, tools=specs
                     )
@@ -278,35 +304,18 @@ async def with_tools(
                     break
                 seconds += reply.seconds
                 messages.append({"role": "assistant", "content": reply.text, "reply": reply})
-                for call in reply.tool_calls:
-                    # A call begins only while someone waits; once begun it always ends.
-                    if gone and await gone():
-                        raise answering.Left
-                    failed = True
-                    if call.broken:
-                        text = call.broken
-                    elif left <= 0:
-                        text = "No room for more results. Answer with what you have."
-                    else:
-                        result = await mcp.call_tool(call.name, call.arguments)
-                        text = "".join(
-                            c.text for c in result.content if isinstance(c, mcp_types.TextContent)
-                        )
-                        failed = bool(result.is_error)
-                        if len(text) > per_result:
-                            text = text[:per_result] + "\n[cut; narrow it with search or limit]"
-                        left -= len(text)
-                        title = titles.get(call.name)
-                        if title and not failed and title not in used:
-                            used.append(title)
+                results = await looking.step(reply.tool_calls, turn == 0, gone)
+                for call, (text, failed) in zip(reply.tool_calls, results, strict=True):
                     messages.append(
                         {"role": "tool", "call": call, "content": text, "is_error": failed}
                     )
-                if turn == ROUNDS - 1 or left <= 0:
+                if turn == ROUNDS - 1 or looking.over():
+                    stop = True
                     messages.append(
                         {
                             "role": "user",
-                            "content": "Answer now with what you have; call no more tools.",
+                            "content": "Answer now with what you have; call no more tools. "
+                            "Say in one sentence what is still open. Never say you are waiting.",
                         }
                     )
         except (ProviderError, answering.Left) as exc:
@@ -318,6 +327,9 @@ async def with_tools(
             tr("I can't help with that question."), "model", model=reply.model, state="limit"
         )
     text = (answering.closed(reply.text) if reply.cut else reply.text).strip()
+    if not found.commands:
+        # Nothing is under way that he could wait for.
+        text = answering.without_waiting(text)
     if not text:
         text = (
             tr("I looked it up but found no answer in time. Ask a narrower question.")
@@ -327,8 +339,18 @@ async def with_tools(
             else tr("I have nothing to add.")
         )
     blocked = any(c["decision"] == "blocked" for c in found.commands)
+    if reply.cut:
+        text = noted(text)
+    if looking.not_run:
+        missed = dict.fromkeys(titles.get(n) or n for n in looking.not_run)
+        note = tr(
+            "I stopped at the limit for one question and did not look up: {what}. "
+            "Ask about that on its own.",
+            what=", ".join(missed),
+        )
+        text = f"{text}\n\n{note}"
     return Answer(
-        noted(text) if reply.cut else text,
+        text,
         "model",
         ruled.links if ruled else [],
         [
@@ -346,7 +368,7 @@ async def with_tools(
         commands=found.commands,
         provider=provider.config.label,
         seconds=round(seconds, 1),
-        state="limit" if blocked else "",
+        state="limit" if blocked or looking.not_run else "",
         used=used,
     )
 

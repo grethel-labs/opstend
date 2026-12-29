@@ -108,5 +108,8 @@
   "it": "rispondi in italiano: quanti aggiornamenti ci sono?",
   "es": "responde en español, ¿qué hay de nuevo?"
  },
- "not_asking": "Where are the errors in the german translation of this page?"
+ "not_asking": "Where are the errors in the german translation of this page?",
+ "thorough": "Untersuche gründlich meine Rechner",
+ "waiting": "Ich warte auf die Ausgabe. Der Dienst läuft nicht.",
+ "not_waiting": "Der Dienst läuft nicht."
 }
