@@ -3923,7 +3923,7 @@ class Runtime:
             if configured
             else [],
             own_update=await self._own_update(fleet.nodes()),
-            vulnerability_gap=str(vulndata.gap_sentence(self)),
+            vulnerability_gap=vulndata.gap_sentence(self),
             names={
                 **{h.id: h.name for h in fleet.hosts()},
                 **{s.id: s.name for s in fleet.services()},

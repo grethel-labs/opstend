@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol
 
 from opstend.core.models import Finding as Seen
-from opstend.i18n import tr, trn
+from opstend.i18n import joined, tr, trn
 from opstend.workloads.models import UpdateOptions, UpdatePolicy, Workload
 from opstend.workloads.reviews import adapt, prompts
 from opstend.workloads.reviews import probes as probing
@@ -366,7 +366,7 @@ async def function(ctx: Context) -> None:
         logs = "\n".join(
             f"{k}: {v[-1500:]}" for k, v in sorted((outcome.logs if outcome else {}).items())
         )
-        ctx.failure = f"{error}\n{logs}".strip()
+        ctx.failure = joined([error.strip(), logs.strip()], "\n")
         _reasons(ctx, replace(FINE, trial="failed"))
         _end(ctx, "function", StepState.FAILED)
         return

@@ -2460,7 +2460,7 @@ def candidate(
 ) -> Workload:
     """The entry as it would be installed, to work out what it would serve."""
     adapter = adapters[ADAPTER]
-    w: Workload = adapter.instantiate(workload_id, str(tr("Public entry")), settings, {})
+    w: Workload = adapter.instantiate(workload_id, tr("Public entry"), settings, {})
     w.host_id = host_id
     if image:
         w.services[0].image = image

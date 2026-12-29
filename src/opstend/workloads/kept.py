@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.core.host_names import name_of
 from opstend.core.models import Host, NodeState
 from opstend.core.store import Store
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.workloads import guests, holdback
 from opstend.workloads.backends import vm
 from opstend.workloads.models import Workload, WorkloadState
@@ -84,7 +84,7 @@ def behind_text(rt: Runtime, names: list[str]) -> str:
         "A node that will not come back can be removed from the fleet instead: {names}.",
         names=", ".join(gone),
     )
-    return f"{text} {also}"
+    return joined([text, also], " ")
 
 
 def removable(store: Store, names: list[str]) -> list[str]:

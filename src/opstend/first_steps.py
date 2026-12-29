@@ -108,7 +108,7 @@ def _offsite(rt: Runtime) -> tuple[str, str]:
     newest = max(attempts, key=lambda pair: pair[0])[1]
     if newest.get("state") == "copied":
         return "done", ""
-    return "failing", str(newest.get("error") or tr("The last copy did not arrive."))
+    return "failing", newest.get("error") or tr("The last copy did not arrive.")
 
 
 def _notifications(rt: Runtime) -> tuple[str, str]:
@@ -137,7 +137,7 @@ def _restore_test(rt: Runtime) -> tuple[str, str]:
     newest = max(tested, key=lambda test: str(test.get("at") or ""))
     if newest.get("ok"):
         return "done", ""
-    return "failing", str(newest.get("detail") or tr("The last restore test failed."))
+    return "failing", newest.get("detail") or tr("The last restore test failed.")
 
 
 def _zorec(rt: Runtime) -> tuple[str, str]:

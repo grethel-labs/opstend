@@ -174,7 +174,7 @@ def render(
                 subtitle += f" · {count} {words}"
         if vid in (roles or {}):  # said in words too, not by colour alone
             subtitle = tr("System service") if (roles or {})[vid] == "system" else tr("Application")
-        label = _q(f"{v.name}\n{subtitle}" if subtitle else v.name)
+        label = _q(i18n.joined([v.name, subtitle or ""], "\n"))
         shape = SHAPE.get(v.kind, "rectangle")
         if v.kind == "host" and guests_of.get(vid):
             out = [f'{indent}{shape} "{label}" as {hid} {fill} {{']

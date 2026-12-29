@@ -399,7 +399,7 @@ class Agent:
             out = {"error": "no package run to wait for", "unknown_run": True}
         except _Copying:
             log.warning("agent refused a start: a copy writes into its data")
-            out = {"error": str(inflight.copying_here()), "busy": True}
+            out = {"error": inflight.copying_here(), "busy": True}
         except (PermissionError, ValueError, KeyError) as exc:
             log.warning("agent refused request: %s", exc)
             out = {"error": str(exc)}
@@ -556,7 +556,7 @@ class Agent:
             return
         if not await self._take_volume(volume, str(req.get("key") or "")):
             log.warning("agent volume import %s refused: one is under way", volume)
-            reply = {"error": str(inflight.copying_here()), "busy": True}
+            reply = {"error": inflight.copying_here(), "busy": True}
             writer.write(json.dumps(reply).encode() + b"\n")
             await writer.drain()
             await _discard(reader, IMPORT_LINGER)

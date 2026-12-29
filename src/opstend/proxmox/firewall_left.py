@@ -41,6 +41,11 @@ LOOK_AT_MOST = 1800.0
 ROUND_SECONDS = 15.0
 
 
+def _entry(label: str, cidr: str, nomatch: bool = False) -> str:
+    """One entry of an IP set, as the preview names it."""
+    return tr("{label}: {entry}", label=label, entry=f"{'!' if nomatch else ''}{cidr}")
+
+
 def _keys(members: list[dict[str, Any]] | None) -> set[tuple[str, bool]]:
     return {(m["cidr"], m["nomatch"]) for m in members or []}
 
@@ -137,19 +142,19 @@ def leftover(
             continue
         added = _keys(new) - _keys(old)
         for cidr, nomatch in sorted(_keys(old) & _keys(have)):
-            stays(f"{label}: {'!' if nomatch else ''}{cidr}", there)
+            stays(_entry(label, cidr, nomatch), there)
         for cidr, nomatch in sorted(added & _keys(have)):
             left.ops.append(Op("delete", f"{root}/{quote(cidr, safe='')}"))
-            left.goes.append(f"{label}: {'!' if nomatch else ''}{cidr}")
+            left.goes.append(_entry(label, cidr, nomatch))
         # What the job took out comes back only while the set is as the job made it.
         for cidr, nomatch in sorted(_keys(old) - _keys(new)):
             if _keys(have) == _keys(new):
                 left.ops.append(
                     Op("post", root, {"cidr": cidr} | ({"nomatch": "1"} if nomatch else {}))
                 )
-                left.goes.append(tr("{entry} comes back", entry=f"{label}: {cidr}"))
+                left.goes.append(tr("{entry} comes back", entry=_entry(label, cidr)))
             else:
-                stays(tr("{entry} stays out", entry=f"{label}: {cidr}"), changed)
+                stays(tr("{entry} stays out", entry=_entry(label, cidr)), changed)
 
     # -- aliases
     for name in sorted(written.aliases):
@@ -305,10 +310,13 @@ def describe(left: Left, cluster: str, place: Place) -> str:
         if place.kind == "cluster"
         else tr("The firewall of the Proxmox node {node}", node=place.node)
     )
-    lines = [f"{where}:", tr("Taken away (written by the earlier job, unchanged since):")]
-    lines += [f"  - {line}" for line in left.goes]
+    lines = [
+        tr("{label}:", label=where),
+        tr("Taken away (written by the earlier job, unchanged since):"),
+    ]
+    lines += [tr("  - {line}", line=line) for line in left.goes]
     if left.stays:
-        lines += [tr("Stays:"), *[f"  {line}" for line in left.stays]]
+        lines += [tr("Stays:"), *[tr("  {line}", line=line) for line in left.stays]]
     lines.append(tr("Whether the firewall is on is not changed."))
     return "\n".join(lines)
 

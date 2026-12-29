@@ -319,16 +319,19 @@ def trn(one: str, other: str, *, by: str = "count", **params: Any) -> str:
 
 
 def joined(texts: Iterable[Any], sep: str = ", ") -> str:
-    """Texts one after another with `sep` (", ", "; " or " "), each keeping its own template:
-    stored and read in another language, every part is translated, not only the frame."""
+    """Texts one after another with `sep` (", ", "; ", " " or a new line), each keeping its
+    own template: stored and read in another language, every part is translated, not only
+    the frame. Empty ones are left out."""
     out: Any = ""
-    for i, text in enumerate(texts):
+    for i, text in enumerate(t for t in texts if t != ""):
         if i == 0:
             out = text
         elif sep == "; ":
             out = tr("{first}; {rest}", first=out, rest=text)
         elif sep == " ":
             out = tr("{first} {rest}", first=out, rest=text)
+        elif sep == "\n":
+            out = tr("{first}\n{rest}", first=out, rest=text)
         else:
             out = tr("{first}, {rest}", first=out, rest=text)
     return out if isinstance(out, str) else str(out)

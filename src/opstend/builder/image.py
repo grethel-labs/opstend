@@ -45,7 +45,7 @@ from opstend.builder import forges
 from opstend.core import journal
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
-from opstend.i18n import said, tr, trn
+from opstend.i18n import joined, said, tr, trn
 from opstend.security import advisories, imagechecks, images, isolated
 from opstend.workloads import manager, pulling
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -808,10 +808,11 @@ async def _build(
                 else tr("The build failed.")
             )
             if outcome.refused:
-                outcome.error += " " + tr(
+                refused = tr(
                     "It was refused: {hosts}. If it needs them, allow them and build again.",
                     hosts=", ".join(outcome.refused),
                 )
+                outcome.error = joined([outcome.error, refused], " ")
             return outcome
         image_id = await _inspect(
             runner, ["podman", "image", "inspect", "--format", "{{.Id}}", req.image]

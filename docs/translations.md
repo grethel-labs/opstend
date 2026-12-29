@@ -12,6 +12,13 @@ pull requests that change only the catalog. The translated pages of the document
 translated the same way; the tests check that each keeps the headings, code and links of
 its English page.
 
+## A text inside a text
+
+A translated text that goes into another one is a parameter of `tr` (or part of
+`i18n.joined`), never part of an f-string, a `+`, a `join` or `str()`: those keep only the
+words of one language, which then stand inside a sentence of another.
+`tests/test_i18n_flatten.py` looks for this; it does not yet cover `zorec/`.
+
 ## Adding a text
 
 A new text does not go into the four catalogs: changes open at the same time collided there

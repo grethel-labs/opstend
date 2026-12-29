@@ -756,7 +756,7 @@ def widens(old: Adapter, new: Adapter) -> list[str]:
     for u in new.uses:
         prev_use = used.get(str(u.slot))
         if prev_use is not None and _scope_rank(u.scope) > _scope_rank(prev_use.scope):
-            lines.append(str(scope_text(u.scope)))
+            lines.append(scope_text(u.scope))
     return lines
 
 

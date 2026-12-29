@@ -222,7 +222,7 @@ def failover_check(
             continue
         if storage and info.get("type") == "zfspool" and replicated_to:
             continue
-        local.append(f"{key} ({storage or tr('local path')})")
+        local.append(tr("{text} ({detail})", text=key, detail=storage or tr("local path")))
     if not local:
         text = (
             tr("Disks are replicated with ZFS to {nodes}.", nodes=", ".join(replicated_to))

@@ -148,7 +148,7 @@ async def forget(store: Store, write: Write, node_id: str, leaving: str = "") ->
             "Its machine {name} was removed. Restore it from a backup on another host.",
             name=node["name"],
         )
-        data = {**doc, "state": "failed", "message": str(message)}
+        data = {**doc, "state": "failed", "message": message}
         data["i18n"] = {**(doc.get("i18n") or {}), **i18n.capture({"message": message})}
         await write({"op": "put", "kind": "workload", "id": doc["id"], "data": data})
         failed.append(doc["id"])

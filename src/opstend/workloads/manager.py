@@ -428,6 +428,10 @@ def _still_moving(store: Any, held: dict[str, Any]) -> str:
     )
 
 
+def _at_step(step: str, why: object) -> str:
+    return tr("{step}: {reason}", step=step, reason=why)
+
+
 async def _undo(done: list[Command], runner: Runner) -> None:
     for prev in reversed(done):
         if prev.undo:
@@ -484,13 +488,13 @@ async def execute(
             except Exception as exc:
                 if why := _still_moving(store, held):
                     await _undo(done, runner)
-                    raise RuntimeError(f"{cmd.describe}: {why}") from exc
+                    raise RuntimeError(_at_step(cmd.describe, why)) from exc
                 raise
             if res is not None:
                 if res.code != 0 and cmd.check:
                     await _undo(done, runner)
                     why = _still_moving(store, held) or res.stderr.strip()[:300] or res.code
-                    raise RuntimeError(f"{cmd.describe}: {why}")
+                    raise RuntimeError(_at_step(cmd.describe, why))
                 done.append(cmd)
                 continue
         if cmd.stdin_secret:
@@ -548,7 +552,7 @@ async def execute(
                 raise RuntimeError(volume_owner.explain(res.stderr, str(container)))
             if podman_backend.is_podman(cmd.argv) and res.stderr.strip():
                 raise RuntimeError(_engine_failure(cmd.describe, res.stderr, host_name))
-            raise RuntimeError(f"{cmd.describe}: {res.stderr.strip()[:300] or res.code}")
+            raise RuntimeError(_at_step(cmd.describe, res.stderr.strip()[:300] or res.code))
         done.append(cmd)
     return [c.argv for c in done]
 

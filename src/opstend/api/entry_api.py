@@ -437,7 +437,7 @@ def routes(
         request_ = manager.InstallRequest(
             adapter=entry.ADAPTER,
             id=wid,
-            name=str(tr("Public entry")) if wid == "entry" else f"{tr('Public entry')} 2",
+            name=tr("Public entry") if wid == "entry" else tr("{name} 2", name=tr("Public entry")),
             host=body.host,
             environment=Environment.PRODUCTION,
             settings=settings,
@@ -1202,7 +1202,7 @@ def routes(
             said = tr("{name} could not list its groups now; type their names.",
                       name=found.workload.name)  # fmt: skip
             return {"listed": False, "groups": [], "provider": found.workload.name,
-                    "error": str(said)}  # fmt: skip
+                    "error": said}  # fmt: skip
         names_ = sorted(
             {
                 str(g.get("name") if isinstance(g, dict) else g)

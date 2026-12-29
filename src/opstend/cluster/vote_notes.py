@@ -34,7 +34,7 @@ def outcomes(
                 name=name,
                 others=listed,
             )
-        out.append({"node": node, "text": str(text)})
+        out.append({"node": node, "text": text})
     return out
 
 

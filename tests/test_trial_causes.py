@@ -328,3 +328,18 @@ async def test_self_management_does_not_try_again_while_the_cause_holds():
     store.apply({"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")})
     [again] = await rec.act([proposal], later + timedelta(minutes=10))
     assert again.job_id != job.id and len(engine.list()) == 2
+
+
+POSTGRES = """2026-12-29 10:00:00 UTC LOG:  starting PostgreSQL 17.2
+2026-12-29 10:00:00 UTC FATAL:  could not create lock file "/var/run/postgresql/.s.lock": Read-only file system
+2026-12-29 10:00:00 UTC LOG:  database system is shut down
+ stopped waiting
+pg_ctl: could not start server
+Examine the log output."""
+
+
+def test_the_fatal_line_is_quoted_not_the_helper_that_gave_up():
+    """#1048: PostgreSQL names the cause above the line of the helper that gave up."""
+    assert "Read-only file system" in causes.telling_line(POSTGRES)
+    later = POSTGRES + "\npsql: error: FATAL:  the database system is shutting down"
+    assert "Read-only file system" in causes.telling_line(later)

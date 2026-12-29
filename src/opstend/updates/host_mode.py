@@ -19,7 +19,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any
 
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.updates import host_security, host_way_back
 
 # One document per machine: {"id", "updates", "keep_passwords", "declined_job"}.
@@ -106,11 +106,11 @@ def way_back(store: Any, host_id: str) -> str:
             guest=guest.get("name", found.guest),
         )
         if found.lend:
-            text += " " + tr("Its OpsTend node gives up its vote until the update proved good.")
+            vote = tr("Its OpsTend node gives up its vote until the update proved good.")
+            text = joined([text, vote], " ")
         if found.apps:
-            text += " " + tr(
-                "Its applications stop before the snapshot and start again after the check."
-            )
+            stop = tr("Its applications stop before the snapshot and start again after the check.")
+            text = joined([text, stop], " ")
         return text
     if found.way == host_way_back.SNAPPER:
         return tr(

@@ -473,8 +473,11 @@ def choose_host(rt: Runtime, w: Workload, found: Any) -> tuple[str | None, str]:
         return usable[0].host_id, ""
     if not ranked:
         return None, tr("No host of the fleet can run containers yet.")
-    reasons = "; ".join(f"{c.name}: {', '.join(c.reasons) or tr('its node is not healthy')}"
-                        for c in ranked[:4])  # fmt: skip
+    reasons = i18n.joined(
+        (tr("{step}: {reason}", step=c.name,
+            reason=i18n.joined(c.reasons) or tr("its node is not healthy")) for c in ranked[:4]),
+        "; ",
+    )  # fmt: skip
     return None, tr("No host can run OpenBao now ({reasons}).", reasons=reasons)
 
 

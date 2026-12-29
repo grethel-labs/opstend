@@ -250,7 +250,7 @@ def why(node_id: str, out: dict[str, Any]) -> str:
             node=node_id,
             backend=str(out.get("backend") or "–"),
         )
-        text += said(out.get("resolvectl"))
+        text = i18n.joined([text, said(out.get("resolvectl"))], " ")
     elif "refused" in answers:
         text = tr(
             "The Directory ({server}) refused to answer {node}: it does not count the node's "
@@ -269,7 +269,7 @@ def why(node_id: str, out: dict[str, Any]) -> str:
         )
     else:
         text = tr("The Directory ({server}) gave no usable answer.", server=server)
-    return " " + text
+    return text
 
 
 def said(view: object) -> str:
@@ -295,7 +295,7 @@ def said(view: object) -> str:
         prefix = f"Global: {key}: "
         return next((x.removeprefix(prefix) for x in lines if x.startswith(prefix)), "") or "–"
 
-    return " " + tr(
+    return tr(
         "systemd-resolved says: {said} (its protocols: {protocols}; global servers: "
         "{servers}; global domains: {domains}).",
         said=query or "–",
@@ -382,15 +382,12 @@ class Resolvers:
         # (the engine rolls back only the steps before a failed one).
         if params["zone"] and not resolved:
             await _apply(self.rt, node_id, before)
-            raise JobError(
-                tr(
-                    "{node} could not resolve {name} through the Directory; it was put back "
-                    "as it was.",
-                    node=node_id,
-                    name=params["name"],
-                )
-                + why(node_id, out)
+            put_back = tr(
+                "{node} could not resolve {name} through the Directory; it was put back as it was.",
+                node=node_id,
+                name=params["name"],
             )
+            raise JobError(i18n.joined([put_back, why(node_id, out)], " "))
         await _save(self.rt, node_id, _setting(params), out)
         result: dict[str, Any] = {"before": before, "resolved": resolved}
         if isinstance(out.get("containers"), dict):

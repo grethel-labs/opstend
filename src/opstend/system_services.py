@@ -510,8 +510,9 @@ def overview(rt: Runtime) -> list[dict[str, Any]]:
             and slot not in (Slot.SECRETS, Slot.VULNERABILITY_DATA, Slot.DIRECTORY)
         ):
             kind = Provider.MANAGED
-            detail = " ".join(
-                [tr("Installed; nothing uses it yet."), *([] if filled.idle else filled.sentences)]
+            detail = i18n.joined(
+                [tr("Installed; nothing uses it yet."), *([] if filled.idle else filled.sentences)],
+                " ",
             )
         out.append(
             {
