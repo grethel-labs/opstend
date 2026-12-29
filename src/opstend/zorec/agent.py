@@ -4,6 +4,7 @@ with Zorec's tools over MCP, until it can answer. What it answers with is define
 from __future__ import annotations
 
 import functools
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -147,6 +148,7 @@ TOOL_RUN_RULE = """- Prefer typed tools. If a command is needed, use propose_com
   wait for output, say in one sentence what you check and give no verdict yet."""
 
 DU_RULE = '- In German, address the person with "du", never with "Sie".'
+ROOM_AT_LEAST = 2000  # characters of results, however full the window is
 ROUNDS = calls.CALLS  # how often a model may ask for tools in one answer
 TOOLS_FROM_TOKENS = 16_000  # smaller windows have no room for tools and their results
 # Models that turned out not to call tools, so that they are not asked again and again.
@@ -268,13 +270,18 @@ async def with_tools(
                     c.text for c in result.content if isinstance(c, mcp_types.TextContent)
                 )
                 if len(text) > per_result:
-                    text = text[:per_result] + "\n[cut; narrow it with search or limit]"
+                    text = text[:per_result] + calls.CUT
                 title = titles.get(call.name)
                 if title and not result.is_error and title not in used:
                     used.append(title)
                 return text, bool(result.is_error)
 
-            room = max(0, window * 2 - len(question))  # command results take their part
+            # What results may take: what the window keeps after the reply, the
+            # instructions, the tools and what was said, at three characters a token.
+            said = len(system) + sum(len(str(m["content"])) for m in messages)
+            said += sum(len(s.description) + len(json.dumps(s.schema)) for s in specs)
+            free = (window - provider.config.max_reply_tokens) * 3 - said - 500  # the last word
+            room = max(ROOM_AT_LEAST, min(window * 2 - len(question), free))
             looking = calls.Calls(run, reading.__contains__, calls.seconds_for(question), room)
             stop = False
             for turn in range(ROUNDS + 1):

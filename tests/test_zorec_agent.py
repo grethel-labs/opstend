@@ -14,7 +14,7 @@ from opstend.zorec import answering, calls
 from opstend.zorec.providers import Reply, without_thoughts
 from opstend.zorec.settings import Capability
 from test_zorec_p0 import Plain
-from test_zorec_tools import Model, ask, asks, client  # noqa: F401
+from test_zorec_tools import Model, ask, asks, client, config  # noqa: F401
 
 FOREIGN = json.loads((Path(__file__).parent / "data" / "zorec_languages.json").read_text())
 ROUTES = [
@@ -188,7 +188,7 @@ def test_reading_calls_run_together_and_the_same_call_once(client, monkeypatch):
     assert time.monotonic() - began < 2.5  # three seconds one after the other
     assert [name for name, _ in order] == ["list_systems", "fleet_overview", "list_jobs"]
     told = [m["content"] for m in model.chats[2]["messages"] if m["role"] == "tool"]
-    assert told[-2:] == ["list_jobs done"] * 2
+    assert told[-2:] == [calls.SAME] * 2  # both were already made in the step before
 
 
 def test_a_changing_call_runs_alone_and_what_was_read_is_read_anew(client, monkeypatch):
@@ -250,3 +250,92 @@ def test_the_loop_stops_looking_when_the_time_is_up(client, monkeypatch):
 def test_it_never_says_that_it_is_waiting(client, said, shown):
     client.use(Model(Reply(said, "m"), Reply(said, "m")))
     assert ask(client, "Tell me about the system nuc-a please")["text"] == shown
+
+
+def giving(size, running=None, broken=()):
+    """A stand-in for `call_tool` whose results are `size` characters long."""
+    running = [] if running is None else running
+    busy = set()
+
+    async def call(self, name, arguments=None, **more):
+        n = arguments.get("limit", 0)
+        busy.add((name, n))
+        running.append(len(busy))
+        await asyncio.sleep(0.05)
+        busy.discard((name, n))
+        if n in broken:
+            raise RuntimeError("the tool fell over")
+        return types.CallToolResult(content=[types.TextContent(type="text", text="x" * size)])
+
+    return call
+
+
+def many(count):
+    return asks(*[("list_jobs", {"limit": n}) for n in range(1, count + 1)])
+
+
+def sent(chat):
+    """The characters one request puts into the model's window."""
+    tools = sum(len(t.description) + len(json.dumps(t.schema)) for t in chat["tools"])
+    return len(chat["system"]) + tools + sum(len(str(m["content"])) for m in chat["messages"])
+
+
+def test_many_large_results_of_one_step_fit_the_window(client, monkeypatch):
+    monkeypatch.setattr("mcp.client.client.Client.call_tool", giving(20_000))
+    cfg = config(context_tokens=16_384, max_reply_tokens=2048)
+    model = Model(many(12), Reply("Read.", "m"), cfg=cfg)
+    client.use(model)
+    ask(client, "Tell me about my machines, in detail")
+    assert sent(model.chats[1]) <= (16_384 - 2048) * 3
+    told = [m["content"] for m in model.chats[1]["messages"] if m["role"] == "tool"]
+    assert len(told) == 12 and all(text.endswith(calls.CUT) for text in told)
+    assert len({len(text) for text in told}) <= 2  # they share alike
+
+
+def test_at_most_six_calls_run_beside_each_other(client, monkeypatch):
+    running: list[int] = []
+    monkeypatch.setattr("mcp.client.client.Client.call_tool", giving(10, running))
+    client.use(Model(many(20), Reply("Read.", "m")))
+    ask(client, "Tell me about my machines, in detail")
+    assert len(running) == 20 and max(running) == calls.AT_ONCE
+
+
+def test_a_call_that_raises_fails_alone(client, monkeypatch):
+    running: list[int] = []
+    monkeypatch.setattr("mcp.client.client.Client.call_tool", giving(10, running, broken={2}))
+    model = Model(many(4), Reply("Read.", "m"))
+    client.use(model)
+    assert ask(client, "Tell me about my machines, in detail")["text"] == "Read."
+    told = [m for m in model.chats[1]["messages"] if m["role"] == "tool"]
+    assert [m["is_error"] for m in told] == [False, True, False, False]
+    assert told[1]["content"] == calls.FAILED
+
+
+def test_no_call_waiting_for_its_turn_begins_once_the_person_left(client, monkeypatch):
+    began, done = asyncio.Event(), []
+
+    async def slow(self, name, arguments=None, **more):
+        began.set()
+        await asyncio.sleep(0.3)
+        done.append(name)
+        return types.CallToolResult(content=[types.TextContent(type="text", text="ok")])
+
+    monkeypatch.setattr("mcp.client.client.Client.call_tool", slow)
+    client.use(Model(many(10), Reply("never read", "m")))
+    body = {"question": "Tell me about my machines, in detail"}
+    assert leave(client, "/api/zorec", body, began) == [204]
+    assert len(done) == calls.AT_ONCE
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'The log says "I am waiting for the lock." and nothing else.',
+        "The line was `I will wait 30s` before the crash.",
+        "```\nI am waiting for upstream\n```",
+        "> I am waiting for the database",
+    ],
+)
+def test_quoted_waiting_stays(text):
+    assert answering.without_waiting(text) == text
+    assert answering.without_waiting(f"{text}\nI am waiting for it.") == text
