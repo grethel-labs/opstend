@@ -111,6 +111,8 @@ A basic service is one a package brought (no list of names), for example cron, t
 
 A machine where a unit, a script or earlyoom's settings already set such an order is left alone, and so is one without systemd.
 
+What OpsTend itself starts there and throws away again (builds, checks of images, trial copies of updates, restores and reviews) also gets **one memory ceiling together**: without a choice a quarter of the memory, at least 8 GB and on a small machine at most half, with no swap. Above it the kernel ends something inside that group and nothing else, and the entry says so. A build or copy that alone needs more than half of the ceiling runs outside it, as before. Nothing is refused. The page of the machine tells the ceiling and changes it with a job (another value, none, or OpsTend's own again); a machine whose order was switched on before gets it that way. Sandboxes a person installed are not limited by it, nor are VMs and containers of the machine, nor graphics memory. It needs Podman with systemd managing the groups; elsewhere there is none.
+
 On the machine this writes `/etc/opstend/memory-guard.json`, a small program in `/usr/local/lib/opstend-memory-guard/` that a timer runs every 30 seconds, and a drop-in for OpsTend's own services. The timer needs neither the agent nor OpsTend, so the order keeps working when they do not. To take it away by hand:
 
 ```sh
@@ -118,7 +120,8 @@ sudo systemctl disable --now opstend-memory-rank.timer
 sudo /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
 sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
   /etc/systemd/system/opstend-memory-rank.{service,timer} \
-  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf \
+  /etc/systemd/system/opstend-throwaway.slice
 sudo systemctl daemon-reload
 ```
 

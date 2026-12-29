@@ -67,6 +67,8 @@ Ein Grunddienst ist einer, den ein Paket mitgebracht hat (ohne Namensliste), zum
 
 Eine Maschine, auf der eine Unit, ein Skript oder die Einstellungen von earlyoom schon eine solche Reihenfolge setzen, bleibt unberührt, ebenso eine ohne systemd.
 
+Was OpsTend selbst dort startet und wieder wegwirft (Bauten, Image-Prüfungen, Probekopien von Updates, Wiederherstellungen und Prüfungen), bekommt außerdem **zusammen eine Speichergrenze**: ohne eigene Wahl ein Viertel des Arbeitsspeichers, mindestens 8 GB und auf kleinen Rechnern höchstens die Hälfte, ohne Swap. Darüber beendet der Kernel nur etwas innerhalb dieser Gruppe, und der Eintrag sagt das. Ein Bau oder eine Kopie, die allein mehr als die halbe Grenze braucht, läuft wie bisher außerhalb. Nichts wird abgelehnt. Die Seite des Rechners nennt die Grenze und ändert sie mit einem Job (anderer Wert, keine oder wieder OpsTends Vorgabe); ein Rechner, auf dem die Reihenfolge schon vorher eingeschaltet war, bekommt sie so. Von Menschen angelegte Sandboxen werden davon nicht begrenzt, auch nicht VMs und Container des Rechners oder Grafikspeicher. Nötig ist Podman mit Gruppenverwaltung durch systemd; sonst gibt es keine.
+
 Auf der Maschine werden `/etc/opstend/memory-guard.json`, ein kleines Programm in `/usr/local/lib/opstend-memory-guard/`, das ein Timer alle 30 Sekunden ausführt, und ein Drop-in für OpsTends eigene Dienste geschrieben. Der Timer braucht weder den Agenten noch OpsTend, die Reihenfolge gilt also auch ohne sie weiter. Von Hand entfernen:
 
 ```sh
@@ -74,7 +76,8 @@ sudo systemctl disable --now opstend-memory-rank.timer
 sudo /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
 sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
   /etc/systemd/system/opstend-memory-rank.{service,timer} \
-  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf \
+  /etc/systemd/system/opstend-throwaway.slice
 sudo systemctl daemon-reload
 ```
 

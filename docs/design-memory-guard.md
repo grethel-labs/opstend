@@ -179,6 +179,15 @@ Defaults: the throwaway slice gets 25 % of the host's budget (section 7) as `Mem
 20 % as `MemoryHigh`. The stopgap's values for the AI sessions (40 and 48 GiB)
 become a named group on the first host (section 10).
 
+**As built (shared ceiling).** `opstend-throwaway.slice` holds builds, scans and the trial
+copies OpsTend makes (updates, restores, reviews); it is written by the job of the order, on
+Podman hosts where systemd manages the groups. `MemoryMax` with `MemorySwapMax=0`; by
+default `max(25 %, min(8 GB, 50 %))` of the host's memory, changed on the host's page. No
+`MemoryHigh`: without swap it would only stall what is inside. What alone needs more than
+half of the ceiling stays outside with its own limit, and nothing is refused. Sandboxes a
+person installed stay outside: the group is for OpsTend's own throwaway work. VMs, LXC
+containers, admission against a budget, the workshop and GTT are not part of it.
+
 ## 6. The guard before the kernel
 
 ### 6.1 Ways

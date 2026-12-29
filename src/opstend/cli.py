@@ -386,6 +386,7 @@ def build_parser() -> argparse.ArgumentParser:
         "memory-facts",
         help="say who holds the memory of this host (reads only; root)",
     )
+    facts.add_argument("--quick", action="store_true", help="only free memory and guest settings")
     facts.add_argument(
         "--events", action="store_true", help='only what was ended since {"since": …} on stdin'
     )
@@ -764,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "memory-facts":
         from opstend.memory_guard import collect
 
-        return collect.cli(args.events)
+        return collect.cli(args.events, args.quick)
     if args.command == "directory-serve":
         from opstend import directory_serve
 

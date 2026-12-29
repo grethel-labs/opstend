@@ -2899,13 +2899,37 @@ def _memory_guard_text(p: dict[str, Any], host: str) -> str:
         )
     if p.get("early"):
         return tr("Take OpsTend's settings of earlyoom on {host} away again", host=host)
+    if p["on"] and type(p.get("ceiling_mb")) is int:
+        mb = p["ceiling_mb"]
+        if mb > 0:
+            return tr(
+                "Let what OpsTend itself starts on {host} and throws away again (builds, "
+                "checks of images, trial copies) use {gb} GB of memory together at most. What "
+                "needs more than half of that alone runs outside, as before",
+                host=host,
+                gb=i18n.tenths(round(mb / 1024, 1)),
+            )
+        if mb == 0:
+            return tr(
+                "Take the shared memory ceiling for what OpsTend starts and throws away again "
+                "on {host} away: each part keeps only its own limit",
+                host=host,
+            )
+        return tr(
+            "Set the shared memory ceiling for what OpsTend starts and throws away again on "
+            "{host} back to OpsTend's own: a quarter of the memory, at least 8 GB and at "
+            "most half",
+            host=host,
+        )
     if p["on"]:
         return tr(
             "Set what is ended first on {host} when memory runs out: required "
             "services last, throwaway work first. OpsTend writes its settings, a "
             "timer that applies them every 30 seconds and the order of its own "
             "services, and keeps the list of its own applications current without asking "
-            "again. The page of the machine shows who would be ended first",
+            "again. What OpsTend itself starts there and throws away again (builds, checks "
+            "of images, trial copies) gets one memory ceiling together. The page of the "
+            "machine shows who would be ended first",
             host=host,
         )
     return tr("Take OpsTend's order on {host} away again, as it was before", host=host)
@@ -3575,8 +3599,17 @@ class DemoBackend:
             mark = (
                 {**before, "early": bool(p["on"])}
                 if p.get("early")
-                else {"on": bool(p["on"]), "early": False}
+                else {"on": bool(p["on"]), "early": bool(p["on"]) and bool(before.get("early"))}
             )
+            if "ceiling_set" in before:
+                mark["ceiling_set"] = before["ceiling_set"]
+            if p["on"] and not p.get("early"):
+                chosen = p.get("ceiling_mb", before.get("ceiling_set", -1))
+                mark = {
+                    **mark,
+                    "ceiling_set": chosen,
+                    "ceiling_mb": 16384 if chosen < 0 else chosen,
+                }
             s.put(memory_guard.SWITCHED, p["host"], {**mark, "at": time.time()})
             for f in s.list("finding"):
                 if f["target"] == p["host"] and f.get("action") == action:
@@ -4135,11 +4168,15 @@ class LiveBackend:
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == memory_guard.ACTION:
+            was = {}
+            if type(p.get("ceiling_mb")) is int:
+                before = self.store.get(memory_guard.SWITCHED, p["host"]) or {}
+                was = {"ceiling_was": before.get("ceiling_set", -1)}
             await self._memory_guard(
                 p["host"], bool(p["on"]), bool(p.get("early")), _levels(p),
-                p.get("takeover"), bool(p.get("even_without")),
+                p.get("takeover"), bool(p.get("even_without")), p.get("ceiling_mb"),
             )  # fmt: skip
-            return {}
+            return was
         if action == "host.reboot":
             return await self._reboot(p)
         if action == "host.patch":
@@ -4175,21 +4212,35 @@ class LiveBackend:
         levels: list[int] | None = None,
         taking: dict[str, Any] | None = None,
         even_without: bool = False,
+        chosen_mb: int | None = None,
     ) -> None:
         machine = self.linux.get(host_id)
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
-        if early:
+        ceiling = memory_guard.ceiling_from(self.store.get(memory_guard.SWITCHED, host_id) or {})
+        if chosen_mb is not None:
+            ceiling["ceiling_set"] = chosen_mb
+        if on and chosen_mb is not None:  # the order is on: only its ceiling changes
+            before = self.store.get(memory_guard.SWITCHED, host_id) or {}
+            ceiling["ceiling_mb"] = await memory_guard.change_ceiling(
+                machine.runner, chosen_mb, name
+            )
+            doc = memory_guard.switched(
+                host_id, True, before.get("config"), before.get("early"), ceiling
+            )
+            doc["data"]["ranker"] = before.get("ranker")  # not written by this
+        elif early:
             before = self.store.get(memory_guard.SWITCHED, host_id) or {}
             found = await memory_guard.early_guard(machine.runner, on, name, levels)
-            doc = memory_guard.switched(host_id, True, before.get("config"), found)
+            doc = memory_guard.switched(host_id, True, before.get("config"), found, ceiling)
         else:
             config = await memory_guard.switch(
-                machine.runner, self.store, on, name, taking, even_without
+                machine.runner, self.store, on, name, taking, even_without, ceiling
             )
-            doc = memory_guard.switched(host_id, on, config)
+            doc = memory_guard.switched(host_id, on, config, ceiling=ceiling)
         await self.write(doc)
+        machine.runner.ceiling_mb = int(doc["data"].get("ceiling_mb") or 0)
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)
@@ -6015,6 +6066,10 @@ class LiveBackend:
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "host.memory_guard":
+            if type(p.get("ceiling_mb")) is int:  # the order stays, only the ceiling goes back
+                was = result.get("ceiling_was", -1)
+                await self._memory_guard(p["host"], True, chosen_mb=was)
+                return
             await self._memory_guard(p["host"], not p["on"], bool(p.get("early")), _levels(p))
             return
         if action in ("host.update_snapshot", "host.patch"):

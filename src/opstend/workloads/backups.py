@@ -27,7 +27,7 @@ import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -41,6 +41,7 @@ from opstend.builder import trial
 from opstend.core import inflight
 from opstend.core.models import Localized, Stored, utcnow
 from opstend.i18n import tr, trn
+from opstend.memory_guard import throwaway
 from opstend.proxmox import lxc_seal
 from opstend.secrets import Vault
 from opstend.workloads import copying, first_start, manager, transfer
@@ -814,6 +815,31 @@ async def keep_secrets(plan: list[Command], runner: Runner, vault: Vault) -> Non
         raise RuntimeError(secrets_lost()) from exc
 
 
+async def throwaway_side(
+    copy: Workload, side: Side, say: first_start.Say | None
+) -> tuple[Side, str]:
+    """`side` with the containers of the copy inside OpsTend's shared ceiling. A copy that
+    needs more than half of it runs outside, as it always did; then what to say where the
+    machine has too little free for it, else ""."""
+    need = sum(s.memory_mb for s in copy.services)
+    ceiling = throwaway.ceiling_of(side.runner)
+    if not ceiling or need <= ceiling // 2:
+        return replace(side, runner=throwaway.grouped(side.runner, need)), ""
+    from opstend.memory_guard import restart  # it knows the backups
+
+    free, _ = await restart.measure(side.runner)
+    if free is None or free >= need:
+        return side, ""
+    note = tr(
+        "The copy may use up to {need} GB of memory and {free} GB are free on this machine.",
+        need=i18n.tenths(round(need / 1024, 1)),
+        free=i18n.tenths(round(free / 1024, 1)),
+    )
+    if say is not None:
+        await say(note, None)
+    return side, note
+
+
 async def try_out(
     copy: Workload,
     side: Side,
@@ -853,6 +879,7 @@ async def try_out(
         raise RuntimeError(gap)
     # In a thread: a secret may be in OpenBao, across the network.
     hidden = [await asyncio.to_thread(vault.reveal, s) for s in set(copy.secrets.values())]
+    side, short = await throwaway_side(copy, side, say)
     try:
         restored: list[dict[str, Any]] = []
         staging = Staging()
@@ -909,6 +936,8 @@ async def try_out(
         outcome.emptied = emptied
         if sealed and not outcome.ok:
             _no_verdict(copy, outcome, emptied)
+        if short and not outcome.ok:
+            outcome.error = f"{outcome.error} {short}".strip() if outcome.error else short
         if inspect is not None and outcome.ok:
             # While it still runs, before everything of it is removed (probes of a review).
             outcome.inspected = await inspect(copy, side.runner)
