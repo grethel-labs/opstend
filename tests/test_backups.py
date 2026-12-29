@@ -9,13 +9,13 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend import actions
+from opstend import actions, i18n
 from opstend.adapters.runner import Result
 from opstend.agent import check
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.core import inflight
-from opstend.core.jobs import NOTE
+from opstend.core.jobs import NOTE, Untouched
 from opstend.core.models import Host, Node, NodeState, Platform
 from opstend.core.policy import Autonomy, Category, Policy
 from opstend.core.store import Store
@@ -2688,9 +2688,11 @@ def sized(log, **keeper):
 async def test_a_backup_that_cannot_fit_stops_nothing_and_says_what_is_missing(monkeypatch):
     log = []
     store, ops = sized(log, free=4 * 10**9)
-    with pytest.raises(RuntimeError, match=r"6\.0 GB") as refused:
+    with pytest.raises(Untouched, match="at least 6 GB") as refused:
         await ops.backup("notes")
-    assert "b has 4.0 GB free" in str(refused.value)
+    assert "b has 4 GB free" in str(refused.value)
+    said = i18n.render(refused.value.args[0].meta(), "de")
+    assert "4 GB frei" in said and "{" not in said
     assert not [line for line in log if "stop" in line or line.startswith("copy")]
     [record] = store.list("backup")
     assert record["state"] == "failed" and record["no_room"] is True
@@ -2715,7 +2717,7 @@ async def test_room_that_is_only_estimated_to_be_short_warns_and_goes_on(monkeyp
     monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
     _store, ops = sized([], free=12 * 10**9)
     record = await ops.backup("notes")
-    assert record.state == "complete" and "12.0 GB" in record.room_note
+    assert record.state == "complete" and "12 GB" in record.room_note
 
 
 async def test_a_nightly_backup_without_room_is_told_once(monkeypatch):
@@ -2730,7 +2732,11 @@ async def test_a_nightly_backup_without_room_is_told_once(monkeypatch):
 
 async def test_the_preview_of_a_backup_says_that_it_will_not_fit():
     _store, ops = sized([], free=4 * 10**9)
-    assert "6.0 GB" in await ops.room_preview("notes")
+    ahead = await ops.room_preview("notes")
+    assert ahead.startswith("This will end without stopping") and "at least 6 GB" in ahead
+    assert "was not" not in ahead, "nothing has happened yet"
+    german = i18n.render(ahead.meta(), "de")
+    assert "{" not in german and "6 GB" in german
     _store, roomy = sized([], free=100 * 10**9)
     assert await roomy.room_preview("notes") == ""
 

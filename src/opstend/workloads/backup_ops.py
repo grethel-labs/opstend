@@ -196,15 +196,35 @@ def _points_at(loc: Location, sids: dict[str, str]) -> bool:
     return True
 
 
+def _size(size: int) -> Any:
+    """`backups.size_text` with the number written the reader's way."""
+    if size >= 100_000_000:
+        return tr("{number} GB", number=i18n.tenths(size / 1e9))
+    return tr("{number} MB", number=i18n.tenths(size / 1e6))
+
+
 def no_room_text(w: Workload, fit: backup_room.Room, host: str) -> str:
     return tr(
         "{name} was not stopped or backed up: {host} has {free} free for backups and the "
         "copy alone needs {need}. Free at least {missing} there.",
         name=w.name,
         host=host,
-        free=backups.size_text(fit.free),
-        need=backups.size_text(fit.least),
-        missing=backups.size_text(fit.least - fit.free),
+        free=_size(fit.free),
+        need=_size(fit.least),
+        missing=_size(fit.least - fit.free),
+    )
+
+
+def no_room_ahead_text(w: Workload, fit: backup_room.Room, host: str) -> str:
+    """The same, before anything has been asked for."""
+    return tr(
+        "This will end without stopping {name}: {host} has {free} free for backups and the "
+        "copy alone needs {need}. Free at least {missing} there first.",
+        name=w.name,
+        host=host,
+        free=_size(fit.free),
+        need=_size(fit.least),
+        missing=_size(fit.least - fit.free),
     )
 
 
@@ -212,8 +232,8 @@ def tight_room_text(fit: backup_room.Room, host: str) -> str:
     return tr(
         "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.",
         host=host,
-        need=backups.size_text(fit.likely),
-        free=backups.size_text(fit.free),
+        need=_size(fit.likely),
+        free=_size(fit.free),
     )
 
 
@@ -395,7 +415,7 @@ class BackupOps:
             record.state, record.no_room = "failed", True
             record.error = refusal
             await self.save(record)
-            raise RuntimeError(refusal)
+            raise Untouched(refusal)
         if fit is not None and fit.likely > fit.free:
             record.room_note = tight_room_text(fit, name_of(self.store, storage.host_id))
         await self.save(record)
@@ -452,7 +472,7 @@ class BackupOps:
             return ""
         host = name_of(self.store, node.host_id)
         if fit.least > fit.free:
-            return no_room_text(w, fit, host)
+            return no_room_ahead_text(w, fit, host)
         return tight_room_text(fit, host)
 
     async def still_no_room(self, workload_id: str) -> str:

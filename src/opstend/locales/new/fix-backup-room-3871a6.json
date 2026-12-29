@@ -5,6 +5,12 @@
   "fr": "La place sur {host} sera peut-être insuffisante pour cette sauvegarde : il faut environ {need}, {free} sont libres.",
   "it": "Lo spazio su {host} potrebbe non bastare per questo backup: ne servono circa {need}, liberi {free}."
  },
+ "This will end without stopping {name}: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there first.": {
+  "de": "Das wird abbrechen, ohne {name} anzuhalten: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort zuerst mindestens {missing} Platz.",
+  "es": "Esto terminará sin detener {name}: {host} tiene {free} libres para copias de seguridad y solo la copia necesita {need}. Libera allí primero al menos {missing}.",
+  "fr": "Ceci s'arrêtera sans arrêter {name} : {host} a {free} libres pour les sauvegardes et la copie seule demande {need}. Libérez-y d'abord au moins {missing}.",
+  "it": "Questo terminerà senza fermare {name}: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Libera lì prima almeno {missing}."
+ },
  "{name} answers again. The copy goes on.": {
   "de": "{name} antwortet wieder. Die Kopie läuft weiter.",
   "es": "{name} vuelve a responder. La copia continúa.",
@@ -28,5 +34,17 @@
   "es": "{name} no se ha detenido ni copiado: {host} tiene {free} libres para las copias y solo la copia necesita {need}. Libera allí al menos {missing}.",
   "fr": "{name} n'a été ni arrêtée ni sauvegardée : {host} a {free} libres pour les sauvegardes et la copie seule en demande {need}. Libérez-y au moins {missing}.",
   "it": "{name} non è stata fermata né salvata: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Liberate lì almeno {missing}."
+ },
+ "{number} GB": {
+  "de": "{number} GB",
+  "es": "{number} GB",
+  "fr": "{number} Go",
+  "it": "{number} GB"
+ },
+ "{number} MB": {
+  "de": "{number} MB",
+  "es": "{number} MB",
+  "fr": "{number} Mo",
+  "it": "{number} MB"
  }
 }
