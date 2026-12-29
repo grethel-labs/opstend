@@ -3992,7 +3992,11 @@ class Runtime:
             nodes=fleet.nodes(),
             backup_targets=backup_targets or None,
             legacy_target=locations.legacy(self.store),
-            storage_locations=locations.list_locations(self.store),
+            storage_locations=[
+                x
+                for x in locations.list_locations(self.store)
+                if not self.store.get(locations.SUPERSEDED, x.id)
+            ],
             copy_nodes={n.id for n in fleet.nodes() if outside.may_copy(n)},
             data_changed={
                 d["id"]: changed

@@ -1,7 +1,8 @@
 // The storage locations: what each is, whether it was reached, how much room it has, and
 // what can be done with it.
 import { useState, type FormEvent } from "react";
-import { api } from "../../api";
+import { api, type Job } from "../../api";
+import { useJobFlow } from "../../components/jobFlow";
 import { Button, Fact, Facts, Field, List, State as Pill, type ActionResult } from "../../elements";
 import { useLang, useT, useTn, when } from "../../lib";
 import { ConfirmYourself } from "../Users";
@@ -15,6 +16,7 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
   const [said, setSaid] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<string | null>(null);
   const [signing, setSigning] = useState<string | null>(null);
+  const flow = useJobFlow();
   const targetOf = (id: string) => data.rules.backup_targets.findIndex((x) => x.location === id);
   // In the order every backup is copied in; those that are no target follow.
   const rank = (l: Location) => (targetOf(l.id) < 0 ? data.locations.length : targetOf(l.id));
@@ -49,6 +51,7 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
   };
   const roomText = (l: Location) => (freeShare(l.checked) === null ? "–" : t("{free} of {size} free", { free: size(l.checked.free_bytes ?? 0), size: size(l.checked.total_bytes ?? 0) }));
   return (
+    <>
     <List id="storage/locations/list" name={t("Storage locations")} items={ordered} idOf={(l) => l.id} nameOf={(l) => l.name}>
       {(l) => {
         const id = `storage/locations/list/${l.id}`;
@@ -67,9 +70,12 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
               <Fact id={`${id}/test`} name={t("Last test")} state={l.checked.ok === false || l.needs_sign_in ? "warning" : undefined}>{lastTest(l)}{said[l.id] && <span className="small storage-said">{said[l.id]}</span>}</Fact>
               <Fact id={`${id}/room`} name={t("Room")} value={roomText(l)} state={low ? "warning" : undefined}><span className={low ? "warn-text" : undefined}>{roomText(l)}</span></Fact>
             </Facts>
+            {l.replaced_on && <Note id={`${id}/replaced`}>{t("Replaced on {date}, for reading only: no new copy goes here. What is here can still be brought back.", { date: new Date(l.replaced_on).toLocaleDateString(lang) })}</Note>}
+            {l.start_new?.refused && <Note id={`${id}/start-new-refused`} alert>{l.start_new.refused}</Note>}
             <div className="row">
+              {l.start_new && !l.start_new.refused && <Button id={`${id}/start-new`} name={t("Start a new folder")} small effect="change" call="POST /api/storage/locations/{}/start-new" onPress={() => flow.start(() => api.post<Job>(`/api/storage/locations/${l.id}/start-new`))} />}
               <Button id={`${id}/check`} name={t("Test now")} small effect="change" call="POST /api/storage/locations/{}/check" asks={t("OpsTend tries to reach {name}.", { name: l.name })} busy={busy === l.id} onPress={() => test(l)}>{busy === l.id ? t("Trying the storage …") : t("Test now")}</Button>
-              <Button id={`${id}/change`} name={t("Change")} small effect="look" onPress={() => onEdit(l)} />
+              {!l.replaced_on && <Button id={`${id}/change`} name={t("Change")} small effect="look" onPress={() => onEdit(l)} />}
               {l.kind === "internxt" && <Button id={`${id}/sign-in-again`} name={t("Sign in again")} small effect="look" pressed={signing === l.id} onPress={() => setSigning(signing === l.id ? null : l.id)} />}
               <Button id={`${id}/remove`} name={t("Remove")} small look="quiet" effect="look" pressed={removing === l.id} onPress={() => setRemoving(removing === l.id ? null : l.id)} />
             </div>
@@ -79,6 +85,8 @@ export function Locations({ data, reload, onEdit }: { data: State; reload: () =>
         );
       }}
     </List>
+    {flow.dialog}
+    </>
   );
 }
 
@@ -102,6 +110,9 @@ function Remove({ location, onDone }: { location: Location; onDone: () => void }
   return (
     <form className="stack small" onSubmit={(e: FormEvent) => { e.preventDefault(); if (!missing) void remove(); }}>
       <span>{t("What is stored in {name} stays there. OpsTend only forgets how to reach it.", { name: location.name })}</span>
+      {location.only_there.length > 0 && <span>{t("Only here, of the copies outside the fleet: {names}.", { names: location.only_there.join(", ") })}</span>}
+      {location.only_there_years.length > 0 && <span>{t("Finished years of the log are kept only here: {years}.", { years: location.only_there_years.join(", ") })}</span>}
+      {location.inside.length > 0 && <span className="warn-text">{t("The new folder {name} lies inside the old one. Do not delete the whole old folder at the provider, or the new copies are gone too.", { name: location.inside.join(", ") })}</span>}
       {error && <Note id={`${id}/error`} alert>{error}</Note>}
       <ConfirmYourself id={`storage/locations/remove/${location.id}/confirm`} name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div><Button id={`${id}/confirm`} name={t("Remove {name}", { name: location.name })} small look="danger" effect="change" by="person" call="DELETE /api/storage/locations/{}" submit disabled={missing} onPress={remove} /></div>

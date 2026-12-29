@@ -1335,55 +1335,50 @@ def _renamed(restic: Restic, current: dict[str, Any], group: str) -> str:
     return found[0]
 
 
-def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
-    """Read a copy back and check it against what the caller recorded of it. `what` is
-    "app" (an application's backup: the record that travels with it, its structure) or
-    "state" (OpsTend's own copy: its size, its checksum and its format). restic reads
-    back `sample` percent of the repository's data and checks every hash (a copy of the
-    state is always read whole). A copy that passes is marked verified, which pruning
-    keeps; one that does not passes nothing and is reported with the reason. Names the
-    copy exactly; a copy renamed by an earlier marking is found by what it was made of.
-    The restore step reads every blob it needs back and checks its hash (`--verify`).
-    """
-    what = request.get("what")
-    if what not in ("app", "state"):
-        raise OffsiteError("verify an application's backup or OpsTend's own state")
-    expect = dict(request.get("expect") or {})
-    sample = min(100, max(1, int(request.get("sample") or 100)))
-    snapshot = _need(_FULL, request.get("snapshot"), "the copy")
-    restic.open()
-    group = STATE_TAG if what == "state" else f"app={request.get('workload')}"
-    if what == "app":
-        transfer.backup_directory(str(request.get("workload")), "0" * 12)  # checks the name
-    items = json.loads(restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout)
-    items = [i for i in items or [] if isinstance(i, dict)]
-    found = [i for i in items if i.get("id") == snapshot]
-    if not found and what == "app":
-        found = [i for i in items if f"backup={request.get('backup')}" in (i.get("tags") or [])]
-    if not found and what == "state" and expect.get("name"):
-        found = [i for i in items if _holds(restic, str(i.get("id")), str(expect["name"]))]
-    if len(found) != 1:
-        raise OffsiteError("the copy is not in the storage any more", kind="gone")
-    item = found[0]
-    snapshot = _need(_FULL, item.get("id"), "the copy")
-    # A repair writes the copy anew without what was lost: another tree than the one sent.
-    tree = str(expect.get("tree") or "")
-    if tree and item.get("tree") != tree:
-        raise OffsiteError("the copy lacks data it was saved with", kind="lacking")
-    checked: list[str] = []
-    # 1. the storage itself: the repository's structure, and for a backup `sample` percent
-    # of its data, every hash checked. A copy of the state is read whole below, by restore.
-    subset: list[str] = []
-    if what == "app":
-        subset = ["--read-data"] if sample >= 100 else [f"--read-data-subset={sample}%"]
-    done = restic("check", *subset, check=False)
-    if done.returncode != 0:
-        said = f"{done.stdout}\n{done.stderr}"
-        refused = OffsiteError(_last_lines(done.stderr or done.stdout), kind="corrupt")
-        if _DAMAGED.search(said) and not _NOT_REACHED.search(said):
-            refused.damage = {"affected": affected(restic, said)}
-        raise refused
-    checked.append("repository" if not subset else f"repository, data {sample}%")
+# A restore that failed for this says nothing of the copy.
+_SAYS_NOTHING = re.compile(r"no space left|already locked|cannot allocate memory", re.I)
+
+
+def _read_whole(restic: Restic, snapshot: str, size: int) -> None:
+    """Restore all of one copy beside the backups, compare it with what restic read, and
+    drop it again. Without the cache of this machine, which holds the folder listings:
+    what counts is what the storage gives back. Unlike the check of the repository it
+    speaks of this copy alone."""
+    root = Path(transfer.BACKUP_ROOT)
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if shutil.disk_usage(root).free < size * 1.1:
+        raise OffsiteError(
+            "not enough room on this machine to read the whole copy back", kind="room"
+        )
+    with tempfile.TemporaryDirectory(prefix=".readback-", dir=root) as target:
+        done = restic(
+            "restore", snapshot, "--target", target, "--verify", "--no-cache", check=False
+        )
+    if done.returncode == 0:
+        return
+    said = str(done.stderr)
+    failed = restic._failed(said)
+    if (
+        not failed.kind
+        and done.returncode > 0
+        and not _NOT_REACHED.search(said)
+        and not _SAYS_NOTHING.search(said)
+    ):
+        raise OffsiteError(f"the copy may be damaged: {restic._tail(said)}", kind="corrupt")
+    raise failed
+
+
+def _read_copy(
+    restic: Restic,
+    request: dict[str, Any],
+    item: dict[str, Any],
+    what: str,
+    expect: dict[str, Any],
+    folder: Path,
+    checked: list[str],
+) -> int:
+    """The copy itself against what was recorded of it; returns its size."""
+    snapshot = str(item["id"])
     target = folder / "verify"
     target.mkdir(mode=0o700)
     # 2. the copy itself against what was recorded of it
@@ -1426,6 +1421,8 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
                 size += int(node.get("size") or 0)
         if int(expect.get("bytes") or 0) > 0 and files == 0:
             raise OffsiteError("the copy holds none of the files that were saved", kind="corrupt")
+        if size < int(expect.get("bytes") or 0):  # also of copies without a recorded tree
+            raise OffsiteError("the copy lacks data it was saved with", kind="lacking")
         checked.append(f"{files} files")
     else:
         state = _state_file(restic, snapshot)
@@ -1448,6 +1445,76 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
             raise OffsiteError(str(exc), kind="corrupt") from exc
         checked += ["checksum", "format"]
         size = state["bytes"]
+    return size
+
+
+def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, Any]:
+    """Read a copy back and check it against what the caller recorded of it. `what` is
+    "app" (an application's backup: the record that travels with it, its structure) or
+    "state" (OpsTend's own copy: its size, its checksum and its format). restic reads
+    back `sample` percent of the repository's data and checks every hash (a copy of the
+    state is always read whole). A copy that passes is marked verified, which pruning
+    keeps; one that does not passes nothing and is reported with the reason. Names the
+    copy exactly; a copy renamed by an earlier marking is found by what it was made of.
+    The restore step reads every blob it needs back and checks its hash (`--verify`).
+    """
+    what = request.get("what")
+    if what not in ("app", "state"):
+        raise OffsiteError("verify an application's backup or OpsTend's own state")
+    expect = dict(request.get("expect") or {})
+    sample = min(100, max(1, int(request.get("sample") or 100)))
+    snapshot = _need(_FULL, request.get("snapshot"), "the copy")
+    restic.open()
+    group = STATE_TAG if what == "state" else f"app={request.get('workload')}"
+    if what == "app":
+        transfer.backup_directory(str(request.get("workload")), "0" * 12)  # checks the name
+    items = json.loads(restic("snapshots", "--json", "--host", HOST_TAG, "--tag", group).stdout)
+    items = [i for i in items or [] if isinstance(i, dict)]
+    found = [i for i in items if i.get("id") == snapshot]
+    if not found and what == "app":
+        found = [i for i in items if f"backup={request.get('backup')}" in (i.get("tags") or [])]
+    if not found and what == "state" and expect.get("name"):
+        found = [i for i in items if _holds(restic, str(i.get("id")), str(expect["name"]))]
+    if len(found) != 1:
+        raise OffsiteError("the copy is not in the storage any more", kind="gone")
+    item = found[0]
+    snapshot = _need(_FULL, item.get("id"), "the copy")
+    # A repair writes the copy anew without what was lost: another tree than the one sent.
+    tree = str(expect.get("tree") or "")
+    if tree and item.get("tree") != tree:
+        raise OffsiteError("the copy lacks data it was saved with", kind="lacking")
+    checked: list[str] = []
+    # 1. the storage itself: the repository's structure, and for a backup `sample` percent
+    # of its data, every hash checked. A copy of the state is read whole below, by restore.
+    subset: list[str] = []
+    if what == "app":
+        subset = ["--read-data"] if sample >= 100 else [f"--read-data-subset={sample}%"]
+    done = restic("check", *subset, check=False)
+    store: list[str] | None = None
+    damaged = False
+    if done.returncode != 0:
+        said = f"{done.stdout}\n{done.stderr}"
+        refused = OffsiteError(_last_lines(done.stderr or done.stdout), kind="corrupt")
+        if not (_DAMAGED.search(said) and not _NOT_REACHED.search(said)):
+            raise refused
+        # The storage is damaged; whether this copy is, only reading all of it says.
+        damaged, store = True, affected(restic, said)
+    else:
+        checked.append("repository" if not subset else f"repository, data {sample}%")
+    try:
+        if damaged and what == "app":
+            if snapshot in (store or []):  # its data is what was found bad: no need to try
+                raise OffsiteError("its data was found bad", kind="corrupt")
+            _read_whole(restic, snapshot, int(expect.get("bytes") or 0))
+            checked.append("every file read")
+        size = _read_copy(restic, request, item, what, expect, folder, checked)
+    except OffsiteError as exc:
+        if not damaged or not (exc.kind in ("corrupt", "damaged") or exc.gone):
+            raise
+        said = str(exc).removeprefix("the copy may be damaged: ")
+        refused = OffsiteError(f"the copy may be damaged: {said}", kind="corrupt")
+        refused.damage = {"affected": sorted({*(store or []), snapshot})}
+        raise refused from exc
     marked = _mark_verified(restic, snapshot, group) if request.get("protect", True) else snapshot
     return {
         "snapshot": marked,
@@ -1455,6 +1522,7 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
         "sample": sample if what == "app" else 100,
         "checked": checked,
         "bytes": size,
+        **({"store_damaged": {"affected": store}} if damaged else {}),
     }
 
 

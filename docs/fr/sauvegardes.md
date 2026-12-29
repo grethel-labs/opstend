@@ -341,15 +341,28 @@ l'application et dans **Paramètres → Stockage** :
   Une sauvegarde touchée dès son envoi est signalée comme échouée.
 - *Non atteinte par le dommage trouvé (non relue)* : rien du dommage trouvé n'en fait
   partie. Seule sa vérification dit si toutes ses données se relisent.
+- *Relue et entière, bien que le stockage y soit endommagé* : chacun de ses fichiers a été
+  restauré et vérifié. La relecture d'une copie dans un dépôt endommagé la lit en entier ;
+  elle demande pendant ce temps sa taille en place libre sur la machine.
 - *Étendue du dommage inconnue* : le dommage ne permet pas à restic de dire quelles copies
   il touche.
 
 Une notification nomme les applications, et les pages de restauration ne comptent ni une
 copie touchée ni une copie d'étendue inconnue. Les autres emplacements ne sont pas touchés.
 
-1. **La voie simple :** ajoutez un dossier ou un bucket vide comme nouvel emplacement de
-   stockage et faites-en une cible de sauvegarde. La sauvegarde la plus récente de chaque
-   application y est envoyée.
+1. **La voie simple :** sous **Réglages → Stockage**, choisissez **Commencer un nouveau
+   dossier** sur cet emplacement et approuvez la tâche. OpsTend crée dans le dossier
+   endommagé un dossier nommé d'après le jour, le met à sa place parmi les cibles de
+   sauvegarde, y copie aussitôt son propre état et renvoie la sauvegarde la plus récente de
+   chaque application. La tâche indique environ quel volume cela représente ; tant que vous
+   n'avez pas retiré l'ancien emplacement, les deux occupent de la place chez le
+   fournisseur. L'ancien emplacement ne reçoit plus de copie ni de rappel ; ce qui s'y
+   trouve peut toujours être rapatrié. En le retirant, les copies qui n'existent que là
+   sont indiquées. Le nouveau dossier se
+   trouve dans l'ancien : ne supprimez jamais tout l'ancien dossier chez le fournisseur,
+   sinon les nouvelles copies disparaissent aussi. La tâche et le retrait nomment le nouveau
+   dossier. Pour Internxt, ou si le fournisseur n'autorise pas d'autre
+   dossier, ajoutez vous-même un nouvel emplacement et faites-en la cible de sauvegarde.
 2. **Seulement s'il vous faut une copie plus ancienne qui n'existe nulle part ailleurs,**
    réparez le dépôt endommagé avec restic et le mot de passe du dépôt. La première commande
    nomme les fichiers endommagés (prenez l'identifiant complet qu'elle affiche) :

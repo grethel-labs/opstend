@@ -28,6 +28,8 @@ OLD = "offsite"  # meta key of the single storage before locations
 # A location a person must sign in to again (Internxt asks for a two-factor code, or the
 # password changed): {"id": location id, "at": …}; gone once an operation works there.
 SIGN_IN = "storage_sign_in"
+# A location a new folder took the place of (`superseded`): read only, never a target.
+SUPERSEDED = "storage_superseded"
 # Operations that went to the single storage before locations: a job made then has no
 # `location` and means the first backup target.
 OLD_ACTIONS = ("workload.offsite_push", "workload.offsite_fetch")
@@ -103,7 +105,7 @@ def targets(store: Store) -> list[tuple[Location, Keep]]:
     found = []
     for target in rules(store).backup_targets:
         loc = get(store, target.location)
-        if loc is not None:
+        if loc is not None and not store.get(SUPERSEDED, loc.id):
             found.append((loc, target.keep))
     return found
 

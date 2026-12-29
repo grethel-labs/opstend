@@ -588,3 +588,41 @@ def test_a_location_being_added_is_no_push_target_during_its_check(api, monkeypa
     assert seen == [([ident], [])], "in the rules, not yet a target"
     assert [found.id for found, _keep in locations.ready_targets(api.rt.store)] == [ident]
     assert "pending" not in locations.get(api.rt.store, ident).checked
+
+
+def damaged_copy(store, ident, key, application, at):
+    store.put(
+        "backup",
+        key,
+        {"id": key, "workload_id": application, "state": "complete", "bytes": 5,
+         "created_at": at, "outside": {ident: {"state": "copied", "snapshot": key,
+                                              "damage": "affected" if key == "k1" else "untouched"}}},
+    )  # fmt: skip
+
+
+def test_a_damaged_storage_offers_a_new_folder_and_says_what_stays_there(api):
+    ident = add(api).json()["id"]
+    first = next(x for x in api.get("/api/storage").json()["locations"] if x["id"] == ident)
+    assert (first["replaced_on"], first["start_new"], first["only_there"]) == (None, None, [])
+    refused = api.post(f"/api/storage/locations/{ident}/start-new")
+    assert refused.status_code == 409 and "Nothing damaged" in refused.json()["detail"]
+
+    name = api.rt.store.list("workload")[0]["name"]
+    app_id = api.rt.store.list("workload")[0]["id"]
+    damaged_copy(api.rt.store, ident, "k1", app_id, "2026-12-20T01:00:00+00:00")
+    damaged_copy(api.rt.store, ident, "k2", app_id, "2026-12-21T01:00:00+00:00")
+    found = next(x for x in api.get("/api/storage").json()["locations"] if x["id"] == ident)
+    assert found["start_new"] == {"refused": None}
+
+    before = len(api.node.calls)
+    job = api.post(f"/api/storage/locations/{ident}/start-new")
+    assert job.status_code == 200, job.text
+    assert [s["action"] for s in job.json()["steps"]] == ["storage.start_new"]
+    assert "both take room" in job.json()["title"]
+    assert len(api.node.calls) == before, "nothing happens before it is approved"
+
+    api.rt.store.put(locations.SUPERSEDED, ident, {"id": ident, "at": "2026-12-29", "by": "x"})
+    kept = next(x for x in api.get("/api/storage").json()["locations"] if x["id"] == ident)
+    assert kept["replaced_on"] == "2026-12-29" and kept["start_new"] is None
+    # The whole copy there has no second one anywhere outside; the affected one is no copy.
+    assert kept["only_there"] == [name]

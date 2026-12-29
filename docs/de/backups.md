@@ -328,6 +328,9 @@ Schaden, sagt jede Kopie dort, was das für sie heißt, auf der Seite der Anwend
 - *Vom gefundenen Schaden nicht berührt (nicht zurückgelesen)*: Nichts vom gefundenen
   Schaden gehört zu ihr. Ob sich alle ihre Daten zurücklesen lassen, zeigt erst ihre
   Prüfung.
+- *Zurückgelesen und ganz, obwohl der Speicher dort beschädigt ist*: Jede ihrer Dateien
+  wurde wiederhergestellt und geprüft. Das Zurücklesen einer Kopie aus einem beschädigten
+  Repository liest sie ganz; so lange braucht es ihre Größe als freien Platz auf der Maschine.
 - *Umfang des Schadens unbekannt*: Der Schaden lässt restic nicht erkennen, welche Kopien
   er trifft.
 
@@ -335,8 +338,18 @@ Eine Benachrichtigung nennt die Anwendungen, und die Seiten zur Wiederherstellun
 eine betroffene Kopie oder eine mit unbekanntem Umfang nicht mit. Andere Speicherorte sind
 nicht betroffen.
 
-1. **Der einfache Weg:** Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu
-   und mache ihn zum Backup-Ziel. Das neueste Backup jeder Anwendung wird dorthin geschickt.
+1. **Der einfache Weg:** Drücke unter **Einstellungen → Speicher** bei diesem Speicherort
+   **Neuen Ordner beginnen** und gib den Auftrag frei. OpsTend legt im beschädigten Ordner
+   einen neuen an, der nach dem Tag benannt ist, setzt ihn bei den Backup-Zielen an dessen
+   Stelle, kopiert seinen eigenen Zustand sofort dorthin und schickt das neueste Backup
+   jeder Anwendung erneut. Der Auftrag sagt, wie viel das ungefähr ist; bis du den alten
+   Speicherort entfernst, belegen beide beim Anbieter Platz. Der alte Speicherort bekommt
+   keine neue Kopie und keine Erinnerung mehr; was dort liegt, lässt sich weiter
+   zurückholen. Beim Entfernen steht, welche Kopien es nur dort gibt. Der neue Ordner
+   liegt im alten: Lösche beim Anbieter nie den ganzen alten Ordner, sonst sind auch die
+   neuen Kopien weg. Auftrag und Entfernen nennen den neuen Ordner. Bei Internxt,
+   oder wenn der Anbieter keinen weiteren Ordner zulässt, füge selbst einen neuen
+   Speicherort hinzu und mache ihn zum Backup-Ziel.
 2. **Nur wenn du eine ältere Kopie brauchst, die es sonst nirgends gibt,** repariere das
    beschädigte Repository mit restic und dem Repository-Passwort. Der erste Befehl nennt
    die beschädigten Dateien (nimm die vollständige ID, die er ausgibt):

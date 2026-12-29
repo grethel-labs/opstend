@@ -1,0 +1,116 @@
+{
+ "Finished years of the log are kept only here: {years}.": {
+  "de": "Nur hier liegen abgeschlossene Jahre des Protokolls: {years}.",
+  "es": "Solo aquí están estos años cerrados del registro: {years}.",
+  "fr": "Ces années closes du journal ne sont conservées qu'ici : {years}.",
+  "it": "Solo qui si trovano questi anni chiusi del registro: {years}."
+ },
+ "Internxt keeps one sign-in for one storage location, so no second folder can be added beside it. Add a new storage location yourself and put it in place of this one in the backup targets.": {
+  "de": "Internxt hält eine Anmeldung für einen Speicherort, daher kann daneben kein zweiter Ordner angelegt werden. Füge selbst einen neuen Speicherort hinzu und setze ihn bei den Backup-Zielen an diese Stelle.",
+  "es": "Internxt mantiene un inicio de sesión para un solo lugar de almacenamiento, así que no se puede añadir una segunda carpeta al lado. Añade tú un lugar nuevo y ponlo en lugar de este entre los destinos de copia.",
+  "fr": "Internxt garde une seule connexion pour un seul emplacement, aucun second dossier ne peut donc être ajouté à côté. Ajoutez vous-même un nouvel emplacement et mettez-le à la place de celui-ci parmi les cibles de sauvegarde.",
+  "it": "Internxt mantiene un accesso per una sola posizione di archiviazione, quindi non si può aggiungere una seconda cartella accanto. Aggiungi tu una nuova posizione e mettila al posto di questa tra le destinazioni dei backup."
+ },
+ "Nothing damaged was found in this storage.": {
+  "de": "In diesem Speicher wurde nichts Beschädigtes gefunden.",
+  "es": "No se ha encontrado nada dañado en este almacenamiento.",
+  "fr": "Rien d'endommagé n'a été trouvé dans ce stockage.",
+  "it": "In questa archiviazione non è stato trovato nulla di danneggiato."
+ },
+ "Nothing was changed. Add a storage location with another folder yourself and put it in place of this one in the backup targets.": {
+  "de": "Nichts wurde geändert. Füge selbst einen Speicherort mit einem anderen Ordner hinzu und setze ihn bei den Backup-Zielen an diese Stelle.",
+  "es": "No se ha cambiado nada. Añade tú un lugar de almacenamiento con otra carpeta y ponlo en lugar de este entre los destinos de copia.",
+  "fr": "Rien n'a été modifié. Ajoutez vous-même un emplacement avec un autre dossier et mettez-le à la place de celui-ci parmi les cibles de sauvegarde.",
+  "it": "Non è stato modificato nulla. Aggiungi tu una posizione di archiviazione con un'altra cartella e mettila al posto di questa tra le destinazioni dei backup."
+ },
+ "Only here, of the copies outside the fleet: {names}.": {
+  "de": "Nur hier liegen außerhalb der Flotte Kopien von: {names}.",
+  "es": "Solo aquí hay copias fuera de la flota de: {names}.",
+  "fr": "Les copies hors de la flotte n'existent qu'ici pour : {names}.",
+  "it": "Solo qui ci sono copie fuori dalla flotta di: {names}."
+ },
+ "OpsTend makes no copy of its own state yet: set up a recovery code.": {
+  "de": "OpsTend macht noch keine Kopie seines eigenen Zustands: richte einen Wiederherstellungs-Code ein.",
+  "es": "OpsTend aún no hace copia de su propio estado: configura un código de recuperación.",
+  "fr": "OpsTend ne fait pas encore de copie de son propre état : configurez un code de récupération.",
+  "it": "OpsTend non fa ancora una copia del proprio stato: configura un codice di recupero."
+ },
+ "OpsTend's own state is already copied there.": {
+  "de": "OpsTends eigener Zustand ist schon dorthin kopiert.",
+  "es": "El estado propio de OpsTend ya está copiado allí.",
+  "fr": "L'état propre d'OpsTend y est déjà copié.",
+  "it": "Lo stato di OpsTend è già copiato lì."
+ },
+ "OpsTend's own state is not there yet, it is tried again: {error}": {
+  "de": "OpsTends eigener Zustand ist noch nicht dort, es wird erneut versucht: {error}",
+  "es": "El estado propio de OpsTend aún no está allí, se vuelve a intentar: {error}",
+  "fr": "L'état propre d'OpsTend n'y est pas encore, un nouvel essai suivra : {error}",
+  "it": "Lo stato di OpsTend non è ancora lì, si riprova: {error}"
+ },
+ "Read back and whole, although the storage there is damaged": {
+  "de": "Zurückgelesen und ganz, obwohl der Speicher dort beschädigt ist",
+  "es": "Releída y entera, aunque el almacenamiento de allí está dañado",
+  "fr": "Relue et entière, bien que le stockage y soit endommagé",
+  "it": "Riletta e intera, anche se l'archiviazione lì è danneggiata"
+ },
+ "Replaced on {date}, for reading only: no new copy goes here. What is here can still be brought back.": {
+  "de": "Abgelöst am {date}, nur zum Lesen: hierher geht keine neue Kopie. Was hier liegt, lässt sich weiter zurückholen.",
+  "es": "Sustituido el {date}, solo para lectura: aquí no llega ninguna copia nueva. Lo que hay aquí se puede seguir recuperando.",
+  "fr": "Remplacé le {date}, en lecture seule : aucune nouvelle copie n'arrive ici. Ce qui s'y trouve peut toujours être rapatrié.",
+  "it": "Sostituito il {date}, in sola lettura: qui non arrivano nuove copie. Quello che c'è si può ancora recuperare."
+ },
+ "Start a new folder": {
+  "de": "Neuen Ordner beginnen",
+  "es": "Empezar una carpeta nueva",
+  "fr": "Commencer un nouveau dossier",
+  "it": "Inizia una nuova cartella"
+ },
+ "Start a new folder on the storage {name} for the copies and keep the damaged one for reading only. About {size} are copied there again; until you remove the old one, both take room at the provider.": {
+  "de": "Im Speicher {name} einen neuen Ordner für die Kopien beginnen und den beschädigten nur zum Lesen behalten. Etwa {size} werden erneut dorthin kopiert; bis du den alten entfernst, belegen beide beim Anbieter Platz.",
+  "es": "Empezar en el almacenamiento {name} una carpeta nueva para las copias y conservar la dañada solo para lectura. Unos {size} se copian allí de nuevo; hasta que quites la antigua, las dos ocupan espacio en el proveedor.",
+  "fr": "Commencer sur le stockage {name} un nouveau dossier pour les copies et garder l'endommagé en lecture seule. Environ {size} y sont recopiés ; tant que vous n'avez pas retiré l'ancien, les deux occupent de la place chez le fournisseur.",
+  "it": "Iniziare nell'archiviazione {name} una nuova cartella per le copie e tenere quella danneggiata in sola lettura. Circa {size} vengono copiati di nuovo lì; finché non rimuovi quella vecchia, entrambe occupano spazio presso il fornitore."
+ },
+ "The copy in {place} is damaged and cannot be read back whole. Other backups kept there may be damaged too; other storage locations are not affected. “Start a new folder” on that location, under Settings → Storage, starts anew there. By hand it works too: add an empty folder or bucket as a new storage location, or repair this repository with restic, then check again. The steps are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Die Kopie in {place} ist beschädigt und lässt sich nicht ganz zurücklesen. Andere dort liegende Backups können ebenfalls beschädigt sein; andere Speicherorte sind nicht betroffen. „Neuen Ordner beginnen“ bei diesem Speicherort, unter Einstellungen → Speicher, fängt dort neu an. Von Hand geht es auch: Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu oder repariere dieses Repository mit restic und prüfe dann erneut. Die Schritte stehen in der Dokumentation unter Backups, „Eine beschädigte Kopie“.",
+  "es": "La copia en {place} está dañada y no se puede leer entera. Otras copias guardadas allí también pueden estar dañadas; los demás lugares de almacenamiento no se ven afectados. «Empezar una carpeta nueva» en ese lugar, en Ajustes → Almacenamiento, empieza de nuevo allí. A mano también funciona: añade una carpeta o un bucket vacíos como nuevo lugar de almacenamiento, o repara este repositorio con restic y vuelve a comprobar. Los pasos están en la documentación, en Copias de seguridad, «Una copia dañada».",
+  "fr": "La copie dans {place} est endommagée et ne peut pas être relue en entier. D'autres sauvegardes qui s'y trouvent peuvent aussi l'être ; les autres emplacements de stockage ne sont pas concernés. « Commencer un nouveau dossier » sur cet emplacement, sous Réglages → Stockage, y repart à neuf. À la main, c'est possible aussi : ajoutez un dossier ou un bucket vide comme nouvel emplacement de stockage, ou réparez ce dépôt avec restic, puis vérifiez à nouveau. Les étapes sont dans la documentation, sous Sauvegardes, « Une copie endommagée ».",
+  "it": "La copia in {place} è danneggiata e non si può rileggere per intero. Anche altri backup tenuti lì possono essere danneggiati; le altre posizioni di archiviazione non sono interessate. «Inizia una nuova cartella» su quella posizione, in Impostazioni → Archiviazione, ricomincia lì. Funziona anche a mano: aggiungi una cartella o un bucket vuoti come nuova posizione di archiviazione, oppure ripara questo repository con restic e controlla di nuovo. I passaggi sono nella documentazione, in Backup, «Una copia danneggiata»."
+ },
+ "The new folder could not be used: {reason}": {
+  "de": "Der neue Ordner ließ sich nicht nutzen: {reason}",
+  "es": "No se pudo usar la carpeta nueva: {reason}",
+  "fr": "Le nouveau dossier n'a pas pu être utilisé : {reason}",
+  "it": "Non è stato possibile usare la nuova cartella: {reason}"
+ },
+ "The new folder holds copies already.": {
+  "de": "Im neuen Ordner liegen schon Kopien.",
+  "es": "La carpeta nueva ya contiene copias.",
+  "fr": "Le nouveau dossier contient déjà des copies.",
+  "it": "La nuova cartella contiene già delle copie."
+ },
+ "The new folder {name} lies inside the old one. Do not delete the whole old folder at the provider, or the new copies are gone too.": {
+  "de": "Der neue Ordner {name} liegt IM alten. Lösche beim Anbieter nicht den ganzen alten Ordner, sonst sind auch die neuen Kopien weg.",
+  "es": "La carpeta nueva {name} está DENTRO de la antigua. No borres en el proveedor toda la carpeta antigua, o las copias nuevas también se perderán.",
+  "fr": "Le nouveau dossier {name} se trouve DANS l'ancien. Ne supprimez pas tout l'ancien dossier chez le fournisseur, sinon les nouvelles copies disparaissent aussi.",
+  "it": "La nuova cartella {name} si trova DENTRO quella vecchia. Non cancellare presso il fornitore tutta la vecchia cartella, altrimenti si perdono anche le nuove copie."
+ },
+ "This copy was read back whole and is sound, although the storage in {place} is damaged.": {
+  "de": "Diese Kopie wurde ganz gelesen und ist in Ordnung, obwohl der Speicher in {place} beschädigt ist.",
+  "es": "Esta copia se leyó entera y está bien, aunque el almacenamiento en {place} está dañado.",
+  "fr": "Cette copie a été lue en entier et est intacte, bien que le stockage dans {place} soit endommagé.",
+  "it": "Questa copia è stata letta per intero ed è integra, anche se l'archiviazione in {place} è danneggiata."
+ },
+ "This storage is already replaced and for reading only.": {
+  "de": "Dieser Speicher ist bereits abgelöst und nur zum Lesen.",
+  "es": "Este almacenamiento ya está sustituido y es solo para lectura.",
+  "fr": "Ce stockage est déjà remplacé et en lecture seule.",
+  "it": "Questa archiviazione è già stata sostituita ed è in sola lettura."
+ },
+ "This storage is not a backup target, so there is nothing to replace.": {
+  "de": "Dieser Speicher ist kein Backup-Ziel, es gibt also nichts zu ersetzen.",
+  "es": "Este almacenamiento no es un destino de copia, así que no hay nada que sustituir.",
+  "fr": "Ce stockage n'est pas une cible de sauvegarde, il n'y a donc rien à remplacer.",
+  "it": "Questa archiviazione non è una destinazione dei backup, quindi non c'è nulla da sostituire."
+ }
+}

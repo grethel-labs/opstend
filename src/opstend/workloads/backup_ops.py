@@ -1529,6 +1529,8 @@ class BackupOps:
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
         loc = self.location(location_id)
+        if self.store.get(locations.SUPERSEDED, loc.id):
+            raise RuntimeError(tr("This storage is already replaced and for reading only."))
         if state_only:
             # OpsTend's own copy is on every node: the machine keeping this backup goes
             # first, and another one sends it when that one is lost or has not got it yet.
@@ -1814,7 +1816,7 @@ class BackupOps:
                 if getattr(exc, "kind", "") == "lacking":
                     sent["damage"] = "affected"
             else:
-                damage = None
+                damage = done.get("store_damaged")
                 self._mark_verified(sent, done)
             await self._keep_check(backup_id, loc.id, sent)
             if damage is not None:
@@ -1829,7 +1831,10 @@ class BackupOps:
                 tr("The copy outside the fleet did not pass: {reason}", reason="; ".join(problems))
             )
         verified = state if state_only else done
-        return {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+        said = {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+        if done.get("store_damaged") is not None:  # read whole although the storage is not
+            said["damaged_place"] = locations.shown_name(self.store, loc)
+        return said
 
     async def _keep_check(self, backup_id: str, location_id: str, sent: dict[str, Any]) -> None:
         """What a check found holds for every record of the same copy: one fetched back
@@ -1859,6 +1864,8 @@ class BackupOps:
         }
         sent.pop("verify_failed", None)
         sent.pop("damage", None)
+        if done.get("store_damaged") is not None:  # this copy was read whole all the same
+            sent["damage"] = "read"
 
     async def verify_state_outside(
         self, runner: Any, loc: Location, *, force: bool = False
@@ -1926,13 +1933,28 @@ class BackupOps:
         return joined([said, other], " ")
 
     def _damaged_text(self, loc: Location) -> str:
+        place = locations.shown_name(self.store, loc)
+        if (
+            loc.kind != "internxt"
+            and not self.store.get(locations.SUPERSEDED, loc.id)
+            and any(t.location == loc.id for t in locations.rules(self.store).backup_targets)
+        ):  # where the page offers it (`superseded.refused`)
+            return tr(
+                "The copy in {place} is damaged and cannot be read back whole. Other backups "
+                "kept there may be damaged too; other storage locations are not affected. "
+                "“Start a new folder” on that location, under Settings → Storage, starts anew "
+                "there. By hand it works too: add an empty folder or bucket as a new storage "
+                "location, or repair this repository with restic, then check again. The steps "
+                "are in the documentation under Backups, “A damaged copy”.",
+                place=place,
+            )
         return tr(
             "The copy in {place} is damaged and cannot be read back whole. Other backups "
             "kept there may be damaged too; other storage locations are not affected. Add an "
             "empty folder or bucket as a new storage location, or repair this repository with "
             "restic, then check again. The steps are in the documentation under Backups, "
             "“A damaged copy”.",
-            place=locations.shown_name(self.store, loc),
+            place=place,
         )
 
     async def fetch_outside(

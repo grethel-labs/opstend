@@ -34,6 +34,7 @@ export const KINDS: [Kind, string][] = [["s3", "S3"], ["sftp", "SFTP"], ["webdav
 /** What a damaged repository means for one copy in it, in words; "" if nothing is known. */
 export function damageWords(t: ReturnType<typeof useT>, damage?: string | null): string {
   if (damage === "affected") return t("Affected by the damage there");
+  if (damage === "read") return t("Read back and whole, although the storage there is damaged");
   if (damage === "untouched") return t("Not touched by the damage found (not read back)");
   if (damage === "unknown") return t("Extent of the damage unknown");
   return "";
@@ -44,6 +45,7 @@ export type Checked = { ok?: boolean; at?: string; reachable_from?: string[]; er
 export type Location = {
   id: string; name: string; kind: Kind; target: Partial<Target>; where: string; use: string; append_only: boolean;
   own_repository_key: boolean; needs_sign_in: boolean; checked: Checked; created_at: string;
+  replaced_on: string | null; start_new: { refused: string | null } | null; only_there: string[]; inside: string[]; only_there_years: number[];
 };
 export type BackupTarget = { location: string; keep: Keep };
 export type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string }; damage?: string | null };

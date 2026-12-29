@@ -119,6 +119,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `POST /api/storage/locations` | admin (web app only) | Test a new location from every machine of yours and keep it if one reaches it |
 | `PUT /api/storage/locations/{location_id}` | admin (web app only) | Change a location and test it again |
 | `DELETE /api/storage/locations/{location_id}` | admin (web app only) | Remove a location and its secrets |
+| `POST /api/storage/locations/{location_id}/start-new` | admin | Prepare a new folder for a damaged storage: it takes the copies from then on, and the damaged one stays for reading only |
 | `POST /api/storage/locations/{location_id}/check` | admin (web app only) | Test a location now from every machine of yours; the answer is what each machine saw and, where the storage can tell, how much room is left |
 | `POST /api/storage/locations/{location_id}/sign-in` | admin (web app only) | Sign in to an Internxt location again (after a password change or when it asked for a two-factor code) |
 | `PUT /api/storage/rules` | admin | Say which locations every backup is copied to (in this order) and how many copies each keeps |
@@ -2599,6 +2600,18 @@ Body (`Confirmed`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `your_password` | string |  |  |
+
+### `POST /api/storage/locations/{location_id}/start-new`
+
+Prepare a new folder for a damaged storage: it takes the copies from then on,
+and the damaged one stays for reading only. Nothing happens before the job is
+approved.
+
+Role: **admin**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `location_id` | path | string | yes |
 
 ### `POST /api/storage/locations/{location_id}/check`
 

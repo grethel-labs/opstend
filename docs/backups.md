@@ -313,14 +313,26 @@ what that means for it, on the application's page and under **Settings → Stora
   affected as soon as it is sent is reported as failed.
 - *Not touched by the damage found (not read back)*: none of the damage found is part of
   it. Whether all its data reads back is only known once it is checked.
+- *Read back and whole, although the storage there is damaged*: every file of it was
+  restored and checked. Reading a copy back in a damaged repository reads all of that copy,
+  which takes its size in free room on the machine meanwhile.
 - *Extent of the damage unknown*: the damage does not let restic tell which copies it
   touches.
 
 A notification names the applications, and the recovery pages do not count an affected
 copy or one of unknown extent. Other storage locations are not affected.
 
-1. **The simple way:** add an empty folder or bucket as a new storage location and make it
-   a backup target. The newest backup of each application is sent there.
+1. **The simple way:** press **Start a new folder** on that location under **Settings →
+   Storage** and approve the job. OpsTend makes a folder named after the day inside the
+   damaged one, puts it in that one's place in the backup targets, copies its own state
+   there at once and sends the newest backup of each application again. The job says
+   about how much that is; until you remove the old location, both take room at the
+   provider. The old location gets no new copy and no more reminders; what is there can
+   still be brought back. Removing it says which copies exist only there. The new folder lies
+   inside the old one: never delete the whole old folder at the provider, or the new copies
+   are gone too. The job and the removal name the new folder.
+   For Internxt, or where the provider allows no further folder, add a new storage location
+   yourself and make it the backup target.
 2. **Only if you need an older copy that exists nowhere else,** repair the damaged
    repository with restic and the repository password. The first command names the damaged
    files (use the full ID it prints):

@@ -1226,7 +1226,8 @@ class Reaching(Machine):
             code, out = self.answers[asked["op"]].pop(0)
         else:
             code, out = 0, {"snapshot": "ab12" * 16, "added_bytes": 5, "name": STATE}
-        return Result(argv, code, json.dumps(out) + "\n", "the storage refused" if code else "")
+        said = out.get("said", "the storage refused") if code else ""
+        return Result(argv, code, json.dumps(out) + "\n", said)
 
 
 async def storage_lab(*places, keep=None, **answers):

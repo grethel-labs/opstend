@@ -9,14 +9,17 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import Field
 
+from opstend import actions
 from opstend.api import settings_index_api
 from opstend.api.asking import in_person
 from opstend.api.auth import Session, Sessions
 from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
+from opstend.core.jobs import Job, Step
 from opstend.core.models import Model
+from opstend.core.policy import Category
 from opstend.i18n import said, tr
-from opstend.workloads import locations, thinning
+from opstend.workloads import locations, superseded, thinning
 from opstend.workloads.backups import KIND, data_volumes, good_record
 from opstend.workloads.models import Environment, Workload
 
@@ -94,6 +97,7 @@ async def forget(rt: Runtime, loc: locations.Location) -> None:
         await rt.write({"op": "delete", "kind": "secret", "id": sid})
     await rt.write({"op": "delete", "kind": locations.SIGN_IN, "id": loc.id})
     await rt.write({"op": "delete", "kind": locations.LANE, "id": loc.id})
+    await rt.write({"op": "delete", "kind": locations.SUPERSEDED, "id": loc.id})
     await rt.write({"op": "delete", "kind": locations.KIND, "id": loc.id})
 
 
@@ -123,6 +127,7 @@ def routes(
             "use": loc.use,
             "append_only": loc.append_only,
             "own_repository_key": "password" in loc.secrets,
+            **superseded.shown(rt.store, loc),
             "needs_sign_in": rt.store.get(locations.SIGN_IN, loc.id) is not None,
             "checked": loc.checked,
             "created_at": loc.created_at.isoformat(),
@@ -265,6 +270,28 @@ def routes(
             s.user, "storage.remove", "cluster", detail={"where": locations.describe(loc)}
         )
         return overview()
+
+    @app.post("/api/storage/locations/{location_id}/start-new", tags=["Backups outside the fleet"])
+    async def start_new(location_id: str, s: Session = Depends(admin)) -> Any:
+        """Prepare a new folder for a damaged storage: it takes the copies from then on,
+        and the damaged one stays for reading only. Nothing happens before the job is
+        approved.
+        """
+        loc = location_or_404(location_id)
+        if why := superseded.refused(rt.store, loc):
+            raise HTTPException(409, why)
+        step = Step(action="storage.start_new", params={"location": loc.id})
+        _category, title = actions.descriptions(rt.store)[step.action]
+        job = Job(
+            title=str(title(step.params)),
+            category=Category.BACKUP,
+            target=f"storage/{loc.id}",
+            steps=[step],
+            requested_by=s.user,
+        )
+        from opstend.api.app import dump
+
+        return dump(await rt.engine.preview(job))
 
     @app.post("/api/storage/locations/{location_id}/check", tags=["Backups outside the fleet"])
     async def check(location_id: str, s: Session = Depends(interactive)) -> dict[str, Any]:

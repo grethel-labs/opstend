@@ -738,7 +738,7 @@ class AuditYears(Group):
 
     def settings(self, rt: Runtime, subject: str, doc: Doc) -> list[Setting]:
         places = [(loc.id, loc.name) for loc in locations.list_locations(rt.store)
-                  if loc.use == "backup"]  # fmt: skip
+                  if loc.use == "backup" and not rt.store.get(locations.SUPERSEDED, loc.id)]  # fmt: skip
         return [Setting("audit/archive-to", tr("Move finished years of the audit log to"),
                         Kind.CHOICE, ("location",),
                         tr("Off: every entry stays on its controller. With a storage location, OpsTend writes each finished year into a file there, reads it back, and only then removes those entries here."),
@@ -755,6 +755,8 @@ class AuditYears(Group):
         loc = locations.get(rt.store, wanted) if wanted else None
         if wanted and (loc is None or loc.use != "backup"):
             raise Refused(tr("This storage location does not exist."))
+        if wanted and rt.store.get(locations.SUPERSEDED, wanted):
+            raise Refused(tr("This storage is already replaced and for reading only."))
         return {"location": wanted}
 
     def remarks(self, rt: Runtime, c: Change) -> list[str]:

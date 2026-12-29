@@ -2739,6 +2739,12 @@
     "your_password"
    ]
   },
+  "POST /api/storage/locations/{location_id}/start-new": {
+   "required": [
+    "path:location_id"
+   ],
+   "body": []
+  },
   "POST /api/subscriptions/agreements/{ident}": {
    "required": [
     "path:ident",

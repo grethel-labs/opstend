@@ -323,14 +323,26 @@ cada copia de allí dice lo que significa para ella, en la página de la aplicac
   al enviarse se notifica como fallida.
 - *No tocada por el daño encontrado (no releída)*: nada del daño encontrado forma parte de
   ella. Solo su comprobación dice si todos sus datos se pueden leer.
+- *Releída y entera, aunque el almacenamiento de allí está dañado*: se restauraron y
+  comprobaron todos sus archivos. Releer una copia de un repositorio dañado la lee entera;
+  mientras tanto necesita su tamaño en espacio libre en la máquina.
 - *Alcance del daño desconocido*: el daño no permite a restic decir a qué copias afecta.
 
 Una notificación nombra las aplicaciones, y las páginas de recuperación no cuentan una
 copia afectada ni una de alcance desconocido. Los demás lugares no se ven afectados.
 
-1. **La vía sencilla:** añade una carpeta o un bucket vacíos como nuevo lugar de
-   almacenamiento y conviértelo en destino de copias. La copia más reciente de cada
-   aplicación se envía allí.
+1. **La vía sencilla:** en **Ajustes → Almacenamiento**, pulsa **Empezar una carpeta
+   nueva** en ese lugar y aprueba el trabajo. OpsTend crea dentro de la carpeta dañada una
+   carpeta con el nombre del día, la pone en su lugar entre los destinos de copia, copia
+   allí enseguida su propio estado y vuelve a enviar la copia más reciente de cada
+   aplicación. El trabajo dice aproximadamente cuánto es; hasta que quites el lugar
+   antiguo, los dos ocupan espacio en el proveedor. El lugar antiguo ya no recibe copias ni
+   recordatorios; lo que hay allí se puede seguir recuperando. Al quitarlo se indica qué
+   copias existen solo allí. La carpeta nueva está
+   dentro de la antigua: no borres nunca en el proveedor toda la carpeta antigua, o las
+   copias nuevas también se perderán. El trabajo y la eliminación nombran la carpeta nueva.
+   Para Internxt, o si el proveedor no permite otra carpeta,
+   añade tú un lugar nuevo y conviértelo en el destino de copias.
 2. **Solo si necesitas una copia antigua que no está en ningún otro sitio,** repara el
    repositorio dañado con restic y la contraseña del repositorio. La primera orden nombra
    los archivos dañados (usa el ID completo que muestra):
