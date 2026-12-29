@@ -78,6 +78,7 @@
       "PUT /api/publications/{}/paths",
       "PUT /api/publications/{}/sign-in",
       "PUT /api/publications/{}/target-certificate",
+      "POST /api/storage/locations/{}/start-new",
       "PUT /api/storage/rules",
       "PUT /api/subscriptions/vault",
       "PUT /api/vulnerability-data/external",
