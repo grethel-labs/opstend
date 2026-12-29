@@ -11,6 +11,12 @@
   "fr": "On ne sait pas combien de mémoire y est libre.",
   "it": "Non si sa quanta memoria sia libera lì."
  },
+ "Nothing is started by itself: it waits for your approval": {
+  "de": "Nichts wird von selbst gestartet: Es wartet auf deine Freigabe",
+  "es": "Nada se inicia solo: espera tu aprobación",
+  "fr": "Rien ne démarre tout seul : cela attend votre approbation",
+  "it": "Nulla parte da solo: attende la tua approvazione"
+ },
  "Nothing was started: how much memory is free there could not be measured. Start it all the same from the job if you want to.": {
   "de": "Nichts wurde gestartet: Wie viel Speicher dort frei ist, ließ sich nicht messen. Starte es trotzdem vom Job aus, wenn du willst.",
   "es": "No se inició nada: no se pudo medir cuánta memoria hay libre allí. Inícialo de todos modos desde el trabajo si quieres.",

@@ -77,6 +77,7 @@ def test_each_thing_that_stands_is_offered_to_a_person(monkeypatch: pytest.Monke
     found = offered(rt, monkeypatch)
     assert [f["target"] for f in found] == ["guest/directory", "guest/web"]
     assert all(f["ask"] for f in found)
+    assert all(f["category"] == "power" and "started by itself" in str(f["rule"]) for f in found)
     (step,) = found[0]["steps"]
     assert (step.action, step.params) == (
         "guest.power", {"action": "start", "fits": 4096, PERSON: True, "guest": "directory"},

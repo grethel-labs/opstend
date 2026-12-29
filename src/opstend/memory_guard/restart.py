@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend import i18n
 from opstend.core.jobs import PERSON, Job, JobState, Step, Untouched
+from opstend.core.policy import Category
 from opstend.i18n import tr
 from opstend.memory_guard import events, job
 from opstend.state import Fleet
@@ -211,6 +212,8 @@ async def wanted(rt: Runtime) -> list[dict[str, Any]]:
             continue  # a person said no
         item = {
             "target": thing["target"], "key": key, "ask": True,
+            "category": Category.POWER,
+            "rule": tr("Nothing is started by itself: it waits for your approval"),
             "title": tr("Start {name} again", name=thing["name"]),
         }  # fmt: skip
         said = cause(thing, names.get(thing["host"], thing["host"]))
