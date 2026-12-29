@@ -1,0 +1,32 @@
+{
+ "Most memory before it: {list}": {
+  "de": "Davor hielten am meisten Speicher: {list}",
+  "es": "Antes, lo que más memoria ocupaba: {list}",
+  "fr": "Avant, le plus de mémoire était occupé par : {list}",
+  "it": "Prima, occupavano più memoria: {list}"
+ },
+ "What held the memory before it is not known.": {
+  "de": "Was davor den Speicher hielt, ist nicht bekannt.",
+  "es": "No se sabe qué ocupaba la memoria antes.",
+  "fr": "On ne sait pas ce qui occupait la mémoire avant.",
+  "it": "Non si sa che cosa occupasse la memoria prima."
+ },
+ "{group} (+{grown} GB in {minutes} min)": {
+  "de": "{group} (+{grown} GB in {minutes} Min.)",
+  "es": "{group} (+{grown} GB en {minutes} min)",
+  "fr": "{group} (+{grown} Go en {minutes} min)",
+  "it": "{group} (+{grown} GB in {minutes} min)"
+ },
+ "{group} (+{grown} in {minutes} minute)": {
+  "de": "{group} (+{grown} in {minutes} Minute)",
+  "es": "{group} (+{grown} en {minutes} minuto)",
+  "fr": "{group} (+{grown} en {minutes} minute)",
+  "it": "{group} (+{grown} in {minutes} minuto)"
+ },
+ "{group} (+{grown} in {minutes} minutes)": {
+  "de": "{group} (+{grown} in {minutes} Minuten)",
+  "es": "{group} (+{grown} en {minutes} minutos)",
+  "fr": "{group} (+{grown} en {minutes} minutes)",
+  "it": "{group} (+{grown} in {minutes} minuti)"
+ }
+}

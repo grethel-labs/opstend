@@ -85,6 +85,7 @@ def _told(doc: dict[str, Any], new: list[dict[str, Any]], now: float) -> list[di
     lines: list[dict[str, Any]] = []
     more = 0
     named = False
+    full: list[dict[str, Any]] = []
     # What a first look finds from days ago is kept and logged, not announced.
     newest = max((e["at"] for e in new), default=0)
     start = max(now - notify.RECENT.total_seconds(), newest - TOGETHER)
@@ -101,6 +102,7 @@ def _told(doc: dict[str, Any], new: list[dict[str, Any]], now: float) -> list[di
         recent = [e for e in found if e["at"] > start]
         if recent and not quiet:
             more += before["held"]
+            full += [e for e in recent if not e.get("limit")]
             named = named or not nameless
             for e in recent:
                 line = {"name": str(e.get("name") or ""), "limit": bool(e.get("limit"))}
@@ -117,6 +119,8 @@ def _told(doc: dict[str, Any], new: list[dict[str, Any]], now: float) -> list[di
     if lines:
         count = more + sum(not _cause(e).startswith("quiet:") and e["at"] > start for e in said)
         notice = {"at": int(now), "count": count, "more": more, "lines": lines[:5]}
+        if full:  # before the latest of them: who was large, or that nobody looked
+            notice["held"] = max(full, key=lambda e: e["at"]).get("held") or []
         doc["notices"] = [notice, *(doc.get("notices") or [])][:5]
     return said
 
@@ -183,11 +187,13 @@ def named(store: Any, host_id: str, found: list[Any] | None) -> list[Any] | None
     """What the page reads may have lost its name (the ranker forgets): take the kept one."""
     kept = (store.get(KIND, host_id) or {}).get("events") or []
     for event in found or []:
-        if event.get("name"):
-            continue
         for was in kept:
             if _same([(was.get("actor"), was.get("pid"), was["at"])], event):
-                event["name"], event["rss_mb"] = was.get("name") or "", was.get("rss_mb") or 0
+                if not event.get("name"):
+                    event["name"] = was.get("name") or ""
+                    event["rss_mb"] = was.get("rss_mb") or 0
+                if not event.get("held") and was.get("held"):
+                    event["held"] = was["held"]
                 break
     return found
 
@@ -223,6 +229,8 @@ def messages(
                 )
                 for line in notice["lines"]
             ]
+            if "held" in notice:
+                lines.append(_held(notice["held"], lang))
             if notice["more"]:
                 lines.append(
                     notify._in(
@@ -244,6 +252,22 @@ def messages(
                 title, "; ".join(lines), f"/hosts/{doc['id']}", urgent=False,
             ))  # fmt: skip
     return out
+
+
+def _held(held: list[dict[str, Any]], lang: str) -> str:
+    if not held:
+        return notify._in(lang, "What held the memory before it is not known.")
+    said = []
+    for h in held:
+        name = h["name"] or f"{h['kind']} {h['id']}"
+        text = f"{name} {h['mb'] / 1024:.1f} GB"
+        if (h.get("grew_mb") or 0) >= 512:
+            text = notify._in(
+                lang, "{group} (+{grown} GB in {minutes} min)", group=text,
+                grown=f"{h['grew_mb'] / 1024:.1f}", minutes=h["minutes"],
+            )  # fmt: skip
+        said.append(text)
+    return notify._in(lang, "Most memory before it: {list}", list=", ".join(said))
 
 
 def _shown(line: dict[str, Any], lang: str) -> str:

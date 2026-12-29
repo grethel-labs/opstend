@@ -191,7 +191,9 @@ def _classes(config: object, root: Path) -> dict[str, Any]:
     if new["services"] != now["services"] or not set(values) <= set(order.ADJ.values()):
         raise ValueError("settings: more than classes would change")
     _write(root / CONFIG, json.dumps(new))
-    return {"refused": ""}
+    # The ranker on the host is OpsTend's own copy: it follows the installed version.
+    _write(root / RANKER, Path(rank.__file__).read_text())
+    return {"refused": "", "ranker": rank.own_sum()}
 
 
 def _approved(levels: object) -> tuple[int, int] | None:

@@ -299,7 +299,9 @@ and does not design it a second time:
   unit; the ranker keeps a small list of what could be ended next, so an event can say what it
   belonged to. earlyoom's line also carries the command line, unchanged (a line break in it
   starts another entry of the unit), so a name is taken only where that list has the process
-  under the same number and name. The controller asks only for events since it last heard
+  under the same number and name. The ranker also notes the largest groups with their own
+  memory (no page cache) and graphics memory taken from the system, so the message and the page
+  name who held the most just before an event, and how that grew in the hour before. The controller asks only for events since it last heard
   (`memory-facts --events`, no process is read), and tells about one application at most once in
   six hours;
 - the **link** from a stopped guest or application to that event, so that "the Directory does

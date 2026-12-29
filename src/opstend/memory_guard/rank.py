@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -32,6 +33,12 @@ NEVER = -1000
 # How long and how many processes are remembered for the events.
 SEEN_FOR, SEEN_MOST = 3600, 200
 MOST_PROCESSES = 100_000
+# What held the memory: every run of the last minutes, then one per five minutes, so an
+# event can say who was large just before it and how that one grew.
+HELD_EVERY_RUN, HELD_STEP, HELD_FOR = 900, 300, 4500
+HELD_MOST, HELD_LEAST = 40, 64 << 20
+# Graphics memory is looked for only where this much of the system's is taken by it.
+GTT_LEAST = 256 << 20
 # One off the design's -900 and -950: a process that carries one of these outside what gets
 # it can only have inherited it from there.
 BASE = -899
@@ -346,6 +353,11 @@ def cycle(
     return changed
 
 
+def own_sum() -> str:
+    """Which ranker this is: a host's copy follows the installed one."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+
 def values(root: Path = Path("/")) -> dict[str, int]:
     return {folder.name: now for folder, _, now in _processes(root)}
 
@@ -419,6 +431,8 @@ def _rank(
         return len(writes)
     with contextlib.suppress(OSError):  # an event then says less, the order stays
         _keep_seen(before.with_name("seen.json"), root, alive)
+    with contextlib.suppress(OSError):
+        hold(before.with_name("held.json"), root, int(time.time()), run)
     if not writes:
         return 0
     # Noted before it is written: a stop in between leaves nothing without its way back.
@@ -465,6 +479,105 @@ def _keep_seen(path: Path, root: Path, alive: list[tuple[Path, dict[str, Any]]])
     part = path.with_suffix(".part")
     with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
         json.dump(kept, f)
+    os.replace(part, path)
+
+
+def _graphics(folder: Path, seen: set[str]) -> tuple[int, int]:
+    """(taken from the system, on the card) in bytes, as the driver says per open device."""
+    taken = card = 0
+    try:
+        open_files = list((folder / "fd").iterdir())[:256]
+    except OSError:
+        return 0, 0
+    for entry in open_files:
+        try:
+            if not os.readlink(entry).startswith("/dev/dri/"):
+                continue
+        except OSError:
+            continue
+        said = dict(
+            re.findall(r"^(drm-[\w-]+):\s+(\d+)", _read(folder / "fdinfo" / entry.name), re.M)
+        )
+        client = said.get("drm-client-id")
+        if client is None or client in seen:
+            continue
+        seen.add(client)
+        taken += 1024 * int(said.get("drm-resident-gtt", said.get("drm-memory-gtt", 0)))
+        card += 1024 * int(said.get("drm-resident-vram", said.get("drm-memory-vram", 0)))
+    return taken, card
+
+
+def _own_memory(folder: Path) -> int:
+    """Without the page cache: the kernel gives that back before it ends anything."""
+    found = re.findall(r"^(?:anon|shmem) (\d+)$", _read(folder / "memory.stat"), re.MULTILINE)
+    return sum(map(int, found))
+
+
+def held_runs(path: Path) -> list[dict[str, Any]]:
+    try:
+        return [r for r in json.loads(path.read_text())["runs"] if "at" in r and "groups" in r]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def hold(path: Path, root: Path, now: int, run: Run = _run) -> None:
+    """Notes the largest groups. A group is a guest, a container or a unit; sessions and
+    transient runs of one folder count together."""
+    drm = (root / "sys/class/drm").glob("renderD*/device/mem_info_gtt_used")
+    graphics = sum(int(t) for f in drm if (t := _read(f).strip()).isdigit()) > GTT_LEAST
+    groups: dict[str, list[Any]] = {}  # key: kind, id, name, bytes, bytes on the card
+    counted: set[str] = set()
+    clients: set[str] = set()
+    containers: dict[str, str] | None = None
+    for folder, cgroup, _ in _processes(root):
+        if len(cgroup) < 2:  # the kernel's own threads
+            continue
+        kind, ident, own = "other", "", cgroup
+        for name, pattern in GROUPS:
+            if found := pattern.search(cgroup):
+                kind, ident, own = name, found[1], cgroup[: found.end()]
+                break
+        key = kept_path(own) or own if kind == "other" else own
+        if key not in groups:
+            label = key.rsplit("/", 1)[-1]
+            if kind in ("vm", "lxc"):
+                label = _guest(root, kind, ident)[0]
+            elif kind == "container":
+                if containers is None:
+                    lines = (run(PODMAN) or "").splitlines()
+                    containers = dict(line.split(" ", 1) for line in lines if " " in line)
+                label, ident = containers.get(ident, ""), ident[:12]
+            elif kind == "service":
+                label = ident
+            groups[key] = [kind, ident, label[:60], 0, 0]
+        if own not in counted:
+            counted.add(own)
+            groups[key][3] += _own_memory(root / f"sys/fs/cgroup{own}")
+        if graphics:
+            taken, card = _graphics(folder, clients)
+            groups[key][3] += taken
+            groups[key][4] += card
+    largest = sorted(groups.items(), key=lambda g: -g[1][3])[:HELD_MOST]
+    this = {
+        "at": now,
+        "groups": [
+            [key, kind, ident, label, size >> 20, card >> 20]
+            for key, (kind, ident, label, size, card) in largest
+            if size >= HELD_LEAST
+        ],
+    }
+    keep, steps = [], set()
+    for old in held_runs(path):
+        age = now - old["at"]
+        step = old["at"] // HELD_STEP
+        if 0 < age <= HELD_EVERY_RUN:
+            keep.append(old)
+        elif HELD_EVERY_RUN < age <= HELD_FOR and step not in steps:
+            keep.append(old)
+            steps.add(step)
+    part = path.with_suffix(".part")
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump({"runs": [*keep, this]}, f)
     os.replace(part, path)
 
 

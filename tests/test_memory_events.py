@@ -228,3 +228,29 @@ def test_a_later_message_counts_what_happened_then_not_all_of_the_days_before() 
         event(2, NOW - 10, **{"class": "unknown"}), event(1, NOW - 86400, **{"class": "unknown"})
     )
     assert item.title.startswith("1 process was") and "p1" not in item.detail
+
+
+def test_the_message_names_what_held_the_memory_before() -> None:
+    held = [
+        {"kind": "vm", "id": "104", "name": "mail", "mb": 12288, "vram_mb": 0,
+         "grew_mb": 3072, "minutes": 55},
+        {"kind": "lxc", "id": "200", "name": "", "mb": 2048, "vram_mb": 0,
+         "grew_mb": 0, "minutes": 55},
+    ]  # fmt: skip
+    (message,) = told(event(1, held=held))
+    assert (
+        "Most memory before it: mail 12.0 GB (+3.0 GB in 55 min), lxc 200 2.0 GB" in message.detail
+    )
+    (message,) = told(event(1))
+    assert "What held the memory before it is not known." in message.detail
+    (message,) = told(event(1, limit=True))
+    assert "held the memory" not in message.detail and "Most memory" not in message.detail
+
+
+def test_a_fresh_look_keeps_what_was_known_to_have_held_it() -> None:
+    store = Store()
+    held = [{"kind": "vm", "id": "1", "name": "a", "mb": 1, "vram_mb": 0,
+             "grew_mb": None, "minutes": None}]  # fmt: skip
+    look(store, [event(1, held=held)])
+    (fresh,) = events.named(store, "linux:a", [event(1)]) or []
+    assert fresh["held"] == held

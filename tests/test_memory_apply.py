@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from opstend.memory_guard import apply, inspect
+from opstend.memory_guard import apply, inspect, rank
 
 CONFIG = {
     "format": 1,
@@ -165,3 +165,13 @@ def test_only_a_clear_no_switches_it_off(tmp_path: Path, request_: dict[str, Any
     with pytest.raises(ValueError):
         apply.apply(request_, root, Commands())
     assert apply.CONFIG in files(root)
+
+
+def test_the_ranker_on_the_host_follows_opstend(tmp_path: Path) -> None:
+    root, run = host(tmp_path), Commands()
+    config = {**CONFIG, "services": [["opstend", -949]]}
+    on(root, run, config)
+    (root / apply.RANKER).write_text("an earlier one")
+    answer = apply.apply(follow(config), root, run)
+    assert (root / apply.RANKER).read_text() == Path(rank.__file__).read_text()
+    assert answer["ranker"] == rank.own_sum()

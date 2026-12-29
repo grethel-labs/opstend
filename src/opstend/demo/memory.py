@@ -83,6 +83,32 @@ def facts(_host_id: str) -> dict[str, Any]:
         "left_out": {"groups": 42, "rss_mb": 2048},
         "guard": {"earlyoom": False, "oomd": False},
         "events": [
-            {"at": now - 3600, "pid": 312, "name": "cc1plus", "rss_mb": 2900, "limit": False}
+            {
+                "at": now - 3600,
+                "pid": 312,
+                "name": "cc1plus",
+                "rss_mb": 2900,
+                "limit": False,
+                "held": [
+                    {
+                        "kind": "vm",
+                        "id": "104",
+                        "name": "mail-server",
+                        "mb": 16384,
+                        "vram_mb": 0,
+                        "grew_mb": 0,
+                        "minutes": 55,
+                    },
+                    {
+                        "kind": "other",
+                        "id": "",
+                        "name": "session-*.scope",
+                        "mb": 14336,
+                        "vram_mb": 0,
+                        "grew_mb": 9216,
+                        "minutes": 55,
+                    },
+                ],
+            }
         ],
     }
