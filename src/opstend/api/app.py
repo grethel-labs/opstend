@@ -58,6 +58,7 @@ from opstend.api import (
     containers_api,
     core_move_api,
     deprecation,
+    diagnose_api,
     emergency_api,
     entry_api,
     guide_api,
@@ -1029,6 +1030,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     island_api.routes(app, rt, viewer, operator)
     core_move_api.routes(app, rt, viewer, admin)
     guide_api.routes(app, rt, viewer, admin)
+    diagnose_api.routes(app, rt, viewer)
 
     @app.get("/api/web-certificate", tags=["API tokens"])
     async def web_certificate(request: Request, _: Session = Depends(viewer)) -> dict[str, Any]:

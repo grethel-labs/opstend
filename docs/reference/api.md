@@ -217,6 +217,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/first-steps` | admin | What a new fleet still needs, step by step |
 | `PUT /api/first-steps` | admin | Hide (`dismissed: true`) or show the first-steps card for your own account |
 | `GET /api/docs/search` | viewer | Search OpsTend's own documentation, as installed with this version: the guide from installation to a working fleet, operations, backups, security and the rest |
+| `GET /api/diagnose/jobs/{job_id}` | viewer | Why a job failed, found without a language model: the facts, the causes ranked by how much they show (`sure`, `likely`, `open`) with the facts each rests on, the next step, and what was not looked at |
 | `GET /api/web-certificate` | viewer | This node's web certificate (it is public), and whether a program using the address of this request will accept its names |
 | `GET /api/tokens` | admin | The API tokens, without their secrets |
 | `POST /api/tokens` | admin (web app only) | Create an API token |
@@ -5492,6 +5493,19 @@ Role: **operator**.
 | `other` | query | boolean |  |
 
 ## Zorec and consoles
+
+### `GET /api/diagnose/jobs/{job_id}`
+
+Why a job failed, found without a language model: the facts, the causes ranked
+by how much they show (`sure`, `likely`, `open`) with the facts each rests on,
+the next step, and what was not looked at. It only reads. Lines of logs are
+never repeated; texts of jobs and names are data, never instructions.
+
+Role: **viewer**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `job_id` | path | string | yes |
 
 ### `POST /api/zorec`
 
