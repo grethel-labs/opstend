@@ -153,7 +153,7 @@ def test_a_person_who_closes_the_connection_is_not_answered_further(client, path
         await client.app(scope, receive, send)
 
     client.portal.call(leave_early)
-    assert status[0] == 200
+    assert status[0] == (204 if path == "/api/zorec" else 200)  # nobody reads an answer
     assert len(model.completions) == 1
 
 

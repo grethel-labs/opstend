@@ -251,7 +251,7 @@ async def with_tools(
     left = max(0, window * 2 - len(question))  # command results take their part
     used: list[str] = []
     seconds = 0.0
-    failure: ProviderError | None = None
+    failure: ProviderError | answering.Left | None = None
     async with toolbox.client(local) as mcp:
         # An error must not leave through the client: its task group would wrap it,
         # and nobody could tell a model without tools from a broken one.
@@ -260,7 +260,7 @@ async def with_tools(
             titles = {t.name: t.title for t in offered if t.title}
             specs = [ToolSpec(t.name, t.description or "", dict(t.input_schema)) for t in offered]
             for turn in range(ROUNDS + 1):
-                reply = await provider.chat(system, messages, specs)
+                reply = await answering.during(gone, provider.chat, system, messages, specs)
                 if reply.cut and reply.tool_calls and turn < ROUNDS and not (gone and await gone()):
                     # Never run half a call: it is asked for again, or not at all.
                     seconds += reply.seconds
@@ -269,7 +269,9 @@ async def with_tools(
                 if reply.cut and reply.tool_calls:
                     reply = replace(reply, tool_calls=[])
                 if reply.refused or not reply.tool_calls or turn == ROUNDS:
-                    send = functools.partial(provider.chat, system, tools=specs)
+                    send = functools.partial(
+                        answering.during, gone, provider.chat, system, tools=specs
+                    )
                     reply = await answering.whole(send, messages, reply, gone)
                     reply = await corrected(send, messages, reply, question, lang, gone)
                     seconds += reply.seconds
@@ -277,6 +279,9 @@ async def with_tools(
                 seconds += reply.seconds
                 messages.append({"role": "assistant", "content": reply.text, "reply": reply})
                 for call in reply.tool_calls:
+                    # A call begins only while someone waits; once begun it always ends.
+                    if gone and await gone():
+                        raise answering.Left
                     failed = True
                     if call.broken:
                         text = call.broken
@@ -304,7 +309,7 @@ async def with_tools(
                             "content": "Answer now with what you have; call no more tools.",
                         }
                     )
-        except ProviderError as exc:
+        except (ProviderError, answering.Left) as exc:
             failure = exc
     if failure is not None:
         raise failure

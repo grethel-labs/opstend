@@ -1095,8 +1095,8 @@ class Zorec:
                 },
             ]
             try:
-                reply = await provider.complete(system, messages)
-                send = functools.partial(provider.complete, system)
+                send = functools.partial(answering.during, gone, provider.complete, system)
+                reply = await send(messages)
                 reply = await answering.whole(send, messages, reply, gone)
                 reply = await agent_loop.corrected(send, messages, reply, question, lang, gone)
                 used = provider
@@ -1124,6 +1124,8 @@ class Zorec:
             actions = []
         if not guide:
             ui = []
+        if not (text or commands or actions or ui):
+            text = tr("I have nothing to add.")
         blocked = any(c["decision"] == "blocked" for c in commands)
         return Answer(
             agent_loop.noted(text) if reply.cut else text,
@@ -1189,8 +1191,8 @@ async def console_help(
         {"role": "user", "content": f"<terminal>\n{screen}\n</terminal>\n\n{question[:2000]}"},
     ]
     try:
-        reply = await provider.complete(system, messages)
-        send = functools.partial(provider.complete, system)
+        send = functools.partial(answering.during, gone, provider.complete, system)
+        reply = await send(messages)
         reply = await answering.whole(send, messages, reply, gone)
     except ProviderError as exc:
         return ConsoleAnswer(
@@ -1218,6 +1220,8 @@ async def console_help(
             )
     text = fence.sub("", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if not text and not commands:
+        text = tr("I have nothing to add.")
     if reply.cut:
         text = agent_loop.noted(text)
     return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))
