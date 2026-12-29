@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from opstend.adapters.runner import CommandError
 from opstend.core import jobs
 from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Step, Untouched
@@ -209,6 +210,50 @@ def test_the_early_guard_is_offered_after_the_order_and_a_no_stays() -> None:
     (offer,) = [p for p in r.propose(seen, now) if p.key.startswith("memory-early:")]
     assert offer.ask and offer.steps[0].params["early"] is True
     assert offer.steps[0].params["soft_mb"] == 6144
+
+
+@pytest.mark.parametrize(
+    "exc,untouched",
+    [
+        (CommandError(["memory-guard-apply"], 2, "invalid request: config"), True),
+        (PermissionError("not allowed"), True),
+        (CommandError(["memory-guard-apply"], -1, "timed out"), False),
+        (RuntimeError("connection lost"), False),
+    ],
+)
+def test_only_a_real_refusal_of_an_older_version_says_nothing_was_changed(
+    exc: Exception, untouched: bool
+) -> None:
+    async def run(*_: object, **__: object) -> SimpleNamespace:
+        raise exc
+
+    with pytest.raises(jobs.JobError) as raised:
+        asyncio.run(job.early_guard(SimpleNamespace(run=run), True, "pve", [6144, 2048]))
+    assert isinstance(raised.value, Untouched) is untouched
+    assert ("not known" in str(raised.value)) is not untouched
+
+
+@pytest.mark.parametrize("state", [jobs.JobState.FAILED, jobs.JobState.REJECTED])
+def test_an_early_guard_that_did_not_work_is_not_offered_again(state: jobs.JobState) -> None:
+    there = {"systemd": True, "ours": True, "writers": [], "earlyoom": {"settings": None},
+             "early": False, "about": {"soft_mb": 6144, "hard_mb": 2048}}  # fmt: skip
+    (found,) = scanner.memory_guard_findings("linux:a", there)
+    r, now = reconciler(), datetime.now(UTC)
+    seen = Observations(findings=[found], hosts=[])
+    (offer,) = [p for p in r.propose(seen, now) if p.key.startswith("memory-early:")]
+    made = SimpleNamespace(
+        idempotency_key=offer.key, state=state, updated_at=now - timedelta(days=30)
+    )
+    r.engine.list = lambda *_, **__: [made]  # type: ignore[method-assign]
+    assert [p for p in r.propose(seen, now) if p.key.startswith("memory-early:")] == []
+
+
+def test_no_finding_where_another_guard_or_an_own_setup_acts() -> None:
+    there = {"systemd": True, "ours": True, "writers": [], "earlyoom": {"settings": None},
+             "early": False, "about": {"soft_mb": 6144, "hard_mb": 2048}}  # fmt: skip
+    assert scanner.memory_guard_findings("linux:a", {**there, "other": ["systemd-oomd"]}) == []
+    own = {"settings": None, "own": "/etc/systemd/system/earlyoom.service"}
+    assert scanner.memory_guard_findings("linux:a", {**there, "earlyoom": own}) == []
 
 
 def test_following_the_classes_keeps_what_is_known_of_the_early_guard() -> None:

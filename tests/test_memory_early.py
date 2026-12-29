@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from opstend import actions, i18n
 from opstend.memory_guard import apply, early, inspect
 from opstend.workloads import hostprep
@@ -41,6 +43,7 @@ class Host:
     def __init__(self, root: Path, installed: bool = False, running: tuple[str, ...] = ()) -> None:
         self.root, self.running, self.ran = root, set(running), list[str]()
         self.enabled = set(running)
+        self.started = ""  # a command line that is not the one of the drop-in
         for folder in ("etc/systemd/system", "run/systemd/system", "proc", "usr/bin"):
             (root / folder).mkdir(parents=True, exist_ok=True)
         (root / "proc/meminfo").write_text(
@@ -54,10 +57,18 @@ class Host:
         if argv[-1] == "-v":
             return "earlyoom v1.8.2"
         verb, unit = argv[1], argv[-1]
+        if verb == "show":
+            return "77\n"
         if verb == "is-active":
             return "" if unit in self.running else None
         if verb == "is-enabled":
             return "" if unit in self.enabled else None
+        if verb == "restart" and (self.root / early.DROP_IN).is_file():
+            drop_in = self.root / early.DROP_IN
+            line = drop_in.read_text().split("ExecStart=")[-1].split("\n")[0]
+            (self.root / "proc/77").mkdir(exist_ok=True)
+            started = self.started or "\0".join(line.split()) + "\0"
+            (self.root / "proc/77/cmdline").write_text(started)
         if verb in ("enable", "restart"):
             (self.enabled if verb == "enable" else self.running).add(unit)
         if verb in ("disable", "stop"):
@@ -178,3 +189,54 @@ def test_a_job_says_its_levels_in_the_readers_notation() -> None:
         i18n.current.reset(token)
     assert "0,3 GB" in said and "0,2 GB" in said
     assert "0.3 GB" in str(actions._memory_guard_text(step, "nuc"))
+
+
+@pytest.mark.parametrize(
+    "path,text",
+    [
+        ("etc/systemd/system/earlyoom.service.d/override.conf", "[Service]\nExecStart=\n"
+         "ExecStart=/usr/bin/earlyoom -r 60\n"),
+        ("etc/systemd/system/earlyoom.service", "[Service]\nExecStart=/usr/bin/earlyoom\n"),
+        ("etc/systemd/system.control/earlyoom.service.d/a.conf",
+         "[Service]\nEnvironment=EARLYOOM_ARGS=-r\n"),
+    ],
+)  # fmt: skip
+def test_an_own_unit_or_drop_in_is_somebodys_own_setup(
+    tmp_path: Path, path: str, text: str
+) -> None:
+    host = Host(tmp_path, installed=True)
+    host.order()
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(text)
+    assert inspect.inspect(tmp_path)["earlyoom"]["own"] == f"/{path}"
+    assert host.early()["refused"] == "earlyoom"
+    assert not (tmp_path / early.DROP_IN).exists() and not (tmp_path / early.STATE).exists()
+
+
+def test_levels_that_the_running_program_does_not_have_are_taken_back(tmp_path: Path) -> None:
+    host = Host(tmp_path, installed=True)
+    host.order()
+    host.started = "/usr/bin/earlyoom\0-r\x0060\0"
+    assert host.early()["refused"] == "other"
+    assert not (tmp_path / early.DROP_IN).exists() and not (tmp_path / early.STATE).exists()
+    assert "earlyoom.service" not in host.running
+
+
+def test_a_full_disk_leaves_no_trace_of_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    host = Host(tmp_path, installed=True)
+    host.order()
+    write = early._write
+
+    def full(path: Path, text: str) -> None:
+        if path.name == "opstend.conf":
+            raise OSError(28, "No space left on device")
+        write(path, text)
+
+    monkeypatch.setattr(early, "_write", full)
+    assert host.early()["refused"] == "failed"
+    assert not (tmp_path / early.STATE).exists()
+
+
+def test_another_guard_that_runs_is_told(tmp_path: Path) -> None:
+    (tmp_path / "sys/fs/cgroup/system.slice/systemd-oomd.service").mkdir(parents=True)
+    assert inspect.inspect(tmp_path)["other"] == ["systemd-oomd"]

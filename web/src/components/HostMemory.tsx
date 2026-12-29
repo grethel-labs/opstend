@@ -12,7 +12,9 @@ type Class = "opstend" | "system" | "base" | "production" | "people" | "unknown"
 type Kind = "vm" | "lxc" | "container" | "service" | "process";
 type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number; base?: "" | "yes" | "big" | "gpu" };
 type Found = {
-  earlyoom: { installed: boolean; settings: string | null };
+  earlyoom: { installed: boolean; settings: string | null; own?: string };
+  /** Other programs running that end processes for memory. */
+  other?: string[];
   writers: string[];
   slices: { name: string; high: string | null; max: string | null }[];
   /** OpsTend's order is set here. */
@@ -78,6 +80,8 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const strangers = data.rows.filter((r) => r.class === "unknown" && (r.kind === "vm" || r.kind === "lxc" || r.kind === "container"));
   const setUp = [
     data.found?.earlyoom.settings !== null && data.found && t("earlyoom is set up with: {settings}", { settings: data.found.earlyoom.settings }),
+    data.found?.earlyoom.own && t("{path} sets how earlyoom runs", { path: data.found.earlyoom.own }),
+    ...(data.found?.other ?? []).map((name) => t("{name} already ends processes when memory runs short", { name })),
     ...(data.found?.writers ?? []).map((path) => t("{path} sets what is ended first", { path })),
     ...(data.found?.slices ?? []).map((s) => t("{name} has a memory limit ({high} / {max})", { name: s.name, high: s.high ?? "–", max: s.max ?? "–" })),
   ].filter((line): line is string => !!line);

@@ -17,6 +17,12 @@
   "fr": "Un autre programme installe des paquets sur cette machine. Réessayez dans un moment.",
   "it": "Un altro programma sta installando pacchetti su questa macchina. Riprova tra un po’."
  },
+ "How it ended on {name} is not known: the answer did not arrive. The page of the machine shows what is there now.": {
+  "de": "Wie es auf {name} ausgegangen ist, ist nicht bekannt: Die Antwort kam nicht an. Die Seite der Maschine zeigt, was jetzt dort ist.",
+  "es": "No se sabe cómo terminó en {name}: la respuesta no llegó. La página de la máquina muestra lo que hay ahora.",
+  "fr": "On ne sait pas comment cela s’est terminé sur {name} : la réponse n’est pas arrivée. La page de la machine montre ce qui s’y trouve maintenant.",
+  "it": "Non si sa com’è andata su {name}: la risposta non è arrivata. La pagina della macchina mostra che cosa c’è adesso."
+ },
  "Let earlyoom on {host} act a little before the kernel has to. When only about {soft} GB are available, it asks the process that is ended first to stop; below about {hard} GB it ends it without asking. OpsTend installs the package when it is missing and writes its own settings beside yours; taking them away leaves the package installed and its service as it was": {
   "de": "earlyoom auf {host} ein Stück vor dem Kernel handeln lassen. Sind nur noch etwa {soft} GB verfügbar, bittet es den Prozess, der zuerst dran ist, sich zu beenden. Unter etwa {hard} GB beendet es ihn hart. OpsTend installiert das Paket, wenn es fehlt, und schreibt eigene Einstellungen neben deine; beim Entfernen bleibt das Paket installiert und sein Dienst wie zuvor",
   "es": "Que earlyoom en {host} actúe un poco antes de que deba hacerlo el kernel. Cuando solo quedan disponibles unos {soft} GB, pide al proceso que va primero que se cierre; por debajo de unos {hard} GB lo termina sin preguntar. OpsTend instala el paquete si falta y escribe sus propios ajustes junto a los tuyos; al quitarlos, el paquete queda instalado y su servicio como estaba",
@@ -106,5 +112,23 @@
   "es": "No se pudo iniciar earlyoom; sus ajustes están como antes.",
   "fr": "earlyoom n’a pas pu démarrer ; ses réglages sont comme avant.",
   "it": "Non è stato possibile avviare earlyoom; le impostazioni sono come prima."
+ },
+ "earlyoom did not start with OpsTend's levels: something else on this machine sets how it runs. OpsTend's settings were taken away again.": {
+  "de": "earlyoom ist nicht mit OpsTends Schwellen gestartet: Etwas anderes auf dieser Maschine legt fest, wie es läuft. OpsTends Einstellungen wurden wieder entfernt.",
+  "es": "earlyoom no arrancó con los umbrales de OpsTend: otra cosa en esta máquina fija cómo funciona. Los ajustes de OpsTend se han quitado de nuevo.",
+  "fr": "earlyoom n’a pas démarré avec les seuils d’OpsTend : autre chose sur cette machine fixe la façon dont il tourne. Les réglages d’OpsTend ont été retirés.",
+  "it": "earlyoom non è partito con le soglie di OpsTend: qualcos’altro su questa macchina stabilisce come funziona. Le impostazioni di OpsTend sono state tolte."
+ },
+ "{name} already ends processes when memory runs short": {
+  "de": "{name} beendet bereits Prozesse, wenn der Speicher knapp wird",
+  "es": "{name} ya termina procesos cuando falta memoria",
+  "fr": "{name} arrête déjà des processus quand la mémoire manque",
+  "it": "{name} termina già processi quando la memoria scarseggia"
+ },
+ "{path} sets how earlyoom runs": {
+  "de": "{path} legt fest, wie earlyoom läuft",
+  "es": "{path} fija cómo funciona earlyoom",
+  "fr": "{path} fixe la façon dont earlyoom tourne",
+  "it": "{path} stabilisce come funziona earlyoom"
  }
 }

@@ -470,6 +470,8 @@ def memory_guard_findings(target: str, found: dict[str, Any]) -> list[Finding]:
             )
         ]
     about = found.get("about")
+    if found.get("other") or (found.get("earlyoom") or {}).get("own"):
+        return []  # something else decides when to act there
     if found.get("early") is not False or not about:
         return []
     return [

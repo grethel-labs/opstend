@@ -77,6 +77,31 @@ def _slices(root: Path) -> list[dict[str, Any]]:
     ][:MOST_FOUND]
 
 
+def _own_unit(root: Path) -> tuple[str, str]:
+    """A unit or drop-in of earlyoom that somebody made, and the line that sets how it
+    runs. It would stand beside OpsTend's drop-in, and could count more."""
+    for folder in (*UNITS, "run/systemd/system"):
+        drop_ins = sorted((root / folder / "earlyoom.service.d").glob("*.conf"))
+        for path in [root / folder / "earlyoom.service", *drop_ins]:
+            if path.name == "opstend.conf" or not path.is_file():
+                continue
+            found = re.search(
+                r"^\s*(?:ExecStart|Environment|EnvironmentFile)\s*=.*$", _read(path) or "", re.M
+            )
+            if found:
+                return "/" + str(path.relative_to(root)), found[0]
+    return "", ""
+
+
+def _other_guards(root: Path) -> list[str]:
+    """Other programs that end processes for memory, running now."""
+    return [
+        name
+        for name in ("systemd-oomd", "nohang", "nohang-desktop")
+        if (root / "sys/fs/cgroup/system.slice" / f"{name}.service").is_dir()
+    ]
+
+
 def _earlyoom(root: Path) -> dict[str, Any]:
     settings = None
     for path in SETTINGS:
@@ -85,7 +110,10 @@ def _earlyoom(root: Path) -> dict[str, Any]:
             settings = _name(found[1])
             break
     installed = any((root / p / "earlyoom").is_file() for p in ("usr/bin", "usr/sbin"))
-    return {"installed": installed, "settings": settings}
+    own, line = _own_unit(root)
+    if own and tuned(line):
+        settings = _name(line)
+    return {"installed": installed, "settings": settings, **({"own": _name(own)} if own else {})}
 
 
 def plan(
@@ -132,6 +160,7 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
         "systemd": (root / "run/systemd/system").is_dir(),
         "ours": (root / "etc/opstend/memory-guard.json").is_file(),
         "earlyoom": _earlyoom(root),
+        "other": _other_guards(root),
         # OpsTend's early guard is switched on here.
         "early": (root / "etc/opstend/memory-guard-early.json").is_file(),
         "writers": _adjusts(root),

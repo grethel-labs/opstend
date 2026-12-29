@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -63,9 +65,25 @@ OOMScoreAdjust=-900
 def _write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     part = path.with_name(path.name + ".new")
-    part.write_text(text)
-    part.chmod(0o644)
-    part.replace(path)
+    try:
+        part.write_text(text)
+        part.chmod(0o644)
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _runs_with(root: Path, run: Run, levels: dict[str, Any]) -> bool:
+    """Whether the process that was started has our levels: something else may set them."""
+    wanted = ["-m", f"{levels['soft_pct']},{levels['hard_pct']}", "-s", SWAP]
+    for _ in range(10):  # just after the start it may not be the program yet
+        pid = (run([SYSTEMCTL, "show", "-p", "MainPID", "--value", UNIT]) or "").strip()
+        argv = inspect._read(root / f"proc/{pid}/cmdline") or ""
+        words = argv.split("\0")
+        if any(words[i : i + 4] == wanted for i in range(len(words))):
+            return True
+        time.sleep(0.3)
+    return False
 
 
 def _levels(
@@ -109,6 +127,8 @@ def on(
 ) -> dict[str, Any]:
     if any(run([SYSTEMCTL, "is-active", unit]) is not None for unit in OTHERS):
         return {"refused": "guard"}
+    if inspect.inspect(root)["earlyoom"].get("own"):
+        return {"refused": "earlyoom"}
     program = binary(root)
     levels = _levels(approved, root, _version(program, run))
     if levels is None:
@@ -118,6 +138,21 @@ def on(
             return {"refused": "earlyoom"}
         was = {k: run([SYSTEMCTL, f"is-{k}", UNIT]) is not None for k in ("enabled", "active")}
         _write(root / STATE, json.dumps(was))
+    try:
+        return _start(root, run, install, approved, program, levels)
+    except (OSError, subprocess.SubprocessError):  # a full disk, say: nothing of it stays
+        off(root, run)
+        return {"refused": "failed"}
+
+
+def _start(
+    root: Path,
+    run: Run,
+    install: Install,
+    approved: tuple[int, int] | None,
+    program: str,
+    levels: dict[str, Any],
+) -> dict[str, Any]:
     # Written before it is installed: the package starts at once, with its own levels.
     _write(root / DROP_IN, _drop_in(program or f"/{BINARIES[0]}", levels))
     if not program:
@@ -128,10 +163,11 @@ def on(
             return {"refused": "busy" if exc.failure == hostprep.PackageFailure.BUSY else "package"}
         program = binary(root)
     version = _version(program, run)
-    levels = _levels(approved, root, version)
-    if version is None or levels is None:
+    again = _levels(approved, root, version) if version else None
+    if again is None:
         off(root, run)
         return {"refused": "failed" if version is None else "changed"}
+    levels = again
     _write(root / DROP_IN, _drop_in(program, levels))
     ok = run([SYSTEMCTL, "daemon-reload"]) is not None
     ok = ok and run([SYSTEMCTL, "enable", UNIT]) is not None
@@ -139,4 +175,7 @@ def on(
     if not ok or run([SYSTEMCTL, "is-active", UNIT]) is None:
         off(root, run)
         return {"refused": "failed"}
+    if not _runs_with(root, run, levels):
+        off(root, run)
+        return {"refused": "other"}
     return {"refused": "", **levels}

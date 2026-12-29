@@ -465,9 +465,10 @@ class Reconciler:
         ]  # fmt: skip
         mark = "keep_early" if early else "keep_order"
         kept = (self.engine.store.get(host_mode.KIND, f.target) or {}).get(mark)
-        if kept or any(
-            j.state == JobState.REJECTED or now - j.updated_at < OFFER_AGAIN for j in ended
-        ):
+        # The early guard is not tried again by itself after a failure either: a package
+        # that is not there will not be there tomorrow. The page of the machine offers it.
+        no = (JobState.REJECTED, JobState.FAILED) if early else (JobState.REJECTED,)
+        if kept or any(j.state in no or now - j.updated_at < OFFER_AGAIN for j in ended):
             return None
         name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
         if early:

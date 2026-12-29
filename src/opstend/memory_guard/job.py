@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from opstend.adapters.runner import CommandError
 from opstend.core.jobs import JobError, Untouched
 from opstend.i18n import tr
 from opstend.memory_guard import classes, order
@@ -76,9 +77,20 @@ async def early_guard(
         request["levels"] = levels
     try:
         done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=3900)
-    except (PermissionError, RuntimeError) as exc:  # an earlier version refuses it
+    except (PermissionError, RuntimeError, OSError) as exc:
+        older = isinstance(exc, PermissionError) or (
+            isinstance(exc, CommandError) and exc.code == 2 and "invalid request" in exc.stderr
+        )
+        if older:
+            raise Untouched(
+                tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
+            ) from exc
         raise JobError(
-            tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
+            tr(
+                "How it ended on {name} is not known: the answer did not arrive. The page of "
+                "the machine shows what is there now.",
+                name=name,
+            )
         ) from exc
     answer = dict(json.loads(done.stdout.strip().splitlines()[-1]))
     if refused := str(answer.pop("refused")):
@@ -100,6 +112,10 @@ def early_refusal(reason: str) -> str:
         ),
         "busy": tr("Another program is installing packages on this machine. Try again in a while."),
     }
+    said["other"] = tr(
+        "earlyoom did not start with OpsTend's levels: something else on this machine sets how "
+        "it runs. OpsTend's settings were taken away again."
+    )
     said["changed"] = tr(
         "Nothing was changed: the memory in use has changed so much that the approved levels "
         "no longer fit. Start a new job from the page of the machine."

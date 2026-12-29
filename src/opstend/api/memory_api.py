@@ -57,7 +57,13 @@ def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
         "ours": ours,
         "can": ours or (bool(found.get("systemd")) and not taken),
         "early": early,
-        "can_early": ours and (early or not own_setup(tuned)),
+        "can_early": ours
+        and (
+            early
+            or not (
+                own_setup(tuned) or found.get("other") or (found.get("earlyoom") or {}).get("own")
+            )
+        ),
     }
 
 
