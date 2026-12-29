@@ -98,6 +98,17 @@ test("the pages' answers are stored and read back without a connection", async (
   expect(await answer.json()).toEqual({ of: `${ORIGIN}/api/security` });
 });
 
+test("an unchanged answer (304) neither ends the copy nor takes its place", async () => {
+  const sw = await filled();
+  sw.serve(async () => new Response(null, { status: 304, headers: { etag: 'W/"1"' } }));
+  expect((await sw.ask("/api/security"))!.status).toBe(304);
+  expect(sw.stored()).toEqual(PAGES);
+  sw.serve(unreachable);
+  const answer = (await sw.ask("/api/security"))!;
+  expect(answer.status).toBe(200);
+  expect(await answer.json()).toEqual({ of: `${ORIGIN}/api/security` });
+});
+
 test("the stored session has no key for changes", async () => {
   const sw = await filled();
   sw.serve(unreachable);

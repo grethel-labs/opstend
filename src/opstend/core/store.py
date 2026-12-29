@@ -167,14 +167,20 @@ class Store:
         are shared by everyone who asks: only read and count them, never change one and
         never hand one on. Anything else asks `models`."""
         with self._lock:
-            other = self._db.execute("PRAGMA data_version").fetchone()[0]
-            now = (int(other), self._changes[kind])
+            now = self.revision(kind)
             kept = self._parsed.get((kind, model))
             docs = None if kept and kept[0] == now else self.list(kind)
         if kept is None or docs is not None:
             kept = (now, _sharing_texts([model.model_validate(d) for d in docs or []]))
             self._parsed[kind, model] = kept
         return [cast("M", m) for m in kept[1]]
+
+    def revision(self, kind: str) -> tuple[int, int]:
+        """A mark of the documents of one kind as they are: another one after any change,
+        here or through another connection. It says nothing across a restart."""
+        with self._lock:
+            other = self._db.execute("PRAGMA data_version").fetchone()[0]
+            return int(other), self._changes[kind]
 
     def where_in(
         self, kind: str, field: str, values: Sequence[str]

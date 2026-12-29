@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, onLive, type Session } from "./api";
+import { api, UNCHANGED, onLive, type Session } from "./api";
 import { catalog } from "./demo/online";
 import { ONLINE_DEMO } from "./mode";
 import { Reloader } from "./reload";
@@ -150,12 +150,23 @@ export function useData<T>(path: string | null, live: string[] = ["job", "tick",
   useEffect(() => {
     if (!path) return;
     let alive = true;
-    const loader = new Reloader((latest) =>
-      api.get<T>(path).then(
-        (d) => alive && latest() && (setData(d), setError(null)),
+    // The tag of the answer shown. That of an answer which is not shown is not kept:
+    // "unchanged" would then leave an older one on the screen.
+    let shown: string | null = null;
+    const loader = new Reloader((latest) => {
+      const held = { tag: shown };
+      return api.getUnlessHeld<T>(path, held).then(
+        (d) => {
+          if (!alive || !latest()) return;
+          if (d !== UNCHANGED) {
+            shown = held.tag;
+            setData(d);
+          }
+          setError(null);
+        },
         (e) => alive && latest() && setError(String(e.message ?? e)),
-      ),
-    );
+      );
+    });
     reloader.current = loader;
     loader.now();
     return () => {

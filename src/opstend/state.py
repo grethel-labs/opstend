@@ -107,6 +107,13 @@ class Fleet:
             if f.resolved_at is None
         ]
 
+    def finding_targets(self) -> set[str]:
+        """What the findings are about, open and fixed ones."""
+        return {
+            self.same.get(f.target, f.target)
+            for f in self.store.remembered_never_change("finding", Finding)
+        }
+
     def _retarget(self, f: Finding) -> Finding:
         return (
             f.model_copy(update={"target": self.host_id(f.target)}) if f.target in self.same else f

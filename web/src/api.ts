@@ -73,7 +73,7 @@ export function watchJobs(watch: JobWatcher): () => void {
   };
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, held?: Held): Promise<T> {
   if (ONLINE_DEMO) {
     const found = await online.answer(method, path, body);
     const data = structuredClone(found.body) as { detail?: string } | null;
@@ -82,6 +82,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   const headers: Record<string, string> = { accept: "application/json" };
   if (body !== undefined) headers["content-type"] = "application/json";
+  if (held?.tag) headers["if-none-match"] = held.tag;
   if (method !== "GET") headers["x-csrf-token"] = csrf;
   const res = await fetch(path, {
     method,
@@ -93,6 +94,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     cache: "no-store",
   });
   offline = res.headers.get("x-opstend-offline") === "1";
+  if (held) {
+    if (res.status === 304) return UNCHANGED as T;
+    held.tag = res.headers.get("etag");
+  }
   const text = await res.text();
   const data = text ? JSON.parse(text) : null;
   if (!res.ok) {
@@ -113,8 +118,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** The answer the caller already has, by its `ETag` (RFC 9110). */
+export type Held = { tag: string | null };
+
+/** What `getUnlessHeld` gives when the server says the held answer is still the answer. */
+export const UNCHANGED = Symbol("unchanged");
+
 export const api = {
   get: <T,>(path: string) => request<T>("GET", path),
+  /** GET that names the answer already held. On a new answer `held` takes its tag. */
+  getUnlessHeld: <T,>(path: string, held: Held) => request<T | typeof UNCHANGED>("GET", path, undefined, held),
   post: <T,>(path: string, body: unknown = {}) => request<T>("POST", path, body),
   put: <T,>(path: string, body: unknown) => request<T>("PUT", path, body),
   del: <T,>(path: string, body?: unknown) => request<T>("DELETE", path, body),
