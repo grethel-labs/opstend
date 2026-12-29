@@ -129,6 +129,7 @@ DENIED_PROGRAMS = re.compile(
 EXEC_MAX_OUTPUT = 4 * 1024 * 1024
 LOG_MAX_LINES = 5000
 PANEL_MARK = "OPSTEND_PANEL"  # in the environment of a panel command, to find its processes
+COMMAND_MARK = "OPSTEND_COMMAND"  # the same of every other command run in a container
 # One byte more than the most a caller takes (the reader of a vault), so that more is seen as more.
 PANEL_MAX_OUTPUT = 6 * 1024 * 1024 + 1
 
@@ -170,6 +171,9 @@ class Ctx:
     lock_file: Path | None = None
     panel: Callable[[list[str], bytes | None, float, str], Out] = field(
         default_factory=lambda: _run_panel
+    )
+    command: Callable[[list[str], bytes | None, float, str], Out] = field(
+        default_factory=lambda: _run_command
     )
     now: Callable[[], float] = time.time
     sleep: Callable[[float], None] = time.sleep
@@ -259,9 +263,11 @@ def _end(process: subprocess.Popen[bytes], mark: str) -> None:
     process.kill()
 
 
-def _run_panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str) -> Out:
-    """`_run` for a command of a panel: what it prints is heard only up to a limit, and
-    when it takes too long or prints more, it is ended together with its children."""
+def _run_panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str,
+               most: int = PANEL_MAX_OUTPUT, ends_when_full: bool = True) -> Out:  # fmt: skip
+    """`_run` for a command in a container: what it prints is heard only up to a limit, and
+    when it takes too long, it is ended together with its children. A command of a panel
+    is ended too when it prints more than the limit."""
     process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)  # fmt: skip
     if not (process.stdin and process.stdout and process.stderr):
@@ -271,8 +277,8 @@ def _run_panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str) 
 
     def read(pipe: Any, into: bytearray) -> None:
         while chunk := pipe.read1(65536):
-            into.extend(chunk[: PANEL_MAX_OUTPUT - len(into)])
-            if len(into) >= PANEL_MAX_OUTPUT:
+            into.extend(chunk[: most - len(into)])
+            if ends_when_full and len(into) >= most:
                 full.set()
 
     def write(pipe: Any) -> None:
@@ -300,6 +306,12 @@ def _run_panel(argv: list[str], stdin: bytes | None, timeout: float, mark: str) 
     code = process.wait(timeout=10)
     out, err = (bytes(x).decode(errors="replace") for x in said)
     return Out(code, out, err, timed_out=timed_out)
+
+
+def _run_command(argv: list[str], stdin: bytes | None, timeout: float, mark: str) -> Out:
+    """A check, a dump or an action: ended like a panel's when it takes too long, but not
+    for what it prints. The limit holds any text `exec_` keeps, four bytes a character."""
+    return _run_panel(argv, stdin, timeout, mark, 4 * EXEC_MAX_OUTPUT, ends_when_full=False)
 
 
 def _connect(address: str, port: int, timeout: float) -> bool:
@@ -2931,12 +2943,17 @@ def run_in_guest(ctx: Ctx, entry: dict[str, Any], argv: list[str], stdin: bytes 
     for key in ("PATH", "HOME", "LANG"):
         if key in env:
             args += ["-v", f"{key}={env[key]}"]
-    if panel is None:
-        return ctx.run([*args, "--", *argv], stdin=stdin, check=False, timeout=timeout)
-    mark = f"{PANEL_MARK}={secrets.token_hex(16)}"
-    for value in (mark, *(f"{k}={v}" for k, v in panel.items())):
-        args += ["-v", value]
-    return ctx.panel([*args, "--", *argv], stdin, timeout, mark)
+    # Ending lxc-attach leaves what it started inside the container: the mark finds it.
+    mark = f"{COMMAND_MARK if panel is None else PANEL_MARK}={secrets.token_hex(16)}"
+    marked = [*args]
+    for value in (mark, *(f"{k}={v}" for k, v in (panel or {}).items())):
+        marked += ["-v", value]
+    if panel is not None:
+        return ctx.panel([*marked, "--", *argv], stdin, timeout, mark)
+    done = ctx.command([*marked, "--", *argv], stdin, timeout, mark)
+    if done.timed_out:
+        raise subprocess.TimeoutExpired([*args, "--", *argv], timeout)
+    return done
 
 
 def exec_(ctx: Ctx, req: Request) -> dict[str, Any]:

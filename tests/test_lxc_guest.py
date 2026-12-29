@@ -156,6 +156,8 @@ class Host:
             has=lambda _program: True,
             starter_dir=tmp / "starter",
         )
+        # A command that is run for an application goes the same way as every other one here.
+        self.ctx.command = lambda argv, stdin, timeout, mark: self.run(argv, check=False)
         (tmp / "starter").mkdir()
         (tmp / "starter" / "envfile.c").write_text("int main(void) { return 0; }\n")
         (tmp / "etc").mkdir()
@@ -2015,6 +2017,36 @@ def test_a_panel_command_reads_its_input():
     argv = [sys.executable, "-c", "import sys; print(sys.stdin.read()); sys.exit(3)"]
     out = g._run_panel(argv, b"given", 30, "OPSTEND_PANEL=none")
     assert (out.code, out.out, out.timed_out) == (3, "given\n", False)
+
+
+@pytest.mark.parametrize("mode", ["oneoff", "dump", "check"])
+def test_a_command_that_takes_too_long_is_ended_in_its_container(host: Host, mode: str):
+    deploy(host, unit(check=["advisories", "status"]))
+    children: list[int] = []
+
+    def command(argv: list[str], stdin: bytes | None, timeout: float, mark: str) -> g.Out:
+        assert argv[:2] == ["lxc-attach", "-n"] and mark in argv
+        out = g._run_command(["env", mark, sys.executable, "-c", SPAWNS], None, 2, mark)
+        children.append(int(out.out.split()[0]))
+        return out
+
+    host.ctx.command = command
+    with pytest.raises(subprocess.TimeoutExpired) as raised:
+        g.handle(panel_request(mode=mode, argv=["advisories", "status"]), host.ctx)
+    assert "OPSTEND_COMMAND" not in str(raised.value)
+    [child] = children
+    for _ in range(100):
+        if not alive(child):
+            break
+        time.sleep(0.05)
+    assert not alive(child)
+
+
+def test_a_command_that_prints_much_is_not_ended_for_it():
+    most = 4 * g.EXEC_MAX_OUTPUT
+    code = f"import sys\nsys.stdout.write('x' * {most + 100_000})\nsys.exit(3)"
+    out = g._run_command([sys.executable, "-c", code], None, 60, "OPSTEND_COMMAND=none")
+    assert (out.code, len(out.out), out.timed_out) == (3, most, False)
 
 
 def test_a_container_that_ends_right_after_its_start_says_what_it_wrote_last(host: Host):
