@@ -2,9 +2,10 @@
 
 Writes `docs_only`, `full` and the Python versions to test to $GITHUB_OUTPUT. A release and
 the nightly run are always full. The merge queue is too, unless the whole group it tests,
-with every entry ahead, is only documentation: what is merged has been tested in the very
-state it is merged in. Only a pull request may run less than that, to show a mistake soon
-without keeping the runners busy:
+with every entry ahead, is only documentation, or what this entry adds is only that and the
+queue lets nothing through whose entry ahead did not pass (scripts/ci/queue_rule.py; then
+`by_entry` is written too). Only a pull request may run less than that, to show a mistake
+soon without keeping the runners busy:
 
 - Documentation only (`docs/**/*.md`, `mkdocs.yml`, the Markdown files at the top) leaves
   out the jobs documentation cannot affect. Titles do not decide this.
@@ -21,8 +22,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import runpy
 import shutil
 import subprocess
+from pathlib import Path
+
+RULE = Path(__file__).with_name("queue_rule.py")
 
 ALL = ["3.12", "3.13", "3.15"]
 FOR_DOCS = ["3.13"]  # many tests read docs/
@@ -53,7 +59,29 @@ def changed_files(event: str) -> list[str]:
         span = ["origin/main...HEAD"]  # with every entry ahead in the queue
     else:
         return []
+    return listed(*span)
+
+
+def listed(*span: str) -> list[str]:
     return [f for f in git("diff", "--name-only", "--no-renames", "-z", *span).split("\0") if f]
+
+
+def adds_only_documentation() -> bool:
+    """Whether this queue entry adds only documentation to the entry ahead of it, under a
+    rule that makes that one pass its own run."""
+    try:
+        with open(os.environ["GITHUB_EVENT_PATH"]) as event:
+            group = json.load(event)["merge_group"]
+        base = group["base_sha"]
+        if not re.fullmatch(r"[0-9a-f]{40}", base):
+            return False
+        git("merge-base", "--is-ancestor", base, "HEAD")
+        files = listed(base, "HEAD")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        return False
+    if not files or not all(map(is_documentation, files)):
+        return False
+    return runpy.run_path(str(RULE))["every_entry_passes"](group)
 
 
 def is_documentation(name: str) -> bool:
@@ -91,25 +119,28 @@ def asks_for_full(request: dict) -> bool:
     )
 
 
-def decide(event: str) -> tuple[bool, bool]:
-    """Whether only documentation changed, and whether every job has to run."""
+def decide(event: str) -> tuple[bool, bool, bool]:
+    """Whether only documentation changed, whether every job has to run, and whether the
+    first is said of this queue entry alone."""
     try:
         files = changed_files(event)
         if not files or (event == "pull_request" and asks_for_full(pull_request())):
-            return False, True
+            return False, True, False
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
         print(f"::warning::What changed could not be told ({error}).")
-        return False, True
+        return False, True, False
     if all(map(is_documentation, files)):
-        return True, False
-    return False, event != "pull_request" or any(map(needs_full, files))
+        return True, False, False
+    if event == "merge_group" and adds_only_documentation():
+        return True, False, True
+    return False, event != "pull_request" or any(map(needs_full, files)), False
 
 
 def main() -> None:
-    docs_only, full = decide(os.environ["GITHUB_EVENT_NAME"])
+    docs_only, full, by_entry = decide(os.environ["GITHUB_EVENT_NAME"])
     pythons = FOR_DOCS if docs_only else ALL if full else FOR_PULL_REQUESTS
     if docs_only:
-        print("Documentation only.")
+        print("This entry adds only documentation." if by_entry else "Documentation only.")
     elif full:
         print("Every job runs.")
     else:
@@ -122,6 +153,8 @@ def main() -> None:
         output.write(f"docs_only={str(docs_only).lower()}\n")
         output.write(f"full={str(full).lower()}\n")
         output.write(f"pythons={json.dumps(pythons)}\n")
+        if by_entry:
+            output.write("by_entry=true\n")
 
 
 if __name__ == "__main__":
