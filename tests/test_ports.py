@@ -928,3 +928,23 @@ async def test_the_note_is_taken_away_even_when_an_older_node_dropped_the_flag(m
     del broken["setup_open"]
     fine = await first_setup.look(w, broken, BeforeSetup(installed=True, ssh=True))
     assert not fine.get("message") and not first_setup.waits(fine)
+
+
+def test_the_adapter_update_of_an_older_gitea_reads_in_the_persons_language():
+    """It says in the job what the new version brings."""
+    from opstend.workloads import redefine
+
+    new = CATALOG["gitea"]
+    old = new.model_copy(deep=True, update={"version": "1.0.0"})
+    old.settings = [s for s in old.settings if not s.name.startswith("ssh_")]
+    old.services[0].env = []
+    w = gitea()
+    w.adapter_version = "1.0.0"
+    w.definition = old.model_dump(mode="json")
+    w.services = [s.model_copy(deep=True) for s in old.services]
+    found = redefine.offer(w, new)
+    english = [str(c) for c in found.changes]
+    assert "Cloning over SSH works only from this version on." in english
+    german = [i18n.render(c.meta(), "de") for c in found.changes]
+    assert not [c for c in german if "Address for SSH" in c or "Port for SSH" in c], german
+    assert len(german) == len(english) and not set(german) & set(english), german

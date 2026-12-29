@@ -5,6 +5,12 @@
   "fr": "Adresse pour cloner par SSH",
   "it": "Indirizzo per clonare via SSH"
  },
+ "Cloning over SSH works only from this version on.": {
+  "de": "Klonen über SSH geht erst ab dieser Fassung.",
+  "es": "Clonar por SSH solo funciona a partir de esta versión.",
+  "fr": "Le clonage par SSH ne fonctionne qu'à partir de cette version.",
+  "it": "La clonazione via SSH funziona solo da questa versione."
+ },
  "Finish the setup in the browser; after that OpsTend checks SSH.": {
   "de": "Schließe die Einrichtung im Browser ab; danach prüft OpsTend SSH.",
   "es": "Termina la configuración en el navegador; después OpsTend comprueba SSH.",

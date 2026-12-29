@@ -521,16 +521,25 @@ def describe(
         if s.type == SettingType.SECRET:
             if held_secret(current, s, None) or not (s.generate or s.template):
                 continue
-            lines.append(tr("New secret {setting}, made by OpsTend", setting=s.label))
+            lines.append(tr("New secret {setting}, made by OpsTend", setting=tr(s.label)))
         elif base is None and target.settings.get(s.name) in (None, ""):
             # Without the old definition an empty one may have been there all along.
             continue
         elif base is None or s.name not in {x.name for x in base.settings}:
-            lines.append(tr("New setting {setting}: {value}", setting=s.label,
+            lines.append(tr("New setting {setting}: {value}", setting=tr(s.label),
                             value=_shown(target.settings.get(s.name))))  # fmt: skip
         else:
             continue
         fixes = False
+    from opstend.workloads.clone_address import ANNOUNCE  # it reads definitions from here
+
+    announce = ANNOUNCE.get(new.id)
+    if announce and current.runtime in ("", "podman"):
+        # The version that brings the address for clones also brings a server that
+        # answers them: the image's own could not sign anybody in under Podman.
+        had = {s.name for s in (base.settings if base else [])}
+        if base is not None and announce.address_setting not in had:
+            lines.append(tr("Cloning over SSH works only from this version on."))
     hashed_before = {s.name for s in (base.settings if base else []) if s.hash}
     for s in new.settings:
         if s.hash and s.name not in hashed_before and held_secret(current, s, None):
