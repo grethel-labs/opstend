@@ -7,7 +7,7 @@ import { MovedOut } from "../components/AuditYears";
 import { Loading } from "../components/Loading";
 import { useWholeValues } from "../components/jobFlow";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
-import { go, useCan, useData, useIsland, useLang, useT, useTn, when } from "../lib";
+import { go, useCan, useData, useIsland, useLang, useT, useTn, when, inMyTime } from "../lib";
 import { Timeline, type Event } from "../look/drawings";
 import { JobWay } from "../jobs/JobWay";
 import { rowState, useStateWord } from "../jobs/way";
@@ -267,7 +267,7 @@ export function JobDetail({ id }: { id: string }) {
               </div>
             )}
           </List>
-          {j.reason && <p className="small muted job-reason">{t("Reason")}: {j.reason}</p>}
+          {j.reason && <p className="small muted job-reason">{t("Reason")}: {inMyTime(j.reason, lang)}</p>}
         </Section>
         <Section id="history" name={t("History")}>
           {events.length === 0 ? <div className="empty">–</div>

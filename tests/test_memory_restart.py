@@ -82,7 +82,7 @@ def test_each_thing_that_stands_is_offered_to_a_person(monkeypatch: pytest.Monke
     assert (step.action, step.params) == (
         "guest.power", {"action": "start", "fits": 4096, PERSON: True, "guest": "directory"},
     )  # fmt: skip
-    assert "nuc ran out of memory" in str(found[0]["reason"])
+    assert "On nuc memory ran out" in str(found[0]["reason"])
     assert "There is memory for it" in str(found[0]["reason"])
     assert "it carries shop" in str(found[1]["reason"])
 
@@ -91,7 +91,7 @@ def test_too_little_memory_is_said_and_ballooning_is_not_guessed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rt = world(end(100), free=3000)
-    assert "3.1 GB are missing" in str(offered(rt, monkeypatch)[0]["reason"])
+    assert "3.1 GB were missing" in str(offered(rt, monkeypatch)[0]["reason"])
     rt = world(end(100), free=9000, **{"vm/100": {"mb": 4096, "balloon": True}})
     assert "How much it takes is not known" in str(offered(rt, monkeypatch)[0]["reason"])
 
@@ -138,7 +138,7 @@ def test_what_else_needs_a_person_names_the_cause(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(restart.time, "time", lambda: NOW)
     other = SimpleNamespace(id="directory-unreachable", target="system/directory", detail="Gone.")
     restart.explain(rt, [other])
-    assert str(other.detail).startswith("Gone. Cause: directory: nuc ran out of memory")
+    assert str(other.detail).startswith("Gone. Cause: directory: On nuc memory ran out")
 
 
 @pytest.mark.parametrize(

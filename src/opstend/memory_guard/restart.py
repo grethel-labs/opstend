@@ -152,19 +152,21 @@ def _memory_sentence(need: int | None, free: int | None, reserve: int) -> str:
         return tr("How much memory is free there is not known.")
     if need is None:
         return tr(
-            "How much it takes is not known; {free} GB are free, and {reserve} GB of them "
-            "should stay free.",
+            "How much it takes is not known; {free} GB were free when this was offered "
+            "(checked again at the start), and {reserve} GB of them should stay free.",
             free=_gb(free), reserve=_gb(reserve),
         )  # fmt: skip
     if free >= need + reserve:
         return tr(
-            "There is memory for it: it takes {need} GB, {free} GB are free.",
+            "There is memory for it: it takes {need} GB; {free} GB were free when this "
+            "was offered (checked again at the start).",
             need=_gb(need), free=_gb(free),
         )  # fmt: skip
     return tr(
         "Too little memory is free: it takes {need} GB and {reserve} GB should stay free, "
-        "{free} GB are free, {missing} GB are missing. The job does not start it then; free "
-        "memory first, or start it all the same from the job.",
+        "{free} GB were free when this was offered, {missing} GB were missing. The job "
+        "checks again and does not start it where it is still too little; free memory "
+        "first, or start it all the same from the job.",
         need=_gb(need), reserve=_gb(reserve), free=_gb(free),
         missing=_gb(need + reserve - free),
     )  # fmt: skip
@@ -174,13 +176,13 @@ def cause(thing: dict[str, Any], host: str) -> str:
     when = datetime.fromtimestamp(thing["at"], UTC).strftime("%Y-%m-%d %H:%M UTC")
     if after := thing.get("after"):
         said = tr(
-            "{host} ran out of memory at {time} and ended {guest}, which carries it. It has "
-            "not come back since.", host=host, time=when, guest=after,
+            "On {host} memory ran out at {time}; {guest}, which carries {name}, was ended. "
+            "It has not come back since.", host=host, time=when, guest=after, name=thing["name"],
         )  # fmt: skip
     else:
         said = tr(
-            "{host} ran out of memory at {time} and ended it. It has not run since.",
-            host=host, time=when,
+            "On {host} memory ran out at {time}; {name} was ended. It has not run since.",
+            host=host, time=when, name=thing["name"],
         )  # fmt: skip
     if thing["carries"]:
         said = tr(

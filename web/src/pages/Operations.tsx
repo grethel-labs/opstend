@@ -10,7 +10,7 @@ import { Pill } from "../components/Pill";
 import { useJobFlow } from "../components/jobFlow";
 import { BigFact, Button, Fact, Facts, Link, List, Meter, Section, State, Text, Waits, type Tone } from "../elements";
 import { behind, rowState, useStateWord } from "../jobs/way";
-import { clock, gb, go, OverviewContext, useCan, useData, useLang, useSession, useT, useTn } from "../lib";
+import { clock, gb, go, OverviewContext, useCan, useData, useLang, useSession, useT, useTn, inMyTime } from "../lib";
 import { Stations } from "../look/drawings";
 import { enter } from "../look/motion";
 import { Typed } from "../look/Typed";
@@ -153,7 +153,7 @@ function Waiting({ decisions, flow }: { decisions: Job[]; flow: ReturnType<typeo
               <h3>{j.title}</h3>
               <State tone="warn">{j.requested_by === "zorec" ? t("Suggested by Zorec") : t("Your approval")}</State>
             </div>
-            {j.reason && <p className="small">{j.reason}</p>}
+            {j.reason && <p className="small">{inMyTime(j.reason, lang)}</p>}
             <Stations done={behind(j.state)} total={4} label={t("Way of the job")} />
             <div className="row">
               <Link id={`ops/waits/${j.id}/details`} name={t("Review details")} to={`/jobs/${j.id}`} look="plain" small />
@@ -186,7 +186,7 @@ function Working({ jobs }: { jobs: Job[] }) {
         {(j) => (
           <div className="item">
             <div className="row between"><Link id={`ops/working/${j.id}/open`} name={j.title} to={`/jobs/${j.id}`} /><State tone={word(j.state).tone}>{word(j.state).word}</State></div>
-            <span className="muted small">{j.not_before ? t("Starts in the maintenance window {tolocalestring_lang}", { tolocalestring_lang: new Date(j.not_before).toLocaleString(lang) }) : j.reason}</span>
+            <span className="muted small">{j.not_before ? t("Starts in the maintenance window {tolocalestring_lang}", { tolocalestring_lang: new Date(j.not_before).toLocaleString(lang) }) : inMyTime(j.reason, lang)}</span>
             <Stations done={behind(j.state)} total={4} label={t("Way of the job")} />
           </div>
         )}
@@ -199,6 +199,7 @@ export type Problem = { id: string; name: string; incident?: Incident; service?:
 
 /** What is not in order: incidents, failing services and what the network shows. */
 function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof useJobFlow> }) {
+  const { lang } = useLang();
   const t = useT();
   const canAct = useCan("operator");
   const problems = troubles(data);
@@ -213,7 +214,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
               return (
                 <div className={`item sev-stripe ${i.severity}`}>
                   <div className="row between"><span className="title">{i.title}</span><Pill state={i.state} /></div>
-                  <span className="muted small">{i.detail}</span>
+                  <span className="muted small">{inMyTime(i.detail, lang)}</span>
                   {i.job_id && <div><Link id={`ops/incidents/${p.id}/job`} name={i.state === "waiting" ? t("Review details") : t("Follow the check")} to={`/jobs/${i.job_id}`} look={i.state === "waiting" ? "primary" : "plain"} small /></div>}
                 </div>
               );
@@ -238,7 +239,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
             {(i) => (
               <div className={`item sev-stripe ${i.severity}`} data-testid="app-insight">
                 <Link id={`ops/app-insights/${i.id.replace(/[^\w-]+/g, "-")}/open`} name={i.title} to={`/apps/${i.workload}`} />
-                <span className="muted small">{i.detail}</span>
+                <span className="muted small">{inMyTime(i.detail, lang)}</span>
               </div>
             )}
           </List>
@@ -252,7 +253,7 @@ function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof use
           {(i) => (
             <div className={`item sev-stripe ${i.severity}`}>
               <div className="row between"><span className="title">{i.title}</span><Pill state={i.severity} /></div>
-              <span className="muted small">{i.detail}</span>
+              <span className="muted small">{inMyTime(i.detail, lang)}</span>
               {i.fix?.unavailable && <span className="small"><b>{t("Not possible from OpsTend yet:")}</b> {i.fix.unavailable}</span>}
               {i.fix && canAct && !i.fix.unavailable && (
                 <div><Button id={`ops/insights/${i.id.replace(/[^\w-]+/g, "-")}/fix`} name={i.fix.summary} small effect="change" call="POST /api/network/insights/{}/fix" disabled={flow.blocked ?? false}

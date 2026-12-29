@@ -2297,7 +2297,8 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             raise HTTPException(409, tr("This job is not a start that memory holds up."))
         params = {k: v for k, v in step.params.items() if k != "fits"} | {PERSON: True}
         job = Job(
-            title=held.title,
+            title=held.stored_text("title"),
+            reason=tr("Without the memory check, which found too little before."),
             category=held.category,
             target=held.target,
             requested_by=s.user,
