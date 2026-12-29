@@ -23,6 +23,9 @@ NEW = [*FACTS, "--events"]
 MOST = 20  # kept per host, for the pages
 FOR = 30 * 86400  # seconds
 AGAIN = 6 * 3600  # one message about the same cause on a host in this time
+APART = 3600  # between messages about a host, unless something important is newly hit
+IMPORTANT = ("opstend", "system", "base", "production")
+CAUSES = 100  # remembered per host
 EDGE = 120  # asked for once more, before the newest known one
 TOGETHER = 600  # what one message is about: ended this long before the newest
 # An older version knows no short question: the whole look is heavy, so seldom.
@@ -64,40 +67,53 @@ def _same(known: list[Any], event: dict[str, Any]) -> bool:
 
 
 def _cause(event: dict[str, Any]) -> str:
-    """One application at its own limit, or the machine being out of memory."""
+    """What one application ran into, at its own limit or with the machine full. What has
+    no name is a cause of its own: a made-up log line must not stand for another one."""
     quiet = "quiet:" if event.get("class") in QUIET else ""
-    if not event.get("limit"):
-        return f"{quiet}full"
     of = event.get("of") or {}
-    return f"{quiet}limit:{of.get('app') or of.get('name') or event.get('name')}"
+    what = of.get("app") or of.get("name") or event.get("name")
+    if not what:
+        return f"{quiet}nameless"
+    return f"{quiet}{'limit' if event.get('limit') else 'full'}:{what}"
 
 
 def _told(doc: dict[str, Any], new: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
     """What is worth saying now; the rest is counted for the next time (`doc` is changed)."""
-    causes = {c: v for c, v in (doc.get("causes") or {}).items() if now - v["told"] < FOR}
+    causes = {c: v for c, v in (doc.get("causes") or {}).items() if now - v["at"] < FOR}
+    lately = now - (doc.get("spoke") or 0) < APART
     said: list[dict[str, Any]] = []
     lines: list[dict[str, Any]] = []
     more = 0
+    named = False
     # What a first look finds from days ago is kept and logged, not announced.
     newest = max((e["at"] for e in new), default=0)
     start = max(now - notify.RECENT.total_seconds(), newest - TOGETHER)
     for cause in sorted({_cause(e) for e in new}):
         found = [e for e in new if _cause(e) == cause]
-        before = causes.get(cause)
-        if before and now - before["told"] < AGAIN:
-            before["held"] += len(found)
+        before = causes.get(cause) or {"told": 0, "held": 0}
+        quiet, nameless = cause.startswith("quiet:"), cause.endswith("nameless")
+        urgent = any(e.get("class") in IMPORTANT for e in found)
+        if now - before["told"] < AGAIN or (lately and not (quiet or nameless or urgent)):
+            causes[cause] = {**before, "held": before["held"] + len(found), "at": now}
             continue
-        causes[cause] = {"told": now, "held": 0}
+        causes[cause] = {"told": now, "held": 0, "at": now}
         said += found
         recent = [e for e in found if e["at"] > start]
-        if recent and not cause.startswith("quiet:"):
-            more += before["held"] if before else 0
+        if recent and not quiet:
+            more += before["held"]
+            named = named or not nameless
             for e in recent:
                 line = {"name": str(e.get("name") or ""), "limit": bool(e.get("limit"))}
                 line["of"] = str((e.get("of") or {}).get("name") or "")
                 if line not in lines:
                     lines.append(line)
-    doc["causes"] = causes
+    if named:
+        # What only the hour held back is counted with this message.
+        for v in causes.values():
+            if not v["told"]:
+                more, v["held"] = more + v["held"], 0
+        doc["spoke"] = now
+    doc["causes"] = dict(sorted(causes.items(), key=lambda c: -c[1]["at"])[:CAUSES])
     if lines:
         count = more + sum(not _cause(e).startswith("quiet:") and e["at"] > start for e in said)
         notice = {"at": int(now), "count": count, "more": more, "lines": lines[:5]}
@@ -157,6 +173,7 @@ async def keep(
             "edge": [list(k) for k in edge if k[2] > upto - 2 * EDGE][-600:],
             "events": [e for e in kept if e["at"] > now - FOR][:MOST],
             "causes": doc.get("causes") or {},
+            "spoke": doc.get("spoke") or 0,
             "notices": doc.get("notices") or [],
         }
         await write({"op": "put", "kind": KIND, "id": host_id, "data": data})

@@ -104,9 +104,46 @@ def test_one_that_keeps_hitting_its_limit_is_told_once_in_six_hours() -> None:
 
 def test_another_application_and_a_full_machine_speak_at_once() -> None:
     doc: dict[str, Any] = {"id": "linux:a"}
-    told(event(1, limit=True, name="leak"), doc=doc)
-    assert len(told(event(2, limit=True, name="other"), doc=doc, now=NOW + 1)) == 2
-    assert len(told(event(3, name="leak"), doc=doc, now=NOW + 2)) == 3
+    real = {"class": "production"}
+    told(event(1, limit=True, name="leak", **real), doc=doc)
+    assert len(told(event(2, limit=True, name="other", **real), doc=doc, now=NOW + 1)) == 2
+    assert len(told(event(3, name="leak", **real), doc=doc, now=NOW + 2)) == 3
+
+
+def test_a_nameless_entry_never_holds_back_a_real_one() -> None:
+    # A broken log line has no name; it must not stand for "the machine is full".
+    doc: dict[str, Any] = {"id": "linux:a"}
+    told(event(1, name="", **{"class": None}), doc=doc)
+    found = told(
+        event(2, NOW + 1200, name="db", **{"class": "production"}), doc=doc, now=NOW + 1200
+    )
+    assert len(found) == 2 and "db" in found[0].detail
+
+
+def test_a_nameless_entry_does_not_hold_back_an_unknown_one_either() -> None:
+    doc: dict[str, Any] = {"id": "linux:a"}
+    told(event(1, name="", **{"class": None}), doc=doc)
+    assert len(told(event(2, NOW + 60), doc=doc, now=NOW + 60)) == 2
+
+
+def test_many_different_names_make_one_message_an_hour_and_are_counted_later() -> None:
+    doc: dict[str, Any] = {"id": "linux:a"}
+    for n in range(30):
+        at = NOW + n * 100
+        found = told(event(n, at, **{"class": "unknown"}), doc=doc, now=at)
+    assert len(found) == 1
+    later = NOW + 3700
+    newest = told(event(99, later, **{"class": "unknown"}), doc=doc, now=later)[0]
+    assert "29 more since" in newest.detail and "30" in newest.title
+
+
+def test_a_production_application_twice_is_told_once_and_counted_in_the_next() -> None:
+    doc: dict[str, Any] = {"id": "linux:a"}
+    db = {"name": "db", "class": "production"}
+    told(event(1, **db), doc=doc)
+    assert len(told(event(2, NOW + 3600, **db), doc=doc, now=NOW + 3600)) == 1
+    later = NOW + events.AGAIN + 60
+    assert "1 more since" in told(event(3, later, **db), doc=doc, now=later)[0].detail
 
 
 def test_what_a_first_look_finds_from_days_ago_is_not_announced() -> None:
