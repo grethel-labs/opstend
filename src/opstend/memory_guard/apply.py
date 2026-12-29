@@ -207,6 +207,17 @@ def _ceiling(root: Path, run: Run, chosen: int | None) -> int:
     return mb
 
 
+def _follow(root: Path, mb: int) -> None:
+    """The group of a slice that runs takes the limit at once: not every systemd (257) does
+    that on a reload. Called after the reload, so nothing sets the older value again."""
+    group = root / f"sys/fs/cgroup{throwaway.CGROUP}"
+    if not group.is_dir():
+        return
+    for name, value in (("memory.max", mb * 2**20), ("memory.swap.max", 0)):
+        with contextlib.suppress(OSError):  # gone meanwhile
+            (group / name).write_text(str(value) if mb else "max")
+
+
 def _classes(config: object, root: Path) -> dict[str, Any]:
     """Which of OpsTend's own things has which class, on a host where a person switched the
     order on. Nothing else of what was agreed then can change this way."""
@@ -256,6 +267,7 @@ def apply(
         if not done["refused"]:
             done = {**done, "ceiling_mb": _ceiling(root, run, chosen)}
             run(["/usr/bin/systemctl", "daemon-reload"])
+            _follow(root, done["ceiling_mb"])
         return done
     if "early" in request:  # "config" is null: an earlier version refuses the request
         if not (root / CONFIG).is_file():
@@ -270,8 +282,12 @@ def apply(
     if request.get("on") is False:
         if (root / takeover_apply.STATE).is_file():  # the way back is theirs first
             gone = request.get("even_without") is True
-            return takeover_apply.off(root, run, gone, lambda: _remove(root))
+            done = takeover_apply.off(root, run, gone, lambda: _remove(root))
+            if not done["refused"]:
+                _follow(root, 0)
+            return done
         _off(root, run)
+        _follow(root, 0)
         return {"refused": ""}
     if request.get("on") is not True:
         raise ValueError("neither on nor off")
@@ -292,6 +308,7 @@ def apply(
     if not ok:
         _off(root, run)
         return {"refused": "failed"}
+    _follow(root, ceiling)
     return {"refused": "", "ceiling_mb": ceiling}
 
 

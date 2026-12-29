@@ -233,3 +233,21 @@ def test_every_leader_learns_the_ceiling_of_each_host(on: bool) -> None:
 
     asyncio.run(job.keep(store, {"linux:a": runner}, lambda *a, **k: None, write))
     assert throwaway.ceiling_of(runner) == (6144 if on else 0)
+
+
+def test_what_already_runs_in_the_group_follows_the_ceiling(tmp_path: Path) -> None:
+    # systemd 257 takes the new value and leaves the group of a running slice as it was.
+    root = host(tmp_path)
+    group = root / f"sys/fs/cgroup{throwaway.CGROUP}"
+    group.mkdir(parents=True)
+
+    def limits() -> tuple[str, str]:
+        return (group / "memory.max").read_text(), (group / "memory.swap.max").read_text()
+
+    switched_on(root, ceiling_mb=300)
+    assert limits() == ("314572800", "0")
+    switched_on(root, ceiling_mb=0)
+    assert limits() == ("max", "max")
+    switched_on(root, ceiling_mb=400)
+    apply.apply({"on": False}, root=root, run=lambda _: "")
+    assert limits() == ("max", "max")
