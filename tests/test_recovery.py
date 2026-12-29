@@ -358,7 +358,11 @@ def test_a_repair_that_keeps_failing_says_why():
         ],
     )
     jobs = [failed]
-    engine = type("E", (), {"list": lambda self: jobs})()
+
+    def listed(self, target=None):
+        return [j for j in jobs if target in (None, j.target)]
+
+    engine = type("E", (), {"list": listed})()
     obs = Observations(
         services=[Service(id="notes", name="Notes")],
         probes={"notes": [ProbeResult.UNHEALTHY] * 3},

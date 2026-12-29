@@ -107,9 +107,15 @@ class Fleet:
         self.jobs.append((job, auto_approve))
         return job
 
-    def listed(self, open_only=False):
+    def listed(self, open_only=False, target=None, key=None):
         over = (JobState.SUCCEEDED, JobState.FAILED, JobState.REJECTED)
-        return [j for j, _ in self.jobs if not (open_only and j.state in over)]
+        return [
+            j
+            for j, _ in self.jobs
+            if not (open_only and j.state in over)
+            and target in (None, j.target)
+            and key in (None, j.idempotency_key)
+        ]
 
     def move(self, node, address):
         self.at = {a: n for a, n in self.at.items() if n != node} | {address: node}

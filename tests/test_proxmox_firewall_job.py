@@ -41,6 +41,9 @@ class Store:
             return self.hosts
         return [doc for (k, _), doc in self.docs.items() if k == kind]
 
+    def where(self, kind: str, field: str, value: str) -> list[dict[str, Any]]:
+        return self.where_in(kind, field, [value])
+
     def where_in(self, kind: str, field: str, values: list[str]) -> list[dict[str, Any]]:
         return [doc for doc in self.list(kind) if (doc.get(field) or "") in values]
 

@@ -185,7 +185,7 @@ def failed_install(vms: list[dict[str, Any]] | None, **more: Any):
     }
     rt: Any = SimpleNamespace(
         store=store,
-        engine=SimpleNamespace(list=lambda: []),
+        engine=SimpleNamespace(list=lambda **_: []),
         proxmox_adapter_for=lambda host_id: Cluster(),
     )
     return rt, doc
