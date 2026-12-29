@@ -49,6 +49,7 @@ class UnitState:
     restarts: int
     addresses: dict[str, str] = field(default_factory=dict)  # network -> address
     health_every: str = ""  # its health check interval ("0s": never), empty without one
+    started: str = ""  # when this run of it began, where the backend says so
 
 
 class Backend(Protocol):

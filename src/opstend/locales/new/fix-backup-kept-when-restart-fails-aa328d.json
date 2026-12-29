@@ -1,0 +1,8 @@
+{
+ "The backup is complete and can be restored, but {name} did not come up again afterwards ({names}). OpsTend keeps watching it; its log says why if it stays down.": {
+  "de": "Das Backup ist fertig und kann wiederhergestellt werden, aber {name} ist danach nicht wieder gestartet ({names}). OpsTend beobachtet die Anwendung weiter; bleibt sie aus, sagt ihr Protokoll, warum.",
+  "es": "La copia de seguridad está completa y se puede restaurar, pero {name} no volvió a arrancar después ({names}). OpsTend sigue vigilándola; si no arranca, su registro dice por qué.",
+  "fr": "La sauvegarde est complète et peut être restaurée, mais {name} n’a pas redémarré ensuite ({names}). OpsTend continue de la surveiller ; si elle reste arrêtée, son journal dit pourquoi.",
+  "it": "Il backup è completo e può essere ripristinato, ma dopo {name} non è ripartita ({names}). OpsTend continua a tenerla d’occhio; se resta ferma, il suo registro ne dice il motivo."
+ }
+}

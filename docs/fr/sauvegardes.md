@@ -34,6 +34,12 @@ La copie est donc cohérente, aussi pour les bases de données, et l'arrêt est 
 0,8 seconde pour une base Postgres de 67 Mo dans le lab. La durée augmente avec ce qui
 change pendant la première copie et avec le nombre de fichiers.
 
+**Ensuite OpsTend vérifie que l'application a redémarré**, pendant 30 secondes au plus :
+chaque conteneur doit être vu en marche trois fois de suite sans avoir redémarré entre-temps.
+Sinon, la sauvegarde est tout de même conservée, complète et restaurable, et la tâche échoue
+en disant que l'application est arrêtée. Son état de santé le montre aussitôt, et elle n'est
+pas sauvegardée à nouveau pour cela. La copie à l'extérieur suit comme d'habitude.
+
 **Si l'autre hôte est absent un moment**, par exemple parce qu'OpsTend y redémarre pour
 sa propre mise à jour, la même copie est refaite depuis le début. Tant que l'application
 fonctionne, OpsTend réessaie pendant 10 minutes. Quand elle est arrêtée pour la dernière

@@ -31,6 +31,12 @@ Così la copia è coerente, anche per i database, e la pausa è breve: 0,8 secon
 database Postgres di 67 MB nel lab. Il tempo cresce con quanto cambia durante la prima
 copia e con il numero di file.
 
+**Poi OpsTend controlla se l'applicazione è ripartita**, per 30 secondi al massimo: ogni
+container deve risultare in esecuzione tre volte di seguito senza essere ripartito nel
+frattempo. Altrimenti il backup viene conservato comunque, completo e ripristinabile, e il
+job fallisce dicendo che l'applicazione è ferma. Il suo stato di salute lo mostra subito, e
+per questo non viene salvata di nuovo. La copia all'esterno segue come al solito.
+
 **Se l'altro host manca per un momento**, per esempio perché OpsTend vi si riavvia per
 il proprio aggiornamento, la stessa copia viene rifatta dall'inizio. Finché
 l'applicazione è in funzione, OpsTend riprova per 10 minuti. Quando è ferma per l'ultima

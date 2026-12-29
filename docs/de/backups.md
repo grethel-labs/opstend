@@ -32,6 +32,13 @@ So ist die Kopie stimmig, auch bei Datenbanken, und der Halt ist kurz: 0,8 Sekun
 eine Postgres-Datenbank mit 67 MB im Lab. Die Zeit wächst damit, wie viel sich während der
 ersten Kopie ändert, und mit der Zahl der Dateien.
 
+**Danach sieht OpsTend nach, ob die Anwendung wieder gestartet ist**, bis zu 30 Sekunden
+lang: Jeder Container muss dreimal nacheinander laufend gesehen werden, ohne dazwischen neu
+gestartet zu sein. Gelingt das nicht, bleibt das Backup trotzdem erhalten, vollständig und
+wiederherstellbar, und der Auftrag scheitert und sagt, dass die Anwendung aus ist. Ihr
+Gesundheitsstand zeigt das sofort, und sie wird deswegen nicht erneut gesichert. Die Kopie
+nach außen folgt wie gewohnt.
+
 **Ist der andere Host kurz nicht da**, zum Beispiel weil OpsTend dort für sein eigenes
 Update neu startet, wird dieselbe Kopie von vorn wiederholt. Solange die Anwendung
 läuft, versucht OpsTend es 10 Minuten lang. Ist sie für die letzte Kopie angehalten, gilt

@@ -397,6 +397,10 @@ async def _begin(record: Backup, storage: Side, key: str) -> str:
     return str(begun.get("base") or "")
 
 
+class NotUp(RuntimeError):
+    """The application did not come up again after it was stopped for a backup."""
+
+
 async def create(
     w: Workload,
     record: Backup,
@@ -466,14 +470,6 @@ async def create(
             if was_running and not (copied and leave_stopped):
                 await inflight.to_the_end(_start(source.runner, w, check=False))
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
-        # One that had failed before is not asked to run for its copy.
-        if was_running and not leave_stopped and w.state != WorkloadState.FAILED:
-            await asyncio.sleep(3)
-            down = await _running(source.runner, names, backend=backend)
-            if down:
-                raise RuntimeError(
-                    tr("Not running after the backup: {names}", names=", ".join(down))
-                )
         if mirror:
             # The application runs again (or waits for its update): storing the snapshot
             # takes no time from it.
@@ -498,14 +494,15 @@ async def create(
         except Exception as exc:  # the cause of the failure matters more
             log.warning("the half backup %s stays for now: %s", record.id, exc)
         down_before = w.state == WorkloadState.FAILED
-        if was_running and not copied and not down_before and isinstance(failed, Exception):
+        waits = leave_stopped and copied  # it was not to run yet
+        if was_running and not waits and not down_before and isinstance(failed, Exception):
             try:  # the start above says nothing: look whether it runs
                 down = await _running(source.runner, names, backend=backend)
             except Exception as exc:  # the failure of the copy says what is wrong
                 down = []
                 log.warning("whether %s runs again is not known: %s", w.id, exc)
             if down:
-                raise RuntimeError(
+                raise NotUp(
                     tr(
                         "The backup failed and {name} is not running now ({names}). Start it "
                         "on its page; its log says why if it does not come up. The backup "
@@ -518,7 +515,39 @@ async def create(
         raise
     record.volumes = list(copies.values())
     record.state = "complete"
+    # The backup is stored whatever comes of the start. One that had failed before is
+    # not asked to run for its copy.
+    if was_running and not leave_stopped and w.state != WorkloadState.FAILED:
+        if down := await _not_up(source.runner, names, backend):
+            raise NotUp(
+                tr(
+                    "The backup is complete and can be restored, but {name} did not come up "
+                    "again afterwards ({names}). OpsTend keeps watching it; its log says "
+                    "why if it stays down.",
+                    name=w.name,
+                    names=", ".join(down),
+                )
+            )
     return record
+
+
+async def _not_up(runner: Runner, names: list[str], backend: Any) -> list[str]:
+    """Waits until the containers stay up: seen running three times in a row, in the
+    same run of each. Returns those that did not within 30 seconds, else none."""
+    before: list[tuple[int, str]] = []
+    in_a_row, failing = 0, list(names)
+    for _ in range(10):
+        await asyncio.sleep(3)
+        found = await backend.states(runner, names, timeout=120)
+        down = [n for n in names if not (n in found and found[n].running)]
+        now = [] if down else [(found[n].restarts, found[n].started) for n in names]
+        moved = [n for n, a, b in zip(names, before, now, strict=False) if a != b]
+        before = now
+        in_a_row = 0 if down else 1 if moved else in_a_row + 1
+        failing = down or moved or failing
+        if in_a_row == 3:
+            return []
+    return failing
 
 
 def stood_said(record: Backup) -> str:

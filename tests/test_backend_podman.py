@@ -79,6 +79,7 @@ STATES_FORMAT = (
     "{{.Name}}\t{{.State.Running}}\t{{.State.Status}}\t{{.RestartCount}}"
     "\t{{json .NetworkSettings.Networks}}"
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
+    "\t{{.State.StartedAt}}"
 )
 
 
@@ -359,3 +360,10 @@ def test_one_off_args_delegates():
 def test_probe_image_unchanged():
     assert PROBE_IMAGE == "docker.io/curlimages/curl:8.16.0"
     assert manager.PROBE_IMAGE is PROBE_IMAGE
+
+
+async def test_states_reads_when_this_run_began_beside_the_health_interval():
+    line = "x-in-80\ttrue\trunning\t0\tnull\t30s\t2026-12-29 10:00:00.5 +0000 UTC\n"
+    found = await B.states(Recorder([(0, line, "")]), ["x-in-80"])
+    assert found["x-in-80"].health_every == "30s"
+    assert found["x-in-80"].started == "2026-12-29 10:00:00.5 +0000 UTC"
