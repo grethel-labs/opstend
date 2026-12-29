@@ -139,7 +139,9 @@ def test_a_reply_cut_inside_a_word_goes_on_cleanly(cut_off, more, whole_text):
 
 
 def test_a_paragraph_written_again_is_there_once():
-    paragraph = "To begin, choose hardware that is reliable and has enough memory for the work. " * 6
+    paragraph = (
+        "To begin, choose hardware that is reliable and has enough memory for the work. " * 6
+    )
     asked = []
 
     async def send(messages):
