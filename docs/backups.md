@@ -313,8 +313,9 @@ copy or one of unknown extent. Other storage locations are not affected.
    there at once and sends the newest backup of each application again. The job says
    about how much that is; until you remove the old location, both take room at the
    provider. The old location gets no new copy and no more reminders; what is there can
-   still be brought back. Removing it says which copies exist only there. Before you delete
-   the old folder at the provider, check that the new one does not lie inside it.
+   still be brought back. Removing it says which copies exist only there. The new folder lies
+   inside the old one: never delete the whole old folder at the provider, or the new copies
+   are gone too. The job and the removal name the new folder.
    For Internxt, or where the provider allows no further folder, add a new storage location
    yourself and make it the backup target.
 2. **Only if you need an older copy that exists nowhere else,** repair the damaged

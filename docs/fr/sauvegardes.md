@@ -358,8 +358,10 @@ copie touchée ni une copie d'étendue inconnue. Les autres emplacements ne sont
    n'avez pas retiré l'ancien emplacement, les deux occupent de la place chez le
    fournisseur. L'ancien emplacement ne reçoit plus de copie ni de rappel ; ce qui s'y
    trouve peut toujours être rapatrié. En le retirant, les copies qui n'existent que là
-   sont indiquées. Avant de supprimer l'ancien dossier chez le fournisseur, vérifiez que le
-   nouveau ne s'y trouve pas. Pour Internxt, ou si le fournisseur n'autorise pas d'autre
+   sont indiquées. Le nouveau dossier se
+   trouve dans l'ancien : ne supprimez jamais tout l'ancien dossier chez le fournisseur,
+   sinon les nouvelles copies disparaissent aussi. La tâche et le retrait nomment le nouveau
+   dossier. Pour Internxt, ou si le fournisseur n'autorise pas d'autre
    dossier, ajoutez vous-même un nouvel emplacement et faites-en la cible de sauvegarde.
 2. **Seulement s'il vous faut une copie plus ancienne qui n'existe nulle part ailleurs,**
    réparez le dépôt endommagé avec restic et le mot de passe du dépôt. La première commande

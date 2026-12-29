@@ -1,10 +1,4 @@
 {
- "Before you delete the old folder at the provider, check that the new one does not lie inside it.": {
-  "de": "Bevor du beim Anbieter den alten Ordner löschst, prüfe, dass der neue nicht darin liegt.",
-  "es": "Antes de borrar la carpeta antigua en el proveedor, comprueba que la nueva no esté dentro.",
-  "fr": "Avant de supprimer l'ancien dossier chez le fournisseur, vérifiez que le nouveau ne s'y trouve pas.",
-  "it": "Prima di cancellare la vecchia cartella presso il fornitore, controlla che la nuova non sia al suo interno."
- },
  "Finished years of the log are kept only here: {years}.": {
   "de": "Nur hier liegen abgeschlossene Jahre des Protokolls: {years}.",
   "es": "Solo aquí están estos años cerrados del registro: {years}.",
@@ -34,6 +28,12 @@
   "es": "Solo aquí hay copias fuera de la flota de: {names}.",
   "fr": "Les copies hors de la flotte n'existent qu'ici pour : {names}.",
   "it": "Solo qui ci sono copie fuori dalla flotta di: {names}."
+ },
+ "OpsTend makes no copy of its own state yet: set up a recovery code.": {
+  "de": "OpsTend macht noch keine Kopie seines eigenen Zustands: richte einen Wiederherstellungs-Code ein.",
+  "es": "OpsTend aún no hace copia de su propio estado: configura un código de recuperación.",
+  "fr": "OpsTend ne fait pas encore de copie de son propre état : configurez un code de récupération.",
+  "it": "OpsTend non fa ancora una copia del proprio stato: configura un codice di recupero."
  },
  "OpsTend's own state is already copied there.": {
   "de": "OpsTends eigener Zustand ist schon dorthin kopiert.",
@@ -88,6 +88,12 @@
   "es": "La carpeta nueva ya contiene copias.",
   "fr": "Le nouveau dossier contient déjà des copies.",
   "it": "La nuova cartella contiene già delle copie."
+ },
+ "The new folder {name} lies inside the old one. Do not delete the whole old folder at the provider, or the new copies are gone too.": {
+  "de": "Der neue Ordner {name} liegt IM alten. Lösche beim Anbieter nicht den ganzen alten Ordner, sonst sind auch die neuen Kopien weg.",
+  "es": "La carpeta nueva {name} está DENTRO de la antigua. No borres en el proveedor toda la carpeta antigua, o las copias nuevas también se perderán.",
+  "fr": "Le nouveau dossier {name} se trouve DANS l'ancien. Ne supprimez pas tout l'ancien dossier chez le fournisseur, sinon les nouvelles copies disparaissent aussi.",
+  "it": "La nuova cartella {name} si trova DENTRO quella vecchia. Non cancellare presso il fornitore tutta la vecchia cartella, altrimenti si perdono anche le nuove copie."
  },
  "This copy was read back whole and is sound, although the storage in {place} is damaged.": {
   "de": "Diese Kopie wurde ganz gelesen und ist in Ordnung, obwohl der Speicher in {place} beschädigt ist.",

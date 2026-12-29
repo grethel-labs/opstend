@@ -338,8 +338,10 @@ interessata né una di estensione sconosciuta. Le altre posizioni non sono inter
    recente di ogni applicazione. Il lavoro indica all'incirca quanto è; finché non rimuovi
    la vecchia posizione, entrambe occupano spazio presso il fornitore. La vecchia posizione
    non riceve più copie né promemoria; quello che c'è si può ancora recuperare.
-   Rimuovendola è indicato quali copie esistono solo lì. Prima di cancellare la vecchia
-   cartella presso il fornitore, controlla che la nuova non sia al suo interno. Per
+   Rimuovendola è indicato quali copie esistono solo lì. La nuova cartella si trova
+   dentro quella vecchia: non cancellare mai presso il fornitore tutta la vecchia cartella,
+   altrimenti si perdono anche le nuove copie. Il lavoro e la rimozione indicano la nuova
+   cartella. Per
    Internxt, o se il fornitore non permette un'altra cartella, aggiungi tu una nuova
    posizione e rendila la destinazione dei backup.
 2. **Solo se ti serve una copia più vecchia che non esiste altrove,** ripara il repository

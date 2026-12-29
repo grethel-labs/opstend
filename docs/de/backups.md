@@ -345,8 +345,9 @@ nicht betroffen.
    jeder Anwendung erneut. Der Auftrag sagt, wie viel das ungefähr ist; bis du den alten
    Speicherort entfernst, belegen beide beim Anbieter Platz. Der alte Speicherort bekommt
    keine neue Kopie und keine Erinnerung mehr; was dort liegt, lässt sich weiter
-   zurückholen. Beim Entfernen steht, welche Kopien es nur dort gibt. Bevor du beim
-   Anbieter den alten Ordner löschst, prüfe, dass der neue nicht darin liegt. Bei Internxt,
+   zurückholen. Beim Entfernen steht, welche Kopien es nur dort gibt. Der neue Ordner
+   liegt im alten: Lösche beim Anbieter nie den ganzen alten Ordner, sonst sind auch die
+   neuen Kopien weg. Auftrag und Entfernen nennen den neuen Ordner. Bei Internxt,
    oder wenn der Anbieter keinen weiteren Ordner zulässt, füge selbst einen neuen
    Speicherort hinzu und mache ihn zum Backup-Ziel.
 2. **Nur wenn du eine ältere Kopie brauchst, die es sonst nirgends gibt,** repariere das

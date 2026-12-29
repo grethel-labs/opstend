@@ -338,8 +338,10 @@ copia afectada ni una de alcance desconocido. Los demás lugares no se ven afect
    aplicación. El trabajo dice aproximadamente cuánto es; hasta que quites el lugar
    antiguo, los dos ocupan espacio en el proveedor. El lugar antiguo ya no recibe copias ni
    recordatorios; lo que hay allí se puede seguir recuperando. Al quitarlo se indica qué
-   copias existen solo allí. Antes de borrar la carpeta antigua en el proveedor, comprueba
-   que la nueva no esté dentro. Para Internxt, o si el proveedor no permite otra carpeta,
+   copias existen solo allí. La carpeta nueva está
+   dentro de la antigua: no borres nunca en el proveedor toda la carpeta antigua, o las
+   copias nuevas también se perderán. El trabajo y la eliminación nombran la carpeta nueva.
+   Para Internxt, o si el proveedor no permite otra carpeta,
    añade tú un lugar nuevo y conviértelo en el destino de copias.
 2. **Solo si necesitas una copia antigua que no está en ningún otro sitio,** repara el
    repositorio dañado con restic y la contraseña del repositorio. La primera orden nombra

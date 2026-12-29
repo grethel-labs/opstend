@@ -215,3 +215,25 @@ def test_the_job_says_how_much_is_copied_again(tmp_path):
     assert "2.5 GB" in said and "Cellar" in said and "both" in said
     assert "storage.start_new" in actions.ADMIN_ONLY
     assert "storage.start_new" in actions.OWN_ENDPOINT
+
+
+async def test_it_is_known_whether_another_folder_lies_inside_one(tmp_path):
+    store, _vault, done = await start(tmp_path)
+    old, new = locations.get(store, "old"), locations.get(store, done["id"])
+    assert superseded.within(store, old) == ["2026-12-29"]
+    assert superseded.within(store, new) == []
+    # Another account or server with the same path is not inside.
+    elsewhere = new.model_copy(update={"id": "x", "target": {**new.target, "host": "192.0.2.9"}})
+    store.put(locations.KIND, "x", elsewhere.model_dump(mode="json"))
+    assert superseded.within(store, old) == ["2026-12-29"]
+    assert superseded.shown(store, old)["inside"] == ["2026-12-29"]
+
+
+def test_an_empty_folder_holds_every_other_one_of_its_bucket(tmp_path):
+    store = Store(tmp_path / "s.db")
+    top = locations.Location(id="a", name="A", kind="s3", target=TARGETS["s3"])
+    inner = top.model_copy(update={"id": "b", "target": {**TARGETS["s3"], "prefix": "2026-12-29"}})
+    for found in (top, inner):
+        store.put(locations.KIND, found.id, found.model_dump(mode="json"))
+    assert superseded.within(store, top) == ["2026-12-29"]
+    assert superseded.within(store, inner) == []

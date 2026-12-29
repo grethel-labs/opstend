@@ -112,7 +112,7 @@ function Remove({ location, onDone }: { location: Location; onDone: () => void }
       <span>{t("What is stored in {name} stays there. OpsTend only forgets how to reach it.", { name: location.name })}</span>
       {location.only_there.length > 0 && <span>{t("Only here, of the copies outside the fleet: {names}.", { names: location.only_there.join(", ") })}</span>}
       {location.only_there_years.length > 0 && <span>{t("Finished years of the log are kept only here: {years}.", { years: location.only_there_years.join(", ") })}</span>}
-      {location.replaced_on && <span>{t("Before you delete the old folder at the provider, check that the new one does not lie inside it.")}</span>}
+      {location.inside.length > 0 && <span className="warn-text">{t("The new folder {name} lies inside the old one. Do not delete the whole old folder at the provider, or the new copies are gone too.", { name: location.inside.join(", ") })}</span>}
       {error && <Note id={`${id}/error`} alert>{error}</Note>}
       <ConfirmYourself id={`storage/locations/remove/${location.id}/confirm`} name="account-password" label={t("Your password")} value={mine} onChange={setMine} />
       <div><Button id={`${id}/confirm`} name={t("Remove {name}", { name: location.name })} small look="danger" effect="change" by="person" call="DELETE /api/storage/locations/{}" submit disabled={missing} onPress={remove} /></div>

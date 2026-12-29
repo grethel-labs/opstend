@@ -124,6 +124,24 @@ def only_there(store: Store, location_id: str) -> list[str]:
     return sorted(found)
 
 
+def within(store: Store, loc: locations.Location) -> list[str]:
+    """The folders of other locations that lie inside a location's folder, as they are
+    called there: deleting that folder at the provider would delete them too."""
+    key = "prefix" if loc.kind == "s3" else "path"
+    held = str(loc.target.get(key) or "").strip("/")
+    base = f"{held}/" if held else ""
+    server = {k: v for k, v in loc.target.items() if k != key}
+    found = set()
+    for other in locations.list_locations(store):
+        path = str(other.target.get(key) or "").strip("/")
+        same = (
+            other.kind == loc.kind and {k: v for k, v in other.target.items() if k != key} == server
+        )
+        if other.id != loc.id and same and path.startswith(base) and path != held:
+            found.add(path[len(base) :])
+    return sorted(found)
+
+
 def shown(store: Store, loc: locations.Location) -> dict[str, Any]:
     """What the page says of a location about starting anew: since when it is replaced,
     whether a new folder can be offered (and if not, why), and what lies only there."""
@@ -135,6 +153,7 @@ def shown(store: Store, loc: locations.Location) -> dict[str, Any]:
         "replaced_on": held["at"] if held else None,
         "start_new": offered,
         "only_there": only_there(store, loc.id) if held else [],
+        "inside": within(store, loc) if held else [],
         "only_there_years": sorted(
             {r["year"] for r in audit_archive.records(store) if held and r["location"] == loc.id}
         ),

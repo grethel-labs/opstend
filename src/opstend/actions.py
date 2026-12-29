@@ -5561,21 +5561,28 @@ class LiveBackend:
             location_id=str(p["location"]),
             now=utcnow(),
         )
-        notes = [
-            tr(
-                "Before you delete the old folder at the provider, check that the new one does not lie inside it."
-            )
-        ]
-        try:
-            await ops.send_state(done["id"], ops.reaching(ops.location(done["id"])))
-            notes.insert(0, tr("OpsTend's own state is already copied there."))
-        except RuntimeError as exc:
-            notes.insert(
-                0,
+        notes = []
+        if not self.store.meta(state_copies.LATEST):
+            notes.append(tr("OpsTend makes no copy of its own state yet: set up a recovery code."))
+        else:
+            try:
+                await ops.send_state(done["id"], ops.reaching(ops.location(done["id"])))
+                notes.append(tr("OpsTend's own state is already copied there."))
+            except RuntimeError as exc:
+                notes.append(
+                    tr(
+                        "OpsTend's own state is not there yet, it is tried again: {error}",
+                        error=said(exc),
+                    )
+                )
+        old = ops.location(str(p["location"]))
+        if inside := superseded.within(self.store, old):
+            notes.append(
                 tr(
-                    "OpsTend's own state is not there yet, it is tried again: {error}",
-                    error=said(exc),
-                ),
+                    "The new folder {name} lies inside the old one. Do not delete the whole "
+                    "old folder at the provider, or the new copies are gone too.",
+                    name=", ".join(inside),
+                )
             )
         return {**done, NOTE: joined(notes, " ")}
 
