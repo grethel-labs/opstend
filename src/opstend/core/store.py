@@ -8,13 +8,15 @@ optimistic concurrency: a caller that read version N can only write N + 1.
 from __future__ import annotations
 
 import builtins
+import copy
 import json
 import sqlite3
 import threading
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from pydantic import BaseModel
 
@@ -29,6 +31,13 @@ class StaleKey(ValueError):
 
 class ConflictError(RuntimeError):
     """The document changed since the caller read it."""
+
+
+def _own[M: BaseModel](model: M) -> M:
+    """A copy that shares nothing that can be changed with the model."""
+    mutable = (dict, builtins.list, set, BaseModel)
+    held = {k: copy.deepcopy(v) for k, v in model.__dict__.items() if v and isinstance(v, mutable)}
+    return model.model_copy(update=held)
 
 
 class Store:
@@ -47,6 +56,23 @@ class Store:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
         )
+        self._watch_kinds()
+
+    def _watch_kinds(self) -> None:
+        """Count the changes of each kind of document, for `models`. The database counts
+        them, so that no way of writing through this connection is missed."""
+        self._changes: Counter[str] = Counter()
+        self._parsed: dict[tuple[str, type], tuple[tuple[int, int], builtins.list[BaseModel]]] = {}
+
+        def changed(kind: str) -> None:
+            self._changes[kind] += 1
+
+        self._db.create_function("opstend_changed", 1, changed)
+        for event, row in (("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")):
+            self._db.execute(
+                f"CREATE TEMP TRIGGER opstend_{event.lower()} AFTER {event} ON main.docs "
+                f"BEGIN SELECT opstend_changed({row}.kind); END"
+            )
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -79,6 +105,33 @@ class Store:
         with self._lock:
             rows = self._db.execute(
                 "SELECT data FROM docs WHERE kind=? ORDER BY id", (kind,)
+            ).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def models[M: BaseModel](self, kind: str, model: type[M]) -> builtins.list[M]:
+        """`list(kind)` read as `model`, parsed once and remembered until a document of
+        this kind changes, here or through another connection. Every call gets objects of
+        its own, so that nothing a caller does to them is seen by the next one."""
+        with self._lock:
+            other = self._db.execute("PRAGMA data_version").fetchone()[0]
+            now = (int(other), self._changes[kind])
+            kept = self._parsed.get((kind, model))
+            docs = None if kept and kept[0] == now else self.list(kind)
+        if kept is None or docs is not None:
+            kept = (now, [model.model_validate(d) for d in docs or []])
+            self._parsed[kind, model] = kept
+        return [_own(cast("M", m)) for m in kept[1]]
+
+    def where_not(
+        self, kind: str, field: str, values: Sequence[str]
+    ) -> builtins.list[dict[str, Any]]:
+        """The documents of one kind whose field has none of these values, or is not
+        there. The database picks them: the others are not read."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT data FROM docs WHERE kind=? AND COALESCE(json_extract(data, ?), '') "
+                "NOT IN (SELECT value FROM json_each(?)) ORDER BY id",
+                (kind, f"$.{field}", json.dumps(list(values))),
             ).fetchall()
         return [json.loads(r[0]) for r in rows]
 

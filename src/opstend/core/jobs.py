@@ -109,6 +109,12 @@ TERMINAL = {
 }
 
 
+def unfinished(store: Store) -> builtins.list[dict[str, Any]]:
+    """The documents of the jobs that are not over: every state but `TERMINAL`. The one
+    way to ask for them: however long the history grows, it is not read."""
+    return store.where_not("job", "state", sorted(TERMINAL))
+
+
 # A step whose result has this key did nothing on purpose: what it was for no longer
 # applies (see `Engine._steps`). The value says why, in a whole sentence.
 SKIP = "skipped"
@@ -448,9 +454,8 @@ class Engine:
         return Job.model_validate(data)
 
     def list(self, *, open_only: bool = False) -> builtins.list[Job]:
-        jobs = [Job.model_validate(d) for d in self.store.list("job")]
-        if open_only:
-            jobs = [j for j in jobs if j.state not in TERMINAL]
+        docs = unfinished(self.store) if open_only else self.store.list("job")
+        jobs = [Job.model_validate(d) for d in docs]
         return sorted(jobs, key=lambda j: j.created_at, reverse=True)
 
     async def _say(self, job: Job, message: str) -> None:

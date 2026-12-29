@@ -92,7 +92,11 @@ class Fleet:
 
     def findings(self) -> list[Finding]:
         """The open findings: what is there now."""
-        return [self._retarget(f) for f in self._all("finding", Finding) if f.resolved_at is None]
+        return [
+            self._retarget(f)
+            for f in self.store.models("finding", Finding)
+            if f.resolved_at is None
+        ]
 
     def _retarget(self, f: Finding) -> Finding:
         return (
@@ -101,7 +105,7 @@ class Fleet:
 
     def resolved_findings(self) -> list[Finding]:
         """Findings a scan no longer found (fixed); kept for 30 days, newest first."""
-        gone = [f for f in self._all("finding", Finding) if f.resolved_at is not None]
+        gone = [f for f in self.store.models("finding", Finding) if f.resolved_at is not None]
         return sorted(
             (self._retarget(f) for f in gone),
             key=lambda f: f.resolved_at or f.first_seen,
