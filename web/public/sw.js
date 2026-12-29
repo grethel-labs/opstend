@@ -6,19 +6,32 @@ const SHELL = ["/", "/manifest.webmanifest", "/brand/opstend.svg", "/icons/icon-
 
 // The answers the offline view is made of. Only these are stored: whatever can show a
 // secret, a log, a session, a token or a person's own entries is not on the list.
+// `tests/test_offline_list.py` asks of every address of the API which side it is on.
 const KEPT = [
-  /^\/api\/i18n\/[^/?]+$/,
+  /^\/api\/i18n(\/[^/?]+)?$/,
   /^\/api\/(overview|hosts|guests|services|network|security|jobs|workloads|updates)$/,
-  /^\/api\/(app-updates|catalog|publications|public-entry|vpn|policy|first-steps|cluster)$/,
-  /^\/api\/(island|system-services|relocation|proxmox|vulnerability-data|web-apps)$/,
-  /^\/api\/(apps\/overview|apps\/update-default|publications\/targets|zorec\/status)$/,
+  /^\/api\/(app-updates|catalog|catalog-template|publications|public-entry|vpn|policy|cluster)$/,
+  /^\/api\/(first-steps|island|system-services|relocation|proxmox|vulnerability-data|web-apps)$/,
+  /^\/api\/(kept-data|model-service|model-table|adoptable-guests|onboarding|disaster)$/,
+  /^\/api\/(apps\/overview|apps\/update-default|zorec\/status|jobs\/waiting|cluster\/ca)$/,
+  /^\/api\/(publications\/targets|publications\/sign-in-groups|public-entry\/routes)$/,
+  /^\/api\/(disaster\/inventory|disaster\/drills|onboarding\/vpn-plan)$/,
+  /^\/api\/(network\/modules|network\/sources|network\/source-types)$/,
+  /^\/api\/(proxmox\/firewall-outcomes|proxmox\/firewall-waiting|proxmox\/firewall\/[^/?]+)$/,
+  /^\/api\/proxmox\/guests\/[^?]+\/ha$/,
+  /^\/api\/(web-certificate|web-certificate\/authority(\?scope=[^&]*)?)$/,
   /^\/api\/hosts\/[^?]+$/,
   /^\/api\/guests\/[^?]+$/,
+  /^\/api\/images\/[^?]+\/licenses$/,
   /^\/api\/jobs\/[^/?]+$/,
   /^\/api\/jobs\?open=true$/,
-  /^\/api\/workloads\/[^/?]+$/,
-  /^\/api\/catalog\/(?!sources$|look$|discovery$|published$)[^/?]+$/,
   /^\/api\/network\/topology(\?[^/]*)?$/,
+  /^\/api\/model-service\/choices(\?host=[^&]*)?$/,
+  /^\/api\/apps\/programs\/[^/?]+(\/fit)?$/,
+  /^\/api\/catalog\/(?!look$|discovery$)[^/?]+(\/yaml)?$/,
+  /^\/api\/cluster\/nodes\/[^/?]+\/(port|removal|controller(\?may=[^&]*)?)$/,
+  /^\/api\/workloads\/[^/?]+(\/(backups|updates|recovery|firewall|publications|move-targets|relocate))?$/,
+  /^\/api\/workloads\/[^/?]+\/reviews(\/[^/?]+)?$/,
 ];
 
 // Every write to the offline copy and every end of it run one after the other. An answer

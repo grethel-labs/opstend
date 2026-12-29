@@ -112,7 +112,7 @@ test("only what is on the list is stored", async () => {
     "/api/tokens/settings", "/api/users", "/api/people/mine", "/api/events?limit=200", "/api/audit/archive",
     "/api/approval-links/abc", "/api/integrations", "/api/subscriptions/vault", "/api/push", "/api/zorec/settings",
     "/api/workloads/one/config", "/api/workloads/one/config/export", "/api/workloads/one/panel",
-    "/api/jobs/one/panel-result", "/api/catalog/sources", "/api/identity/oidc", "/api/network/sources",
+    "/api/jobs/one/panel-result", "/api/catalog/look", "/api/identity/oidc", "/api/storage",
     "/api/something-new",
   ]) await sw.ask(path);
   expect(sw.stored()).toEqual([]);
