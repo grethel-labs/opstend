@@ -308,6 +308,9 @@
  "{count} passwords or keys go.": [
   "{count} password or key goes."
  ],
+ "{count} processes were ended for lack of memory on {host}": [
+  "{count} process was ended for lack of memory on {host}"
+ ],
  "{count} questions": [
   "{count} question"
  ],
