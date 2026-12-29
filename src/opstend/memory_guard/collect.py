@@ -30,6 +30,8 @@ NAME_LENGTH = 60
 TIMEOUT = 15
 # Written by the ranker (`rank._keep_seen`).
 SEEN = "run/opstend-memory-guard/seen.json"
+# Written by the ranker (`rank.hold`).
+HELD = "run/opstend-memory-guard/held.json"
 # The kernel's own lines and those of earlyoom's unit: anything else in the journal may
 # say the same words and is not believed.
 _SINCE = ["-o", "json", "--no-pager", "--since", f"-{DAYS} days", "-n", str(MOST_EVENTS * 3)]
@@ -278,6 +280,28 @@ def _early(printed: str, root: Path, seen: Path) -> Iterator[dict[str, Any]]:
         yield last[pid]
 
 
+def held(path: Path, at: int) -> list[dict[str, Any]] | None:
+    """The three groups that held the most just before `at`, and by how much each grew in
+    the hour before; None where the ranker did not look then."""
+    runs = rank.held_runs(path)
+    before = [r for r in runs if 0 < at - r["at"] <= rank.HELD_STEP + 60]
+    if not before:
+        return None
+    last = max(before, key=lambda r: r["at"])
+    # The one closest to an hour before; less than half an hour says little.
+    back = [r for r in runs if 1800 <= last["at"] - r["at"] <= 3900]
+    old = min(back, key=lambda r: abs(last["at"] - r["at"] - 3600), default=None)
+    was = {g[0]: g[4] for g in old["groups"]} if old else {}
+    return [
+        {
+            "kind": kind, "id": _name(ident), "name": _name(name), "mb": mb, "vram_mb": vram,
+            "grew_mb": mb - was[key] if key in was else None,
+            "minutes": round((last["at"] - old["at"]) / 60) if key in was and old else None,
+        }
+        for key, kind, ident, name, mb, vram in last["groups"][:3]
+    ]  # fmt: skip
+
+
 def _events(
     root: Path, run: Run, seen: Path, since: int | None = None, most: int = MOST_EVENTS
 ) -> list[dict[str, Any]] | None:
@@ -298,7 +322,12 @@ def _events(
     # only where a container was ended.
     containers = _containers(run, "-a") if "/libpod-" in printed else {}
     out = [*_kernel(printed, root, containers), *early]
-    return sorted(out, key=lambda e: (-e["at"], e["pid"]))[:most]
+    out = sorted(out, key=lambda e: (-e["at"], e["pid"]))[:most]
+    for event in out:
+        # At one group's own ceiling, who else was large says nothing.
+        if not event["limit"] and (found := held(root / HELD, event["at"])):
+            event["held"] = found
+    return out
 
 
 def events(

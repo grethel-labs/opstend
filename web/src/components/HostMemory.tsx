@@ -37,7 +37,8 @@ type Found = {
   can_early: boolean;
   about?: { soft: number; hard: number; soft_mb: number; hard_mb: number };
 };
-type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
+type Held = { kind: string; id: string; name: string; mb: number; grew_mb: number | null; minutes: number | null };
+type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean; held?: Held[] };
 export type Memory =
   | { known: false; reason: string }
   | {
@@ -106,6 +107,10 @@ export function HostMemory({ hostId }: { hostId: string }) {
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
       host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
     } }] }));
+  const holder = (h: Held) => {
+    const group = `${h.name || `${h.kind} ${h.id}`} ${gb(h.mb)}`;
+    return (h.grew_mb ?? 0) >= 512 ? tn("{group} (+{grown} in {minutes} minute)", "{group} (+{grown} in {minutes} minutes)", h.minutes!, { group, grown: gb(h.grew_mb!), minutes: h.minutes! }) : group;
+  };
   const takeover = data.found?.takeover;
   const taken = data.found?.taken;
   // What the setup holds now and OpsTend would not give by itself; each can be left out.
@@ -309,6 +314,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
             <div className="item small wide-line">
               <div className="row between"><b>{e.name || t("A process that is not known")}</b><span className="muted">{when(new Date(e.at * 1000).toISOString(), lang)}</span></div>
               {e.rss_mb > 0 && <span className="muted">{e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>}
+              {!e.limit && <span className="muted">{e.held?.length ? t("Most memory before it: {list}", { list: e.held.map(holder).join(", ") }) : t("What held the memory before it is not known.")}</span>}
             </div>
           )}
         </List>

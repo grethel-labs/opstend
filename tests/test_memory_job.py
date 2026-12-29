@@ -16,7 +16,7 @@ from opstend.core.audit import AuditLog
 from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Step, Untouched
 from opstend.core.policy import Governor, Policy
 from opstend.core.store import Store as Memory
-from opstend.memory_guard import apply, job
+from opstend.memory_guard import apply, job, rank
 from opstend.security import scanner
 from opstend.selfmanage.reconciler import Observations, Reconciler
 
@@ -26,11 +26,12 @@ class Store:
         return []
 
 
-def runner(refused: str = "", sent: list[Any] | None = None) -> Any:
+def runner(refused: str = "", sent: list[Any] | None = None, old: bool = False) -> Any:
     async def run(argv: list[str], **kwargs: Any) -> Any:
         if sent is not None:
             sent.append((argv, json.loads(kwargs["input_data"])))
-        return SimpleNamespace(stdout=json.dumps({"refused": refused}), code=0)
+        answer = {"refused": refused} | ({} if old else {"ranker": rank.own_sum()})
+        return SimpleNamespace(stdout=json.dumps(answer), code=0)
 
     return SimpleNamespace(run=run)
 
@@ -120,7 +121,7 @@ def cluster(*stores: Memory) -> Any:
 
 
 def switched(store: Memory, on: bool) -> dict[str, Any]:
-    return {"id": "linux:a", "on": on, "config": job.settings(store) if on else None}
+    return dict(job.switched("linux:a", on, job.settings(store) if on else None)["data"])
 
 
 def test_the_list_is_kept_current_on_the_hosts_that_are_on_and_recorded() -> None:
@@ -149,6 +150,25 @@ def test_the_list_is_kept_current_on_the_hosts_that_are_on_and_recorded() -> Non
     assert "wl-try" in kwargs["detail"]["changed"]
     keep()
     assert len(sent) == 1  # once
+
+
+def test_a_node_that_is_behind_is_asked_again_for_the_ranker_and_recorded_once() -> None:
+    store, sent, recorded = fleet(), list[Any](), list[Any]()
+    write = cluster(store)
+    # Switched on by an earlier version of OpsTend.
+    store.put(job.SWITCHED, "linux:a", {**switched(store, True), "ranker": "earlier"})
+    store.put("workload", "try", {"id": "try", "environment": "sandbox", "services": []})
+
+    def keep(old: bool) -> None:
+        hosts = {"linux:a": runner(sent=sent, old=old)}
+        asyncio.run(job.keep(store, hosts, lambda *a, **k: recorded.append(a), write))
+
+    keep(True)
+    keep(True)
+    assert (len(sent), len(recorded)) == (2, 1)
+    keep(False)  # updated meanwhile
+    keep(False)
+    assert (len(sent), len(recorded)) == (3, 1)
 
 
 def test_after_a_change_of_leader_the_new_one_goes_on() -> None:

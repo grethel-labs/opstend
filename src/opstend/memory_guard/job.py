@@ -10,7 +10,7 @@ from typing import Any
 from opstend.adapters.runner import CommandError
 from opstend.core.jobs import JobError, Untouched
 from opstend.i18n import tr
-from opstend.memory_guard import classes, order
+from opstend.memory_guard import classes, order, rank
 from opstend.workloads.backups import SANDBOX
 from opstend.workloads.plan import OPSTEND
 
@@ -196,22 +196,32 @@ async def keep(
         if runner is None or not doc.get("on") or not doc.get("config"):
             continue
         config = settings(store)
-        if config == doc["config"]:
+        ranker = rank.own_sum()
+        if config == doc["config"] and doc.get("ranker") == ranker:
             continue
         # "config": null makes a version that does not know "classes" refuse the request.
         request = {"on": True, "config": None, "classes": config}
         try:
             done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=60)
-            refused = json.loads(done.stdout.strip().splitlines()[-1])["refused"]
+            answer = json.loads(done.stdout.strip().splitlines()[-1])
+            refused = answer["refused"]
         except (PermissionError, RuntimeError, OSError, ValueError, IndexError, KeyError):
             continue
         if refused == "off":  # its settings were removed there: not asked again
             record("opstend", "host.memory_guard.gone", doc["id"])
             await write(switched(doc["id"], False, None))
         elif not refused:
-            changed = {"changed": _changed(doc["config"], config)}
-            record("opstend", "host.memory_guard.classes", doc["id"], detail=changed)
-            await write(switched(doc["id"], True, config, doc.get("early")))
+            # A node behind answers without it, or with an earlier one: asked again.
+            current = answer.get("ranker") == ranker
+            if config != doc["config"]:
+                changed = {"changed": _changed(doc["config"], config)}
+                record("opstend", "host.memory_guard.classes", doc["id"], detail=changed)
+            elif not current:
+                continue
+            update = switched(doc["id"], True, config, doc.get("early"))
+            if not current:
+                update["data"]["ranker"] = doc.get("ranker")
+            await write(update)
 
 
 def switched(
@@ -223,6 +233,8 @@ def switched(
     """The replicated write of what a host has now: every node knows it, so a new leader
     goes on where the old one was."""
     data = {"id": host_id, "on": on, "at": time.time(), "config": config, "early": early}
+    if on:  # the job put the ranker of the node's version there; a later one replaces it
+        data["ranker"] = rank.own_sum()
     return {"op": "put", "kind": SWITCHED, "id": host_id, "data": data}
 
 
