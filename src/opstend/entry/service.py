@@ -3835,6 +3835,15 @@ async def observe(ctx: Ctx, only: str | None = None, force: bool = False) -> int
                 # What the certificate authority said tells more than a failed connection.
                 why = await _why_no_certificate(ctx, entry, pub.hostname) or seen.error
                 status.error = why or tr("The entry does not answer for this name.")
+            elif seen.until and seen.until <= now:
+                # Caddy goes on serving what it has; the probe does not check it (`-k`).
+                why = await _why_no_certificate(ctx, entry, pub.hostname)
+                said = tr(
+                    "The certificate expired on {date}: browsers refuse this name until it "
+                    "is renewed.",
+                    date=seen.until.date().isoformat(),
+                )
+                status.error = tr("{said} Cause: {cause}", said=said, cause=why) if why else said
             elif not seen.reached:
                 status.error = _unreached(seen.code)
             status.target_reached, status.target_unreached = reached.get(pub.id, (None, ""))

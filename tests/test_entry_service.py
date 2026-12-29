@@ -3,6 +3,7 @@ the steps, and that a configuration Caddy refuses never replaces the one in use.
 """
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,7 +24,7 @@ CERT = """\
 * Server certificate:
 *  subject: CN=media.example.org
 *  start date: Nov  1 10:00:00 2026 GMT
-*  expire date: Jan 30 10:00:00 2027 GMT
+*  expire date: Jan 30 10:00:00 2099 GMT
 *  issuer: C=US; O=Let's Encrypt; CN=E7
 """
 
@@ -487,8 +488,19 @@ async def test_publishing_sets_the_firewall_before_caddy_loads_and_caddy_checks_
     assert await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
     seen = world.stored()["status"]
     assert seen["serving"] and seen["dns_ok"] and seen["requests"] == 7
-    assert seen["certificate_until"].startswith("2027-01-30")
+    assert seen["certificate_until"].startswith("2099-01-30")
     assert "Let's Encrypt" in seen["certificate_issuer"]
+
+
+async def test_an_expired_certificate_is_said_although_the_entry_still_answers(monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "CERT", CERT.replace("2099", "2020"))
+    world = World(entry(), app("media", HOME))
+    done = await world.publish()
+    await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    seen = world.stored()["status"]
+    assert seen["serving"], "Caddy goes on serving what it has"
+    assert "expired on 2020-01-30" in seen["error"]
+    assert not world.stored()["hsts"]
 
 
 async def test_a_configuration_caddy_refuses_never_replaces_the_one_in_use():
@@ -801,7 +813,7 @@ async def test_a_publication_is_prepared_while_the_entry_is_backed_up_or_updated
 def test_the_probe_reads_status_certificate_and_errors():
     seen = service.parse_probe("\n200", CERT, 0)
     assert seen.serving and seen.code == 200
-    assert seen.until == datetime(2027, 1, 30, 10, 0, tzinfo=UTC)
+    assert seen.until == datetime(2099, 1, 30, 10, 0, tzinfo=UTC)
     assert seen.issuer == "C=US; O=Let's Encrypt; CN=E7"
     assert not service.parse_probe("\n421", CERT, 0).serving, "no application under the name"
     assert service.parse_probe("\n502", CERT, 0).serving, "the entry answers for the name"

@@ -1,0 +1,14 @@
+{
+ "Certificate expired on {date}": {
+  "de": "Zertifikat am {date} abgelaufen",
+  "es": "Certificado caducado el {date}",
+  "fr": "Certificat expiré le {date}",
+  "it": "Certificato scaduto il {date}"
+ },
+ "The certificate expired on {date}: browsers refuse this name until it is renewed.": {
+  "de": "Das Zertifikat ist am {date} abgelaufen: Browser lehnen diesen Namen ab, bis es erneuert ist.",
+  "es": "El certificado caducó el {date}: los navegadores rechazan este nombre hasta que se renueve.",
+  "fr": "Le certificat a expiré le {date} : les navigateurs refusent ce nom jusqu’à son renouvellement.",
+  "it": "Il certificato è scaduto il {date}: i browser rifiutano questo nome finché non viene rinnovato."
+ }
+}

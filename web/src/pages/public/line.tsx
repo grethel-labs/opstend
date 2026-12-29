@@ -16,6 +16,8 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
   const s = row.status;
   const live = row.state === "live";
   const until = s.certificate_until ? new Date(s.certificate_until).toLocaleDateString(lang) : null;
+  // As it was when OpsTend last looked: the same moment its sentence below speaks of.
+  const expired = !!s.certificate_until && !!s.checked_at && Date.parse(s.certificate_until) <= Date.parse(s.checked_at);
   const layer4 = isLayer4(row);
   const signedIn = !layer4 && row.sign_in?.mode === "required";
   const [form, setForm] = useState<Record<string, boolean>>({});
@@ -64,7 +66,8 @@ export function PublicEntryLine({ id, row, external, start }: { id: string; row:
         <span className="row public-seen">
           {s.dns_ok === true && <Pill state="ok">{t("DNS points to the entry")}</Pill>}
           {s.dns_ok === false && <Pill state="failed">{t("DNS does not point to the entry")}</Pill>}
-          {s.serving && until && <Pill state="ok">{t("Certificate valid until {date}", { date: until })}</Pill>}
+          {s.serving && until && !expired && <Pill state="ok">{t("Certificate valid until {date}", { date: until })}</Pill>}
+          {until && expired && <Pill state="failed">{t("Certificate expired on {date}", { date: until })}</Pill>}
           {s.serving && layer4 && <Pill state="ok">{t("forwarded by the entry's host")}</Pill>}
           {s.serving === false && <Pill state="failed">{t("does not answer")}</Pill>}
           {s.target_reached === false && <Pill state="failed">{t("target cannot be reached")}</Pill>}
