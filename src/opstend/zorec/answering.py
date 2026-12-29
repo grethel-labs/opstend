@@ -4,6 +4,7 @@ within what one request can carry, always saying what was left out."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
@@ -59,6 +60,52 @@ def join(first: str, more: str) -> str:
         # On a new line the indentation of a list or of code is kept.
         return first + more.lstrip("" if first.endswith("\n") else None)
     return first + more
+
+
+class Left(Exception):
+    """The person closed the connection while their answer was being written."""
+
+
+class Watched:
+    """Whether the person still waits: `message` is the next thing their connection says."""
+
+    def __init__(self, message: asyncio.Future[Any]) -> None:
+        self.message = message
+
+    def left(self) -> bool:
+        # A connection that fails to be read says nothing: go on with the answer.
+        closed = self.message
+        if not closed.done() or closed.cancelled() or closed.exception() is not None:
+            return False
+        return bool(closed.result()["type"] == "http.disconnect")
+
+    async def __call__(self) -> bool:
+        return self.left()
+
+
+async def during[T](
+    gone: Callable[[], Awaitable[bool]] | None,
+    request: Callable[..., Awaitable[T]],
+    *args: Any,
+    **kwargs: Any,
+) -> T:
+    """A request to a model, ended when the person leaves while it runs (`Left`). Only
+    for model requests: they change nothing, so half of one does no harm. A tool call
+    is never ended this way."""
+    if not isinstance(gone, Watched):
+        return await request(*args, **kwargs)
+    if gone.left():
+        raise Left
+    running = asyncio.ensure_future(request(*args, **kwargs))
+    try:
+        await asyncio.wait({running, gone.message}, return_when=asyncio.FIRST_COMPLETED)
+        if gone.left():
+            raise Left
+        return await running
+    finally:
+        if not running.done():
+            running.cancel()
+            await asyncio.wait({running})
 
 
 async def whole(
