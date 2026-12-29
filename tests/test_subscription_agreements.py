@@ -328,7 +328,7 @@ def test_the_yes_is_gone_even_when_the_job_that_removes_the_value_is_not_made(an
     monkeypatch.setattr(configure, "take_value_out", refused)
     r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
     assert r.status_code == 200, r.text
-    assert r.json()["job"] is None and r.json()["job_failed"] == "The application is busy."
+    assert r.json()["job"] is None and r.json()["job_failed"] is True
     assert asked(c)[0]["state"] == "declined"
 
 
@@ -345,5 +345,44 @@ def test_an_unexpected_failure_of_that_job_is_not_shown_to_the_page(anna, monkey
     r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
     assert r.status_code == 200, r.text
     assert r.json()["job"] is None
-    assert r.json()["job_failed"].startswith("The job could not be created")
+    assert r.json()["job_failed"] is True
     assert "internal detail" not in r.text
+
+
+def taken_back_in_use(c) -> str:
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 200, r.text
+    return f"/api/subscriptions/agreements/{doc['id']}/remove-value"
+
+
+def test_the_value_can_still_be_removed_after_the_yes_is_taken_back(anna):
+    c, _ = anna
+    url = taken_back_in_use(c)
+    r = c.post(url)
+    assert r.status_code == 200, r.text
+    assert c.rt.engine.get(r.json()["job"]).state == "awaiting_approval"
+    assert c.post(url).json()["job"] == r.json()["job"], "not a second job beside a waiting one"
+
+
+def test_why_the_removal_job_is_refused_is_said_on_the_second_try(anna, monkeypatch):
+    c, _ = anna
+    url = taken_back_in_use(c)
+
+    async def refused(*args, **kwargs):
+        raise JobError("The application is busy.")
+
+    monkeypatch.setattr(configure, "take_value_out", refused)
+    r = c.post(url)
+    assert (r.status_code, r.json()["detail"]) == (409, "The application is busy.")
+
+
+def test_only_a_withdrawn_yes_has_a_value_to_remove(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/remove-value")
+    assert r.status_code == 404, "the yes still holds"

@@ -11,6 +11,12 @@
   "fr": "L’adresse de clonage est une supposition de l’application. SSH répond à {address}.",
   "it": "L’indirizzo di clonazione è un’ipotesi dell’applicazione. SSH risponde a {address}."
  },
+ "Remove the value": {
+  "de": "Wert entfernen",
+  "es": "Eliminar el valor",
+  "fr": "Supprimer la valeur",
+  "it": "Rimuovi il valore"
+ },
  "Removing the value is a job that waits for approval; what the application does with the entry then stops.": {
   "de": "Das Entfernen ist ein Auftrag, der auf Freigabe wartet; was die Anwendung mit dem Eintrag tut, hört dann auf.",
   "es": "Quitar el valor es una tarea que espera aprobación; lo que la aplicación hace con la entrada dejará de funcionar.",
@@ -47,12 +53,6 @@
   "fr": "L’accord pour cette entrée a été retiré.",
   "it": "Il consenso per questa voce è stato revocato."
  },
- "The job could not be created. The reason is in the server's log.": {
-  "de": "Der Auftrag konnte nicht angelegt werden, der Grund steht im Protokoll des Servers.",
-  "es": "No se pudo crear el trabajo. El motivo está en el registro del servidor.",
-  "fr": "La tâche n’a pas pu être créée. La raison figure dans le journal du serveur.",
-  "it": "Non è stato possibile creare il lavoro. Il motivo è nel registro del server."
- },
  "The question before an application gets an entry is switched off for the fleet, so there is nothing to take back here.": {
   "de": "Die Frage, bevor eine Anwendung einen Eintrag bekommt, ist für die Flotte abgeschaltet; hier gibt es nichts zurückzunehmen.",
   "es": "La pregunta antes de que una aplicación reciba una entrada está desactivada para la flota, así que aquí no hay nada que retirar.",
@@ -65,17 +65,23 @@
   "fr": "La valeur ne peut pas redevenir inconnue. Pour plus de sûreté, changez-la chez son fournisseur.",
   "it": "Il valore non può tornare sconosciuto. Per sicurezza, cambialo presso il fornitore."
  },
+ "This application has no value left that can be removed.": {
+  "de": "Diese Anwendung hat keinen Wert mehr, der entfernt werden kann.",
+  "es": "Esta aplicación ya no tiene ningún valor que se pueda eliminar.",
+  "fr": "Cette application n’a plus de valeur à supprimer.",
+  "it": "Questa applicazione non ha più alcun valore rimovibile."
+ },
  "You took back your yes: {name} and your {service} entry.": {
   "de": "Du hast deine Zustimmung zurückgenommen: {name} und dein Eintrag {service}.",
   "es": "Has retirado tu consentimiento: {name} y tu entrada {service}.",
   "fr": "Vous avez retiré votre accord : {name} et votre entrée {service}.",
   "it": "Hai revocato il tuo consenso: {name} e la tua voce {service}."
  },
- "Your yes is taken back. The job that removes the value was not made: {why}": {
-  "de": "Deine Zustimmung ist zurückgenommen. Der Auftrag, der den Wert entfernt, wurde nicht angelegt: {why}",
-  "es": "Se ha retirado tu consentimiento. No se creó la tarea que quita el valor: {why}",
-  "fr": "Votre accord est retiré. La tâche qui supprime la valeur n’a pas été créée : {why}",
-  "it": "Il tuo consenso è revocato. L’attività che rimuove il valore non è stata creata: {why}"
+ "Your yes is taken back. The job that removes the value could not be created. Try “Remove the value” again later, or ask an administrator to empty it in the settings of {name}.": {
+  "de": "Deine Zustimmung ist zurückgenommen. Der Auftrag, der den Wert entfernt, konnte nicht angelegt werden. Versuche „Wert entfernen“ später erneut oder bitte einen Administrator, ihn in den Einstellungen von {name} zu leeren.",
+  "es": "Has retirado tu consentimiento. No se pudo crear el trabajo que elimina el valor. Vuelve a probar «Eliminar el valor» más tarde o pide a un administrador que lo vacíe en los ajustes de {name}.",
+  "fr": "Votre accord est retiré. La tâche qui supprime la valeur n’a pas pu être créée. Réessayez « Supprimer la valeur » plus tard, ou demandez à un administrateur de la vider dans les réglages de {name}.",
+  "it": "Il tuo consenso è stato ritirato. Non è stato possibile creare il lavoro che rimuove il valore. Riprova più tardi «Rimuovi il valore» o chiedi a un amministratore di svuotarlo nelle impostazioni di {name}."
  },
  "{name} keeps the value it has and keeps running. New values of your entry no longer reach it: once you change the password at {service}, it cannot sign in there until someone types a value or you agree again. Changing this setting of it needs your agreement anew.": {
   "de": "{name} behält den Wert, den es hat, und läuft weiter. Neue Werte deines Eintrags erreichen es nicht mehr: Änderst du das Passwort bei {service}, kann es sich dort nicht mehr anmelden, bis jemand einen Wert einträgt oder du erneut zustimmst. Diese Einstellung zu ändern braucht deine Zustimmung von Neuem.",

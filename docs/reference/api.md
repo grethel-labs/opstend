@@ -82,6 +82,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
 | `POST /api/subscriptions/agreements/{ident}` | signed-in person (web app only) | Say yes or no to an application that is to get your entry |
 | `POST /api/subscriptions/agreements/{ident}/withdraw` | signed-in person (web app only) | Take your yes back: no new value of your entry reaches the application |
+| `POST /api/subscriptions/agreements/{ident}/remove-value` | signed-in person (web app only) | After your yes was taken back: the job that empties the setting of the application that still holds the value |
 | `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
 | `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
 | `POST /api/subscriptions/household/{service}/reveal` | admin (web app only) | One field of the household's credentials, for an administrator in the web app |
@@ -2129,7 +2130,8 @@ Body (`Answer`):
 ### `POST /api/subscriptions/agreements/{ident}/withdraw`
 
 Take your yes back: no new value of your entry reaches the application. With
-`remove`, also a job that empties the setting, where it may be empty.
+`remove`, also a job that empties the setting, where it may be empty; `job_failed`
+says that it could not be made (see `remove-value`).
 
 Role: **signed-in person (web app only)**.
 
@@ -2142,6 +2144,17 @@ Body (`Withdraw`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `remove` | boolean | `false` |  |
+
+### `POST /api/subscriptions/agreements/{ident}/remove-value`
+
+After your yes was taken back: the job that empties the setting of the
+application that still holds the value. Says why when it cannot be made.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `ident` | path | string | yes |
 
 ### `PUT /api/subscriptions/household/{service}`
 

@@ -110,9 +110,20 @@ function Agreements({ list, reload }: { list: Agreement[]; reload: () => Promise
   const [taking, setTaking] = useState<string | null>(null);
   async function takeBack(a: Agreement, remove: boolean): Promise<ActionResult> {
     try {
-      const done = await api.post<{ job_failed?: string }>(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}/withdraw`, { remove });
+      const done = await api.post<{ job_failed?: boolean }>(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}/withdraw`, { remove });
       setTaking(null);
-      setError(done.job_failed ? t("Your yes is taken back. The job that removes the value was not made: {why}", { why: done.job_failed }) : null);
+      setError(done.job_failed ? t("Your yes is taken back. The job that removes the value could not be created. Try “Remove the value” again later, or ask an administrator to empty it in the settings of {name}.", { name: a.name }) : null);
+      await reload();
+      return { ok: true };
+    } catch (e) {
+      setError((e as Error).message);
+      return { ok: false, reason: (e as Error).message };
+    }
+  }
+  async function removeValue(a: Agreement): Promise<ActionResult> {
+    try {
+      await api.post(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}/remove-value`);
+      setError(null);
       await reload();
       return { ok: true };
     } catch (e) {
@@ -144,7 +155,10 @@ function Agreements({ list, reload }: { list: Agreement[]; reload: () => Promise
                 : t("You took back your yes: {name} and your {service} entry.", { name: a.name, service: a.service_name })}</b>
             {a.state === "declined" && <>
               <span className="small muted">{t("Taken back on {day}. {name} keeps the old value.", { day: (a.answered_at ?? "").slice(0, 10), name: a.name })}</span>
-              <div className="row"><Button id={`subscriptions/agreements/${a.id}/again`} name={t("Agree again")} small effect="change" by="person" call="POST /api/subscriptions/agreements/{}" onPress={() => answer(a, true)} /></div>
+              <div className="row">
+                <Button id={`subscriptions/agreements/${a.id}/again`} name={t("Agree again")} small effect="change" by="person" call="POST /api/subscriptions/agreements/{}" onPress={() => answer(a, true)} />
+                {a.removable && <Button id={`subscriptions/agreements/${a.id}/remove-value`} name={t("Remove the value")} small effect="change" by="person" call="POST /api/subscriptions/agreements/{}/remove-value" onPress={() => removeValue(a)} />}
+              </div>
             </>}
             {a.can_take_back && taking !== a.id && (
               <div className="row"><Button id={`subscriptions/agreements/${a.id}/back`} name={t("Take back")} small effect="change" by="person" onPress={async () => { setTaking(a.id); return { ok: true, waits: "confirmation" }; }} /></div>

@@ -2734,6 +2734,12 @@
     "agree"
    ]
   },
+  "POST /api/subscriptions/agreements/{ident}/remove-value": {
+   "required": [
+    "path:ident"
+   ],
+   "body": []
+  },
   "POST /api/subscriptions/agreements/{ident}/withdraw": {
    "required": [
     "path:ident"

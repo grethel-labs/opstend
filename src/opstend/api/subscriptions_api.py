@@ -25,8 +25,7 @@ from opstend import openbao, person_binding
 from opstend.ai_tools import bridge
 from opstend.api.auth import Role, Session
 from opstend.core.jobs import JobError
-from opstend.i18n import said, tr
-from opstend.logtext import one_line
+from opstend.i18n import tr
 from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
 from opstend.subscriptions.vault import snapshot
@@ -308,7 +307,8 @@ def routes(
         ident: str, body: Withdraw, request: Request, s: Session = Depends(person)
     ) -> dict[str, Any]:
         """Take your yes back: no new value of your entry reaches the application. With
-        `remove`, also a job that empties the setting, where it may be empty."""
+        `remove`, also a job that empties the setting, where it may be empty; `job_failed`
+        says that it could not be made (see `remove-value`)."""
         who = me(s).removeprefix("person:")
         if s.ai or bridge.SESSION in request.scope:
             raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
@@ -318,20 +318,47 @@ def routes(
             raise HTTPException(404, tr("There is no such question for you.")) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        job, failed = None, ""
+        job, failed = None, False
         try:
             if body.remove and (names := removable(doc)):
-                job = await configure.take_value_out(
-                    rt, doc["application"], doc["service"], names, doc["person"], s.user
-                )
-        # The yes is taken back whatever becomes of the job.
-        except JobError as exc:  # a refusal, written for a person
-            log.warning("no job to remove the value of %s: %s", doc["id"], one_line(exc))
-            failed = said(exc)
-        except Exception:
+                job = await removal(doc, names, s.user)
+        except Exception:  # the yes is taken back whatever becomes of the job
             log.warning("no job to remove the value of %s", doc["id"], exc_info=True)
-            failed = tr("The job could not be created. The reason is in the server's log.")
+            failed = True
         return {**asked(doc), "job": job, "job_failed": failed}
+
+    async def removal(doc: dict[str, Any], names: list[str], user: str) -> str:
+        """The job that empties these settings; one that already waits is not made twice."""
+        for waiting in rt.engine.list(open_only=True):
+            if waiting.target == f"workload/{doc['application']}" and any(
+                step.params.get("withdrawn") == doc["person"]
+                and doc["service"] in step.params.get("subscriptions", {})
+                for step in waiting.steps
+            ):
+                return str(waiting.id)
+        return await configure.take_value_out(
+            rt, doc["application"], doc["service"], names, doc["person"], user
+        )
+
+    @app.post("/api/subscriptions/agreements/{ident}/remove-value", tags=["Subscriptions"])
+    async def remove_value(
+        ident: str, request: Request, s: Session = Depends(person)
+    ) -> dict[str, Any]:
+        """After your yes was taken back: the job that empties the setting of the
+        application that still holds the value. Says why when it cannot be made."""
+        who = me(s).removeprefix("person:")
+        if s.ai or bridge.SESSION in request.scope:
+            raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
+        doc = rt.store.get(agreements.KIND, ident)
+        if not doc or doc["person"] != who or doc["how"] != "withdrawn":
+            raise HTTPException(404, tr("There is no such question for you."))
+        if not (names := removable(doc)):
+            raise HTTPException(409, tr("This application has no value left that can be removed."))
+        try:
+            job = await removal(doc, names, s.user)
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {**asked(doc), "job": job}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(
