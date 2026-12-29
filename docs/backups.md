@@ -177,7 +177,10 @@ lost.
 If the backup is gone from the machine that kept it - a replaced disk, a rebuilt host -
 **Restore** brings the copy back from a storage location and restores it, as one job. The
 preview names the place: the copy that passed a check last, else the newest, of those that
-can be reached. With several, the page lets you choose.
+can be reached. With several, the page lets you choose. Where a storage is damaged
+(see *A damaged copy* below), a copy the damage does not touch comes first; one of
+unknown extent is taken only if there is no better one, and the preview says so; one that
+lacks data is never taken.
 
 A restore brings back data and software, never more access than today: who may reach the
 application (its ports, host names, network rules and what was closed off), what was let

@@ -270,6 +270,48 @@ async def test_a_lost_backup_without_a_reachable_copy_says_what_to_do(monkeypatc
         await ops.way_back(record)
 
 
+def damaged(store, record, **said):
+    """What the checks of the storages said of the copies, by location."""
+    for place, damage in said.items():
+        record.outside[place]["damage"] = damage
+    store.put("backup", record.id, record)
+
+
+@pytest.mark.parametrize("damage", ["affected", "unknown"])
+async def test_a_whole_copy_comes_before_one_the_damage_may_touch(monkeypatch, damage):
+    store, record, ops = outside_lab(monkeypatch)
+    damaged(store, record, second=damage, first="untouched")
+
+    found = await ops.way_back(record)
+
+    assert found["location"] == "first" and "unsure" not in found
+
+
+async def test_a_copy_that_may_be_damaged_is_taken_only_for_want_of_a_better_one(monkeypatch):
+    store, record, ops = outside_lab(monkeypatch)
+    damaged(store, record, first="affected", second="unknown")
+
+    found = await ops.way_back(record)
+
+    assert found["location"] == "second" and found["unsure"] is True
+
+
+async def test_an_affected_copy_is_never_taken(monkeypatch):
+    store, record, ops = outside_lab(monkeypatch)
+    damaged(store, record, first="affected", second="affected")
+
+    with pytest.raises(RuntimeError, match="affected by damage"):
+        await ops.way_back(record)
+
+
+async def test_a_person_who_chooses_an_affected_copy_is_told_why_not(monkeypatch):
+    store, record, ops = outside_lab(monkeypatch)
+    damaged(store, record, second="affected")
+
+    with pytest.raises(RuntimeError, match="in Second lacks data"):
+        await ops.way_back(record, "second")
+
+
 async def test_a_copy_already_brought_back_is_used_again(monkeypatch):
     store, record, ops = outside_lab(monkeypatch, held=("feedfeedfeed",))
     fetched = record.model_copy(update={"id": "feedfeedfeed", "fetched_from": record.id})
@@ -284,7 +326,8 @@ def test_one_press_on_restore_brings_a_lost_backup_back_first(monkeypatch):
 
     async def way_back(_record, location=""):
         place = location or "nas"
-        return {"snapshot": "s1", "location": place, "node": rt.fleet().nodes()[0].id}
+        node = rt.fleet().nodes()[0].id
+        return {"snapshot": "s1", "location": place, "node": node, "unsure": True}
 
     async def data_gone(_workload):
         return True
@@ -309,6 +352,7 @@ def test_one_press_on_restore_brings_a_lost_backup_back_first(monkeypatch):
         job = client.post("/api/workloads/station/actions", json=body).json()
 
     assert [s["action"] for s in job["steps"]] == ["workload.offsite_fetch", "workload.restore"]
+    assert "cannot be told whether this copy is whole" in str(job)
     assert job["steps"][1]["params"] == {
         "workload": "station", "backup": record.id, "fetched": True, "no_data": True,
     }  # fmt: skip

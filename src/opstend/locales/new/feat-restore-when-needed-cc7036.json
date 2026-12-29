@@ -71,6 +71,24 @@
   "fr": "Démarrage avec les données restaurées ; attente d’une réponse pendant {count} minutes au plus.",
   "it": "Avvio con i dati ripristinati; si attende una risposta per un massimo di {count} minuti."
  },
+ "The copy in {place} lacks data: the storage there is damaged. Choose another place, or repair this one; the steps are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Der Kopie in {place} fehlen Daten: Der Speicher dort ist beschädigt. Wähle einen anderen Ort oder repariere diesen; die Schritte stehen in der Dokumentation unter Backups, „A damaged copy“.",
+  "es": "A la copia en {place} le faltan datos: el almacenamiento está dañado allí. Elige otro lugar o repara este; los pasos están en la documentación, en Backups, «A damaged copy».",
+  "fr": "Il manque des données à la copie dans {place} : le stockage y est endommagé. Choisissez un autre emplacement ou réparez celui-ci ; les étapes sont dans la documentation, sous Backups, « A damaged copy ».",
+  "it": "Alla copia in {place} mancano dati: l’archivio lì è danneggiato. Scegli un altro luogo o ripara questo; i passaggi sono nella documentazione, in Backups, «A damaged copy»."
+ },
+ "The storage there is damaged, and it cannot be told whether this copy is whole.": {
+  "de": "Der Speicher dort ist beschädigt, und es lässt sich nicht sagen, ob diese Kopie vollständig ist.",
+  "es": "El almacenamiento está dañado allí y no se puede saber si esta copia está completa.",
+  "fr": "Le stockage y est endommagé et il est impossible de dire si cette copie est complète.",
+  "it": "L’archivio lì è danneggiato e non si può dire se questa copia sia completa."
+ },
+ "This backup is no longer on its machine, and every copy of it outside the fleet is affected by damage in its storage. Choose another backup; the steps to repair a storage are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Diese Sicherung liegt nicht mehr auf ihrer Maschine, und jede Kopie außerhalb der Flotte ist von einem Schaden in ihrem Speicher betroffen. Wähle eine andere Sicherung; wie ein Speicher repariert wird, steht in der Dokumentation unter Backups, „A damaged copy“.",
+  "es": "Esta copia de seguridad ya no está en su máquina, y todas sus copias fuera de la flota están afectadas por daños en su almacenamiento. Elige otra copia de seguridad; los pasos para reparar un almacenamiento están en la documentación, en Backups, «A damaged copy».",
+  "fr": "Cette sauvegarde n’est plus sur sa machine, et toutes ses copies hors de la flotte sont touchées par des dommages dans leur stockage. Choisissez une autre sauvegarde ; les étapes pour réparer un stockage sont dans la documentation, sous Backups, « A damaged copy ».",
+  "it": "Questo backup non è più sulla sua macchina e tutte le sue copie fuori dalla flotta sono interessate da un danno nel loro archivio. Scegli un altro backup; i passaggi per riparare un archivio sono nella documentazione, in Backups, «A damaged copy»."
+ },
  "This backup is no longer on its machine, and no copy of it outside the fleet can be reached. Choose another backup, or check the storage location under Settings → Storage and try again.": {
   "de": "Diese Sicherung liegt nicht mehr auf ihrem Rechner, und keine Kopie außerhalb der Flotte ist erreichbar. Wähle eine andere Sicherung, oder prüfe den Speicherort unter Einstellungen → Speicher und versuche es erneut.",
   "es": "Esta copia de seguridad ya no está en su equipo y no se alcanza ninguna copia fuera de la flota. Elige otra copia, o revisa la ubicación de almacenamiento en Ajustes → Almacenamiento y vuelve a intentarlo.",

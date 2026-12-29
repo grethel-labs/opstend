@@ -2033,8 +2033,10 @@ class BackupOps:
     async def way_back(self, record: Backup, location_id: str = "") -> dict[str, Any] | None:
         """How to restore a backup that is gone from its machine; None where it is still
         there. `{"fetched": True}`: it was brought back before and is restored from that.
-        Otherwise what `fetch_outside` needs: from the copy that passed a check, else the
-        newest, of those in a location that answers. `location_id`: only from there."""
+        Otherwise what `fetch_outside` needs: from a copy that is whole, of those the one
+        that passed a check, else the newest, in a location that answers; one that damage
+        there may touch (`unsure`) only for want of a better one, an affected one never.
+        `location_id`: only from there."""
         if not await self.gone_from_its_machine(record):
             return None
         for other in self._brought_back(record.id):
@@ -2057,8 +2059,25 @@ class BackupOps:
             and (not location_id or place == location_id)
             and (loc := locations.get(self.store, place)) is not None
         ]
+        # Read back broken, or in a repository whose damage touches it.
+        affected = [
+            loc
+            for loc, copy in copied
+            if not outside_damage.whole(copy) and copy.get("damage") != "unknown"
+        ]
+        copied = [(loc, copy) for loc, copy in copied if loc not in affected]
+        if affected and location_id:
+            raise RuntimeError(
+                tr(
+                    "The copy in {place} lacks data: the storage there is damaged. Choose "
+                    "another place, or repair this one; the steps are in the documentation "
+                    "under Backups, “A damaged copy”.",
+                    place=locations.shown_name(self.store, affected[0]),
+                )
+            )
         copied.sort(
             key=lambda found: (
+                outside_damage.whole(found[1]),
                 bool(found[1].get("verified")),
                 str((found[1].get("verified") or found[1]).get("at") or ""),
             ),
@@ -2073,7 +2092,17 @@ class BackupOps:
                 continue
             snapshot = copy.get("snapshot")
             if any(c.get("snapshot") == snapshot for c in listed.get("copies", [])):
-                return {"snapshot": snapshot, "location": loc.id, "node": usable[0].id}
+                unsure = {} if outside_damage.whole(copy) else {"unsure": True}
+                return {"snapshot": snapshot, "location": loc.id, "node": usable[0].id, **unsure}
+        if affected and not copied:
+            raise RuntimeError(
+                tr(
+                    "This backup is no longer on its machine, and every copy of it outside "
+                    "the fleet is affected by damage in its storage. Choose another backup; "
+                    "the steps to repair a storage are in the documentation under Backups, "
+                    "“A damaged copy”."
+                )
+            )
         raise RuntimeError(
             tr(
                 "This backup is no longer on its machine, and no copy of it outside the fleet "
