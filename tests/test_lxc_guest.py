@@ -2015,3 +2015,30 @@ def test_a_panel_command_reads_its_input():
     argv = [sys.executable, "-c", "import sys; print(sys.stdin.read()); sys.exit(3)"]
     out = g._run_panel(argv, b"given", 30, "OPSTEND_PANEL=none")
     assert (out.code, out.out, out.timed_out) == (3, "given\n", False)
+
+
+def test_a_container_that_ends_right_after_its_start_says_what_it_wrote_last(host: Host):
+    run = host.run
+    log = (
+        "ERROR    lxccontainer - ../src/lxc/lxccontainer.c:wait_on_daemonized_start:870 - "
+        "lxc-info: 9700: Failed to receive response\n"
+    )
+
+    def failing(argv: list[str], **kw: Any) -> g.Out:
+        if argv[:2] == ["pct", "start"]:
+            host.ctx.log(9700).parent.mkdir(parents=True, exist_ok=True)
+            host.ctx.log(9700).write_text("loading\nFATAL: config file is missing\n")
+            return g.Out(1, "", log)
+        return run(argv, **kw)
+
+    host.ctx.run = failing
+    with pytest.raises(g.Failed) as why:
+        deploy(host, unit())
+    said = str(why.value)[-300:]
+    assert "ended right after its start" in said and "config file is missing" in said
+    from opstend.workloads.backends import proxmox_lxc
+
+    text = proxmox_lxc.readable(said)
+    assert text.startswith("The application ended right after its start.")
+    assert "config file is missing" in text and "Failed to receive response" in text
+    assert proxmox_lxc.readable("pct start 9700: no such thing") == "pct start 9700: no such thing"

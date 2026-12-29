@@ -22,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -777,7 +778,13 @@ def partly(outcome: trial.Outcome) -> str:
     )  # fmt: skip
 
 
-LOST_SECRETS = "no secret with name or id"
+_LOST_SECRET = re.compile(r'no secret with name or id "opstend[\w.-]*"')
+
+
+def secrets_were_lost(error: str) -> bool:
+    """Whether Podman says that a secret OpsTend stored is gone; the words alone, in
+    something the application wrote, do not count."""
+    return _LOST_SECRET.search(error) is not None
 
 
 def secrets_lost() -> str:
@@ -861,7 +868,7 @@ async def try_out(
             try:
                 await backend.execute(plan, side.runner, vault)
             except RuntimeError as exc:
-                if LOST_SECRETS not in str(exc):
+                if not secrets_were_lost(str(exc)):
                     raise
                 log.warning("a secret of a trial copy was gone while it was made")
                 await backend.execute(plan, side.runner, vault)
@@ -888,7 +895,7 @@ async def try_out(
             if seen_by is not None:
                 await first_start.follow(copy, side.runner, seen_by, say)
         except Exception as exc:
-            said = secrets_lost() if LOST_SECRETS in str(exc) else i18n.said(exc)
+            said = secrets_lost() if secrets_were_lost(str(exc)) else i18n.said(exc)
             outcome = await trial.failed(copy, side.runner, hidden, said)
             outcome.interrupted = isinstance(exc, copying.Interrupted)
             if sealed and (stage == "make" or lxc_seal.NOT_SHOWN in str(exc)):

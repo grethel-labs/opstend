@@ -23,6 +23,7 @@ import base64
 import contextlib
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -60,6 +61,21 @@ logger = logging.getLogger(__name__)
 
 class LxcError(RuntimeError):
     """The host agent refused or failed a request; the text is its reason."""
+
+
+def readable(reason: str) -> str:
+    """The host's reason as a person reads it, where OpsTend knows what it means."""
+    pattern = (
+        rf"pct start \d+: {re.escape(lxc_guest.ENDED_AT_ONCE)} Wrote last: (.*) \(reported: (.*)\)"
+    )
+    if not (found := re.search(pattern, reason, re.DOTALL)):
+        return reason
+    return tr(
+        "The application ended right after its start. The last it wrote: {lines} (Proxmox "
+        "said: {reported})",
+        lines=found[1],
+        reported=found[2],
+    )
 
 
 # --- the host: what it offers --------------------------------------------------------------
@@ -482,7 +498,7 @@ class ProxmoxLxcBackend:
         if result.code != 0:
             if not check:
                 return {}
-            raise LxcError(result.stderr.strip()[-300:] or f"exit code {result.code}")
+            raise LxcError(readable(result.stderr.strip()[-400:]) or f"exit code {result.code}")
         try:
             doc = json.loads(result.stdout or "{}")
         except ValueError as exc:

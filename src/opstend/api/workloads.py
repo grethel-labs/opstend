@@ -17,7 +17,7 @@ import yaml
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from opstend import appaccess, secrets_carry, vulndata
+from opstend import actions, appaccess, secrets_carry, vulndata
 from opstend.ai_tools import bridge
 from opstend.api import containers_api, settings_index_api
 from opstend.api.names import by_id_or_name
@@ -353,7 +353,9 @@ def routes(
             )
         )
         if not title:
-            created.title = created.steps[0].effect
+            first = created.steps[0]
+            brief = actions.brief(rt.store, first.action, first.params)
+            created.title = brief or first.effect
             await rt.engine._save(created)
         return dump(created)
 

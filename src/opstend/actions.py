@@ -1235,6 +1235,22 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
     return tr("{what}. {then}", what=text, then=note) if note else text
 
 
+def brief(store: Store, action: str, params: dict[str, Any]) -> str:
+    """A short title for a change of an application in a guest, whose effect carries what
+    a person has to know about the pause and the trial; "" where the effect will do."""
+    doc = store.get("workload", str(params.get("workload"))) or {}
+    if action not in TRIED_FIRST or doc.get("runtime") not in ("proxmox-lxc", *VM_RUNTIMES):
+        return ""
+    name = str(doc.get("name") or doc["id"])
+    if action == "workload.update":
+        return tr("Update {workload}", workload=name)
+    if action == "workload.configure":
+        return tr("Change the settings of {workload}", workload=name)
+    if action == "workload.egress":
+        return tr("Change which hosts {workload} may reach", workload=name)
+    return tr("Connect {workload} anew", workload=name)
+
+
 def power_text(action: str, workload: str) -> str:
     return {
         "start": tr("Start {workload}", workload=workload),

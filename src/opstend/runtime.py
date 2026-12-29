@@ -2036,7 +2036,7 @@ class Runtime:
             self._restarts[w.id] = counts
             if found.unchecked and await self._podman_updates_health(w.host_id or ""):
                 found.unchecked = []  # its agent does that in place when it starts
-            if self._forwarders.gave_up(w.id):
+            if self._forwarders_given_up(w.id):
                 said = tr(
                     "Its forwarders do not stay up, although they were made again several times."
                 )
@@ -2112,6 +2112,21 @@ class Runtime:
             log.warning("forwarders of %s not looked after: %s", w.id, exc)
         finally:
             self._reviving.discard(target)
+        # A virtual machine's forwarders are on the server, its state is written by the
+        # node inside it: that one reads it here.
+        forwarded = (w.guest or {}).get("forwarded") or {}
+        if guest_reach.publishes_on_host(w) and str(forwarded.get("host") or "") in mine:
+            await self._note_forwarders(w.id)
+
+    async def _note_forwarders(self, ident: str) -> None:
+        gave_up = self._forwarders.gave_up(ident)
+        if gave_up == bool(self.store.get(guest_reach.GIVEN_UP, ident)):
+            return
+        command = {"op": "put" if gave_up else "delete", "kind": guest_reach.GIVEN_UP, "id": ident}
+        await self.write({**command, "data": {"id": ident}} if gave_up else command)
+
+    def _forwarders_given_up(self, ident: str) -> bool:
+        return self._forwarders.gave_up(ident) or bool(self.store.get(guest_reach.GIVEN_UP, ident))
 
     async def _mend_secrets(self, w: Workload) -> None:
         """The secret files of an application's containers, looked at every ten minutes and
