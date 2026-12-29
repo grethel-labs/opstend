@@ -163,24 +163,29 @@ async def test_rules_navigate_without_a_model(zorec_parts, lang):
     assert a.source == "rules" and a.ui[0].target == "#/network/topology"
 
 
-@pytest.fixture
-def answers_in_english(monkeypatch):
-    """For tests of what the rules recognise in every language: the answer's words are
-    compared in English. Which language an answer takes is tested in test_zorec_p0.py."""
-    monkeypatch.setattr("opstend.zorec.answering.language", lambda question: None)
+def said(question, template, **values):
+    """A sentence of the rules as this question is answered: in the question's language,
+    or in the app's (English here) when the question does not tell."""
+    from opstend import i18n
+    from opstend.zorec import answering
+
+    lang = answering.spoken(question, [], "en")
+    return i18n.translate(template, lang).format(**values)
 
 
 @pytest.mark.parametrize("question", ["zorec_model", "zorec_model_where"])
 @pytest.mark.parametrize("lang", sorted(QUESTIONS["zorec_model"]))
-async def test_rules_say_which_model_zorec_uses_and_where_it_runs(
-    zorec_parts, lang, question, answers_in_english
-):
+async def test_rules_say_which_model_zorec_uses_and_where_it_runs(zorec_parts, lang, question):
     from opstend import model_service
     from opstend.zorec.settings import AISettings
 
     fleet, engine = zorec_parts
-    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert a.source == "rules" and a.text.startswith("Zorec answers with rules"), a.text
+    asked = QUESTIONS[question][lang]
+    a = await Zorec(fleet, engine).ask(asked)
+    rules = said(
+        asked, "Zorec answers with rules; no language model is in use. {reason}", reason=""
+    )
+    assert a.source == "rules" and a.text.startswith(rules.strip()), a.text
     assert [link.href for link in a.links] == ["#/settings?tab=ai"]
     # The model service OpsTend runs: the model, the application, its host and address.
     ai = AISettings.model_validate_json(fleet.store.meta("zorec"))
@@ -195,9 +200,14 @@ async def test_rules_say_which_model_zorec_uses_and_where_it_runs(
     managed = model_service.Managed(workload="inference", provider="inference", model="qwen3.5-4b")
     fleet.store.set_meta(model_service.CONFIG, managed.model_dump_json())
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert a.text == (
-        "Zorec uses qwen3.5-4b from the model service OpsTend runs: Inference on nuc-c, at "
-        "https://10.20.10.13:9444/v1. Nothing leaves your network."
+    assert a.text == said(
+        asked,
+        "Zorec uses {model} from the model service OpsTend runs: {app} on {host}, at "
+        "{address}. Nothing leaves your network.",
+        model="qwen3.5-4b",
+        app="Inference",
+        host="nuc-c",
+        address="https://10.20.10.13:9444/v1",
     )
     assert [link.href for link in a.links] == ["#/settings?tab=ai", "#/apps/inference"]
 
@@ -205,7 +215,7 @@ async def test_rules_say_which_model_zorec_uses_and_where_it_runs(
 @pytest.mark.parametrize("question", ["vulnerability_data_source", "vulnerability_data_age"])
 @pytest.mark.parametrize("lang", sorted(QUESTIONS["vulnerability_data_source"]))
 async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
-    zorec_parts, lang, question, answers_in_english
+    zorec_parts, lang, question
 ):
     from datetime import UTC, datetime, timedelta
 
@@ -213,8 +223,13 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
     from opstend.security import fleet as scan
 
     fleet, engine = zorec_parts
-    a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert a.source == "rules" and "OpsTend runs at https://" in a.text, a.text
+    asked = QUESTIONS[question][lang]
+    managed = (
+        "The security scan asks the vulnerability data service that OpsTend runs at {address}."
+    )
+    a = await Zorec(fleet, engine).ask(asked)
+    start = said(asked, managed, address="https://")
+    assert a.source == "rules" and start.split("https://")[0] + "https://" in a.text, a.text
     assert [link.href for link in a.links] == ["#/security", "#/apps/system"]
     # With a service: its address and the age of its data; never a key.
     now = datetime.now(UTC)
@@ -225,13 +240,29 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
         "data_updated": (now - timedelta(hours=5)).isoformat()}))  # fmt: skip
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
     first, second = a.text.split("\n")
-    assert first == (
-        "The security scan asks your vulnerability data service at https://advisories.example."
+    assert first == said(
+        asked,
+        "The security scan asks your vulnerability data service at {address}.",
+        address="https://advisories.example",
     )
-    assert "5 hours" in second, a.text
+    assert second == said(
+        asked,
+        "The last scan finished {when:%Y-%m-%d %H:%M} UTC. The service last refreshed its data "
+        "{hours} hours ago.",
+        when=now,
+        hours=5,
+    ), a.text
     fleet.store.set_meta(scan.STATE, json.dumps({"used": "none", "finished": now.isoformat()}))
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert "did not answer" in a.text and "last scan that worked" in a.text
+    assert (
+        said(
+            asked,
+            "At the last scan ({when:%Y-%m-%d %H:%M} UTC) the service did not answer; the findings "
+            "are those of the last scan that worked.",
+            when=now,
+        )
+        in a.text
+    ), a.text
     # Without a service: since when there is no data, and why.
     since = "2026-12-06T10:00:00+00:00"
     fleet.store.set_meta(vulndata.CONFIG, vulndata.Settings(since=since).model_dump_json())
@@ -239,7 +270,14 @@ async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
         "used": "none", "finished": now.isoformat(), "unreachable_since": since,
         "problem": "Nobody set it up."}))  # fmt: skip
     a = await Zorec(fleet, engine).ask(QUESTIONS[question][lang])
-    assert a.text.startswith("There is no vulnerability data") and "2026-12-06 10:00" in a.text
+    none = said(
+        asked,
+        "There is no vulnerability data since {when:%Y-%m-%d %H:%M} UTC: no vulnerability data "
+        "service is set up. The scan finds no new flaws until there is one; what it found before "
+        "stays.",
+        when=datetime.fromisoformat(since),
+    )
+    assert a.text.startswith(none), a.text
     assert "Nobody set it up." in a.text
 
 

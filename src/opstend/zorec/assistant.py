@@ -1312,10 +1312,7 @@ class Zorec:
         if results:
             # The heading of the results is the app's, not the person's words.
             said = [s for s in said if not s.startswith(question)]
-        for text in reversed([*said, *([] if results else [question])]):
-            if detected := answering.language(text[: answering.QUESTION]):
-                lang = detected
-                break
+        lang = answering.spoken("" if results else question, said, lang)
         token = i18n.current.set(lang)
         try:
             answer = await self._ask(
@@ -1502,7 +1499,8 @@ async def console_help(
         2000, (provider.config.context_tokens - provider.config.max_reply_tokens) * 3 - 4000
     )
     screen = output[-budget:]
-    lang = answering.language(question[: answering.QUESTION]) or lang
+    said = [t["content"] for t in history or [] if t.get("role") == "user"]
+    lang = answering.spoken(question, said, lang)
     system = CONSOLE_SYSTEM.format(target=target, language=LANGUAGE_NAMES.get(lang, "English"))
     if lang == "de":
         system += "\n" + DU_RULE

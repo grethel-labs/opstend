@@ -105,19 +105,47 @@ _COMMON = {lang: frozenset(words) for lang, words in WORDS["common"].items()}
 _LETTERS: dict[str, str] = WORDS["letters"]
 
 
+_ASKED = {
+    lang: re.compile("|".join(patterns), re.I) for lang, patterns in WORDS["asked_language"].items()
+}
+
+
+def asked_language(question: str) -> str | None:
+    """The language a person explicitly asks to be answered in, if they do."""
+    text = _CODE.sub(" ", question)
+    found = [(m.start(), lang) for lang, p in _ASKED.items() for m in p.finditer(text)]
+    return max(found)[1] if found else None
+
+
+def spoken(question: str, earlier: Sequence[str], fallback: str) -> str:
+    """The language to answer in. What the person asked for comes first (now, else the
+    last time in this conversation); then the language of the question; when it does not
+    tell, that of the conversation; else `fallback`, the app's."""
+    said = [t[:QUESTION] for t in (question, *reversed(earlier)) if t]
+    for tell in (asked_language, language):
+        for text in said:
+            if found := tell(text):
+                return found
+    return fallback
+
+
 def language(question: str) -> str | None:
     """The language a question is written in, or None when it does not tell: fewer than
-    four words, or no language clearly ahead. Names, paths and quoted text do not count."""
+    four words, or two languages too close to each other. Names, paths and quoted text
+    do not count."""
     words = [w.lower() for w in _TOKEN.findall(_CODE.sub(" ", question))]
     if len(words) < 4:
         return None
+    # A word several languages share counts for each of them only in part.
+    shared = {w: sum(w in common for common in _COMMON.values()) for w in words}
     scores = {
-        lang: sum(w in common for w in words) * 2
+        lang: sum(2 / shared[w] for w in words if w in common)
         + sum(any(c in w for c in _LETTERS.get(lang, "")) for w in words)
         for lang, common in _COMMON.items()
     }
     (best, score), (_, second) = sorted(scores.items(), key=lambda s: -s[1])[:2]
-    return best if score > second else None
+    # A mix of two languages tells nothing: one has to be well ahead of the other.
+    return best if score and score >= 1.5 * second else None
 
 
 # "Sie" and "Ihr" at the start of a sentence may mean "they"; inside one they address.

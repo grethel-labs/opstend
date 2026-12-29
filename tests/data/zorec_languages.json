@@ -92,5 +92,21 @@
   "Updates?",
   "öffne die Updates",
   "podman ps `zeig mir die logs der anderen`"
- ]
+ ],
+ "unclear": [
+  "status?",
+  "ok",
+  "nuc-a",
+  "/var/lib/opstend",
+  "Updates bitte",
+  "zeig mir the errors and die Logs of my Server"
+ ],
+ "asks_for": {
+  "en": "Bitte antworte mir ab jetzt auf Englisch",
+  "de": "answer in German, how much room is left on my hosts?",
+  "fr": "Peux-tu répondre en français pour les mises à jour ?",
+  "it": "rispondi in italiano: quanti aggiornamenti ci sono?",
+  "es": "responde en español, ¿qué hay de nuevo?"
+ },
+ "not_asking": "Where are the errors in the german translation of this page?"
 }

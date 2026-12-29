@@ -222,3 +222,18 @@ def test_an_answer_from_the_rules_is_in_the_language_of_the_question(client):
     client.use(None)
     answer = ask(client, SAID["which_model"])
     assert answer["source"] == "rules" and SAID["rules_word"] in answer["text"], answer["text"]
+
+
+def test_what_does_not_tell_keeps_the_conversations_language_else_the_apps():
+    german, english = SAID["room"], "Is there enough room left on my hosts for everything?"
+    for unclear in SAID["unclear"]:
+        assert answering.spoken(unclear, [], "fr") == "fr", unclear
+        assert answering.spoken(unclear, [english, german], "fr") == "de", unclear
+
+
+def test_a_language_asked_for_comes_first_and_stays():
+    for lang, asks_for in SAID["asks_for"].items():
+        assert answering.spoken(asks_for, [SAID["room"]], "en") == lang, asks_for
+        assert answering.spoken(SAID["free"], [asks_for], "en") == lang, asks_for
+    assert answering.spoken(SAID["free"], ["answer in English"], "de") == "en"
+    assert answering.spoken(SAID["not_asking"], [], "de") == "en"
