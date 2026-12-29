@@ -2960,6 +2960,7 @@
     "adapter",
     "address",
     "allow_without_trial",
+    "aside",
     "backup",
     "backups",
     "command",
@@ -2967,6 +2968,7 @@
     "hours",
     "images",
     "newer",
+    "node",
     "purge",
     "reason"
    ]

@@ -14,6 +14,11 @@ A backup that is not in the working copy any more is unpacked into its own folde
 it is read (`open`) and removed again afterwards (`close`). Backups of version 1.0 and
 copies brought back from outside are such folders already and are read as they are.
 
+A repository that its check, made after every backup, finds damaged is set aside as it
+is (`.repository-damaged-<time>`), never removed, and a fresh one takes the newest backup
+whole from the working copy (#1128). Backups that are only in the old one are still read
+from there; no rule removes anything of them, a person may.
+
 A request arrives as JSON on standard input, the password included, so that it never
 appears on a command line; the answer is JSON on standard output. Operations on one
 application wait for each other (a file lock), and restic locks its repository too.
@@ -21,10 +26,13 @@ application wait for each other (a file lock), and restic locks its repository t
 
 from __future__ import annotations
 
+import calendar
 import contextlib
+import copy
 import fcntl
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -36,12 +44,21 @@ from typing import Any
 
 from opstend.workloads import offsite, transfer
 
-OPERATIONS = ("begin", "commit", "open", "close", "delete", "survey", "purge", "space")
+OPERATIONS = (
+    "begin", "commit", "open", "close", "delete", "survey", "purge", "space", "drop_aside",
+)  # fmt: skip
 LOCK = ".lock"
-CHECKED = ".checked"  # when `restic check` last found the repository sound
+CHECKED = ".checked"  # of earlier versions, which checked once a week
+# When a damaged repository was last set aside here: deleting it does not mend the disk.
+LAST_ASIDE = ".set-aside"
+ASIDE = f"{transfer.REPOSITORY}-damaged-"  # a damaged repository, kept as it is
+_ASIDE_NAME = re.compile(re.escape(ASIDE) + r"(\d{8}T\d{6}Z)")
+_STAMP = "%Y%m%dT%H%M%SZ"
+# A second damage this soon is the disk's: setting aside again would only fill it.
+ASIDE_AGAIN = 30 * 86400
+ROOM = 1.2  # times the data, for a whole backup in a fresh repository
 RESTORED = ".opstend-restored"  # in a backup's folder: unpacked from the repository
 UNPACKING = ".unpacking-"  # a backup being unpacked, before it gets its name
-CHECK_EVERY = 7 * 86400
 # restic's exit code when it could not read some files: the snapshot is incomplete.
 INCOMPLETE = 3
 
@@ -76,6 +93,7 @@ class Local(offsite.Restic):
         """Whether the repository had to be created. A wrong password is reported."""
         if not self.exists():
             self.folder.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            _clear_the_way(self.folder)
             self("init")
             return True
         self("cat", "config")  # proves the password
@@ -91,6 +109,105 @@ class Local(offsite.Restic):
             ).stdout or "[]"
         )  # fmt: skip
         return sorted(found or [], key=lambda s: str(s.get("time", "")))
+
+
+def _clear_the_way(repository: Path) -> None:
+    """A folder where the repository belongs but without its configuration. What an
+    interrupted `init` left holds no data and goes. One with any file of data, index or
+    snapshots is set aside: `restic recover` may still find something in it."""
+    if not repository.is_dir() or not any(repository.iterdir()):
+        return
+    held = (
+        files or any(os.path.islink(os.path.join(top, d)) for d in dirs)
+        for part in ("data", "index", "snapshots")
+        for top, dirs, files in os.walk(repository / part)
+    )
+    if any(held):
+        stamp = time.strftime(_STAMP, time.gmtime(time.time()))
+        os.rename(repository, repository.with_name(ASIDE + stamp))
+        (repository.parent / LAST_ASIDE).write_text(stamp)
+    else:
+        shutil.rmtree(repository)
+
+
+def _asides(folder: Path) -> list[Path]:
+    """The repositories set aside, the newest first."""
+    found = (p for p in folder.glob(f"{ASIDE}*") if _ASIDE_NAME.fullmatch(p.name) and p.is_dir())
+    return sorted(found, reverse=True)
+
+
+def _older(restic: Local) -> list[Local]:
+    """The repositories set aside beside `restic`, to read from: nothing is written there."""
+    out = []
+    for path in _asides(restic.folder.parent):
+        old = copy.copy(restic)
+        old.folder = path
+        old.base = ["restic", "--repo", str(path), "--no-cache", "--no-lock"]
+        out.append(old)
+    return out
+
+
+def _backups_in(restic: Local, workload: str) -> set[str]:
+    try:
+        listed = json.loads(
+            restic(
+                "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
+            ).stdout or "[]"
+        )  # fmt: skip
+    except (StoreError, ValueError):
+        return set()
+    marks = (dict(t.split("=", 1) for t in i.get("tags") or [] if "=" in t) for i in listed or [])
+    return {m["backup"] for m in marks if transfer.BACKUP_ID.fullmatch(m.get("backup", ""))}
+
+
+def _size(path: Path) -> int:
+    size = 0
+    for top, _dirs, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):
+                found = os.lstat(os.path.join(top, name))
+                size += found.st_size if stat.S_ISREG(found.st_mode) else 0
+    return size
+
+
+def _free(folder: Path) -> int | None:
+    info = os.statvfs(folder)
+    return info.f_bavail * info.f_frsize if info.f_blocks else None  # zeros: unknown
+
+
+def _last_aside(folder: Path) -> float:
+    """When a repository was last set aside here, 0 if never: from the note, which stays
+    when a person deletes it, and from what lies here (cut off before the note)."""
+    stamps = [m[1] for p in _asides(folder) if (m := _ASIDE_NAME.fullmatch(p.name))]
+    with contextlib.suppress(OSError):
+        stamps.append((folder / LAST_ASIDE).read_text().strip())
+    times = [0.0]
+    for stamp in stamps:
+        with contextlib.suppress(ValueError):
+            times.append(float(calendar.timegm(time.strptime(stamp, _STAMP))))
+    return max(times)
+
+
+def _set_aside(restic: Local, folder: Path, data: Path) -> Path:
+    """Put the damaged repository beside its place as it is and start a fresh one. The
+    words before the colon tell the leading node what to say."""
+    if time.time() - _last_aside(folder) < ASIDE_AGAIN:
+        raise StoreError(
+            "damaged-again: the repository of these backups is damaged again; the disk "
+            "of this machine is probably failing"
+        )
+    free = _free(folder)
+    if free is not None and free < _size(data) * ROOM:
+        raise StoreError(
+            "damaged-no-room: the repository of these backups is damaged and there is not "
+            "enough room to start a fresh one"
+        )
+    stamp = time.strftime(_STAMP, time.gmtime(time.time()))
+    old = folder / (ASIDE + stamp)
+    os.rename(restic.folder, old)
+    (folder / LAST_ASIDE).write_text(stamp)
+    restic("init")
+    return old
 
 
 @contextlib.contextmanager
@@ -181,13 +298,22 @@ def commit(
         missing = sorted(v for v in wanted if not (mirror / v).is_dir())
         if missing:
             raise StoreError(f"the working copy misses {', '.join(missing)}")
-        done = restic(
+        arguments = (
             "backup", "--json", "--host", offsite.HOST_TAG,
             "--tag", f"opstend,app={workload},backup={backup}", str(mirror),
-            check=False,
         )  # fmt: skip
+        done = restic(*arguments, check=False)
         if done.returncode == INCOMPLETE:
             raise StoreError("some files of the backup could not be read")
+        # Looked at after every backup: a damaged repository takes a new one without
+        # complaint and leaves out what it believes to hold already.
+        why, old = offsite.unsound(restic), None
+        if why and why["kind"] == "damaged":
+            old = _set_aside(restic, folder, mirror)
+            done = restic(*arguments, check=False)
+            why = offsite.unsound(restic)
+            if why and why["kind"] == "damaged":
+                raise StoreError(f"damaged-again: {why['reason']}")
         if done.returncode != 0:
             raise StoreError(" ".join(done.stderr.strip().splitlines()[-3:])[:600])
         summary: dict[str, Any] = {}
@@ -197,16 +323,27 @@ def commit(
         if not summary.get("snapshot_id"):
             raise StoreError("restic did not confirm the backup")
         _set_state(folder, backup, "complete")
-        checked = _check(restic, folder)
+        aside = None
+        if old:
+            aside = _aside_said(restic, workload, old)
         orphans = [] if known is None else unknown(restic, workload, folder, known | {backup})
     added = summary.get("data_added_packed", summary.get("data_added", 0))
     return {
         "snapshot": summary["snapshot_id"],
         "added_bytes": int(added or 0),
         "total_bytes": int(summary.get("total_bytes_processed", 0)),
-        "checked": checked,
+        "checked": why is None,
         "orphans": orphans,
+        **({"set_aside": aside} if aside else {}),
     }
+
+
+def _aside_said(restic: Local, workload: str, path: Path) -> dict[str, Any]:
+    """A repository set aside as the leading node keeps it: how large it is and which
+    backups are only there."""
+    old = next(o for o in _older(restic) if o.folder == path)
+    only = _backups_in(old, workload) - _backups_in(restic, workload)
+    return {"name": path.name, "bytes": _size(path), "backups": sorted(only)}
 
 
 def unknown(
@@ -218,14 +355,21 @@ def unknown(
     here) only folders are looked at.
     """
     found: dict[str, dict[str, Any]] = {}
-    listed = []
-    if restic is not None and restic.exists():
-        listed = json.loads(
-            restic(
-                "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
-            ).stdout or "[]"
-        )  # fmt: skip
-    for item in listed or []:
+    listed: list[dict[str, Any]] = []
+    repositories = [] if restic is None else [restic, *_older(restic)]
+    for repository in repositories:
+        if not repository.exists():
+            continue
+        try:
+            listed += json.loads(
+                repository(
+                    "snapshots", "--json", "--host", offsite.HOST_TAG, "--tag", f"app={workload}"
+                ).stdout or "[]"
+            ) or []  # fmt: skip
+        except StoreError:
+            if repository is restic:
+                raise
+    for item in listed:
         marks = dict(t.split("=", 1) for t in item.get("tags") or [] if "=" in t)
         name = marks.get("backup", "")
         if transfer.BACKUP_ID.fullmatch(name) and name not in known:
@@ -304,6 +448,8 @@ def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, An
         cleared = False
         writing = transfer.mirror_state(workload).get("phase") == "writing"
         if not known and not orphans and not writing:
+            if restic is not None and not restic.exists():
+                _clear_the_way(restic.folder)  # never removes what holds data
             empty = restic is not None and (
                 not restic.exists()
                 or json.loads(restic("snapshots", "--json").stdout or "[]") == []
@@ -317,24 +463,11 @@ def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, An
                     elif path.exists() or path.is_symlink():
                         path.unlink()
                         cleared = True
-    return {"orphans": orphans, "cleared": cleared}
-
-
-def _check(restic: Local, folder: Path, now: Callable[[], float] = time.time) -> bool:
-    """Once a week restic checks that the repository is sound; whether it did now. A
-    damaged repository fails the backup, so that a person learns of it.
-    """
-    marker = folder / CHECKED
-    with contextlib.suppress(FileNotFoundError):
-        if now() - marker.stat().st_mtime < CHECK_EVERY:
-            return False
-    found = restic("check", check=False)
-    if found.returncode != 0:
-        reason = " ".join((found.stderr or found.stdout).strip().splitlines()[-3:])[:400]
-        raise StoreError(f"the repository of these backups is damaged: {reason}")
-    marker.touch(mode=0o600)
-    os.utime(marker, (now(), now()))
-    return True
+        # Without the password it cannot be said which backups are only there.
+        said = {} if restic is None else {
+            "aside": [_aside_said(restic, workload, p) for p in _asides(folder)]
+        }  # fmt: skip
+    return {"orphans": orphans, "cleared": cleared, **said}
 
 
 def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
@@ -342,8 +475,10 @@ def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
     with locked(workload) as folder:
         if transfer.backup_source(workload, backup):
             return {"restored": False}
-        found = restic.tagged(workload, backup)
-        if not found:
+        for repository in (restic, *_older(restic)):
+            if repository.exists() and (found := repository.tagged(workload, backup)):
+                break
+        else:
             raise StoreError("this backup is not on this machine")
         snapshot = found[-1]
         paths = [str(p) for p in snapshot.get("paths") or []]
@@ -355,7 +490,13 @@ def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
         unpacking.mkdir(mode=0o700)
         try:
             # restic puts the snapshot's folder under the target with its full path.
-            restic("restore", str(snapshot["id"]), "--target", str(unpacking))
+            try:
+                repository("restore", str(snapshot["id"]), "--target", str(unpacking))
+            except StoreError as exc:
+                if gone := getattr(exc.__cause__, "gone", ""):  # the words the leader knows
+                    mark = "data-gone" if repository is restic else "data-gone-aside"
+                    raise StoreError(f"{mark}: {gone}") from exc
+                raise
             inside = unpacking / paths[0].lstrip("/")
             if not inside.is_dir():
                 raise StoreError("the snapshot of this backup has an unexpected shape")
@@ -384,10 +525,23 @@ def delete(restic: Local, workload: str, backup: str, rule: bool = False) -> dic
     with locked(workload):
         if restic.exists():
             restic("unlock", check=False)
+        older = [(o, o.tagged(workload, backup)) for o in _older(restic) if o.exists()]
+        if rule and any(found for _, found in older):
+            return {"deleted": False, "forgotten": 0, "aside": True}
         if rule and restic.exists() and (why := offsite.unsound(restic)):
             return {"deleted": False, "forgotten": 0, "held": why}
         deleted = transfer.delete_backup(workload, backup)
         forgotten = 0
+        for old, found in older:
+            if not found:
+                continue
+            old.base = [a for a in old.base if a != "--no-lock"]  # a person asked
+            try:
+                old("forget", *(str(s["id"]) for s in found), "--prune")
+            except StoreError:  # damaged: the snapshot is gone, pruning is not possible
+                if old.tagged(workload, backup):
+                    raise
+            forgotten += len(found)
         if restic.exists():
             ids = [str(s["id"]) for s in restic.tagged(workload, backup)]
             if ids:
@@ -397,7 +551,7 @@ def delete(restic: Local, workload: str, backup: str, rule: bool = False) -> dic
                     # A damaged repository loses the snapshot and then fails to prune.
                     if restic.tagged(workload, backup):
                         raise
-                forgotten = len(ids)
+                forgotten += len(ids)
     return {"deleted": deleted, "forgotten": forgotten, **({"held": None} if rule else {})}
 
 
@@ -426,6 +580,18 @@ def purge(workload: str, volumes: list[str]) -> dict[str, Any]:
     return {"removed": removed, "sent": sent}
 
 
+def drop_aside(workload: str, name: str) -> dict[str, Any]:
+    """Remove one repository set aside, as a whole: only when a person says so."""
+    if not _ASIDE_NAME.fullmatch(name):
+        raise StoreError("not a repository set aside")
+    with locked(workload) as folder:
+        path = folder / name
+        if not path.is_dir() or path.is_symlink():
+            return {"removed": False}
+        shutil.rmtree(path)
+    return {"removed": True}
+
+
 def _workload(request: dict[str, Any]) -> str:
     workload = str(request.get("workload", ""))
     try:
@@ -452,6 +618,8 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         return purge(_workload(request), volumes)
     if operation == "space":
         return space(_workload(request))
+    if operation == "drop_aside":
+        return drop_aside(_workload(request), str(request.get("name", "")))
     if operation == "survey":
         workload = _workload(request)
         password = str(request.get("password") or "")

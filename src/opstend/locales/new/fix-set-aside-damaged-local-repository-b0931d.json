@@ -1,0 +1,98 @@
+{
+ "Backups of {name} are not checked until their machine is updated": {
+  "de": "Die Sicherungen von {name} werden erst geprüft, wenn ihr Rechner aktualisiert ist",
+  "es": "Las copias de seguridad de {name} no se comprueban hasta que se actualice su máquina",
+  "fr": "Les sauvegardes de {name} ne sont pas vérifiées tant que leur machine n'est pas à jour",
+  "it": "I backup di {name} non vengono controllati finché la loro macchina non è aggiornata"
+ },
+ "Delete the damaged backups": {
+  "de": "Beschädigte Sicherungen löschen",
+  "es": "Eliminar las copias dañadas",
+  "fr": "Supprimer les sauvegardes endommagées",
+  "it": "Elimina i backup danneggiati"
+ },
+ "Delete the damaged backups of {workload} on {node}. No backup is only there": {
+  "de": "Die beschädigten Sicherungen von {workload} auf {node} löschen. Keine Sicherung liegt nur noch dort",
+  "es": "Eliminar las copias dañadas de {workload} en {node}. Ninguna copia está solo allí",
+  "fr": "Supprimer les sauvegardes endommagées de {workload} sur {node}. Aucune sauvegarde ne se trouve uniquement là",
+  "it": "Eliminare i backup danneggiati di {workload} su {node}. Nessun backup si trova solo lì"
+ },
+ "Delete the damaged backups of {workload} on {node}. {count} backup exists only there and goes with them: {dates}": {
+  "de": "Die beschädigten Sicherungen von {workload} auf {node} löschen. {count} Sicherung gibt es nur dort und geht mit ihnen verloren: {dates}",
+  "es": "Eliminar las copias dañadas de {workload} en {node}. {count} copia existe solo allí y desaparece con ellas: {dates}",
+  "fr": "Supprimer les sauvegardes endommagées de {workload} sur {node}. {count} sauvegarde n'existe que là et disparaît avec elles : {dates}",
+  "it": "Eliminare i backup danneggiati di {workload} su {node}. {count} backup esiste solo lì e va perso con essi: {dates}"
+ },
+ "Delete the damaged backups of {workload} on {node}. {count} backups exist only there and go with them: {dates}": {
+  "de": "Die beschädigten Sicherungen von {workload} auf {node} löschen. {count} Sicherungen gibt es nur dort und gehen mit ihnen verloren: {dates}",
+  "es": "Eliminar las copias dañadas de {workload} en {node}. {count} copias existen solo allí y desaparecen con ellas: {dates}",
+  "fr": "Supprimer les sauvegardes endommagées de {workload} sur {node}. {count} sauvegardes n'existent que là et disparaissent avec elles : {dates}",
+  "it": "Eliminare i backup danneggiati di {workload} su {node}. {count} backup esistono solo lì e vanno persi con essi: {dates}"
+ },
+ "Its keeping host runs an older version, so nothing old is removed.": {
+  "de": "Der aufbewahrende Rechner läuft mit einer älteren Version, deshalb wird nichts Altes entfernt.",
+  "es": "La máquina que las guarda ejecuta una versión anterior, así que no se elimina nada antiguo.",
+  "fr": "La machine qui les conserve exécute une version plus ancienne : rien d'ancien n'est supprimé.",
+  "it": "La macchina che li conserva esegue una versione precedente, quindi non viene rimosso nulla di vecchio."
+ },
+ "On {when:%Y-%m-%d} the check found their repository damaged. A fresh one holds the newest backup; the damaged one is kept as it is and takes {size} on {machine}. Older backups are still read from it. {only} Check the disk of that machine, and delete the damaged backups once you do not need them.": {
+  "de": "Am {when:%Y-%m-%d} hat die Prüfung ihr Repository als beschädigt erkannt. Ein neues enthält die neueste Sicherung; das beschädigte bleibt, wie es ist, und belegt {size} auf {machine}. Ältere Sicherungen werden weiterhin daraus gelesen. {only} Prüfe die Platte dieses Rechners und lösche die beschädigten Sicherungen, sobald du sie nicht mehr brauchst.",
+  "es": "El {when:%Y-%m-%d} la comprobación encontró dañado su repositorio. Uno nuevo contiene la copia más reciente; el dañado se conserva tal cual y ocupa {size} en {machine}. Las copias anteriores se siguen leyendo de él. {only} Revisa el disco de esa máquina y elimina las copias dañadas cuando ya no las necesites.",
+  "fr": "Le {when:%Y-%m-%d}, la vérification a trouvé leur dépôt endommagé. Un nouveau contient la sauvegarde la plus récente ; l'ancien est conservé tel quel et occupe {size} sur {machine}. Les sauvegardes plus anciennes y sont toujours lues. {only} Vérifiez le disque de cette machine et supprimez les sauvegardes endommagées quand vous n'en avez plus besoin.",
+  "it": "Il {when:%Y-%m-%d} il controllo ha trovato danneggiato il loro repository. Uno nuovo contiene il backup più recente; quello danneggiato è conservato così com'è e occupa {size} su {machine}. I backup più vecchi vengono ancora letti da lì. {only} Controlla il disco di quella macchina ed elimina i backup danneggiati quando non ti servono più."
+ },
+ "The backup failed: the repository of these backups on the keeping host is damaged again, so soon after the last time that the disk of that machine is probably failing. Nothing was moved or removed. Check that disk, or remove the machine from the backups (add another one, or a storage location outside the fleet, which is not affected). What was found: {reason}": {
+  "de": "Die Sicherung ist fehlgeschlagen: Das Repository dieser Sicherungen auf dem aufbewahrenden Rechner ist schon wieder beschädigt, so kurz nach dem letzten Mal, dass vermutlich die Platte dieses Rechners ausfällt. Nichts wurde verschoben oder entfernt. Prüfe die Platte, oder nimm den Rechner aus den Sicherungen heraus (füge einen anderen hinzu oder einen Speicherort außerhalb der Flotte, der nicht betroffen ist). Befund: {reason}",
+  "es": "La copia ha fallado: el repositorio de estas copias en la máquina que las guarda está dañado otra vez, tan poco después de la anterior que probablemente el disco de esa máquina está fallando. No se movió ni se eliminó nada. Revisa ese disco o quita la máquina de las copias (añade otra, o una ubicación de almacenamiento fuera de la flota, que no está afectada). Lo encontrado: {reason}",
+  "fr": "La sauvegarde a échoué : le dépôt de ces sauvegardes sur la machine qui les conserve est de nouveau endommagé, si peu après la dernière fois que le disque de cette machine est probablement défaillant. Rien n'a été déplacé ni supprimé. Vérifiez ce disque ou retirez la machine des sauvegardes (ajoutez-en une autre, ou un emplacement de stockage hors de la flotte, qui n'est pas touché). Constat : {reason}",
+  "it": "Il backup non è riuscito: il repository di questi backup sulla macchina che li conserva è di nuovo danneggiato, così poco dopo l'ultima volta che probabilmente il disco di quella macchina si sta guastando. Nulla è stato spostato o rimosso. Controlla quel disco o togli la macchina dai backup (aggiungine un'altra, o una posizione di archiviazione esterna alla flotta, che non è interessata). Riscontro: {reason}"
+ },
+ "The backup failed: the repository of these backups on the keeping host is damaged, and there is not enough room to start a fresh one beside it. Nothing was moved or removed. Make room on that machine and run the backup again. What was found: {reason}": {
+  "de": "Die Sicherung ist fehlgeschlagen: Das Repository dieser Sicherungen auf dem aufbewahrenden Rechner ist beschädigt, und für ein neues daneben ist nicht genug Platz. Nichts wurde verschoben oder entfernt. Schaffe auf dem Rechner Platz und starte die Sicherung erneut. Befund: {reason}",
+  "es": "La copia ha fallado: el repositorio de estas copias en la máquina que las guarda está dañado y no hay espacio suficiente para crear uno nuevo al lado. No se movió ni se eliminó nada. Libera espacio en esa máquina y repite la copia. Lo encontrado: {reason}",
+  "fr": "La sauvegarde a échoué : le dépôt de ces sauvegardes sur la machine qui les conserve est endommagé, et la place manque pour en créer un nouveau à côté. Rien n'a été déplacé ni supprimé. Libérez de la place sur cette machine et relancez la sauvegarde. Constat : {reason}",
+  "it": "Il backup non è riuscito: il repository di questi backup sulla macchina che li conserva è danneggiato e non c'è spazio sufficiente per crearne uno nuovo accanto. Nulla è stato spostato o rimosso. Libera spazio su quella macchina ed esegui di nuovo il backup. Riscontro: {reason}"
+ },
+ "The backups of {name} on {machine} were damaged": {
+  "de": "Die Sicherungen von {name} auf {machine} waren beschädigt",
+  "es": "Las copias de seguridad de {name} en {machine} estaban dañadas",
+  "fr": "Les sauvegardes de {name} sur {machine} étaient endommagées",
+  "it": "I backup di {name} su {machine} erano danneggiati"
+ },
+ "The machine that keeps the backups of {name} runs an older version of OpsTend: they are not checked there until it is updated, and nothing old of them is removed by itself. Update it first, above all if its disk fills up. OpsTend deletes nothing there by itself.": {
+  "de": "Der Rechner, der die Sicherungen von {name} aufbewahrt, läuft mit einer älteren Version von OpsTend: Sie werden dort nicht geprüft, bis er aktualisiert ist, und nichts Altes davon wird von selbst entfernt. Aktualisiere ihn zuerst, vor allem wenn seine Platte voll läuft. OpsTend löscht dort nichts von selbst.",
+  "es": "La máquina que guarda las copias de seguridad de {name} ejecuta una versión anterior de OpsTend: allí no se comprueban hasta que se actualice, y nada antiguo se elimina por sí solo. Actualízala primero, sobre todo si su disco se llena. OpsTend no borra nada allí por sí mismo.",
+  "fr": "La machine qui conserve les sauvegardes de {name} exécute une version plus ancienne d'OpsTend : elles n'y sont pas vérifiées tant qu'elle n'est pas à jour, et rien d'ancien n'est supprimé tout seul. Mettez-la d'abord à jour, surtout si son disque se remplit. OpsTend n'y supprime rien de lui-même.",
+  "it": "La macchina che conserva i backup di {name} esegue una versione precedente di OpsTend: lì non vengono controllati finché non è aggiornata, e nulla di vecchio viene rimosso da solo. Aggiornala per prima cosa, soprattutto se il disco si riempie. OpsTend non cancella nulla lì di propria iniziativa."
+ },
+ "The repository of the backups of {name} on {machine} was damaged: it is kept aside as it is, and a fresh one holds this backup whole. The application's page says which older backups are only in the damaged one. Check the disk of that machine.": {
+  "de": "Das Repository der Sicherungen von {name} auf {machine} war beschädigt: Es wird unverändert beiseitegelegt, und ein neues enthält diese Sicherung vollständig. Die Seite der Anwendung nennt, welche älteren Sicherungen nur im beschädigten liegen. Prüfe die Platte dieses Rechners.",
+  "es": "El repositorio de las copias de seguridad de {name} en {machine} estaba dañado: se conserva aparte tal cual, y uno nuevo contiene esta copia completa. La página de la aplicación indica qué copias anteriores están solo en el dañado. Revisa el disco de esa máquina.",
+  "fr": "Le dépôt des sauvegardes de {name} sur {machine} était endommagé : il est mis de côté tel quel, et un nouveau contient cette sauvegarde en entier. La page de l'application indique quelles sauvegardes plus anciennes ne sont que dans l'ancien. Vérifiez le disque de cette machine.",
+  "it": "Il repository dei backup di {name} su {machine} era danneggiato: è messo da parte così com'è e uno nuovo contiene per intero questo backup. La pagina dell'applicazione indica quali backup più vecchi si trovano solo in quello danneggiato. Controlla il disco di quella macchina."
+ },
+ "These damaged backups no longer exist.": {
+  "de": "Diese beschädigten Sicherungen gibt es nicht mehr.",
+  "es": "Estas copias dañadas ya no existen.",
+  "fr": "Ces sauvegardes endommagées n'existent plus.",
+  "it": "Questi backup danneggiati non esistono più."
+ },
+ "This backup is in a damaged repository that was kept aside on the keeping host, and it cannot be read back whole. Restore another backup, or bring one back from storage outside the fleet. restic said: {reason}": {
+  "de": "Diese Sicherung liegt in einem beschädigten, beiseitegelegten Repository auf dem aufbewahrenden Host und lässt sich nicht vollständig zurücklesen. Stelle eine andere Sicherung wieder her oder hole eine aus dem Speicher außerhalb der Flotte zurück. restic meldete: {reason}",
+  "es": "Esta copia está en un repositorio dañado que se apartó en la máquina que la guarda y no se puede leer completa. Restaura otra copia o trae una del almacenamiento fuera de la flota. restic dijo: {reason}",
+  "fr": "Cette sauvegarde se trouve dans un dépôt endommagé, mis de côté sur la machine qui le conserve, et ne peut pas être relue en entier. Restaurez une autre sauvegarde ou rapatriez-en une depuis le stockage hors de la flotte. restic a signalé : {reason}",
+  "it": "Questo backup si trova in un repository danneggiato messo da parte sulla macchina che lo conserva e non può essere riletto per intero. Ripristina un altro backup o recuperane uno dall'archiviazione esterna alla flotta. restic ha segnalato: {reason}"
+ },
+ "{count} backup is only there.": {
+  "de": "{count} Sicherung liegt nur noch dort.",
+  "es": "{count} copia está solo allí.",
+  "fr": "{count} sauvegarde ne se trouve que là.",
+  "it": "{count} backup si trova solo lì."
+ },
+ "{count} backups are only there.": {
+  "de": "{count} Sicherungen liegen nur noch dort.",
+  "es": "{count} copias están solo allí.",
+  "fr": "{count} sauvegardes ne se trouvent que là.",
+  "it": "{count} backup si trovano solo lì."
+ }
+}

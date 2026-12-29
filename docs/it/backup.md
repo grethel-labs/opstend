@@ -68,11 +68,28 @@ quando [OpenBao](segreti.md) custodisce i segreti dell'applicazione. L'host che 
 backup la riceve solo per un'operazione alla volta e non la salva mai, quindi un backup
 che non è il più recente non si può leggere dal solo disco di quell'host.
 
-**Tenuto in ordine.** Una volta alla settimana restic controlla il repository dopo un
-backup; uno danneggiato fa fallire il backup, che compare allora sotto **Operatività →
-Serve il tuo intervento**. Eliminare un backup, a mano o perché è più vecchio di ciò che
-si conserva, rimuove il suo snapshot e i dati che nessun altro backup usa. Il test di
-ripristino legge i dati del backup stesso.
+**Tenuto in ordine.** Dopo ogni backup restic controlla il repository sull'host che lo
+conserva: la sua struttura e che i dati ci siano, senza rileggerli. Un repository
+danneggiato accetta un nuovo backup senza dire nulla e tralascia ciò che crede di avere già;
+senza il controllo quel backup sembrerebbe riuscito e gli mancherebbero dei dati. Eliminare
+un backup, a mano o perché è più vecchio di ciò che si conserva, rimuove il suo snapshot e i
+dati che nessun altro backup usa. Il test di ripristino legge i dati del backup stesso.
+
+**Un repository danneggiato viene messo da parte.** Se il controllo dopo un backup trova
+danneggiato il repository sull'host che lo conserva, OpsTend lo rinomina così com'è
+(`.repository-damaged-<time>`), ne crea uno nuovo e vi scrive per intero il backup più recente
+da `.current/`: l'applicazione non viene fermata di nuovo. La pagina dell'applicazione e una
+notifica indicano la macchina e lo spazio occupato dal vecchio, e il registro di controllo lo
+annota. I backup più vecchi vengono ancora letti da lì. Nessuna regola ne rimuove qualcosa;
+puoi eliminarli uno per uno, o tutti insieme con **Elimina i backup danneggiati**, che dice
+quali backup esistono solo lì.
+
+Il backup invece non riesce, e nulla viene spostato, quando accanto al vecchio repository non
+c'è spazio per un backup intero, o quando il repository è di nuovo danneggiato entro 30
+giorni (anche se hai eliminato quello vecchio): allora probabilmente il disco di quella macchina si sta guastando. Controllalo, o
+conserva i backup su un'altra macchina o in un luogo di archiviazione. Un host che esegue
+ancora una versione precedente di OpsTend non controlla in questo modo; finché non è
+aggiornato, OpsTend non vi rimuove da sé nulla di vecchio e lo dice.
 
 **Niente di vecchio viene rimosso finché un repository non supera il controllo.** Prima che
 OpsTend rimuova da sé vecchi backup, sull'host che li conserva o in un luogo di
@@ -87,12 +104,6 @@ raggiungibile non è detto danneggiato; non viene rimosso nulla finché non è s
 controllarlo. Puoi sempre eliminare tu un backup. Il controllo richiede tempo quando l'archivio è lontano: via SFTP
 con 100 ms di andata e ritorno ha impiegato circa 110 secondi, qualunque sia la dimensione,
 all'incirca quanto la rimozione stessa.
-
-Se il repository sull'host che conserva è danneggiato, riparalo come descritto più sotto in
-*Una copia danneggiata*, oppure iniziane uno nuovo: sposta `.repository/` fuori dalla
-cartella dell'applicazione (vedi *Dove sono i file*), e il backup successivo ne crea uno
-nuovo. I backup di quello vecchio non si possono più ripristinare dalla pagina, quindi
-conserva la cartella finché quello nuovo non contiene ciò che ti serve.
 
 **Niente passa inosservato.** A ogni backup l'host che li conserva dice quali backup
 dell'applicazione tiene senza che una registrazione lì li nomini. Inoltre ogni macchina

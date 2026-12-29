@@ -59,6 +59,7 @@ ALWAYS = frozenset(
     for name in (
         "backup",
         "delete_backup",
+        "delete_set_aside",
         "offsite_push",
         "offsite_verify",
         "offsite_fetch",

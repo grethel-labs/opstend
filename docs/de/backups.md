@@ -70,11 +70,31 @@ hält. Der aufbewahrende Host bekommt es nur für jeweils einen Vorgang und spei
 nie; ein Backup, das nicht das neueste ist, lässt sich deshalb nicht allein von der
 Festplatte dieses Hosts lesen.
 
-**Gesund gehalten.** Einmal pro Woche prüft restic das Repository nach einem Backup; ist
-es beschädigt, schlägt das Backup fehl und erscheint unter **Betrieb → Braucht dich**.
-Wird ein Backup gelöscht, von Hand oder weil es älter ist als das, was behalten wird,
+**Gesund gehalten.** Nach jedem Backup prüft restic das Repository auf dem aufbewahrenden
+Host: seinen Aufbau und dass die Daten vorhanden sind, ohne sie zurückzulesen. Ein
+beschädigtes Repository nimmt ein neues Backup ohne Meldung an und lässt weg, was es schon
+zu haben glaubt; ohne die Prüfung sähe dieses Backup gesichert aus und hätte Lücken. Wird
+ein Backup gelöscht, von Hand oder weil es älter ist als das, was behalten wird,
 verschwinden sein Snapshot und die Daten, die kein anderes Backup braucht. Der
 Wiederherstellungstest liest die Daten des Backups selbst.
+
+**Ein beschädigtes Repository wird beiseitegelegt.** Findet die Prüfung nach einem Backup
+das Repository auf dem aufbewahrenden Host beschädigt, benennt OpsTend es unverändert um
+(`.repository-damaged-<time>`), legt ein neues an und schreibt das neueste Backup vollständig
+aus `.current/` hinein: Die Anwendung wird nicht noch einmal angehalten. Die Seite der
+Anwendung und eine Benachrichtigung nennen den Rechner und den Platz, den das alte belegt,
+und das Prüfprotokoll hält es fest. Ältere Backups werden weiterhin daraus gelesen. Keine
+Regel entfernt davon etwas; du kannst sie einzeln löschen oder alles auf einmal mit
+**Beschädigte Sicherungen löschen**, wobei genannt wird, welche Sicherungen nur dort liegen.
+
+Stattdessen schlägt das Backup fehl und nichts wird verschoben, wenn neben dem alten
+Repository nicht genug Platz für ein vollständiges Backup ist oder wenn das Repository
+innerhalb von 30 Tagen erneut beschädigt ist (auch wenn du das
+alte gelöscht hast): Dann fällt vermutlich die Platte dieses
+Rechners aus. Prüfe sie oder bewahre die Backups auf einem anderen Rechner oder an einem
+Speicherort auf. Ein aufbewahrender Host mit einer älteren Version von OpsTend prüft nicht
+auf diese Weise; bis er aktualisiert ist, entfernt OpsTend dort nichts Altes von selbst und
+sagt das.
 
 **Nichts Altes wird entfernt, solange ein Repository die Prüfung nicht besteht.** Bevor
 OpsTend von selbst alte Backups entfernt, auf dem aufbewahrenden Host oder an einem
@@ -89,12 +109,6 @@ benutzt wird oder nicht erreichbar ist, heißt nicht beschädigt; es wird nichts
 bis es geprüft werden konnte. Selbst löschen kannst du ein Backup weiterhin. Die Prüfung kostet Zeit, wo der Speicher weit weg ist: über SFTP
 mit 100 ms Umlaufzeit dauerte sie rund 110 Sekunden, unabhängig von der Größe, etwa so lange
 wie das Entfernen selbst.
-
-Ist das Repository auf dem aufbewahrenden Host beschädigt, repariere es wie unten unter
-*Eine beschädigte Kopie* beschrieben, oder beginne ein neues: verschiebe `.repository/` im
-Ordner der Anwendung (siehe *Wo die Dateien liegen*) beiseite, und das nächste Backup legt
-ein neues an. Die Backups im alten lassen sich dann nicht mehr von der Seite aus
-wiederherstellen, behalte den Ordner also, bis das neue enthält, was du brauchst.
 
 **Nichts bleibt unbemerkt.** Mit jedem Backup sagt der aufbewahrende Host, welche Backups
 der Anwendung er hält, die dort kein Eintrag nennt. Außerdem wird jeder Rechner einmal am

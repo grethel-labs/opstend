@@ -73,11 +73,31 @@ garde les sauvegardes ne le reçoit que pour une opération à la fois et ne l'e
 jamais : une sauvegarde qui n'est pas la plus récente ne peut donc pas être lue à partir
 du seul disque de cet hôte.
 
-**Maintenu sain.** Une fois par semaine, restic vérifie le dépôt après une sauvegarde ; un
-dépôt endommagé fait échouer la sauvegarde, qui apparaît alors sous **Exploitation →
-Nécessite votre intervention**. Supprimer une sauvegarde, à la main ou parce qu'elle est
-plus ancienne que ce qui est gardé, retire son instantané et les données qu'aucune autre
-sauvegarde n'utilise. Le test de restauration lit les données de la sauvegarde elle-même.
+**Maintenu sain.** Après chaque sauvegarde, restic vérifie le dépôt sur l'hôte qui la
+garde : sa structure et la présence des données, sans les relire. Un dépôt endommagé accepte
+une nouvelle sauvegarde sans rien dire et omet ce qu'il croit déjà contenir ; sans la
+vérification, cette sauvegarde semblerait réussie alors qu'il lui manquerait des données.
+Supprimer une sauvegarde, à la main ou parce qu'elle est plus ancienne que ce qui est gardé,
+retire son instantané et les données qu'aucune autre sauvegarde n'utilise. Le test de
+restauration lit les données de la sauvegarde elle-même.
+
+**Un dépôt endommagé est mis de côté.** Si la vérification après une sauvegarde trouve le
+dépôt endommagé sur l'hôte qui le garde, OpsTend le renomme tel quel
+(`.repository-damaged-<time>`), en crée un nouveau et y écrit en entier la sauvegarde la
+plus récente à partir de `.current/` : l'application n'est pas arrêtée une nouvelle fois. La
+page de l'application et une notification indiquent la machine et la place qu'occupe
+l'ancien, et le journal d'audit le consigne. Les sauvegardes plus anciennes y sont toujours
+lues. Aucune règle n'en supprime rien ; vous pouvez les supprimer une par une, ou toutes à la
+fois avec **Supprimer les sauvegardes endommagées**, qui indique celles qui n'existent que
+là.
+
+La sauvegarde échoue au contraire, sans rien déplacer, quand la place manque pour une
+sauvegarde entière à côté de l'ancien dépôt, ou quand le dépôt est de nouveau endommagé dans
+les 30 jours (même si vous avez
+supprimé l'ancien) : le disque de cette machine est alors probablement défaillant. Vérifiez-le, ou
+gardez les sauvegardes sur une autre machine ou dans un emplacement de stockage. Un hôte qui
+exécute encore une version plus ancienne d'OpsTend ne vérifie pas de cette façon ; tant qu'il
+n'est pas à jour, OpsTend n'y supprime rien d'ancien de lui-même et le dit.
 
 **Rien d'ancien n'est supprimé tant qu'un dépôt ne passe pas la vérification.** Avant
 qu'OpsTend supprime de lui-même d'anciennes sauvegardes, sur l'hôte qui les garde ou dans un
@@ -92,12 +112,6 @@ seulement utilisé ou injoignable n'est pas dit endommagé ; rien n'est supprim�
 n'a pas pu être vérifié. Vous pouvez toujours supprimer vous-même une sauvegarde. La vérification prend du temps quand le stockage est loin :
 en SFTP avec un aller-retour de 100 ms, elle a duré environ 110 secondes, quelle que soit la
 taille, à peu près autant que la suppression elle-même.
-
-Si le dépôt sur l'hôte qui garde est endommagé, réparez-le comme décrit plus bas sous *Une
-copie endommagée*, ou commencez-en un nouveau : déplacez `.repository/` hors du dossier de
-l'application (voir *Où sont les fichiers*), et la prochaine sauvegarde en crée un nouveau.
-Les sauvegardes de l'ancien ne peuvent alors plus être restaurées depuis la page, gardez
-donc le dossier jusqu'à ce que le nouveau contienne ce qu'il vous faut.
 
 **Rien ne passe inaperçu.** À chaque sauvegarde, l'hôte qui les garde indique quelles
 sauvegardes de l'application il détient sans qu'aucun enregistrement ne les nomme chez

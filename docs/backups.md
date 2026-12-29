@@ -67,10 +67,28 @@ application's first backup and keeps sealed like every secret, in its own store 
 operation at a time and never stores it, so a backup that is not the newest cannot be
 read from that host's disk alone.
 
-**Kept sound.** Once a week restic checks the repository after a backup; a damaged one
-fails the backup, which then shows under **Operations → needs you**. Deleting a backup,
-by hand or because it is older than what is kept, removes its snapshot and the data no
-other backup uses. The restore test reads the backup's data itself.
+**Kept sound.** After every backup restic checks the repository on the keeping host: its
+structure and that the data is there, without reading the data back. A damaged repository
+takes a new backup without complaint and leaves out what it believes to hold already, so
+without the check that backup would look saved and miss data. Deleting a backup, by hand or
+because it is older than what is kept, removes its snapshot and the data no other backup
+uses. The restore test reads the backup's data itself.
+
+**A damaged repository is set aside.** If the check after a backup finds the repository on
+the keeping host damaged, OpsTend renames it as it is (`.repository-damaged-<time>`), starts
+a fresh one and writes the newest backup into it whole, from `.current/`: the application is
+not stopped again. The application's page and a notification name the machine and the room
+the old one takes, and the audit log records it. Older backups are still read from it. No
+rule removes anything of them; you can delete them one by one, or all of it at once with
+**Delete the damaged backups**, which says which backups exist only there.
+
+The backup fails instead, and nothing is moved, when there is not enough room for a whole
+backup beside the old repository, or when the repository is damaged again within 30 days (also after you
+deleted the old one):
+then the disk of that machine is probably failing. Check it, or keep the backups on another
+machine or in a storage location. A keeping host that still runs an older version of OpsTend
+checks nothing this way; until it is updated, OpsTend removes nothing old there by itself
+and says so.
 
 **Nothing old goes while a repository does not pass the check.** Before OpsTend removes
 old backups by itself, on the keeping host or in a storage location, restic checks the
@@ -84,12 +102,6 @@ reach is not called damaged; nothing is removed until it could be checked. You c
 delete a backup yourself. The check costs time where the storage is far away: over SFTP
 with 100 ms round trip it took about 110 seconds, whatever the size, about as long as the
 clearing itself.
-
-If the repository on the keeping host is damaged, repair it as described under *A damaged
-copy* below, or start a new one: move `.repository/` in the application's folder (see
-*Where the files are*) aside, and the next backup creates a new one. The backups in the
-old one can then no longer be restored from the page, so keep the folder until the new one
-holds what you need.
 
 **Nothing is left unseen.** With every backup the keeping host says which backups of the
 application it holds that no record there names. Every machine is also asked once a day,

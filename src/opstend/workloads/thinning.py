@@ -4,7 +4,8 @@
 One entry per place and application: "<location>|<application>", the location empty for
 the repository on the keeping host, the application empty for OpsTend's own copy. Its
 kind is "damaged" (the check found the repository damaged), "copy" (a copy was read back
-and is not what was stored) or "unchecked" (locked or not reached: looked at again)."""
+and is not what was stored), "unchecked" (locked or not reached: looked at again) or
+"outdated" (the keeping host is too old to check)."""
 
 from __future__ import annotations
 
@@ -100,13 +101,20 @@ def told(db: Store) -> list[Told]:
             continue
         of = application if (not location or kind == "copy") else ""
         named = {"name": apps.get(application, ""), "place": places.get(location, "")}
-        if not location:
+        if kind == "outdated":
+            title = tr("Backups of {name} are not checked until their machine is updated", **named)
+        elif not location:
             title = tr("Old backups of {name} are not cleared away", **named)
         elif kind == "copy":
             title = tr("Old backups of {name} in {place} are not cleared away", **named)
         else:
             title = tr("Old backups in {place} are not cleared away", **named)
-        if kind == "copy":
+        if kind == "outdated":
+            detail = tr(
+                "The machine that keeps the backups of {name} runs an older version of OpsTend: they are not checked there until it is updated, and nothing old of them is removed by itself. Update it first, above all if its disk fills up. OpsTend deletes nothing there by itself.",
+                **named,
+            )
+        elif kind == "copy":
             detail = tr(
                 "A copy of {name} in {place} was read back and is not what was stored. Nothing old of it is removed there, so it takes more and more room. Repair the repository and check that copy again: see “Kept sound” in the documentation of backups.",
                 **named,

@@ -43,6 +43,9 @@
   "Coordinated update of {len_steps} system",
   "len_steps"
  ],
+ "Delete the damaged backups of {workload} on {node}. {count} backups exist only there and go with them: {dates}": [
+  "Delete the damaged backups of {workload} on {node}. {count} backup exists only there and goes with them: {dates}"
+ ],
  "Downloading {model} ({minutes} minutes so far)": [
   "Downloading {model} ({minutes} minute so far)",
   "minutes"
@@ -283,6 +286,9 @@
  ],
  "{count} advisories matched packages of {system} by name but are about other releases. The distribution fixes flaws in its own builds without raising the upstream version, so their versions say nothing about this system: they are not counted as flaws.": [
   "{count} advisory matched packages of {system} by name but is about another release. The distribution fixes flaws in its own builds without raising the upstream version, so its versions say nothing about this system: it is not counted as a flaw."
+ ],
+ "{count} backups are only there.": [
+  "{count} backup is only there."
  ],
  "{count} backups kept on it are lost to the fleet.": [
   "{count} backup kept on it is lost to the fleet."

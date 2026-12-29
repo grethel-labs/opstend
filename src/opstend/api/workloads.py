@@ -60,6 +60,7 @@ from opstend.workloads import (
     pending,
     redefine,
     requirements,
+    set_aside,
     subscribed,
     thinning,
     upstream,
@@ -147,6 +148,9 @@ class WorkloadAction(BaseModel):
     backups: bool = True
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
+    # delete_set_aside: the damaged repository kept aside, and the node that keeps it
+    aside: str | None = Field(default=None, max_length=64)
+    node: str | None = Field(default=None, max_length=64)
     # restore of OpenBao: which access data younger than the backup is written back
     newer: secrets_carry.Mode = "all"
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
@@ -1884,6 +1888,8 @@ def routes(
                 for s in thinning.told(rt.store)
                 if not s.location and s.application == w.id
             ],
+            # Damaged repositories kept aside on a keeping host (workloads.set_aside).
+            "aside": [s.shown() for s in set_aside.told(rt.store) if s.application == w.id],
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
@@ -2474,6 +2480,16 @@ def routes(
                 [Step(action="workload.backup", params={"workload": w.id, "kind": "manual"})],
                 s.user,
                 reason=await live().room_preview(w.id) if live else "",
+            )
+        if body.action == "delete_set_aside":
+            if not set_aside.entry(rt.store, w.id, body.node or "", body.aside or ""):
+                raise HTTPException(404, tr("These damaged backups no longer exist."))
+            kept_aside = {"workload": w.id, "node": body.node, "aside": body.aside}
+            return await job(
+                "",
+                target,
+                [Step(action="workload.delete_set_aside", params=kept_aside)],
+                s.user,
             )
         if body.action in ("restore", "verify_backup", "delete_backup"):
             record = rt.store.get("backup", body.backup or "")
