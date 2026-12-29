@@ -521,16 +521,32 @@ def describe(
         if s.type == SettingType.SECRET:
             if held_secret(current, s, None) or not (s.generate or s.template):
                 continue
-            lines.append(tr("New secret {setting}, made by OpsTend", setting=s.label))
+            lines.append(tr("New secret {setting}, made by OpsTend", setting=tr(s.label)))
         elif base is None and target.settings.get(s.name) in (None, ""):
             # Without the old definition an empty one may have been there all along.
             continue
         elif base is None or s.name not in {x.name for x in base.settings}:
-            lines.append(tr("New setting {setting}: {value}", setting=s.label,
+            lines.append(tr("New setting {setting}: {value}", setting=tr(s.label),
                             value=_shown(target.settings.get(s.name))))  # fmt: skip
         else:
             continue
         fixes = False
+    from opstend.workloads.clone_address import ANNOUNCE  # it reads definitions from here
+
+    announce = ANNOUNCE.get(new.id)
+    # The version that brings the address for clones also brings a server that answers
+    # them; the image's own could not sign anybody in under Podman.
+    had = {s.name for s in (base.settings if base else [])}
+    if announce and announce.address_setting not in had:
+        if current.runtime == "proxmox-lxc":
+            # There it may have worked, and its keys (root's) cannot be taken over.
+            lines.append(tr("The SSH server gets a new SSH key with this version, so clients "
+                            "that clone over SSH will warn that the key changed. After the "
+                            "update the new public key is in {file}.",
+                            file=announce.host_key))  # fmt: skip
+            grows = True  # a person reads this before clients are asked
+        elif base is not None:
+            lines.append(tr("Cloning over SSH works only from this version on."))
     hashed_before = {s.name for s in (base.settings if base else []) if s.hash}
     for s in new.settings:
         if s.hash and s.name not in hashed_before and held_secret(current, s, None):

@@ -29,6 +29,7 @@ from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
     backups,
+    clone_address,
     comeback,
     first_start,
     kept,
@@ -1938,6 +1939,9 @@ class BackupOps:
         peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
         others = [x for x in peers.values() if x.id != target.id]
         target.host_ports = await manager.place_ports(target, host, side.runner, others)
+        if stood := self.store.get("host", current.host_id or ""):
+            before = clone_address.told(current, str(stood.get("address") or ""))
+            clone_address.follow(target, host.address, before)
         await self._state(current.id, WorkloadState.RESTORING)
         begun = False  # whether anything of the application may have been made on this host
         try:

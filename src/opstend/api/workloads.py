@@ -1592,6 +1592,8 @@ def routes(
                 doc["source"] = sources[name]
             await rt.write({"op": "put", "kind": "secret", "id": secret_ids[name], "data": doc})
         await kept.remember(rt.write, rt.store, rt.store.get("workload", w.id))
+        # The ports the preview chose, so that the job names them to whoever approves it.
+        w.host_ports = dict(info["workload"]["host_ports"])
         await rt.write(
             {"op": "put", "kind": "workload", "id": w.id, "data": w.model_dump(mode="json")}
         )

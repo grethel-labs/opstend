@@ -21,6 +21,8 @@ from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
+    clone_address,
+    first_setup,
     guest_forward,
     hashed,
     hostprep,
@@ -371,6 +373,7 @@ def preview(
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
         w.host_ports = host_ports_on(w, host_doc, others, (listening or {}).get(host_doc.id))
+        clone_address.follow(w, host_doc.address, fresh=True)
     plan = backend_for(w).create_plan(
         w,
         w.bind(host_doc.address if host_doc else "0.0.0.0"),  # noqa: S104
@@ -971,7 +974,10 @@ class IngressError(RuntimeError):
 
 async def verify_ingress(
     w: Workload, runner: Runner, bind: str, *, backend_ready: bool = True
-) -> None:
+) -> bool:
+    """Whether a port was not asked to answer because the application's first setup is
+    still open (see `opstend.workloads.first_setup`)."""
+    waits = False
     if not publishes_on_host(w):
         await forward_ports(w, runner, bind)  # its units have addresses of their own
     for service, port in ingress.ports(w):
@@ -1008,6 +1014,16 @@ async def verify_ingress(
                     reason = i18n.stored(detail["problem"], detail["i18n"].get("problem"))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     pass
+            known = clone_address.ANNOUNCE.get(w.adapter or "")
+            if (
+                not attempt
+                and wanted.backend_ready
+                and known
+                and (service.name, port.container) == (known.service, known.port)
+                and await first_setup.is_open(w, runner)
+            ):
+                wanted = wanted.model_copy(update={"backend_ready": False})
+                waits = True
             if attempt < 11:
                 await asyncio.sleep(5)
         if passed:
@@ -1020,6 +1036,7 @@ async def verify_ingress(
                 reason=reason,
             )
         )
+    return waits
 
 
 async def renew_forwarders(w: Workload, runner: Runner, bind: str, names: list[str]) -> list[str]:

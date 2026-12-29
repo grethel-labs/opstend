@@ -66,7 +66,9 @@ from opstend.selfmanage import computers
 from opstend.state import Fleet
 from opstend.workloads import (
     apply_settings,
+    clone_address,
     closeoff,
+    first_setup,
     going_back,
     kept,
     locations,
@@ -800,6 +802,22 @@ def _names_opening(
     return lambda p: goes_elsewhere(store, p, describe(p))
 
 
+def _new_clone_address(store: Store, w: Any, there: Any, host: Any, said: str) -> str:
+    """`said`, and that clones made so far need another address afterwards."""
+    stood = store.get("host", w.host_id or "")
+    if not stood:
+        return said
+    before = clone_address.told(w, str(stood.get("address") or ""))
+    changed = clone_address.follow(there, host.address, before)
+    if not changed:
+        return said
+    news = tr(
+        "The address for SSH clones changes ({changes}); existing clones need the new one.",
+        changes=joined(tr("{old} becomes {new}", old=o, new=n) for o, n in changed.values()),
+    )
+    return joined([tr("{text}.", text=said), news], " ")
+
+
 def goes_elsewhere(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and for an application that takes its approved opening to another host:
     what opens there (`workloads.host_ufw`)."""
@@ -810,15 +828,20 @@ def goes_elsewhere(store: Store, p: dict[str, Any], said: str) -> str:
     if not doc or not target:
         return said
     w = Workload.model_validate(doc)
-    opens = w.opens
-    if not opens or target == w.host_id or w.runtime not in ("", "podman"):
+    if target == w.host_id or w.runtime not in ("", "podman"):
         return said
     if host := store.get("host", target):
         others = [Workload.model_validate(x) for x in store.list("workload")]
-        there = w.model_copy(update={"host_id": target})
+        there = w.model_copy(deep=True, update={"host_id": target})
         with contextlib.suppress(Exception):  # an unreadable host record keeps the ports
             there.host_ports = manager.host_ports_on(there, Host.model_validate(host), others)
+            if moved := {k: v for k, v in there.host_ports.items() if w.host_ports.get(k) != v}:
+                said = joined([tr("{text}.", text=said), *_other_ports(moved)], " ")
+            said = _new_clone_address(store, w, there, Host.model_validate(host), said)
         w = there
+    opens = w.opens
+    if not opens:
+        return said
     opened = host_ufw.text(name_of(store, target), w, opens)
     where = tr(
         "Where ufw is active on {host}, it is opened there as approved before. {opened}",
@@ -913,6 +936,14 @@ def _beside_a_cut_off_move(store: Store, p: dict[str, Any], said: str) -> str:
     return joined([tr("{text}.", text=said), warned], " ")
 
 
+def _other_ports(host_ports: dict[str, int]) -> list[str]:
+    """One sentence for each port that is published under another number than its own."""
+    return [
+        tr("Port {port} is published on port {outside}.", port=key.split("/")[0], outside=outside)
+        for key, outside in sorted(host_ports.items())
+    ]
+
+
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and what a server will pass on to a virtual machine for the first time."""
     from opstend.workloads import guest_reach, host_ufw
@@ -922,7 +953,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if not doc:
         return said
     w = Workload.model_validate(doc)
-    more = [guest_reach.pending_text(store, w)]
+    more = [guest_reach.pending_text(store, w), *_other_ports(w.host_ports)]
     if p.get("opens"):
         host = name_of(store, str(p.get("host") or w.host_id or ""))
         more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))
@@ -4606,8 +4637,12 @@ class LiveBackend:
             ]
             # A libvirt machine's ports are its server's as well: chosen there.
             at_host, at_runner = self._ports_taken_on(wl, host, runner)
+            stood = self.store.get("host", str(doc.get("host_id") or ""))
+            said_before = stood and clone_address.told(wl, Host.model_validate(stood).address)
             wl.host_ports = await manager.place_ports(wl, at_host, at_runner, others)
+            clone_address.follow(wl, host.address, said_before, fresh=bool(p.get("fresh")))
             doc.update(state="deploying", host_id=host_id, host_ports=wl.host_ports)
+            doc.update(clone_address.stored_fields(wl))
             await self._save_workload(doc)
             # A first start that takes long (a model service downloads gigabytes first):
             # here only that it started and that its way out works; a later step of the
@@ -4639,7 +4674,7 @@ class LiveBackend:
                     grant.held(doc)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
-                await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
+                setup_open = await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
                 if (
                     self.guests is not None
                     and wl.guest
@@ -4704,6 +4739,10 @@ class LiveBackend:
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
+            doc.pop("setup_open", None)
+            if setup_open and not failed and not later:
+                doc["setup_open"] = True
+                doc = i18n.with_text(doc, "message", first_setup.hint())
             if stale and not failed and not later:
                 doc = i18n.with_text(
                     doc,
@@ -5603,6 +5642,10 @@ class LiveBackend:
 
         others = [x for x in peers.values() if x.id != wl.id]
         moved.host_ports = await manager.place_ports(moved, target_host, target.runner, others)
+        stood = self.store.get("host", wl.host_id)
+        if stood:
+            before = clone_address.told(wl, Host.model_validate(stood).address)
+            clone_address.follow(moved, target_host.address, before)
         if refusal := await manager.port_refusal(moved, target_host, target.runner, others):
             raise RuntimeError(refusal)  # nothing is copied yet
         await requirements.verify(moved, target_host, target.runner)  # nor is this

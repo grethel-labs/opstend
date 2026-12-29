@@ -310,6 +310,20 @@ auf der festen Adresse einer Anwendung; ein Programm auf einer Adresse sperrt nu
   Ports gehören dann ihr allein) oder das Programm einen anderen Port oder nur eine
   Adresse benutzen lassen, zum Beispiel `ListenAddress` in `sshd_config`. Nichts wird
   gekappt: Eine Anwendung wird nie auf einem belegten Port gestartet.
+- Einen Port, den jeder verwaltete Host selbst benutzt (22 für SSH, 8443 und 47471 für
+  OpsTend), veröffentlicht OpsTend stattdessen auf einem freien Port ab 20000, wo Podman auf
+  der Adresse des Hosts veröffentlicht; eine Anwendung mit fester Adresse behält ihren. Ein
+  neues Gitea erfährt diese Adresse und diesen Port, damit seine Klon-Adresse stimmt (seine
+  Einstellungen *Adresse für das Klonen über SSH* und *Port für das Klonen über SSH*). Ein
+  Umzug oder eine Wiederherstellung auf einem anderen Host aktualisiert sie, solange dort
+  noch steht, was OpsTend eingetragen hat, und der Auftrag sagt es vorher; vorhandene Klone
+  brauchen die neue Adresse. Ein früher installiertes Gitea behält, was seine eigene
+  Konfiguration sagt.
+- Gitea aus dem Katalog beantwortet SSH mit seinem eigenen Server (`START_SSH_SERVER`): Der
+  `sshd` des Images braucht ein Recht (`SYS_CHROOT`), das Anwendungen nicht bekommen.
+  Gitea startet diesen Server erst nach seiner Ersteinrichtung im Browser. Bis dahin
+  verlangt OpsTend keine Antwort über SSH, und die Seite der Anwendung sagt, dass die
+  Einrichtung abzuschließen ist; danach prüft es SSH und sagt es, wenn SSH nicht antwortet.
 
 ### Ein Host mit ufw
 

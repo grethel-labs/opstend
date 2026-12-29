@@ -1,6 +1,6 @@
 id: gitea
 name: Gitea
-version: "1.0.0"
+version: "1.1.0"
 description: Git hosting with issues, pull requests and packages.
 program: {variant: Standard}
 category: development
@@ -12,12 +12,29 @@ services:
     ports:
       - {container: 3000, exposure: lan}
       - {container: 22, exposure: lan}
+    # SSH by Gitea's own server: the image's sshd needs chroot, which OpsTend does not
+    # grant. That sshd still starts and is moved out of the way: not published, and without
+    # that right it accepts no sign-in.
+    env:
+      - {name: GITEA__server__START_SSH_SERVER, value: "true"}
+      - {name: GITEA__server__SSH_LISTEN_PORT, value: "22"}
+      - {name: SSH_LISTEN_PORT, value: "2200"}
     volumes: [{name: data, path: /data, backup: true}]
     health: {kind: http, path: /api/healthz, port: 3000}
     memory_mb: 512
     read_only: false
 settings:
   - {name: app_name, label: Site name, type: string, default: Gitea, env: GITEA__server__APP_NAME}
+  # Filled by OpsTend for a new installation (opstend.workloads.clone_address).
+  - name: ssh_domain
+    label: Address for SSH clones
+    env: GITEA__server__SSH_DOMAIN
+    service: server
+  - name: ssh_port
+    label: Port for SSH clones
+    type: number
+    env: GITEA__server__SSH_PORT
+    service: server
 resources: {cpus: 1, memory_mb: 512, storage_gb: 10}
 network: {egress: none}
 tests:

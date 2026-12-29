@@ -224,11 +224,11 @@ def entry_ports(host_id: str, others: list[Workload]) -> set[tuple[int, str]]:
 def host_ports_on(
     w: Workload, host: Host, others: list[Workload], listeners: list[Listener] | None = None
 ) -> dict[str, int]:
-    """The host ports of `w` on `host` that differ from its own ports. On the public
-    entry's host, each of its ports the entry holds is published on a port from
-    `MOVED_PORTS`: the one it was given before while no other application or OpsTend uses
+    """The host ports of `w` on `host` that differ from its own ports. On the host's own
+    address, each of its ports that every managed host uses (`TAKEN_PORTS`) or that the
+    public entry holds there is published on a port from `MOVED_PORTS`: the one it was given before while no other application or OpsTend uses
     it (its own container may hold it now), else the first one nothing uses, including
-    what the host reports as listening. Elsewhere, and for the entry itself: none.
+    what the host reports as listening. Otherwise, and for the entry itself: none.
 
     A sandbox runs beside the application it is a copy of, so it gives way to every
     application on the host, not only to the entry: to its original even while that one
@@ -238,10 +238,13 @@ def host_ports_on(
         return {}
     peers = [o for o in others if o.id != w.id]
     held = entry_ports(host.id, peers)
+    here = w.bind(host.address)
+    # As in `port_clashes`. Only Podman publishes on the host, so only there can a port
+    # be another one outside; on an address of its own the application keeps 22 (#1143).
+    on_podman = w.runtime in ("", "podman") or w.environment == Environment.SANDBOX
+    if on_podman and here in (host.address, EVERY_ADDRESS):
+        held |= set(TAKEN_PORTS)
     if w.environment == Environment.SANDBOX:
-        here = w.bind(host.address)
-        if here in (host.address, EVERY_ADDRESS):  # as in `port_clashes`
-            held |= set(TAKEN_PORTS)
         for o in peers:
             if (
                 o.host_id == host.id

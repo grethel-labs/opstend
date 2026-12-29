@@ -218,7 +218,7 @@ async def test_an_application_with_data_is_never_started_empty():
 
 def test_a_host_where_a_port_is_taken_is_not_chosen():
     """Seen live: recovery chose a host on which another application used port 8080."""
-    from opstend.workloads.plan import candidates, port_conflicts
+    from opstend.workloads.plan import candidates, host_ports_on, port_conflicts
 
     other = app(id="reader", name="Reader", host_id="linux:b")
     assert any("8080 is used by Reader" in r for r in port_conflicts(app(), host("b"), [other]))
@@ -227,7 +227,9 @@ def test_a_host_where_a_port_is_taken_is_not_chosen():
     assert not port_conflicts(app(address="10.0.0.9/24"), host("b"), [other])
     ssh = app()
     ssh.services[1].ports[0].container = 22
-    assert any("used by SSH" in r for r in port_conflicts(ssh, host("c"), []))
+    # A port every host uses is published on another one there (#1143).
+    assert not port_conflicts(ssh, host("c"), [])
+    assert host_ports_on(ssh, host("c"), [])["22/tcp"] != 22
     ranked = candidates(app(), [host("b"), host("c")], [], {}, None, [other])
     assert [(c.host_id, c.fits) for c in ranked] == [("linux:c", True), ("linux:b", False)]
     nodes = [node("a", NodeState.DOWN, 30), node("b"), node("c")]

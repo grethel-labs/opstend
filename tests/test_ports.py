@@ -110,8 +110,25 @@ def test_an_application_with_a_fixed_address_still_cannot_use_a_port_every_addre
 
 
 def test_an_application_on_the_hosts_address_cannot_use_a_port_a_program_holds_there():
-    assert not reasons(gitea(), held("10.0.0.5", 22)).fits
-    assert not reasons(gitea(), held("10.0.0.5", 22, program="")).fits
+    assert not reasons(gitea(), held("10.0.0.5", 3000)).fits
+    assert not reasons(gitea(), held("10.0.0.5", 3000, program="")).fits
+
+
+def test_a_port_every_host_uses_is_published_on_a_free_one_instead():
+    """#1143: gitea's SSH port cannot be 22 on the host's own address; nobody has to
+    give it an address of its own for that."""
+    from opstend.workloads.plan import MOVED_PORTS
+
+    listening = held("0.0.0.0", 22) | {}
+    listening["linux:solo"] += held("0.0.0.0", MOVED_PORTS[0])["linux:solo"]
+    shown = preview(gitea(), listening)
+    assert shown["problems"] == [] and shown["host"] == "linux:solo"
+    assert shown["workload"]["host_ports"] == {"22/tcp": MOVED_PORTS[1]}
+
+
+def test_an_application_with_an_address_of_its_own_keeps_22():
+    shown = preview(gitea("10.0.0.40/24"), {})
+    assert shown["problems"] == [] and shown["workload"]["host_ports"] == {}
 
 
 @pytest.mark.parametrize(
@@ -139,8 +156,10 @@ def test_udp_is_checked_like_tcp():
     assert not reasons(w, held("0.0.0.0", port, "udp", "avahi-daemon")).fits
 
 
-def test_what_is_already_known_is_not_said_twice():
-    """Port 22 of a managed host is known to be SSH; the real listener must not repeat it."""
+def test_what_is_already_known_is_not_said_twice(monkeypatch):
+    """Port 22 of a managed host is known to be SSH; the real listener must not repeat it.
+    (Said only when there is no free port left to publish it on instead.)"""
+    monkeypatch.setattr("opstend.workloads.plan.MOVED_PORTS", range(0))
     c = reasons(gitea(), held("0.0.0.0", 22))
     assert c.reasons == ["port 22 is used by SSH"]
 
@@ -690,6 +709,135 @@ async def test_checks_that_fail_after_an_install_name_the_container_that_ended()
     assert failed.value.output["trial"]["containers"][0]["exit"] == 3
 
 
+def test_a_new_installation_tells_gitea_where_to_clone_from():
+    """#1143: it showed "localhost:22", which answers for nobody."""
+    w = gitea()
+    shown = preview(w, held())["workload"]
+    assert shown["settings"]["ssh_domain"] == host().address
+    assert shown["settings"]["ssh_port"] == "20000"
+    env = {e["name"]: e["value"] for e in shown["services"][0]["env"]}
+    assert env["GITEA__server__SSH_DOMAIN"] == host().address
+    assert env["GITEA__server__SSH_PORT"] == "20000"
+
+
+def test_the_clone_address_follows_a_move_only_while_opstend_wrote_it():
+    from opstend.workloads import clone_address
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    assert clone_address.follow(w, "10.0.0.5", fresh=True) == {}
+    before = clone_address.told(w, "10.0.0.5")
+    there = w.model_copy(deep=True, update={"host_ports": {"22/tcp": 20007}})
+    changed = clone_address.follow(there, "10.0.0.9", before)
+    assert changed == {"ssh_domain": ("10.0.0.5", "10.0.0.9"), "ssh_port": ("20000", "20007")}
+    own = w.model_copy(deep=True)
+    own.settings["ssh_domain"] = "git.example.org"
+    changed = clone_address.follow(own, "10.0.0.9", before)
+    assert own.settings["ssh_domain"] == "git.example.org" and "ssh_domain" not in changed
+
+
+def test_an_installation_from_before_is_left_to_its_own_configuration():
+    from opstend.workloads import clone_address
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    assert clone_address.follow(w, "10.0.0.5", clone_address.told(w, "10.0.0.9")) == {}
+    assert "ssh_domain" not in w.settings
+    assert not {e.name for e in w.services[0].env} & {
+        "GITEA__server__SSH_DOMAIN",
+        "GITEA__server__SSH_PORT",
+    }
+
+
+def test_a_proxmox_container_is_not_said_to_publish_on_another_port():
+    """It publishes on its own address; only Podman publishes on the host's."""
+    from opstend.workloads.plan import host_ports_on
+
+    w = gitea()
+    w.runtime = "proxmox-lxc"
+    assert host_ports_on(w, host(), []) == {}
+
+
+def test_gitea_serves_ssh_itself():
+    """The image's sshd needs chroot, which an application of OpsTend does not have."""
+    env = {e.name: e.value for e in gitea().services[0].env}
+    assert env["GITEA__server__START_SSH_SERVER"] == "true"
+    assert env["GITEA__server__SSH_LISTEN_PORT"] == "22" != env["SSH_LISTEN_PORT"]
+
+
+def test_the_job_names_a_port_published_under_another_number():
+    from opstend import actions
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    _, store = backend_with(Machine(), w)
+    said = actions._and_passed_on(store, {"workload": w.id}, "Deploy")
+    assert "Port 22 is published on port 20000." in said
+
+
+class BeforeSetup(Machine):
+    """Gitea before and after its first setup: it starts its SSH server only afterwards."""
+
+    def __init__(self, *, installed=False, ssh=False):
+        super().__init__(listening="")
+        self.installed, self.ssh = installed, ssh
+
+    async def run(self, argv, **kw):
+        from opstend.adapters.runner import Result
+
+        if argv[-1] == "ingress-probe":
+            self.calls.append(list(argv))
+            wanted = json.loads(kw["input_data"])
+            self.inputs.append((list(argv), kw["input_data"]))
+            if wanted["port"] == 22 and not self.ssh and wanted["backend_ready"]:
+                told = i18n.tr("Forwarder {name} stopped (exit code {code})", name="x", code=1)
+                return Result(argv, 1, json.dumps(i18n.with_text({}, "problem", told)), "")
+            return Result(argv, 0, "", "")
+        if argv[1:3] == ["run", "--rm"]:
+            if argv[-1].endswith("/api/v1/version"):
+                return Result(argv, 0, "\n200" if self.installed else "\n404", "")
+            if "telnet://server:22" in argv:
+                return Result(argv, 0 if self.ssh else 7, "", "")
+            return Result(argv, 0, "OK\n200", "")
+        return await super().run(argv, **kw)
+
+
+async def deployed(monkeypatch, machine):
+    async def no_wait(_seconds):
+        pass
+
+    monkeypatch.setattr(manager.asyncio, "sleep", no_wait)
+    backend, store = backend_with(machine, fresh_gitea())
+    params = {"workload": "git", "host": "linux:solo", "fresh": True}
+    result = await backend.call("workload.deploy", params)
+    return result, store.get("workload", "git")
+
+
+async def test_ssh_is_not_asked_to_answer_before_gitea_is_set_up(monkeypatch):
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    assert saved["state"] == "running" and saved["setup_open"] is True
+    assert "Finish the setup" in saved["message"]
+    assert i18n.localize(saved, "de")["message"] != saved["message"]
+
+
+async def test_a_gitea_that_is_set_up_must_answer_on_ssh(monkeypatch):
+    with pytest.raises(RuntimeError, match="server"):
+        await deployed(monkeypatch, BeforeSetup(installed=True))
+
+
+async def test_ssh_is_checked_once_the_setup_is_finished(monkeypatch):
+    from opstend.workloads import first_setup
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    w = Workload.model_validate(saved)
+    assert await first_setup.look(w, saved, BeforeSetup()) is None  # still open
+    broken = await first_setup.look(w, saved, BeforeSetup(installed=True))
+    assert broken["setup_open"] is True and "does not answer" in broken["message"]
+    fine = await first_setup.look(w, broken, BeforeSetup(installed=True, ssh=True))
+    assert "setup_open" not in fine and not fine.get("message")
+
+
 class LeftRunning(Machine):
     """A first installation that failed left its containers running: Podman holds their
     ports, which `ss` shows as `conmon`."""
@@ -755,3 +903,71 @@ async def test_every_port_of_a_range_is_the_containers_own(protocol):
     machine.listening = listening
     left = await manager._held_by_others(fresh_gitea(), host(), machine, [])
     assert [x.port for x in left] == [5003]
+
+
+async def test_the_wait_for_the_setup_survives_a_rewrite_of_the_record(monkeypatch):
+    """Changes elsewhere write the application back from its model."""
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    assert Workload.model_validate(saved).model_dump(mode="json")["setup_open"] is True
+    assert "setup_open" not in fresh_gitea().model_dump(mode="json")
+
+
+async def test_the_note_is_taken_away_even_when_an_older_node_dropped_the_flag(monkeypatch):
+    """An older node writes the application back without the field it does not know; the
+    note stays in its message and is still looked after."""
+    from opstend.workloads import first_setup
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    del saved["setup_open"]
+    w = Workload.model_validate(saved)
+    assert first_setup.waits(saved)
+    broken = await first_setup.look(w, saved, BeforeSetup(installed=True))
+    del broken["setup_open"]
+    fine = await first_setup.look(w, broken, BeforeSetup(installed=True, ssh=True))
+    assert not fine.get("message") and not first_setup.waits(fine)
+
+
+def test_the_adapter_update_of_an_older_gitea_reads_in_the_persons_language():
+    """It says in the job what the new version brings."""
+    from opstend.workloads import redefine
+
+    new = CATALOG["gitea"]
+    old = new.model_copy(deep=True, update={"version": "1.0.0"})
+    old.settings = [s for s in old.settings if not s.name.startswith("ssh_")]
+    old.services[0].env = []
+    w = gitea()
+    w.adapter_version = "1.0.0"
+    w.definition = old.model_dump(mode="json")
+    w.services = [s.model_copy(deep=True) for s in old.services]
+    found = redefine.offer(w, new)
+    english = [str(c) for c in found.changes]
+    assert "Cloning over SSH works only from this version on." in english
+    german = [i18n.render(c.meta(), "de") for c in found.changes]
+    assert not [c for c in german if "Address for SSH" in c or "Port for SSH" in c], german
+    assert len(german) == len(english) and not set(german) & set(english), german
+
+
+def test_on_a_proxmox_container_the_update_says_that_the_ssh_key_changes():
+    """There the image's sshd may have worked: clients would see a new key unannounced.
+    Its keys belong to root, so Gitea's own server cannot take them over."""
+    from opstend.workloads import redefine
+
+    new = CATALOG["gitea"]
+    old = new.model_copy(deep=True, update={"version": "1.0.0"})
+    old.settings = [s for s in old.settings if not s.name.startswith("ssh_")]
+    old.services[0].env = []
+    w = gitea("10.0.0.40/24")
+    w.runtime = "proxmox-lxc"
+    w.adapter_version = "1.0.0"
+    w.definition = old.model_dump(mode="json")
+    w.services = [s.model_copy(deep=True) for s in old.services]
+    found = redefine.offer(w, new)
+    said = " ".join(str(c) for c in found.changes)
+    assert "new SSH key" in said and "gitea.rsa.pub" in said, said
+    assert "only from this version on" not in said
+    assert found.asks, "a person reads it before clients are asked about the key"
+    german = [i18n.render(c.meta(), "de") for c in found.changes]
+    assert not set(german) & {str(c) for c in found.changes}, german

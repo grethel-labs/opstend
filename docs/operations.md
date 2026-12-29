@@ -336,6 +336,18 @@ application's fixed address; a program on one address blocks only that address.
   are then its own), or let the program use another port or only one address, for
   example `ListenAddress` in `sshd_config`. Nothing is cut: an application is never
   started on a port that is taken.
+- A port every managed host uses itself (22 for SSH, 8443 and 47471 for OpsTend) is
+  published on a free port from 20000 on instead, where Podman publishes on the host's
+  address; an application with a fixed address keeps its own. A new Gitea is told that
+  address and port, so its clone address is right (its settings *Address for SSH clones*
+  and *Port for SSH clones*). A move or recovery to another host updates them while they
+  still hold what OpsTend wrote, and the job says so before; existing clones need the new
+  address. A Gitea installed earlier keeps what its own configuration says.
+- Gitea from the catalog answers SSH with its own server (`START_SSH_SERVER`): the image's
+  `sshd` needs a right (`SYS_CHROOT`) that applications do not get.
+  Gitea starts that server only after its first setup in the browser. Until then OpsTend
+  does not ask SSH to answer and the application's page says to finish the setup; after
+  that it checks SSH, and says so if it does not answer.
 
 ### A host with ufw
 
