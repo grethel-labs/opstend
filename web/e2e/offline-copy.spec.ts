@@ -72,3 +72,20 @@ test("without a connection the last page is still there", async ({ page, baseURL
   await expect(page.getByText("Offline: you are seeing the last loaded state.")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
+
+test("no answer of the API is left to the browser's own cache", async ({ page }) => {
+  // That cache is on disk and does not end with the session.
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    const plain = window.fetch.bind(window);
+    Object.assign(window, { seen });
+    window.fetch = (input, init) => {
+      if (String(input).startsWith("/api/")) seen.push(`${init?.cache} ${input}`);
+      return plain(input, init);
+    };
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await page.goto("/#/security");
+  await expect.poll(async () => (await seen()).some((s) => s.endsWith(" /api/security"))).toBe(true);
+  expect((await seen()).filter((s) => !s.startsWith("no-store "))).toEqual([]);
+});
