@@ -120,6 +120,23 @@ class ToolSpec:
     schema: dict[str, Any]
 
 
+# What reasoning models think before they answer, when their server leaves it in the text.
+_THOUGHT = re.compile(r"\A\s*<(think|thinking)>.*?(?:</\1>\s*|\Z)", re.S | re.I)
+_END = re.compile(r"(?:\A|\n)[ \t]*</think(?:ing)?>[ \t]*(?:\n|\Z)", re.I)
+
+
+def without_thoughts(text: str) -> str:
+    """`text` without the thinking it starts with: whole blocks, empty ones, one the
+    length limit never closed, and one whose opening tag the model's template had
+    already written. A tag further down is part of the answer and stays."""
+    end = _END.search(text)
+    if end and "<think" not in text[: end.start()].lower():
+        text = text[end.end() :].lstrip()
+    while (found := _THOUGHT.match(text)) is not None:
+        text = text[found.end() :]
+    return text
+
+
 @dataclass
 class Reply:
     text: str
@@ -134,6 +151,9 @@ class Reply:
     # The assistant's turn as the provider sent it. It goes back unchanged with the
     # tool results: some providers keep things in it that they need again.
     raw: Any = None
+
+    def __post_init__(self) -> None:
+        self.text = without_thoughts(self.text)
 
 
 # A conversation with tools, in one form for all providers:

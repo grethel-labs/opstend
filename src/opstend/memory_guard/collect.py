@@ -12,8 +12,9 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,13 +23,28 @@ from opstend.memory_guard import rank
 
 MOST_PROCESSES = 20_000  # looked at
 MOST_GROUPS = 120  # answered: those with the most memory and those ended first
-MOST_EVENTS = 20
+MOST_EVENTS = 20  # for the page
+MOST_NEW = 200  # for the controller, which asks for what is new since it last asked
+DAYS = 30
 NAME_LENGTH = 60
 TIMEOUT = 15
+# Written by the ranker (`rank._keep_seen`).
+SEEN = "run/opstend-memory-guard/seen.json"
+# The kernel's own lines and those of earlyoom's unit: anything else in the journal may
+# say the same words and is not believed.
+_SINCE = ["-o", "json", "--no-pager", "--since", f"-{DAYS} days", "-n", str(MOST_EVENTS * 3)]
 JOURNAL = [
-    "/usr/bin/journalctl", "_TRANSPORT=kernel", "-o", "json", "--no-pager", "--since",
-    "-30 days", "-g", "[Oo]ut of memory: Killed process", "-n", str(MOST_EVENTS),
+    "/usr/bin/journalctl", "_TRANSPORT=kernel", *_SINCE,
+    "-g", "[Oo]ut of memory: Killed process|oom-kill:constraint",
 ]  # fmt: skip
+EARLY = ["/usr/bin/journalctl", "_SYSTEMD_UNIT=earlyoom.service", *_SINCE, "-g", "^sending SIG"]
+# The line also carries the command line; nothing after the size is read.
+SENT = re.compile(
+    r'^sending (SIGTERM|SIGKILL) to process (\d+) uid \d+ "(.{0,64}?)": '
+    r"(?:oom_score|badness) \d+, VmRSS (\d+) MiB"
+)
+CONTEXT = re.compile(r"^oom-kill:constraint=\w+,(?:.*?,)?task_memcg=([^,]*),task=")
+CONTEXT_PID = re.compile(r",pid=(\d+),uid=\d+$")
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")
 # The guests' and containers' own patterns are the ranker's: they count from the start of
@@ -134,12 +150,14 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
     return out, names
 
 
-def _groups(root: Path, processes: list[dict[str, Any]], run: Run) -> list[dict[str, Any]]:
-    containers: dict[str, str] = {}
-    if any(p["group"][0] == "container" for p in processes):
-        for line in (run(CONTAINERS) or "").splitlines():
-            ident, _, name = line.partition(" ")
-            containers[ident] = name
+def _containers(run: Run, *more: str) -> dict[str, str]:
+    lines = (run([*CONTAINERS, *more]) or "").splitlines()
+    return {ident: name for ident, _, name in (line.partition(" ") for line in lines)}
+
+
+def _groups(
+    root: Path, processes: list[dict[str, Any]], containers: dict[str, str]
+) -> list[dict[str, Any]]:
     out: dict[tuple[str, str], dict[str, Any]] = {}
     for p in processes:
         kind, ident = p["group"]
@@ -167,35 +185,134 @@ def _groups(root: Path, processes: list[dict[str, Any]], run: Run) -> list[dict[
     return sorted(out.values(), key=lambda g: (-g["score"], -g["rss_kb"]))
 
 
-def _events(run: Run) -> list[dict[str, Any]] | None:
-    printed = run(JOURNAL)
-    if printed is None:
-        return None
-    out = []
-    for line in printed.splitlines()[:MOST_EVENTS]:
+def _entries(printed: str) -> list[tuple[int, str]]:
+    """(second, message), oldest first: journalctl may print them the other way round."""
+    found = []
+    for line in printed.splitlines():
         try:
             entry = json.loads(line)
-            message = str(entry["MESSAGE"])
-            found = KILLED.search(message)
-            at = int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000
+            found.append((int(entry["__REALTIME_TIMESTAMP"]), str(entry["MESSAGE"])[:2000]))
         except (ValueError, KeyError, TypeError):
             continue
-        if found:
-            out.append(
-                {
-                    "at": at,
-                    "pid": int(found[1]),
-                    "name": _name(found[2]),
-                    "rss_mb": int(found[3]) // 1024,
-                    "limit": message.startswith("Memory cgroup"),
-                }
-            )
-    return sorted(out, key=lambda e: -e["at"])
+    return [(at // 1_000_000, message) for at, message in sorted(found, key=lambda e: e[0])]
 
 
-def collect(root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
+def _what(root: Path, cgroup: str, containers: dict[str, str]) -> dict[str, Any] | None:
+    """The guest, container or unit a control group belongs to."""
+    for kind, pattern in GROUPS:
+        if found := pattern.search(cgroup):
+            ident, name, tags = found[1], "", list[str]()
+            if kind == "vm":
+                name, tags = _conf(root / f"etc/pve/qemu-server/{ident}.conf", "name")
+            elif kind == "lxc":
+                name, tags = _conf(root / f"etc/pve/lxc/{ident}.conf", "hostname")
+            elif kind == "container":
+                name, ident = containers.get(ident, ""), ident[:12]
+            else:
+                name = ident
+            return {"kind": kind, "id": _name(ident), "name": _name(name), "tags": tags}
+    return None
+
+
+def _kernel(printed: str, root: Path, containers: dict[str, str]) -> Iterator[dict[str, Any]]:
+    groups: dict[int, str] = {}
+    for at, message in _entries(printed):
+        if (context := CONTEXT.search(message)) and (pid := CONTEXT_PID.search(message)):
+            groups[int(pid[1])] = context[1]
+        elif found := KILLED.search(message):
+            yield {
+                "at": at, "actor": "kernel", "pid": int(found[1]), "name": _name(found[2]),
+                "rss_mb": int(found[3]) // 1024, "hard": True,
+                # At the limit of one group, not because the machine was out of memory.
+                "limit": message.startswith("Memory cgroup"),
+                "group": _what(root, groups.pop(int(found[1]), ""), containers),
+            }  # fmt: skip
+
+
+def _alive(root: Path, pid: str, start: int) -> bool:
+    """Whether the process that was seen under this number still runs."""
+    booted = re.search(r"^btime (\d+)", _read(root / "proc/stat") or "", re.MULTILINE)
+    ticks = rank._started(root / "proc" / pid)
+    if booted is None or not ticks.isdigit():
+        return False
+    return abs(int(int(booted[1]) + int(ticks) / os.sysconf("SC_CLK_TCK")) - start) <= 1
+
+
+def _early(printed: str, root: Path, seen: Path) -> Iterator[dict[str, Any]]:
+    """earlyoom writes the command line into its own line, unchanged: one with a line
+    break makes up lines of its unit (seen live). So a line is believed with a name only
+    where the ranker saw that process under that number and name, and it runs no more."""
+    try:
+        known = dict(json.loads(_read(seen) or "{}"))
+    except (ValueError, TypeError):
+        known = {}
+    last: dict[int, dict[str, Any]] = {}
+    for at, message in _entries(printed):
+        if not (found := SENT.match(message)):
+            continue
+        pid = int(found[2])
+        # Asked again and then killed: one event, at the time it was first asked.
+        if (event := last.get(pid)) and at - event["seen"] < 120:
+            event["seen"] = at
+            event["hard"] = event["hard"] or found[1] == "SIGKILL"
+            continue
+        was = known.get(found[2])
+        if not isinstance(was, dict):
+            was = {}
+        sure = (
+            bool(was)
+            and isinstance(was.get("start"), int)
+            and was["start"] <= at
+            and was.get("comm") == _name(found[3])
+            and not _alive(root, found[2], was["start"])
+        )
+        group = None
+        if sure and was.get("kind"):
+            group = {k: was.get(k) for k in ("kind", "id", "name", "tags")}
+        last[pid] = {
+            "at": at, "seen": at, "actor": "earlyoom", "pid": pid,
+            "name": _name(found[3]) if sure else "",
+            "rss_mb": int(found[4]) if sure else 0,
+            "hard": found[1] == "SIGKILL", "limit": False, "group": group,
+        }  # fmt: skip
+        yield last[pid]
+
+
+def _events(
+    root: Path, run: Run, seen: Path, since: int | None = None, most: int = MOST_EVENTS
+) -> list[dict[str, Any]] | None:
+    def asked(command: list[str]) -> list[str]:
+        out = list(command)
+        out[out.index("-n") + 1] = str(most * 3)
+        if since is not None:
+            out[out.index("--since") + 1] = f"@{since}"
+        return out
+
+    printed = run(asked(JOURNAL))
+    if printed is None:
+        return None
+    early = list(_early(run(asked(EARLY)) or "", root, seen))
+    for event in early:
+        del event["seen"]
+    # What was ended is often not running any more: its name is asked for among all, and
+    # only where a container was ended.
+    containers = _containers(run, "-a") if "/libpod-" in printed else {}
+    out = [*_kernel(printed, root, containers), *early]
+    return sorted(out, key=lambda e: (-e["at"], e["pid"]))[:most]
+
+
+def events(
+    since: int, root: Path = Path("/"), run: Run = _run, seen: Path | None = None
+) -> dict[str, Any]:
+    """Only what was ended since then: reads no process and no memory."""
+    since = max(since, int(time.time()) - DAYS * 86400)
+    return {"format": 1, "events": _events(root, run, seen or root / SEEN, since, MOST_NEW)}
+
+
+def collect(root: Path = Path("/"), run: Run = _run, seen: Path | None = None) -> dict[str, Any]:
     processes, names = _processes(root)
-    groups = _groups(root, processes, run)
+    containers = _containers(run)
+    groups = _groups(root, processes, containers)
     most = sorted(groups, key=lambda g: -g["rss_kb"])[: MOST_GROUPS - 20]
     kept = [g for g in groups if g in most or g in groups[:20]]
     left = [g for g in groups if g not in kept]
@@ -208,10 +325,18 @@ def collect(root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
         "groups": kept,
         "left_out": {"groups": len(left), "rss_mb": sum(g["rss_kb"] for g in left) // 1024},
         "guard": {"earlyoom": "earlyoom" in names, "oomd": "systemd-oomd" in names},
-        "events": _events(run),
+        "events": _events(root, run, seen or root / SEEN),
     }
 
 
-def cli() -> int:
-    print(json.dumps(collect()))
+def cli(only_events: bool = False) -> int:
+    if not only_events:
+        print(json.dumps(collect()))
+        return 0
+    try:
+        since = int(json.loads(sys.stdin.buffer.read(1 << 10))["since"])
+    except (ValueError, KeyError, TypeError) as exc:
+        print(f"invalid request: {exc}", file=sys.stderr)
+        return 2
+    print(json.dumps(events(since)))
     return 0

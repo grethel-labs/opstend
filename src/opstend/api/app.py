@@ -149,6 +149,7 @@ from opstend.updates import host_mode, host_way_back, releases, selfupdate
 from opstend.workloads import guest_door, holdback, operations, subscribed
 from opstend.workloads.holdback import HeldBack
 from opstend.workloads.models import Workload
+from opstend.zorec import answering
 from opstend.zorec.assistant import Mode
 from opstend.zorec.commands import redact
 from opstend.zorec.toolbox import Toolbox
@@ -2604,19 +2605,22 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         page, known = await zorec_api.seen_page(rt, body.page)
         # Results of commands come back in the question: keys never go to the model.
         async with zorec_api.leaving(request) as gone:
-            answer = await rt.zorec().ask(
-                redact(body.question, known),
-                page=page,
-                mode=mode,
-                lang=s.lang,
-                history=[
-                    {**turn, "content": redact(turn.get("content", ""), known)}
-                    for turn in body.history
-                ],
-                toolbox=Toolbox(app, s, rt.audit.record),
-                results=[redact(r, known) for r in body.results],
-                gone=gone,
-            )
+            try:
+                answer = await rt.zorec().ask(
+                    redact(body.question, known),
+                    page=page,
+                    mode=mode,
+                    lang=s.lang,
+                    history=[
+                        {**turn, "content": redact(turn.get("content", ""), known)}
+                        for turn in body.history
+                    ],
+                    toolbox=Toolbox(app, s, rt.audit.record),
+                    results=[redact(r, known) for r in body.results],
+                    gone=gone,
+                )
+            except answering.Left:
+                return Response(status_code=204)  # nobody reads it
         from opstend import model_service
 
         try:  # how fast the model wrote, for the Inference page; never the answer's problem

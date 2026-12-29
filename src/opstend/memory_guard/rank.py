@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,8 @@ CONFIG = Path("/etc/opstend/memory-guard.json")
 BEFORE = Path("/run/opstend-memory-guard/before.json")
 PODMAN = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 NEVER = -1000
+# How long and how many processes are remembered for the events.
+SEEN_FOR, SEEN_MOST = 3600, 200
 MOST_PROCESSES = 100_000
 # One off the design's -900 and -950: a process that carries one of these outside what gets
 # it can only have inherited it from there.
@@ -219,6 +222,8 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
     writes: list[tuple[Path, int]] = []
     pids: set[str] = set()
     cgroups: set[str] = set()
+    groups: dict[str, dict[str, Any]] = {}
+    alive: list[tuple[Path, dict[str, Any]]] = []
     for folder, cgroup, now in _processes(root):
         if cgroup not in wanted_of:
             wanted = None
@@ -232,11 +237,19 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
                         lines = (run(PODMAN) or "").splitlines()
                         containers = dict(line.split(" ", 1) for line in lines if " " in line)
                     name = containers.get(ident, "")
+                groups[cgroup] = {
+                    "kind": kind, "id": ident[:12] if kind == "container" else ident,
+                    "name": name, "tags": sorted(t for t in tags if t)[:20],
+                }  # fmt: skip
                 wanted = _wanted(config, kind, name, tags)
                 if wanted is None and kind == "service" and basic(root, cgroup) == "yes":
                     wanted = BASE
             wanted_of[cgroup] = wanted
         wanted = wanted_of[cgroup]
+        # What a podman of OpsTend starts inherits its value (`adapters.runner`).
+        if wanted == OPSTEND and _read(folder / "comm").strip() == "podman":
+            wanted = None
+        alive.append((folder, groups.get(cgroup, {})))
         pids.add(folder.name)
         cgroups.add(cgroup)
         if wanted is None:
@@ -249,6 +262,8 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
         noted["pids"][folder.name] = [_started(folder), was]
         noted["groups"].setdefault(cgroup, [wanted, was])
         writes.append((folder / "oom_score_adj", wanted))
+    with contextlib.suppress(OSError):  # an event then says less, the order stays
+        _keep_seen(before.with_name("seen.json"), root, alive)
     if not writes:
         return 0
     # Noted before it is written: a stop in between leaves nothing without its way back.
@@ -260,6 +275,36 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
         },
     )
     return sum(_write(path, value) for path, value in writes)
+
+
+def _booted(root: Path) -> float:
+    found = re.search(r"^btime (\d+)", _read(root / "proc/stat"), re.MULTILINE)
+    return float(found[1]) if found else 0.0
+
+
+def _keep_seen(path: Path, root: Path, alive: list[tuple[Path, dict[str, Any]]]) -> None:
+    """What could be ended next, so an event can say what it was once it is gone. Only
+    root reads it; it is empty again after a restart of the host."""
+    now, booted = int(time.time()), _booted(root)
+    tick = os.sysconf("SC_CLK_TCK")
+    try:
+        kept = {p: e for p, e in json.loads(path.read_text()).items() if now - e["at"] < SEEN_FOR}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        kept = {}
+    scored = []
+    for folder, group in alive:
+        score = _read(folder / "oom_score").strip()
+        started = _started(folder)
+        if score.isdigit() and started.isdigit():
+            scored.append((int(score), folder.name, int(started), group))
+    for _, pid, ticks, group in sorted(scored, key=lambda s: -s[0])[:SEEN_MOST]:
+        comm = _read(root / f"proc/{pid}/comm").strip()[:60]
+        kept[pid] = {"start": int(booted + ticks / tick), "at": now, "comm": comm, **group}
+    kept = dict(sorted(kept.items(), key=lambda e: -e[1]["at"])[: SEEN_MOST * 2])
+    part = path.with_suffix(".part")
+    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(kept, f)
+    os.replace(part, path)
 
 
 def restore(before: Path, root: Path = Path("/")) -> None:

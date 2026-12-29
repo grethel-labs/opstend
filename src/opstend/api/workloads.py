@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import math
 import re
+import time
 from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,7 @@ from opstend.deploy.spec import WorkloadSpec, validate
 from opstend.entry import guard as entry_guard
 from opstend.entry import service as entry_service
 from opstend.i18n import joined, tr, translate
+from opstend.memory_guard import events as memory_events
 from opstend.security.catalog import approved_images
 from opstend.selfmanage import recovery
 from opstend.settings_connections import NEXT
@@ -732,6 +734,11 @@ def routes(
         held = bool(comeback.held(rt.store, w.id))
         return held or asks_of_move or comeback.half_written(rt.store, w.id) is not None
 
+    def ended(w: Any) -> dict[str, Any] | None:
+        """Whether something of it was lately ended for lack of memory, and where."""
+        found = memory_events.of_workload(rt.store, dump(w), time.time())
+        return found and {**found, "name": name_of(rt.store, found["host"])}
+
     @app.get("/api/workloads/{workload_id}")
     async def show(workload_id: str, _: Any = Depends(viewer)) -> dict[str, Any]:
         """One application with its containers, checks, jobs and isolation."""
@@ -760,6 +767,7 @@ def routes(
             # The services it uses: whether it is connected, and if not, why.
             "uses": dump(uses.status(rt, w)),
             "deploy_blocked": deploy_blocked(w),
+            "ended": ended(w),
         }
 
     @app.get("/api/workloads/{workload_id}/firewall")

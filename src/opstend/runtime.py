@@ -99,6 +99,7 @@ from opstend.cluster.transport import HttpTransport, LocalTransport
 from opstend.config import Config, read_secret
 from opstend.core import inflight
 from opstend.core.audit import AuditLog
+from opstend.core.host_names import name_of
 from opstend.core.jobs import (
     ActionRegistry,
     Engine,
@@ -150,6 +151,7 @@ from opstend.entry import trust as entry_trust
 from opstend.i18n import tr, trn
 from opstend.integrations import Integrations
 from opstend.logtext import one_line
+from opstend.memory_guard import events as memory_events
 from opstend.memory_guard import job as memory_guard
 from opstend.network import modules as network_modules
 from opstend.network import unifi_firewall
@@ -1363,6 +1365,7 @@ class Runtime:
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         if not self.demo:
             self._tasks.append(asyncio.create_task(self._loop(self._memory_classes, 60.0)))
+            self._tasks.append(asyncio.create_task(self._loop(self._memory_events, 300.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._membership, 10.0)))
         if not self.demo:
@@ -2201,6 +2204,15 @@ class Runtime:
         if isinstance(self.backend, LiveBackend):
             runners = {i: m.runner for i, m in self.backend.linux.items()}
             await memory_guard.keep(self.store, runners, self.audit.record, self.write)
+
+    async def _memory_events(self) -> None:
+        from opstend.actions import LiveBackend
+
+        if isinstance(self.backend, LiveBackend):
+            runners = {i: m.runner for i, m in self.backend.linux.items()}
+            await memory_events.keep(
+                self.store, runners, self.audit.record, self.write, time.time()
+            )
 
     async def _container_dns(self) -> None:
         """On a Proxmox host with applications of its own: the rule that lets their
@@ -3101,6 +3113,7 @@ class Runtime:
             self._review_items(lang, channel.scheduled_updates),
         )
         items += notify.sandbox_items(self._ended(), lang, now)
+        items += memory_events.messages(self.store, partial(name_of, self.store), lang, now)
         asked = self.store.list(agreements.KIND)
         whose = {  # the question goes to the account that has the name, no other
             name: [

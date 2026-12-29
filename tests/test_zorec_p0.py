@@ -11,7 +11,7 @@ import pytest
 
 from opstend import model_sizing
 from opstend.api import zorec_api
-from opstend.zorec import answering, assistant
+from opstend.zorec import agent, answering, assistant
 from opstend.zorec.providers import Kind, Ollama, OpenAICompatible, Reply, ToolCall
 from opstend.zorec.settings import Capability
 from test_zorec_tools import Model, ask, client, config  # noqa: F401
@@ -153,7 +153,7 @@ def test_a_person_who_closes_the_connection_is_not_answered_further(client, path
         await client.app(scope, receive, send)
 
     client.portal.call(leave_early)
-    assert status[0] == 200
+    assert status[0] == (204 if path == "/api/zorec" else 200)  # nobody reads an answer
     assert len(model.completions) == 1
 
 
@@ -229,7 +229,7 @@ def test_results_fit_the_models_window_and_keep_their_headings(client, window, r
     results = [f"{heads[n]}\n{lines[:2500]}END-{n}" for n in range(3)]
     results += [f"{heads[3]}\n{lines[:20_000]}END-3", "$ true   (nuc-a, exit 0)\nSHORT"]
     # A window too small for tools takes `complete`, with the fleet's data around it.
-    model = (Model if window >= assistant.TOOLS_FROM_TOKENS else Plain)(Reply("Read.", "m"))
+    model = (Model if window >= agent.TOOLS_FROM_TOKENS else Plain)(Reply("Read.", "m"))
     model.config = config(context_tokens=window, max_reply_tokens=reply)
     client.use(model)
     response = client.post(

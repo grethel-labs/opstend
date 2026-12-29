@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 from pathlib import Path
 
@@ -240,3 +241,28 @@ def test_a_machine_somebody_named_so_is_no_throwaway(tmp_path: Path) -> None:
     (root / "etc/pve/lxc/200.conf").write_text("hostname: opstend-scan-mine\n")
     rank.rank(CONFIG, tmp_path / "before.json", root, podman)
     assert [adj(root, p) for p in (11, 12)] == [0, 0]
+
+
+def test_what_could_be_ended_is_kept_for_a_while_to_say_what_it_was(tmp_path: Path) -> None:
+    root, before = host(tmp_path), tmp_path / "before.json"
+    (root / "proc/stat").write_text("cpu 1\nbtime 1000000\n")
+    for folder in (root / "proc").iterdir():
+        if folder.name.isdigit():
+            (folder / "oom_score").write_text("5\n")
+    rank.rank(CONFIG, before, root, podman)
+    seen = json.loads((tmp_path / "seen.json").read_text())
+    assert seen and all(e["start"] == 1000001 and e["kind"] for e in seen.values())
+    assert (tmp_path / "seen.json").stat().st_mode & 0o777 == 0o600
+    gone = next(iter(seen))
+    shutil.rmtree(root / "proc" / gone)
+    rank.rank(CONFIG, before, root, podman)
+    assert gone in json.loads((tmp_path / "seen.json").read_text())
+
+
+def test_a_running_podman_of_opstend_is_not_given_opstends_own_value(tmp_path: Path) -> None:
+    # What it starts inherits it: a container would be kept like OpsTend itself.
+    root = host(tmp_path)
+    process(root, 17, 0, "/system.slice/opstend-agent.service")
+    (root / "proc/17/comm").write_text("podman\n")
+    rank.rank(CONFIG, tmp_path / "before.json", root, podman)
+    assert adj(root, 17) == 0 and adj(root, 14) == -949

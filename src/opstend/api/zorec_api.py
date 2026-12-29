@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -23,7 +23,8 @@ from opstend.core.policy import preset as policy_preset
 from opstend.i18n import tr, trn
 from opstend.settings_index import GROUPS, same_server
 from opstend.zorec import agents
-from opstend.zorec.assistant import console_help
+from opstend.zorec.answering import Left, Watched
+from opstend.zorec.assistant import ConsoleAnswer, console_help
 from opstend.zorec.commands import Decision, classify, decide, redact
 from opstend.zorec.page import Page
 from opstend.zorec.providers import (
@@ -205,7 +206,7 @@ def public(ai: AISettings) -> dict[str, Any]:
 
 
 @contextlib.asynccontextmanager
-async def leaving(request: Request) -> AsyncIterator[Callable[[], Awaitable[bool]]]:
+async def leaving(request: Request) -> AsyncIterator[Watched]:
     """Says whether the person stopped waiting for this answer. `Request.is_disconnected`
     does not: behind an HTTP middleware it never sees the connection close. So one task
     waits for that message while the answer is written; the body must be read already."""
@@ -214,15 +215,8 @@ async def leaving(request: Request) -> AsyncIterator[Callable[[], Awaitable[bool
         return await request.receive()
 
     closed = asyncio.create_task(message())
-
-    async def gone() -> bool:
-        # A connection that fails to be read says nothing: go on with the answer.
-        if not closed.done() or closed.cancelled() or closed.exception() is not None:
-            return False
-        return closed.result()["type"] == "http.disconnect"
-
     try:
-        yield gone
+        yield Watched(closed)
     finally:
         closed.cancel()
 
@@ -467,18 +461,20 @@ def routes(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
             )
         known = await known_values(rt, body.target)
+        answer = ConsoleAnswer("", [])  # stays when nobody waits for it any more
         async with leaving(request) as gone:
-            answer = await console_help(
-                rt.provider,
-                redact(body.question, known),
-                describe_target(rt, body.target),
-                redact(body.output, known),
-                s.lang,
-                [{**t, "content": redact(t.get("content", ""), known)} for t in body.history],
-                mode=rt.ai.execution.console,
-                kill_switch=rt.policy.kill_switch,
-                gone=gone,
-            )
+            with contextlib.suppress(Left):
+                answer = await console_help(
+                    rt.provider,
+                    redact(body.question, known),
+                    describe_target(rt, body.target),
+                    redact(body.output, known),
+                    s.lang,
+                    [{**t, "content": redact(t.get("content", ""), known)} for t in body.history],
+                    mode=rt.ai.execution.console,
+                    kill_switch=rt.policy.kill_switch,
+                    gone=gone,
+                )
         rt.audit.record(
             s.user,
             "zorec.console",

@@ -90,6 +90,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
 ```
 
+### Was beendet wurde
+
+Die Seite der Maschine listet, was in den letzten 30 Tagen wegen Speichermangel beendet wurde, vom Kernel oder vom frühen Wächter, und sagt, ob die Maschine keinen Speicher mehr hatte oder ein Teil an seine eigene Grenze stieß. OpsTend behält die letzten 20 je Maschine, das Audit-Protokoll hat jeden Schub, und eine Meldung je Maschine berichtet davon, für dieselbe Anwendung höchstens eine in sechs Stunden und, solange kein Systemdienst oder Produktives neu betroffen ist, eine je Stunde und Maschine (die nächste nennt, wie viele es seither waren); Test- und Wegwerfarbeit steht nur im Protokoll. Eine Anwendung, die in der vergangenen Woche beendet wurde, sagt es auf ihrer eigenen Seite. Behalten werden nur Name eines Prozesses, Größe, Zeit und Zugehörigkeit, nie eine Befehlszeile. Wozu ein Prozess gehörte, ist bei einem Ende durch den frühen Wächter nur bekannt, solange OpsTends Reihenfolge gesetzt ist. Die Protokollzeile des frühen Wächters enthält auch die Befehlszeile; ein Name wird daraus deshalb nur für einen Prozess übernommen, den OpsTend unter diesem Namen laufen sah, sonst heißt es, der Prozess sei nicht bekannt.
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).
