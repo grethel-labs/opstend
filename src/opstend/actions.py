@@ -5704,12 +5704,19 @@ class LiveBackend:
             told = {"said": partial(progress, job)} if job and progress is not None else {}
             return dict(await ops.push_outside(p["backup"], location_id, **told))
         if action == "workload.offsite_verify":
-            return await ops.verify_outside(
+            checked = await ops.verify_outside(
                 p["backup"],
                 _location(self.store, p).id,
                 thorough=bool(p.get("thorough")),
                 state_only=bool(p.get("state_only")),
             )
+            if place := checked.pop("damaged_place", None):
+                checked[NOTE] = tr(
+                    "This copy was read back whole and is sound, although the storage in "
+                    "{place} is damaged.",
+                    place=place,
+                )
+            return checked
         if action == "workload.offsite_fetch":
             where = _location(self.store, p).id
             return dict(await ops.fetch_outside(p["workload"], p["snapshot"], p["node"], where))

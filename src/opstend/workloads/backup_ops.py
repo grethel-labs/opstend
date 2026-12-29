@@ -1825,7 +1825,10 @@ class BackupOps:
                 tr("The copy outside the fleet did not pass: {reason}", reason="; ".join(problems))
             )
         verified = state if state_only else done
-        return {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+        said = {"snapshot": verified.get("snapshot"), "checked": verified.get("checked", [])}
+        if done.get("store_damaged") is not None:  # read whole although the storage is not
+            said["damaged_place"] = locations.shown_name(self.store, loc)
+        return said
 
     async def _keep_check(self, backup_id: str, location_id: str, sent: dict[str, Any]) -> None:
         """What a check found holds for every record of the same copy: one fetched back
@@ -1924,13 +1927,28 @@ class BackupOps:
         return joined([said, other], " ")
 
     def _damaged_text(self, loc: Location) -> str:
+        place = locations.shown_name(self.store, loc)
+        if (
+            loc.kind != "internxt"
+            and not self.store.get(locations.SUPERSEDED, loc.id)
+            and any(t.location == loc.id for t in locations.rules(self.store).backup_targets)
+        ):  # where the page offers it (`superseded.refused`)
+            return tr(
+                "The copy in {place} is damaged and cannot be read back whole. Other backups "
+                "kept there may be damaged too; other storage locations are not affected. "
+                "“Start a new folder” on that location, under Settings → Storage, starts anew "
+                "there. By hand it works too: add an empty folder or bucket as a new storage "
+                "location, or repair this repository with restic, then check again. The steps "
+                "are in the documentation under Backups, “A damaged copy”.",
+                place=place,
+            )
         return tr(
             "The copy in {place} is damaged and cannot be read back whole. Other backups "
             "kept there may be damaged too; other storage locations are not affected. Add an "
             "empty folder or bucket as a new storage location, or repair this repository with "
             "restic, then check again. The steps are in the documentation under Backups, "
             "“A damaged copy”.",
-            place=locations.shown_name(self.store, loc),
+            place=place,
         )
 
     async def fetch_outside(

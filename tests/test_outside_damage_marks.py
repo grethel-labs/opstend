@@ -3,13 +3,14 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from opstend.disaster import copies
-from opstend.workloads import outside_damage, thinning
+from opstend.workloads import locations, outside_damage, thinning
 from test_backups import BID, a_location, storage_lab
 
 OTHER = "b0123456789a"
@@ -238,10 +239,33 @@ async def test_a_copy_read_back_whole_from_a_damaged_place_says_so():
              "store_damaged": {"affected": [OLDER]}}  # fmt: skip
     keeper.answers["verify"] = [(0, found)]
 
-    await ops.verify_outside(BID, "l1")
+    done = await ops.verify_outside(BID, "l1")
 
+    # What the job says of it: sound, although the storage there is not.
+    assert done["damaged_place"] == locations.shown_name(store, ops.location("l1"))
     assert marks(store) == {BID: "read", OTHER: "affected"}
     assert "verify_failed" not in store.get("backup", BID)["outside"]["l1"]
+
+
+@pytest.mark.parametrize("kind, offered", [("s3", True), ("internxt", False)])
+async def test_a_copy_that_does_not_read_back_points_to_the_new_folder_where_there_is_one(
+    kind, offered
+):
+    place = a_location("l1").model_copy(update={"kind": kind})
+    store, record, ops, keeper = await storage_lab(place)
+    record.outside = {"l1": {"state": "copied", "snapshot": OLD}}
+    store.put("backup", record.id, record)
+    rules = {"backup": {"targets": [{"location": "l1"}]}}
+    store.set_meta(locations.RULES, json.dumps(rules))
+    refusal = {"refused": "corrupt", "damage": {"affected": [OLD]},
+               "said": "the copy may be damaged: ciphertext verification failed"}  # fmt: skip
+    keeper.answers["verify"] = [(1, refusal)]
+
+    with pytest.raises(RuntimeError) as caught:
+        await ops.verify_outside(BID, "l1")
+
+    assert ("Start a new folder" in str(caught.value)) is offered
+    assert "empty folder or bucket" in str(caught.value), "by hand it works too"
 
 
 def test_what_was_read_back_whole_stays_so_until_the_damage_reaches_it():

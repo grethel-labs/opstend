@@ -71,6 +71,12 @@
   "fr": "Commencer sur le stockage {name} un nouveau dossier pour les copies et garder l'endommagé en lecture seule. Environ {size} y sont recopiés ; tant que vous n'avez pas retiré l'ancien, les deux occupent de la place chez le fournisseur.",
   "it": "Iniziare nell'archiviazione {name} una nuova cartella per le copie e tenere quella danneggiata in sola lettura. Circa {size} vengono copiati di nuovo lì; finché non rimuovi quella vecchia, entrambe occupano spazio presso il fornitore."
  },
+ "The copy in {place} is damaged and cannot be read back whole. Other backups kept there may be damaged too; other storage locations are not affected. “Start a new folder” on that location, under Settings → Storage, starts anew there. By hand it works too: add an empty folder or bucket as a new storage location, or repair this repository with restic, then check again. The steps are in the documentation under Backups, “A damaged copy”.": {
+  "de": "Die Kopie in {place} ist beschädigt und lässt sich nicht ganz zurücklesen. Andere dort liegende Backups können ebenfalls beschädigt sein; andere Speicherorte sind nicht betroffen. „Neuen Ordner beginnen“ bei diesem Speicherort, unter Einstellungen → Speicher, fängt dort neu an. Von Hand geht es auch: Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu oder repariere dieses Repository mit restic und prüfe dann erneut. Die Schritte stehen in der Dokumentation unter Backups, „Eine beschädigte Kopie“.",
+  "es": "La copia en {place} está dañada y no se puede leer entera. Otras copias guardadas allí también pueden estar dañadas; los demás lugares de almacenamiento no se ven afectados. «Empezar una carpeta nueva» en ese lugar, en Ajustes → Almacenamiento, empieza de nuevo allí. A mano también funciona: añade una carpeta o un bucket vacíos como nuevo lugar de almacenamiento, o repara este repositorio con restic y vuelve a comprobar. Los pasos están en la documentación, en Copias de seguridad, «Una copia dañada».",
+  "fr": "La copie dans {place} est endommagée et ne peut pas être relue en entier. D'autres sauvegardes qui s'y trouvent peuvent aussi l'être ; les autres emplacements de stockage ne sont pas concernés. « Commencer un nouveau dossier » sur cet emplacement, sous Réglages → Stockage, y repart à neuf. À la main, c'est possible aussi : ajoutez un dossier ou un bucket vide comme nouvel emplacement de stockage, ou réparez ce dépôt avec restic, puis vérifiez à nouveau. Les étapes sont dans la documentation, sous Sauvegardes, « Une copie endommagée ».",
+  "it": "La copia in {place} è danneggiata e non si può rileggere per intero. Anche altri backup tenuti lì possono essere danneggiati; le altre posizioni di archiviazione non sono interessate. «Inizia una nuova cartella» su quella posizione, in Impostazioni → Archiviazione, ricomincia lì. Funziona anche a mano: aggiungi una cartella o un bucket vuoti come nuova posizione di archiviazione, oppure ripara questo repository con restic e controlla di nuovo. I passaggi sono nella documentazione, in Backup, «Una copia danneggiata»."
+ },
  "The new folder could not be used: {reason}": {
   "de": "Der neue Ordner ließ sich nicht nutzen: {reason}",
   "es": "No se pudo usar la carpeta nueva: {reason}",
@@ -82,6 +88,12 @@
   "es": "La carpeta nueva ya contiene copias.",
   "fr": "Le nouveau dossier contient déjà des copies.",
   "it": "La nuova cartella contiene già delle copie."
+ },
+ "This copy was read back whole and is sound, although the storage in {place} is damaged.": {
+  "de": "Diese Kopie wurde ganz gelesen und ist in Ordnung, obwohl der Speicher in {place} beschädigt ist.",
+  "es": "Esta copia se leyó entera y está bien, aunque el almacenamiento en {place} está dañado.",
+  "fr": "Cette copie a été lue en entier et est intacte, bien que le stockage dans {place} soit endommagé.",
+  "it": "Questa copia è stata letta per intero ed è integra, anche se l'archiviazione in {place} è danneggiata."
  },
  "This storage is already replaced and for reading only.": {
   "de": "Dieser Speicher ist bereits abgelöst und nur zum Lesen.",
