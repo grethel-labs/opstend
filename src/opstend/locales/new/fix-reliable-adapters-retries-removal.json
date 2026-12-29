@@ -1,0 +1,20 @@
+{
+ "After {count} failure in a row OpsTend waits longer before the next try: about {minutes} min from now.": {
+  "de": "Nach {count} Fehlschlag in Folge wartet OpsTend länger bis zum nächsten Versuch: noch etwa {minutes} Min.",
+  "es": "Tras {count} fallo seguido, OpsTend espera más antes del siguiente intento: unos {minutes} min.",
+  "fr": "Après {count} échec d'affilée, OpsTend attend plus longtemps avant le prochain essai : environ {minutes} min.",
+  "it": "Dopo {count} fallimento di seguito OpsTend aspetta di più prima del prossimo tentativo: circa {minutes} min."
+ },
+ "After {count} failures in a row OpsTend waits longer before the next try: about {minutes} min from now.": {
+  "de": "Nach {count} Fehlschlägen in Folge wartet OpsTend länger bis zum nächsten Versuch: noch etwa {minutes} Min.",
+  "es": "Tras {count} fallos seguidos, OpsTend espera más antes del siguiente intento: unos {minutes} min.",
+  "fr": "Après {count} échecs d'affilée, OpsTend attend plus longtemps avant le prochain essai : environ {minutes} min.",
+  "it": "Dopo {count} fallimenti di seguito OpsTend aspetta di più prima del prossimo tentativo: circa {minutes} min."
+ },
+ "It waits for {host}, which does not answer. OpsTend starts it again as soon as that server answers.": {
+  "de": "Es wartet auf {host}, das nicht antwortet. OpsTend startet es wieder, sobald dieser Server antwortet.",
+  "es": "Espera a {host}, que no responde. OpsTend lo vuelve a iniciar en cuanto ese servidor responda.",
+  "fr": "En attente de {host}, qui ne répond pas. OpsTend le relance dès que ce serveur répond.",
+  "it": "Aspetta {host}, che non risponde. OpsTend lo riavvia non appena quel server risponde."
+ }
+}

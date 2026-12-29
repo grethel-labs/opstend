@@ -11,6 +11,9 @@
   "After turning it on, OpsTend watches for {seconds} second what the firewall drops (it logs dropped packets on the nodes for that time, then as before) and takes it all back as soon as a packet from the networks above, to an open service or to the VPN is dropped. No such drop only means that nobody who tried was cut off; it does not prove that every network gets through.",
   "seconds"
  ],
+ "After {count} failures in a row OpsTend waits longer before the next try: about {minutes} min from now.": [
+  "After {count} failure in a row OpsTend waits longer before the next try: about {minutes} min from now."
+ ],
  "Allow SSH sign-in on {host} with keys only, no passwords. OpsTend writes {file}, after a key has signed in there in the last {days} days": [
   "Allow SSH sign-in on {host} with keys only, no passwords. OpsTend writes {file}, after a key has signed in there in the last {days} day",
   "days"
