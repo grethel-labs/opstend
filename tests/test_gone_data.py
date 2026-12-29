@@ -93,14 +93,19 @@ def test_the_agent_lets_a_node_ask():
 class Asked:
     """A host with these volumes, answering the command with `said`."""
 
-    def __init__(self, volumes=(), said=None):
+    def __init__(self, volumes=(), said=None, running=(), broken=0):
         self.volumes, self.said = set(volumes), said
+        self.running, self.broken = list(running), broken
 
     async def run(self, argv, **_):
         if argv[-1] == "storage-mounts":
             if self.said is None:  # an earlier version
                 return Result(argv, 2, "", "invalid choice")
             return Result(argv, 0, json.dumps(self.said) + "\n", "")
+        if argv[1] == "ps":
+            return Result(argv, 0, "".join(f"{n}\n" for n in self.running), "")
+        if self.broken:  # podman itself fails: locked storage, a busy database
+            return Result(argv, self.broken, "", "database is locked")
         return Result(argv, 0 if argv[-1] in self.volumes else 1, "", "")
 
 
@@ -150,11 +155,13 @@ def fleet(*apps):
     return store
 
 
-async def surveyed(store, runner, busy=()):
+async def surveyed(store, runner, busy=(), rounds=2, seen=None):
     async def save(doc):
         store.put("workload", doc["id"], doc)
 
-    await gone_data.survey(store, save, lambda _host: runner, set(busy))
+    seen = {} if seen is None else seen
+    for _ in range(rounds):
+        await gone_data.survey(store, save, lambda _host: runner, set(busy), seen)
     return store.get("workload", "notes")
 
 
@@ -216,6 +223,69 @@ async def test_a_health_restart_is_refused_too():
     await surveyed(store, Asked(said=said()))
     store.put("service", "wl-notes", {"id": "wl-notes", "workload_id": "notes"})
     assert gone_data.blocked(store, "service.restart", {"service": "wl-notes"})
+
+
+def everything(w):
+    return [f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes]
+
+
+async def test_lost_is_only_said_after_two_rounds_that_agree():
+    store, seen = fleet(installed()), {}
+    doc = await surveyed(store, Asked(said=said()), rounds=1, seen=seen)
+    assert doc["state"] == "running" and not doc.get("data_gone")
+    # A round that could not tell, or found it, starts the count again.
+    await surveyed(store, Asked(said=said("unknown")), rounds=1, seen=seen)
+    doc = await surveyed(store, Asked(said=said()), rounds=1, seen=seen)
+    assert not doc.get("data_gone")
+    doc = await surveyed(store, Asked(said=said()), rounds=1, seen=seen)
+    assert doc["data_gone"]["kind"] == "lost"
+
+
+@pytest.mark.parametrize("code", [125, 126])
+async def test_a_podman_that_fails_says_nothing_about_the_data(code):
+    doc = await surveyed(fleet(installed()), Asked(said=said(), broken=code))
+    assert doc["state"] == "running" and not doc.get("data_gone")
+    with pytest.raises(Untouched):
+        await gone_data.may_set_up_empty(installed(), Asked(said=said(), broken=code))
+
+
+async def test_nothing_is_said_while_a_container_that_holds_the_data_runs():
+    w = installed()
+    holder = next(w.container(s.name) for s in w.services if s.volumes)
+    doc = await surveyed(fleet(w), Asked(said=said(), running=[holder]))
+    assert doc["state"] == "running" and not doc.get("data_gone")
+
+
+async def test_a_backed_up_application_is_sent_to_its_backup():
+    w = installed(app())
+    store = fleet(w)
+    record = {"workload_id": "notes", "state": "complete", "created_at": "2026-12-01T03:00:00Z"}
+    store.put("backup", "old", record)
+    store.put("backup", "new", record | {"created_at": "2026-12-20T03:00:00Z"})
+    store.put("backup", "half", record | {"created_at": "2026-12-25T03:00:00Z", "partial": True})
+    doc = await surveyed(store, Asked(said=said()))
+    assert "2026-12-20 03:00" in doc["message"] and "no backup" not in doc["message"]
+    why = gone_data.blocked(store, "workload.deploy", {"workload": "notes"})
+    assert "2026-12-20 03:00" in why
+
+
+async def test_data_that_returns_undoes_only_what_the_survey_did():
+    w = installed()
+    store = fleet(w)
+    await surveyed(store, Asked(said=said()))
+    # A person stopped it meanwhile.
+    store.put("workload", w.id, store.get("workload", w.id) | {"state": "stopped"})
+    doc = await surveyed(store, Asked(everything(w), said()))
+    assert doc["state"] == "stopped" and not doc.get("data_gone") and not doc["message"]
+
+    # Something else failed it meanwhile: that stays, with what it said.
+    store = fleet(w)
+    await surveyed(store, Asked(said=said()))
+    other = {"message": "The restore did not work.", "message_i18n": None}
+    store.put("workload", w.id, store.get("workload", w.id) | other)
+    doc = await surveyed(store, Asked(everything(w), said()))
+    assert doc["state"] == "failed" and doc["message"] == "The restore did not work."
+    assert not doc.get("data_gone")
 
 
 def test_setting_up_again_is_only_offered_without_anything_to_restore():

@@ -11,10 +11,11 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from opstend import i18n
-from opstend.adapters.runner import Runner
+from opstend.adapters.runner import CommandError, Runner
 from opstend.core.jobs import Step, Untouched
 from opstend.core.policy import Category
 from opstend.core.store import Store
@@ -22,7 +23,8 @@ from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import stored_adapters
 from opstend.workloads.backends import DEFAULT_RUNTIME, runtime_of
-from opstend.workloads.backups import OPSTEND, data_volumes, missing_data
+from opstend.workloads.backups import KIND as BACKUPS
+from opstend.workloads.backups import OPSTEND, data_volumes, good_record, missing_data
 from opstend.workloads.models import Workload
 
 log = logging.getLogger("opstend.workloads")
@@ -73,8 +75,16 @@ def can_set_up_again(w: Workload) -> bool:
     return any(s.volumes for s in w.services) and not data_volumes(w)
 
 
-def said(kind: str, names: list[str], mount: str) -> str:
+def said(kind: str, names: list[str], mount: str, backup: str = "") -> str:
+    """`backup`: when the newest good backup was made, "" when there is none."""
     listed = ", ".join(names)
+    if kind == "lost" and backup:
+        return tr(
+            "The data of this application is lost ({names}). Restore it from the backup of "
+            "{when}, on the application's page under Backups. Nothing is started with empty data.",
+            names=listed,
+            when=f"{datetime.fromisoformat(backup):%Y-%m-%d %H:%M}",
+        )
     if kind == "lost":
         return tr(
             "The data of this application is lost ({names}), and there is no backup of it. "
@@ -94,6 +104,27 @@ def said(kind: str, names: list[str], mount: str) -> str:
     )
 
 
+def _last_backup(store: Store, workload: str) -> str:
+    made = [
+        str(b["created_at"])
+        for b in store.list(BACKUPS)
+        if b.get("workload_id") == workload and good_record(b)
+    ]
+    return max(made, key=datetime.fromisoformat, default="")
+
+
+def _said_of(gone: dict[str, Any]) -> str:
+    return said(gone["kind"], gone["names"], gone.get("mount", ""), gone.get("backup", ""))
+
+
+async def _still_used(w: Workload, names: list[str], runner: Runner) -> bool:
+    """Whether a container that holds one of these volumes runs: then they are there."""
+    holders = {w.container(s.name) for s in w.services if {v.name for v in s.volumes} & set(names)}
+    label = f"label=opstend.workload={w.id}"
+    result = await runner.run(["podman", "ps", "--filter", label, "--format", "{{.Names}}"])
+    return bool(holders & set(result.stdout.split()))
+
+
 def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
     """Why a step of a job may not run for want of the application's data, or ""."""
     workload = params.get("workload")
@@ -104,14 +135,17 @@ def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
     if action == "workload.deploy" and params.get("empty"):
         return ""  # looked at again as it runs (`may_set_up_empty`)
     gone = (store.get("workload", str(workload)) or {}).get("data_gone")
-    return said(gone["kind"], gone["names"], gone.get("mount", "")) if gone else ""
+    return _said_of(gone) if gone else ""
 
 
 async def may_set_up_empty(w: Workload, runner: Runner) -> None:
     """Right before empty data is made: only where it is still lost, not merely away."""
     if not can_set_up_again(w):
         raise Untouched(tr("This application has data that can be restored from a backup."))
-    found = await look(w, runner, w.storage_id)
+    try:
+        found = await look(w, runner, w.storage_id)
+    except CommandError:
+        found = Verdict("unknown")
     if found.kind == "there":
         raise Untouched(tr("The data of this application is there again. Nothing was changed."))
     if found.kind != "lost":
@@ -125,11 +159,14 @@ async def survey(
     save: Callable[[dict[str, Any]], Awaitable[Any]],
     runner_of: Callable[[str], Runner | None],
     busy: set[str],
+    seen: dict[str, list[str]],
 ) -> None:
     """Look for the volumes of every installed application: note what is gone, and take it
-    back when it is there again. What cannot be told changes nothing."""
+    back when it is there again. What cannot be told changes nothing. `seen` carries what
+    the last round found lost: it is only said when the next one finds the same."""
     for doc in store.list("workload"):
         w = Workload.model_validate(doc)
+        counted = seen.pop(w.id, None)
         if (
             not w.has_data
             or not w.host_id
@@ -142,6 +179,8 @@ async def survey(
             continue
         try:
             found = await look(w, runner, w.storage_id)
+            if found.kind != "there" and await _still_used(w, found.names, runner):
+                continue
         except Exception as exc:
             log.info("the volumes of %s were not looked at: %s", w.id, exc)
             continue
@@ -151,20 +190,29 @@ async def survey(
         if now is None or now.get("state") != doc.get("state"):
             continue  # something happened meanwhile; the next round looks again
         before = now.get("data_gone")
+        if found.kind == "lost" and (before or {}).get("kind") != "lost":
+            seen[w.id] = found.names
+            if counted != found.names:
+                continue
         if found.kind == "there":
             if not before and now.get("storage_id", "") == found.id:
                 continue
             changed = {k: v for k, v in now.items() if k != "data_gone"}
             changed["storage_id"] = found.id
-            if before:
-                changed = i18n.with_text(changed, "message", "") | {"state": before["was"]}
+            # Only what the survey itself set is undone: a person or a job may have acted.
+            if before and i18n.with_text(now, "message", _said_of(before)) == now:
+                changed = i18n.with_text(changed, "message", "")
+                if now.get("state") == "failed":
+                    changed["state"] = before["was"]
         else:
             gone = {"kind": found.kind, "names": found.names, "mount": found.mount}
             gone["was"] = before["was"] if before else str(now.get("state"))
+            if found.kind == "lost":
+                gone["backup"] = _last_backup(store, w.id)
             if before == gone:
                 continue
-            text = said(found.kind, found.names, found.mount)
-            changed = i18n.with_text(now, "message", text) | {"state": "failed", "data_gone": gone}
+            changed = i18n.with_text(now, "message", _said_of(gone))
+            changed |= {"state": "failed", "data_gone": gone}
         await save(changed)
 
 
@@ -192,7 +240,7 @@ def proposals(workloads: list[dict[str, Any]], name: Callable[[str], str]) -> li
             w = gone[0]
             target, key = f"workload/{w.id}", f"set-up-again:{w.id}"
             title = tr("Set up {name} again, empty", name=name(w.id))
-            reason = said("lost", (w.data_gone or {})["names"], "")
+            reason = _said_of(w.data_gone or {})
         else:
             target, key = f"host/{host}", f"data-gone:{host}"
             title = tr("Data of several applications on {host} is not there", host=name(host))

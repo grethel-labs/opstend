@@ -23,6 +23,12 @@
   "fr": "Les données de cette application sont perdues ({names}) et il n'en existe aucune sauvegarde. Rien n'est démarré avec des données vides.",
   "it": "I dati di questa applicazione sono persi ({names}) e non ne esiste alcun backup. Nulla viene avviato con dati vuoti."
  },
+ "The data of this application is lost ({names}). Restore it from the backup of {when}, on the application's page under Backups. Nothing is started with empty data.": {
+  "de": "Die Daten dieser Anwendung sind verloren ({names}). Stell sie aus der Sicherung vom {when} wieder her, auf der Seite der Anwendung unter Sicherungen. Mit leeren Daten wird nichts gestartet.",
+  "es": "Los datos de esta aplicación se han perdido ({names}). Restáuralos desde la copia de seguridad del {when}, en la página de la aplicación, en Copias de seguridad. No se inicia nada con datos vacíos.",
+  "fr": "Les données de cette application sont perdues ({names}). Restaurez-les à partir de la sauvegarde du {when}, sur la page de l’application, sous Sauvegardes. Rien n’est démarré avec des données vides.",
+  "it": "I dati di questa applicazione sono andati persi ({names}). Ripristinali dal backup del {when}, nella pagina dell’applicazione, sotto Backup. Non viene avviato nulla con dati vuoti."
+ },
  "The data of this application is not where it was on its host ({names}): its disk is probably missing. Nothing is started until it is back.": {
   "de": "Die Daten dieser Anwendung sind auf ihrem Rechner nicht dort, wo sie waren ({names}): Vermutlich fehlt die Platte. Nichts wird gestartet, bis sie wieder da sind.",
   "es": "Los datos de esta aplicación no están donde estaban en su equipo ({names}): probablemente falta el disco. No se inicia nada hasta que vuelvan.",

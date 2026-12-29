@@ -744,6 +744,7 @@ class Runtime:
         self.web_retry_at = 0.0
         self.web_key: Path | None = None  # the key belonging to `web_certificate_file`
         self._tasks: list[asyncio.Task[Any]] = []
+        self._data_missed: dict[str, list[str]] = {}  # found lost once (`gone_data`)
         # application -> (what was wanted, when to look again, failures in a row)
         self._guest_healed: dict[str, tuple[float, int]] = {}
         self._guest_network: dict[str, tuple[float, int]] = {}
@@ -3825,6 +3826,7 @@ class Runtime:
             lambda doc: self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc}),
             runner_of,
             busy,
+            self._data_missed,
         )
 
     async def _survey_backups(self) -> None:
