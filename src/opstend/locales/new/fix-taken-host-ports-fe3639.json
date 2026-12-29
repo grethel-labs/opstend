@@ -1,0 +1,26 @@
+{
+ "Address for SSH clones": {
+  "de": "Adresse für das Klonen über SSH",
+  "es": "Dirección para clonar por SSH",
+  "fr": "Adresse pour cloner par SSH",
+  "it": "Indirizzo per clonare via SSH"
+ },
+ "Port for SSH clones": {
+  "de": "Port für das Klonen über SSH",
+  "es": "Puerto para clonar por SSH",
+  "fr": "Port pour cloner par SSH",
+  "it": "Porta per clonare via SSH"
+ },
+ "The address for SSH clones changes ({changes}); existing clones need the new one.": {
+  "de": "Die Adresse für das Klonen über SSH ändert sich ({changes}); bestehende Klone brauchen die neue.",
+  "es": "La dirección para clonar por SSH cambia ({changes}); los clones existentes necesitan la nueva.",
+  "fr": "L'adresse pour cloner par SSH change ({changes}) ; les clones existants ont besoin de la nouvelle.",
+  "it": "L'indirizzo per clonare via SSH cambia ({changes}); i cloni esistenti hanno bisogno di quello nuovo."
+ },
+ "{old} becomes {new}": {
+  "de": "{old} wird zu {new}",
+  "es": "{old} pasa a ser {new}",
+  "fr": "{old} devient {new}",
+  "it": "{old} diventa {new}"
+ }
+}

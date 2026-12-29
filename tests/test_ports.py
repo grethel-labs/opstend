@@ -110,8 +110,25 @@ def test_an_application_with_a_fixed_address_still_cannot_use_a_port_every_addre
 
 
 def test_an_application_on_the_hosts_address_cannot_use_a_port_a_program_holds_there():
-    assert not reasons(gitea(), held("10.0.0.5", 22)).fits
-    assert not reasons(gitea(), held("10.0.0.5", 22, program="")).fits
+    assert not reasons(gitea(), held("10.0.0.5", 3000)).fits
+    assert not reasons(gitea(), held("10.0.0.5", 3000, program="")).fits
+
+
+def test_a_port_every_host_uses_is_published_on_a_free_one_instead():
+    """#1143: gitea's SSH port cannot be 22 on the host's own address; nobody has to
+    give it an address of its own for that."""
+    from opstend.workloads.plan import MOVED_PORTS
+
+    listening = held("0.0.0.0", 22) | {}
+    listening["linux:solo"] += held("0.0.0.0", MOVED_PORTS[0])["linux:solo"]
+    shown = preview(gitea(), listening)
+    assert shown["problems"] == [] and shown["host"] == "linux:solo"
+    assert shown["workload"]["host_ports"] == {"22/tcp": MOVED_PORTS[1]}
+
+
+def test_an_application_with_an_address_of_its_own_keeps_22():
+    shown = preview(gitea("10.0.0.40/24"), {})
+    assert shown["problems"] == [] and shown["workload"]["host_ports"] == {}
 
 
 @pytest.mark.parametrize(
@@ -139,8 +156,10 @@ def test_udp_is_checked_like_tcp():
     assert not reasons(w, held("0.0.0.0", port, "udp", "avahi-daemon")).fits
 
 
-def test_what_is_already_known_is_not_said_twice():
-    """Port 22 of a managed host is known to be SSH; the real listener must not repeat it."""
+def test_what_is_already_known_is_not_said_twice(monkeypatch):
+    """Port 22 of a managed host is known to be SSH; the real listener must not repeat it.
+    (Said only when there is no free port left to publish it on instead.)"""
+    monkeypatch.setattr("opstend.workloads.plan.MOVED_PORTS", range(0))
     c = reasons(gitea(), held("0.0.0.0", 22))
     assert c.reasons == ["port 22 is used by SSH"]
 
@@ -688,3 +707,49 @@ async def test_checks_that_fail_after_an_install_name_the_container_that_ended()
     said = str(failed.value)
     assert "server (exit code 3)" in said and "cannot read /data" in said
     assert failed.value.output["trial"]["containers"][0]["exit"] == 3
+
+
+def test_a_new_installation_tells_gitea_where_to_clone_from():
+    """#1143: it showed "localhost:22", which answers for nobody."""
+    w = gitea()
+    shown = preview(w, held())["workload"]
+    assert shown["settings"]["ssh_domain"] == host().address
+    assert shown["settings"]["ssh_port"] == "20000"
+    env = {e["name"]: e["value"] for e in shown["services"][0]["env"]}
+    assert env["GITEA__server__SSH_DOMAIN"] == host().address
+    assert env["GITEA__server__SSH_PORT"] == "20000"
+
+
+def test_the_clone_address_follows_a_move_only_while_opstend_wrote_it():
+    from opstend.workloads import clone_address
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    assert clone_address.follow(w, "10.0.0.5", fresh=True) == {}
+    before = clone_address.told(w, "10.0.0.5")
+    there = w.model_copy(deep=True, update={"host_ports": {"22/tcp": 20007}})
+    changed = clone_address.follow(there, "10.0.0.9", before)
+    assert changed == {"ssh_domain": ("10.0.0.5", "10.0.0.9"), "ssh_port": ("20000", "20007")}
+    own = w.model_copy(deep=True)
+    own.settings["ssh_domain"] = "git.example.org"
+    changed = clone_address.follow(own, "10.0.0.9", before)
+    assert own.settings["ssh_domain"] == "git.example.org" and "ssh_domain" not in changed
+
+
+def test_an_installation_from_before_is_left_to_its_own_configuration():
+    from opstend.workloads import clone_address
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    assert clone_address.follow(w, "10.0.0.5", clone_address.told(w, "10.0.0.9")) == {}
+    assert "ssh_domain" not in w.settings
+    assert not [e for e in w.services[0].env if e.name.startswith("GITEA__server__SSH")]
+
+
+def test_a_proxmox_container_is_not_said_to_publish_on_another_port():
+    """It publishes on its own address; only Podman publishes on the host's."""
+    from opstend.workloads.plan import host_ports_on
+
+    w = gitea()
+    w.runtime = "proxmox-lxc"
+    assert host_ports_on(w, host(), []) == {}

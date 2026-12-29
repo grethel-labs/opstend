@@ -21,6 +21,7 @@ from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
 from opstend.secrets import Vault
 from opstend.workloads import (
+    clone_address,
     guest_forward,
     hashed,
     hostprep,
@@ -371,6 +372,7 @@ def preview(
     if host_doc:
         devices, _missing = match_devices(w.devices, host_doc.devices, w.id)
         w.host_ports = host_ports_on(w, host_doc, others, (listening or {}).get(host_doc.id))
+        clone_address.follow(w, host_doc.address, fresh=True)
     plan = backend_for(w).create_plan(
         w,
         w.bind(host_doc.address if host_doc else "0.0.0.0"),  # noqa: S104
