@@ -97,3 +97,12 @@ def test_an_application_finds_what_was_ended_of_it() -> None:
         "at": NOW - 50, "host": "linux:a", "limit": False}  # fmt: skip
     assert events.of_workload(store, {"id": "other"}, NOW) is None
     assert events.of_workload(store, doc, NOW + 8 * 86400) is None
+
+
+def test_a_later_message_counts_what_happened_then_not_all_of_the_days_before() -> None:
+    store = Store()
+    store.put(events.KIND, "linux:a", {"id": "linux:a", "events": [
+        {**event(2, NOW - 10), "class": "unknown"}, {**event(1, NOW - 86400), "class": "unknown"},
+    ]})  # fmt: skip
+    (item,) = events.messages(store, lambda _: "nuc", "en", datetime.fromtimestamp(NOW, UTC))
+    assert item.title.startswith("1 process was") and "p1" not in item.detail

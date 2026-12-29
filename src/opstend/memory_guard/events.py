@@ -103,6 +103,9 @@ def messages(
         ]  # fmt: skip
         if not told:
             continue
+        # What happened together: an hour before the newest, not all of the days before.
+        newest = max(e["at"] for e in told)
+        told = [e for e in told if e["at"] > newest - 3600]
         lines = [
             notify._in(lang, "{name}: at its own memory limit", name=_shown(e))
             if e.get("limit")
@@ -120,7 +123,7 @@ def messages(
         finally:
             i18n.current.reset(token)
         out.append(notify.Item(
-            f"memory-ended:{doc['id']}:{max(e['at'] for e in told)}",
+            f"memory-ended:{doc['id']}:{newest}",
             title, "; ".join(lines), f"/hosts/{doc['id']}", urgent=False,
         ))  # fmt: skip
     return out
