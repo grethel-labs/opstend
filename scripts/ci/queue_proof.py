@@ -18,6 +18,13 @@ import time
 
 ASKS = 12  # The queue merges as soon as "CI passed" is green; the run may still be ending.
 
+# The jobs a queue run skips when nothing is wrong (tests/test_queue_proof_skips.py holds
+# this against ci.yml). Any other job left out makes the run no proof.
+LEFT_OUT = (
+    "Dependency review",  # pull requests only
+    "Trivy could not check",  # runs, and fails, only where Trivy could not check
+)
+
 
 def output_of(program: str, *args: str) -> str:
     path = shutil.which(program)
@@ -38,8 +45,7 @@ def ran_in_full(run: dict, repository: str) -> bool:
     query = f"repos/{repository}/actions/runs/{run['id']}/jobs?per_page=100"
     answer = json.loads(output_of("gh", "api", query))
     return answer["total_count"] == len(answer["jobs"]) and all(
-        job["conclusion"] != "skipped" or job["name"] == "Dependency review"  # pull requests only
-        for job in answer["jobs"]
+        job["conclusion"] != "skipped" or job["name"] in LEFT_OUT for job in answer["jobs"]
     )
 
 

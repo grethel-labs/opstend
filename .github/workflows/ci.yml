@@ -155,6 +155,9 @@ jobs:
   python:
     name: Python ${{ matrix.python }} (${{ matrix.half }}/2)
     needs: changes
+    env:
+      PROMETHEUS: "3.16.0"
+      PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     strategy:
@@ -170,15 +173,25 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: scripts/ci/retry.sh 300 3 uv sync --locked
+      # Kept in the Actions cache: GitHub refuses the download at times. The checksum is
+      # checked on every run, wherever the file came from.
+      - id: prometheus
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/prometheus.tar.gz
+          key: prometheus-${{ env.PROMETHEUS }}-${{ env.PROMETHEUS_SHA256 }}
       - name: Prometheus's own checker, for /metrics
-        env:
-          PROMETHEUS: "3.16.0"
-          SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
         run: |
-          scripts/ci/retry.sh 120 3 curl -fsSL -o /tmp/prometheus.tar.gz "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS}/prometheus-${PROMETHEUS}.linux-amd64.tar.gz"
-          echo "${SHA256}  /tmp/prometheus.tar.gz" | sha256sum --check -
+          [ -f /tmp/prometheus.tar.gz ] ||
+            scripts/ci/retry.sh 120 3 curl -fsSL -o /tmp/prometheus.tar.gz "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS}/prometheus-${PROMETHEUS}.linux-amd64.tar.gz"
+          echo "${PROMETHEUS_SHA256}  /tmp/prometheus.tar.gz" | sha256sum --check -
           tar -xzf /tmp/prometheus.tar.gz -C /tmp
           echo "PROMTOOL=/tmp/prometheus-${PROMETHEUS}.linux-amd64/promtool" >> "$GITHUB_ENV"
+      - if: steps.prometheus.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/prometheus.tar.gz
+          key: prometheus-${{ env.PROMETHEUS }}-${{ env.PROMETHEUS_SHA256 }}
       - name: restic, pinned
         env:
           # The oldest restic a supported host installs (Debian 12) and the newest release.
