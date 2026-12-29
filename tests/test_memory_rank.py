@@ -257,3 +257,12 @@ def test_what_could_be_ended_is_kept_for_a_while_to_say_what_it_was(tmp_path: Pa
     shutil.rmtree(root / "proc" / gone)
     rank.rank(CONFIG, before, root, podman)
     assert gone in json.loads((tmp_path / "seen.json").read_text())
+
+
+def test_a_running_podman_of_opstend_is_not_given_opstends_own_value(tmp_path: Path) -> None:
+    # What it starts inherits it: a container would be kept like OpsTend itself.
+    root = host(tmp_path)
+    process(root, 17, 0, "/system.slice/opstend-agent.service")
+    (root / "proc/17/comm").write_text("podman\n")
+    rank.rank(CONFIG, tmp_path / "before.json", root, podman)
+    assert adj(root, 17) == 0 and adj(root, 14) == -949

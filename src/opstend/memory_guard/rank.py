@@ -246,6 +246,9 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
                     wanted = BASE
             wanted_of[cgroup] = wanted
         wanted = wanted_of[cgroup]
+        # What a podman of OpsTend starts inherits its value (`adapters.runner`).
+        if wanted == OPSTEND and _read(folder / "comm").strip() == "podman":
+            wanted = None
         alive.append((folder, groups.get(cgroup, {})))
         pids.add(folder.name)
         cgroups.add(cgroup)

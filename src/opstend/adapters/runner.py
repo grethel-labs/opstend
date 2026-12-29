@@ -8,10 +8,12 @@ hosts use the same runner through SSH with a pinned host key.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shlex
 import shutil
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from opstend.core.inflight import counted
 
@@ -174,6 +176,8 @@ class Runner:
             start_new_session=self._own_group(),
         )
         limit = timeout or self.timeout
+        if program == "podman" and not self.ssh:
+            _not_inherited(proc.pid)
         self._started(proc, limit)
         stopped = False
         try:
@@ -196,6 +200,21 @@ class Runner:
         if check and result.code != 0 and not stopped:
             raise CommandError(argv, result.code, result.stderr)
         return result
+
+
+def _not_inherited(
+    pid: int,
+    order: Path = Path("/etc/opstend/memory-guard.json"),
+    proc: Path = Path("/proc"),
+) -> None:
+    """With OpsTend's memory order on, OpsTend is ended late, and a container takes the
+    value of the podman that starts it: give that one the kernel's own again. The ranker
+    gives the container its class within half a minute."""
+    if not order.is_file():
+        return
+    with contextlib.suppress(OSError, ValueError):  # it ended meanwhile, or no /proc
+        if int((proc / "self/oom_score_adj").read_text()) < 0:
+            (proc / str(pid) / "oom_score_adj").write_text("0\n")
 
 
 def ssh_prefix(host: str, user: str, key_path: str, known_hosts: str, port: int = 22) -> list[str]:
