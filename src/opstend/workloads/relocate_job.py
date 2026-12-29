@@ -62,6 +62,40 @@ def record_of(store: Store, workload_id: str) -> relocate.Relocation | None:
     return relocate.Relocation.model_validate(doc) if doc else None
 
 
+async def not_reached_text(rt: Runtime, guest: dict[str, Any], name: str) -> str:
+    """Said of a virtual machine the leader does not get to while its server does; else ""."""
+    from opstend.cluster import reach_probe
+
+    node, server = str(guest.get("node") or ""), str(guest.get("server") or "")
+    if not await reach_probe.only_through(rt, node, server):
+        return ""
+    leader = rt.config.node.id
+    return tr(
+        "{leader} cannot reach the virtual machine of {name}: only {server}, the server it "
+        "runs on, does. Give {leader} a way into the machine's network, then try again.",
+        leader=str((rt.store.get("node", leader) or {}).get("name") or leader),
+        name=name,
+        server=str((rt.store.get("node", server) or {}).get("name") or server),
+    )
+
+
+async def await_machine(rt: Runtime, guest: dict[str, Any], runner: Runner, name: str) -> None:
+    """Wait for a machine that was just started again, and say why where it stays silent."""
+    try:
+        await _answers(runner)
+    except Exception as exc:
+        said = ""
+        with contextlib.suppress(Exception):  # asking why never takes the place of the failure
+            said = await not_reached_text(rt, guest, name)
+        raise JobError(
+            said
+            or tr(
+                "The virtual machine of {name} did not answer after it was started again.",
+                name=name,
+            )
+        ) from exc
+
+
 async def _answers(runner: Runner) -> None:
     """Wait until a machine that may just have been started carries out commands."""
     loop = asyncio.get_running_loop()
@@ -577,6 +611,8 @@ class Back:
             name=w.name,
             old=record.from_runtime,
         )
+        if w.guest and (cut := await not_reached_text(self.rt, w.guest, w.name)):
+            text = joined([text, cut], sep=" ")
         if not (names := _live_names(self.rt.store, w)):
             return text
         down = tr(

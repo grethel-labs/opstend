@@ -53,3 +53,14 @@ async def not_from(rt: Runtime, node_id: str) -> list[str]:
     found = await asyncio.gather(*(_ask(rt, v, node_id) for v in voters))
     blind = [v for v, got in zip(voters, found, strict=True) if got is False]
     return [str((rt.store.get("node", v) or {}).get("name") or v) for v in blind]
+
+
+async def only_through(rt: Runtime, node_id: str, server: str) -> bool:
+    """Whether this node does not get to `node_id` while the server it runs on was seen to.
+    False where either cannot be told: a machine that is off is not out of reach."""
+    if server in ("", rt.config.node.id):
+        return False
+    url = _peers(rt).get(node_id)
+    if url is None or await guest_door._gets_through(rt, node_id, url):
+        return False
+    return await _ask(rt, server, node_id) is True
