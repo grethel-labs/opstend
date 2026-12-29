@@ -1161,7 +1161,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         """
         f = rt.fleet()
         hosts, guests, services = as_known(f.hosts(), f.nodes()), f.guests(), f.services()
-        jobs = rt.engine.list()
+        jobs = rt.engine.list(open_only=True)  # only waiting and running ones are shown
         sites: dict[str, dict[str, Any]] = {}
         for h in hosts:
             site = sites.setdefault(
@@ -1179,7 +1179,6 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "disk_used_gb": sum(h.usage.disk_gb or 0 for h in hosts),
             "measured": sum(1 for h in hosts if h.usage.memory_mb is not None),
         }
-        findings = f.findings()
         ups = f.updates()
         return {
             "incidents": [dump(i) for i in rt.incidents if i["state"] != "resolved"],
@@ -1202,7 +1201,9 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 "services_ok": sum(s.health == "ok" for s in services),
                 "devices": len(f.devices()),
                 "clients": len(f.clients()),
-                "findings_high": sum(x.severity in ("critical", "high") for x in findings),
+                "findings_high": sum(
+                    x.severity in ("critical", "high") for x in f.findings_to_count()
+                ),
                 "updates": len(ups),
                 "updates_security": sum(u.security for u in ups),
             },
