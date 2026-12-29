@@ -106,6 +106,8 @@ async def during[T](
         if not running.done():
             running.cancel()
             await asyncio.wait({running})
+        elif not running.cancelled():
+            running.exception()  # read, though nobody is told: they have left
 
 
 async def whole(
@@ -205,6 +207,19 @@ def asked(question: str, results: Sequence[str] = (), space: int = RESULT * RESU
             body = f"{note}\n{body[-share:]}" if share else note
         parts.append(f"{head}\n{body}" if head else body)
     return "\n\n".join(parts)
+
+
+_WAITING = re.compile("|".join(p for words in WORDS["waiting"].values() for p in words), re.I)
+_SENTENCE = re.compile(r"[^.!?\n]*(?:[.!?]+|\n|$)")
+
+
+def without_waiting(text: str) -> str:
+    """`text` without the sentences that say he is waiting: once the answer is written,
+    nothing runs that could still arrive."""
+    if not _WAITING.search(text):
+        return text
+    kept = "".join(s for s in _SENTENCE.findall(text) if not _WAITING.search(s))
+    return kept.strip()
 
 
 _TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
