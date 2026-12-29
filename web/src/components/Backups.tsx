@@ -72,11 +72,15 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const [problem, setProblem] = useState("");
   // Restoring OpenBao: what becomes of access data younger than the backup.
   const [newer, setNewer] = useState("all");
+  // What holds right after a save, until the page has loaded it: the fields would otherwise show
+  // the old rule for a moment, and choosing it then would count as no change.
+  const [held, setHeld] = useState<Policy | null>(null);
+  useEffect(() => setHeld(null), [data]);
   const { here, setReady } = useLeadHere();
   const shown = !!data && data.volumes.length > 0;
   useEffect(() => setReady(shown), [shown]);
   if (!data || data.volumes.length === 0) return <Waits on={waiting} />;
-  const saved = data.policy;
+  const saved = held ?? data.policy;
   const p = { ...saved, ...draft };
   const changed = Object.keys(unlike(draft, saved)).length;
   const change = (field: Partial<Policy>) => setDraft((now) => unlike({ ...now, ...field }, saved));
@@ -92,6 +96,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
       setProblem(reason);
       return { ok: false, reason };
     }
+    setHeld(p);
     setDraft((now) => unlike(now, draft));
     reload();
     return { ok: true };
