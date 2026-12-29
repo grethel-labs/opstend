@@ -1079,8 +1079,8 @@ def for_runtime(rt: Runtime) -> Island:
         with contextlib.suppress(Exception):
             return [
                 j.created_at
-                for j in rt.engine.list()
-                if j.category == category and j.target == target and j.approved_by == "policy"
+                for j in rt.engine.list(target=target)
+                if j.category == category and j.approved_by == "policy"
             ]
         return []
 
@@ -1094,7 +1094,7 @@ def for_runtime(rt: Runtime) -> Island:
         under_way = (JobState.RUNNING, JobState.VERIFYING)
         return any(
             f"workload/{workload_id}" in rt._touches(job)
-            for job in rt.engine.list()
+            for job in rt.engine.list(open_only=True)
             if job.state in under_way
         )
 

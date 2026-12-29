@@ -91,7 +91,7 @@ def step(doc: dict[str, Any]) -> Step:
 
 
 def _last_job(rt: Runtime) -> Any:
-    jobs = [j for j in rt.engine.list() if j.target == TARGET]
+    jobs = rt.engine.list(target=TARGET)
     return max(jobs, key=lambda j: j.created_at) if jobs else None
 
 

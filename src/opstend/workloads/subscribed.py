@@ -747,9 +747,7 @@ def tried(rt: Runtime, workload_id: str, seen: Mapping[str, str]) -> bool:
 
     ended: set[tuple[str, str]] = set()
     refused: set[str] = set()  # of a job made before "seen" was noted
-    for job in rt.engine.list():
-        if job.idempotency_key != followed_key(workload_id):
-            continue
+    for job in rt.engine.list(key=followed_key(workload_id)):
         if job.state not in TERMINAL or job.state == JobState.SUCCEEDED:
             continue
         for step in job.steps:
@@ -764,8 +762,8 @@ def tried(rt: Runtime, workload_id: str, seen: Mapping[str, str]) -> bool:
 def _last_ended(rt: Runtime, workload_id: str, service: str) -> str | None:
     """How the newest job of `follow` for the application's `service` ended."""
     key = followed_key(workload_id)
-    jobs = [j for j in rt.engine.list() if j.idempotency_key == key
-            and any(service in (s.params.get("sources") or {}) for s in j.steps)]  # fmt: skip
+    jobs = [j for j in rt.engine.list(key=key)
+            if any(service in (s.params.get("sources") or {}) for s in j.steps)]  # fmt: skip
     return str(max(jobs, key=lambda j: j.created_at).state) if jobs else None
 
 
@@ -794,7 +792,7 @@ async def left_behind(rt: Runtime, job: Any) -> None:
     job that is still open names them. Made for a job of `follow` or by a person on the
     tab alike. A failed change is never run again (`jobs.TRIALS`): a new job stores its
     own."""
-    from opstend.core.jobs import TERMINAL, JobState
+    from opstend.core.jobs import JobState
 
     ended = (JobState.REJECTED, JobState.CANCELLED, JobState.ROLLED_BACK, JobState.FAILED)
     if job.state not in ended:
@@ -809,8 +807,8 @@ async def left_behind(rt: Runtime, job: Any) -> None:
         return
     still = {
         str(secret_id)
-        for other in rt.engine.list()
-        if other.id != job.id and other.state not in TERMINAL
+        for other in rt.engine.list(open_only=True)
+        if other.id != job.id
         for step in other.steps
         for secret_id in (step.params.get("secrets") or {}).values()
     }

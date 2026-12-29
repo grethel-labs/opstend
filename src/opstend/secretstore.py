@@ -331,21 +331,21 @@ SETUP_WORKLOAD = "secrets.setup_workload"  # store meta: the application `setup`
 def setting_up(rt: Runtime) -> Job | None:
     """The job that sets OpenBao up or moves secrets into it, while it is open."""
     return next(
-        (j for j in rt.engine.list(open_only=True) if j.target == TARGET),
+        iter(rt.engine.list(open_only=True, target=TARGET)),
         None,
     )
 
 
 def last_setup(rt: Runtime) -> Job | None:
     """The newest job of the secrets slot, open or not."""
-    jobs = [j for j in rt.engine.list() if j.target == TARGET]
+    jobs = rt.engine.list(target=TARGET)
     return max(jobs, key=lambda j: j.created_at) if jobs else None
 
 
 def setup_attempts(rt: Runtime) -> attempts.Attempts:
     """The current run of failed setup jobs (see selfmanage.attempts)."""
-    jobs = [j for j in rt.engine.list() if j.target == TARGET and j.steps
-            and j.steps[0].action == "workload.deploy"]  # fmt: skip
+    jobs = [j for j in rt.engine.list(target=TARGET)
+            if j.steps and j.steps[0].action == "workload.deploy"]  # fmt: skip
     retry = attempts.offered(rt.store.meta(attempts.RETRIES), TARGET)
     return attempts.series(jobs, retried={retry} if retry else set(),
                            since=attempts.fixed_at(rt.engine.list()))  # fmt: skip

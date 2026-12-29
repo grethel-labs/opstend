@@ -139,8 +139,8 @@ def steps(rt: Runtime) -> list[Step]:
 def _last(rt: Runtime) -> Job | None:
     # A withdrawn job (a stale preview) changed nothing: the one before it counts.
     done = [
-        j for j in rt.engine.list()
-        if j.target == TARGET and j.state in TERMINAL and j.state != JobState.CANCELLED
+        j for j in rt.engine.list(target=TARGET)
+        if j.state in TERMINAL and j.state != JobState.CANCELLED
     ]  # fmt: skip
     return max(done, key=lambda j: j.created_at, default=None)
 
@@ -163,8 +163,8 @@ def waits_for_person(rt: Runtime, target: str, last: Job | None) -> bool | None:
     if now - last.updated_at < RETRY_AFTER:
         return None
     earlier = [
-        j for j in rt.engine.list()
-        if j.target == target and j.id != last.id and old_agent(j)
+        j for j in rt.engine.list(target=target)
+        if j.id != last.id and old_agent(j)
         and now - j.updated_at < timedelta(hours=1)
     ]  # fmt: skip
     return bool(earlier)

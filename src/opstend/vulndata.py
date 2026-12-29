@@ -909,9 +909,7 @@ def pending_job(rt: Runtime) -> dict[str, Any] | None:
 
 def last_job(rt: Runtime, *, skip: str = "") -> dict[str, Any] | None:
     """The latest setup job from self-management, with any host preparation problem."""
-    job = next(
-        (j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY and j.id != skip), None
-    )
+    job = next((j for j in rt.engine.list(key=INSTALL_KEY) if j.id != skip), None)
     if job is None:
         return None
     from opstend.core.jobs import JobState
@@ -1187,8 +1185,8 @@ def more_ecosystems(rt: Runtime) -> dict[str, Any] | None:
     # Once added, or declined by a person, a name is not asked for again: a person who
     # leaves it out later decides so; the scan then says the data is missing.
     before = set()
-    for job in rt.engine.list():
-        if job.idempotency_key == key and str(job.state) in ("succeeded", "rejected"):
+    for job in rt.engine.list(key=key):
+        if str(job.state) in ("succeeded", "rejected"):
             for step in job.steps:
                 value = (step.params.get("settings") or {}).get(ECOSYSTEMS_SETTING) or ""
                 before |= {e.strip() for e in str(value).split(",")}
@@ -1224,7 +1222,7 @@ def _runs_on(steps: list[Any]) -> str:
 def setup_attempts(rt: Runtime, steps: list[Any]) -> attempts.Attempts:
     """The current run of failed setup jobs for a job with `steps` (selfmanage.attempts).
     A job a person approved (a retry, or the switch of an existing fleet) starts a run."""
-    jobs = [j for j in rt.engine.list() if j.idempotency_key == INSTALL_KEY]
+    jobs = rt.engine.list(key=INSTALL_KEY)
     people = {j.id for j in jobs if j.approved_by not in (None, "policy")}
     return attempts.series(jobs, retried=people, planned=_runs_on(steps), measure=_runs_on,
                            since=attempts.fixed_at(rt.engine.list()))  # fmt: skip

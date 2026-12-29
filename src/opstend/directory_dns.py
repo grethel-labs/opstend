@@ -209,7 +209,7 @@ def changes(rt: Runtime, params: dict[str, Any]) -> tuple[dict[str, str], dict[s
 
 
 def _last(rt: Runtime) -> Job | None:
-    done = [j for j in rt.engine.list() if j.target == TARGET and j.state in TERMINAL]
+    done = [j for j in rt.engine.list(target=TARGET) if j.state in TERMINAL]
     return max(done, key=lambda j: j.created_at, default=None)
 
 

@@ -77,7 +77,7 @@ def step(rt: Runtime) -> Step:
 
 
 def _last(rt: Runtime) -> Job | None:
-    found = [j for j in rt.engine.list() if j.target == TARGET and j.state in TERMINAL]
+    found = [j for j in rt.engine.list(target=TARGET) if j.state in TERMINAL]
     return max(found, key=lambda j: j.created_at, default=None)
 
 
