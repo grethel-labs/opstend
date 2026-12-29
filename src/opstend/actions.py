@@ -3585,6 +3585,8 @@ class DemoBackend:
                 if p.get("early")
                 else {"on": bool(p["on"]), "early": bool(p["on"]) and bool(before.get("early"))}
             )
+            if "ceiling_set" in before:
+                mark["ceiling_set"] = before["ceiling_set"]
             if p["on"] and not p.get("early"):
                 chosen = p.get("ceiling_mb", before.get("ceiling_set", -1))
                 mark = {
@@ -4203,7 +4205,16 @@ class LiveBackend:
         ceiling = memory_guard.ceiling_from(self.store.get(memory_guard.SWITCHED, host_id) or {})
         if chosen_mb is not None:
             ceiling["ceiling_set"] = chosen_mb
-        if early:
+        if on and chosen_mb is not None:  # the order is on: only its ceiling changes
+            before = self.store.get(memory_guard.SWITCHED, host_id) or {}
+            ceiling["ceiling_mb"] = await memory_guard.change_ceiling(
+                machine.runner, chosen_mb, name
+            )
+            doc = memory_guard.switched(
+                host_id, True, before.get("config"), before.get("early"), ceiling
+            )
+            doc["data"]["ranker"] = before.get("ranker")  # not written by this
+        elif early:
             before = self.store.get(memory_guard.SWITCHED, host_id) or {}
             found = await memory_guard.early_guard(machine.runner, on, name, levels)
             doc = memory_guard.switched(host_id, True, before.get("config"), found, ceiling)
@@ -4211,9 +4222,7 @@ class LiveBackend:
             config = await memory_guard.switch(
                 machine.runner, self.store, on, name, taking, even_without, ceiling
             )
-            # Switched on again (a new ceiling): the early guard stays as it is.
-            early_levels = (self.store.get(memory_guard.SWITCHED, host_id) or {}).get("early")
-            doc = memory_guard.switched(host_id, on, config, early_levels if on else None, ceiling)
+            doc = memory_guard.switched(host_id, on, config, ceiling=ceiling)
         await self.write(doc)
         machine.runner.ceiling_mb = int(doc["data"].get("ceiling_mb") or 0)
 

@@ -236,7 +236,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
               : t("Builds, checks of images and trial copies have no memory ceiling together.")}
           </span>
         )}
-        {canAct && set && data.found?.can && !taken && (
+        {canAct && set && (taken ? taken.phase === "ours" : data.found?.can) && (
           <div>
             <Field id="host/memory/ceiling" name={t("Ceiling for throwaway work (GB)")} inputMode="decimal" value={ceiling} onChange={setCeiling}
               help={t("Empty: a quarter of the memory, at least 8 GB and at most half. 0: no ceiling.")} />

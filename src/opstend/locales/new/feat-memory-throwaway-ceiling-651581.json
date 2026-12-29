@@ -41,6 +41,12 @@
   "fr": "Ce qu’OpsTend démarre sur {host} puis jette (constructions, vérifications d’images, copies d’essai) utilise ensemble {gb} Go de mémoire au maximum. Ce qui a besoin à lui seul de plus de la moitié tourne en dehors, comme avant",
   "it": "Ciò che OpsTend avvia su {host} e poi elimina (compilazioni, controlli delle immagini, copie di prova) usa insieme al massimo {gb} GB di memoria. Ciò che da solo ne richiede più della metà gira fuori, come prima"
  },
+ "Nothing was changed: Podman on this machine does not leave its groups to systemd, so there can be no shared ceiling here.": {
+  "de": "Nichts wurde geändert: Podman überlässt auf diesem Rechner seine Gruppen nicht systemd, daher kann es hier keine gemeinsame Grenze geben.",
+  "es": "No se ha cambiado nada: Podman en esta máquina no deja sus grupos a systemd, así que aquí no puede haber un límite común.",
+  "fr": "Rien n’a été modifié : sur cette machine, Podman ne confie pas ses groupes à systemd, il ne peut donc pas y avoir de plafond commun.",
+  "it": "Non è stato modificato nulla: su questa macchina Podman non affida i suoi gruppi a systemd, quindi qui non può esserci un limite comune."
+ },
  "Nothing was started: {free} GB of memory are free and {reserve} GB should stay free; how much it takes is not known.": {
   "de": "Nichts wurde gestartet: {free} GB Arbeitsspeicher sind frei und {reserve} GB sollen frei bleiben; wie viel es braucht, ist nicht bekannt.",
   "es": "No se ha iniciado nada: hay {free} GB de memoria libres y deben quedar {reserve} GB libres; no se sabe cuánto necesita.",
@@ -70,6 +76,12 @@
   "es": "No es un número de GB.",
   "fr": "Ce n’est pas un nombre de Go.",
   "it": "Non è un numero di GB."
+ },
+ "The ceiling could not be changed; the one that was there stays.": {
+  "de": "Die Grenze konnte nicht geändert werden; die bisherige bleibt.",
+  "es": "No se ha podido cambiar el límite; se mantiene el que había.",
+  "fr": "Le plafond n’a pas pu être modifié ; l’ancien reste.",
+  "it": "Non è stato possibile cambiare il limite; resta quello di prima."
  },
  "The copy may use up to {need} GB of memory and {free} GB are free on this machine.": {
   "de": "Die Kopie darf bis zu {need} GB Arbeitsspeicher nutzen, frei sind auf diesem Rechner {free} GB.",

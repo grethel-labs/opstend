@@ -74,7 +74,10 @@ Run = Callable[[list[str]], str | None]
 
 
 def _run(argv: list[str]) -> str | None:
-    done = subprocess.run(argv, capture_output=True, timeout=60, env={}, check=False)
+    try:
+        done = subprocess.run(argv, capture_output=True, timeout=60, env={}, check=False)
+    except (OSError, subprocess.SubprocessError):  # not installed (Podman), or hangs
+        return None
     # `earlyoom -v` answers on stderr.
     return (done.stdout or done.stderr).decode(errors="replace") if done.returncode == 0 else None
 
@@ -218,6 +221,36 @@ def _follow(root: Path, mb: int) -> None:
             (group / name).write_text(str(value) if mb else "max")
 
 
+def _change_ceiling(root: Path, run: Run, value: object) -> dict[str, Any]:
+    """Another ceiling where the order is on. Only the slice changes; where that does not
+    work, the one that was there is written back."""
+    chosen = _wanted_ceiling(value)
+    if not (root / CONFIG).is_file():
+        return {"refused": "off"}
+    if chosen != 0:
+        manager = run(["/usr/bin/podman", "info", "--format", "{{.Host.CgroupManager}}"])
+        if manager is None:
+            return {"refused": "ceiling"}
+        if manager.strip() != "systemd":
+            return {"refused": "manager"}
+    path = root / SLICE
+    before = path.read_text() if path.is_file() else None
+    try:
+        mb = _ceiling(root, run, chosen)
+        ok = run(["/usr/bin/systemctl", "daemon-reload"]) is not None
+    except OSError:
+        ok = False
+    if not ok:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            _write(path, before)
+        run(["/usr/bin/systemctl", "daemon-reload"])
+        return {"refused": "ceiling"}
+    _follow(root, mb)
+    return {"refused": "", "ceiling_mb": mb}
+
+
 def _classes(config: object, root: Path) -> dict[str, Any]:
     """Which of OpsTend's own things has which class, on a host where a person switched the
     order on. Nothing else of what was agreed then can change this way."""
@@ -276,6 +309,8 @@ def apply(
             return early.on(root, run, install, _approved(request.get("levels")))
         early.off(root, run)
         return {"refused": ""}
+    if "ceiling" in request:  # "config" is null: an earlier version refuses the request
+        return _change_ceiling(root, run, request["ceiling"])
     if "classes" in request:
         return _classes(request["classes"], root)
     # Only a clear no switches it off: a request this version does not know changes nothing.

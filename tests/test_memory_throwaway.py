@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from opstend.actions import LiveBackend
 from opstend.agent import check
 from opstend.core.store import Store as Memory
 from opstend.memory_guard import apply, collect, job, rank, throwaway
@@ -251,3 +252,99 @@ def test_what_already_runs_in_the_group_follows_the_ceiling(tmp_path: Path) -> N
     switched_on(root, ceiling_mb=400)
     apply.apply({"on": False}, root=root, run=lambda _: "")
     assert limits() == ("max", "max")
+
+
+def change(root: Path, mb: object, fails: str = "", manager: str | None = "systemd") -> Any:
+    ran: list[str] = []
+
+    def run(argv: list[str]) -> str | None:
+        ran.append(" ".join(argv))
+        if argv[:2] == ["/usr/bin/podman", "info"]:
+            return None if manager is None else f"{manager}\n"
+        if fails and fails in ran[-1] and ran.count(ran[-1]) == 1:
+            return None
+        return ""
+
+    answer = apply.apply({"on": True, "config": None, "ceiling": mb}, root=root, run=run)
+    return answer, ran
+
+
+def test_changing_the_ceiling_touches_the_slice_and_nothing_else(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    switched_on(root, ceiling_mb=300)
+    answer, ran = change(root, 500)
+    assert answer == {"refused": "", "ceiling_mb": 500}
+    assert "MemoryMax=500M\n" in (root / SLICE).read_text()
+    assert not [a for a in ran if "timer" in a or "rank.py" in a]
+    assert change(root, None)[0] == {"refused": "", "ceiling_mb": 8192}
+    assert change(root, 0)[0] == {"refused": "", "ceiling_mb": 0}
+    assert not (root / SLICE).exists()
+
+
+@pytest.mark.parametrize(
+    ("fails", "manager", "refused"),
+    [("daemon-reload", "systemd", "ceiling"), ("", None, "ceiling"), ("", "cgroupfs", "manager")],
+)
+def test_a_change_that_does_not_work_leaves_the_order_and_the_old_ceiling(
+    tmp_path: Path, fails: str, manager: str | None, refused: str
+) -> None:
+    root = host(tmp_path)
+    switched_on(root, ceiling_mb=300)
+    before = {p: p.read_text() for p in root.rglob("*") if p.is_file()}
+    assert change(root, 500, fails, manager)[0] == {"refused": refused}
+    assert {p: p.read_text() for p in root.rglob("*") if p.is_file()} == before
+
+
+def test_there_is_no_ceiling_to_change_where_the_order_is_off(tmp_path: Path) -> None:
+    assert change(host(tmp_path), 500)[0] == {"refused": "off"}
+
+
+def test_a_program_that_is_not_there_is_no_answer_and_no_crash() -> None:
+    assert apply._run(["/usr/bin/opstend-no-such-program"]) is None
+
+
+@pytest.mark.parametrize(("ceiling", "grouped"), [(2048, False), (8192, True)])
+def test_a_check_of_an_image_stays_outside_a_ceiling_it_needs_much_of(
+    ceiling: int, grouped: bool
+) -> None:
+    runner = Recording()
+    runner.ceiling_mb = ceiling
+    asyncio.run(isolated._scan_run(runner, lambda name: ["podman", "run", f"--name={name}", "x"]))
+    assert (FLAG in runner.asked[0]) == grouped
+
+
+def test_the_job_asks_for_the_ceiling_in_a_way_an_earlier_version_refuses() -> None:
+    sent: list[Any] = []
+    assert asyncio.run(job.change_ceiling(answering(sent), -1, "pve")) == 6144
+    assert sent == [{"on": True, "config": None, "ceiling": None}]
+    with pytest.raises(ValueError):
+        apply.checked(sent[0]["config"])
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_what_a_person_chose_stays_while_the_order_is_off(on: bool) -> None:
+    config = job.settings(Memory()) if on else None
+    data = job.switched("linux:a", on, config, ceiling={"ceiling_mb": 0, "ceiling_set": 500})
+    assert data["data"]["ceiling_set"] == 500
+
+
+def test_a_new_ceiling_keeps_the_early_guard_and_the_ranker_that_is_there() -> None:
+    store = Memory()
+    config = job.settings(store)
+    data = job.switched("linux:a", True, config, {"soft_mb": 1}, {"ceiling_mb": 300})["data"]
+    store.put(job.SWITCHED, "linux:a", {**data, "ranker": "earlier"})
+    sent: list[Any] = []
+    written: list[dict[str, Any]] = []
+
+    async def write(doc: dict[str, Any]) -> None:
+        written.append(doc["data"])
+
+    runner = answering(sent)
+    backend = SimpleNamespace(
+        linux={"linux:a": SimpleNamespace(runner=runner)}, store=store, write=write
+    )
+    asyncio.run(LiveBackend._memory_guard(backend, "linux:a", True, chosen_mb=6144))
+    assert sent == [{"on": True, "config": None, "ceiling": 6144}]
+    (doc,) = written
+    assert (doc["early"], doc["ranker"], doc["config"]) == ({"soft_mb": 1}, "earlier", config)
+    assert (doc["ceiling_set"], doc["ceiling_mb"], runner.ceiling_mb) == (6144, 6144, 6144)
