@@ -360,6 +360,7 @@ def finish(req: Request, run: Run) -> dict[str, Any]:
     if not is_ours(run, req.domain):
         raise RuntimeError(f"{req.domain} was not made by OpsTend for a service")
     seed = _folder(req) / "seed.iso"
+    _note_finished(req)  # before the start disk goes: from here on it may hold data
     with contextlib.suppress(subprocess.CalledProcessError):
         run(["virsh", "change-media", req.domain, "sda", "--eject", "--force", "--config"])
     seed.unlink(missing_ok=True)
@@ -453,12 +454,37 @@ def _begun(req: Request) -> dict[str, Any]:
     return said if isinstance(said, dict) else {}
 
 
-def _unfinished(req: Request) -> bool:
-    """`finish` takes the start disk away before the machine joins the fleet and gets an
-    application, so one that still has it, or never got as far as being defined, never
-    held any data."""
+def _synced(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _note_finished(req: Request) -> None:
+    """Keep in the note of its creation that the first start of the guest is over. It is on
+    the disk before this returns, so whatever goes missing later, the guest is never taken
+    for one that was only begun. A guest without a note never is."""
+    if not (note := _begun(req)):
+        return
     folder = _folder(req)
-    return (folder / "seed.iso").exists() or not (folder / "domain.xml").exists()
+    new = folder / f"{BEGUN}.new"
+    shared._write_secret(new, json.dumps({**note, "finished": time.time()}))
+    _synced(new)
+    new.replace(folder / BEGUN)
+    _synced(folder)  # and its new name
+
+
+def _unfinished(req: Request, listed: bool) -> bool:
+    """Whether the guest certainly never held data. `finish` notes that the first start is
+    over before the machine joins the fleet and gets an application. Without that note it
+    still has its start disk, or it never got as far as being defined. Anything else does
+    not say, and such a guest is only named."""
+    folder = _folder(req)
+    if _begun(req).get("finished"):
+        return False
+    return (folder / "seed.iso").exists() or not (listed or (folder / "domain.xml").exists())
 
 
 def look(req: Request, run: Run) -> dict[str, Any]:
@@ -474,7 +500,7 @@ def look(req: Request, run: Run) -> dict[str, Any]:
     if begun and ours:
         named = {k: named.get(k) or str(begun.get(k) or "") for k in ("app", "fleet")}
         more = {k: begun[k] for k in ("job", "at", "disk_gb", "data_gb") if begun.get(k)}
-        more["unfinished"] = _unfinished(req)
+        more["unfinished"] = _unfinished(req, listed)
     return {
         "exists": True,
         "ours": ours,
