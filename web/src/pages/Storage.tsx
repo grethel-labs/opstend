@@ -2,6 +2,7 @@
 // every backup is copied to, what is there, and how long old copies are kept.
 import { useState } from "react";
 import { Copy } from "../components/Copy";
+import { HeldBack } from "../components/HeldBack";
 import { Loading } from "../components/Loading";
 import { Button, Section } from "../elements";
 import { useCan, useData, useT } from "../lib";
@@ -34,6 +35,7 @@ export function StorageSettings() {
       <Section id="storage/locations" name={t("Storage locations")} sub={t("Where copies of your backups can go, encrypted before they leave your machines. Only what is new is sent.")}
         action={!form && <Button id="storage/locations/add" name={t("Add storage")} icon="plus" small look="primary" effect="look" onPress={() => setForm("new")} />}>
         <div className="stack">
+          <HeldBack id="storage/locations/held" held={data.held} />
           {made && (
             <div className="stack" data-testid="new-repository-password">
               <Note id="storage/locations/made">{t("This is the password of the new repository. It is shown only now. Keep it with your recovery code: with it, the copies can be read even without OpsTend.")}</Note>

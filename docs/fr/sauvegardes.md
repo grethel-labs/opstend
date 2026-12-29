@@ -79,6 +79,26 @@ Nécessite votre intervention**. Supprimer une sauvegarde, à la main ou parce q
 plus ancienne que ce qui est gardé, retire son instantané et les données qu'aucune autre
 sauvegarde n'utilise. Le test de restauration lit les données de la sauvegarde elle-même.
 
+**Rien d'ancien n'est supprimé tant qu'un dépôt ne passe pas la vérification.** Avant
+qu'OpsTend supprime de lui-même d'anciennes sauvegardes, sur l'hôte qui les garde ou dans un
+emplacement de stockage, restic vérifie le dépôt : sa structure et la présence des données,
+sans les relire. Dans un dépôt endommagé, restic supprimerait des sauvegardes plus
+anciennes, peut-être les dernières complètes, et il peut manquer des données aux plus
+récentes bien qu'elles aient été annoncées comme réussies. Rien n'est donc supprimé, et
+OpsTend le dit jusqu'à ce qu'une vérification réussisse : sur la page de l'application
+(hôte qui garde), sous **Réglages → Stockage** (emplacements de stockage) et par une
+notification, à nouveau chaque semaine. Le dépôt prend entre-temps plus de place. Un dépôt
+seulement utilisé ou injoignable n'est pas dit endommagé ; rien n'est supprimé tant qu'il
+n'a pas pu être vérifié. Vous pouvez toujours supprimer vous-même une sauvegarde. La vérification prend du temps quand le stockage est loin :
+en SFTP avec un aller-retour de 100 ms, elle a duré environ 110 secondes, quelle que soit la
+taille, à peu près autant que la suppression elle-même.
+
+Si le dépôt sur l'hôte qui garde est endommagé, réparez-le comme décrit plus bas sous *Une
+copie endommagée*, ou commencez-en un nouveau : déplacez `.repository/` hors du dossier de
+l'application (voir *Où sont les fichiers*), et la prochaine sauvegarde en crée un nouveau.
+Les sauvegardes de l'ancien ne peuvent alors plus être restaurées depuis la page, gardez
+donc le dossier jusqu'à ce que le nouveau contienne ce qu'il vous faut.
+
 **Rien ne passe inaperçu.** À chaque sauvegarde, l'hôte qui les garde indique quelles
 sauvegardes de l'application il détient sans qu'aucun enregistrement ne les nomme chez
 lui. Chaque machine est aussi interrogée une fois par jour, et juste après le démarrage
@@ -318,7 +338,10 @@ sont pas touchés.
 
    Il **manque** à une copie réparée ce qui était endommagé, et la vérification d'OpsTend ne
    le remarque pas. Après une restauration à partir d'elle, vérifiez que l'application a
-   toutes ses données.
+   toutes ses données. Dès que
+   le dépôt passe à nouveau la vérification, les anciennes copies sont de nouveau supprimées
+   comme d'habitude, y compris d'anciennes encore complètes. Copiez-les d'abord ailleurs si
+   vous en avez besoin.
 
 ## Où sont les fichiers
 

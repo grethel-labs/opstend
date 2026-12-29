@@ -80,6 +80,7 @@ from opstend.workloads import (
     requirements,
     stored_adapters,
     subscribed,
+    thinning,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, vm
 from opstend.workloads.backup_ops import PURGE
@@ -1474,6 +1475,21 @@ def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(doc["created_at"])
 
 
+def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    said = tr(
+        "Delete the backup of {workload} from {when:%Y-%m-%d %H:%M}",
+        workload=workload,
+        when=_backup_time(store, p),
+    )
+    if not thinning.held(store, "", str(p.get("workload"))):
+        return said
+    return tr(
+        "{said}. Its repository does not pass the check: it may be the last one from which "
+        "everything can be restored",
+        said=said,
+    )
+
+
 def _minutes(p: dict[str, Any]) -> str:
     """The time a step waits at most, from its `minutes`."""
     minutes = int(p.get("minutes") or 0)
@@ -2116,14 +2132,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 node=_name(store, "node", p["node"]),
             ),
         ),
-        "workload.delete_backup": (
-            Category.BACKUP,
-            lambda p: tr(
-                "Delete the backup of {workload} from {when:%Y-%m-%d %H:%M}",
-                workload=w(p),
-                when=_backup_time(store, p),
-            ),
-        ),
+        "workload.delete_backup": (Category.BACKUP, lambda p: _delete_backup_said(store, p, w(p))),
         "cluster.replace_node": (
             Category.RESCHEDULE,
             lambda p: tr(

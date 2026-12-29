@@ -154,8 +154,12 @@ def _left_by_a_dead_run(text: str) -> bool:
     return found is not None and _gone_here(found[2], int(found[1]))
 
 
+# A frame of a Go stack, as restic 0.20 ends a failure: the function, then where.
+_FRAME = re.compile(r"(?m)^[^\s:]+\n\t\S+\.(?:go|s):\d+.*\n?")
+
+
 def _last_lines(text: str) -> str:
-    return " ".join(text.strip().splitlines()[-3:])[:600]
+    return " ".join(_FRAME.sub("", text).strip().splitlines()[-3:])[:600]
 
 
 _USERINFO = re.compile(r"://[^/\s@]*@")
@@ -649,6 +653,56 @@ class Restic:
         return out
 
 
+# What says that the storage was not reached or is busy: that is no finding about the data.
+_NOT_REACHED = re.compile(
+    r"already locked|unable to create lock|dial tcp|i/o timeout|timed? ?out|broken pipe|ssh: "
+    r"|connection (refused|reset|closed|lost)|no route to host|unexpected HTTP response",
+    re.IGNORECASE,
+)
+
+
+# What `check` says of a damaged repository: all versions the first; 0.14 (Debian 12) only
+# the second when it cannot read an index. Anything else counts as "not checked".
+_DAMAGED = re.compile(r"repository contains errors|load <index/[0-9a-f]+>: invalid data returned")
+
+
+def unsound(restic: Restic) -> dict[str, str] | None:
+    """Why nothing may be removed from the repository just now: its check (structure and
+    presence of the data, nothing is read back) found it damaged, or could not be made.
+    None: it passed."""
+    try:
+        found = restic("check", check=False)
+    except (OffsiteError, OSError, subprocess.TimeoutExpired) as exc:
+        return {"kind": "unchecked", "reason": str(exc)[:300]}
+    if found.returncode == 0:
+        return None
+    said = f"{found.stdout}\n{found.stderr}"  # the errors last: they are the reason
+    damaged = bool(_DAMAGED.search(said)) and not _NOT_REACHED.search(said)
+    return {"kind": "damaged" if damaged else "unchecked", "reason": restic._tail(said)[:300]}
+
+
+def _would_remove(restic: Restic, rule: list[str]) -> bool:
+    done = restic("forget", *rule, "--dry-run", "--json", check=False)
+    try:
+        return done.returncode != 0 or any(g.get("remove") for g in json.loads(done.stdout))
+    except (ValueError, AttributeError, TypeError):
+        return True
+
+
+def thin(restic: Restic, rule: list[str], held: bool = False) -> dict[str, str] | None:
+    """Remove what `rule` (arguments of `forget`) no longer keeps, only while the
+    repository passes its check: in a damaged one restic removes the snapshots before it
+    fails to prune, and newer copies may miss data that only look whole (#1128). With
+    `held` (nothing was removed the last time) it is checked even when nothing is due.
+    Returns why nothing was removed, or None."""
+    if not held and not _would_remove(restic, rule):
+        return None
+    if why := unsound(restic):
+        return why
+    restic("forget", *rule, "--prune")
+    return None
+
+
 def ready(restic: Restic, request: dict[str, Any]) -> bool:
     """Open the repository, or create it when the request allows (`create`, default
     true for controllers of an earlier version); whether it was created. The controller
@@ -779,11 +833,9 @@ def forget(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             raise OffsiteError("the retention is not usable")
         if count:
             rules += [f"--keep-{name}", str(count)]
-    restic(
-        "forget", "--host", HOST_TAG, "--tag", f"app={workload}", "--group-by", "host",
-        *rules, "--prune",
-    )  # fmt: skip
-    return {"kept": restic.snapshots(f"app={workload}")}
+    rule = ["--host", HOST_TAG, "--tag", f"app={workload}", "--group-by", "host", *rules]
+    held = thin(restic, rule, bool(request.get("held")))
+    return {"kept": restic.snapshots(f"app={workload}"), "held": held}
 
 
 def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
@@ -809,12 +861,17 @@ def push_state(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             summary = json.loads(line)
     if not summary.get("snapshot_id"):
         raise OffsiteError("restic did not confirm the copy")
+    held: dict[str, Any] = {}
     if request.get("thin", True) is not False:
-        restic(
-            "forget", "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
-            "--keep-last", str(STATE_KEEP), "--keep-tag", VERIFIED, "--prune",
-        )  # fmt: skip
+        rule = [
+            "--host", HOST_TAG, "--tag", STATE_TAG, "--group-by", "host",
+            "--keep-last", str(STATE_KEEP), "--keep-tag", VERIFIED,
+        ]  # fmt: skip
+        why = thin(restic, rule, bool(request.get("held")))
+        if why or request.get("held"):
+            held = {"held": why}
     return {
+        **held,
         "snapshot": _full_id(restic, summary["snapshot_id"]),
         "name": name,
         "sha256": sha256,

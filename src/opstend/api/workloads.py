@@ -61,6 +61,7 @@ from opstend.workloads import (
     redefine,
     requirements,
     subscribed,
+    thinning,
     upstream,
     uses,
 )
@@ -1876,6 +1877,13 @@ def routes(
             "other_host_away": other_host_away(rt.store, w),
             # OpsTend's own OpenBao: a restore asks what becomes of younger access data.
             "carries": w.id == secrets_carry.openbao_app(rt),
+            # Its own repository is not cleared (workloads.thinning); the storage
+            # locations say theirs, to administrators.
+            "held": [
+                s.shown()
+                for s in thinning.told(rt.store)
+                if not s.location and s.application == w.id
+            ],
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},

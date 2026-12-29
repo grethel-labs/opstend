@@ -42,8 +42,10 @@ from pydantic import Field, field_validator
 
 from opstend import i18n
 from opstend.core.models import Stored
+from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import OWN_UPDATE_KEY
+from opstend.workloads import thinning
 
 log = logging.getLogger("opstend.notify")
 
@@ -283,6 +285,29 @@ def sandbox_items(jobs: list[Any], lang: str, now: datetime) -> list[Item]:
             what, f"/jobs/{job.id}", urgent=False, person=job.requested_by,
         ))  # fmt: skip
     return out
+
+
+# A repository that was only busy or out of reach is told after this long.
+UNCHECKED_AFTER = timedelta(days=7)
+
+
+def thinning_items(db: Store, lang: str, now: datetime) -> list[Item]:
+    """Where old backups are not cleared away (workloads.thinning): told until a check
+    passes, again each week."""
+    token = i18n.current.set(lang)
+    try:
+        said = thinning.told(db)
+    finally:
+        i18n.current.reset(token)
+    return [
+        Item(
+            f"thinning:{s.location}:{s.application}:{s.kind}", s.title, s.detail,
+            "/settings?tab=storage" if s.location else f"/apps/{s.application}", urgent=False,
+            about=now.date().isoformat(), renew=timedelta(days=7),
+        )
+        for s in said
+        if s.kind != "unchecked" or now - s.since >= UNCHECKED_AFTER
+    ]  # fmt: skip
 
 
 def agreement_items(

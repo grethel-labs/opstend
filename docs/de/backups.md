@@ -76,6 +76,26 @@ Wird ein Backup gelöscht, von Hand oder weil es älter ist als das, was behalte
 verschwinden sein Snapshot und die Daten, die kein anderes Backup braucht. Der
 Wiederherstellungstest liest die Daten des Backups selbst.
 
+**Nichts Altes wird entfernt, solange ein Repository die Prüfung nicht besteht.** Bevor
+OpsTend von selbst alte Backups entfernt, auf dem aufbewahrenden Host oder an einem
+Speicherort, prüft restic das Repository: seinen Aufbau und dass die Daten vorhanden sind,
+ohne sie zurückzulesen. In einem beschädigten Repository würde restic ältere Backups
+entfernen, vielleicht die letzten vollständigen, und neueren können Daten fehlen, obwohl sie
+als gesichert gemeldet wurden. Also wird nichts entfernt, und OpsTend sagt das, bis eine
+Prüfung besteht: auf der Seite der Anwendung (aufbewahrender Host), unter
+**Einstellungen → Speicher** (Speicherorte) und als Benachrichtigung, jede Woche erneut.
+Das Repository belegt in der Zwischenzeit mehr Platz. Ein Repository, das nur gerade
+benutzt wird oder nicht erreichbar ist, heißt nicht beschädigt; es wird nichts entfernt,
+bis es geprüft werden konnte. Selbst löschen kannst du ein Backup weiterhin. Die Prüfung kostet Zeit, wo der Speicher weit weg ist: über SFTP
+mit 100 ms Umlaufzeit dauerte sie rund 110 Sekunden, unabhängig von der Größe, etwa so lange
+wie das Entfernen selbst.
+
+Ist das Repository auf dem aufbewahrenden Host beschädigt, repariere es wie unten unter
+*Eine beschädigte Kopie* beschrieben, oder beginne ein neues: verschiebe `.repository/` im
+Ordner der Anwendung (siehe *Wo die Dateien liegen*) beiseite, und das nächste Backup legt
+ein neues an. Die Backups im alten lassen sich dann nicht mehr von der Seite aus
+wiederherstellen, behalte den Ordner also, bis das neue enthält, was du brauchst.
+
 **Nichts bleibt unbemerkt.** Mit jedem Backup sagt der aufbewahrende Host, welche Backups
 der Anwendung er hält, die dort kein Eintrag nennt. Außerdem wird jeder Rechner einmal am
 Tag gefragt und gleich nach dem Start von OpsTend: auch einer, der keine neuen Backups
@@ -302,7 +322,10 @@ betroffen.
    ```
 
    Einer reparierten Kopie **fehlt**, was beschädigt war, und OpsTends Prüfung bemerkt das
-   nicht. Prüfe nach dem Wiederherstellen daraus, ob die Anwendung alle Daten hat.
+   nicht. Prüfe nach dem Wiederherstellen daraus, ob die Anwendung alle Daten hat. Sobald das
+   Repository die Prüfung wieder besteht, werden alte Kopien wieder wie gewohnt entfernt,
+   auch ältere, die noch vollständig sind. Kopiere diese vorher woanders hin, falls du sie
+   brauchst.
 
 ## Wo die Dateien liegen
 

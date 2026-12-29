@@ -173,6 +173,13 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
+# What restic says when data a snapshot needs is gone or not what was stored.
+_DATA_GONE = re.compile(
+    r"<data/|<tree/|repository/data/|ciphertext verification failed|Pack ID does not match"
+    r"|hash mismatch|blob .{0,80}not found"
+)
+
+
 async def store_call(
     runner: Runner, op: str, key: str, *, waits: bool = False, **fields: Any
 ) -> dict[str, Any]:
@@ -199,11 +206,18 @@ async def store_call(
     result = await (copying.persist(once, _keeper_away) if waits else once())
     lines = (result.stdout or "").strip().splitlines()
     if result.code != 0 or not lines:
-        raise RuntimeError(
-            tr(
-                "The backups on the keeping host could not be used: {reason}",
-                reason=((result.stderr or result.stdout).strip()[-500:] or "–"),
+        reason = (result.stderr or result.stdout).strip()[-500:] or "–"
+        if op == "open" and _DATA_GONE.search(result.stderr or ""):
+            raise RuntimeError(
+                tr(
+                    "The backup repository on the keeping host is damaged: this backup cannot "
+                    "be read back whole. Restore another backup, or bring one back from "
+                    "storage outside the fleet. restic said: {reason}",
+                    reason=reason,
+                )
             )
+        raise RuntimeError(
+            tr("The backups on the keeping host could not be used: {reason}", reason=reason)
         )
     return dict(json.loads(lines[-1]))
 
@@ -483,14 +497,23 @@ def stood_said(record: Backup) -> str:
     )
 
 
-async def delete(record: Backup, runner: Runner, key: str = "") -> None:
+async def delete(
+    record: Backup, runner: Runner, key: str = "", *, rule: bool = False
+) -> dict[str, Any]:
     """Remove a backup from the host that keeps it: its files, and any snapshot of it in
     the repository there (also of one that was cut off, or brought back from outside).
+    With `rule` (no person asked) a damaged repository keeps it: the answer says `held`.
     """
     if key:
         try:
-            await store_call(runner, "delete", key, workload=record.workload_id, backup=record.id)
-            return
+            return await store_call(
+                runner,
+                "delete",
+                key,
+                workload=record.workload_id,
+                backup=record.id,
+                **({"rule": True} if rule else {}),
+            )
         except Exception:
             if record.format == Format.RESTIC:
                 raise
@@ -500,6 +523,7 @@ async def delete(record: Backup, runner: Runner, key: str = "") -> None:
     await runner.run(
         [OPSTEND, "backup-delete"], input_data=(request + "\n").encode(), check=False, timeout=900
     )
+    return {}
 
 
 async def _fill(

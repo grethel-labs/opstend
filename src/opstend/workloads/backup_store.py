@@ -376,20 +376,29 @@ def close_backup(workload: str, backup: str) -> dict[str, Any]:
     return {"removed": False}
 
 
-def delete(restic: Local, workload: str, backup: str) -> dict[str, Any]:
+def delete(restic: Local, workload: str, backup: str, rule: bool = False) -> dict[str, Any]:
     """Delete a backup in any form: its folder and its snapshots, whose data restic then
-    removes as far as no other backup uses it.
+    removes as far as no other backup uses it. With `rule` (what is kept says so, no
+    person) nothing is deleted unless the repository passes its check (#1128).
     """
     with locked(workload):
+        if restic.exists():
+            restic("unlock", check=False)
+        if rule and restic.exists() and (why := offsite.unsound(restic)):
+            return {"deleted": False, "forgotten": 0, "held": why}
         deleted = transfer.delete_backup(workload, backup)
         forgotten = 0
         if restic.exists():
-            restic("unlock", check=False)
             ids = [str(s["id"]) for s in restic.tagged(workload, backup)]
             if ids:
-                restic("forget", *ids, "--prune")
+                try:
+                    restic("forget", *ids, "--prune")
+                except StoreError:
+                    # A damaged repository loses the snapshot and then fails to prune.
+                    if restic.tagged(workload, backup):
+                        raise
                 forgotten = len(ids)
-    return {"deleted": deleted, "forgotten": forgotten}
+    return {"deleted": deleted, "forgotten": forgotten, **({"held": None} if rule else {})}
 
 
 def purge(workload: str, volumes: list[str]) -> dict[str, Any]:
@@ -467,7 +476,7 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         )
     if operation == "open":
         return open_backup(restic, workload, backup)
-    return delete(restic, workload, backup)
+    return delete(restic, workload, backup, bool(request.get("rule")))
 
 
 def cli() -> int:

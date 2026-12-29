@@ -738,3 +738,23 @@ async def test_an_application_a_job_works_on_waits_for_the_next_round():
     assert old.asked and surveyed[("notes", "node-a")] == 0.0
     found = store.get("backup", "ffffffffffff")
     assert found["state"] == "found", "a time restic did not give is now"
+
+
+def test_the_rule_removes_nothing_from_a_damaged_repository_a_person_still_may(root, tmp_path):
+    restic = FakeRestic(tmp_path)
+    broken = [False]
+
+    def run(argv, env, **kw):
+        if argv[4] == "check" and broken[0]:
+            return subprocess.CompletedProcess(argv, 1, "", "Fatal: repository contains errors")
+        return restic(argv, env, **kw)
+
+    backup_store.handle(request("begin", OLDER), run)
+    write_backup(OLDER, {"a": b"x"})
+    backup_store.handle(request("commit", OLDER, volumes=[VOLUME]), run)
+    broken[0] = True
+    answer = backup_store.handle(request("delete", OLDER, rule=True), run)
+    assert answer["held"]["kind"] == "damaged" and answer["forgotten"] == 0
+    assert len(restic.snapshots) == 1
+    answer = backup_store.handle(request("delete", OLDER), run)
+    assert answer["forgotten"] == 1 and "held" not in answer and not restic.snapshots

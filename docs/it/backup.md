@@ -74,6 +74,26 @@ Serve il tuo intervento**. Eliminare un backup, a mano o perché è più vecchio
 si conserva, rimuove il suo snapshot e i dati che nessun altro backup usa. Il test di
 ripristino legge i dati del backup stesso.
 
+**Niente di vecchio viene rimosso finché un repository non supera il controllo.** Prima che
+OpsTend rimuova da sé vecchi backup, sull'host che li conserva o in un luogo di
+archiviazione, restic controlla il repository: la sua struttura e che i dati ci siano,
+senza rileggerli. In un repository danneggiato restic rimuoverebbe backup più vecchi, forse
+gli ultimi completi, e a quelli più recenti possono mancare dati anche se sono stati
+segnalati come riusciti. Quindi non viene rimosso nulla, e OpsTend lo dice finché un
+controllo non riesce: nella pagina dell'applicazione (host che conserva), sotto
+**Impostazioni → Storage** (luoghi di archiviazione) e con una notifica, di nuovo ogni
+settimana. Nel frattempo il repository occupa più spazio. Un repository solo in uso o non
+raggiungibile non è detto danneggiato; non viene rimosso nulla finché non è stato possibile
+controllarlo. Puoi sempre eliminare tu un backup. Il controllo richiede tempo quando l'archivio è lontano: via SFTP
+con 100 ms di andata e ritorno ha impiegato circa 110 secondi, qualunque sia la dimensione,
+all'incirca quanto la rimozione stessa.
+
+Se il repository sull'host che conserva è danneggiato, riparalo come descritto più sotto in
+*Una copia danneggiata*, oppure iniziane uno nuovo: sposta `.repository/` fuori dalla
+cartella dell'applicazione (vedi *Dove sono i file*), e il backup successivo ne crea uno
+nuovo. I backup di quello vecchio non si possono più ripristinare dalla pagina, quindi
+conserva la cartella finché quello nuovo non contiene ciò che ti serve.
+
 **Niente passa inosservato.** A ogni backup l'host che li conserva dice quali backup
 dell'applicazione tiene senza che una registrazione lì li nomini. Inoltre ogni macchina
 viene interpellata una volta al giorno e subito dopo l'avvio di OpsTend: anche una che non
@@ -301,7 +321,10 @@ sono interessate.
    ```
 
    A una copia riparata **manca** ciò che era danneggiato, e il controllo di OpsTend non se
-   ne accorge. Dopo aver ripristinato da essa, controlla che l'applicazione abbia tutti i dati.
+   ne accorge. Dopo aver ripristinato da essa, controlla che l'applicazione abbia tutti i dati. Quando
+   il repository supera di nuovo il controllo, le vecchie copie vengono di nuovo rimosse
+   come sempre, anche quelle più vecchie ancora complete. Copiale prima altrove se ti
+   servono.
 
 ## Dove si trovano i file
 

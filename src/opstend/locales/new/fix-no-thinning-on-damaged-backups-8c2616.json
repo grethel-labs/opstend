@@ -1,0 +1,74 @@
+{
+ "A copy of {name} in {place} was read back and is not what was stored. Nothing old of it is removed there, so it takes more and more room. Repair the repository and check that copy again: see “Kept sound” in the documentation of backups.": {
+  "de": "Eine Kopie von {name} in {place} wurde zurückgelesen und ist nicht das, was gespeichert wurde. Dort wird nichts Altes davon entfernt, deshalb belegt es immer mehr Platz. Repariere das Repository und prüfe diese Kopie erneut: siehe „Kept sound“ in der Dokumentation zu Sicherungen.",
+  "es": "Una copia de {name} en {place} se volvió a leer y no es lo que se guardó. Allí no se elimina nada antiguo de ella, así que ocupa cada vez más espacio. Repara el repositorio y vuelve a comprobar esa copia: consulta «Kept sound» en la documentación de las copias de seguridad.",
+  "fr": "Une copie de {name} dans {place} a été relue et ne correspond pas à ce qui a été enregistré. Rien d’ancien n’en est supprimé à cet endroit, elle occupe donc de plus en plus de place. Réparez le dépôt et vérifiez à nouveau cette copie : voir « Kept sound » dans la documentation des sauvegardes.",
+  "it": "Una copia di {name} in {place} è stata riletta e non è ciò che era stato salvato. Lì non viene rimosso nulla di vecchio, quindi occupa sempre più spazio. Ripara il repository e verifica di nuovo quella copia: vedi «Kept sound» nella documentazione dei backup."
+ },
+ "Its repository does not pass the check, so nothing old is removed.": {
+  "de": "Das Repository besteht die Prüfung nicht, deshalb wird nichts Altes entfernt.",
+  "es": "Su repositorio no supera la comprobación, así que no se elimina nada antiguo.",
+  "fr": "Son dépôt ne passe pas la vérification, rien d’ancien n’est donc supprimé.",
+  "it": "Il suo repository non supera la verifica, quindi non viene rimosso nulla di vecchio."
+ },
+ "Old backups in {place} are not cleared away": {
+  "de": "Alte Sicherungen in {place} werden nicht aufgeräumt",
+  "es": "Las copias antiguas en {place} no se eliminan",
+  "fr": "Les anciennes sauvegardes dans {place} ne sont pas supprimées",
+  "it": "Le vecchie copie in {place} non vengono rimosse"
+ },
+ "Old backups of {name} are not cleared away": {
+  "de": "Alte Sicherungen von {name} werden nicht aufgeräumt",
+  "es": "Las copias antiguas de {name} no se eliminan",
+  "fr": "Les anciennes sauvegardes de {name} ne sont pas supprimées",
+  "it": "Le vecchie copie di {name} non vengono rimosse"
+ },
+ "Old backups of {name} in {place} are not cleared away": {
+  "de": "Alte Sicherungen von {name} in {place} werden nicht aufgeräumt",
+  "es": "Las copias antiguas de {name} en {place} no se eliminan",
+  "fr": "Les anciennes sauvegardes de {name} dans {place} ne sont pas supprimées",
+  "it": "Le vecchie copie di {name} in {place} non vengono rimosse"
+ },
+ "The backup repository on the keeping host is damaged: this backup cannot be read back whole. Restore another backup, or bring one back from storage outside the fleet. restic said: {reason}": {
+  "de": "Das Backup-Repository auf dem aufbewahrenden Host ist beschädigt: diese Sicherung lässt sich nicht vollständig zurücklesen. Stelle eine andere Sicherung wieder her oder hole eine aus dem Speicher außerhalb der Flotte zurück. restic meldete: {reason}",
+  "es": "El repositorio de copias del host que las guarda está dañado: esta copia no se puede volver a leer entera. Restaura otra copia o recupera una del almacenamiento fuera de la flota. restic indicó: {reason}",
+  "fr": "Le dépôt de sauvegarde sur l’hôte qui les garde est endommagé : cette sauvegarde ne peut pas être relue en entier. Restaurez une autre sauvegarde ou récupérez-en une depuis le stockage hors de la flotte. restic a indiqué : {reason}",
+  "it": "Il repository dei backup sull'host che li conserva è danneggiato: questo backup non può essere riletto per intero. Ripristina un altro backup o recuperane uno dall'archivio esterno alla flotta. restic ha segnalato: {reason}"
+ },
+ "The check said: {reason}": {
+  "de": "Die Prüfung meldete: {reason}",
+  "es": "La comprobación indicó: {reason}",
+  "fr": "La vérification a indiqué : {reason}",
+  "it": "La verifica ha segnalato: {reason}"
+ },
+ "The repository in {place} could not be checked: it is in use or not reached. Nothing old is removed there until a check passes.": {
+  "de": "Das Repository in {place} konnte nicht geprüft werden: es wird gerade benutzt oder ist nicht erreichbar. Dort wird nichts Altes entfernt, bis eine Prüfung besteht.",
+  "es": "No se pudo comprobar el repositorio en {place}: está en uso o no se puede acceder a él. Allí no se elimina nada antiguo hasta que una comprobación tenga éxito.",
+  "fr": "Le dépôt dans {place} n’a pas pu être vérifié : il est utilisé ou injoignable. Rien d’ancien n’y est supprimé tant qu’une vérification n’a pas réussi.",
+  "it": "Impossibile verificare il repository in {place}: è in uso o non raggiungibile. Lì non viene rimosso nulla di vecchio finché una verifica non riesce."
+ },
+ "The repository in {place} does not pass the check. Nothing old is removed there, so it takes more and more room. Repair it or use another storage location: see “Kept sound” in the documentation of backups.": {
+  "de": "Das Repository in {place} besteht die Prüfung nicht. Dort wird nichts Altes entfernt, deshalb belegt es immer mehr Platz. Repariere es oder nutze einen anderen Speicherort: siehe „Kept sound“ in der Dokumentation zu Sicherungen.",
+  "es": "El repositorio en {place} no supera la comprobación. Allí no se elimina nada antiguo, así que ocupa cada vez más espacio. Repáralo o usa otro lugar de almacenamiento: consulta «Kept sound» en la documentación de las copias de seguridad.",
+  "fr": "Le dépôt dans {place} ne passe pas la vérification. Rien d’ancien n’y est supprimé, il occupe donc de plus en plus de place. Réparez-le ou utilisez un autre emplacement de stockage : voir « Kept sound » dans la documentation des sauvegardes.",
+  "it": "Il repository in {place} non supera la verifica. Lì non viene rimosso nulla di vecchio, quindi occupa sempre più spazio. Riparalo o usa un altro luogo di archiviazione: vedi «Kept sound» nella documentazione dei backup."
+ },
+ "The repository of {name} on the machine that keeps its backups could not be checked: it is in use or not reached. Nothing old is removed until a check passes.": {
+  "de": "Das Repository von {name} auf dem Rechner, der die Sicherungen aufbewahrt, konnte nicht geprüft werden: es wird gerade benutzt oder ist nicht erreichbar. Nichts Altes wird entfernt, bis eine Prüfung besteht.",
+  "es": "No se pudo comprobar el repositorio de {name} en la máquina que guarda sus copias: está en uso o no se puede acceder a él. No se elimina nada antiguo hasta que una comprobación tenga éxito.",
+  "fr": "Le dépôt de {name} sur la machine qui conserve ses sauvegardes n’a pas pu être vérifié : il est utilisé ou injoignable. Rien d’ancien n’est supprimé tant qu’une vérification n’a pas réussi.",
+  "it": "Impossibile verificare il repository di {name} sulla macchina che conserva i suoi backup: è in uso o non raggiungibile. Non viene rimosso nulla di vecchio finché una verifica non riesce."
+ },
+ "The repository of {name} on the machine that keeps its backups does not pass the check. Nothing old is removed by itself, so it takes more and more room. Repair it or start a new one: see “Kept sound” in the documentation of backups.": {
+  "de": "Das Repository von {name} auf dem Rechner, der die Sicherungen aufbewahrt, besteht die Prüfung nicht. Nichts Altes wird von selbst entfernt, deshalb belegt es immer mehr Platz. Repariere es oder beginne ein neues: siehe „Kept sound“ in der Dokumentation zu Sicherungen.",
+  "es": "El repositorio de {name} en la máquina que guarda sus copias no supera la comprobación. No se elimina nada antiguo por sí solo, así que ocupa cada vez más espacio. Repáralo o empieza uno nuevo: consulta «Kept sound» en la documentación de las copias de seguridad.",
+  "fr": "Le dépôt de {name} sur la machine qui conserve ses sauvegardes ne passe pas la vérification. Rien d’ancien n’est supprimé automatiquement, il occupe donc de plus en plus de place. Réparez-le ou créez-en un nouveau : voir « Kept sound » dans la documentation des sauvegardes.",
+  "it": "Il repository di {name} sulla macchina che conserva i suoi backup non supera la verifica. Non viene rimosso nulla di vecchio automaticamente, quindi occupa sempre più spazio. Riparalo o creane uno nuovo: vedi «Kept sound» nella documentazione dei backup."
+ },
+ "{said}. Its repository does not pass the check: it may be the last one from which everything can be restored": {
+  "de": "{said}. Das Repository besteht die Prüfung nicht: es kann die letzte sein, aus der sich alles wiederherstellen lässt",
+  "es": "{said}. Su repositorio no supera la comprobación: puede ser la última desde la que se puede restaurar todo",
+  "fr": "{said}. Son dépôt ne passe pas la vérification : il peut s’agir de la dernière à partir de laquelle tout peut être restauré",
+  "it": "{said}. Il suo repository non supera la verifica: potrebbe essere l’ultimo da cui si può ripristinare tutto"
+ }
+}
