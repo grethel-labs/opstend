@@ -2732,3 +2732,54 @@ async def test_the_preview_of_a_backup_says_that_it_will_not_fit():
     assert "6.0 GB" in await ops.room_preview("notes")
     _store, roomy = sized([], free=100 * 10**9)
     assert await roomy.room_preview("notes") == ""
+
+
+class Uploading(Reaching):
+    """A push that stays running until the location was asked about it often enough."""
+
+    def __init__(self, log, reached):
+        super().__init__(log)
+        self.reached, self.enough = list(reached), asyncio.Event()
+
+    async def run(self, argv, **kwargs):
+        op = json.loads(kwargs["input_data"])["op"] if argv[1:] == ["offsite"] else ""
+        if op == "push":
+            await self.enough.wait()
+        if op != "reach":
+            return await super().run(argv, **kwargs)
+        self.sent.append(json.loads(kwargs["input_data"]))
+        answer = self.reached.pop(0)
+        if not self.reached:
+            self.enough.set()
+        if answer == "old":  # a node that does not know the question yet
+            return Result(argv, 1, "", "unknown operation")
+        return Result(argv, 0, json.dumps({"reached": answer}) + "\n", "")
+
+
+async def _watched_push(reached):
+    _store, _record, ops, keeper = await storage_lab(a_location("l1"))
+    uploading = Uploading(keeper.log, reached)
+    ops.storage(ops.record(BID)).runner = uploading
+    ops.reach_every = 0.01
+    said = []
+
+    async def say(text):
+        said.append(str(text))
+
+    await asyncio.wait_for(ops.push_outside(BID, "l1", said=say), 5)
+    return said, uploading
+
+
+async def test_a_copy_says_that_its_location_does_not_answer():
+    said, keeper = await _watched_push([True, False, False, True, True])
+    assert len(said) >= 2
+    assert "Place l1" in said[0] and "not answered" in said[0] and "1 minute" in said[0]
+    assert "answers again" in said[-1]
+    asked = [r for r in keeper.sent if r["op"] == "reach"]
+    assert all(r["secrets"] == {} for r in asked), "no sign-in is attempted to ask"
+
+
+@pytest.mark.parametrize("answer", [True, None, "old"])
+async def test_a_copy_says_nothing_about_a_location_it_cannot_call_silent(answer):
+    said, _keeper = await _watched_push([answer, answer, answer])
+    assert said == []

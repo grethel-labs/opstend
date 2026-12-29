@@ -1141,3 +1141,43 @@ def test_the_state_copy_is_not_resent_and_a_failed_try_waits():
     held = Meta(**{copies.LATEST: newest, copies.OUTSIDE: {"l1": failed}})
     assert copies.unsent_outside(held, "l1", now + timedelta(minutes=5)) is None
     assert copies.unsent_outside(held, "l1", now + timedelta(minutes=11)) == "n2.opr"
+
+
+@pytest.mark.parametrize(
+    "target, asked",
+    [
+        ({"kind": "sftp", "host": "backup.example", "port": 2222}, ("backup.example", 2222)),
+        ({"kind": "sftp", "host": "backup.example"}, ("backup.example", 22)),
+        ({"kind": "s3", "endpoint": "https://s3.example"}, ("s3.example", 443)),
+        ({"kind": "webdav", "url": "http://dav.example/x"}, ("dav.example", 80)),
+        ({"kind": "rest", "url": "https://rest.example:8000/"}, ("rest.example", 8000)),
+        ({"kind": "internxt", "email": "me@example.com"}, None),
+    ],
+)
+@pytest.mark.parametrize("answers", [True, False])
+def test_asking_whether_a_location_answers_signs_in_nowhere(monkeypatch, target, asked, answers):
+    import contextlib
+    import socket
+
+    from opstend.workloads import offsite
+
+    tried = []
+
+    def connect(address, timeout=None):
+        tried.append(address)
+        if not answers:
+            raise TimeoutError
+        return contextlib.nullcontext()
+
+    def run(*_args, **_kwargs):
+        raise AssertionError("no program is run to ask")
+
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(socket, "create_connection", connect)
+    answer = offsite.handle({"op": "reach", "target": target, "secrets": {}}, run)
+    assert answer == {"reached": answers if asked else None}
+    assert tried == ([asked] if asked else [])
+    if asked and asked[1] in (80, 443, 8000):  # a proxy answers for these, not the server
+        monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+        assert offsite.handle({"op": "reach", "target": target}, run) == {"reached": None}

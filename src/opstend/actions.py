@@ -5367,7 +5367,9 @@ class LiveBackend:
             location_id = _location(self.store, p).id
             if p.get("state_only"):
                 return dict(await ops.push_outside(p["backup"], location_id, state_only=True))
-            return dict(await ops.push_outside(p["backup"], location_id))
+            job, progress = str(p.get("job") or ""), self.progress
+            said = partial(progress, job) if job and progress is not None else None
+            return dict(await ops.push_outside(p["backup"], location_id, said=said))
         if action == "workload.offsite_verify":
             return await ops.verify_outside(
                 p["backup"],

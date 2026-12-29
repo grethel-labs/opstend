@@ -24,7 +24,7 @@ from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
 from opstend.disaster import copies
-from opstend.i18n import joined, tr
+from opstend.i18n import joined, tr, trn
 from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
@@ -62,6 +62,7 @@ CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
 # or sign-in takes minutes); the web app waits much less (`api.storage.LANE_WAIT`).
 LANE_PATIENCE = 3600.0
 LANE_POLL = 2.0  # seconds between tries to take the lease of a location
+REACH_EVERY = 60.0  # seconds between asking whether a copy's location answers
 # The exclusive locations whose lease this task holds already: an operation inside
 # another (a test of every machine, a sign-in and its retry) does not take it twice.
 _HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
@@ -250,6 +251,7 @@ class BackupOps:
         # longer afterwards (`secretstore.starting`).
         self.secret_access = secret_access
         self.lane_patience = LANE_PATIENCE
+        self.reach_every = REACH_EVERY
 
     async def follow_secrets(self) -> None:
         if self.secret_access is not None:
@@ -1327,8 +1329,58 @@ class BackupOps:
             "copies": int(first.get("copies", 0)),
         }
 
+    @contextlib.asynccontextmanager
+    async def telling_silence(
+        self, runner: Any, loc: Location, said: Callable[[str], Awaitable[None]] | None
+    ) -> AsyncIterator[None]:
+        """While a long operation runs: `said` hears when the location stops answering,
+        for how long already, and when it answers again."""
+        if said is None:
+            yield
+            return
+        watching = asyncio.create_task(self._watch_location(runner, loc, said))
+        try:
+            yield
+        finally:
+            watching.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watching
+
+    async def _watch_location(
+        self, runner: Any, loc: Location, said: Callable[[str], Awaitable[None]]
+    ) -> None:
+        loop = asyncio.get_running_loop()
+        silent_since: float | None = None
+        body = outside.request("reach", locations.node_target(loc), {})
+        while True:
+            await asyncio.sleep(self.reach_every)
+            try:
+                reached = (await outside.call(runner, body, 60)).get("reached")
+                name = locations.shown_name(self.store, loc)
+                if reached is False:
+                    silent_since = silent_since or loop.time()
+                    minutes = max(1, int((loop.time() - silent_since) / 60))
+                    await said(
+                        trn(
+                            "{name} has not answered for {count} minute. The copy waits.",
+                            "{name} has not answered for {count} minutes. The copy waits.",
+                            count=minutes,
+                            name=name,
+                        )
+                    )
+                elif reached and silent_since is not None:
+                    silent_since = None
+                    await said(tr("{name} answers again. The copy goes on.", name=name))
+            except Exception as exc:  # telling is never what ends a copy
+                log.debug("could not ask whether %s answers: %s", loc.id, exc)
+
     async def push_outside(
-        self, backup_id: str, location_id: str, *, state_only: bool = False
+        self,
+        backup_id: str,
+        location_id: str,
+        *,
+        state_only: bool = False,
+        said: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Copy a backup to one storage location, from the node keeping it."""
         record = self.record(backup_id)
@@ -1355,8 +1407,10 @@ class BackupOps:
         copies_now = self._copies(record)
         try:
             # A backup in the repository that is not the newest is unpacked meanwhile.
-            async with backups.opened(
-                record, self.storage(record), await self.key(record.workload_id)
+            key = await self.key(record.workload_id)
+            async with (
+                backups.opened(record, self.storage(record), key),
+                self.telling_silence(runner, loc, said),
             ):
                 done = await self.storage_call(
                     runner,
