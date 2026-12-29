@@ -94,6 +94,7 @@ OPSTEND_COMMANDS = (
     "openbao-rights",
     "memory-facts",  # reads only: who holds the memory of the host
     "memory-guard-apply",  # JSON on stdin, checked there
+    "storage-facts",  # reads only: how the disks of the host are divided
 )
 
 # OpsTend's Proxmox API token names (onboarding.proxmox.TOKEN_NAMES; the agent stays free

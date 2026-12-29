@@ -60,6 +60,7 @@ from opstend.api import (
     emergency_api,
     entry_api,
     guide_api,
+    host_storage_api,
     memory_api,
     model_service_api,
     network_sources_api,
@@ -1239,6 +1240,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     # Before `/api/hosts/{host_id:path}`, which would answer for its longer addresses too.
     containers_api.routes(app, rt, viewer, operator, admin)
     memory_api.routes(app, rt, viewer)
+    host_storage_api.routes(app, rt, viewer)
 
     @app.get("/api/hosts")
     async def hosts(_: Session = Depends(viewer)) -> list[dict[str, Any]]:
