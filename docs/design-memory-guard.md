@@ -297,7 +297,11 @@ and does not design it a second time:
   Built without `-N`: Debian's earlyoom runs as a dynamic user and could not write such a
   file. `memory-facts` reads the kernel's lines from the kernel journal and earlyoom's from its
   unit; the ranker keeps a small list of what could be ended next, so an event can say what it
-  belonged to;
+  belonged to. earlyoom's line also carries the command line, unchanged (a line break in it
+  starts another entry of the unit), so a name is taken only where that list has the process
+  under the same number and name. The controller asks only for events since it last heard
+  (`memory-facts --events`, no process is read), and tells about one cause at most once in
+  six hours;
 - the **link** from a stopped guest or application to that event, so that "the Directory does
   not answer" can name it as the cause;
 - **start again by itself** as a setting per class (#568 point 3): off by default, on by

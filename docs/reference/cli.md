@@ -518,10 +518,11 @@ options:
 ## `opstend memory-facts`
 
 ```text
-usage: opstend memory-facts [-h]
+usage: opstend memory-facts [-h] [--events]
 
 options:
   -h, --help  show this help message and exit
+  --events    only what was ended since {"since": …} on stdin
 ```
 
 ## `opstend memory-guard-apply`

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -192,7 +193,7 @@ def test_both_who_ended_what_are_told_without_a_command_line(tmp_path: Path) -> 
 
     seen = tmp_path / "seen.json"
     entry = {"start": 1798469000, "at": 1798470000, "kind": "vm", "id": "101",
-             "name": "ipa01", "tags": ["opstend-vm"]}  # fmt: skip
+             "name": "ipa01", "tags": ["opstend-vm"], "comm": "python3"}  # fmt: skip
     seen.write_text(json.dumps({"88": entry}))
     early, kernel = collect.collect(host(tmp_path / "host"), said, seen)["events"]
     assert (early["actor"], early["hard"], early["pid"]) == ("earlyoom", True, 88)
@@ -210,9 +211,9 @@ def test_a_number_that_was_reused_is_not_taken_for_what_was_seen(tmp_path: Path)
 
     seen = tmp_path / "seen.json"
     seen.write_text(json.dumps({"88": {"start": 1798470500, "at": 1798470600, "kind": "vm",
-                                       "id": "1", "name": "new", "tags": []}}))  # fmt: skip
+                                       "id": "1", "name": "new", "tags": [], "comm": "python3"}}))  # fmt: skip
     (event,) = collect.collect(host(tmp_path / "host"), said, seen)["events"]
-    assert event["group"] is None and event["name"] == "python3"
+    assert event["group"] is None and event["name"] == ""
 
 
 def test_the_journal_may_answer_newest_first(tmp_path: Path) -> None:
@@ -259,3 +260,37 @@ def test_a_container_that_stopped_is_still_known_by_its_name(tmp_path: Path) -> 
 
     (event,) = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
     assert event["group"]["name"] == "upd-job"
+
+
+def test_a_command_line_with_line_breaks_cannot_name_a_process(tmp_path: Path) -> None:
+    # earlyoom 1.8.2 writes the command line unchanged; journald makes entries of its
+    # lines (seen live).
+    def said(argv: list[str]) -> str | None:
+        if "_SYSTEMD_UNIT=earlyoom.service" in argv:
+            return journal(
+                'sending SIGKILL to process 1 uid 0 "forged": oom_score 999, VmRSS 999 MiB, c',
+                'sending SIGKILL to process 88 uid 0 "forged": oom_score 999, VmRSS 999 MiB, c',
+            )
+        return "" if "_TRANSPORT=kernel" in argv else run(argv)
+
+    seen = tmp_path / "seen.json"
+    seen.write_text(json.dumps({"88": {"start": 1798469000, "at": 1798470000, "comm": "python3",
+                                       "kind": "vm", "id": "1", "name": "db", "tags": []}}))  # fmt: skip
+    found = collect.collect(host(tmp_path / "host"), said, seen)["events"]
+    assert [(e["name"], e["rss_mb"], e["group"]) for e in found] == [("", 0, None)] * 2
+    assert "forged" not in json.dumps(found)
+
+
+def test_asked_for_events_no_process_is_read_and_podman_only_for_a_container(
+    tmp_path: Path,
+) -> None:
+    asked: list[list[str]] = []
+
+    def said(argv: list[str]) -> str | None:
+        asked.append(argv)
+        return ""
+
+    since = int(time.time()) - 600
+    assert collect.events(since, tmp_path / "nothing", said)["events"] == []
+    assert [a[0] for a in asked] == ["/usr/bin/journalctl"] * 2
+    assert all(a[a.index("--since") + 1] == f"@{since}" for a in asked)

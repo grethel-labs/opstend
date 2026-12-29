@@ -246,8 +246,7 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
                     wanted = BASE
             wanted_of[cgroup] = wanted
         wanted = wanted_of[cgroup]
-        if cgroup in groups:
-            alive.append((folder, groups[cgroup]))
+        alive.append((folder, groups.get(cgroup, {})))
         pids.add(folder.name)
         cgroups.add(cgroup)
         if wanted is None:
@@ -296,7 +295,8 @@ def _keep_seen(path: Path, root: Path, alive: list[tuple[Path, dict[str, Any]]])
         if score.isdigit() and started.isdigit():
             scored.append((int(score), folder.name, int(started), group))
     for _, pid, ticks, group in sorted(scored, key=lambda s: -s[0])[:SEEN_MOST]:
-        kept[pid] = {"start": int(booted + ticks / tick), "at": now, **group}
+        comm = _read(root / f"proc/{pid}/comm").strip()[:60]
+        kept[pid] = {"start": int(booted + ticks / tick), "at": now, "comm": comm, **group}
     kept = dict(sorted(kept.items(), key=lambda e: -e[1]["at"])[: SEEN_MOST * 2])
     part = path.with_suffix(".part")
     with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:

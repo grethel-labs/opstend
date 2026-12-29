@@ -382,9 +382,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="STEP",
         help="a step of the host's own timers (work, poll, deadline, sweep) and the move's id",
     )
-    sub.add_parser(
+    facts = sub.add_parser(
         "memory-facts",
         help="say who holds the memory of this host (reads only; root)",
+    )
+    facts.add_argument(
+        "--events", action="store_true", help='only what was ended since {"since": …} on stdin'
     )
     guard = sub.add_parser(
         "memory-guard-apply",
@@ -757,7 +760,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "memory-facts":
         from opstend.memory_guard import collect
 
-        return collect.cli()
+        return collect.cli(args.events)
     if args.command == "directory-serve":
         from opstend import directory_serve
 

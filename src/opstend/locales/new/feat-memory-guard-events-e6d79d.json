@@ -1,4 +1,10 @@
 {
+ "A process that is not known": {
+  "de": "Ein nicht bekannter Prozess",
+  "es": "Un proceso desconocido",
+  "fr": "Un processus inconnu",
+  "it": "Un processo non noto"
+ },
  "Ended at its own memory limit on {host}, {time}.": {
   "de": "An der eigenen Speichergrenze beendet auf {host}, {time}.",
   "es": "Terminado en su propio límite de memoria en {host}, {time}.",
@@ -16,6 +22,12 @@
   "es": "Ver la memoria de {host}",
   "fr": "Voir la mémoire de {host}",
   "it": "Guardare la memoria di {host}"
+ },
+ "{count} more since the last message about it": {
+  "de": "{count} weitere seit der letzten Meldung dazu",
+  "es": "{count} más desde el último aviso al respecto",
+  "fr": "{count} de plus depuis le dernier message à ce sujet",
+  "it": "{count} in più dall’ultimo messaggio al riguardo"
  },
  "{count} process was ended for lack of memory on {host}": {
   "de": "Auf {host} wurde {count} Prozess wegen Speichermangel beendet",

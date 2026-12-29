@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
 from opstend.memory_guard import classes
+from opstend.memory_guard import events as memory_events
 from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.memory_guard.job import SWITCHED
 from opstend.workloads.backups import SANDBOX
@@ -105,4 +106,5 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         fleet = classes.known(
             rt.store.list("workload"), rt.store.list(SANDBOX), rt.store.list("node")
         )
-        return classes.view(facts, fleet)
+        events = memory_events.named(rt.store, host_id, facts["events"])
+        return classes.view({**facts, "events": events}, fleet)
