@@ -5,12 +5,6 @@
   "fr": "La mémoire graphique en prend {size} Go.",
   "it": "La memoria grafica ne occupa {size} GB."
  },
- "Holding the most: {list}.": {
-  "de": "Am meisten belegen: {list}.",
-  "es": "Lo que más ocupa: {list}.",
-  "fr": "Les plus gourmands : {list}.",
-  "it": "Occupano di più: {list}."
- },
  "How much graphics memory takes of it is not recorded.": {
   "de": "Wie viel davon Grafikspeicher belegt, ist nicht erfasst.",
   "es": "No consta cuánta ocupa la memoria gráfica.",
@@ -58,6 +52,12 @@
   "es": "No consta qué la ocupa.",
   "fr": "Ce qui l’occupe n’est pas relevé.",
   "it": "Non risulta che cosa la occupi."
+ },
+ "When this message began, these held the most: {list}.": {
+  "de": "Als diese Meldung begann, belegten am meisten: {list}.",
+  "es": "Al empezar este aviso, lo que más ocupaba era: {list}.",
+  "fr": "Au début de ce message, les plus gourmands étaient : {list}.",
+  "it": "All’inizio di questo avviso occupavano di più: {list}."
  },
  "{host} has stayed short of memory: {left} GB of {total} GB were available.": {
   "de": "Auf {host} ist der Speicher anhaltend knapp: {left} GB von {total} GB waren verfügbar.",

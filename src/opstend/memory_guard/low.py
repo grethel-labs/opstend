@@ -7,7 +7,7 @@ only when there is something to say. Nothing on it is changed.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime
 from typing import Any
 
@@ -15,6 +15,7 @@ from opstend import i18n
 from opstend.core.models import Guest, GuestState, Host
 from opstend.core.policy import Category
 from opstend.i18n import joined, tr
+from opstend.state import Fleet
 
 KIND = "memory_low"
 AFTER = 300.0  # seconds below the level before it is said: builds and backups peak
@@ -52,9 +53,14 @@ def _largest(facts: dict[str, Any]) -> list[dict[str, Any]]:
 async def watch(store: Any, write: Write, ask: Ask, now: datetime) -> None:
     """One look at every host; writes only when a shortage begins, is said or ends."""
     at = now.timestamp()
-    for stored in store.list("host"):
-        host = Host.model_validate(stored)
+    hosts = Fleet(store).hosts()
+    for gone in {d["id"] for d in store.list(KIND)} - {h.id for h in hosts}:
+        await write({"op": "delete", "kind": KIND, "id": gone})
+    for host in hosts:
         if (read := _available(host, now)) is None:
+            # A host that says nothing is not shown to stay short.
+            if store.get(KIND, host.id):
+                await write({"op": "delete", "kind": KIND, "id": host.id})
             continue
         total, available = read
         level, urgent = levels(total)
@@ -99,13 +105,14 @@ def _gb(mb: int) -> Any:
     return i18n.tenths(round(mb / 1024, 1))
 
 
-def promised(store: Any, host_id: str) -> dict[str, int] | None:
-    """What the VMs and containers of a host that run, or start with it, may take at most
-    and are held at least. None where no guest says."""
+def promised(guests: Iterable[Guest]) -> dict[str, int] | None:
+    """What the VMs and containers that run, or start with their host, may take at most
+    and are held at least. None where no guest says. `guests`: those of one machine, as
+    the fleet shows them."""
     counted = [
         g
-        for d in store.where("guest", "host_id", host_id)
-        if (g := Guest.model_validate(d)).memory_min_mb is not None
+        for g in guests
+        if g.memory_min_mb is not None
         and not g.template
         and (g.state != GuestState.STOPPED or g.onboot)
     ]
@@ -146,7 +153,7 @@ def _short(doc: dict[str, Any]) -> dict[str, Any]:
             )
             for g in doc["largest"]
         )
-        said.append(tr("Holding the most: {list}.", list=holders))
+        said.append(tr("When this message began, these held the most: {list}.", list=holders))
     if doc["gtt_mb"]:
         said.append(tr("Graphics memory takes {size} GB of it.", size=_gb(doc["gtt_mb"])))
     elif doc["gtt_unknown"]:
@@ -168,10 +175,14 @@ def _short(doc: dict[str, Any]) -> dict[str, Any]:
 def wanted(store: Any) -> list[dict[str, Any]]:
     """The notices that stand right now, for *Needs you*."""
     out = [_short(d) for d in store.list(KIND) if d.get("told")]
-    for stored in store.list("host"):
-        host = Host.model_validate(stored)
+    # A Proxmox server with an agent is one machine: its guests are under its one id.
+    fleet = Fleet(store)
+    on: dict[str, list[Guest]] = {}
+    for g in fleet.guests():
+        on.setdefault(g.host_id, []).append(g)
+    for host in fleet.hosts():
         total = host.capacity.memory_mb
-        found = promised(store, host.id) if total else None
+        found = promised(on.get(host.id, [])) if total else None
         if found is None or found["least_mb"] <= total:
             continue
         out.append(_item(

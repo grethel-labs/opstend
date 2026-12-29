@@ -126,5 +126,6 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             **classes.view(facts, fleet),
             "ceiling_mb": (switched or {}).get("ceiling_mb"),
             # The demo's guests say no minimum: its facts hold one.
-            "promised": facts.get("promised") or memory_low.promised(rt.store, host_id),
+            "promised": facts.get("promised")
+            or memory_low.promised(g for g in rt.fleet().guests() if g.host_id == host_id),
         }

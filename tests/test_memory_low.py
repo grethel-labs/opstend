@@ -22,6 +22,7 @@ from opstend.core.models import (
 )
 from opstend.core.store import Store
 from opstend.memory_guard import low
+from opstend.state import Fleet
 
 HOST = "linux:a"
 GB = 1024
@@ -137,8 +138,9 @@ async def test_what_is_read_too_long_ago_says_nothing():
 
 
 def guest(store: Store, vmid: int, max_gb: int, min_gb: int | None, **more: Any) -> None:
+    host_id = more.pop("host_id", HOST)
     g = Guest(
-        id=f"pve:home:{vmid}", host_id=HOST, kind=GuestKind.VM, native_id=str(vmid),
+        id=f"pve:home:{vmid}", host_id=host_id, kind=GuestKind.VM, native_id=str(vmid),
         name=f"vm{vmid}", capacity=Resources(memory_mb=max_gb * GB),
         memory_min_mb=None if min_gb is None else min_gb * GB,
         **{"state": GuestState.RUNNING, **more},
@@ -155,7 +157,11 @@ def test_guests_are_counted_by_what_they_are_held_not_by_their_limit():
     guest(store, 4, 64, 64, template=True)
     guest(store, 5, 64, None)
 
-    assert low.promised(store, HOST) == {"most_mb": 96 * GB, "least_mb": 32 * GB, "guests": 2}
+    assert low.promised(Fleet(store).guests()) == {
+        "most_mb": 96 * GB,
+        "least_mb": 32 * GB,
+        "guests": 2,
+    }
     assert low.wanted(store) == [], "more than it has at most is how ballooning works"
 
     guest(store, 6, 40, 40, state=GuestState.STOPPED, onboot=True)
@@ -176,3 +182,33 @@ def test_guests_are_counted_by_what_they_are_held_not_by_their_limit():
 )
 def test_what_a_guest_is_held_at_least(kind, config, least):
     assert proxmox.held_mb(kind, config, 8192) == least
+
+
+def test_a_proxmox_server_with_an_agent_is_one_machine():
+    store = Store()
+    machine(store, 64, 30)
+    node = "pve:home:node:ada"
+    proxmox_side = Host(
+        id=node, name="ada", platform=Platform.PROXMOX, address="192.0.2.1", cluster="home",
+        capacity=Resources(memory_mb=64 * GB), observed=Observed(source="proxmox-api"),
+    )  # fmt: skip
+    store.put("host", node, proxmox_side)
+    guest(store, 1, 80, 80, host_id=node)
+
+    on_the_page = [g for g in Fleet(store).guests() if g.host_id == HOST]
+    assert low.promised(on_the_page) == {"most_mb": 80 * GB, "least_mb": 80 * GB, "guests": 1}
+    [said] = low.wanted(store)
+    assert said["target"] == HOST
+
+
+async def test_a_host_that_is_gone_or_silent_has_no_shortage_any_more():
+    for gone in (True, False):
+        store = Store()
+        w = Watch(store, facts(1))
+        assert await w.at(0, 128, 1)
+        if gone:
+            store.delete("host", HOST)
+        else:
+            machine(store, 128, 1, at=w.start - timedelta(hours=1))
+        await low.watch(store, w.write, w.ask, w.start + timedelta(minutes=1))
+        assert low.wanted(store) == []
