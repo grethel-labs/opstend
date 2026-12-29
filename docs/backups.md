@@ -72,6 +72,23 @@ fails the backup, which then shows under **Operations → needs you**. Deleting 
 by hand or because it is older than what is kept, removes its snapshot and the data no
 other backup uses. The restore test reads the backup's data itself.
 
+**Nothing old goes while a repository does not pass the check.** Before OpsTend removes
+old backups by itself, on the keeping host or in a storage location, restic checks the
+repository: its structure and that the data is there, without reading the data back. In a
+damaged repository restic would remove older backups, perhaps the last whole ones, and
+newer ones may miss data although they were reported as saved. So nothing is removed, and
+OpsTend says so until a check passes: on the application's page (keeping host), under
+**Settings → Storage** (storage locations) and as a notification, again each week. The
+repository takes more room in the meantime. A repository that is only in use or out of
+reach is not called damaged; nothing is removed until it could be checked. You can still
+delete a backup yourself.
+
+If the repository on the keeping host is damaged, repair it as described under *A damaged
+copy* below, or start a new one: move `.repository/` in the application's folder (see
+*Where the files are*) aside, and the next backup creates a new one. The backups in the
+old one can then no longer be restored from the page, so keep the folder until the new one
+holds what you need.
+
 **Nothing is left unseen.** With every backup the keeping host says which backups of the
 application it holds that no record there names. Every machine is also asked once a day,
 and right after OpsTend starts: also one that keeps no new backups any more, for example
@@ -276,7 +293,9 @@ there may still be fine, and other storage locations are not affected.
    ```
 
    A repaired copy **lacks** what was damaged, and OpsTend's check does not notice that.
-   Check after restoring from it that the application has all its data.
+   Check after restoring from it that the application has all its data. Once the
+   repository passes the check again, old copies are cleared away again as usual, also
+   older ones that are still whole. Copy those elsewhere first if you need them.
 
 ## Where the files are
 

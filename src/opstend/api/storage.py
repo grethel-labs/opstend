@@ -16,7 +16,7 @@ from opstend.api.confirm import confirm as confirm_identity
 from opstend.api.users import Confirmed
 from opstend.core.models import Model
 from opstend.i18n import said, tr
-from opstend.workloads import locations
+from opstend.workloads import locations, thinning
 from opstend.workloads.backups import KIND, data_volumes, good_record
 from opstend.workloads.models import Environment, Workload
 
@@ -166,6 +166,8 @@ def routes(
             "locations": [shown(loc) for loc in found],
             "rules": {"backup_targets": [t.model_dump() for t in rules.backup_targets]},
             "applications": rows,
+            # Where old copies are not cleared away (workloads.thinning).
+            "held": [s.shown() for s in thinning.told(rt.store) if s.location],
         }
 
     def location_or_404(location_id: str) -> locations.Location:

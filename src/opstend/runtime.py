@@ -3181,6 +3181,7 @@ class Runtime:
             self._review_items(lang, channel.scheduled_updates),
         )
         items += notify.sandbox_items(self._ended(), lang, now)
+        items += notify.thinning_items(self.store, lang, now)
         items += memory_events.messages(self.store, partial(name_of, self.store), lang, now)
         asked = self.store.list(agreements.KIND)
         whose = {  # the question goes to the account that has the name, no other

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { HeldBack, type Held } from "./HeldBack";
 import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone, Waits } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 import "../shop/shop.css";
@@ -21,7 +22,7 @@ type Backup = {
   /** `partial`: taken of data a cut-off job left half written. `before_cut`: the one to restore after such a job. */
   partial?: boolean; before_cut?: boolean;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; backups: Backup[] };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -122,6 +123,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
         {data.same_host && <div className="banner warn small">{data.other_host_away
           ? t("The other host cannot take a backup right now, so backups stay on the same machine. They do not survive its loss.")
           : t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
+        <HeldBack id={`${base}/held`} held={data.held} />
         {canAct && (
           <div className="app-rule">
             <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ enabled })} />

@@ -77,6 +77,24 @@ necesita**. Borrar una copia, a mano o porque es más antigua de lo que se conse
 elimina su instantánea y los datos que ninguna otra copia usa. La prueba de restauración
 lee los datos de la propia copia.
 
+**No se elimina nada antiguo mientras un repositorio no supere la comprobación.** Antes de
+que OpsTend elimine por sí mismo copias antiguas, en el host que las guarda o en un lugar de
+almacenamiento, restic comprueba el repositorio: su estructura y que los datos estén, sin
+volver a leerlos. En un repositorio dañado restic eliminaría copias más antiguas, quizá las
+últimas completas, y a las más recientes les pueden faltar datos aunque se indicaran como
+guardadas. Así que no se elimina nada, y OpsTend lo dice hasta que una comprobación tenga
+éxito: en la página de la aplicación (host que guarda), en **Ajustes → Almacenamiento**
+(lugares de almacenamiento) y con una notificación, de nuevo cada semana. Mientras tanto el
+repositorio ocupa más sitio. Un repositorio que solo está en uso o no responde no se llama
+dañado; no se elimina nada hasta que se haya podido comprobar. Tú puedes seguir borrando
+una copia.
+
+Si el repositorio del host que guarda está dañado, repáralo como se describe más abajo en
+*Una copia dañada*, o empieza uno nuevo: aparta `.repository/` de la carpeta de la
+aplicación (ver *Dónde están los archivos*), y la siguiente copia crea uno nuevo. Las copias
+del antiguo ya no se pueden restaurar desde la página, así que conserva la carpeta hasta que
+el nuevo tenga lo que necesitas.
+
 **Nada pasa desapercibido.** Con cada copia, el host que las guarda dice qué copias de la
 aplicación tiene sin que ningún registro allí las nombre. Además, cada máquina recibe la
 pregunta una vez al día y justo después de que OpsTend arranque: también una que ya no
@@ -301,7 +319,10 @@ afectada; otras copias de allí pueden seguir bien, y los demás lugares no se v
    ```
 
    A una copia reparada le **falta** lo que estaba dañado, y la comprobación de OpsTend no
-   lo nota. Después de restaurar desde ella, comprueba que la aplicación tiene todos sus datos.
+   lo nota. Después de restaurar desde ella, comprueba que la aplicación tiene todos sus datos. Cuando
+   el repositorio vuelve a superar la comprobación, las copias antiguas se eliminan otra vez
+   como siempre, también las anteriores que aún están completas. Cópialas antes a otro sitio
+   si las necesitas.
 
 ## Dónde están los archivos
 

@@ -5,6 +5,7 @@ import { ApiError } from "../../api";
 import { useSession, useT } from "../../lib";
 import { Note } from "../../components/Note";
 import "./storage.css";
+import type { Held } from "../../components/HeldBack";
 
 export type Kind = "s3" | "sftp" | "webdav" | "internxt" | "rclone" | "rest";
 export type Target = {
@@ -39,6 +40,7 @@ export type Location = {
 export type BackupTarget = { location: string; keep: Keep };
 export type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string } };
 export type State = {
+  held?: Held[];
   locations: Location[];
   rules: { backup_targets: BackupTarget[] };
   applications: { workload: string; name: string; backup: string | null; copies: Record<string, CopyState> }[];

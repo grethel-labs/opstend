@@ -38,6 +38,7 @@ from opstend.workloads import (
     manager,
     outside,
     requirements,
+    thinning,
     transfer,
     updates,
     upstream,
@@ -241,6 +242,10 @@ def tight_room_text(fit: backup_room.Room, host: str) -> str:
         need=_size(fit.likely),
         free=_size(fit.free),
     )
+
+
+class _Held(RuntimeError):
+    """Nothing old is removed: the repository does not pass its check."""
 
 
 class BackupOps:
@@ -842,15 +847,19 @@ class BackupOps:
         held = kept.held_backups(self.store, w.id)  # a person's, not the rule's to take
         records = [b for b in self.records(w.id) if b.id not in held]
         for old in backups.expired(records, w.backup.keep):
-            await self.discard(old.id)
+            if await self.discard(old.id):
+                break  # a damaged repository: one look at it is enough
 
-    async def discard(self, backup_id: str) -> None:
+    async def discard(self, backup_id: str) -> bool:
         """Clear a backup away by itself: one that a job reads, or whose node is away,
-        stays for now and goes with a later clearing."""
+        stays for now and goes with a later clearing. Whether it stays because its
+        repository does not pass the check."""
         try:
-            await self.delete(backup_id)
+            await self.delete(backup_id, by_rule=True)
         except RuntimeError as exc:
             log.info("backup %s stays for now: %s", backup_id, exc)
+            return isinstance(exc, _Held)
+        return False
 
     def _reader(self, backup_id: str) -> Job | None:
         """A job not yet ended that reads from this backup. The jobs are part of the
@@ -864,7 +873,7 @@ class BackupOps:
                 return Job.model_validate(doc)
         return None
 
-    async def delete(self, backup_id: str) -> None:
+    async def delete(self, backup_id: str, *, by_rule: bool = False) -> None:
         """The one way a recorded backup is removed (its application's removal with
         data aside): never while a job reads from it."""
         record = self.record(backup_id)
@@ -877,7 +886,14 @@ class BackupOps:
             )
         if record.state != "failed":
             key = await self.key(record.workload_id)
-            await backups.delete(record, self.storage(record).runner, key)
+            done = await backups.delete(record, self.storage(record).runner, key, rule=by_rule)
+            if "held" in done:
+                why = done["held"]
+                await thinning.note(self.write, self.store, "", record.workload_id, why)
+                if why:
+                    raise _Held(
+                        tr("Its repository does not pass the check, so nothing old is removed.")
+                    )
         await self.write({"op": "delete", "kind": KIND, "id": record.id})
 
     async def rehearse(
@@ -1481,15 +1497,33 @@ class BackupOps:
         record.outside = {**copies_now, loc.id: copied}
         await self.save(record)
         if not loc.append_only:  # the server of an append-only location keeps what it wants
-            keep = self._keep(loc).model_dump()
-            try:
-                await self.storage_call(
-                    runner, loc, "forget", workload=record.workload_id, keep=keep
-                )
-            except RuntimeError as exc:  # the copy is there; thinning out can wait
-                log.warning("old copies of %s stay for now: %s", record.workload_id, exc)
+            await self._thin_outside(runner, loc, record.workload_id)
         await self.state_outside(runner, loc)
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
+
+    async def _thin_outside(self, runner: Any, loc: Location, workload_id: str) -> None:
+        """Clear older copies of an application at a location away, unless a copy there
+        was read back and is not what was stored, or its check fails there."""
+        for record in self.records(workload_id):
+            failed = self._copies(record).get(loc.id, {}).get("verify_failed") or {}
+            if failed.get("damaged"):
+                why = {"kind": "copy", "reason": str(failed.get("error", ""))}
+                await thinning.note(self.write, self.store, loc.id, workload_id, why)
+                return
+        try:
+            done = await self.storage_call(
+                runner,
+                loc,
+                "forget",
+                workload=workload_id,
+                keep=self._keep(loc).model_dump(),
+                held=thinning.held(self.store, loc.id),
+            )
+        except RuntimeError as exc:  # the copy is there; thinning out can wait
+            log.warning("old copies of %s stay for now: %s", workload_id, exc)
+            return
+        if "held" in done:
+            await thinning.note(self.write, self.store, loc.id, workload_id, done["held"])
 
     async def state_outside(self, runner: Any, loc: Location) -> None:
         """OpsTend's own newest copy goes along to the location, from the same machine
@@ -1506,8 +1540,16 @@ class BackupOps:
                 return
             try:
                 done = await self.storage_call(
-                    runner, loc, "state", name=newest, thin=not loc.append_only, create=False
+                    runner,
+                    loc,
+                    "state",
+                    name=newest,
+                    thin=not loc.append_only,
+                    create=False,
+                    held=thinning.held(self.store, loc.id),
                 )
+                if "held" in done:
+                    await thinning.note(self.write, self.store, loc.id, "", done["held"])
                 result = {
                     "state": "copied",
                     "name": newest,

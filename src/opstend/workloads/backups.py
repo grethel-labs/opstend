@@ -483,14 +483,23 @@ def stood_said(record: Backup) -> str:
     )
 
 
-async def delete(record: Backup, runner: Runner, key: str = "") -> None:
+async def delete(
+    record: Backup, runner: Runner, key: str = "", *, rule: bool = False
+) -> dict[str, Any]:
     """Remove a backup from the host that keeps it: its files, and any snapshot of it in
     the repository there (also of one that was cut off, or brought back from outside).
+    With `rule` (no person asked) a damaged repository keeps it: the answer says `held`.
     """
     if key:
         try:
-            await store_call(runner, "delete", key, workload=record.workload_id, backup=record.id)
-            return
+            return await store_call(
+                runner,
+                "delete",
+                key,
+                workload=record.workload_id,
+                backup=record.id,
+                **({"rule": True} if rule else {}),
+            )
         except Exception:
             if record.format == Format.RESTIC:
                 raise
@@ -500,6 +509,7 @@ async def delete(record: Backup, runner: Runner, key: str = "") -> None:
     await runner.run(
         [OPSTEND, "backup-delete"], input_data=(request + "\n").encode(), check=False, timeout=900
     )
+    return {}
 
 
 async def _fill(
