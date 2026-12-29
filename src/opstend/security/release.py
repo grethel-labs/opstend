@@ -40,7 +40,7 @@ import httpx
 
 from opstend import __version__
 from opstend.core.models import Finding
-from opstend.i18n import said, tr
+from opstend.i18n import joined, said, tr
 from opstend.security import advisories, scanner
 from opstend.updates import selfupdate
 
@@ -58,6 +58,7 @@ ASK_SECONDS = 10.0  # per node, the whole exchange
 MAX_ANSWER = 256 * 1024
 MAX_PACKAGES = 2000
 MAX_NAMED = 20  # differing packages named per node
+MAX_SHOWN = 5  # in the finding's text; more when more nodes differ
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
 PACKAGE_VERSION = re.compile(r"[A-Za-z0-9.+!_~:-]{1,64}")
 
@@ -162,10 +163,16 @@ async def _ask(rt: Any, node_id: str, url: str) -> Inventory | None:
         async with asyncio.timeout(ASK_SECONDS):
             async with (
                 _client(rt, node_id) as client,
-                client.stream("GET", f"{url}{PACKAGES}") as resp,
+                # Not compressed: the size limit holds for what is read, so a small
+                # answer cannot unpack into a large one.
+                client.stream(
+                    "GET", f"{url}{PACKAGES}", headers={"accept-encoding": "identity"}
+                ) as resp,
             ):
                 resp.raise_for_status()
                 data = b""
+                if resp.headers.get("content-encoding", "identity") != "identity":
+                    return None
                 async for chunk in resp.aiter_bytes():
                     data += chunk
                     if len(data) > MAX_ANSWER:
@@ -194,6 +201,17 @@ async def inventories(rt: Any, nodes: list[dict[str, Any]]) -> dict[str, Invento
     ]
     answers = await asyncio.gather(*(_ask(rt, i, peers[i]) for i in ask))
     return found | {i: a for i, a in zip(ask, answers, strict=True) if a}
+
+
+def shown_differences(lines: list[str]) -> list[str]:
+    """Which "node: package" lines the finding names: the first of every node, then
+    further ones up to `MAX_SHOWN`."""
+    firsts: dict[str, str] = {}
+    for line in lines:
+        firsts.setdefault(line.split(":", 1)[0], line)
+    rest = [line for line in lines if line not in firsts.values()]
+    named = {*firsts.values(), *rest[: max(0, MAX_SHOWN - len(firsts))]}
+    return [line for line in lines if line in named]
 
 
 def differences(sbom: dict[str, Any], have: dict[str, str]) -> list[str]:
@@ -303,7 +321,7 @@ async def check(
             found = advisories.findings(report, tgt)
             where = tr("Running on: {nodes}.", nodes=", ".join(names))
             for f in found:
-                f.detail = f"{f.detail} {where}".strip()
+                f.detail = joined([f.detail, where], " ")
             row.findings = len(found)
             out.findings += found + advisories.gaps(report, tgt, f"OpsTend {version}")
             out.scanned.add(tgt)
@@ -316,7 +334,7 @@ async def check(
                             "Installed packages differ from the release evidence of "
                             "OpsTend {version}: {packages}",
                             version=version,
-                            packages="; ".join(row.mismatched[:5]),
+                            packages="; ".join(shown_differences(row.mismatched)),
                         ),
                         part="release-mismatch",
                         advice=tr(

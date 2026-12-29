@@ -4,6 +4,8 @@ over the cluster port, believed only as far as they can be checked."""
 from __future__ import annotations
 
 import asyncio
+import gzip
+import json
 import time
 from types import SimpleNamespace
 
@@ -148,3 +150,27 @@ def test_a_scan_that_lost_the_lead_is_not_stored_as_finished(rt, service, monkey
     asyncio.run(scenario())
     assert fleet.state(rt.store)["finished"] is None
     assert not rt.store.list("finding")
+
+
+def test_every_node_with_a_difference_is_named_at_least_once():
+    """One node with many differences must not hide the others (#1140)."""
+    lines = [f"alpha: p{i} 1 (release: 2)" for i in range(20)] + ["gamma: openssl 3 (release: 4)"]
+    shown = release.shown_differences(lines)
+    assert "gamma: openssl 3 (release: 4)" in shown
+    assert len(shown) == 5 and shown[0] == lines[0]
+    nodes = [f"n{i}: p 1 (release: 2)" for i in range(9)]
+    assert release.shown_differences(nodes) == nodes
+
+
+def test_a_compressed_answer_is_not_unpacked(monkeypatch):
+    """A few kilobytes of gzip may unpack into gigabytes (#1140)."""
+    asked = []
+
+    def handler(request):
+        asked.append(request.headers["accept-encoding"])
+        body = gzip.compress(json.dumps({"version": "1.2.0", "packages": SAME}).encode())
+        return httpx.Response(200, content=body, headers={"content-encoding": "gzip"})
+
+    me, nodes = fake_cluster(monkeypatch, handler)
+    assert set(asyncio.run(release.inventories(me, nodes))) == {"n1"}  # itself
+    assert asked and set(asked) == {"identity"}
