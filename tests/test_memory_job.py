@@ -12,7 +12,7 @@ import pytest
 
 from opstend.core import jobs
 from opstend.core.audit import AuditLog
-from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Step
+from opstend.core.jobs import ActionRegistry, Engine, FunctionAction, Step, Untouched
 from opstend.core.policy import Governor, Policy
 from opstend.core.store import Store as Memory
 from opstend.memory_guard import apply, job
@@ -218,3 +218,12 @@ def test_following_the_classes_keeps_what_is_known_of_the_early_guard() -> None:
     store.put("workload", "try", {"id": "try", "environment": "sandbox", "services": []})
     asyncio.run(job.keep(store, {"linux:a": runner()}, lambda *a, **k: None, cluster(store)))
     assert store.get(job.SWITCHED, "linux:a")["early"] == levels
+
+
+@pytest.mark.parametrize("reason", ["off", "guard", "earlyoom", "changed", "busy"])
+def test_a_refusal_before_the_first_write_says_nothing_was_changed(reason: str) -> None:
+    async def run(*_: object, **__: object) -> SimpleNamespace:
+        return SimpleNamespace(stdout=json.dumps({"refused": reason}))
+
+    with pytest.raises(Untouched):
+        asyncio.run(job.early_guard(SimpleNamespace(run=run), True, "pve", [6144, 2048]))

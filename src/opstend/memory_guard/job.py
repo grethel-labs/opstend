@@ -7,7 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from opstend.core.jobs import JobError
+from opstend.core.jobs import JobError, Untouched
 from opstend.i18n import tr
 from opstend.memory_guard import classes, order
 from opstend.workloads.backups import SANDBOX
@@ -52,8 +52,10 @@ async def switch(runner: Any, store: Any, on: bool, name: str) -> dict[str, Any]
             tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
         ) from exc
     refused = str(json.loads(done.stdout.strip().splitlines()[-1])["refused"])
-    if refused:
-        raise JobError(refusal(refused))
+    if refused:  # "failed" was set and taken back; the others were seen before the first write
+        raise (Untouched if refused in ("systemd", "order", "earlyoom") else JobError)(
+            refusal(refused)
+        )
     return config
 
 
@@ -65,7 +67,7 @@ async def early_guard(
     request: dict[str, Any] = {"on": True, "config": None, "early": on}
     if on:
         if not levels:
-            raise JobError(
+            raise Untouched(
                 tr(
                     "Nothing was changed: the job does not say at which levels earlyoom is to "
                     "act. Start it from the page of the machine or from the findings."
@@ -80,7 +82,8 @@ async def early_guard(
         ) from exc
     answer = dict(json.loads(done.stdout.strip().splitlines()[-1]))
     if refused := str(answer.pop("refused")):
-        raise JobError(early_refusal(refused))
+        before = ("off", "guard", "earlyoom", "changed", "busy")  # said before any write
+        raise (Untouched if refused in before else JobError)(early_refusal(refused))
     return answer if on else None
 
 
