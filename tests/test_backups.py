@@ -408,7 +408,8 @@ async def test_restoring_saves_today_first_and_brings_back_the_old_version(monke
     assert restored["state"] == "running"
     assert restored["services"][1]["image"] == "ghcr.io/acme/notes:2.0"
     assert "Restored to the backup" in restored["message"]
-    created = at(log, "ghcr.io/acme/notes:2.0")
+    # The image is downloaded before that already, while the application still runs.
+    created = next(i for i, x in enumerate(log) if "podman create" in x and "notes:2.0" in x)
     assert at(log, f"into backup:notes/{safety['id']}/") < created
     assert created < at(log, f"copy backup:notes/{BID}/opstend-notes-db node-b->node-a")
 

@@ -466,7 +466,8 @@ async def create(
             if was_running and not (copied and leave_stopped):
                 await inflight.to_the_end(_start(source.runner, w, check=False))
                 record.downtime_s = round(time.monotonic() - stopped_at, 1)
-        if was_running and not leave_stopped:
+        # One that had failed before is not asked to run for its copy.
+        if was_running and not leave_stopped and w.state != WorkloadState.FAILED:
             await asyncio.sleep(3)
             down = await _running(source.runner, names, backend=backend)
             if down:
@@ -496,7 +497,8 @@ async def create(
             await inflight.to_the_end(delete(record, storage.runner, key if mirror else ""))
         except Exception as exc:  # the cause of the failure matters more
             log.warning("the half backup %s stays for now: %s", record.id, exc)
-        if was_running and not copied and isinstance(failed, Exception):
+        down_before = w.state == WorkloadState.FAILED
+        if was_running and not copied and not down_before and isinstance(failed, Exception):
             try:  # the start above says nothing: look whether it runs
                 down = await _running(source.runner, names, backend=backend)
             except Exception as exc:  # the failure of the copy says what is wrong
@@ -611,17 +613,21 @@ async def restore(
     settle: float = trial.SETTLE_SECONDS,
     key: str = "",
     before_start: Callable[[], Awaitable[None]] | None = None,
+    check: bool = True,
 ) -> None:
     """Put the backup's data back into a deployed application and start it.
-    `before_start`: what is to be done once the data is there."""
+    `before_start`: what is to be done once the data is there. Without `check` it is not
+    asked to run: the way back to a state in which it did not."""
     names = backend_for(w).units(w)
     await _stop(side.runner, w, names)
     await _fill(record, w, side, storage, pull, key)
     if before_start is not None:
         await before_start()
-    await _start(side.runner, w)
+    await _start(side.runner, w, check=check)
     if not publishes_on_host(w):  # removing the old guest took its forwarders along
         await manager.forward_ports(w, side.runner, w.bind(side.address))
+    if not check:
+        return
     outcome = await trial.observe(w, side.runner, [], settle)
     if not outcome.ok:
         raise RuntimeError(

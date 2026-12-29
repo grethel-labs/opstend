@@ -1478,6 +1478,26 @@ def _backup_time(store: Store, p: dict[str, Any]) -> datetime:
     return datetime.fromisoformat(doc["created_at"])
 
 
+def _fetch_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    node = _name(store, "node", p["node"])
+    if not p.get("location"):
+        return tr(
+            "Bring a copy of {workload} back from outside to {node}",
+            workload=workload,
+            node=node,
+        )
+    said = tr(
+        "Bring a copy of {workload} back from {place} to {node}",
+        workload=workload,
+        place=_name(store, "storage_location", p["location"]),
+        node=node,
+    )
+    if not p.get("unsure"):
+        return said
+    warned = tr("The storage there is damaged, and it cannot be told whether this copy is whole.")
+    return joined([said, warned], ". ")
+
+
 def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
     said = tr(
         "Delete the backup of {workload} from {when:%Y-%m-%d %H:%M}",
@@ -2000,6 +2020,18 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     store,
                     p,
                     tr(
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved first and is lost. Who may reach it, and whether it is stopped, stay as they are today",
+                        workload=w(p),
+                        when=_backup_time(store, p),
+                    )
+                    if p.get("unsaved") and not p.get("no_data")
+                    else tr(
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. There is no data left that could be saved first. Who may reach it, and whether it is stopped, stay as they are today",
+                        workload=w(p),
+                        when=_backup_time(store, p),
+                    )
+                    if p.get("no_data")
+                    else tr(
                         "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
                         workload=w(p),
                         when=_backup_time(store, p),
@@ -2153,14 +2185,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 when=_backup_time(store, p),
             ),
         ),
-        "workload.offsite_fetch": (
-            Category.DEPLOY,
-            lambda p: tr(
-                "Bring a copy of {workload} back from outside to {node}",
-                workload=w(p),
-                node=_name(store, "node", p["node"]),
-            ),
-        ),
+        "workload.offsite_fetch": (Category.DEPLOY, lambda p: _fetch_said(store, p, w(p))),
         "workload.delete_backup": (Category.BACKUP, lambda p: _delete_backup_said(store, p, w(p))),
         "workload.delete_set_aside": (
             Category.BACKUP,
@@ -5611,14 +5636,18 @@ class LiveBackend:
                 **({NOTE: record.room_note} if record.room_note else {}),
             }
         if action == "workload.restore":
+            if p.get("fetched"):  # its machine lost it: the copy brought back from outside
+                p = {**p, "backup": ops.fetched_of(p["backup"])}
+            job, progress = str(p.get("job") or ""), self.progress
+            told = {"said": partial(progress, job)} if job and progress is not None else {}
             if self.carry is None:
-                return await ops.restore(p["backup"])
+                return await ops.restore(p["backup"], unsaved=bool(p.get("unsaved")), **told)
             return dict(
                 await self.carry(
                     str(p.get("job") or ""),
                     ops.record(p["backup"]),
                     p.get("newer") or "all",
-                    partial(ops.restore, p["backup"]),
+                    partial(ops.restore, p["backup"], unsaved=bool(p.get("unsaved")), **told),
                     gone=partial(ops.data_gone, ops.record(p["backup"]).workload_id),
                 )
             )

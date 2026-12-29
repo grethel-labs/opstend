@@ -951,6 +951,7 @@ class UpdateOps(BackupOps):
                 before=current.model_dump(mode="json"),
                 after=target.model_dump(mode="json"),
                 was_running=running,
+                was_well=current.state != WorkloadState.FAILED,
                 # Containers made without being started write nothing into the data.
                 has_data=running and bool(data_volumes(current)),
                 backup=backup.id if backup else None,
@@ -1224,7 +1225,9 @@ class UpdateOps(BackupOps):
         after = Workload.model_validate(mark.after)
         if action == comeback.Action.RESTORE_BACKUP:
             record = self.record(mark.backup or "")
-            await self._replace(after, before, record, self.storage(record), back=True)
+            await self._replace(
+                after, before, record, self.storage(record), back=True, check=mark.was_well
+            )
         elif mark.was_running:
             await self._switch(after, before, back=True)
         else:
@@ -1443,7 +1446,10 @@ class UpdateOps(BackupOps):
     async def _go_back(self, target: Workload, current: Workload, final: Backup | None) -> None:
         try:
             if final is not None:
-                await self._replace(target, current, final, self.storage(final), back=True)
+                well = current.state != WorkloadState.FAILED
+                await self._replace(
+                    target, current, final, self.storage(final), back=True, check=well
+                )
             else:
                 await self._switch(target, current, back=True)
         except Exception as again:

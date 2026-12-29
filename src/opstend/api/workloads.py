@@ -55,6 +55,7 @@ from opstend.workloads import (
     holdback,
     host_ufw,
     kept,
+    locations,
     lost,
     manager,
     outside_damage,
@@ -154,6 +155,12 @@ class WorkloadAction(BaseModel):
     node: str | None = Field(default=None, max_length=64)
     # restore of OpenBao: which access data younger than the backup is written back
     newer: secrets_carry.Mode = "all"
+    # restore: without saving what is there now first, for when that does not work. What
+    # is there is then lost; only a person signed in to the web app can approve such a job.
+    unsaved: bool = False
+    # restore of a backup that is gone from its machine: bring it back from this storage
+    # location. Without one, the copy checked last is taken.
+    location: str = Field(default="", max_length=64)
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
     # update: the version of the adapter, as offered by `/updates` (an adapter update)
     adapter: str | None = Field(default=None, max_length=40)
@@ -2501,15 +2508,37 @@ def routes(
                 raise HTTPException(409, tr("This backup is not complete. Choose another one."))
             params: dict[str, Any] = {"workload": w.id, "backup": record["id"]}
             if body.action == "restore":
+                if body.unsaved:
+                    params.update({"unsaved": True, PERSON: True})
                 lost = await secrets_carry.look(rt, Backup.model_validate(record))
                 if lost:
                     params.update(lost, newer=body.newer)
-            return await job(
-                "",
-                target,
-                [Step(action=f"workload.{body.action}", params=params)],
-                s.user,
-            )
+            steps = [Step(action=f"workload.{body.action}", params=params)]
+            title = ""
+            live = getattr(rt.backend, "backup_ops", None)
+            if body.action == "restore" and live:
+                # The preview must not promise a copy of data that is not there.
+                with contextlib.suppress(RuntimeError, OSError):
+                    if await live().data_gone(w.id):
+                        params["no_data"] = True
+                try:
+                    found = await live().way_back(Backup.model_validate(record), body.location)
+                except RuntimeError as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                if found:
+                    params["fetched"] = True
+                    steps = [Step(action="workload.restore", params=params)]
+                if found and "snapshot" in found:
+                    fetch = {"workload": w.id, **found}
+                    steps.insert(0, Step(action="workload.offsite_fetch", params=fetch))
+                    place = locations.get(rt.store, found["location"])
+                    title = tr(
+                        "Restore {name} from {place} (state of {when:%Y-%m-%d %H:%M})",
+                        name=w.name,
+                        place=place.name if place else found["location"],
+                        when=Backup.model_validate(record).created_at,
+                    )
+            return await job(title, target, steps, s.user)
         if body.action == "deploy":
             if w.state != WorkloadState.FAILED or not w.host_id:
                 raise HTTPException(

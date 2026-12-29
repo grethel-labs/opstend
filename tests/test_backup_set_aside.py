@@ -279,3 +279,20 @@ def test_what_an_interrupted_start_left_is_cleared_away(root, by: str):  # noqa:
 
     assert aside() == [] and not (folder() / backup_store.LAST_ASIDE).exists()
     assert not (repository / "keys" / "abcd").exists()
+
+
+def test_a_backup_that_is_only_in_a_repository_set_aside_is_not_gone(root):  # noqa: F811
+    _one, two = damaged_once(root)
+    begun = ask("begin", THIRD)
+    write_backup(THIRD, {NEWER: two}, transfer.sent_manifest(VOLUME, begun["base"]))
+    ask("commit", THIRD, volumes=[VOLUME])
+    assert aside()
+
+    assert ask("has", OLDER) == {"held": True}
+    assert ask("has", "dddddddddddd") == {"held": False}
+    shutil.rmtree(folder() / transfer.REPOSITORY)
+    assert ask("has", OLDER) == {"held": True}, "with no repository of today beside it"
+    config = aside()[0] / "config"
+    config.unlink()
+    config.write_bytes(b"not a repository any more")
+    assert ask("has", OLDER) == {"held": False}, "one that cannot be read holds nothing"

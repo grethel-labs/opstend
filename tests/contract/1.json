@@ -2967,10 +2967,12 @@
     "host",
     "hours",
     "images",
+    "location",
     "newer",
     "node",
     "purge",
-    "reason"
+    "reason",
+    "unsaved"
    ]
   },
   "POST /api/workloads/{workload_id}/check-updates": {

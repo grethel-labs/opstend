@@ -78,6 +78,7 @@ class Mark(BaseModel):
     after: dict[str, Any]  # the application as the job was making it
     was_running: bool
     has_data: bool = True
+    was_well: bool = True  # it came up before the job: the way back has to as well
     backup: str | None = None  # the copy taken before the new state ran
     asks: bool = False  # nothing more is done by itself
     told: bool = False  # and the person was told so

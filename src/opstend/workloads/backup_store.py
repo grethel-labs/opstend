@@ -45,7 +45,7 @@ from typing import Any
 from opstend.workloads import offsite, transfer
 
 OPERATIONS = (
-    "begin", "commit", "open", "close", "delete", "survey", "purge", "space", "drop_aside",
+    "begin", "commit", "open", "close", "delete", "survey", "purge", "space", "drop_aside", "has",
 )  # fmt: skip
 LOCK = ".lock"
 CHECKED = ".checked"  # of earlier versions, which checked once a week
@@ -507,6 +507,26 @@ def open_backup(restic: Local, workload: str, backup: str) -> dict[str, Any]:
     return {"restored": True}
 
 
+def has(
+    workload: str, backup: str, password: str, run: Callable[..., Any] = subprocess.run
+) -> dict[str, Any]:
+    """Whether this machine holds the backup: as plain files, in its repository or in one
+    set aside. Only looks: a replaced machine gets nothing created by being asked."""
+    if transfer.backup_source(workload, backup):
+        return {"held": True}
+    if not password:
+        return {"held": False}
+    restic = Local(workload, password, run)
+    if restic.exists() and restic.tagged(workload, backup):
+        return {"held": True}
+    for old in _older(restic):
+        # One that was set aside and cannot even be listed gives nothing back.
+        with contextlib.suppress(StoreError):
+            if old.exists() and old.tagged(workload, backup):
+                return {"held": True}
+    return {"held": False}
+
+
 def close_backup(workload: str, backup: str) -> dict[str, Any]:
     """Remove a backup unpacked for reading; never one that is kept as plain files."""
     with locked(workload):
@@ -626,6 +646,8 @@ def handle(request: dict[str, Any], run: Callable[..., Any] = subprocess.run) ->
         found = Local(workload, password, run) if password else None
         return survey(found, workload, set(known or []))
     workload, backup = _names(request)
+    if operation == "has":
+        return has(workload, backup, str(request.get("password") or ""), run)
     if operation == "close":
         return close_backup(workload, backup)
     restic = Local(workload, str(request.get("password") or ""), run)
