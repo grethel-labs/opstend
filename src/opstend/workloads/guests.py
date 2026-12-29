@@ -127,6 +127,8 @@ async def make(
             mark=mark,
         )
     else:
+        name = str((rt.store.get("node", server) or {}).get("name") or server)
+        await libvirt_vm.containers_ready(rt.runner_for(server), name)
         lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
         guest = await lv.provision(w, server=server, log=log, mark=mark)
     try:

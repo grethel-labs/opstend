@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -83,6 +84,19 @@ def not_offered(
 
 
 log = logging.getLogger("opstend.guests")
+
+
+async def containers_ready(runner: Runner, host_name: str) -> None:
+    """The server passes a machine's cluster port on with a container of its own, so a
+    plain KVM host gets Podman first, before anything of a machine exists."""
+    from opstend.workloads import manager, prep_diagnostics
+
+    run = functools.partial(
+        runner.run, [manager.OPSTEND, "prepare-containers"], check=False, timeout=900
+    )
+    done = await manager._when_free(run, host_name)
+    if done.code:
+        raise JobError(prep_diagnostics.message(done.code, host_name))
 
 
 class ServerFleet(RuntimeFleet):
