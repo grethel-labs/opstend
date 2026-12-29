@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import takeover
+from opstend.memory_guard import takeover, takeover_apply
 from opstend.memory_guard.collect import _name, _read
 
 MOST_FILES = 500
@@ -166,6 +166,8 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
         "writers": _adjusts(root),
         "slices": _slices(root),
     }
+    if taken := takeover_apply.standing(root):
+        found["taken"] = taken
     if found["writers"] and found["systemd"] and not found["ours"]:
         found["takeover"] = takeover.look(root, found["writers"])
     return found

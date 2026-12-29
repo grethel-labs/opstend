@@ -299,6 +299,10 @@ def cycle(
     state = taking(path)
     if state is None:
         return _rank(config, before, root, run)
+    if state["phase"] == "ours" and (path.parent / "rescued").is_file():
+        # The rescue switched theirs on again after this kept failing.
+        save(path, {**state, "phase": "restoring", "failed": True})
+        return 0
     if state["phase"] == "preparing":
         if (time.time() if now is None else now) - state["since"] > PREPARING_FOR:
             run([SYSTEMCTL, "disable", "--now", OWN_TIMER])
@@ -346,6 +350,7 @@ def _rank(
     root: Path,
     run: Run,
     refused: list[Path] | None = None,
+    dry: bool = False,
 ) -> int:
     kept = {k["unit"]: k for k in config.get("kept", [])}
     wanted_of: dict[str, int | None] = {}
@@ -398,6 +403,8 @@ def _rank(
         noted["pids"][folder.name] = [_started(folder), was]
         noted["groups"].setdefault(cgroup, [wanted, was])
         writes.append((folder / "oom_score_adj", wanted))
+    if dry:
+        return len(writes)
     with contextlib.suppress(OSError):  # an event then says less, the order stays
         _keep_seen(before.with_name("seen.json"), root, alive)
     if not writes:
@@ -468,8 +475,8 @@ def main(argv: list[str]) -> int:
     if argv == ["restore"]:
         restore(BEFORE)
         return 0
-    if argv != ["rank"]:
-        print("rank.py rank|restore", file=sys.stderr)
+    if argv not in (["rank"], ["check"]):
+        print("rank.py rank|restore|check", file=sys.stderr)
         return 2
     # The settings are read in turn: a run that waited for switching off finds none.
     with _alone(BEFORE):
@@ -481,7 +488,11 @@ def main(argv: list[str]) -> int:
             print(f"no settings, nothing written: {exc}", file=sys.stderr)
             return 1
         try:
+            if argv == ["check"]:  # reads and computes all of it, writes nothing
+                _rank(config, BEFORE, Path("/"), _run, dry=True)
+                return 0
             print(f"changed {cycle(config, BEFORE)}")
+            BEFORE.with_name("failed").unlink(missing_ok=True)
         except Unknown as exc:
             print(f"takeover state unreadable, nothing written: {exc}", file=sys.stderr)
             return 1

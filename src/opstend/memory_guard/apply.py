@@ -29,7 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import early, inspect, order, rank
+from opstend.memory_guard import early, inspect, order, rank, takeover_apply
 from opstend.workloads import hostprep
 
 CONFIG = "etc/opstend/memory-guard.json"
@@ -64,6 +64,8 @@ WantedBy=timers.target
     **{f"{UNITS}/{s}.d/{DROP_IN}": "[Service]\nOOMScoreAdjust={rank.OPSTEND}\n" for s in SERVICES},
 }
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+GUEST = re.compile(r"(vm|lxc)/\d{1,9}")
+UNIT = re.compile(r"[A-Za-z0-9_.@:\\-]{1,200}")
 
 Run = Callable[[list[str]], str | None]
 
@@ -84,10 +86,10 @@ def _word(value: object) -> bool:
 
 def checked(config: object) -> dict[str, Any]:
     """The settings, or ValueError: they decide what root writes."""
-    if not isinstance(config, dict) or set(config) != {
-        "format", "tags", "names", "prefixes", "services"
-    }:  # fmt: skip
+    needed = {"format", "tags", "names", "prefixes", "services"}
+    if not isinstance(config, dict) or not needed <= set(config) <= needed | {"guests", "kept"}:
         raise ValueError("settings: unknown or missing keys")
+    _checked_kept(config.get("guests", {}), config.get("kept", []))
     pairs = [config["tags"], config["prefixes"], config["services"]]
     if config["format"] != 1 or not all(isinstance(p, list) and len(p) <= 5000 for p in pairs):
         raise ValueError("settings: wrong format")
@@ -102,6 +104,27 @@ def checked(config: object) -> dict[str, Any]:
     if not all(_word(k) and _number(v) for k, v in names.items()):
         raise ValueError("settings: not a name and a number")
     return config
+
+
+def _checked_kept(guests: object, kept: object) -> None:
+    """What a takeover keeps: values per guest, and per unit with exceptions by name."""
+    if not isinstance(guests, dict) or not isinstance(kept, list) or len(guests) + len(kept) > 500:
+        raise ValueError("settings: wrong format")
+    if not all(GUEST.fullmatch(str(k)) and _number(v) for k, v in guests.items()):
+        raise ValueError("settings: not a guest and a number")
+    for entry in kept:
+        if not (
+            isinstance(entry, dict)
+            and set(entry) == {"unit", "adj", "except"}
+            and isinstance(entry["unit"], str)
+            and UNIT.fullmatch(entry["unit"])
+            and _number(entry["adj"])
+            and isinstance(entry["except"], dict)
+            and len(entry["except"]) <= 50
+            and all(isinstance(k, str) and len(k) <= 64 and _number(v)
+                    for k, v in entry["except"].items())
+        ):  # fmt: skip
+            raise ValueError("settings: not a unit and its numbers")
 
 
 def _write(path: Path, text: str) -> None:
@@ -127,6 +150,16 @@ def _refused(root: Path) -> str:
     return ""
 
 
+def _remove(root: Path) -> None:
+    """The order's own files; what gives the values back has run before."""
+    (root / CONFIG).unlink(missing_ok=True)
+    for name in [RANKER, *FILES]:
+        (root / name).unlink(missing_ok=True)
+    for folder in [RANKER.rpartition("/")[0], *(f"{UNITS}/{s}.d" for s in SERVICES)]:
+        with contextlib.suppress(OSError):  # not empty, or not there
+            (root / folder).rmdir()
+
+
 def _off(root: Path, run: Run) -> None:
     early.off(root, run)
     run(["/usr/bin/systemctl", "disable", "--now", TIMER])
@@ -150,6 +183,8 @@ def _classes(config: object, root: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {"refused": "off"}
     new = checked(config)
+    # What was kept of a hand-made order stays: the classes never say anything about it.
+    new.update({k: now[k] for k in ("guests", "kept") if k in now})
     values = [v for key in ("tags", "prefixes") for _, v in new[key]] + [*new["names"].values()]
     if new["services"] != now["services"] or not set(values) <= set(order.ADJ.values()):
         raise ValueError("settings: more than classes would change")
@@ -175,6 +210,14 @@ def apply(
     run: Run = _run,
     install: early.Install = hostprep.install,
 ) -> dict[str, Any]:
+    if "takeover" in request:
+        config = checked(request.get("config"))
+        if not (root / "run/systemd/system").is_dir():
+            return {"refused": "systemd"}
+        return takeover_apply.on(
+            root, run, request["takeover"], json.dumps(config),
+            {RANKER: Path(rank.__file__).read_text(), **FILES}, _write, lambda: _remove(root),
+        )  # fmt: skip
     if "early" in request:  # "config" is null: an earlier version refuses the request
         if not (root / CONFIG).is_file():
             return {"refused": "off"}
@@ -186,6 +229,9 @@ def apply(
         return _classes(request["classes"], root)
     # Only a clear no switches it off: a request this version does not know changes nothing.
     if request.get("on") is False:
+        if (root / takeover_apply.STATE).is_file():  # the way back is theirs first
+            gone = request.get("even_without") is True
+            return takeover_apply.off(root, run, gone, lambda: _remove(root))
         _off(root, run)
         return {"refused": ""}
     if request.get("on") is not True:
