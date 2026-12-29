@@ -3774,7 +3774,8 @@ class DemoBackend:
         now = utcnow()
         others = [x.target for x in locations.list_locations(self.store) if x.kind == old.kind]
         target = superseded.folder(old, now, others)  # the demo starts anew once
-        new = old.model_copy(update={"id": f"{old.id}-new", "target": target, "secrets": {}})
+        changed = {"id": f"{old.id}-new", "target": target, "secrets": {}}
+        new = old.model_copy(update={**changed, "name": superseded.named(old.name, now)})
         self.store.put(locations.KIND, new.id, new.model_dump(mode="json"))
 
         async def write(command: dict[str, Any]) -> bool:

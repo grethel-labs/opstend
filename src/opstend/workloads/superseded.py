@@ -20,6 +20,7 @@ from opstend.workloads import locations, outside_damage, thinning
 # {"id": the old location, "at": the day, "by": the new location}
 KIND = locations.SUPERSEDED
 _DAY = re.compile(r"(^|/)\d{4}-\d{2}-\d{2}(-\d+)?$")
+_NAMED_DAY = re.compile(r" \(\d{4}-\d{2}-\d{2}\)$")
 
 
 class Refused(RuntimeError):
@@ -82,6 +83,12 @@ def folder(
 
 def _started(store: Store, location_id: str) -> bool:
     return any(d.get("by") == location_id for d in store.list(KIND))
+
+
+def named(name: str, now: datetime) -> str:
+    """The new location's name: the old one's with the day, so that both can be told apart."""
+    day = f" ({now.date().isoformat()})"
+    return _NAMED_DAY.sub("", name)[: 80 - len(day)] + day
 
 
 def to_copy(store: Store, location_id: str) -> int:
@@ -197,7 +204,7 @@ async def start_new(
             ops=ops,
             nodes=nodes,
             location_id=None,
-            name=old.name,
+            name=named(old.name, now),
             kind=old.kind,
             target=folder(old, now, taken, made=_started(store, old.id)),
             append_only=old.append_only,

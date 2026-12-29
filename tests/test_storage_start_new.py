@@ -90,7 +90,9 @@ async def start(tmp_path, node=None, **kw):
 async def test_the_new_folder_takes_the_place_of_the_damaged_one(tmp_path):
     store, vault, done = await start(tmp_path)
     new = locations.get(store, done["id"])
-    assert new.id != "old" and (new.name, new.kind) == ("Cellar", "sftp")
+    assert new.id != "old" and new.kind == "sftp"
+    # Told apart wherever a location is named: the new one carries the day.
+    assert new.name == "Cellar (2026-12-29)"
     assert new.target == {**TARGETS["sftp"], "path": "/srv/copies/2026-12-29"}
     assert [(t.location, t.keep.daily) for t in locations.rules(store).backup_targets] == [
         ("other", 7),
@@ -146,6 +148,17 @@ async def test_what_cannot_be_started_is_refused_before_anything_is_touched(
         )  # fmt: skip
     assert node.asked == [] and store.meta(locations.RULES) == before
     assert len(locations.list_locations(store)) == 2
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("Cellar (2026-11-02)", "Cellar (2026-12-29)"),
+        ("x" * 80, "x" * 67 + " (2026-12-29)"),
+    ],
+)
+def test_the_name_carries_one_day_and_fits(name, expected):
+    assert superseded.named(name, NOW) == expected
 
 
 async def test_only_a_backup_target_can_be_replaced_and_only_once(tmp_path):
