@@ -337,6 +337,8 @@ application's fixed address; a program on one address blocks only that address.
   and *Port for SSH clones*). A move or recovery to another host updates them while they
   still hold what OpsTend wrote, and the job says so before; existing clones need the new
   address. A Gitea installed earlier keeps what its own configuration says.
+- Gitea from the catalog answers SSH with its own server (`START_SSH_SERVER`): the image's
+  `sshd` needs a right (`SYS_CHROOT`) that applications do not get.
 
 ### A host with ufw
 

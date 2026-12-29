@@ -743,7 +743,7 @@ def test_an_installation_from_before_is_left_to_its_own_configuration():
     w.host_ports = {"22/tcp": 20000}
     assert clone_address.follow(w, "10.0.0.5", clone_address.told(w, "10.0.0.9")) == {}
     assert "ssh_domain" not in w.settings
-    assert not [e for e in w.services[0].env if e.name.startswith("GITEA__server__SSH")]
+    assert not {e.name for e in w.services[0].env} & {"GITEA__server__SSH_DOMAIN", "GITEA__server__SSH_PORT"}
 
 
 def test_a_proxmox_container_is_not_said_to_publish_on_another_port():
@@ -753,3 +753,20 @@ def test_a_proxmox_container_is_not_said_to_publish_on_another_port():
     w = gitea()
     w.runtime = "proxmox-lxc"
     assert host_ports_on(w, host(), []) == {}
+
+
+def test_gitea_serves_ssh_itself():
+    """The image's sshd needs chroot, which an application of OpsTend does not have."""
+    env = {e.name: e.value for e in gitea().services[0].env}
+    assert env["GITEA__server__START_SSH_SERVER"] == "true"
+    assert env["GITEA__server__SSH_LISTEN_PORT"] == "22" != env["SSH_LISTEN_PORT"]
+
+
+def test_the_job_names_a_port_published_under_another_number():
+    from opstend import actions
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    _, store = backend_with(Machine(), w)
+    said = actions._and_passed_on(store, {"workload": w.id}, "Deploy")
+    assert "Port 22 is published on port 20000." in said

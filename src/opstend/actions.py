@@ -834,6 +834,8 @@ def goes_elsewhere(store: Store, p: dict[str, Any], said: str) -> str:
         there = w.model_copy(deep=True, update={"host_id": target})
         with contextlib.suppress(Exception):  # an unreadable host record keeps the ports
             there.host_ports = manager.host_ports_on(there, Host.model_validate(host), others)
+            if moved := {k: v for k, v in there.host_ports.items() if w.host_ports.get(k) != v}:
+                said = joined([tr("{text}.", text=said), *_other_ports(moved)], " ")
             said = _new_clone_address(store, w, there, Host.model_validate(host), said)
         w = there
     opens = w.opens
@@ -933,6 +935,14 @@ def _beside_a_cut_off_move(store: Store, p: dict[str, Any], said: str) -> str:
     return joined([tr("{text}.", text=said), warned], " ")
 
 
+def _other_ports(host_ports: dict[str, int]) -> list[str]:
+    """One sentence for each port that is published under another number than its own."""
+    return [
+        tr("Port {port} is published on port {outside}.", port=key.split("/")[0], outside=outside)
+        for key, outside in sorted(host_ports.items())
+    ]
+
+
 def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     """`said`, and what a server will pass on to a virtual machine for the first time."""
     from opstend.workloads import guest_reach, host_ufw
@@ -942,7 +952,7 @@ def _and_passed_on(store: Store, p: dict[str, Any], said: str) -> str:
     if not doc:
         return said
     w = Workload.model_validate(doc)
-    more = [guest_reach.pending_text(store, w)]
+    more = [guest_reach.pending_text(store, w), *_other_ports(w.host_ports)]
     if p.get("opens"):
         host = name_of(store, str(p.get("host") or w.host_id or ""))
         more.append(host_ufw.text(host, w, Opens.model_validate(p["opens"])))

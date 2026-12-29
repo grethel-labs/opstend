@@ -11,6 +11,12 @@
   "fr": "Port pour cloner par SSH",
   "it": "Porta per clonare via SSH"
  },
+ "Port {port} is published on port {outside}.": {
+  "de": "Port {port} wird auf Port {outside} veröffentlicht.",
+  "es": "El puerto {port} se publica en el puerto {outside}.",
+  "fr": "Le port {port} est publié sur le port {outside}.",
+  "it": "La porta {port} è pubblicata sulla porta {outside}."
+ },
  "The address for SSH clones changes ({changes}); existing clones need the new one.": {
   "de": "Die Adresse für das Klonen über SSH ändert sich ({changes}); bestehende Klone brauchen die neue.",
   "es": "La dirección para clonar por SSH cambia ({changes}); los clones existentes necesitan la nueva.",
