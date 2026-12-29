@@ -153,6 +153,7 @@ from opstend.integrations import Integrations
 from opstend.logtext import one_line
 from opstend.memory_guard import events as memory_events
 from opstend.memory_guard import job as memory_guard
+from opstend.memory_guard import restart as memory_restart
 from opstend.network import modules as network_modules
 from opstend.network import unifi_firewall
 from opstend.onboarding.host_changes import HOST_OPERATIONS, HostChanges
@@ -3976,6 +3977,7 @@ class Runtime:
             + entry_guard.proposal(self.store, dict(self.adapters()))
             + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
+            + await memory_restart.wanted(self)
             + audit_archive.wanted(self)
             + webauthority.wanted(self)
             + runtime_resume.wanted(self)
@@ -4086,6 +4088,7 @@ class Runtime:
             found.append(unreachable)
         if (silent := directory.incident(self)) is not None:
             found.append(silent)
+        memory_restart.explain(self, found)
         await self._publish_incidents(found)
         self.publish({"type": "incidents"})
 

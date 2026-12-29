@@ -161,11 +161,11 @@ export function JobDetail({ id }: { id: string }) {
   // A restart that waits for other work, or that the computer refused (#972).
   const restart = j.steps.length === 1 && j.steps[0].action === "host.reboot" && !j.steps[0].params.anyway
     && (Boolean(data.waits_for_computer) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
-  async function anyway(what: "update" | "restart"): Promise<ActionResult> {
+  // A start offered after an end for lack of memory, which found too little.
+  const short = j.state === "failed" && j.steps.length === 1 && j.steps[0].params.fits !== undefined;
+  async function anyway(what: "update" | "restart" | "start"): Promise<ActionResult> {
     try {
-      const made = what === "update"
-        ? await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {})
-        : await api.post<Job>(`/api/jobs/${j.id}/restart-anyway`, {});
+      const made = await api.post<Job>(`/api/jobs/${j.id}/${what}-anyway`, {});
       go(`/jobs/${made.id}`);
       return { ok: true, job: made.id };
     } catch (e) {
@@ -231,6 +231,16 @@ export function JobDetail({ id }: { id: string }) {
           </Text>
           <div className="row">
             <Button id="restart-anyway/prepare" name={t("Restart anyway …")} effect="change" by="person" call="POST /api/jobs/{}/restart-anyway" disabled={blocked ?? false} onPress={() => anyway("restart")} />
+          </div>
+        </div>
+      )}
+      {canAct && short && (
+        <div className="job-note" data-testid="start-anyway">
+          <Text id="start-anyway" name={t("Start without the memory check")}>
+            {blocked ?? t("You can start it although the check found too little memory. It is a job of its own, for this one start.")}
+          </Text>
+          <div className="row">
+            <Button id="start-anyway/prepare" name={t("Start all the same …")} effect="change" by="person" call="POST /api/jobs/{}/start-anyway" disabled={blocked ?? false} onPress={() => anyway("start")} />
           </div>
         </div>
       )}

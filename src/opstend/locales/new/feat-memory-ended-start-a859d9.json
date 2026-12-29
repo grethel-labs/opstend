@@ -1,0 +1,110 @@
+{
+ "How much it takes is not known; {free} GB are free, and {reserve} GB of them should stay free.": {
+  "de": "Wie viel er braucht, ist nicht bekannt; {free} GB sind frei, davon sollten {reserve} GB frei bleiben.",
+  "es": "No se sabe cuánto necesita; hay {free} GB libres y {reserve} GB deberían quedar libres.",
+  "fr": "On ne sait pas combien il en faut ; {free} Go sont libres, dont {reserve} Go devraient le rester.",
+  "it": "Non si sa quanta ne serva; {free} GB sono liberi e {reserve} GB dovrebbero restare liberi."
+ },
+ "How much memory is free there is not known.": {
+  "de": "Wie viel Speicher dort frei ist, ist nicht bekannt.",
+  "es": "No se sabe cuánta memoria hay libre allí.",
+  "fr": "On ne sait pas combien de mémoire y est libre.",
+  "it": "Non si sa quanta memoria sia libera lì."
+ },
+ "Nothing was started: how much memory is free there could not be measured. Start it all the same from the job if you want to.": {
+  "de": "Nichts wurde gestartet: Wie viel Speicher dort frei ist, ließ sich nicht messen. Starte es trotzdem vom Job aus, wenn du willst.",
+  "es": "No se inició nada: no se pudo medir cuánta memoria hay libre allí. Inícialo de todos modos desde el trabajo si quieres.",
+  "fr": "Rien n'a été démarré : la mémoire libre n'a pas pu être mesurée. Démarrez-le quand même depuis la tâche si vous le souhaitez.",
+  "it": "Non è stato avviato nulla: non è stato possibile misurare la memoria libera. Avvialo comunque dal job se vuoi."
+ },
+ "Nothing was started: {missing} GB of memory are missing ({free} GB are free, it takes {need} GB and {reserve} GB should stay free).": {
+  "de": "Nichts wurde gestartet: {missing} GB Speicher fehlen ({free} GB sind frei, es braucht {need} GB und {reserve} GB sollten frei bleiben).",
+  "es": "No se inició nada: faltan {missing} GB de memoria (hay {free} GB libres, necesita {need} GB y {reserve} GB deberían quedar libres).",
+  "fr": "Rien n'a été démarré : il manque {missing} Go de mémoire ({free} Go sont libres, il faut {need} Go et {reserve} Go devraient rester libres).",
+  "it": "Non è stato avviato nulla: mancano {missing} GB di memoria ({free} GB liberi, servono {need} GB e {reserve} GB dovrebbero restare liberi)."
+ },
+ "Start all the same …": {
+  "de": "Trotzdem starten …",
+  "es": "Iniciar de todos modos …",
+  "fr": "Démarrer quand même …",
+  "it": "Avvia comunque …"
+ },
+ "Start without the memory check": {
+  "de": "Ohne Speicherprüfung starten",
+  "es": "Iniciar sin la comprobación de memoria",
+  "fr": "Démarrer sans la vérification de mémoire",
+  "it": "Avvia senza il controllo della memoria"
+ },
+ "There is memory for it: it takes {need} GB, {free} GB are free.": {
+  "de": "Dafür ist Speicher da: Es braucht {need} GB, {free} GB sind frei.",
+  "es": "Hay memoria para ello: necesita {need} GB y hay {free} GB libres.",
+  "fr": "Il y a assez de mémoire : il faut {need} Go, {free} Go sont libres.",
+  "it": "La memoria c'è: servono {need} GB, {free} GB sono liberi."
+ },
+ "This job is not a start that memory holds up.": {
+  "de": "Dieser Job ist kein Start, den der Speicher aufhält.",
+  "es": "Este trabajo no es un inicio que la memoria esté frenando.",
+  "fr": "Cette tâche n'est pas un démarrage retenu par la mémoire.",
+  "it": "Questo job non è un avvio bloccato dalla memoria."
+ },
+ "Too little memory is free: it takes {need} GB and {reserve} GB should stay free, {free} GB are free, {missing} GB are missing. The job does not start it then; free memory first, or start it all the same from the job.": {
+  "de": "Es ist zu wenig Speicher frei: Es braucht {need} GB und {reserve} GB sollten frei bleiben, {free} GB sind frei, {missing} GB fehlen. Der Job startet es dann nicht; schaffe erst Platz oder starte es trotzdem vom Job aus.",
+  "es": "Hay muy poca memoria libre: necesita {need} GB y {reserve} GB deberían quedar libres, hay {free} GB libres y faltan {missing} GB. En ese caso el trabajo no lo inicia; libera memoria primero o inícialo de todos modos desde el trabajo.",
+  "fr": "Trop peu de mémoire est libre : il faut {need} Go et {reserve} Go devraient rester libres, {free} Go sont libres, il manque {missing} Go. La tâche ne le démarre alors pas ; libérez d'abord de la mémoire, ou démarrez-le quand même depuis la tâche.",
+  "it": "La memoria libera è troppo poca: servono {need} GB e {reserve} GB dovrebbero restare liberi, {free} GB sono liberi, mancano {missing} GB. In tal caso il job non lo avvia; libera prima memoria, oppure avvialo comunque dal job."
+ },
+ "You can start it although the check found too little memory. It is a job of its own, for this one start.": {
+  "de": "Du kannst es starten, obwohl die Prüfung zu wenig Speicher gefunden hat. Das ist ein eigener Job, nur für diesen einen Start.",
+  "es": "Puedes iniciarlo aunque la comprobación encontró poca memoria. Es un trabajo propio, solo para este inicio.",
+  "fr": "Vous pouvez le démarrer bien que la vérification ait trouvé trop peu de mémoire. C'est une tâche à part, pour ce seul démarrage.",
+  "it": "Puoi avviarlo anche se il controllo ha trovato poca memoria. È un job a sé, solo per questo avvio."
+ },
+ "{cause} {memory}": {
+  "de": "{cause} {memory}",
+  "es": "{cause} {memory}",
+  "fr": "{cause} {memory}",
+  "it": "{cause} {memory}"
+ },
+ "{host} ran out of memory at {time} and ended it. It has not run since.": {
+  "de": "{host} ging um {time} der Speicher aus, und es wurde beendet. Seitdem läuft es nicht.",
+  "es": "{host} se quedó sin memoria a las {time} y lo terminó. No ha funcionado desde entonces.",
+  "fr": "{host} a manqué de mémoire à {time} et l'a arrêté. Il ne tourne plus depuis.",
+  "it": "{host} ha esaurito la memoria alle {time} e lo ha terminato. Da allora non è in esecuzione."
+ },
+ "{host} ran out of memory at {time} and ended {guest}, which carries it. It has not come back since.": {
+  "de": "{host} ging um {time} der Speicher aus, und {guest}, worauf es läuft, wurde beendet. Seitdem ist es nicht zurückgekommen.",
+  "es": "{host} se quedó sin memoria a las {time} y se terminó {guest}, que lo aloja. No ha vuelto desde entonces.",
+  "fr": "{host} a manqué de mémoire à {time} et {guest}, qui le porte, a été arrêté. Il n'est pas revenu depuis.",
+  "it": "{host} ha esaurito la memoria alle {time} e {guest}, che lo ospita, è stato terminato. Da allora non è tornato."
+ },
+ "{name} {size} GB": {
+  "de": "{name} {size} GB",
+  "es": "{name} {size} GB",
+  "fr": "{name} {size} Go",
+  "it": "{name} {size} GB"
+ },
+ "{name}: {what}": {
+  "de": "{name}: {what}",
+  "es": "{name}: {what}",
+  "fr": "{name} : {what}",
+  "it": "{name}: {what}"
+ },
+ "{said} Cause: {cause}": {
+  "de": "{said} Ursache: {cause}",
+  "es": "{said} Causa: {cause}",
+  "fr": "{said} Cause : {cause}",
+  "it": "{said} Causa: {cause}"
+ },
+ "{said} It was ended again within an hour: find out what holds the memory before starting it once more.": {
+  "de": "{said} Es wurde innerhalb einer Stunde erneut beendet: Finde heraus, was den Speicher hält, bevor du es noch einmal startest.",
+  "es": "{said} Se terminó de nuevo en menos de una hora: averigua qué ocupa la memoria antes de iniciarlo otra vez.",
+  "fr": "{said} Il a été arrêté de nouveau en moins d'une heure : cherchez ce qui occupe la mémoire avant de le redémarrer.",
+  "it": "{said} È stato terminato di nuovo entro un'ora: scopri che cosa occupa la memoria prima di avviarlo ancora."
+ },
+ "{said} Start it first: it carries {names}.": {
+  "de": "{said} Starte es zuerst: Darauf läuft {names}.",
+  "es": "{said} Inícialo primero: aloja {names}.",
+  "fr": "{said} Démarrez-le d'abord : il porte {names}.",
+  "it": "{said} Avvialo per primo: ospita {names}."
+ }
+}

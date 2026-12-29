@@ -260,11 +260,12 @@ def _held(held: list[dict[str, Any]], lang: str) -> str:
     said = []
     for h in held:
         name = h["name"] or f"{h['kind']} {h['id']}"
-        text = f"{name} {h['mb'] / 1024:.1f} GB"
+        size = i18n.tenths(round(h["mb"] / 1024, 1))
+        text = notify._in(lang, "{name} {size} GB", name=name, size=size)
         if (h.get("grew_mb") or 0) >= 512:
             text = notify._in(
                 lang, "{group} (+{grown} GB in {minutes} min)", group=text,
-                grown=f"{h['grew_mb'] / 1024:.1f}", minutes=h["minutes"],
+                grown=i18n.tenths(round(h["grew_mb"] / 1024, 1)), minutes=h["minutes"],
             )  # fmt: skip
         said.append(text)
     return notify._in(lang, "Most memory before it: {list}", list=", ".join(said))

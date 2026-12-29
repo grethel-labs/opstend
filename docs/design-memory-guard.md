@@ -304,6 +304,9 @@ and does not design it a second time:
   name who held the most just before an event, and how that grew in the hour before. The controller asks only for events since it last heard
   (`memory-facts --events`, no process is read), and tells about one application at most once in
   six hours;
+- **As built (message and start again).** Each guest or application that still stands is one
+  entry with its cause and a job only a person starts; the job measures free memory first and
+  refuses where it is too little, with a job of its own to start it all the same;
 - the **link** from a stopped guest or application to that event, so that "the Directory does
   not answer" can name it as the cause;
 - **start again by itself** as a setting per class (#568 point 3): off by default, on by

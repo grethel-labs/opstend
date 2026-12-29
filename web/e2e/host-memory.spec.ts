@@ -61,3 +61,17 @@ test("where the order is on, the early guard is offered as its own job", async (
   await page.locator('[data-el="host/memory/early/on"]').click();
   await expect(page.getByRole("dialog")).toContainText("OpsTend installs the package when it is missing");
 });
+
+test("a start that found too little memory can be asked for all the same", async ({ page }) => {
+  await settled(page, "/jobs");
+  const jobs = await (await page.request.get("/api/jobs")).json();
+  await page.route(`**/api/jobs/${jobs[0].id}`, async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const step = { ...body.job.steps[0], action: "guest.power", params: { guest: "g", action: "start", fits: 4096 } };
+    await route.fulfill({ response: answer, json: { ...body, job: { ...body.job, state: "failed", steps: [step] } } });
+  });
+  await settled(page, `/jobs/${jobs[0].id}`);
+  await expect(page.getByTestId("start-anyway")).toContainText("It is a job of its own, for this one start.");
+  await expect(page.locator('[data-el="start-anyway/prepare"]')).toBeEnabled();
+});

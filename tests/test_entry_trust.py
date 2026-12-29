@@ -429,7 +429,15 @@ def test_an_approval_stands_for_the_whole_document_and_no_route_changes_a_waitin
     }
     assert changing == {
         ("POST", f"/api/jobs/{{job_id}}/{what}")
-        for what in ("start", "approve", "reject", "end", "update-anyway", "restart-anyway")
+        for what in (
+            "start",
+            "approve",
+            "reject",
+            "end",
+            "update-anyway",
+            "restart-anyway",
+            "start-anyway",
+        )
     }, "none of them takes another document"
     # ending is for a running job, updating anyway for a failed one, restarting anyway makes a
     # job of its own and is only for a restart: a waiting job stays as it is
@@ -438,6 +446,7 @@ def test_an_approval_stands_for_the_whole_document_and_no_route_changes_a_waitin
     assert client.post(end, json={"fingerprint": other["fingerprint"]}).status_code == 409
     assert client.post(f"/api/jobs/{other['id']}/update-anyway").status_code == 409
     assert client.post(f"/api/jobs/{other['id']}/restart-anyway").status_code == 409
+    assert client.post(f"/api/jobs/{other['id']}/start-anyway").status_code == 409
     assert client.get(f"/api/jobs/{other['id']}").json() == waiting
 
 

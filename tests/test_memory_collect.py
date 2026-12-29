@@ -294,3 +294,19 @@ def test_asked_for_events_no_process_is_read_and_podman_only_for_a_container(
     assert collect.events(since, tmp_path / "nothing", said)["events"] == []
     assert [a[0] for a in asked] == ["/usr/bin/journalctl"] * 2
     assert all(a[a.index("--since") + 1] == f"@{since}" for a in asked)
+
+
+def test_what_each_guest_is_set_to_is_told(tmp_path: Path) -> None:
+    for folder, name, text in (
+        ("qemu-server", "100", "memory: 4096\n"),
+        ("qemu-server", "101", "memory: current=8192\nballoon: 2048\n[snap]\nmemory: 1\n"),
+        ("lxc", "200", "hostname: a\n"),
+    ):
+        (tmp_path / "etc/pve" / folder).mkdir(parents=True, exist_ok=True)
+        (tmp_path / "etc/pve" / folder / f"{name}.conf").write_text(text)
+    (tmp_path / "proc").mkdir()
+    assert collect.collect(tmp_path, lambda _: None)["configured"] == {
+        "vm/100": {"mb": 4096, "balloon": False},
+        "vm/101": {"mb": 8192, "balloon": True},
+        "lxc/200": {"mb": None, "balloon": False},
+    }
