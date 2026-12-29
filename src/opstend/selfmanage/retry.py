@@ -42,7 +42,7 @@ class Retries:
         None."""
         if not p.key:
             return None
-        jobs = [j for j in self.engine.list() if j.idempotency_key == p.key]
+        jobs = self.engine.list(key=p.key)
         if any(not _closed(j) for j in jobs):
             return None  # one waits or runs: nothing new is started anyway
         over = sorted((j for j in jobs if j.state in _OVER), key=lambda j: j.created_at)

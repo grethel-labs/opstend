@@ -115,8 +115,7 @@ def _expired(note: dict[str, Any]) -> bool:
 
 def _overtaken(rt: Runtime, job: Job) -> bool:
     return any(
-        j.target == job.target and j.id != job.id and j.created_at > job.created_at
-        for j in rt.engine.list()
+        j.id != job.id and j.created_at > job.created_at for j in rt.engine.list(target=job.target)
     )
 
 

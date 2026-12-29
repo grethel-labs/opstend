@@ -39,7 +39,7 @@ def wanted(rt: Runtime) -> list[dict[str, Any]]:
         or directory.selected(rt) != "directory"
         or directory.managed(rt)
         or rt.config.directory is not None
-        or any(job.target == TARGET and job.state in TERMINAL for job in rt.engine.list())
+        or any(job.state in TERMINAL for job in rt.engine.list(target=TARGET))
     ):
         return []
     return [{

@@ -852,8 +852,7 @@ def _just_switched(rt: Runtime) -> bool:
     about themselves is then from before."""
     recent = datetime.now(UTC) - timedelta(minutes=2)
     return any(
-        j.target == TARGET and (j.state not in jobs.TERMINAL or j.updated_at > recent)
-        for j in rt.engine.list()
+        j.state not in jobs.TERMINAL or j.updated_at > recent for j in rt.engine.list(target=TARGET)
     )
 
 

@@ -765,7 +765,7 @@ def routes(
                 *({"ok": False, "text": n} for n in dump(guest_network.notes(rt.store, w.id))),
             ],
             "guests": dump(guests),
-            "jobs": dump([j for j in rt.engine.list() if j.target == f"workload/{w.id}"][:10]),
+            "jobs": dump(rt.engine.list(target=f"workload/{w.id}")[:10]),
             "adapter": localized(found.model_dump(mode="json")) if found else None,
             "host": dump(next((h for h in hosts() if h.id == w.host_id), None)),
             # The services it uses: whether it is connected, and if not, why.
@@ -815,8 +815,7 @@ def routes(
         publications = entry_service.publications(rt.store)
         failures = [
             {"job": j.id, "action": step.action, "error": step.error}
-            for j in rt.engine.list()
-            if j.target == f"workload/{w.id}"
+            for j in rt.engine.list(target=f"workload/{w.id}")
             for step in j.steps
             if step.error is not None
         ][:6]

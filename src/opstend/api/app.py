@@ -1344,7 +1344,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 g.kind, Platform.PROXMOX if g.hypervisor else (h.platform if h else "")
             ),
             "service": dump(next((s for s in f.services() if s.guest_id == guest_id), None)),
-            "jobs": dump([j for j in rt.engine.list() if j.target == guest_id][:10]),
+            "jobs": dump(rt.engine.list(target=guest_id)[:10]),
             "insights": [insight(i) for i in f.insights if guest_id in i.objects],
         }
 

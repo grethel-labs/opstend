@@ -265,7 +265,7 @@ class Reconciler:
             by="failures",
         )
         try:
-            last = next((j for j in self.engine.list() if j.target == target), None)
+            last = next(iter(self.engine.list(target=target)), None)
         except Exception:  # only an addition to the text
             return failed
         failed_step = next((s for s in last.steps if s.error), None) if last else None
@@ -310,10 +310,8 @@ class Reconciler:
         try:
             done = [
                 j
-                for j in self.engine.list()
-                if j.target == host_id
-                and j.state == JobState.SUCCEEDED
-                and any(s.action == "host.patch" for s in j.steps)
+                for j in self.engine.list(target=host_id)
+                if j.state == JobState.SUCCEEDED and any(s.action == "host.patch" for s in j.steps)
             ]
         except Exception:  # without the jobs, the reboot waits as before
             return False
@@ -394,8 +392,8 @@ class Reconciler:
         for offer in obs.firewall_left:
             key = LEFT_KEY + offer["note"]
             ended = [
-                j for j in self.engine.list()
-                if j.idempotency_key == key and j.state in (
+                j for j in self.engine.list(key=key)
+                if j.state in (
                     JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK)
             ]  # fmt: skip
             now = datetime.now(UTC)
@@ -432,8 +430,8 @@ class Reconciler:
         volumes = {k: v for k, v in sorted(svc.lost_data.items()) if v.get("known")}
         key = f"own-data:{svc.workload_id}"
         ended = [
-            j for j in self.engine.list()
-            if j.idempotency_key == key and j.state in (
+            j for j in self.engine.list(key=key)
+            if j.state in (
                 JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
         ]  # fmt: skip
         if ended:
@@ -467,8 +465,8 @@ class Reconciler:
         early = bool(f.params.get("early"))
         key = (EARLY_KEY if early else MEMORY_KEY) + f.target
         ended = [
-            j for j in self.engine.list()
-            if j.idempotency_key == key and j.state in (
+            j for j in self.engine.list(key=key)
+            if j.state in (
                 JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
         ]  # fmt: skip
         mark = "keep_early" if early else "keep_order"
@@ -518,8 +516,8 @@ class Reconciler:
         day."""
         key = KEYS_ONLY_KEY + f.target
         ended = [
-            j for j in self.engine.list()
-            if j.idempotency_key == key and j.state in (
+            j for j in self.engine.list(key=key)
+            if j.state in (
                 JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
         ]  # fmt: skip
         setting = self.engine.store.get(host_mode.KIND, f.target) or {}
@@ -883,7 +881,9 @@ class Reconciler:
         out += system_services.propose(obs.system_services)
         out += obs.own_update
         if any(w.get("cut_off") for w in obs.workloads):
-            out += resume.propose(obs.workloads, self.engine.list(), obs.nodes, now, obs.name)
+            marked = any(d.get("cut_off") for d in obs.workloads)
+            jobs = self.engine.list() if marked else []
+            out += resume.propose(obs.workloads, jobs, obs.nodes, now, obs.name)
         if obs.vulnerability_gap:
             out = self._without_data(out, obs.vulnerability_gap)
         return out
@@ -958,15 +958,23 @@ class Reconciler:
         """A no to "SSH keys only" or to OpsTend's memory order becomes the host's own
         setting, once: it then no longer depends on the job staying in the list. Also the
         ones declined before this."""
+        rejected = sorted(  # the database picks them: the rest of the history is not read
+            (
+                Job.model_validate(d)
+                for d in self.engine.store.where("job", "state", JobState.REJECTED)
+            ),
+            key=lambda j: j.created_at,
+            reverse=True,
+        )
         for prefix, kept, said_to in (
             (KEYS_ONLY_KEY, "keep_passwords", "declined_job"),
             (MEMORY_KEY, "keep_order", "declined_order_job"),
             (EARLY_KEY, "keep_early", "declined_early_job"),
         ):
             newest: dict[str, str] = {}
-            for job in self.engine.list():  # newest first
+            for job in rejected:  # newest first
                 key = job.idempotency_key or ""
-                if job.state == JobState.REJECTED and key.startswith(prefix):
+                if key.startswith(prefix):
                     newest.setdefault(key.removeprefix(prefix), job.id)
             for host_id, job_id in newest.items():
                 doc = self.engine.store.get(host_mode.KIND, host_id) or {}
@@ -1014,7 +1022,6 @@ class Reconciler:
         """A job waiting to work on an application that is gone ends, whoever asked for
         it: approved, it would make the application again or fail (a sandbox started for
         a moment after its time). Removing it and the ways back stay."""
-        history: list[Job] | None = None  # read only when an application was forgotten
         for job in self.engine.list(open_only=True):
             if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
                 continue
@@ -1023,8 +1030,7 @@ class Reconciler:
             why = gone.get(job.target)
             wid = job.target.removeprefix("workload/")
             if why is None and known is not None and job.target != wid and wid not in known:
-                history = history if history is not None else self.engine.list()
-                why = _forgotten(wid, history)
+                why = _forgotten(wid, self.engine.list(target=job.target))
             if why is not None:
                 await self.engine.withdraw(job.id, why)
 
@@ -1080,14 +1086,14 @@ class Reconciler:
         """The open jobs made earlier for the same thing."""
         if not p.key:
             return []
-        return [job for job in self.engine.list(open_only=True) if job.idempotency_key == p.key]
+        return self.engine.list(open_only=True, key=p.key)
 
     def _known_cause(self, p: Proposal, now: datetime) -> tuple[Job, Cause] | None:
         """The last job for the same thing, if it failed for a cause that has not changed
         since (`known_causes`)."""
         if not p.key:
             return None
-        earlier = [job for job in self.engine.list() if job.idempotency_key == p.key]
+        earlier = self.engine.list(key=p.key)
         if not earlier:
             return None
         last = max(earlier, key=lambda job: job.created_at)

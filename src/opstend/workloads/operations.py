@@ -207,11 +207,10 @@ class ApplicationOperations:
     def decision(self, category: Category, target: str, exclude: str = "") -> Verdict:
         # Use the replicated start history so failover does not reset this access's budget.
         governor = Governor(self.rt.policy)
-        for job in reversed(self.rt.engine.list()):
+        for job in reversed(self.rt.engine.list(target=target)):
             if (
                 job.id != exclude
                 and job.approved_by == "policy"
-                and job.target == target
                 and job.category == category
                 and len(job.steps) == 1
                 and job.steps[0].action == ACTION
@@ -235,13 +234,10 @@ class ApplicationOperations:
         if request.settings:
             params["settings"] = request.settings
         async with self.lock:
-            for previous in self.rt.engine.list():
-                if previous.idempotency_key == key:
-                    if previous.target != target or previous.steps[0].params != params:
-                        raise JobError(
-                            tr("This request ID already belongs to a different operation.")
-                        )
-                    return previous
+            for previous in self.rt.engine.list(key=key):
+                if previous.target != target or previous.steps[0].params != params:
+                    raise JobError(tr("This request ID already belongs to a different operation."))
+                return previous
             verdict = (
                 self.decision(category, target) if self.full_automation else Verdict.WAIT_APPROVAL
             )

@@ -172,12 +172,12 @@ def step(host: dict[str, Any], role: bool = False) -> Step:
 
 
 def _last(rt: Runtime, host_id: str) -> Job | None:
-    found = [j for j in rt.engine.list() if j.idempotency_key == target(host_id)]
+    found = rt.engine.list(key=target(host_id))
     return max(found, key=lambda j: j.created_at, default=None)
 
 
 def _last_update(rt: Runtime, cluster: str) -> Job | None:
-    found = [j for j in rt.engine.list() if j.idempotency_key == update_key(cluster)]
+    found = rt.engine.list(key=update_key(cluster))
     return max(found, key=lambda j: j.created_at, default=None)
 
 

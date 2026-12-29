@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from opstend.core.jobs import TERMINAL, JobState
+from opstend.core.jobs import JobState
 from opstend.logtext import one_line
 from opstend.workloads import guests, kept
 from opstend.workloads.backends import vm
@@ -34,8 +34,8 @@ def waiting_jobs(rt: Runtime, workload_id: str, *, besides: str = "") -> list[Jo
     """The jobs that could still start the application."""
     return [
         j
-        for j in rt.engine.list()
-        if j.id != besides and j.state not in TERMINAL and j.target == f"workload/{workload_id}"
+        for j in rt.engine.list(open_only=True, target=f"workload/{workload_id}")
+        if j.id != besides
     ]
 
 

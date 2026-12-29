@@ -932,9 +932,7 @@ class Runtime:
         restarting (#839)."""
         recent = datetime.now(UTC) - timedelta(days=30)
         held: dict[str, int] = {}
-        for doc in self.store.list("job"):
-            if doc.get("state") != JobState.FAILED:
-                continue
+        for doc in self.store.where("job", "state", JobState.FAILED):
             if datetime.fromisoformat(doc["updated_at"]) < recent:
                 continue
             job = Job.model_validate(doc)
@@ -2012,6 +2010,7 @@ class Runtime:
                 and doc.get("state") in (*app_health.WATCHED, WorkloadState.STOPPED)
             ):
                 await self._mend_secrets(Workload.model_validate(doc))
+        history: list[Job] | None = None
         for doc in self.store.list("workload"):
             sid = app_health.service_id(str(doc.get("id")))
             if doc.get("host_id") in mine and doc.get("state") in BUSY:
@@ -2050,7 +2049,9 @@ class Runtime:
             if first_setup.waits(doc):
                 await self._look_setup(w)
             previous = self.store.get("service", sid)
-            data = self._followed(w, app_health.record(w, found, previous), previous)
+            if history is None:  # read once a round, not once for each application
+                history = self.engine.list()
+            data = self._followed(w, app_health.record(w, found, previous), previous, history)
             if data != previous:
                 await self.write({"op": "put", "kind": "service", "id": sid, "data": data})
         for old in self.store.list("service"):
@@ -2075,7 +2076,7 @@ class Runtime:
             log.warning("the first setup of %s cannot be looked at: %s", w.id, exc)
 
     def _followed(
-        self, w: Workload, entry: Service, previous: dict[str, Any] | None
+        self, w: Workload, entry: Service, previous: dict[str, Any] | None, jobs: list[Job]
     ) -> dict[str, Any]:
         """The service entry with its restarts counted (`selfmanage.restarts`), and, once
         they became rarer, what a person should know about it."""
@@ -2087,7 +2088,7 @@ class Runtime:
                 other = self.store.get("service", app_health.service_id(provider)) or {}
                 if since := other.get("healthy_since"):
                     came_back.append(datetime.fromisoformat(since))
-        entry = restarts.follow(entry, previous, self.engine.list(), came_back, now)
+        entry = restarts.follow(entry, previous, jobs, came_back, now)
         if entry.restarts >= restarts.FREE and entry.health != Health.OK:
             entry.detail = restarts.told(entry)
             entry.remember_texts("detail")
@@ -3474,8 +3475,9 @@ class Runtime:
     async def _say_given_up(self) -> None:
         """An application that was not started by itself after all says so, and no longer
         that it will be."""
-        jobs = self.engine.list()
-        for doc in self.store.list("workload"):
+        marked = [d for d in self.store.list("workload") if d.get("cut_off")]
+        jobs = self.engine.list() if marked else []
+        for doc in marked:
             tries = resume.waiting(doc, jobs)
             if tries is None or not tries.exhausted:
                 continue

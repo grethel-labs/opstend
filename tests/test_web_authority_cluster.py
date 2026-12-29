@@ -128,7 +128,9 @@ class _Web:
         )
         self.demo = False
         self.jobs: list = []
-        self.engine = SimpleNamespace(list=lambda: self.jobs)
+        self.engine = SimpleNamespace(
+            list=lambda target=None: [j for j in self.jobs if target in (None, j.target)]
+        )
         self.web_before: list = []
         self.web_retry_at = 0.0
         self.adapters = dict

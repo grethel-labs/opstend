@@ -502,8 +502,8 @@ async def _set_up_again(rt: Runtime, doc: dict[str, Any], entry: dict[str, Any])
     listed = listed and not changed
     # The same try keeps its job, also for a leader that did not get to note it.
     key = f"set-up-again:{follow}:{doc['id']}:{entry['tries']}" if follow else None
-    for known in rt.engine.list():
-        if key and known.idempotency_key == key and known.state in _OVER:
+    for known in rt.engine.list(key=key) if key else []:
+        if known.state in _OVER:
             return str(known.id)
     target = f"workload/{doc['id']}"
     job = Job(

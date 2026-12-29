@@ -358,7 +358,7 @@ def wanted(rt: Runtime, now: datetime | None = None) -> list[dict[str, Any]]:
     if loc is None or not finished:
         return []
     now = now or datetime.now(UTC)
-    jobs = [j for j in rt.engine.list() if j.target == TARGET]
+    jobs = rt.engine.list(target=TARGET)
     if jobs and now - max(j.created_at for j in jobs) < EVERY:
         return []
     return [

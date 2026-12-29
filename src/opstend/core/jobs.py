@@ -112,7 +112,8 @@ TERMINAL = {
 def unfinished(store: Store) -> builtins.list[dict[str, Any]]:
     """The documents of the jobs that are not over: every state but `TERMINAL`. The one
     way to ask for them: however long the history grows, it is not read."""
-    return store.where_not("job", "state", sorted(TERMINAL))
+    # "" is a job that says no state: it is new.
+    return store.where_in("job", "state", ["", *sorted(set(JobState) - TERMINAL)])
 
 
 # A step whose result has this key did nothing on purpose: what it was for no longer
@@ -453,9 +454,20 @@ class Engine:
             raise Refused(f"job {job_id} not found")
         return Job.model_validate(data)
 
-    def list(self, *, open_only: bool = False) -> builtins.list[Job]:
-        docs = unfinished(self.store) if open_only else self.store.list("job")
+    def list(
+        self, *, open_only: bool = False, target: str | None = None, key: str | None = None
+    ) -> builtins.list[Job]:
+        """The jobs, newest first: all, those not over, those of one `target` or those
+        with one idempotency `key`. Only what is asked for is read."""
+        if target is not None:
+            docs = self.store.where("job", "target", target)
+        elif key is not None:
+            docs = self.store.where("job", "idempotency_key", key)
+        else:
+            docs = unfinished(self.store) if open_only else self.store.list("job")
         jobs = [Job.model_validate(d) for d in docs]
+        if open_only and (target is not None or key is not None):
+            jobs = [j for j in jobs if j.state not in TERMINAL]
         return sorted(jobs, key=lambda j: j.created_at, reverse=True)
 
     async def _say(self, job: Job, message: str) -> None:

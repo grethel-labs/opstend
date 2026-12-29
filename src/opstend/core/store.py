@@ -40,6 +40,41 @@ def _own[M: BaseModel](model: M) -> M:
     return model.model_copy(update=held)
 
 
+# The fields of a job the database keeps an index of, so that the history of one thing, or
+# what is not over, is read without the rest: the statement that makes the index, the one
+# that asks it for a value and the one that asks it for several. Written out, because SQLite
+# uses an index on an expression only for a question that says the very same expression.
+_INDEXED = {
+    ("job", "target"): (
+        "CREATE INDEX IF NOT EXISTS docs_job_target "
+        "ON docs(COALESCE(json_extract(data,'$.target'),'')) WHERE kind='job'",
+        "SELECT data FROM docs INDEXED BY docs_job_target "
+        "WHERE kind='job' AND COALESCE(json_extract(data,'$.target'),'')=? ORDER BY id",
+        "SELECT data FROM docs INDEXED BY docs_job_target WHERE kind='job' "
+        "AND COALESCE(json_extract(data,'$.target'),'') IN (SELECT value FROM json_each(?)) "
+        "ORDER BY id",
+    ),
+    ("job", "idempotency_key"): (
+        "CREATE INDEX IF NOT EXISTS docs_job_key "
+        "ON docs(COALESCE(json_extract(data,'$.idempotency_key'),'')) WHERE kind='job'",
+        "SELECT data FROM docs INDEXED BY docs_job_key "
+        "WHERE kind='job' AND COALESCE(json_extract(data,'$.idempotency_key'),'')=? ORDER BY id",
+        "SELECT data FROM docs INDEXED BY docs_job_key WHERE kind='job' "
+        "AND COALESCE(json_extract(data,'$.idempotency_key'),'') IN (SELECT value FROM json_each(?)) "
+        "ORDER BY id",
+    ),
+    ("job", "state"): (
+        "CREATE INDEX IF NOT EXISTS docs_job_state "
+        "ON docs(COALESCE(json_extract(data,'$.state'),'')) WHERE kind='job'",
+        "SELECT data FROM docs INDEXED BY docs_job_state "
+        "WHERE kind='job' AND COALESCE(json_extract(data,'$.state'),'')=? ORDER BY id",
+        "SELECT data FROM docs INDEXED BY docs_job_state WHERE kind='job' "
+        "AND COALESCE(json_extract(data,'$.state'),'') IN (SELECT value FROM json_each(?)) "
+        "ORDER BY id",
+    ),
+}
+
+
 class Store:
     def __init__(self, path: str | Path = ":memory:") -> None:
         self._path = str(path)
@@ -56,6 +91,8 @@ class Store:
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
         )
+        for create, _one, _several in _INDEXED.values():
+            self._db.execute(create)
         self._watch_kinds()
 
     def _watch_kinds(self) -> None:
@@ -122,27 +159,35 @@ class Store:
             self._parsed[kind, model] = kept
         return [_own(cast("M", m)) for m in kept[1]]
 
-    def where_not(
+    def where_in(
         self, kind: str, field: str, values: Sequence[str]
     ) -> builtins.list[dict[str, Any]]:
-        """The documents of one kind whose field has none of these values, or is not
-        there. The database picks them: the others are not read."""
+        """The documents of one kind whose field has one of these values; "" also stands
+        for a field that is not there. The database picks them: the others are not read."""
+        given = json.dumps(list(values))
         with self._lock:
-            rows = self._db.execute(
-                "SELECT data FROM docs WHERE kind=? AND COALESCE(json_extract(data, ?), '') "
-                "NOT IN (SELECT value FROM json_each(?)) ORDER BY id",
-                (kind, f"$.{field}", json.dumps(list(values))),
-            ).fetchall()
+            if indexed := _INDEXED.get((kind, field)):
+                rows = self._db.execute(indexed[2], (given,)).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT data FROM docs WHERE kind=? AND COALESCE(json_extract(data, ?), '') "
+                    "IN (SELECT value FROM json_each(?)) ORDER BY id",
+                    (kind, f"$.{field}", given),
+                ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
     def where(self, kind: str, field: str, value: str) -> builtins.list[dict[str, Any]]:
         """The documents of one kind whose field has this value. The database picks them:
-        the others are not read, however many there are."""
+        the others are not read, however many there are. For the fields in `_INDEXED` it
+        does not even look at them."""
         with self._lock:
-            rows = self._db.execute(
-                "SELECT data FROM docs WHERE kind=? AND json_extract(data, ?)=? ORDER BY id",
-                (kind, f"$.{field}", value),
-            ).fetchall()
+            if indexed := _INDEXED.get((kind, field)):
+                rows = self._db.execute(indexed[1], (value,)).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT data FROM docs WHERE kind=? AND json_extract(data, ?)=? ORDER BY id",
+                    (kind, f"$.{field}", value),
+                ).fetchall()
         return [json.loads(r[0]) for r in rows]
 
     def put(

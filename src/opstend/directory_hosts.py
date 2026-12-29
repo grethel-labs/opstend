@@ -71,7 +71,7 @@ def candidates(rt: Runtime) -> list[str]:
 
 
 def _last(rt: Runtime, key: str) -> Job | None:
-    done = [j for j in rt.engine.list() if j.target == key and j.state in TERMINAL]
+    done = [j for j in rt.engine.list(target=key) if j.state in TERMINAL]
     return max(done, key=lambda j: j.created_at, default=None)
 
 
