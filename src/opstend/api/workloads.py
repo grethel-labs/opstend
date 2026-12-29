@@ -72,7 +72,7 @@ from opstend.workloads import guests as vm_guests
 from opstend.workloads.address import lan_address
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, proxmox_lxc, vm
 from opstend.workloads.backends.podman import PodmanBackend
-from opstend.workloads.backup_ops import PURGE, other_host_away, storage_node
+from opstend.workloads.backup_ops import PURGE, doubted, other_host_away, storage_node
 from opstend.workloads.backups import (
     Backup,
     data_volumes,
@@ -1899,7 +1899,7 @@ def routes(
             ],
             # Damaged repositories kept aside on a keeping host (workloads.set_aside).
             "aside": [s.shown() for s in set_aside.told(rt.store) if s.application == w.id],
-            "suspects": [s.shown() for s in set_aside.suspects(rt.store) if s.application == w.id],
+            "suspects": [s.shown() for s in doubted(rt.store, w)],
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
@@ -2493,7 +2493,7 @@ def routes(
                 reason=await live().room_preview(w.id) if live else "",
             )
         if body.action == "disk_checked":
-            if not set_aside.suspected(rt.store, w.id, body.node or ""):
+            if all(s.node != body.node for s in doubted(rt.store, w)):
                 raise HTTPException(409, tr("There is nothing to say here: no fresh repository was refused."))  # fmt: skip
             checked = {"workload": w.id, "node": body.node}
             return await job(

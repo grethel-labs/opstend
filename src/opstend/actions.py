@@ -3252,8 +3252,8 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         ),
     },
     "workload.delete_backup": _backup_facts,
-    # What was set aside as it was previewed: which backups go with it.
     "workload.disk_checked": lambda p, s: set_aside.suspected(s, p["workload"], p["node"]),
+    # What was set aside as it was previewed: which backups go with it.
     "workload.delete_set_aside": lambda p, s: set_aside.entry(
         s, p["workload"], p["node"], p["aside"]
     ),

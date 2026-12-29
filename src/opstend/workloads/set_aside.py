@@ -71,7 +71,13 @@ async def forget(
     node: str = "",
     name: str = "",
 ) -> None:
-    """Drop one entry, or with neither node nor name all of an application."""
+    """Drop one entry, or with neither node nor name all of an application, with what
+    is doubted about the disks that kept it."""
+    if not node and not name:
+        for key in json.loads(db.meta(SUSPECT) or "[]"):
+            app, at = key.split("|", 1)
+            if app == application:
+                await suspect(write, db, app, at, still=False)
     before = entries(db)
     after = {}
     for key, listed in before.items():

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from opstend import actions, notify
-from opstend.workloads import backups, set_aside, thinning
+from opstend.workloads import backup_ops, backups, set_aside, thinning
 from test_backups import BID, a_location, storage_lab
 
 NAME = ".repository-damaged-20261229T010000Z"
@@ -325,3 +325,39 @@ async def test_a_backup_stored_for_an_application_that_stays_down_ends_the_doubt
         await ops.backup("notes")
 
     assert not set_aside.suspected(store, "notes", "node-b")
+
+
+async def test_the_doubt_counts_only_while_that_machine_is_where_the_backups_go():
+    """#1199: kept elsewhere meanwhile, the sentence would stay for good and the button
+    would back up somewhere else."""
+    store, record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    [shown] = backup_ops.doubted(store, ops.workload("notes"))
+    assert shown.node == "node-b"
+
+    node = {**store.get("node", "node-b"), "id": "node-c", "name": "node-c"}
+    node["host_id"] = "linux:c"
+    store.put("node", "node-c", node)
+    store.put("host", "linux:c", {**store.get("host", "linux:b"), "id": "linux:c"})
+    newer = record.model_copy(update={"id": "cccccccccccc", "node_id": "node-c"})
+    newer.created_at = record.created_at + timedelta(days=1)
+    store.put("backup", newer.id, newer)
+
+    assert backup_ops.doubted(store, ops.workload("notes")) == []
+    with pytest.raises(RuntimeError, match="nothing"):
+        await ops.disk_checked("notes", "node-b")
+
+
+async def test_the_doubt_goes_with_an_application_removed_with_its_data():
+    """A new application of the same name must not inherit it."""
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    await set_aside.suspect(ops.write, store, "other", "node-b")
+
+    await set_aside.forget(ops.write, store, "notes", "node-b", "one-of-them")
+    assert set_aside.suspected(store, "notes", "node-b"), "deleting a copy mends no disk"
+
+    await set_aside.forget(ops.write, store, "notes")
+    assert not set_aside.suspected(store, "notes", "node-b")
+    assert set_aside.suspected(store, "other", "node-b")

@@ -258,6 +258,17 @@ class _Held(RuntimeError):
     """Nothing old is removed: the repository does not pass its check."""
 
 
+def doubted(store: Store, w: Workload) -> list[set_aside.Told]:
+    """Where a person can say the disk of `w`'s backups was checked: only on the machine
+    they still go to. Elsewhere the sentence would stay for good."""
+    node = storage_node(store, w)
+    return [
+        s
+        for s in set_aside.suspects(store)
+        if node is not None and (s.application, s.node) == (w.id, node.id)
+    ]
+
+
 class BackupOps:
     def __init__(
         self,
@@ -696,7 +707,7 @@ class BackupOps:
     async def disk_checked(self, workload_id: str, node_id: str) -> dict[str, Any]:
         """A person checked the disk of a keeping host that refused a fresh repository:
         it may start one again, and the application is backed up into it at once."""
-        if not set_aside.suspected(self.store, workload_id, node_id):
+        if all(s.node != node_id for s in doubted(self.store, self.workload(workload_id))):
             raise RuntimeError(tr("There is nothing to say here: no fresh repository was refused."))
         doc = self.store.get("node", node_id) or {}
         if set_aside.ALLOWS not in (doc.get("features") or []):
