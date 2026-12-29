@@ -13,7 +13,8 @@ services:
       - {container: 3000, exposure: lan}
       - {container: 22, exposure: lan}
     # SSH by Gitea's own server: the image's sshd needs chroot, which OpsTend does not
-    # grant. That sshd still starts and is moved out of the way, unpublished.
+    # grant. That sshd still starts and is moved out of the way: not published, and without
+    # that right it accepts no sign-in.
     env:
       - {name: GITEA__server__START_SSH_SERVER, value: "true"}
       - {name: GITEA__server__SSH_LISTEN_PORT, value: "22"}
