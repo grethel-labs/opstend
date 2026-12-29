@@ -301,6 +301,20 @@ quello.
   sue porte sono allora solo sue) oppure far usare al programma un'altra porta o un solo
   indirizzo, per esempio `ListenAddress` in `sshd_config`. Non si taglia nulla: un'applicazione
   non parte mai su una porta occupata.
+- Una porta che ogni host gestito usa per sé (22 per SSH, 8443 e 47471 per OpsTend) viene
+  pubblicata invece su una porta libera da 20000 in poi, dove Podman pubblica
+  sull'indirizzo dell'host; un'applicazione con un indirizzo fisso mantiene la propria. Un
+  nuovo Gitea riceve quell'indirizzo e quella porta, così il suo indirizzo di clonazione è
+  corretto (le sue impostazioni *Indirizzo per clonare via SSH* e *Porta per clonare via
+  SSH*). Uno spostamento o un ripristino su un altro host le aggiorna finché contengono
+  ancora ciò che OpsTend ha scritto, e il lavoro lo dice prima; i cloni esistenti hanno
+  bisogno del nuovo indirizzo. Un Gitea installato prima mantiene ciò che dice la sua
+  configurazione.
+- Gitea del catalogo risponde a SSH con il proprio server (`START_SSH_SERVER`): lo `sshd`
+  dell'immagine richiede un diritto (`SYS_CHROOT`) che le applicazioni non ricevono.
+  Gitea avvia quel server solo dopo la prima configurazione nel browser. Fino ad allora
+  OpsTend non richiede una risposta via SSH e la pagina dell'applicazione dice di terminare
+  la configurazione; poi controlla SSH e segnala se non risponde.
 
 ### Un host con ufw
 

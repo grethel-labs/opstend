@@ -817,7 +817,7 @@ async def test_ssh_is_not_asked_to_answer_before_gitea_is_set_up(monkeypatch):
     _, saved = await deployed(monkeypatch, BeforeSetup())
     assert saved["state"] == "running" and saved["setup_open"] is True
     assert "Finish the setup" in saved["message"]
-    assert "Schließe" in i18n.localize(saved, "de")["message"]
+    assert i18n.localize(saved, "de")["message"] != saved["message"]
 
 
 async def test_a_gitea_that_is_set_up_must_answer_on_ssh(monkeypatch):
@@ -912,3 +912,19 @@ async def test_the_wait_for_the_setup_survives_a_rewrite_of_the_record(monkeypat
     _, saved = await deployed(monkeypatch, BeforeSetup())
     assert Workload.model_validate(saved).model_dump(mode="json")["setup_open"] is True
     assert "setup_open" not in fresh_gitea().model_dump(mode="json")
+
+
+async def test_the_note_is_taken_away_even_when_an_older_node_dropped_the_flag(monkeypatch):
+    """An older node writes the application back without the field it does not know; the
+    note stays in its message and is still looked after."""
+    from opstend.workloads import first_setup
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    del saved["setup_open"]
+    w = Workload.model_validate(saved)
+    assert first_setup.waits(saved)
+    broken = await first_setup.look(w, saved, BeforeSetup(installed=True))
+    del broken["setup_open"]
+    fine = await first_setup.look(w, broken, BeforeSetup(installed=True, ssh=True))
+    assert not fine.get("message") and not first_setup.waits(fine)

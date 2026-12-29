@@ -2019,7 +2019,7 @@ class Runtime:
                 found.detail = i18n.joined([found.detail, said], " ") if found.detail else said
                 if found.result == ProbeResult.HEALTHY:
                     found.result = ProbeResult.DEGRADED
-            if doc.get("setup_open"):
+            if first_setup.waits(doc):
                 await self._look_setup(w)
             previous = self.store.get("service", sid)
             data = self._followed(w, app_health.record(w, found, previous), previous)

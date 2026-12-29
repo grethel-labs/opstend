@@ -17,9 +17,21 @@ from opstend.workloads.backends import backend_for
 from opstend.workloads.clone_address import ANNOUNCE
 from opstend.workloads.models import Workload
 
+# The two notes, as the record stores them (their English source).
+_OPEN = "Finish the setup in the browser; after that OpsTend checks SSH."
+_SILENT = "SSH does not answer on port {port}, so cloning over SSH fails."
+
 
 def hint() -> str:
-    return tr("Finish the setup in the browser; after that OpsTend checks SSH.")
+    return tr(_OPEN)
+
+
+def waits(doc: dict[str, Any]) -> bool:
+    """Whether the record waits for the setup: by its flag, or by the note on the page (a
+    node of an earlier version writes the record back without the flag)."""
+    said = str(doc.get("message") or "")
+    noted = said == _OPEN or said.startswith(_SILENT.partition("{")[0])
+    return bool(doc.get("setup_open")) or noted
 
 
 async def is_open(w: Workload, runner: Runner) -> bool:
@@ -42,19 +54,18 @@ async def _ssh_answers(w: Workload, runner: Runner) -> bool:
 async def look(w: Workload, doc: dict[str, Any], runner: Runner) -> dict[str, Any] | None:
     """The record of an application that waits for its setup, as it should be now; None
     when nothing changes."""
-    if not doc.get("setup_open") or w.adapter not in ANNOUNCE:
+    if not waits(doc) or w.adapter not in ANNOUNCE:
         return None
     if await is_open(w, runner):
         said, waiting = hint(), True
     elif await _ssh_answers(w, runner):
         said, waiting = "", False
     else:
-        said = tr(
-            "SSH does not answer on port {port}, so cloning over SSH fails.",
-            port=w.host_port(ANNOUNCE[w.adapter].port),
-        )
+        said = tr(_SILENT, port=w.host_port(ANNOUNCE[w.adapter].port))
         waiting = True
     new = i18n.with_text(doc, "message", said)
-    if not waiting:
-        new.pop("setup_open")
+    if waiting:
+        new["setup_open"] = True
+    else:
+        new.pop("setup_open", None)
     return new if new != doc else None
