@@ -163,9 +163,18 @@ async def test_rules_navigate_without_a_model(zorec_parts, lang):
     assert a.source == "rules" and a.ui[0].target == "#/network/topology"
 
 
+@pytest.fixture
+def answers_in_english(monkeypatch):
+    """For tests of what the rules recognise in every language: the answer's words are
+    compared in English. Which language an answer takes is tested in test_zorec_p0.py."""
+    monkeypatch.setattr("opstend.zorec.answering.language", lambda question: None)
+
+
 @pytest.mark.parametrize("question", ["zorec_model", "zorec_model_where"])
 @pytest.mark.parametrize("lang", sorted(QUESTIONS["zorec_model"]))
-async def test_rules_say_which_model_zorec_uses_and_where_it_runs(zorec_parts, lang, question):
+async def test_rules_say_which_model_zorec_uses_and_where_it_runs(
+    zorec_parts, lang, question, answers_in_english
+):
     from opstend import model_service
     from opstend.zorec.settings import AISettings
 
@@ -196,7 +205,7 @@ async def test_rules_say_which_model_zorec_uses_and_where_it_runs(zorec_parts, l
 @pytest.mark.parametrize("question", ["vulnerability_data_source", "vulnerability_data_age"])
 @pytest.mark.parametrize("lang", sorted(QUESTIONS["vulnerability_data_source"]))
 async def test_rules_say_where_vulnerability_data_comes_from_and_how_old_it_is(
-    zorec_parts, lang, question
+    zorec_parts, lang, question, answers_in_english
 ):
     from datetime import UTC, datetime, timedelta
 

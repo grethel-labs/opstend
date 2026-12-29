@@ -1,0 +1,136 @@
+"""What makes an answer whole and in the right language: going on where the length limit
+cut a reply off, telling the language of a question, and keeping long command results
+within what one request can carry, always saying what was left out."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+from opstend.zorec.providers import ProviderError, Reply, Turn
+
+WORDS: dict[str, Any] = json.loads((Path(__file__).parent / "words.json").read_text())
+
+MORE = 3  # how often a reply cut off at the length limit is continued
+GO_ON = (
+    "Your answer was cut off at the length limit. Continue exactly where it stopped, "
+    "from the next character, without repeating anything and without a preamble."
+)
+CUT_CALL = (
+    "Your tool call was cut off at the length limit and was not run. Make the call again "
+    "with shorter arguments, or answer without it."
+)
+
+QUESTION = 2000  # characters of a question
+RESULT = 6000  # characters of one command's result
+RESULTS = 12  # results in one request
+
+
+def join(first: str, more: str) -> str:
+    """Two parts of one reply, without what the second repeats of the first."""
+    if len(more) > 40 and more.startswith(first[:40]) and len(first) >= 40:
+        return more  # it began again from the start
+    for size in range(min(len(first), len(more), 300), 7, -1):
+        if first.endswith(more[:size]):
+            return first + more[size:]
+    return first + more
+
+
+async def whole(
+    send: Callable[[list[Turn]], Awaitable[Reply]],
+    messages: Sequence[Turn],
+    reply: Reply,
+    gone: Callable[[], Awaitable[bool]] | None = None,
+) -> Reply:
+    """`reply`, continued while the length limit cuts it off, at most `MORE` times. A
+    reply that asks for tools is left as it is. `gone`: the person no longer waits.
+    A continuation that fails keeps what is there; `cut` then stays set."""
+    for _ in range(MORE):
+        if not reply.cut or reply.tool_calls or not reply.text or (gone and await gone()):
+            break
+        try:
+            more = await send(
+                [
+                    *messages,
+                    {"role": "assistant", "content": reply.text},
+                    {"role": "user", "content": GO_ON},
+                ]
+            )
+        except ProviderError:
+            break
+        if more.tool_calls or not more.text:
+            break
+        reply = replace(
+            reply,
+            text=join(reply.text, more.text),
+            cut=more.cut,
+            seconds=reply.seconds + more.seconds,
+        )
+    return reply
+
+
+def closed(text: str) -> str:
+    """A cut reply without a code block it never closed: half a block is neither shown
+    as one nor read for what to run."""
+    if text.count("```") % 2:
+        text = text[: text.rfind("```")]
+    return text.rstrip()
+
+
+def _cut(text: str, limit: int, what: str, keep_end: bool = False) -> str:
+    if len(text) <= limit:
+        return text
+    note = f"[{what} was cut: {len(text) - limit} characters are left out here]"
+    return f"{note}\n{text[-limit:]}" if keep_end else f"{text[:limit]}\n{note}"
+
+
+def asked(question: str, results: Sequence[str] = ()) -> str:
+    """The question as the model gets it. Too long a part is cut and says so; a
+    command's result keeps its end, where its errors usually are."""
+    parts = [_cut(question.strip(), QUESTION, "The question")]
+    parts += [_cut(r, RESULT, "This result", keep_end=True) for r in results[:RESULTS]]
+    if len(results) > RESULTS:
+        parts.append(f"[{len(results) - RESULTS} more results are left out]")
+    return "\n\n".join(parts)
+
+
+_TOKEN = re.compile(r"[^\W\d_]+", re.UNICODE)
+_CODE = re.compile(r"```.*?```|`[^`]*`|\"[^\"]*\"|„[^“]*“|«[^»]*»|\S*[/_\\.:]\S+", re.S)
+_COMMON = {lang: frozenset(words) for lang, words in WORDS["common"].items()}
+# Letters that only one of the app's languages writes.
+_LETTERS: dict[str, str] = WORDS["letters"]
+
+
+def language(question: str) -> str | None:
+    """The language a question is written in, or None when it does not tell: fewer than
+    four words, or no language clearly ahead. Names, paths and quoted text do not count."""
+    words = [w.lower() for w in _TOKEN.findall(_CODE.sub(" ", question))]
+    if len(words) < 4:
+        return None
+    scores = {
+        lang: sum(w in common for w in words) * 2
+        + sum(any(c in w for c in _LETTERS.get(lang, "")) for w in words)
+        for lang, common in _COMMON.items()
+    }
+    (best, score), (_, second) = sorted(scores.items(), key=lambda s: -s[1])[:2]
+    return best if score > second else None
+
+
+# "Sie" and "Ihr" at the start of a sentence may mean "they"; inside one they address.
+_FORMAL = re.compile(r"(?<=[\w,;] )(?:Sie|Ihnen|Ihre?[mnrs]?)\b")
+_CJK = re.compile(r"[぀-ヿ㐀-鿿가-힯]")
+
+
+def amiss(answer: str, question: str, lang: str) -> list[str]:
+    """What an answer in `lang` got wrong that is worth asking for it once more."""
+    prose = _CODE.sub(" ", answer)
+    found = []
+    if lang == "de" and _FORMAL.search(prose):
+        found.append('address the person with "du", never with "Sie"')
+    if _CJK.search(answer) and not _CJK.search(question):
+        found.append("write no Chinese, Japanese or Korean characters")
+    return found

@@ -1,0 +1,96 @@
+{
+ "questions": {
+  "en": [
+   "Why does the backup of the database fail every night?",
+   "How many updates are waiting on my hosts?",
+   "Show me the last errors in the log of the service",
+   "Is there enough room for another virtual machine?",
+   "What should I do this week to keep it safe?",
+   "Can the Ubuntu node reach the controller?",
+   "Please create a read only account for Max",
+   "Which of the vulnerabilities is the most dangerous?",
+   "Where does the model run and how much memory does it use?",
+   "What happens if the controller burns down tonight?"
+  ],
+  "de": [
+   "Warum schlägt die Sicherung der Datenbank jede Nacht fehl?",
+   "Wie viele Updates warten auf meinen Hosts?",
+   "Zeig mir die letzten Fehler im Log des Dienstes",
+   "Ist noch genug Platz für eine weitere virtuelle Maschine?",
+   "Was soll ich diese Woche tun, damit alles sicher bleibt?",
+   "Kann der Ubuntu-Knoten den Controller erreichen?",
+   "Lege bitte ein Konto nur zum Lesen für Max an",
+   "Welche der Schwachstellen ist die gefährlichste?",
+   "Wo läuft das Modell und wie viel Speicher braucht es?",
+   "Was passiert, wenn der Controller heute Nacht abbrennt?"
+  ],
+  "fr": [
+   "Pourquoi la sauvegarde de la base de données échoue-t-elle chaque nuit ?",
+   "Combien de mises à jour attendent sur mes hôtes ?",
+   "Montre-moi les dernières erreurs du journal du service",
+   "Est-ce qu'il y a assez de place pour une autre machine virtuelle ?",
+   "Que dois-je faire cette semaine pour que tout reste sûr ?",
+   "Le nœud Ubuntu peut-il joindre le contrôleur ?",
+   "Crée un compte en lecture seule pour Max, s'il te plaît",
+   "Quelle est la vulnérabilité la plus dangereuse de la flotte ?",
+   "Où tourne le modèle et combien de mémoire utilise-t-il ?",
+   "Que se passe-t-il si le contrôleur brûle cette nuit ?"
+  ],
+  "it": [
+   "Perché il backup del database fallisce ogni notte?",
+   "Quanti aggiornamenti sono in attesa sui miei host?",
+   "Mostrami gli ultimi errori nel log del servizio",
+   "C'è abbastanza spazio per un'altra macchina virtuale?",
+   "Cosa devo fare questa settimana per restare al sicuro?",
+   "Il nodo Ubuntu può raggiungere il controller?",
+   "Crea un account di sola lettura per Max, per favore",
+   "Qual è la vulnerabilità più pericolosa della flotta?",
+   "Dove gira il modello e quanta memoria usa?",
+   "Che cosa succede se il controller brucia stanotte?"
+  ],
+  "es": [
+   "¿Por qué falla la copia de la base de datos cada noche?",
+   "¿Cuántas actualizaciones esperan en mis hosts?",
+   "Muéstrame los últimos errores del registro del servicio",
+   "¿Hay suficiente espacio para otra máquina virtual?",
+   "¿Qué debo hacer esta semana para que todo siga seguro?",
+   "¿Puede el nodo Ubuntu llegar al controlador?",
+   "Crea una cuenta de solo lectura para Max, por favor",
+   "¿Cuál es la vulnerabilidad más peligrosa de la flota?",
+   "¿Dónde se ejecuta el modelo y cuánta memoria usa?",
+   "¿Qué pasa si el controlador se quema esta noche?"
+  ]
+ },
+ "du": {
+  "asked": "Kannst du mir die Logs der Sicherung zeigen?",
+  "good": "Ja, ich zeige dir die Logs.",
+  "formal": "Ja, ich kann Ihnen die Logs zeigen.",
+  "mixed": "Die Ursache ist相应的 Speicherplatz.",
+  "they": "Die Dienste laufen. Sie brauchen nichts von dir."
+ },
+ "room": "Ist auf meinen Hosts noch genug Platz für alles?",
+ "free": "Wie viel Platz ist auf meinen Hosts noch frei?",
+ "looking": "Ich schaue nach.",
+ "which_model": "Welches Modell nutzt Zorec und wo läuft es?",
+ "rules_word": "Regeln",
+ "yes": "Ja.",
+ "bare": [
+  "open Updates",
+  "öffne die Updates",
+  "zeig mir die Jobs",
+  "go to the jobs page",
+  "ouvre la page sécurité"
+ ],
+ "more": [
+  "Zeig mir die letzten Fehler im Log des Dienstes opstend",
+  "show me why the updates failed",
+  "Zeig mir, was die Sicherung braucht",
+  "show me which hosts need a restart",
+  "open the jobs and tell me what failed"
+ ],
+ "no_language": [
+  "Updates?",
+  "öffne die Updates",
+  "podman ps `zeig mir die logs der anderen`"
+ ]
+}

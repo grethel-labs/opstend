@@ -1,0 +1,224 @@
+"""Phase P0 of `docs/design-zorec-agent-tests.md`: long replies, long command results,
+the navigation order, and the language of the answer."""
+
+# ruff: noqa: F811 (the fixture `client` is imported)
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+
+from opstend import model_sizing
+from opstend.zorec import answering, assistant
+from opstend.zorec.providers import Kind, Ollama, OpenAICompatible, Reply, ToolCall
+from test_zorec_tools import Model, ask, client, config  # noqa: F401
+
+
+class Plain(Model):
+    """A model without tools: every call is `complete`, scripted."""
+
+    chat = None  # type: ignore[assignment]
+
+    def __init__(self, *script):
+        super().__init__(*script, cfg=config(context_tokens=8192))
+
+    async def complete(self, system, messages, max_tokens=None):
+        self.completions.append({"system": system, "messages": list(messages)})
+        step = self.script.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        return step
+
+    def __getattribute__(self, name):
+        if name == "chat":
+            raise AttributeError(name)
+        return super().__getattribute__(name)
+
+
+def cut(text, calls=()):
+    return Reply(text, "m", cut=True, tool_calls=list(calls))
+
+
+def test_the_reply_budget_of_an_engine_is_long_enough():  # U-P0-01
+    for context in (32_768, 65_536, 262_144):
+        assert model_sizing.reply_budget(context) >= 4096
+
+
+@pytest.mark.parametrize("kind", [Model, Plain])
+def test_a_reply_cut_off_is_continued_once_without_repeating(client, kind):  # U-P0-02
+    first = "The disk of nuc-a is almost full because the backups"
+    model = kind(cut(first), Reply("because the backups are never pruned.", "m"))
+    client.use(model)
+    answer = ask(client, "Why is the disk of nuc-a full today?")
+    assert (
+        answer["text"] == "The disk of nuc-a is almost full because the backups are never pruned."
+    )
+    calls = model.chats if kind is Model else model.completions
+    assert len(calls) == 2
+    assert calls[1]["messages"][-2] == {"role": "assistant", "content": first}
+    assert calls[1]["messages"][-1]["content"] == answering.GO_ON
+
+
+@pytest.mark.parametrize("kind", [Model, Plain])
+def test_continuing_ends_at_the_limit_and_the_answer_says_so(client, kind):
+    model = kind(*[cut(f"Part number {n} of a long list. ") for n in range(4)])
+    client.use(model)
+    answer = ask(client, "Please list every system of the fleet")
+    assert "Part number 3" in answer["text"]
+    assert "cut off at the model's length limit" in answer["text"]
+    assert not model.script
+
+
+def test_a_tool_call_cut_off_is_never_run(client, monkeypatch):
+    half = ToolCall("c0", "get_system", {"id": "nuc"})
+    model = Model(cut("", [half]), Reply("I did not look it up.", "m"))
+    client.use(model)
+    ran = []
+    monkeypatch.setattr(
+        "mcp.client.client.Client.call_tool", lambda self, *a, **k: ran.append(a), raising=False
+    )
+    answer = ask(client, "Tell me about the system nuc-a")
+    assert answer["text"] == "I did not look it up." and not ran
+    again = model.chats[1]["messages"][-1]
+    assert again == {"role": "user", "content": answering.CUT_CALL}
+    assert all(m.get("role") != "tool" for m in model.chats[1]["messages"])
+
+
+def test_half_a_block_of_commands_is_not_read(client):
+    text = 'I will check.\n```run\n[{"target": "nuc-a", "command": "rm -rf /tm'
+    client.use(Plain(cut(text), cut(""), cut(""), cut("")))
+    answer = ask(client, "Check the temporary files of nuc-a please")
+    assert answer["commands"] == [] and "```" not in answer["text"]
+    assert "I will check." in answer["text"]
+
+
+def test_nothing_is_continued_for_a_person_who_left():
+    async def gone():
+        return True
+
+    async def send(messages):
+        raise AssertionError("asked again")
+
+    reply = asyncio.run(answering.whole(send, [], cut("half"), gone))
+    assert reply.text == "half" and reply.cut
+
+
+@pytest.mark.parametrize(
+    ("first", "more", "joined"),
+    [
+        ("Soll ich d", "ie Logs ansehen?", "Soll ich die Logs ansehen?"),
+        ("The backup of the", " database failed.", "The backup of the database failed."),
+        ("x" * 50, "x" * 50 + " and then", "x" * 50 + " and then"),
+        ("one two three four", "three four five", "one two three four five"),
+    ],
+)
+def test_the_seam_has_no_text_twice(first, more, joined):
+    assert answering.join(first, more) == joined
+
+
+def test_every_provider_says_when_the_length_limit_ended_a_reply():
+    def openai(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "a"}, "finish_reason": "length"}]}
+        )
+
+    def ollama(request):
+        return httpx.Response(200, json={"message": {"content": "a"}, "done_reason": "length"})
+
+    for provider, handler in ((OpenAICompatible, openai), (Ollama, ollama)):
+        kind = Kind.OLLAMA if provider is Ollama else Kind.OPENAI
+        one = provider(config(kind=kind), None, httpx.MockTransport(handler))
+        assert asyncio.run(one.complete("s", [{"role": "user", "content": "q"}])).cut
+
+
+def test_long_command_results_are_cut_and_say_so_instead_of_failing(client):  # U-P0-03
+    model = Model(Reply("seen", "m"), Reply("seen", "m"))
+    client.use(model)
+    body = {"question": "Results of the commands:", "results": ["a" * 2500] * 3}
+    assert client.post("/api/zorec", json=body).status_code == 200
+    assert model.chats[0]["messages"][-1]["content"].count("a" * 2500) == 3
+    body["results"] = ["$ journalctl\n" + "b" * 9000 + "THE END"]
+    body["question"] = "c" * 3000
+    assert client.post("/api/zorec", json=body).status_code == 200
+    seen = model.chats[1]["messages"][-1]["content"]
+    assert "This result was cut" in seen and seen.endswith("THE END")
+    assert "The question was cut" in seen and len(seen) < 9000
+
+
+# `SAID` holds what is said in other languages.
+SAID = json.loads((Path(__file__).parent / "data/zorec_languages.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("question", SAID["bare"])
+def test_a_bare_order_goes_there(question):  # U-P0-05
+    assert assistant.nav_target(question) is not None
+
+
+@pytest.mark.parametrize("question", SAID["more"])
+def test_a_sentence_that_says_more_is_answered(client, question):
+    assert assistant.nav_target(question) is None
+    for kind, cfg in ((Model, config()), (Model, config(context_tokens=8192))):
+        model = kind(Reply("an answer", "m"), cfg=cfg)
+        client.use(model)
+        answer = ask(client, question)
+        assert answer["ui"] == [] and answer["source"] == "model", question
+
+
+def test_the_language_of_a_question_is_told():  # U-P0-06
+    wrong = [
+        (lang, q, answering.language(q))
+        for lang, questions in SAID["questions"].items()
+        for q in questions
+        if answering.language(q) != lang
+    ]
+    assert len(wrong) <= 1, wrong
+    assert [answering.language(q) for q in SAID["no_language"]] == [None, None, None]
+
+
+@pytest.mark.parametrize("kind", [Model, Plain])
+def test_the_answer_is_in_the_language_of_the_question(client, kind):  # B-014, U-P0-07
+    model = kind(Reply(SAID["yes"], "m"), Reply("Yes.", "m"), Reply(SAID["yes"], "m"))
+    client.use(model)
+
+    def system(n):
+        return (model.chats if kind is Model else model.completions)[n]["system"]
+
+    ask(client, SAID["room"])  # German, while the app is in English
+    assert "Answer in German" in system(0) and '"du"' in system(0)
+    ask(client, "Is there enough room left on my hosts for everything?")
+    assert "Answer in English" in system(1) and '"du"' not in system(1)
+    body = {
+        "question": "Results of the commands:",
+        "results": ["$ df -h\n10G free"],
+        "history": [
+            {"role": "user", "content": SAID["free"]},
+            {"role": "assistant", "content": SAID["looking"]},
+        ],
+    }
+    assert client.post("/api/zorec", json=body).status_code == 200
+    assert "Answer in German" in system(2)
+
+
+@pytest.mark.parametrize("wrong", ["formal", "mixed"])
+def test_an_answer_that_addresses_formally_or_mixes_scripts_is_asked_for_again(client, wrong):
+    du = SAID["du"]
+    wrong = du[wrong]
+    model = Model(Reply(wrong, "m"), Reply(du["good"], "m"))
+    client.use(model)
+    answer = ask(client, du["asked"])
+    assert answer["text"] == du["good"]
+    assert len(model.chats) == 2
+    model = Model(Reply(wrong, "m"), Reply(wrong, "m"))
+    client.use(model)
+    assert ask(client, du["asked"])["text"] == wrong
+
+
+def test_they_at_the_start_of_a_sentence_is_no_formal_address():
+    assert answering.amiss(SAID["du"]["they"], "q", "de") == []
+
+
+def test_an_answer_from_the_rules_is_in_the_language_of_the_question(client):
+    client.use(None)
+    answer = ask(client, SAID["which_model"])
+    assert answer["source"] == "rules" and SAID["rules_word"] in answer["text"], answer["text"]

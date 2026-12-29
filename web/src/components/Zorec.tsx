@@ -479,7 +479,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     if (round > (ai.execution?.rounds ?? 3)) return;
     setLog((l) => l.map((x) => (x.id === id ? { ...x, followed: true } : x)));
     const report = ran.map((c) => `$ ${c.command}   (${targetLabel(c.target)}, exit ${c.code})\n${(c.output ?? "").slice(-2500)}`).join("\n\n");
-    await ask(`${t("Results of the commands:")}\n\n${report}`, { note: true, round });
+    await ask(t("Results of the commands:"), { note: true, round, report });
   }
 
   async function runAll(id: string, cmds: Cmd[]) {
@@ -489,19 +489,20 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     await followUp(id);
   }
 
-  async function ask(question: string, opts: { note?: boolean; round?: number } = {}) {
+  /** `report`: what commands printed. It travels apart from the question, which only heads it. */
+  async function ask(question: string, opts: { note?: boolean; round?: number; report?: string } = {}) {
     const q = question.trim();
     if (!q) return;
     if (!opts.note) setText("");
     const history = logRef.current.slice(-20).map((m) => ({ role: m.role, content: m.text }));
-    setLog((l) => [...l, { id: newId(), role: "user", text: q, note: opts.note }]);
+    setLog((l) => [...l, { id: newId(), role: "user", text: opts.report ? `${q}\n\n${opts.report}` : q, note: opts.note }]);
     setGesture("thinking");
     const id = newId();
     setPending(id);
     try {
       if (!page.settled()) await page.ready().catch(() => undefined); // then with what is there
       const answer = await api.post<Answer>("/api/zorec", {
-        question: q, mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
+        question: q, results: opts.report ? [opts.report] : [], mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
       });
       fresh.current.add(id);
       const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));
