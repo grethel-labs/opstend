@@ -2795,17 +2795,24 @@ def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
 AT_REST = frozenset({"draft", "stopped", "expired", "removed"})
 
 
+def _levels(p: dict[str, Any]) -> list[int] | None:
+    """The levels of the early guard a job names, in MiB."""
+    soft, hard = p.get("soft_mb"), p.get("hard_mb")
+    return [int(soft), int(hard)] if soft and hard else None
+
+
 def _memory_guard_text(p: dict[str, Any], host: str) -> str:
     if p.get("early") and p["on"]:
+        soft, hard = (i18n.tenths(p[k] / 1024) if p.get(k) else "?" for k in ("soft_mb", "hard_mb"))
         return tr(
-            "Let earlyoom on {host} act a little before the kernel has to: when about "
-            "{soft} GB are left it asks what is ended first to stop, at about {hard} GB it "
-            "ends it. OpsTend installs the package when it is missing and writes its own "
-            "settings beside yours; taking them away leaves the package installed and its "
-            "service as it was",
+            "Let earlyoom on {host} act a little before the kernel has to. When only about "
+            "{soft} GB are available, it asks the process that is ended first to stop; below "
+            "about {hard} GB it ends it without asking. OpsTend installs the package when it "
+            "is missing and writes its own settings beside yours; taking them away leaves the "
+            "package installed and its service as it was",
             host=host,
-            soft=p.get("soft_gb", "?"),
-            hard=p.get("hard_gb", "?"),
+            soft=soft,
+            hard=hard,
         )
     if p.get("early"):
         return tr("Take OpsTend's settings of earlyoom on {host} away again", host=host)
@@ -4042,7 +4049,7 @@ class LiveBackend:
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == memory_guard.ACTION:
-            await self._memory_guard(p["host"], bool(p["on"]), bool(p.get("early")))
+            await self._memory_guard(p["host"], bool(p["on"]), bool(p.get("early")), _levels(p))
             return {}
         if action == "host.reboot":
             return await self._reboot(p)
@@ -4071,15 +4078,17 @@ class LiveBackend:
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
 
-    async def _memory_guard(self, host_id: str, on: bool, early: bool = False) -> None:
+    async def _memory_guard(
+        self, host_id: str, on: bool, early: bool = False, levels: list[int] | None = None
+    ) -> None:
         machine = self.linux.get(host_id)
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
         if early:
             before = self.store.get(memory_guard.SWITCHED, host_id) or {}
-            levels = await memory_guard.early_guard(machine.runner, on, name)
-            doc = memory_guard.switched(host_id, True, before.get("config"), levels)
+            found = await memory_guard.early_guard(machine.runner, on, name, levels)
+            doc = memory_guard.switched(host_id, True, before.get("config"), found)
         else:
             config = await memory_guard.switch(machine.runner, self.store, on, name)
             doc = memory_guard.switched(host_id, on, config)
@@ -5849,7 +5858,7 @@ class LiveBackend:
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "host.memory_guard":
-            await self._memory_guard(p["host"], not p["on"], bool(p.get("early")))
+            await self._memory_guard(p["host"], not p["on"], bool(p.get("early")), _levels(p))
             return
         if action in ("host.update_snapshot", "host.patch"):
             # Both go back to the snapshot of their job, once; without one the update stays.

@@ -193,22 +193,22 @@ def test_the_early_guard_is_asked_in_a_way_an_earlier_version_refuses() -> None:
         sent.append(json.loads(kwargs["input_data"]))
         return SimpleNamespace(stdout=json.dumps({"refused": "", "soft_mb": 6000}), code=0)
 
-    found = asyncio.run(job.early_guard(SimpleNamespace(run=run), True, "pve"))
-    assert sent == [{"on": True, "config": None, "early": True}]
+    found = asyncio.run(job.early_guard(SimpleNamespace(run=run), True, "pve", [6144, 2048]))
+    assert sent == [{"on": True, "config": None, "early": True, "levels": [6144, 2048]}]
     assert found == {"soft_mb": 6000}
 
 
 def test_the_early_guard_is_offered_after_the_order_and_a_no_stays() -> None:
     there = {"systemd": True, "ours": True, "writers": [], "earlyoom": {"settings": None},
-             "early": False, "about": {"soft": 6, "hard": 2}}  # fmt: skip
+             "early": False, "about": {"soft": 6, "hard": 2, "soft_mb": 6144, "hard_mb": 2048}}  # fmt: skip
     (found,) = scanner.memory_guard_findings("linux:a", there)
-    assert found.params == {"early": "yes", "soft": "6", "hard": "2"}
+    assert found.params == {"early": "yes", "soft_mb": "6144", "hard_mb": "2048"}
     assert scanner.memory_guard_findings("linux:a", {**there, "early": True}) == []
     r, now = reconciler(), datetime.now(UTC)
     seen = Observations(findings=[found], hosts=[])
     (offer,) = [p for p in r.propose(seen, now) if p.key.startswith("memory-early:")]
     assert offer.ask and offer.steps[0].params["early"] is True
-    assert offer.steps[0].params["soft_gb"] == "6"
+    assert offer.steps[0].params["soft_mb"] == 6144
 
 
 def test_following_the_classes_keeps_what_is_known_of_the_early_guard() -> None:

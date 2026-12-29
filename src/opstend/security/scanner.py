@@ -478,7 +478,7 @@ def memory_guard_findings(target: str, found: dict[str, Any]) -> list[Finding]:
             "Nothing acts before memory runs out",
             "The kernel acts only when nothing is left, and the machine stalls until then.",
             "Let earlyoom end what is ended first a little before that",
-            {"early": "yes", "soft": str(about["soft"]), "hard": str(about["hard"])},
+            {"early": "yes", **{k: str(about[k]) for k in ("soft_mb", "hard_mb")}},
         )
     ]
 

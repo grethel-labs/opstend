@@ -472,7 +472,7 @@ class Reconciler:
         name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
         if early:
             step = {"host": f.target, "on": True, "early": True, PERSON: True,
-                    "soft_gb": f.params["soft"], "hard_gb": f.params["hard"]}  # fmt: skip
+                    "soft_mb": int(f.params["soft_mb"]), "hard_mb": int(f.params["hard_mb"])}  # fmt: skip
             return Proposal(
                 Category.HARDENING,
                 f.target,

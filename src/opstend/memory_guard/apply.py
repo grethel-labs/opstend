@@ -157,6 +157,18 @@ def _classes(config: object, root: Path) -> dict[str, Any]:
     return {"refused": ""}
 
 
+def _approved(levels: object) -> tuple[int, int] | None:
+    """The levels a person approved, in MiB; None where none are named."""
+    if levels is None:
+        return None
+    if not (isinstance(levels, list) and len(levels) == 2 and all(type(n) is int for n in levels)):
+        raise ValueError("levels: not two numbers")
+    soft, hard = levels
+    if not 0 < hard < soft <= 2**31:
+        raise ValueError("levels: out of order")
+    return soft, hard
+
+
 def apply(
     request: dict[str, Any],
     root: Path = Path("/"),
@@ -167,7 +179,7 @@ def apply(
         if not (root / CONFIG).is_file():
             return {"refused": "off"}
         if request["early"] is True:
-            return early.on(root, run, install)
+            return early.on(root, run, install, _approved(request.get("levels")))
         early.off(root, run)
         return {"refused": ""}
     if "classes" in request:

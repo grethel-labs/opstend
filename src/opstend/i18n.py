@@ -138,7 +138,7 @@ def _plain(value: Any) -> Any:
         return {"__time__": value.isoformat()}
     if isinstance(value, (str, int, float, bool)) or value is None:
         return value
-    if isinstance(value, dict) and value.keys() in ({"__time__"}, {"__i18n__"}):
+    if isinstance(value, dict) and value.keys() in ({"__time__"}, {"__i18n__"}, {"__tenths__"}):
         return value  # already stored this way: a text built again from a stored one
     return str(value)
 
@@ -148,9 +148,17 @@ def _param(value: Any, lang: str) -> Any:
         return render(value["__i18n__"], lang)
     if isinstance(value, I18nStr):
         return render(value.meta(), lang)
+    if isinstance(value, dict) and "__tenths__" in value:
+        said = f"{value['__tenths__']:.1f}".removesuffix(".0")
+        return said if lang == DEFAULT else said.replace(".", ",")  # de, es, fr, it
     if isinstance(value, dict) and "__time__" in value:
         return datetime.fromisoformat(value["__time__"])
     return value
+
+
+def tenths(value: float) -> dict[str, float]:
+    """A number with one decimal, written the way the reader's language writes it."""
+    return {"__tenths__": value}
 
 
 def translate(template: str, lang: str | None = None) -> str:

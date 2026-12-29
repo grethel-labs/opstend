@@ -27,7 +27,7 @@ def found(host_id: str, switched: dict[str, Any] | None = None) -> dict[str, Any
         "systemd": True,
         "ours": bool((switched or {}).get("on")),
         "early": bool((switched or {}).get("early")),
-        "about": {"soft": 6, "hard": 2},
+        "about": {"soft": 6, "hard": 2, "soft_mb": 6144, "hard_mb": 2048},
         "earlyoom": {"installed": False, "settings": None},
         # One machine has a setup of its own, which OpsTend leaves alone.
         "writers": ["/etc/systemd/system/vm-priorities.service"]

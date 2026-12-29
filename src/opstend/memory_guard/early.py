@@ -68,6 +68,28 @@ def _write(path: Path, text: str) -> None:
     part.replace(path)
 
 
+def _levels(
+    approved: tuple[int, int] | None, root: Path, version: tuple[int, ...] | None
+) -> dict[str, Any] | None:
+    """The percentages for the approved levels on the memory in use now: exactly those,
+    or None where they no longer fit. Without approved ones, the design's."""
+    total, available, anon = _memory(root)
+    if approved is None:
+        return plan(total, available, anon, version)
+    of = total if version and version < (1, 8) else max(available + anon, 1)
+    soft, hard = (round(mb * 100 / of, 1) for mb in approved)
+    # The design stays within 10 and 5 %; a little over is still what was approved.
+    if soft > 11 or hard > 5.5:
+        return None
+    return {"soft_pct": soft, "hard_pct": hard, "soft_mb": approved[0], "hard_mb": approved[1]}
+
+
+def _version(program: str, run: Run) -> tuple[int, ...] | None:
+    said = run([program, "-v"]) if program else None
+    found = re.search(r"v(\d+)\.(\d+)(?:\.(\d+))?", said or "")
+    return tuple(int(n or 0) for n in found.groups()) if found else None
+
+
 def off(root: Path, run: Run) -> None:
     """Our settings go; the package stays, its service runs or not as it did before."""
     try:
@@ -82,18 +104,21 @@ def off(root: Path, run: Run) -> None:
     (root / STATE).unlink(missing_ok=True)
 
 
-def on(root: Path, run: Run, install: Install) -> dict[str, Any]:
+def on(
+    root: Path, run: Run, install: Install, approved: tuple[int, int] | None = None
+) -> dict[str, Any]:
     if any(run([SYSTEMCTL, "is-active", unit]) is not None for unit in OTHERS):
         return {"refused": "guard"}
     program = binary(root)
+    levels = _levels(approved, root, _version(program, run))
+    if levels is None:
+        return {"refused": "changed"}
     if not (root / STATE).is_file():
         if inspect.tuned(inspect.inspect(root)["earlyoom"]["settings"]):
             return {"refused": "earlyoom"}
         was = {k: run([SYSTEMCTL, f"is-{k}", UNIT]) is not None for k in ("enabled", "active")}
         _write(root / STATE, json.dumps(was))
-    total, available, anon = _memory(root)
     # Written before it is installed: the package starts at once, with its own levels.
-    levels = plan(total, available, anon, None)
     _write(root / DROP_IN, _drop_in(program or f"/{BINARIES[0]}", levels))
     if not program:
         try:
@@ -102,11 +127,11 @@ def on(root: Path, run: Run, install: Install) -> dict[str, Any]:
             off(root, run)
             return {"refused": "busy" if exc.failure == hostprep.PackageFailure.BUSY else "package"}
         program = binary(root)
-    found = re.search(r"v(\d+)\.(\d+)(?:\.(\d+))?", run([program, "-v"]) or "") if program else None
-    if found is None:
+    version = _version(program, run)
+    levels = _levels(approved, root, version)
+    if version is None or levels is None:
         off(root, run)
-        return {"refused": "failed"}
-    levels = plan(total, available, anon, tuple(int(n or 0) for n in found.groups()))
+        return {"refused": "failed" if version is None else "changed"}
     _write(root / DROP_IN, _drop_in(program, levels))
     ok = run([SYSTEMCTL, "daemon-reload"]) is not None
     ok = ok and run([SYSTEMCTL, "enable", UNIT]) is not None

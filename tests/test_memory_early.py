@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from opstend import actions, i18n
 from opstend.memory_guard import apply, early, inspect
 from opstend.workloads import hostprep
 
@@ -73,8 +74,10 @@ class Host:
     def order(self) -> None:
         apply.apply({"on": True, "config": ORDER}, self.root, lambda _: "")
 
-    def early(self, on: bool = True, install: Any = None) -> dict[str, Any]:
-        request = {"on": True, "config": None, "early": on}
+    def early(
+        self, on: bool = True, install: Any = None, levels: list[int] | None = None
+    ) -> dict[str, Any]:
+        request = {"on": True, "config": None, "early": on, "levels": levels}
         return apply.apply(request, self.root, self.run, install or self.install)
 
 
@@ -144,4 +147,34 @@ def test_a_small_machine_is_told_its_levels_in_tenths(tmp_path: Path) -> None:
     (tmp_path / "proc/meminfo").write_text(
         "MemTotal: 4015104 kB\nMemAvailable: 3145728 kB\nAnonPages: 262144 kB\n"
     )
-    assert inspect._about(tmp_path) == {"soft": 0.3, "hard": 0.2}
+    found = inspect._about(tmp_path)
+    assert found is not None and (found["soft"], found["hard"]) == (0.3, 0.2)
+    assert found["soft_mb"] > found["hard_mb"] > 100
+
+
+def test_the_approved_levels_are_the_ones_that_are_set(tmp_path: Path) -> None:
+    # Approved days later, with other memory in use: the same GB, not newly computed ones.
+    host = Host(tmp_path, installed=True)
+    host.order()
+    assert host.early(levels=[600, 200])["refused"] == ""
+    of = 6144 + 1024
+    wanted = f"-m {round(600 * 100 / of, 1)},{round(200 * 100 / of, 1)} "
+    assert wanted in (tmp_path / early.DROP_IN).read_text()
+
+
+def test_levels_that_no_longer_fit_are_refused_and_nothing_changes(tmp_path: Path) -> None:
+    host = Host(tmp_path, installed=True)
+    host.order()
+    assert host.early(levels=[2000, 1000])["refused"] == "changed"
+    assert not (tmp_path / early.DROP_IN).exists() and not (tmp_path / early.STATE).exists()
+
+
+def test_a_job_says_its_levels_in_the_readers_notation() -> None:
+    step = {"host": "h", "on": True, "early": True, "soft_mb": 307, "hard_mb": 154}
+    token = i18n.current.set("de")
+    try:
+        said = str(actions._memory_guard_text(step, "nuc"))
+    finally:
+        i18n.current.reset(token)
+    assert "0,3 GB" in said and "0,2 GB" in said
+    assert "0.3 GB" in str(actions._memory_guard_text(step, "nuc"))

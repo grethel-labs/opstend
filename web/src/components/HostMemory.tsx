@@ -22,7 +22,7 @@ type Found = {
   /** earlyoom acts here with OpsTend's settings; whether it can be switched; at about how much. */
   early: boolean;
   can_early: boolean;
-  about?: { soft: number; hard: number };
+  about?: { soft: number; hard: number; soft_mb: number; hard_mb: number };
 };
 type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
 export type Memory =
@@ -86,7 +86,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: { host: hostId, on } }] }));
   const early = (on: boolean, title: string) =>
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
-      host: hostId, on, early: true, soft_gb: String(data.found?.about?.soft ?? "?"), hard_gb: String(data.found?.about?.hard ?? "?"),
+      host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
     } }] }));
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
@@ -133,7 +133,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
             {data.found.early
               ? t("earlyoom acts here a little before the kernel has to.")
               : data.found.about
-                ? t("Only the kernel acts, when nothing is left. earlyoom would act when about {soft} GB are left.", { soft: data.found.about.soft })
+                ? t("Only the kernel acts, when nothing is left. earlyoom would act when only about {soft} GB are available.", { soft: data.found.about.soft.toLocaleString(lang) })
                 : t("Only the kernel acts, when nothing is left.")}
           </span>
         )}

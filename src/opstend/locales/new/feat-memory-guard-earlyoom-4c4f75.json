@@ -17,6 +17,12 @@
   "fr": "Un autre programme installe des paquets sur cette machine. Réessayez dans un moment.",
   "it": "Un altro programma sta installando pacchetti su questa macchina. Riprova tra un po’."
  },
+ "Let earlyoom on {host} act a little before the kernel has to. When only about {soft} GB are available, it asks the process that is ended first to stop; below about {hard} GB it ends it without asking. OpsTend installs the package when it is missing and writes its own settings beside yours; taking them away leaves the package installed and its service as it was": {
+  "de": "earlyoom auf {host} ein Stück vor dem Kernel handeln lassen. Sind nur noch etwa {soft} GB verfügbar, bittet es den Prozess, der zuerst dran ist, sich zu beenden. Unter etwa {hard} GB beendet es ihn hart. OpsTend installiert das Paket, wenn es fehlt, und schreibt eigene Einstellungen neben deine; beim Entfernen bleibt das Paket installiert und sein Dienst wie zuvor",
+  "es": "Que earlyoom en {host} actúe un poco antes de que deba hacerlo el kernel. Cuando solo quedan disponibles unos {soft} GB, pide al proceso que va primero que se cierre; por debajo de unos {hard} GB lo termina sin preguntar. OpsTend instala el paquete si falta y escribe sus propios ajustes junto a los tuyos; al quitarlos, el paquete queda instalado y su servicio como estaba",
+  "fr": "Laisser earlyoom sur {host} agir un peu avant que le noyau ne doive le faire. Quand il ne reste qu’environ {soft} Go disponibles, il demande au processus qui passe en premier de s’arrêter ; sous environ {hard} Go il l’arrête sans demander. OpsTend installe le paquet s’il manque et écrit ses propres réglages à côté des vôtres ; les retirer laisse le paquet installé et son service comme avant",
+  "it": "Far agire earlyoom su {host} un po’ prima che debba farlo il kernel. Quando restano disponibili solo circa {soft} GB, chiede al processo che viene per primo di chiudersi; sotto circa {hard} GB lo termina senza chiedere. OpsTend installa il pacchetto se manca e scrive le sue impostazioni accanto alle tue; togliendole, il pacchetto resta installato e il suo servizio com’era"
+ },
  "Let earlyoom on {host} act a little before the kernel has to: when about {soft} GB are left it asks what is ended first to stop, at about {hard} GB it ends it. OpsTend installs the package when it is missing and writes its own settings beside yours; taking them away leaves the package installed and its service as it was": {
   "de": "earlyoom auf {host} ein Stück vor dem Kernel handeln lassen: Sind noch etwa {soft} GB frei, bittet es das, was zuerst dran ist, sich zu beenden, bei etwa {hard} GB beendet es das. OpsTend installiert das Paket, wenn es fehlt, und schreibt eigene Einstellungen neben deine; beim Entfernen bleibt das Paket installiert und sein Dienst wie zuvor",
   "es": "Que earlyoom en {host} actúe un poco antes de que deba hacerlo el kernel: cuando queden unos {soft} GB pide que se cierre lo que va primero, a unos {hard} GB lo termina. OpsTend instala el paquete si falta y escribe sus propios ajustes junto a los tuyos; al quitarlos, el paquete queda instalado y su servicio como estaba",
@@ -35,6 +41,18 @@
   "fr": "Rien n’a été modifié : un autre programme arrête déjà des processus quand la mémoire manque ici (systemd-oomd ou nohang). Deux programmes arrêteraient deux fois.",
   "it": "Nulla è stato modificato: qui un altro programma termina già i processi quando la memoria scarseggia (systemd-oomd o nohang). Due programmi terminerebbero due volte."
  },
+ "Nothing was changed: the job does not say at which levels earlyoom is to act. Start it from the page of the machine or from the findings.": {
+  "de": "Nichts wurde geändert: Der Auftrag sagt nicht, bei welchen Schwellen earlyoom handeln soll. Starte ihn von der Seite der Maschine oder aus den Befunden.",
+  "es": "No se cambió nada: la tarea no dice con qué umbrales debe actuar earlyoom. Iníciala desde la página de la máquina o desde los hallazgos.",
+  "fr": "Rien n’a été modifié : la tâche ne dit pas à quels seuils earlyoom doit agir. Lancez-la depuis la page de la machine ou depuis les constats.",
+  "it": "Nulla è stato modificato: il lavoro non dice a quali soglie earlyoom deve agire. Avvialo dalla pagina della macchina o dai rilievi."
+ },
+ "Nothing was changed: the memory in use has changed so much that the approved levels no longer fit. Start a new job from the page of the machine.": {
+  "de": "Nichts wurde geändert: Die Speicherbelegung hat sich so stark verändert, dass die freigegebenen Schwellen nicht mehr passen. Starte einen neuen Auftrag von der Seite der Maschine.",
+  "es": "No se cambió nada: la memoria ocupada ha cambiado tanto que los umbrales aprobados ya no sirven. Inicia una nueva tarea desde la página de la máquina.",
+  "fr": "Rien n’a été modifié : la mémoire occupée a tellement changé que les seuils approuvés ne conviennent plus. Lancez une nouvelle tâche depuis la page de la machine.",
+  "it": "Nulla è stato modificato: la memoria occupata è cambiata così tanto che le soglie approvate non vanno più bene. Avvia un nuovo lavoro dalla pagina della macchina."
+ },
  "On {name} only the kernel acts, when nothing is left. earlyoom would act a little before, in the order that is set. Decline this job to leave it as it is": {
   "de": "Auf {name} handelt nur der Kernel, wenn nichts mehr da ist. earlyoom würde ein Stück früher handeln, in der gesetzten Reihenfolge. Lehne den Auftrag ab, um es zu lassen, wie es ist",
   "es": "En {name} solo actúa el kernel, cuando no queda nada. earlyoom actuaría un poco antes, en el orden fijado. Rechaza esta tarea para dejarlo como está",
@@ -52,6 +70,12 @@
   "es": "Solo actúa el kernel, cuando no queda nada. earlyoom actuaría cuando queden unos {soft} GB.",
   "fr": "Seul le noyau agit, quand il ne reste rien. earlyoom agirait quand il reste environ {soft} Go.",
   "it": "Agisce solo il kernel, quando non resta nulla. earlyoom agirebbe quando restano circa {soft} GB."
+ },
+ "Only the kernel acts, when nothing is left. earlyoom would act when only about {soft} GB are available.": {
+  "de": "Nur der Kernel handelt, wenn nichts mehr da ist. earlyoom würde handeln, wenn nur noch etwa {soft} GB verfügbar sind.",
+  "es": "Solo actúa el kernel, cuando no queda nada. earlyoom actuaría cuando solo queden disponibles unos {soft} GB.",
+  "fr": "Seul le noyau agit, quand il ne reste rien. earlyoom agirait quand il ne resterait qu’environ {soft} Go disponibles.",
+  "it": "Agisce solo il kernel, quando non resta nulla. earlyoom agirebbe quando restano disponibili solo circa {soft} GB."
  },
  "Take OpsTend's settings of earlyoom on {host} away again": {
   "de": "OpsTends Einstellungen für earlyoom auf {host} wieder entfernen",

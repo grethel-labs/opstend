@@ -57,10 +57,21 @@ async def switch(runner: Any, store: Any, on: bool, name: str) -> dict[str, Any]
     return config
 
 
-async def early_guard(runner: Any, on: bool, name: str) -> dict[str, Any] | None:
+async def early_guard(
+    runner: Any, on: bool, name: str, levels: list[int] | None = None
+) -> dict[str, Any] | None:
     """earlyoom on or off, where the order is on. Returns its levels, None once it is off."""
     # "config": null makes a version that does not know "early" refuse the request.
-    request = {"on": True, "config": None, "early": on}
+    request: dict[str, Any] = {"on": True, "config": None, "early": on}
+    if on:
+        if not levels:
+            raise JobError(
+                tr(
+                    "Nothing was changed: the job does not say at which levels earlyoom is to "
+                    "act. Start it from the page of the machine or from the findings."
+                )
+            )
+        request["levels"] = levels
     try:
         done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=3900)
     except (PermissionError, RuntimeError) as exc:  # an earlier version refuses it
@@ -86,6 +97,10 @@ def early_refusal(reason: str) -> str:
         ),
         "busy": tr("Another program is installing packages on this machine. Try again in a while."),
     }
+    said["changed"] = tr(
+        "Nothing was changed: the memory in use has changed so much that the approved levels "
+        "no longer fit. Start a new job from the page of the machine."
+    )
     return said.get(reason) or tr("earlyoom could not be started; its settings are as before.")
 
 
