@@ -1,0 +1,14 @@
+{
+ "Also in the new image of {service} (digest {digest}): {found}. Same rule at the same place as in the running image; whether the value is the same is not known.": {
+  "de": "Auch im neuen Image von {service} (Digest {digest}): {found}. Gleiche Regel an gleicher Stelle wie im laufenden Image; ob der Wert derselbe ist, ist nicht bekannt.",
+  "es": "También en la nueva imagen de {service} (resumen {digest}): {found}. La misma regla en el mismo lugar que en la imagen en ejecución; no se sabe si el valor es el mismo.",
+  "fr": "Également dans la nouvelle image de {service} (empreinte {digest}) : {found}. Même règle au même endroit que dans l’image en cours d’exécution ; on ne sait pas si la valeur est la même.",
+  "it": "Anche nella nuova immagine di {service} (digest {digest}): {found}. Stessa regola nello stesso punto dell’immagine in esecuzione; non si sa se il valore sia lo stesso."
+ },
+ "Settings of the image of {service} as in the running image: {found}.": {
+  "de": "Einstellungen des Images von {service} wie im laufenden Image: {found}.",
+  "es": "Ajustes de la imagen de {service} como en la imagen en ejecución: {found}.",
+  "fr": "Réglages de l’image de {service} identiques à ceux de l’image en cours d’exécution : {found}.",
+  "it": "Impostazioni dell’immagine di {service} come nell’immagine in esecuzione: {found}."
+ }
+}

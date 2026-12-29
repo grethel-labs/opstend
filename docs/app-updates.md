@@ -45,6 +45,13 @@ host. The preview of the update says what it found, for exactly that digest: the
 in the image, the severity and the image ID, never a value; and which settings the deployment
 overrides or limits.
 
+The image that runs now is checked too, once. A finding with the same rule in the same file as
+there, no more often, is listed apart: whether the value is the same is not known, because no
+value is ever kept. Version numbers in the path do not count. Everything found in the image
+configuration (environment, history) is always listed as new. Only new findings are sent as a
+notification after an update nobody approved. Without a check of the running image, everything
+is new.
+
 **Good to know:** the host downloads a newly offered image already for this check, not only
 when you approve. What was downloaded only for the check is removed right after it (approving
 downloads it again), and an image a container uses is never removed. Each digest is checked
