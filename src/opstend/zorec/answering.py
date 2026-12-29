@@ -30,7 +30,7 @@ RESULT = 6000  # characters of one command's result
 RESULTS = 12  # results in one request
 
 
-_ENDS = re.compile(r"\n[ \t]*|[.!?:;][ \t]+")
+_ENDS = re.compile(r"\n[ \t]*|[.!?][ \t]+")
 _SPACE = re.compile(r"\s+")
 
 
