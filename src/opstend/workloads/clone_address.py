@@ -23,11 +23,15 @@ class Announce:
     port: int  # as the container knows it
     address_setting: str
     port_setting: str
+    # The application's web port and a path that answers 404 only while its first setup
+    # is open (read from the application itself). Until then it does not serve SSH.
+    setup_port: int
+    setup_path: str
 
 
 # By adapter, not a key of the adapter file: a node of an earlier version reads the
 # definition of an application strictly (#1068).
-ANNOUNCE = {"gitea": Announce("server", 22, "ssh_domain", "ssh_port")}
+ANNOUNCE = {"gitea": Announce("server", 22, "ssh_domain", "ssh_port", 3000, "/api/v1/version")}
 
 
 def told(w: Workload, host_address: str) -> dict[str, str] | None:

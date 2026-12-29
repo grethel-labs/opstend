@@ -198,6 +198,7 @@ from opstend.workloads import (
     engines,
     entry_ports,
     fence,
+    first_setup,
     guest_door,
     guest_images,
     guest_network,
@@ -2018,6 +2019,8 @@ class Runtime:
                 found.detail = i18n.joined([found.detail, said], " ") if found.detail else said
                 if found.result == ProbeResult.HEALTHY:
                     found.result = ProbeResult.DEGRADED
+            if doc.get("setup_open"):
+                await self._look_setup(w)
             previous = self.store.get("service", sid)
             data = self._followed(w, app_health.record(w, found, previous), previous)
             if data != previous:
@@ -2026,6 +2029,22 @@ class Runtime:
             # Stopped, removed or moved away: no stale alarms from this node.
             if old.get("workload_id") and old.get("host_id") in mine and old["id"] not in wanted:
                 await self.write({"op": "delete", "kind": "service", "id": old["id"]})
+
+    async def _look_setup(self, w: Workload) -> None:
+        """SSH once the first setup is finished (`first_setup.look`), not while a job
+        works on the application."""
+        target = f"workload/{w.id}"
+        working = (JobState.RUNNING, JobState.VERIFYING)
+        jobs = [j for j in self.engine.list(open_only=True) if j.state in working]
+        if target in self._busy() or any(target in self._touches(j) for j in jobs):
+            return
+        try:
+            doc = self.store.get("workload", w.id)
+            runner = self.machines[w.host_id or ""].runner
+            if doc and (new := await first_setup.look(w, doc, runner)):
+                await self.write({"op": "put", "kind": "workload", "id": w.id, "data": new})
+        except Exception as exc:  # the next round tries again
+            log.warning("the first setup of %s cannot be looked at: %s", w.id, exc)
 
     def _followed(
         self, w: Workload, entry: Service, previous: dict[str, Any] | None

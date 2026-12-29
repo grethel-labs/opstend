@@ -743,7 +743,10 @@ def test_an_installation_from_before_is_left_to_its_own_configuration():
     w.host_ports = {"22/tcp": 20000}
     assert clone_address.follow(w, "10.0.0.5", clone_address.told(w, "10.0.0.9")) == {}
     assert "ssh_domain" not in w.settings
-    assert not {e.name for e in w.services[0].env} & {"GITEA__server__SSH_DOMAIN", "GITEA__server__SSH_PORT"}
+    assert not {e.name for e in w.services[0].env} & {
+        "GITEA__server__SSH_DOMAIN",
+        "GITEA__server__SSH_PORT",
+    }
 
 
 def test_a_proxmox_container_is_not_said_to_publish_on_another_port():
@@ -770,3 +773,66 @@ def test_the_job_names_a_port_published_under_another_number():
     _, store = backend_with(Machine(), w)
     said = actions._and_passed_on(store, {"workload": w.id}, "Deploy")
     assert "Port 22 is published on port 20000." in said
+
+
+class BeforeSetup(Machine):
+    """Gitea before and after its first setup: it starts its SSH server only afterwards."""
+
+    def __init__(self, *, installed=False, ssh=False):
+        super().__init__(listening="")
+        self.installed, self.ssh = installed, ssh
+
+    async def run(self, argv, **kw):
+        from opstend.adapters.runner import Result
+
+        if argv[-1] == "ingress-probe":
+            self.calls.append(list(argv))
+            wanted = json.loads(kw["input_data"])
+            self.inputs.append((list(argv), kw["input_data"]))
+            if wanted["port"] == 22 and not self.ssh and wanted["backend_ready"]:
+                told = i18n.tr("Forwarder {name} stopped (exit code {code})", name="x", code=1)
+                return Result(argv, 1, json.dumps(i18n.with_text({}, "problem", told)), "")
+            return Result(argv, 0, "", "")
+        if argv[1:3] == ["run", "--rm"]:
+            if argv[-1].endswith("/api/v1/version"):
+                return Result(argv, 0, "\n200" if self.installed else "\n404", "")
+            if "telnet://server:22" in argv:
+                return Result(argv, 0 if self.ssh else 7, "", "")
+            return Result(argv, 0, "OK\n200", "")
+        return await super().run(argv, **kw)
+
+
+async def deployed(monkeypatch, machine):
+    async def no_wait(_seconds):
+        pass
+
+    monkeypatch.setattr(manager.asyncio, "sleep", no_wait)
+    backend, store = backend_with(machine, fresh_gitea())
+    params = {"workload": "git", "host": "linux:solo", "fresh": True}
+    result = await backend.call("workload.deploy", params)
+    return result, store.get("workload", "git")
+
+
+async def test_ssh_is_not_asked_to_answer_before_gitea_is_set_up(monkeypatch):
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    assert saved["state"] == "running" and saved["setup_open"] is True
+    assert "Finish the setup" in saved["message"]
+    assert "Schließe" in i18n.localize(saved, "de")["message"]
+
+
+async def test_a_gitea_that_is_set_up_must_answer_on_ssh(monkeypatch):
+    with pytest.raises(RuntimeError, match="server"):
+        await deployed(monkeypatch, BeforeSetup(installed=True))
+
+
+async def test_ssh_is_checked_once_the_setup_is_finished(monkeypatch):
+    from opstend.workloads import first_setup
+    from opstend.workloads.models import Workload
+
+    _, saved = await deployed(monkeypatch, BeforeSetup())
+    w = Workload.model_validate(saved)
+    assert await first_setup.look(w, saved, BeforeSetup()) is None  # still open
+    broken = await first_setup.look(w, saved, BeforeSetup(installed=True))
+    assert broken["setup_open"] is True and "does not answer" in broken["message"]
+    fine = await first_setup.look(w, broken, BeforeSetup(installed=True, ssh=True))
+    assert "setup_open" not in fine and not fine.get("message")

@@ -68,6 +68,7 @@ from opstend.workloads import (
     apply_settings,
     clone_address,
     closeoff,
+    first_setup,
     going_back,
     kept,
     locations,
@@ -4673,7 +4674,7 @@ class LiveBackend:
                     grant.held(doc)
                 checked = wl.model_copy(update={"tests": []}) if later else wl
                 doc["tests"] = await manager.smoke_tests(checked, runner, vault=self.vault)
-                await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
+                setup_open = await manager.verify_ingress(wl, runner, bind, backend_ready=not later)
                 if (
                     self.guests is not None
                     and wl.guest
@@ -4738,6 +4739,10 @@ class LiveBackend:
                 )
             else:
                 doc["state"] = "testing" if wl.environment == "sandbox" else "running"
+            doc.pop("setup_open", None)
+            if setup_open and not failed and not later:
+                doc["setup_open"] = True
+                doc = i18n.with_text(doc, "message", first_setup.hint())
             if stale and not failed and not later:
                 doc = i18n.with_text(
                     doc,

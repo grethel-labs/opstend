@@ -5,6 +5,12 @@
   "fr": "Adresse pour cloner par SSH",
   "it": "Indirizzo per clonare via SSH"
  },
+ "Finish the setup in the browser; after that OpsTend checks SSH.": {
+  "de": "Schließe die Einrichtung im Browser ab; danach prüft OpsTend SSH.",
+  "es": "Termina la configuración en el navegador; después OpsTend comprueba SSH.",
+  "fr": "Terminez la configuration dans le navigateur ; OpsTend vérifie ensuite SSH.",
+  "it": "Completa la configurazione nel browser; poi OpsTend controlla SSH."
+ },
  "Port for SSH clones": {
   "de": "Port für das Klonen über SSH",
   "es": "Puerto para clonar por SSH",
@@ -16,6 +22,12 @@
   "es": "El puerto {port} se publica en el puerto {outside}.",
   "fr": "Le port {port} est publié sur le port {outside}.",
   "it": "La porta {port} è pubblicata sulla porta {outside}."
+ },
+ "SSH does not answer on port {port}, so cloning over SSH fails.": {
+  "de": "SSH antwortet auf Port {port} nicht, daher schlägt das Klonen über SSH fehl.",
+  "es": "SSH no responde en el puerto {port}, por lo que clonar por SSH falla.",
+  "fr": "SSH ne répond pas sur le port {port}, le clonage par SSH échoue donc.",
+  "it": "SSH non risponde sulla porta {port}, quindi la clonazione via SSH non riesce."
  },
  "The address for SSH clones changes ({changes}); existing clones need the new one.": {
   "de": "Die Adresse für das Klonen über SSH ändert sich ({changes}); bestehende Klone brauchen die neue.",
