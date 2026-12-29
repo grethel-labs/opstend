@@ -250,6 +250,17 @@ test("an agreement is taken back only after what stops working was said", async 
   await expect.poll(() => sent).toEqual([{ remove: true }]);
 });
 
+test("a yes that was taken back stays on the page and can be given again", async ({ page }) => {
+  const own = { ...mine(), agreements: [{ id: "demo:films:netflix", application: "films", name: "Films", service: "netflix", service_name: "Netflix", state: "declined" as const, by_name: "", answered_at: "2026-03-04T10:00:00+00:00" }] };
+  await mock(page, "viewer", { own });
+  const answers: unknown[] = [];
+  await page.route("**/api/subscriptions/agreements/*", (r) => { answers.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+  await page.goto("/#/subscriptions/mine");
+  await expect(page.getByTestId("sub-agreement-declined")).toContainText("Taken back on 2026-03-04. Films keeps the old value.");
+  await page.getByRole("button", { name: "Agree again" }).click();
+  await expect.poll(() => answers).toEqual([{ agree: true }]);
+});
+
 test("an account outside the Directory is told how to get subscriptions of its own", async ({ page }) => {
   await mock(page, "operator", { own: mine("") });
   await page.goto("/#/subscriptions/mine");

@@ -11,6 +11,7 @@ subscriptions* shows that person which applications do.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
@@ -33,6 +34,7 @@ from opstend.workloads import agreements, configure
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
+log = logging.getLogger(__name__)
 ORDER = ("vault-person", "vault-household", "openbao-person", "openbao-household")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MODEL_PAUSE = 60.0  # seconds between two reads a model asks for
@@ -314,12 +316,16 @@ def routes(
             raise HTTPException(404, tr("There is no such question for you.")) from exc
         except ValueError as exc:
             raise HTTPException(409, str(exc)) from exc
-        job = None
-        if body.remove and (names := removable(doc)):
-            job = await configure.take_value_out(
-                rt, doc["application"], doc["service"], names, s.user
-            )
-        return {**asked(doc), "job": job}
+        job, failed = None, ""
+        try:
+            if body.remove and (names := removable(doc)):
+                job = await configure.take_value_out(
+                    rt, doc["application"], doc["service"], names, s.user
+                )
+        except Exception as exc:  # the yes is taken back whatever becomes of the job
+            log.warning("no job to remove the value of %s: %s", ident, exc)
+            failed = str(exc)
+        return {**asked(doc), "job": job, "job_failed": failed}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(

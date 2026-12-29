@@ -1,4 +1,10 @@
 {
+ "Agree again": {
+  "de": "Erneut zustimmen",
+  "es": "Volver a aceptar",
+  "fr": "Accepter à nouveau",
+  "it": "Acconsenti di nuovo"
+ },
  "Its clone address is its own guess. SSH answers at {address}.": {
   "de": "Die Klon-Adresse ist eine eigene Vermutung der Anwendung. SSH antwortet unter {address}.",
   "es": "La dirección de clonado es una suposición propia de la aplicación. SSH responde en {address}.",
@@ -29,6 +35,12 @@
   "fr": "Retirer et supprimer la valeur",
   "it": "Revocare e rimuovere il valore"
  },
+ "Taken back on {day}. {name} keeps the old value.": {
+  "de": "Zurückgenommen am {day}. {name} behält den alten Wert.",
+  "es": "Retirado el {day}. {name} conserva el valor anterior.",
+  "fr": "Retiré le {day}. {name} garde l’ancienne valeur.",
+  "it": "Revocato il {day}. {name} mantiene il vecchio valore."
+ },
  "The agreement for this entry was taken back.": {
   "de": "Die Zustimmung zu diesem Eintrag wurde zurückgenommen.",
   "es": "Se ha retirado el consentimiento para esta entrada.",
@@ -46,6 +58,18 @@
   "es": "El valor no puede volver a ser desconocido. Para estar seguro, cámbialo en su proveedor.",
   "fr": "La valeur ne peut pas redevenir inconnue. Pour plus de sûreté, changez-la chez son fournisseur.",
   "it": "Il valore non può tornare sconosciuto. Per sicurezza, cambialo presso il fornitore."
+ },
+ "You took back your yes: {name} and your {service} entry.": {
+  "de": "Du hast deine Zustimmung zurückgenommen: {name} und dein Eintrag {service}.",
+  "es": "Has retirado tu consentimiento: {name} y tu entrada {service}.",
+  "fr": "Vous avez retiré votre accord : {name} et votre entrée {service}.",
+  "it": "Hai revocato il tuo consenso: {name} e la tua voce {service}."
+ },
+ "Your yes is taken back. The job that removes the value was not made: {why}": {
+  "de": "Deine Zustimmung ist zurückgenommen. Der Auftrag, der den Wert entfernt, wurde nicht angelegt: {why}",
+  "es": "Se ha retirado tu consentimiento. No se creó la tarea que quita el valor: {why}",
+  "fr": "Votre accord est retiré. La tâche qui supprime la valeur n’a pas été créée : {why}",
+  "it": "Il tuo consenso è revocato. L’attività che rimuove il valore non è stata creata: {why}"
  },
  "{name} keeps the value it has and keeps running. New values of your entry no longer reach it: once you change the password at {service}, it cannot sign in there until someone types a value or you agree again. Changing this setting of it needs your agreement anew.": {
   "de": "{name} behält den Wert, den es hat, und läuft weiter. Neue Werte deines Eintrags erreichen es nicht mehr: Änderst du das Passwort bei {service}, kann es sich dort nicht mehr anmelden, bis jemand einen Wert einträgt oder du erneut zustimmst. Diese Einstellung zu ändern braucht deine Zustimmung von Neuem.",

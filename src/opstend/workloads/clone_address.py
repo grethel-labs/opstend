@@ -64,15 +64,17 @@ def told(w: Workload, host_address: str) -> dict[str, str] | None:
 
 def offer(w: Workload, host_address: str) -> dict[str, str] | None:
     """For an application installed before OpsTend told it: the settings a person can
-    have filled in (#1155), while the address is still empty and it runs."""
+    have filled in (#1155), while both are still empty and it runs."""
     known = ANNOUNCE.get(w.adapter or "")
-    if known is None or w.state != "running" or w.settings.get(known.address_setting):
+    if known is None or w.state != "running":
+        return None
+    if w.settings.get(known.address_setting) or w.settings.get(known.port_setting):
         return None
     adapter = stored(w)
     now = told(w, host_address)
     if now is None or adapter is None or not set(now) <= {s.name for s in adapter.settings}:
         return None
-    return {k: v for k, v in now.items() if not w.settings.get(k)}
+    return now
 
 
 def stored_fields(w: Workload) -> dict[str, object]:

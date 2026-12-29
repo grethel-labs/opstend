@@ -170,15 +170,21 @@ async def require(
 
 
 async def answer(rt: Runtime, ident: str, person: str, user: str, agree: bool) -> dict[str, Any]:
-    """The person's answer. KeyError when there is no such question of theirs."""
+    """The person's answer, or their yes again after they took it back. KeyError when
+    there is no such question of theirs."""
     doc = rt.store.get(KIND, ident)
-    if not doc or doc["person"] != person or doc["state"] != ASKED:
+    if not doc or doc["person"] != person:
+        raise KeyError(ident)
+    again = agree and _taken_back(rt.store, doc)
+    if doc["state"] != ASKED and not again:
         raise KeyError(ident)
     doc = {
         **doc,
         "state": AGREED if agree else DECLINED,
         "answered_at": datetime.now(UTC).isoformat(),
         "answered_by": user,
+        # Nobody asked this time, so nobody is told.
+        "how": "again" if again else doc["how"],
     }
     await _put(rt, doc)
     rt.audit.record(
@@ -243,10 +249,29 @@ def _brings(db: Store, params: dict[str, Any], doc: dict[str, Any], holder: str)
     return chosen.get(service) == holder or followed.get("holder") == holder
 
 
+def _taken_back(db: Store, doc: dict[str, Any]) -> bool:
+    """A yes that was taken back while the application still uses the entry: the person
+    sees it and may give it again at any time."""
+    holder = f"person:{doc['person']}"
+    return (
+        doc["state"] == DECLINED
+        and doc["how"] == "withdrawn"
+        and any(
+            (w.get("subscriptions") or {}).get(doc["service"]) == holder
+            for w in _live(db).get(doc["application"], [])
+        )
+    )
+
+
 def of(db: Store, person: str) -> list[dict[str, Any]]:
-    """The questions that wait for this person and what they agreed to."""
+    """The questions that wait for this person, what they agreed to and what they took
+    back."""
     return sorted(
-        (d for d in db.list(KIND) if d["person"] == person and d["state"] in (ASKED, AGREED)),
+        (
+            d
+            for d in db.list(KIND)
+            if d["person"] == person and (d["state"] in (ASKED, AGREED) or _taken_back(db, d))
+        ),
         key=lambda d: d["id"],
     )
 

@@ -158,7 +158,8 @@ host can read it there; the agreement is the step that is the person's own.
   token, a link or an AI. Questions and answers are in the audit log, never a value.
 - A yes can be taken back there (#1116). The application keeps the value it has and keeps
   running; nothing new of the entry is read, and jobs that wait with new values are
-  withdrawn. Changing the setting needs a new yes. Where the application can do without
+  withdrawn. Changing the setting needs a new yes, which the person can give on the same
+  page at any time while the application uses the entry; others wait out the seven days. Where the application can do without
   the value, the person can also have it removed: a job that waits for approval. What an
   application already holds cannot be made unknown; to be safe, change it at its provider.
 - One setting for the fleet (`subscriptions/ask-first`, on by default). Changing it is a

@@ -260,7 +260,9 @@ def test_taking_the_value_out_of_the_application_is_a_job_a_person_approves(anna
     params = job.steps[0].params
     assert params["removed"] == ["tmdb_key"] and params["settings"] == {"tmdb_key": ""}
     assert params["subscriptions"] == {"tmdb": "typed"}
-    assert c.get("/api/subscriptions/mine").json()["agreements"] == []
+    # Until the job ran, the application still has the value, and the page says so.
+    (left,) = c.get("/api/subscriptions/mine").json()["agreements"]
+    assert (left["state"], left["how"]) == ("declined", "withdrawn")
 
 
 def test_the_question_switched_off_leaves_nothing_to_take_back(anna):
@@ -281,3 +283,44 @@ def test_a_first_installation_that_waits_goes_with_the_yes(anna):
     (doc,) = asked(c)
     c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
     assert c.rt.engine.get(job).state == "cancelled"
+
+
+def test_a_yes_taken_back_can_be_given_again_while_the_application_uses_the_entry(anna):
+    c, _ = anna
+    bind(c)
+    say(c, True)
+    using(c, "person:anna")
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    (shown,) = agreements.of(c.rt.store, "anna")
+    assert shown["how"] == "withdrawn"
+    with pytest.raises(KeyError):  # only a yes: a second no changes nothing
+        c.portal.call(agreements.answer, c.rt, doc["id"], "anna", "anna", False)
+    assert bind(c).status_code == 409  # others still wait out the seven days
+    c.portal.call(agreements.answer, c.rt, doc["id"], "anna", "anna", True)
+    assert agreements.allowed(c.rt.store, "media-library", media(c).adapter, "tmdb", "person:anna")
+
+
+def test_a_yes_taken_back_is_no_longer_shown_once_the_entry_is_not_used(anna):
+    c, _ = anna
+    bind(c)
+    say(c, True)
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert agreements.of(c.rt.store, "anna") == []
+
+
+def test_the_yes_is_gone_even_when_the_job_that_removes_the_value_is_not_made(anna, monkeypatch):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+
+    async def refused(*args, **kwargs):
+        raise ValueError("The application is busy.")
+
+    monkeypatch.setattr(configure, "take_value_out", refused)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] is None and r.json()["job_failed"] == "The application is busy."
+    assert asked(c)[0]["state"] == "declined"

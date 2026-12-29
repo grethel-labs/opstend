@@ -984,5 +984,8 @@ def test_an_installation_from_before_is_offered_its_clone_address():
     w.settings["ssh_domain"] = "git.example.org"
     assert clone_address.offer(w, "10.0.0.5") is None
     del w.settings["ssh_domain"]
+    w.settings["ssh_port"] = "2222"  # typed: nothing is offered beside it
+    assert clone_address.offer(w, "10.0.0.5") is None
+    del w.settings["ssh_port"]
     w.state = "stopped"
     assert clone_address.offer(w, "10.0.0.5") is None
