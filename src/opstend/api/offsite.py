@@ -91,6 +91,7 @@ def routes(
                     "error": copy.get("error", ""),
                     "verified": (copy.get("verified") or {}).get("at"),
                     "verify_failed": copy.get("verify_failed"),
+                    "damage": copy.get("damage"),
                 }
             )
         shown = None
@@ -122,6 +123,7 @@ def routes(
                 "error": state_copy.get("error", ""),
                 "verified": (state_copy.get("verified") or {}).get("at"),
                 "verify_failed": state_copy.get("verify_failed"),
+                "damage": state_copy.get("damage"),
             }
             if state_copy
             else None,

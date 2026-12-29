@@ -98,6 +98,10 @@ def test_copies_in_the_storage_locations_count_for_the_state_and_the_application
     found = inventory._workload_status(rt, workload, places)
     assert found.latest_offsite_copy == now and found.latest_offsite_verified == now
     assert not [p for p in found.problems if "outside" in p]
+    lost = {**sent, "damage": "affected"}
+    rt.store.put("backup", "k1", record | {"outside": {"b2": lost}})
+    found = inventory._workload_status(rt, workload, places)
+    assert "no complete copy outside the fleet" in found.problems
     rt.store.put("backup", "k1", record | {"outside": {"a1": {"state": "failed"}, "b2": sent}})
     found = inventory._workload_status(rt, workload, places)
     assert "the newest copy outside the fleet failed" in found.problems

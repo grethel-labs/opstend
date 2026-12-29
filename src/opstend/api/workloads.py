@@ -57,6 +57,7 @@ from opstend.workloads import (
     kept,
     lost,
     manager,
+    outside_damage,
     pending,
     redefine,
     requirements,
@@ -1893,6 +1894,7 @@ def routes(
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
+                    "outside": outside_damage.shown(b.outside),
                     "bytes": b.bytes,
                     "stored_name": names.get(b.stored_on, b.stored_on),
                     "before_cut": bool(half and half.backup == b.id),

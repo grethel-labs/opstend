@@ -216,6 +216,7 @@ from opstend.workloads import (
     made_machine,
     operations,
     outside,
+    outside_damage,
     panel,
     panel_run,
     proxmox_repos,
@@ -295,6 +296,7 @@ FEATURES = [
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
     set_aside.FEATURE,
+    outside_damage.FEATURE,
     kept.FEATURE,  # keeps the passwords of kept data when an installation is refused
     subscribed.HIDDEN_NAMES_FEATURE,
     refile.FEATURE,

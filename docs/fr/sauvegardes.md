@@ -331,11 +331,21 @@ suppression ; laissez plutôt le stockage faire expirer les anciens objets.
 
 ### Une copie endommagée
 
-OpsTend relit de temps en temps les copies externes. Quand ce qui revient n'est pas ce qui
-a été enregistré, il dit une seule fois pour cet emplacement de stockage qu'une copie y est
-endommagée. La vérification lit tout le dépôt ; elle ne dit donc pas quelle application est
-touchée. D'autres copies à cet endroit peuvent être intactes, et les autres emplacements ne
-sont pas touchés.
+OpsTend vérifie le dépôt d'un emplacement de stockage après chaque copie qu'il y envoie,
+y compris un dépôt où il n'a pas le droit de supprimer : sa structure et la présence des
+données, sans les relire. Quand cette vérification, ou la relecture d'une copie, trouve un
+dommage, chaque copie à cet endroit dit ce que cela signifie pour elle, sur la page de
+l'application et dans **Paramètres → Stockage** :
+
+- *Touchée par le dommage à cet endroit* : elle contient des données perdues ou fausses.
+  Une sauvegarde touchée dès son envoi est signalée comme échouée.
+- *Non atteinte par le dommage trouvé (non relue)* : rien du dommage trouvé n'en fait
+  partie. Seule sa vérification dit si toutes ses données se relisent.
+- *Étendue du dommage inconnue* : le dommage ne permet pas à restic de dire quelles copies
+  il touche.
+
+Une notification nomme les applications, et les pages de restauration ne comptent ni une
+copie touchée ni une copie d'étendue inconnue. Les autres emplacements ne sont pas touchés.
 
 1. **La voie simple :** ajoutez un dossier ou un bucket vide comme nouvel emplacement de
    stockage et faites-en une cible de sauvegarde. La sauvegarde la plus récente de chaque
@@ -350,9 +360,9 @@ sont pas touchés.
    restic -r <repository> repair snapshots --forget
    ```
 
-   Il **manque** à une copie réparée ce qui était endommagé, et la vérification d'OpsTend ne
-   le remarque pas. Après une restauration à partir d'elle, vérifiez que l'application a
-   toutes ses données. Dès que
+   Il **manque** à une copie réparée ce qui était endommagé. Pour les copies envoyées par cette
+   version d'OpsTend, la relecture le remarque et le dit ; pour les plus anciennes, elle ne
+   le peut pas : vérifiez après la restauration que l'application a toutes ses données. Dès que
    le dépôt passe à nouveau la vérification, les anciennes copies sont de nouveau supprimées
    comme d'habitude, y compris d'anciennes encore complètes. Copiez-les d'abord ailleurs si
    vous en avez besoin.

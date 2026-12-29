@@ -17,7 +17,7 @@ from typing import Any
 
 from opstend.core.store import Store
 from opstend.i18n import tr
-from opstend.workloads import locations
+from opstend.workloads import locations, outside_damage
 
 META = "backups.thinning-held"
 
@@ -86,6 +86,16 @@ class Told:
         }
 
 
+def _touched(db: Store, location: str, apps: dict[str, str]) -> list[str]:
+    """The applications with a copy at a location that the damage there touches, or may."""
+    found = set()
+    for record in db.list("backup"):
+        copy = (record.get("outside") or {}).get(location)
+        if isinstance(copy, dict) and copy.get("damage") in outside_damage.BROKEN:
+            found.add(apps.get(str(record.get("workload_id")), ""))
+    return sorted(found - {""})
+
+
 def told(db: Store) -> list[Told]:
     """What is held back, once per repository; a copy that did not pass per application.
     Places and applications that are gone are left out."""
@@ -127,6 +137,12 @@ def told(db: Store) -> list[Told]:
         elif kind == "unchecked":
             detail = tr(
                 "The repository of {name} on the machine that keeps its backups could not be checked: it is in use or not reached. Nothing old is removed until a check passes.",
+                **named,
+            )
+        elif location and kind == "damaged" and (names := _touched(db, location, apps)):
+            detail = tr(
+                "The repository in {place} does not pass the check. Affected there, or not to be told: {names}. Nothing old is removed there, so it takes more and more room. Repair it or use another storage location: see “Kept sound” in the documentation of backups.",
+                names=", ".join(names),
                 **named,
             )
         elif location:

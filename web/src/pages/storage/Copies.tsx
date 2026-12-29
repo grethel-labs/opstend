@@ -5,7 +5,7 @@ import { api, type Job } from "../../api";
 import { useJobFlow } from "../../components/jobFlow";
 import { Button, Choice, List, Section, State as Pill, Text } from "../../elements";
 import { useLang, useT, when } from "../../lib";
-import { freeShare, LOW_SPACE, Note, olderThanADay, type Copied, type State } from "./common";
+import { freeShare, LOW_SPACE, Note, olderThanADay, type Copied, type State, damageWords } from "./common";
 
 export function Applications({ data }: { data: State }) {
   const t = useT();
@@ -33,8 +33,8 @@ export function Applications({ data }: { data: State }) {
             <div className="chips">
               {shown.map((l) => {
                 const c = a.copies[l.id];
-                const words = `${l.name} · ${c?.state === "copied" ? `${t("Outside")}${c.at ? ` ${when(c.at, lang)}` : ""}` : c?.state === "failed" ? t("failed") : t("Waiting")}${c?.verify_failed ? ` · ${t("Last check failed")}` : c?.verified ? ` · ${t("Read back and checked {when}", { when: when(c.verified, lang) })}` : ""}`;
-                return <span key={l.id} title={c?.verify_failed?.error || c?.error || undefined}><Pill tone={c?.state === "copied" ? "ok" : c?.state === "failed" ? "bad" : "plain"}>{words}</Pill></span>;
+                const words = `${l.name} · ${c?.state === "copied" ? `${t("Outside")}${c.at ? ` ${when(c.at, lang)}` : ""}` : c?.state === "failed" ? t("failed") : t("Waiting")}${c?.verify_failed ? ` · ${t("Last check failed")}` : c?.verified ? ` · ${t("Read back and checked {when}", { when: when(c.verified, lang) })}` : ""}${c?.damage ? ` · ${damageWords(t, c.damage)}` : ""}`;
+                return <span key={l.id} title={c?.verify_failed?.error || c?.error || undefined}><Pill tone={c?.damage === "affected" || c?.damage === "unknown" ? "bad" : c?.state === "copied" ? "ok" : c?.state === "failed" ? "bad" : "plain"}>{words}</Pill></span>;
               })}
             </div>
             {shown.map((l) => a.copies[l.id]?.state === "failed" && a.copies[l.id].error ? <span key={l.id}>{l.name}: {a.copies[l.id].error}</span> : null)}

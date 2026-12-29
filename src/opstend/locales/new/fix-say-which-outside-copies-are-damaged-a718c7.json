@@ -1,0 +1,62 @@
+{
+ "Affected by the damage there": {
+  "de": "Vom Schaden dort betroffen",
+  "es": "Afectada por el daño de allí",
+  "fr": "Touchée par le dommage à cet endroit",
+  "it": "Interessata dal danno in quella posizione"
+ },
+ "Extent of the damage unknown": {
+  "de": "Umfang des Schadens unbekannt",
+  "es": "Alcance del daño desconocido",
+  "fr": "Étendue du dommage inconnue",
+  "it": "Estensione del danno sconosciuta"
+ },
+ "No complete copy outside the fleet of: {names}.": {
+  "de": "Keine vollständige Kopie außerhalb der Flotte von: {names}.",
+  "es": "Sin copia completa fuera de la flota de: {names}.",
+  "fr": "Aucune copie complète hors de la flotte pour : {names}.",
+  "it": "Nessuna copia completa fuori dalla flotta di: {names}."
+ },
+ "Not touched by the damage found (not read back)": {
+  "de": "Vom gefundenen Schaden nicht berührt (nicht zurückgelesen)",
+  "es": "No tocada por el daño encontrado (no releída)",
+  "fr": "Non atteinte par le dommage trouvé (non relue)",
+  "it": "Non toccata dal danno trovato (non riletta)"
+ },
+ "The copy in {place} lacks data it was saved with: the repository there was repaired and what was lost is gone from it. Do not rely on this copy.": {
+  "de": "Der Kopie in {place} fehlen Daten, mit denen sie gespeichert wurde: Das Repository dort wurde repariert, und was verloren war, fehlt darin. Verlasse dich nicht auf diese Kopie.",
+  "es": "A la copia en {place} le faltan datos con los que se guardó: el repositorio de allí se reparó y lo perdido ya no está en él. No confíes en esta copia.",
+  "fr": "Il manque à la copie dans {place} des données avec lesquelles elle a été enregistrée : le dépôt a été réparé et ce qui était perdu n'y est plus. Ne vous fiez pas à cette copie.",
+  "it": "Alla copia in {place} mancano dati con cui era stata salvata: il repository è stato riparato e ciò che era perso non c'è più. Non fare affidamento su questa copia."
+ },
+ "The copy in {place} lacks data: the storage there is damaged, and this backup cannot be restored whole from it.": {
+  "de": "Der Kopie in {place} fehlen Daten: Der Speicher dort ist beschädigt, und dieses Backup lässt sich daraus nicht vollständig wiederherstellen.",
+  "es": "A la copia en {place} le faltan datos: el almacenamiento de allí está dañado, y esta copia de seguridad no se puede restaurar entera desde él.",
+  "fr": "Il manque des données à la copie dans {place} : le stockage y est endommagé, et cette sauvegarde ne peut pas être restaurée entièrement à partir de lui.",
+  "it": "Alla copia in {place} mancano dati: l'archiviazione lì è danneggiata, e questo backup non si può ripristinare per intero da essa."
+ },
+ "The repository in {place} does not pass the check. Affected there, or not to be told: {names}. Nothing old is removed there, so it takes more and more room. Repair it or use another storage location: see “Kept sound” in the documentation of backups.": {
+  "de": "Das Repository in {place} besteht die Prüfung nicht. Dort betroffen oder Umfang unbekannt: {names}. Dort wird nichts Altes entfernt, deshalb braucht es immer mehr Platz. Repariere es oder nimm einen anderen Speicherort: siehe „Kept sound“ in der Dokumentation der Backups.",
+  "es": "El repositorio en {place} no pasa la comprobación. Afectadas allí o de alcance desconocido: {names}. Allí no se elimina nada antiguo, así que ocupa cada vez más. Repáralo o usa otro lugar de almacenamiento: consulta «Kept sound» en la documentación de las copias de seguridad.",
+  "fr": "Le dépôt dans {place} ne passe pas la vérification. Touchées à cet endroit ou d'étendue inconnue : {names}. Rien d'ancien n'y est supprimé, il prend donc de plus en plus de place. Réparez-le ou utilisez un autre emplacement : voir « Kept sound » dans la documentation des sauvegardes.",
+  "it": "Il repository in {place} non supera il controllo. Vi sono coinvolte, o non si può escluderlo: {names}. Lì non viene rimosso nulla di vecchio, quindi occupa sempre più spazio. Riparalo o usa un'altra posizione di archiviazione: vedi «Kept sound» nella documentazione dei backup."
+ },
+ "The storage {place} is damaged, and it cannot be told which copies there it touches, this one among them.": {
+  "de": "Der Speicher {place} ist beschädigt, und es lässt sich nicht sagen, welche Kopien dort betroffen sind, diese eingeschlossen.",
+  "es": "El almacenamiento {place} está dañado, y no se puede saber a qué copias de allí afecta, incluida esta.",
+  "fr": "Le stockage {place} est endommagé, et on ne peut pas dire quelles copies sont touchées, celle-ci comprise.",
+  "it": "L'archiviazione {place} è danneggiata, e non si può dire quali copie colpisce, questa compresa."
+ },
+ "The storage {place} is damaged: the copy of OpsTend's state there may not read back.": {
+  "de": "Der Speicher {place} ist beschädigt: Die Kopie von OpsTends Stand dort lässt sich vielleicht nicht zurücklesen.",
+  "es": "El almacenamiento {place} está dañado: puede que la copia del estado de OpsTend de allí no se pueda releer.",
+  "fr": "Le stockage {place} est endommagé : la copie de l'état d'OpsTend qui s'y trouve ne se relira peut-être pas.",
+  "it": "L'archiviazione {place} è danneggiata: la copia dello stato di OpsTend lì potrebbe non essere rileggibile."
+ },
+ "no complete copy outside the fleet": {
+  "de": "keine vollständige Kopie außerhalb der Flotte",
+  "es": "no hay ninguna copia completa fuera de la flota",
+  "fr": "aucune copie complète hors de la flotte",
+  "it": "nessuna copia completa fuori dalla flotta"
+ }
+}

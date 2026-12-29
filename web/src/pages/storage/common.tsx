@@ -31,6 +31,14 @@ export const KEYS: Record<Kind, (keyof Target)[]> = {
 };
 export const KINDS: [Kind, string][] = [["s3", "S3"], ["sftp", "SFTP"], ["webdav", "WebDAV"], ["internxt", "Internxt"], ["rclone", "rclone"], ["rest", "REST server"]];
 
+/** What a damaged repository means for one copy in it, in words; "" if nothing is known. */
+export function damageWords(t: ReturnType<typeof useT>, damage?: string | null): string {
+  if (damage === "affected") return t("Affected by the damage there");
+  if (damage === "untouched") return t("Not touched by the damage found (not read back)");
+  if (damage === "unknown") return t("Extent of the damage unknown");
+  return "";
+}
+
 export type Keep = { daily: number; weekly: number; monthly: number };
 export type Checked = { ok?: boolean; at?: string; reachable_from?: string[]; errors?: Record<string, string>; free_bytes?: number; total_bytes?: number };
 export type Location = {
@@ -38,7 +46,7 @@ export type Location = {
   own_repository_key: boolean; needs_sign_in: boolean; checked: Checked; created_at: string;
 };
 export type BackupTarget = { location: string; keep: Keep };
-export type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string } };
+export type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string }; damage?: string | null };
 export type State = {
   held?: Held[];
   locations: Location[];

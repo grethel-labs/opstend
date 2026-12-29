@@ -152,6 +152,7 @@ def routes(
                         "error": state.get("error", ""),
                         "verified": (state.get("verified") or {}).get("at"),
                         "verify_failed": state.get("verify_failed"),
+                        "damage": state.get("damage"),
                     }
             rows.append(
                 {

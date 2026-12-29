@@ -289,10 +289,20 @@ old objects instead.
 
 ### A damaged copy
 
-OpsTend reads copies outside back now and then. When what comes back is not what was
-stored, it says once for that storage location that a copy there is damaged. The check
-reads the whole repository, so it does not say which application is affected; other copies
-there may still be fine, and other storage locations are not affected.
+OpsTend checks the repository in a storage location after every copy it sends there, also
+one it may not delete from: its structure and that the data is there, without reading the
+data back. When that check, or reading a copy back, finds damage, every copy there says
+what that means for it, on the application's page and under **Settings → Storage**:
+
+- *Affected by the damage there*: it holds data that is lost or wrong. A backup that is
+  affected as soon as it is sent is reported as failed.
+- *Not touched by the damage found (not read back)*: none of the damage found is part of
+  it. Whether all its data reads back is only known once it is checked.
+- *Extent of the damage unknown*: the damage does not let restic tell which copies it
+  touches.
+
+A notification names the applications, and the recovery pages do not count an affected
+copy or one of unknown extent. Other storage locations are not affected.
 
 1. **The simple way:** add an empty folder or bucket as a new storage location and make it
    a backup target. The newest backup of each application is sent there.
@@ -306,8 +316,9 @@ there may still be fine, and other storage locations are not affected.
    restic -r <repository> repair snapshots --forget
    ```
 
-   A repaired copy **lacks** what was damaged, and OpsTend's check does not notice that.
-   Check after restoring from it that the application has all its data. Once the
+   A repaired copy **lacks** what was damaged. For copies sent by this version of OpsTend,
+   reading one back notices that and says so; for older copies it cannot, so check after
+   restoring that the application has all its data. Once the
    repository passes the check again, old copies are cleared away again as usual, also
    older ones that are still whole. Copy those elsewhere first if you need them.
 
