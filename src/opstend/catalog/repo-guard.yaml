@@ -1,11 +1,11 @@
-# Vendored unchanged from https://github.com/grethel-labs/repo-guard, release 0.2.1 (asset opstend-adapter.yaml),
-# integration/opstend/adapter.yaml at commit bfd815723a4b435ba42dcecee25bc3128dc15ac8.
+# Vendored unchanged from https://github.com/grethel-labs/repo-guard, release 0.3.1 (asset opstend-adapter.yaml),
+# integration/opstend/adapter.yaml at commit 763487a3820aa13bcb29361e8679c56aadfca581.
 # Replace it as a whole with the copy of a later release; do not edit it here.
 # OpsTend adapter for repo-guard. See README.md in this directory.
 # Source: https://github.com/grethel-labs/repo-guard (integration/opstend/adapter.yaml)
 id: repo-guard
 name: repo-guard
-version: "0.2.1"
+version: "0.3.1"
 description: >-
   Keeps the dependencies of repositories on GitHub, GitLab or Forgejo current and safe:
   update pull requests, own tests in a sandbox, review agents, auto-merge by policy.
@@ -21,7 +21,7 @@ uses:
 web: {service: server, port: 8446, https: true}
 services:
   - name: server
-    image: ghcr.io/grethel-labs/repo-guard:0.2.1@sha256:a4062de595d18d60e1304f159d9e75b85d30944e7150d83fc8a6c041f8489d28
+    image: ghcr.io/grethel-labs/repo-guard:0.3.1@sha256:b008f38a63df774f8afedfc4bcc765a5cdf51982e90b0a121e192a367c260bda
     # HTTPS only: the server makes its own authority and certificate at the first start
     # and keeps them in the data volume. 8446, not 8443: OpsTend listens there itself.
     command: [server, --port, "8446", --name, server]
@@ -35,7 +35,7 @@ services:
     user: "12021"
     read_only: true
   - name: runner
-    image: ghcr.io/grethel-labs/repo-guard:0.2.1@sha256:a4062de595d18d60e1304f159d9e75b85d30944e7150d83fc8a6c041f8489d28
+    image: ghcr.io/grethel-labs/repo-guard:0.3.1@sha256:b008f38a63df774f8afedfc4bcc765a5cdf51982e90b0a121e192a367c260bda
     # Own tests run in a sandbox of their own: rootless Podman inside this container.
     # The user 12022 has no subordinate IDs, which Podman could not use here anyway.
     command: [runner, --server, "https://server:8446", --nested]
