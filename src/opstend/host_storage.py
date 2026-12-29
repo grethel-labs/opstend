@@ -260,15 +260,16 @@ def _zfs(found: _Found, run: Probe, numbers: dict[str, int], holds: dict[str, An
     return mounted
 
 
-def _mounts(text: str) -> list[tuple[str, str, str]]:
-    """("major:minor", mount point, type), the last mount on a point wins."""
-    out: dict[str, tuple[str, str, str]] = {}
+def _mounts(text: str) -> list[tuple[str, str, str, str]]:
+    """("major:minor", mount point, type, source), the last mount on a point wins."""
+    out: dict[str, tuple[str, str, str, str]] = {}
     for line in text.splitlines():
         left, _, right = line.partition(" - ")
         fields, kind = left.split(), right.split()
         if len(fields) > 4 and kind:
             point = _unescaped(fields[4])
-            out[point] = (fields[2], point, kind[0])
+            source = _unescaped(kind[1]) if len(kind) > 1 else ""
+            out[point] = (fields[2], point, kind[0], source)
     return list(out.values())
 
 
@@ -291,30 +292,49 @@ def _filesystems(
     left: Callable[[], float],
 ) -> None:
     table = _mounts(mounts)
-    points = [point for _n, point, _k in table]
+    points = [point for _n, point, _k, _s in table]
     lives: dict[str, list[str]] = {}
     for what, folder in HOLDS.items():
         inside = [p for p in points if folder == p or folder.startswith(p.rstrip("/") + "/")]
         if inside:
             lives.setdefault(max(inside, key=len), []).append(what)
-    seen: set[str] = set()
-    for number, point, kind in table:
+    # btrfs numbers its mounts itself (0:53): such a mount is found by its source.
+    sources = {
+        f"{folder}{e.get('name')}": number
+        for number, e in holds.items()
+        for folder in ("/dev/", "/dev/mapper/")
+    }
+    # One block per filesystem, whatever it is mounted on more than once.
+    mounted: dict[str, list[str]] = {}
+    kinds: dict[str, str] = {}
+    for number, point, kind, source in table:
         if kind in NETWORK or kind.startswith("fuse.ssh"):
             found.add("network", point, [], mount=_text(point), fstype=_text(kind), holds=[])
-            continue
-        if kind == "zfs":
+        elif kind == "zfs":
             for node in found.nodes:
                 if node["kind"] == "filesystem" and node.get("mount") == _text(point):
                     node["holds"] = lives.get(point, [])
-            continue
-        if kind not in LOCAL or number in seen:
-            continue
-        seen.add(number)
+        elif kind in LOCAL:
+            key = number if number in devices else sources.get(source, number)
+            mounted.setdefault(key, []).append(point)
+            kinds[key] = kind
+
+    def lying_on(number: str) -> tuple[list[int], set[str]]:
+        """The blocks a filesystem on this device lies on, several devices with one
+        UUID being one filesystem, and the numbers of those devices."""
+        uuid = (holds.get(number) or {}).get("uuid")
+        all_of = {n for n, e in holds.items() if uuid and e.get("uuid") == uuid} or {number}
+        return sorted(devices[n] for n in all_of if n in devices), all_of
+
+    seen: set[str] = set()
+    for number, under in mounted.items():
+        on, its = lying_on(number)
+        seen |= its
+        point, kind = min(under, key=len), kinds[number]
         size, used, free = _usage(run, point, left())
         found.add(
-            "filesystem", point, [devices[number]] if number in devices else [],
-            size=size, used=used, free=free, mount=_text(point), fstype=_text(kind),
-            holds=lives.get(point, []),
+            "filesystem", point, on, size=size, used=used, free=free, mount=_text(point),
+            fstype=_text(kind), holds=sorted({w for p in under for w in lives.get(p, [])}),
         )  # fmt: skip
     for number, entry in holds.items():  # a file system, or swap, that is not mounted
         kind = str(entry.get("fstype") or "")
@@ -322,8 +342,10 @@ def _filesystems(
             continue
         if kind == "crypto_LUKS":
             continue
+        on, its = lying_on(number)
+        seen |= its
         word = "swap" if kind == "swap" else "filesystem"
-        found.add(word, entry.get("label"), [devices[number]], mount="", fstype=kind, holds=[])
+        found.add(word, entry.get("label"), on, mount="", fstype=kind, holds=[])
 
 
 def _guests(found: _Found, text: str | None) -> None:
@@ -364,7 +386,7 @@ def collect(run: Probe = probe, *, mounts: str | None = None, pve: bool | None =
         return run(argv, left())
 
     found = _Found()
-    columns = "NAME,TYPE,SIZE,FSTYPE,LABEL,MAJ:MIN"
+    columns = "NAME,TYPE,SIZE,FSTYPE,LABEL,UUID,MAJ:MIN"
     numbers, holds = _devices(found, timed(["lsblk", "-J", "-b", "-o", columns], EACH_S))
     volumes = _lvm(found, timed, numbers, holds)
     _zfs(found, timed, numbers, holds)
