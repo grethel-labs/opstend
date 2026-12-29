@@ -682,7 +682,9 @@ def _configure_effect(store: Store, p: dict[str, Any]) -> str:
     )
     if p.get("removed"):
         said = tr(
-            "{said}. Taken out, because the entry does not hold it: {names}",
+            "{said}. Taken out, because the yes to the entry was taken back: {names}"
+            if p.get("withdrawn")
+            else "{said}. Taken out, because the entry does not hold it: {names}",
             said=said,
             names=called(p["removed"]),
         )

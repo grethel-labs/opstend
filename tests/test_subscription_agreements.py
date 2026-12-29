@@ -260,6 +260,8 @@ def test_taking_the_value_out_of_the_application_is_a_job_a_person_approves(anna
     params = job.steps[0].params
     assert params["removed"] == ["tmdb_key"] and params["settings"] == {"tmdb_key": ""}
     assert params["subscriptions"] == {"tmdb": "typed"}
+    assert "because the yes to the entry was taken back" in str(job.title)
+    assert "does not hold it" not in str(job.title)
     # Until the job ran, the application still has the value, and the page says so.
     (left,) = c.get("/api/subscriptions/mine").json()["agreements"]
     assert (left["state"], left["how"]) == ("declined", "withdrawn")

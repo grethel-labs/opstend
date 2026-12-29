@@ -76,5 +76,11 @@
   "es": "{name} conserva el valor que tiene y sigue funcionando. Los nuevos valores de tu entrada ya no le llegan: si cambias la contraseña en {service}, no podrá iniciar sesión allí hasta que alguien escriba un valor o vuelvas a aceptar. Cambiar este ajuste requiere de nuevo tu consentimiento.",
   "fr": "{name} garde la valeur qu’elle a et continue de fonctionner. Les nouvelles valeurs de votre entrée ne lui parviennent plus : si vous changez le mot de passe chez {service}, elle ne pourra plus s’y connecter tant que personne ne saisit une valeur ou que vous n’acceptez pas à nouveau. Modifier ce réglage demande de nouveau votre accord.",
   "it": "{name} mantiene il valore che ha e continua a funzionare. I nuovi valori della tua voce non lo raggiungono più: se cambi la password presso {service}, non potrà più accedervi finché qualcuno non inserisce un valore o non acconsenti di nuovo. Modificare questa impostazione richiede di nuovo il tuo consenso."
+ },
+ "{said}. Taken out, because the yes to the entry was taken back: {names}": {
+  "de": "{said}. Herausgenommen, weil die Zustimmung zum Eintrag zurückgenommen wurde: {names}",
+  "es": "{said}. Retirado porque se ha retirado el consentimiento para la entrada: {names}",
+  "fr": "{said}. Retiré, car l’accord pour l’entrée a été retiré : {names}",
+  "it": "{said}. Rimosso perché il consenso per la voce è stato revocato: {names}"
  }
 }
