@@ -249,6 +249,22 @@ def unknown(
     return [found[name] for name in sorted(found)]
 
 
+def fs_type(path: str | Path, mounts: str = "/proc/self/mountinfo") -> str:
+    """The type of the file system `path` lies on, "" when that cannot be read."""
+    real, best, kind = os.path.realpath(path), "", ""
+    try:
+        with open(mounts, encoding="utf-8") as lines:
+            for line in lines:
+                left, _, right = line.partition(" - ")
+                point = left.split()[4].replace("\\040", " ")
+                inside = real == point or real.startswith(point.rstrip("/") + "/")
+                if inside and len(point) >= len(best):  # the later mount hides the earlier
+                    best, kind = point, right.split()[0]
+    except (OSError, IndexError):
+        return ""
+    return kind
+
+
 def space(workload: str) -> dict[str, Any]:
     """Free bytes where backups are kept here, and how large the working copy of the
     application is that a next backup only has to change."""
@@ -265,7 +281,7 @@ def space(workload: str) -> dict[str, Any]:
                     found = os.lstat(os.path.join(folder, name))
                     size += found.st_size if stat.S_ISREG(found.st_mode) else 0
     free = info.f_bavail * info.f_frsize if info.f_blocks else None  # zeros: unknown
-    return {"free": free, "mirror": size}
+    return {"free": free, "mirror": size, "fs": fs_type(where)}
 
 
 def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, Any]:

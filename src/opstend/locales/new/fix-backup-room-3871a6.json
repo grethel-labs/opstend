@@ -17,17 +17,23 @@
   "fr": "{name} répond à nouveau. La copie continue.",
   "it": "{name} risponde di nuovo. La copia continua."
  },
- "{name} has not answered for {count} minute. The copy waits.": {
-  "de": "{name} antwortet seit {count} Minute nicht. Die Kopie wartet.",
-  "es": "{name} no responde desde hace {count} minuto. La copia espera.",
-  "fr": "{name} ne répond plus depuis {count} minute. La copie attend.",
-  "it": "{name} non risponde da {count} minuto. La copia aspetta."
+ "{name} has no current backup: there is no room for it": {
+  "de": "{name} hat keine aktuelle Sicherung: Dafür ist kein Platz",
+  "es": "{name} no tiene ninguna copia de seguridad actual: no hay espacio para ella",
+  "fr": "{name} n'a pas de sauvegarde récente : il n'y a pas de place",
+  "it": "{name} non ha un backup aggiornato: non c'è spazio"
  },
- "{name} has not answered for {count} minutes. The copy waits.": {
-  "de": "{name} antwortet seit {count} Minuten nicht. Die Kopie wartet.",
-  "es": "{name} no responde desde hace {count} minutos. La copia espera.",
-  "fr": "{name} ne répond plus depuis {count} minutes. La copie attend.",
-  "it": "{name} non risponde da {count} minuti. La copia aspetta."
+ "{name} has not answered for about {count} minute. The copy waits.": {
+  "de": "{name} antwortet seit etwa {count} Minute nicht. Die Kopie wartet.",
+  "es": "{name} no responde desde hace aproximadamente {count} minuto. La copia espera.",
+  "fr": "{name} ne répond plus depuis environ {count} minute. La copie attend.",
+  "it": "{name} non risponde da circa {count} minuto. La copia aspetta."
+ },
+ "{name} has not answered for about {count} minutes. The copy waits.": {
+  "de": "{name} antwortet seit etwa {count} Minuten nicht. Die Kopie wartet.",
+  "es": "{name} no responde desde hace aproximadamente {count} minutos. La copia espera.",
+  "fr": "{name} ne répond plus depuis environ {count} minutes. La copie attend.",
+  "it": "{name} non risponde da circa {count} minuti. La copia aspetta."
  },
  "{name} was not stopped or backed up: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there.": {
   "de": "{name} wurde nicht angehalten und nicht gesichert: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort mindestens {missing} Platz.",

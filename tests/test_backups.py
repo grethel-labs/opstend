@@ -2660,9 +2660,9 @@ def test_a_person_reads_how_long_the_application_stood(downtime, said):
 class Sized(Machine):
     """A host that can also say how large a volume is and how much room backups have."""
 
-    def __init__(self, log, name, size=0, free=None, mirror=0):
+    def __init__(self, log, name, size=0, free=None, mirror=0, fs="ext4"):
         super().__init__(log, name)
-        self.size, self.free, self.mirror = size, free, mirror
+        self.size, self.free, self.mirror, self.fs = size, free, mirror, fs
 
     async def run(self, argv, **kw):
         if argv[-1] == "volume-room":
@@ -2673,7 +2673,8 @@ class Sized(Machine):
             if request["op"] == "space":
                 if self.free is None:  # an earlier version does not know the question
                     return Result(argv, 1, "", "unknown operation")
-                return Result(argv, 0, json.dumps({"free": self.free, "mirror": self.mirror}), "")
+                said = {"free": self.free, "mirror": self.mirror, "fs": self.fs}
+                return Result(argv, 0, json.dumps(said), "")
         return await super().run(argv, **kw)
 
 
@@ -2767,7 +2768,7 @@ async def _watched_push(reached):
     _store, _record, ops, keeper = await storage_lab(a_location("l1"))
     uploading = Uploading(keeper.log, reached)
     ops.storage(ops.record(BID)).runner = uploading
-    ops.reach_every = 0.01
+    ops.reach_every = ops.reach_every_ssh = 0.01
     said = []
 
     async def say(text):
@@ -2780,7 +2781,7 @@ async def _watched_push(reached):
 async def test_a_copy_says_that_its_location_does_not_answer():
     said, keeper = await _watched_push([True, False, False, True, True])
     assert len(said) >= 2
-    assert "Place l1" in said[0] and "not answered" in said[0] and "1 minute" in said[0]
+    assert "Place l1" in said[0] and "for about 1 minute" in said[0]
     assert "answers again" in said[-1]
     asked = [r for r in keeper.sent if r["op"] == "reach"]
     assert all(r["secrets"] == {} for r in asked), "no sign-in is attempted to ask"
@@ -2808,3 +2809,78 @@ def test_a_file_system_that_tells_no_size_is_unknown_not_full(monkeypatch, tmp_p
     monkeypatch.setattr(transfer, "workload_directory", lambda _w: str(tmp_path))
     monkeypatch.setattr(transfer, "mirror_state", lambda _w: {})
     assert backup_store.space("w1")["free"] is None
+
+
+@pytest.mark.parametrize(
+    "fs, refused", [("ext4", True), ("xfs", True), ("zfs", False), ("btrfs", False), ("", False)]
+)
+async def test_only_where_a_size_on_disk_is_the_size_is_a_backup_refused(monkeypatch, fs, refused):
+    """A compressing file system often needs far less than the files are large."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], free=4 * 10**9, fs=fs)
+    ahead = await ops.room_preview("notes")
+    if refused:
+        with pytest.raises(Untouched):
+            await ops.backup("notes")
+        return
+    assert "may be too short" in ahead
+    record = await ops.backup("notes")
+    assert record.state == "complete" and "4 GB" in record.room_note
+
+
+def test_the_file_system_of_a_folder_is_read_from_the_mounts(tmp_path):
+    from opstend.workloads import backup_store
+
+    mounts = tmp_path / "mountinfo"
+    mounts.write_text(
+        "1 0 8:1 / / rw - ext4 /dev/sda1 rw\n"
+        "2 1 0:40 / /srv/b45/kept rw shared:1 - zfs tank/backups rw\n"
+        "3 1 0:41 / /mnt/with\\040space rw - btrfs /dev/sdb rw\n"
+    )
+
+    def kind(path):
+        return backup_store.fs_type(path, str(mounts))
+
+    assert kind("/srv/b45/kept/apps") == "zfs"
+    assert kind("/srv/b45/kept-old") == "ext4"
+    assert kind("/mnt/with space/x") == "btrfs"
+    assert backup_store.fs_type("/", str(tmp_path / "gone")) == ""
+
+
+def test_an_application_left_without_a_backup_for_room_stays_an_open_point():
+    old, refused = made("scheduled", 3), made("scheduled", 0, state="failed")
+    refused.no_room, refused.error = True, "no room there"
+    now = datetime(2026, 11, 30, 11, 0, tzinfo=UTC)
+    for records in ([refused], [refused, old]):
+        docs = [r.model_dump(mode="json") for r in records]
+        found = planner.propose([app().model_dump(mode="json")], docs, now, "Europe/Berlin", str)
+        [point] = [p for p in found if not p.steps]
+        assert "no current backup" in point.title and "no room there" in point.reason
+        assert point.key == "backup-room:notes"
+    fresh = made("manual", 0)
+    fresh.created_at = now - timedelta(hours=1)
+    refused.created_at = now
+    assert plans([refused, fresh], now).count("needs a person") == 0
+    assert plans([old], now).count("needs a person") == 0
+
+
+@pytest.mark.parametrize("kind, quiet", [("sftp", 300), ("s3", 60)])
+async def test_an_answering_ssh_server_is_not_asked_every_minute(monkeypatch, kind, quiet):
+    """Connections closed before a sign-in look like an attack to fail2ban and the like."""
+    _store, _record, ops, keeper = await storage_lab(a_location("l1", kind))
+    ops.storage(ops.record(BID)).runner = Uploading(keeper.log, [True, False, False, True, True])
+    waited, sleep = [], asyncio.sleep
+
+    async def clock(seconds):
+        if seconds >= 1:
+            waited.append(seconds)
+        await sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", clock)
+
+    async def say(_text):
+        pass
+
+    await asyncio.wait_for(ops.push_outside(BID, "l1", said=say), 5)
+    assert waited[:5] == [quiet, quiet, 60, 60, quiet]

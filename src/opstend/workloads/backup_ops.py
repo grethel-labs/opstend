@@ -63,6 +63,10 @@ CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
 LANE_PATIENCE = 3600.0
 LANE_POLL = 2.0  # seconds between tries to take the lease of a location
 REACH_EVERY = 60.0  # seconds between asking whether a copy's location answers
+# An SSH server that answers is asked less often: connections closed before a sign-in look
+# like an attack (fail2ban "aggressive" blocks after about five in ten minutes), and the
+# block would cut off the very copy that is running.
+REACH_EVERY_SSH = 300.0
 # The exclusive locations whose lease this task holds already: an operation inside
 # another (a test of every machine, a sign-in and its retry) does not take it twice.
 _HELD: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar(
@@ -273,6 +277,7 @@ class BackupOps:
         self.secret_access = secret_access
         self.lane_patience = LANE_PATIENCE
         self.reach_every = REACH_EVERY
+        self.reach_every_ssh = REACH_EVERY_SSH
 
     async def follow_secrets(self) -> None:
         if self.secret_access is not None:
@@ -411,7 +416,7 @@ class BackupOps:
         )
         key = await self.key(w.id, create=True)
         fit = await backup_room.measure(w, source, storage, key, self.records(w.id))
-        if fit is not None and fit.least > fit.free:
+        if fit is not None and fit.sure and fit.least > fit.free:
             refusal = no_room_text(w, fit, name_of(self.store, storage.host_id))
             record.state, record.no_room = "failed", True
             record.error = refusal
@@ -472,7 +477,7 @@ class BackupOps:
         if fit is None or fit.likely <= fit.free:
             return ""
         host = name_of(self.store, node.host_id)
-        if fit.least > fit.free:
+        if fit.sure and fit.least > fit.free:
             return no_room_ahead_text(w, fit, host)
         return tight_room_text(fit, host)
 
@@ -489,7 +494,7 @@ class BackupOps:
         source, storage = self.side(w.host_id or "")[0], self.side(node.host_id)[0]
         key = await self.key(w.id, create=True)
         fit = await backup_room.measure(w, source, storage, key, mine)
-        if fit is None or fit.least <= fit.free:
+        if fit is None or not fit.sure or fit.least <= fit.free:
             return ""
         return no_room_text(w, fit, name_of(self.store, node.host_id))
 
@@ -1374,7 +1379,8 @@ class BackupOps:
         silent_since: float | None = None
         body = outside.request("reach", locations.node_target(loc), {})
         while True:
-            await asyncio.sleep(self.reach_every)
+            calm = self.reach_every_ssh if loc.kind == "sftp" else self.reach_every
+            await asyncio.sleep(calm if silent_since is None else self.reach_every)
             try:
                 reached = (await outside.call(runner, body, 60)).get("reached")
                 name = locations.shown_name(self.store, loc)
@@ -1383,8 +1389,8 @@ class BackupOps:
                     minutes = max(1, int((loop.time() - silent_since) / 60))
                     await said(
                         trn(
-                            "{name} has not answered for {count} minute. The copy waits.",
-                            "{name} has not answered for {count} minutes. The copy waits.",
+                            "{name} has not answered for about {count} minute. The copy waits.",
+                            "{name} has not answered for about {count} minutes. The copy waits.",
                             count=minutes,
                             name=name,
                         )
