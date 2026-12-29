@@ -12,6 +12,7 @@ import pytest
 from opstend import model_sizing
 from opstend.zorec import answering, assistant
 from opstend.zorec.providers import Kind, Ollama, OpenAICompatible, Reply, ToolCall
+from opstend.zorec.settings import Capability
 from test_zorec_tools import Model, ask, client, config  # noqa: F401
 
 
@@ -93,6 +94,66 @@ def test_half_a_block_of_commands_is_not_read(client):
     answer = ask(client, "Check the temporary files of nuc-a please")
     assert answer["commands"] == [] and "```" not in answer["text"]
     assert "I will check." in answer["text"]
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/zorec", {"question": "Please list every system of the fleet"}),
+        ("/api/zorec/console", {"question": "what is this", "target": "host:linux:nuc-a"}),
+    ],
+)
+def test_a_person_who_closes_the_connection_is_not_answered_further(client, path, body):
+    """Through the whole app, not a stand-in for the question: a middleware in front of it
+    hides a closed connection from `Request.is_disconnected`."""
+
+    class Slow(Plain):
+        async def complete(self, system, messages, max_tokens=None):
+            self.completions.append(messages)
+            await asyncio.sleep(0.2)
+            return cut("A part of a long list. ")
+
+    model = Slow()
+    client.use(model)
+    rt = client.rt
+    allowed = {**rt.ai.capabilities, Capability.CONSOLE.value: True}
+    client.portal.call(rt.save_ai, rt.ai.model_copy(update={"capabilities": allowed}))
+    status = []
+
+    async def leave_early():
+        sent = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+
+        async def receive():
+            if sent:
+                return sent.pop()
+            await asyncio.sleep(0.05)
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            status.append(message.get("status"))
+
+        headers = {**client.headers, "content-type": "application/json"}
+        headers["cookie"] = "; ".join(f"{k}={v}" for k, v in client.cookies.items())
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in headers.items()],
+            "client": ("127.0.0.1", 50000),
+            "server": ("testserver", 80),
+            "state": {},
+        }
+        await client.app(scope, receive, send)
+
+    client.portal.call(leave_early)
+    assert status[0] == 200
+    assert len(model.completions) == 1
 
 
 def test_nothing_is_continued_for_a_person_who_left():

@@ -2603,18 +2603,20 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         page, known = await zorec_api.seen_page(rt, body.page)
         # Results of commands come back in the question: keys never go to the model.
-        answer = await rt.zorec().ask(
-            redact(body.question, known),
-            page=page,
-            mode=mode,
-            lang=s.lang,
-            history=[
-                {**turn, "content": redact(turn.get("content", ""), known)} for turn in body.history
-            ],
-            toolbox=Toolbox(app, s, rt.audit.record),
-            results=[redact(r, known) for r in body.results],
-            gone=request.is_disconnected,
-        )
+        async with zorec_api.leaving(request) as gone:
+            answer = await rt.zorec().ask(
+                redact(body.question, known),
+                page=page,
+                mode=mode,
+                lang=s.lang,
+                history=[
+                    {**turn, "content": redact(turn.get("content", ""), known)}
+                    for turn in body.history
+                ],
+                toolbox=Toolbox(app, s, rt.audit.record),
+                results=[redact(r, known) for r in body.results],
+                gone=gone,
+            )
         from opstend import model_service
 
         try:  # how fast the model wrote, for the Inference page; never the answer's problem

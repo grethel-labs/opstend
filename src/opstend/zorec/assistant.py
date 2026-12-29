@@ -1488,6 +1488,7 @@ async def console_help(
     history: list[dict[str, str]] | None = None,
     mode: str = "confirm",
     kill_switch: bool = False,
+    gone: Callable[[], Awaitable[bool]] | None = None,
 ) -> ConsoleAnswer:
     """@zorec in a console: explain output and propose commands the user confirms one by one."""
     if provider is None:
@@ -1511,7 +1512,7 @@ async def console_help(
     try:
         reply = await provider.complete(system, messages)
         send = functools.partial(provider.complete, system)
-        reply = await answering.whole(send, messages, reply)
+        reply = await answering.whole(send, messages, reply, gone)
     except ProviderError as exc:
         return ConsoleAnswer(
             tr("The language model is not available right now ({exc}).", exc=exc), []
