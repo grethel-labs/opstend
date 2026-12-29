@@ -3,7 +3,7 @@ import { useProof } from "./ApprovalProof";
 import { useEffect, useRef, useState } from "react";
 import { api, onWaitingChange, StillWaiting, type Job } from "../api";
 import { Button, Dialog as Sheet, Link, type ActionResult } from "../elements";
-import { go, useData, useIsland, useT, watchLeaving } from "../lib";
+import { go, useData, useIsland, useT, watchLeaving, inMyTime, useLang } from "../lib";
 
 /** What each step of a waiting job of settings changes, in full. The job itself, which everybody
  * reads, shows only the beginning of an address or a topic; who may read it on its page gets the
@@ -20,6 +20,7 @@ export function useWholeValues(job: Job | null): string[] {
  * with the effect "change" has to. */
 export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.id}`) {
   const t = useT();
+  const lang = useLang();
   // Cut off from the cluster, no job can be made or approved: say so instead of trying.
   const blocked = useIsland();
   const [job, setJob] = useState<Job | null>(null);
@@ -96,7 +97,7 @@ export function useJobFlow(after: (job: Job) => string = (job) => `/jobs/${job.i
             ))}
           </ol>
           {proof.fields}
-          {job.reason && <p className="small muted">{t("Reason")}: {job.reason}</p>}
+          {job.reason && <p className="small muted">{t("Reason")}: {inMyTime(job.reason, lang)}</p>}
         </>
       )}
     </Sheet>

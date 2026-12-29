@@ -118,6 +118,7 @@
       "POST /api/jobs/{}/end",
       "POST /api/jobs/{}/reject",
       "POST /api/jobs/{}/restart-anyway",
+      "POST /api/jobs/{}/start-anyway",
       "POST /api/jobs/{}/start",
       "POST /api/jobs/{}/update-anyway",
       "POST /api/jobs/{}/{}",

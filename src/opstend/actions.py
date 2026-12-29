@@ -59,6 +59,7 @@ from opstend.disaster import copies as state_copies
 from opstend.i18n import joined, tr, trn
 from opstend.logtext import one_line
 from opstend.memory_guard import job as memory_guard
+from opstend.memory_guard import restart as memory_restart
 from opstend.network.sources import Action
 from opstend.security import candidates
 from opstend.security.catalog import ACTION as CATALOG_ASSESSMENT
@@ -4060,6 +4061,9 @@ class LiveBackend:
             return {"before": before.value}
         if action == "guest.power":
             guest, adapter = self._guest(p["guest"])
+            if "fits" in p:  # offered after an end for lack of memory: only where it fits
+                native = f"{guest.kind}/{guest.native_id}"
+                await self._memory_fits(guest.host_id, p, native)
             await adapter.power(guest, GuestAction(p["action"]))
             return {"before": guest.state}
         if action == "guest.snapshot":
@@ -4831,6 +4835,8 @@ class LiveBackend:
         if action == "workload.power":
             if reason := _no_longer_waits(doc, p):
                 return {SKIP: reason}
+            if "fits" in p:
+                await self._memory_fits(str(wl.host_id), p, "")
             await self._power(wl, runner, p["action"])
             doc["state"] = "stopped" if p["action"] == "stop" else "running"
             doc["keep_stopped"] = p["action"] == "stop"
@@ -4849,6 +4855,12 @@ class LiveBackend:
             doc["tests"] = await manager.smoke_tests(wl, runner, vault=self.vault)
         await self._save_workload(doc)
         return {}
+
+    async def _memory_fits(self, host_id: str, p: dict[str, Any], native: str) -> None:
+        host = Fleet(self.store).host_id(host_id)
+        machine = self.linux.get(host)
+        reserve = memory_restart.reserve_mb(self.store, host)
+        await memory_restart.check(machine.runner if machine else None, p, reserve, native)
 
     def _ports_taken_on(self, wl: Any, host: Any, runner: Any) -> tuple[Any, Any]:
         """The host (and its runner) whose ports count for `wl`: for a libvirt machine its

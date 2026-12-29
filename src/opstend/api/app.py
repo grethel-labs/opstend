@@ -2287,6 +2287,25 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         )
         return dump(await rt.engine.preview(job))
 
+    @app.post("/api/jobs/{job_id}/start-anyway")
+    async def start_anyway(job_id: str, s: Session = Depends(operator)) -> Any:
+        """For a start offered after an end for lack of memory, which found too little:
+        prepare the same start without that check. A person signed in approves it."""
+        held = known_job(job_id)
+        step = held.steps[0] if len(held.steps) == 1 else None
+        if held.state != JobState.FAILED or step is None or "fits" not in step.params:
+            raise HTTPException(409, tr("This job is not a start that memory holds up."))
+        params = {k: v for k, v in step.params.items() if k != "fits"} | {PERSON: True}
+        job = Job(
+            title=held.stored_text("title"),
+            reason=tr("Without the memory check, which found too little before."),
+            category=held.category,
+            target=held.target,
+            requested_by=s.user,
+            steps=[Step(action=step.action, params=params)],
+        )
+        return dump(await rt.engine.preview(job))
+
     @app.get("/api/events")
     async def events(
         target: str | None = None, limit: int = 100, _: Session = Depends(viewer)

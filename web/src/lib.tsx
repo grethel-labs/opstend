@@ -200,6 +200,12 @@ export function speed(mbps: number | null | undefined) {
   return mbps >= 1000 ? `${mbps / 1000} G` : `${mbps} M`;
 }
 
+/** The server writes a time in a sentence as UTC; the reader sees it in their own zone. */
+export function inMyTime(text: string, lang: Lang) {
+  return text.replace(/(\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC/g, (_, day, time) =>
+    new Date(`${day}T${time}:00Z`).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" }));
+}
+
 export function when(iso: string | null | undefined, lang: Lang) {
   if (!iso) return "–";
   const d = new Date(iso);

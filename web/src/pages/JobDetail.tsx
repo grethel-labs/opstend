@@ -7,7 +7,7 @@ import { MovedOut } from "../components/AuditYears";
 import { Loading } from "../components/Loading";
 import { useWholeValues } from "../components/jobFlow";
 import { Button, Link, List, Section, State, Text, type ActionResult } from "../elements";
-import { go, useCan, useData, useIsland, useLang, useT, useTn, when } from "../lib";
+import { go, useCan, useData, useIsland, useLang, useT, useTn, when, inMyTime } from "../lib";
 import { Timeline, type Event } from "../look/drawings";
 import { JobWay } from "../jobs/JobWay";
 import { rowState, useStateWord } from "../jobs/way";
@@ -161,11 +161,15 @@ export function JobDetail({ id }: { id: string }) {
   // A restart that waits for other work, or that the computer refused (#972).
   const restart = j.steps.length === 1 && j.steps[0].action === "host.reboot" && !j.steps[0].params.anyway
     && (Boolean(data.waits_for_computer) || (j.state === "failed" && Boolean(j.steps[0].output?.refused_by_computer)));
-  async function anyway(what: "update" | "restart"): Promise<ActionResult> {
+  // A start offered after an end for lack of memory, which found too little.
+  const short = j.state === "failed" && j.steps.length === 1 && j.steps[0].params.fits !== undefined;
+  async function anyway(what: "update" | "restart" | "start"): Promise<ActionResult> {
     try {
       const made = what === "update"
         ? await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {})
-        : await api.post<Job>(`/api/jobs/${j.id}/restart-anyway`, {});
+        : what === "restart"
+          ? await api.post<Job>(`/api/jobs/${j.id}/restart-anyway`, {})
+          : await api.post<Job>(`/api/jobs/${j.id}/start-anyway`, {});
       go(`/jobs/${made.id}`);
       return { ok: true, job: made.id };
     } catch (e) {
@@ -234,6 +238,16 @@ export function JobDetail({ id }: { id: string }) {
           </div>
         </div>
       )}
+      {canAct && short && (
+        <div className="job-note" data-testid="start-anyway">
+          <Text id="start-anyway" name={t("Start without the memory check")}>
+            {blocked ?? t("You can start it although the check found too little memory. It is a job of its own, for this one start.")}
+          </Text>
+          <div className="row">
+            <Button id="start-anyway/prepare" name={t("Start all the same …")} effect="change" by="person" call="POST /api/jobs/{}/start-anyway" disabled={blocked ?? false} onPress={() => anyway("start")} />
+          </div>
+        </div>
+      )}
       <div className="grid split">
         <Section id="steps" name={t("Steps")}>
           <List id="steps/list" name={t("Steps")} items={keyed(j.steps)} idOf={(s) => s.key} nameOf={(s) => s.step.title || s.step.effect} stateOf={(s) => rowState(s.step.state === "done" ? "succeeded" : s.step.state)}>
@@ -257,7 +271,7 @@ export function JobDetail({ id }: { id: string }) {
               </div>
             )}
           </List>
-          {j.reason && <p className="small muted job-reason">{t("Reason")}: {j.reason}</p>}
+          {j.reason && <p className="small muted job-reason">{t("Reason")}: {inMyTime(j.reason, lang)}</p>}
         </Section>
         <Section id="history" name={t("History")}>
           {events.length === 0 ? <div className="empty">–</div>

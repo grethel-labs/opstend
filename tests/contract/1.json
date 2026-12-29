@@ -1891,6 +1891,12 @@
     "when"
    ]
   },
+  "POST /api/jobs/{job_id}/start-anyway": {
+   "required": [
+    "path:job_id"
+   ],
+   "body": []
+  },
   "POST /api/jobs/{job_id}/update-anyway": {
    "required": [
     "path:job_id"

@@ -120,6 +120,27 @@ def _conf(path: Path, name_key: str) -> tuple[str, list[str]]:
     return _name(values.get(name_key, "")), tags
 
 
+def _configured(root: Path) -> dict[str, dict[str, Any]]:
+    """What each guest is set to, running or not: starting one needs it."""
+    out: dict[str, dict[str, Any]] = {}
+    for kind, folder in (("vm", "qemu-server"), ("lxc", "lxc")):
+        for conf in sorted((root / "etc/pve" / folder).glob("*.conf"))[: MOST_GROUPS * 4]:
+            values: dict[str, str] = {}
+            for line in (_read(conf) or "").splitlines():
+                if line.startswith("["):
+                    break
+                key, sep, value = line.partition(":")
+                if sep:
+                    values[key] = value.strip()
+            mb = _number(values.get("memory", "").replace("current=", ""))
+            least = _number(values.get("balloon"))
+            out[f"{kind}/{conf.stem}"] = {
+                "mb": mb if mb is not None else (512 if kind == "vm" else None),
+                "balloon": bool(least and mb and least < mb),
+            }
+    return out
+
+
 def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
     """Each process that holds memory of its own, and the names of all of them."""
     out, names = [], set()
@@ -351,6 +372,7 @@ def collect(root: Path = Path("/"), run: Run = _run, seen: Path | None = None) -
         "format": 1,
         "at": int(time.time()),
         "memory": _memory(root),
+        "configured": _configured(root),
         "groups": kept,
         "left_out": {"groups": len(left), "rss_mb": sum(g["rss_kb"] for g in left) // 1024},
         "guard": {"earlyoom": "earlyoom" in names, "oomd": "systemd-oomd" in names},

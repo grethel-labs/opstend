@@ -238,9 +238,7 @@ def test_the_message_names_what_held_the_memory_before() -> None:
          "grew_mb": 0, "minutes": 55},
     ]  # fmt: skip
     (message,) = told(event(1, held=held))
-    assert (
-        "Most memory before it: mail 12.0 GB (+3.0 GB in 55 min), lxc 200 2.0 GB" in message.detail
-    )
+    assert "Most memory before it: mail 12 GB (+3 GB in 55 min), lxc 200 2 GB" in message.detail
     (message,) = told(event(1))
     assert "What held the memory before it is not known." in message.detail
     (message,) = told(event(1, limit=True))
