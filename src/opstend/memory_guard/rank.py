@@ -276,7 +276,7 @@ def _theirs_off(state: dict[str, Any], run: Run) -> bool:
     for timer in state["timers"]:
         if run([SYSTEMCTL, "disable", "--now", timer["name"]]) is None:
             return False
-        for _ in range(60):
+        for _ in range(10):  # the unit of the ranker has 20 seconds
             said = run([SYSTEMCTL, "show", "-p", "ActiveState", "--value", timer["service"]])
             if said is not None and said.strip() not in ("activating", "active", "deactivating"):
                 break
