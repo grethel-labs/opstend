@@ -233,6 +233,7 @@ def test_the_journal_may_answer_newest_first(tmp_path: Path) -> None:
                 return "\n".join(reversed(printed.splitlines()))
         return run(argv)
 
-    early, kernel = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
-    assert kernel["group"]["name"] == "notes-web"
-    assert early["hard"] is True and early["at"] == 1798470000
+    found = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
+    by = {e["actor"]: e for e in found}
+    assert by["kernel"]["group"]["name"] == "notes-web"
+    assert by["earlyoom"]["hard"] is True and by["earlyoom"]["at"] == 1798470000
