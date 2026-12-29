@@ -34,6 +34,7 @@ STATES = (
     "{{.Name}}\t{{.State.Running}}\t{{.State.Status}}\t{{.RestartCount}}"
     "\t{{json .NetworkSettings.Networks}}"
     "\t{{if .Config.Healthcheck}}{{.Config.Healthcheck.Interval}}{{end}}"
+    "\t{{.State.StartedAt}}"
 )
 INTERACTIVE = "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l"
 PROXY_PATIENCE = 60  # looks, a second apart, until a started outbound proxy answers
@@ -86,7 +87,7 @@ def parse_states(text: str) -> dict[str, UnitState]:
     out: dict[str, UnitState] = {}
     for line in text.splitlines():
         parts = line.split("\t")
-        if len(parts) not in (5, 6):
+        if len(parts) not in (5, 6, 7):
             continue
         try:
             networks = json.loads(parts[4]) or {}
@@ -98,7 +99,8 @@ def parse_states(text: str) -> dict[str, UnitState]:
             status=parts[2].strip(),
             restarts=int(restarts) if restarts.isdigit() else 0,
             addresses={name: str((n or {}).get("IPAddress") or "") for name, n in networks.items()},
-            health_every=parts[5].strip() if len(parts) == 6 else "",
+            health_every=parts[5].strip() if len(parts) > 5 else "",
+            started=parts[6].strip() if len(parts) > 6 else "",
         )
     return out
 

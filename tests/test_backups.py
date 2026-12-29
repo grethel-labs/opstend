@@ -2273,7 +2273,7 @@ class Containers:
         self.up = False
 
     async def states(self, runner, names, **_kw):
-        return {n: SimpleNamespace(running=self.up) for n in names}
+        return {n: SimpleNamespace(running=self.up, restarts=0, started="") for n in names}
 
     async def start_all(self, runner, names, network="", check=True):
         self.log.append("start")

@@ -21,12 +21,14 @@ from opstend.builder import trial as trials
 from opstend.core import inflight
 from opstend.core.host_names import name_of
 from opstend.core.jobs import NOTE, SKIP, Job, Untouched, unfinished
-from opstend.core.models import Host, Node, NodeState, Platform, utcnow
+from opstend.core.models import Health, Host, Node, NodeState, Platform, Service, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
 from opstend.disaster import copies
 from opstend.i18n import joined, tr, trn
 from opstend.secrets import Vault
+from opstend.selfmanage import workloads as app_health
+from opstend.selfmanage.health import ProbeResult
 from opstend.workloads import (
     access_today,
     backup_room,
@@ -457,26 +459,55 @@ class BackupOps:
         known = [b.id for b in self.records(w.id) if b.node_id == storage.node_id]
         found: list[dict[str, Any]] = []
         after = before
+        not_up: backups.NotUp | None = None
         try:
             await backups.create(
                 copied, record, source, storage, self.pull, leave_stopped, key, known, found
             )
             after = then or before
+        except backups.NotUp as exc:
+            not_up = exc
+            if record.state != "complete":
+                record.state, record.error = "failed", _reason(exc)
         except BaseException as exc:
             # The service stops: what was stopped may still be down. The state says a
             # copy was under way, so that whoever leads next starts it again.
             if not isinstance(exc, Exception) and not inflight.ended():
                 after = WorkloadState.BACKING_UP
-            record.state = "failed"
-            record.error = _reason(exc)
+            if record.state != "complete":  # else only the look at the start broke off
+                record.state, record.error = "failed", _reason(exc)
             await self.save(record)
             raise
         finally:
             await self._state(w.id, after, w.message)
         await self.save(record)
-        await self.tidy(w, storage, key, found)
-        await self.prune(w)
+        if not_up is not None:
+            await self._say_down(w, not_up)
+        if record.state == "complete":
+            await self.tidy(w, storage, key, found)
+            await self.prune(w)
+        if not_up is not None:
+            raise not_up
         return record
+
+    async def _say_down(self, w: Workload, why: Exception) -> None:
+        """Into the application's health at once, not only at the next round, which
+        counts on from what it saw itself: neither its checks nor its restarts change."""
+        doc = self.store.get("workload", w.id)
+        if doc is None or doc.get("state") not in app_health.WATCHED:
+            return
+        previous = self.store.get("service", app_health.service_id(w.id))
+        if previous:
+            entry = Service.model_validate(previous)
+        else:
+            entry = app_health.record(w, app_health.Check(ProbeResult.UNKNOWN), None)
+            entry.checks = []
+        if entry.health != Health.CRITICAL:
+            entry.health = Health.WARNING
+        entry.detail = i18n.said(why)
+        entry.remember_texts("detail")
+        data = entry.model_dump(mode="json")
+        await self.write({"op": "put", "kind": "service", "id": entry.id, "data": data})
 
     async def room_preview(self, workload_id: str) -> str:
         """What the preview of a backup says about room where it would be kept; "" when

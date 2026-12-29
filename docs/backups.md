@@ -30,6 +30,12 @@ So the copy is consistent, also for databases, and the stop is short: 0.8 second
 Postgres database of 67 MB in the lab. The time grows with how much changes during the
 first copy and with the number of files.
 
+**Then OpsTend looks whether the application came up again**, for up to 30 seconds: every
+container has to be seen running three times in a row without having started again in
+between. If it did not, the backup is kept all the same, complete and restorable, and the
+job fails and says that the application is down. The application's health shows it at once,
+and it is not backed up again for that. The copy outside follows as usual.
+
 **When the other host is away for a moment**, for example because OpsTend restarts there
 for its own update, the same copy is made again from the start. While the application
 runs, OpsTend keeps trying for 10 minutes. While it is stopped for the last copy, there is

@@ -33,6 +33,12 @@ Así la copia es coherente, también para bases de datos, y la parada es breve: 
 segundos para una base de datos Postgres de 67 MB en el laboratorio. El tiempo crece con
 lo que cambia durante la primera copia y con el número de archivos.
 
+**Después OpsTend comprueba si la aplicación ha vuelto a arrancar**, durante 30 segundos
+como máximo: cada contenedor tiene que verse en marcha tres veces seguidas sin haber vuelto a
+arrancar entretanto. Si no, la copia se conserva igualmente, completa y restaurable, y el
+trabajo falla y dice que la aplicación está detenida. Su estado de salud lo muestra enseguida,
+y por eso no se vuelve a copiar. La copia en el exterior sigue como siempre.
+
 **Si el otro host falta un momento**, por ejemplo porque OpsTend se reinicia allí para
 su propia actualización, la misma copia se repite desde el principio. Mientras la
 aplicación funciona, OpsTend lo intenta durante 10 minutos. Cuando está parada para la
