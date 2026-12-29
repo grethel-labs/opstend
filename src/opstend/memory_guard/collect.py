@@ -106,7 +106,19 @@ def _memory(root: Path) -> dict[str, int | None]:
         ]
         known = [n for n in found if n is not None]
         out[f"gtt_{kind}_mb"] = sum(known) // 2**20 if known else None
+    if (arc := _arc(root)) is not None:
+        out["arc_reclaimable_mb"] = arc // 2**20
     return out
+
+
+def _arc(root: Path) -> int | None:
+    """How many bytes ZFS would give back of its cache; None without ZFS. `MemAvailable`
+    does not count them."""
+    text = _read(root / "proc/spl/kstat/zfs/arcstats") or ""
+    found = dict(re.findall(r"^(size|c_min)\s+\d+\s+(\d+)$", text, re.MULTILINE))
+    if len(found) != 2:
+        return None
+    return max(int(found["size"]) - int(found["c_min"]), 0)
 
 
 def _conf(path: Path, name_key: str) -> tuple[str, list[str]]:

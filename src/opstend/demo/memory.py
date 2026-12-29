@@ -80,6 +80,7 @@ def facts(_host_id: str) -> dict[str, Any]:
             {**_group("service", "cron.service", "cron.service", 16, 1), "base": "yes"},
             {**_group("service", "search.service", "search.service", 6144, 640), "base": "big"},
         ],
+        "promised": {"most_mb": 24576, "least_mb": 12288, "guests": 2},
         "left_out": {"groups": 42, "rss_mb": 2048},
         "guard": {"earlyoom": False, "oomd": False},
         "events": [

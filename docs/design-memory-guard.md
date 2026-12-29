@@ -260,6 +260,19 @@ downwards when GTT grows: a limit, not corrected silently. A new job computes an
 job name the level as "about". Swap: `-s 90,80`, so that swap with room is used first and
 untouched swap does not let the guard end what could still be moved.
 
+**The warning as built.** It needs no guard switched on and nothing new on the host: it
+is read from the memory each machine reports anyway. A host is short below a tenth of its
+memory available, at most 8 GB, at least 4 GB but no more than a fifth of a small host. It
+is said after five minutes, or at once below 2 % or 1 GB, once per shortage, which ends a
+quarter above the level. Only then is the host asked who holds the memory; what ZFS keeps
+as a cache and gives back counts as available. Stopping OpsTend's own throwaway work at
+this level is not built.
+
+**Given more than there is.** The host page shows what its VMs may take at most and are
+held at least (the ballooning minimum, else all of it). A notice stands only when the
+least, of the VMs that run or start with the host, is more than the host has. A container's
+memory is a limit and does not count.
+
 The percentages with a floor in GiB make small and large hosts both sensible: 5 % of a 4 GiB
 host is too little to act on, 5 % of 128 GiB is plenty.
 

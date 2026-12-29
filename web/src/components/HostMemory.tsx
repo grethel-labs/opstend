@@ -47,7 +47,7 @@ export type Memory =
       parts: { key: Class | "gtt" | "unassigned" | "free"; mb: number }[] | null;
       rows: Row[]; left_out: { groups: number; rss_mb: number };
       guard: { earlyoom: boolean; oomd: boolean }; events: Event[] | null;
-      would: (Row & { share_pct: number })[] | null; found: Found | null; ceiling_mb?: number | null;
+      would: (Row & { share_pct: number })[] | null; found: Found | null; ceiling_mb?: number | null; promised?: { most_mb: number; least_mb: number; guests: number } | null;
     };
 
 /** So many rows stand open. */
@@ -172,6 +172,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
             )}
           </List>
           <span className="muted small">{t("Total: {size}", { size: gb(total) })}</span>
+          {data.promised && <span className="muted small">{t("VMs that run or start with this machine may take {most} and are held {least} at least.", { most: gb(data.promised.most_mb), least: gb(data.promised.least_mb) })}</span>}
         </div>
       ) : (
         <div className="item"><Text id="host/memory/no-total" name={title} quiet>{t("Not known: how much memory the machine has and how much is free.")}</Text></div>
