@@ -45,6 +45,7 @@ from opstend.workloads import (
     redefine,
     requirements,
     runtime_resume,
+    stored_adapters,
     updates,
 )
 from opstend.workloads.backends import DEFAULT_RUNTIME, Unsupported, backend_for, runtime_of
@@ -1196,6 +1197,13 @@ class UpdateOps(BackupOps):
 
     async def come_back(self, action: comeback.Action, mark: comeback.Mark) -> None:
         """Bring back what a job that is gone had taken down (`comeback.settle`)."""
+        # Not refused where this version cannot read the definition (#1068), unlike the
+        # steps of a job: this only finishes what was already begun, and refusing it
+        # would leave the application down. It is said in the log.
+        if action != comeback.Action.CLEAN and (
+            unreadable := stored_adapters.refusal(self.store, mark.id)
+        ):
+            log.warning("%s is brought back all the same: %s", mark.id, unreadable)
         if action == comeback.Action.RUNTIME:
             await runtime_resume.settle(self, mark)
             return
