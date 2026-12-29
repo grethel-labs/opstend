@@ -170,3 +170,5 @@ with `@hook` and `@tooltip` directives; the browser renders it with excaliplant.
 uses rules for the common questions. With Claude (Anthropic SDK) or a local model
 server it answers freely; suggested changes are validated against the action registry
 and become job previews.
+`zorec/agent.py` is the loop for models that can use tools: they look things up
+themselves, on the server, over OpsTend's MCP tools.

@@ -16,7 +16,7 @@ from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
 from opstend.workloads.catalog import load_builtin
-from opstend.zorec import assistant
+from opstend.zorec import agent, assistant
 from opstend.zorec.providers import (
     Anthropic,
     Ollama,
@@ -225,10 +225,10 @@ def test_wrong_arguments_come_back_to_the_model(client):
 
 
 def test_a_model_that_keeps_asking_is_told_to_answer(client):
-    model = Model(*[asks(("fleet_overview", {})) for _ in range(assistant.ROUNDS + 1)])
+    model = Model(*[asks(("fleet_overview", {})) for _ in range(agent.ROUNDS + 1)])
     client.use(model)
     got = ask(client, "Look at everything again and again")
-    assert len(model.chats) == assistant.ROUNDS + 1
+    assert len(model.chats) == agent.ROUNDS + 1
     assert "call no more tools" in model.chats[-1]["messages"][-1]["content"]
     assert "narrower" in got["text"]
 
