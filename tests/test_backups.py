@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -2783,3 +2784,21 @@ async def test_a_copy_says_that_its_location_does_not_answer():
 async def test_a_copy_says_nothing_about_a_location_it_cannot_call_silent(answer):
     said, _keeper = await _watched_push([answer, answer, answer])
     assert said == []
+
+
+def test_a_file_system_that_tells_no_size_is_unknown_not_full(monkeypatch, tmp_path):
+    """Some file systems answer the question for free space with zeros only."""
+    from types import SimpleNamespace
+
+    from opstend.workloads import backup_store, transfer
+
+    silent = SimpleNamespace(f_bavail=0, f_blocks=0, f_frsize=4096)
+    monkeypatch.setattr(os, "fstatvfs", lambda _fd: silent)
+    monkeypatch.setattr(os, "statvfs", lambda _path: silent)
+    (tmp_path / "source").mkdir()
+    with pytest.raises(ValueError, match="not told"):
+        transfer.room(str(tmp_path / "source"), str(tmp_path))
+    monkeypatch.setattr(transfer, "BACKUP_ROOT", str(tmp_path))
+    monkeypatch.setattr(transfer, "workload_directory", lambda _w: str(tmp_path))
+    monkeypatch.setattr(transfer, "mirror_state", lambda _w: {})
+    assert backup_store.space("w1")["free"] is None

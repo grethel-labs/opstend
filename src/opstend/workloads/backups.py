@@ -717,7 +717,13 @@ async def copy_caches(copy: Workload, production: Workload, side: Side, pull: Pu
                     ),
                 }
             )
-            log.info("cache %s is not copied: %s", source, staging.left[-1]["reason"])
+            log.info(
+                "cache %s is not copied: bytes=%d free=%d keep=%d",
+                source,
+                found["bytes"],
+                found["free"],
+                found["keep"],
+            )
             continue
         try:
             await pull(

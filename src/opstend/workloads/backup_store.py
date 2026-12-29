@@ -264,7 +264,8 @@ def space(workload: str) -> dict[str, Any]:
                 with contextlib.suppress(OSError):
                     found = os.lstat(os.path.join(folder, name))
                     size += found.st_size if stat.S_ISREG(found.st_mode) else 0
-    return {"free": info.f_bavail * info.f_frsize, "mirror": size}
+    free = info.f_bavail * info.f_frsize if info.f_blocks else None  # zeros: unknown
+    return {"free": free, "mirror": size}
 
 
 def survey(restic: Local | None, workload: str, known: set[str]) -> dict[str, Any]:
