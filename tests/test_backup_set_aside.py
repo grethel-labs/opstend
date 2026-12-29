@@ -282,7 +282,7 @@ def test_what_an_interrupted_start_left_is_cleared_away(root, by: str):  # noqa:
 
 
 def test_a_backup_that_is_only_in_a_repository_set_aside_is_not_gone(root):  # noqa: F811
-    one, two = damaged_once(root)
+    _one, two = damaged_once(root)
     begun = ask("begin", THIRD)
     write_backup(THIRD, {NEWER: two}, transfer.sent_manifest(VOLUME, begun["base"]))
     ask("commit", THIRD, volumes=[VOLUME])

@@ -246,3 +246,19 @@ async def test_gone_data_in_a_repository_set_aside_does_not_blame_todays():
 
     words = str(failed.value)
     assert "kept aside" in words and "Load(<data/12>)" in words and "data-gone" not in words
+
+
+async def test_the_copy_saved_before_a_restore_may_set_the_repository_aside(monkeypatch):
+    """The application stays stopped for that copy; the restore goes on as ever."""
+    store, _record, ops, _keeper, audited = await lab_with_two()
+    asked = keeping(
+        monkeypatch,
+        lambda op, _f: {"snapshot": "s9", "set_aside": found(BID)} if op == "commit" else {},
+    )
+
+    result = await ops.restore(BID)
+
+    assert "commit" in [a["op"] for a in asked]
+    assert store.get("backup", result["safety_backup"])["state"] == "complete"
+    assert store.get("workload", "notes")["state"] == "running"
+    assert [s.name for s in set_aside.told(store)] == [NAME] and len(audited) >= 1
