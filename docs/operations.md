@@ -134,6 +134,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
 ```
 
+### What was ended
+
+The page of the machine lists what was ended for lack of memory in the last 30 days, by the kernel or by the early guard, and says whether the machine was out of memory or one part hit its own limit. OpsTend keeps the last 20 per machine, the audit log has each batch, and one message per machine tells about them; test and throwaway work only go to the log. An application that was ended in the past week says so on its own page. Only the name of a process, its size, the time and what it belonged to are kept, never a command line. What a process belonged to is known for an end by the early guard only while OpsTend's order is set.
+
 ## Certificates
 
 Nodes renew their certificates themselves (see [security](security.md#cluster-certificates-and-removing-machines)).

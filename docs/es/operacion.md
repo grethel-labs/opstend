@@ -89,6 +89,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
 ```
 
+### Lo que se terminó
+
+La página de la máquina enumera lo que se terminó por falta de memoria en los últimos 30 días, por el kernel o por el guardián temprano, y dice si la máquina se quedó sin memoria o si una parte alcanzó su propio límite. OpsTend conserva los últimos 20 por máquina, el registro de auditoría tiene cada tanda y un mensaje por máquina informa de ellos; el trabajo de prueba y desechable solo queda en el registro. Una aplicación terminada en la última semana lo dice en su propia página. Solo se guardan el nombre del proceso, su tamaño, la hora y a qué pertenecía, nunca una línea de órdenes. A qué pertenecía un proceso se sabe, en un final por el guardián temprano, solo mientras el orden de OpsTend está fijado.
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).
