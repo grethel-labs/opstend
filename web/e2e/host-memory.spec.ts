@@ -46,7 +46,7 @@ test("where the order is on, the early guard is offered as its own job", async (
     await route.fulfill({ response: answer, json: { ...body, found: { ...body.found, ours: true, can: true, early: false, can_early: true } } });
   });
   await settled(page, "/hosts/linux:nuc-c");
-  await expect(page.locator('[data-el="host/memory"]')).toContainText("earlyoom would act when about 6 GB are available.");
+  await expect(page.locator('[data-el="host/memory"]')).toContainText("earlyoom would act when only about 6 GB are available.");
   await page.locator('[data-el="host/memory/early/on"]').click();
   await expect(page.getByRole("dialog")).toContainText("OpsTend installs the package when it is missing");
 });
