@@ -12,13 +12,19 @@ type Class = "opstend" | "system" | "base" | "production" | "people" | "unknown"
 type Kind = "vm" | "lxc" | "container" | "service" | "process";
 type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number; base?: "" | "yes" | "big" | "gpu" };
 type Found = {
-  earlyoom: { installed: boolean; settings: string | null };
+  earlyoom: { installed: boolean; settings: string | null; own?: string };
+  /** Other programs running that end processes for memory. */
+  other?: string[];
   writers: string[];
   slices: { name: string; high: string | null; max: string | null }[];
   /** OpsTend's order is set here. */
   ours: boolean;
   /** OpsTend can switch its order on or off here. */
   can: boolean;
+  /** earlyoom acts here with OpsTend's settings; whether it can be switched; at about how much. */
+  early: boolean;
+  can_early: boolean;
+  about?: { soft: number; hard: number; soft_mb: number; hard_mb: number };
 };
 type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean };
 export type Memory =
@@ -74,12 +80,18 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const strangers = data.rows.filter((r) => r.class === "unknown" && (r.kind === "vm" || r.kind === "lxc" || r.kind === "container"));
   const setUp = [
     data.found?.earlyoom.settings !== null && data.found && t("earlyoom is set up with: {settings}", { settings: data.found.earlyoom.settings }),
+    data.found?.earlyoom.own && t("{path} sets how earlyoom runs", { path: data.found.earlyoom.own }),
+    ...(data.found?.other ?? []).map((name) => t("{name} already ends processes when memory runs short", { name })),
     ...(data.found?.writers ?? []).map((path) => t("{path} sets what is ended first", { path })),
     ...(data.found?.slices ?? []).map((s) => t("{name} has a memory limit ({high} / {max})", { name: s.name, high: s.high ?? "–", max: s.max ?? "–" })),
   ].filter((line): line is string => !!line);
   const set = !!data.found?.ours;
   const change = (on: boolean, title: string) =>
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: { host: hostId, on } }] }));
+  const early = (on: boolean, title: string) =>
+    flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
+      host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
+    } }] }));
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
     <Section id="host/memory" name={title} flush>
@@ -117,6 +129,24 @@ export function HostMemory({ hostId }: { hostId: string }) {
               <Button id="host/memory/order/off" name={t("Take OpsTend's order away")} effect="change" onPress={() => change(false, t("Take OpsTend's memory order away"))} />
             ) : (
               <Button id="host/memory/order/on" name={t("Set OpsTend's order")} effect="change" onPress={() => change(true, t("Set OpsTend's memory order"))} />
+            )}
+          </div>
+        )}
+        {set && data.found && (
+          <span className="muted small">
+            {data.found.early
+              ? t("earlyoom acts here a little before the kernel has to.")
+              : data.found.about
+                ? t("Only the kernel acts, when nothing is left. earlyoom would act when only about {soft} GB are available.", { soft: data.found.about.soft.toLocaleString(lang) })
+                : t("Only the kernel acts, when nothing is left.")}
+          </span>
+        )}
+        {canAct && set && data.found?.can_early && (
+          <div>
+            {data.found.early ? (
+              <Button id="host/memory/early/off" name={t("Take the early guard away")} effect="change" onPress={() => early(false, t("Take the early guard away"))} />
+            ) : (
+              <Button id="host/memory/early/on" name={t("Add the early guard")} effect="change" onPress={() => early(true, t("Add the early guard"))} />
             )}
           </div>
         )}

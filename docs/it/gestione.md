@@ -75,6 +75,20 @@ sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
 sudo systemctl daemon-reload
 ```
 
+### La guardia anticipata
+
+Senza di essa agisce solo il kernel, quando non resta nulla. **Aggiungere la guardia anticipata** (proposto dove l'ordine di OpsTend è impostato, e una volta come lavoro tra i rilievi) lascia che [earlyoom](https://github.com/rfjakob/earlyoom) agisca un po' prima, nello stesso ordine: prima chiede a ciò che viene per primo di chiudersi, poi lo termina. Il lavoro aspetta sempre una persona. Installa il pacchetto dove manca e scrive le sue impostazioni accanto alle tue; una macchina dove earlyoom è già configurato (anche con una unit o un drop-in propri), o dove girano systemd-oomd o nohang, viene lasciata com'è. Un lavoro fallito o rifiutato non viene riproposto da solo; il pulsante resta.
+
+Le soglie sono calcolate una volta per la macchina, all'attivazione, dalla memoria occupata in quel momento: chiede al 5 % della memoria (almeno 2 GiB) e termina al 2 % (almeno 1 GiB), entro il limite di earlyoom del 10 % e del 5 %. La pagina e il lavoro dicono a circa quanto. Memoria grafica (GTT) che cresce dopo, o altri grandi cambiamenti di ciò che è occupato, lo fanno agire più tardi; spegnilo e riaccendilo per ricalcolare le soglie. Agisce solo quando anche lo swap è quasi pieno (meno del 90 % libero), così prima si sposta nello swap ciò che si può ancora spostare.
+
+**Togliere la guardia anticipata** rimuove le impostazioni di OpsTend; il pacchetto resta installato e il suo servizio gira o no come prima. A mano:
+
+```sh
+sudo rm /etc/systemd/system/earlyoom.service.d/opstend.conf /etc/opstend/memory-guard-early.json
+sudo systemctl daemon-reload
+sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
+```
+
 ## Certificati
 
 I nodi rinnovano da soli i propri certificati (vedi [sicurezza](sicurezza.md#certificati-del-cluster-e-rimozione-di-macchine)).

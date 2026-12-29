@@ -11,7 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
 from opstend.memory_guard import classes
-from opstend.memory_guard.apply import TUNED
+from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.memory_guard.job import SWITCHED
 from opstend.workloads.backups import SANDBOX
 from opstend.workloads.plan import OPSTEND
@@ -50,8 +50,21 @@ def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     ours = bool(found.get("ours"))
     tuned = (found.get("earlyoom") or {}).get("settings") or ""
-    taken = bool(found.get("writers")) or bool(TUNED.search(tuned))
-    return {**found, "ours": ours, "can": ours or (bool(found.get("systemd")) and not taken)}
+    taken = bool(found.get("writers")) or own_setup(tuned)
+    early = bool(found.get("early"))
+    return {
+        **found,
+        "ours": ours,
+        "can": ours or (bool(found.get("systemd")) and not taken),
+        "early": early,
+        "can_early": ours
+        and (
+            early
+            or not (
+                own_setup(tuned) or found.get("other") or (found.get("earlyoom") or {}).get("own")
+            )
+        ),
+    }
 
 
 def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
@@ -83,7 +96,7 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
                     )
                 )
             found = (
-                demo.found(host_id, bool((switched or {}).get("on")))
+                demo.found(host_id, switched or {})
                 if rt.demo
                 else await facts_of(rt, host_id, INSPECT)
             )

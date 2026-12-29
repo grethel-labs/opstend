@@ -29,7 +29,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import inspect, order, rank
+from opstend.memory_guard import early, inspect, order, rank
+from opstend.workloads import hostprep
 
 CONFIG = "etc/opstend/memory-guard.json"
 RANKER = "usr/local/lib/opstend-memory-guard/rank.py"
@@ -62,8 +63,6 @@ WantedBy=timers.target
 """,
     **{f"{UNITS}/{s}.d/{DROP_IN}": "[Service]\nOOMScoreAdjust={rank.OPSTEND}\n" for s in SERVICES},
 }
-# What makes earlyoom somebody's own setup: levels and choices, not the package's defaults.
-TUNED = re.compile(r"(^|\s)(-[msMS]\b|-[msMS]\d|--prefer|--avoid|--ignore)")
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 
 Run = Callable[[list[str]], str | None]
@@ -71,7 +70,8 @@ Run = Callable[[list[str]], str | None]
 
 def _run(argv: list[str]) -> str | None:
     done = subprocess.run(argv, capture_output=True, timeout=60, env={}, check=False)
-    return done.stdout.decode(errors="replace") if done.returncode == 0 else None
+    # `earlyoom -v` answers on stderr.
+    return (done.stdout or done.stderr).decode(errors="replace") if done.returncode == 0 else None
 
 
 def _number(value: object) -> bool:
@@ -122,12 +122,13 @@ def _refused(root: Path) -> str:
     found = inspect.inspect(root)
     if found["writers"]:
         return "order"
-    if TUNED.search(found["earlyoom"]["settings"] or ""):
+    if inspect.tuned(found["earlyoom"]["settings"]):
         return "earlyoom"
     return ""
 
 
 def _off(root: Path, run: Run) -> None:
+    early.off(root, run)
     run(["/usr/bin/systemctl", "disable", "--now", TIMER])
     # The settings go first: a run still waiting for its turn then writes nothing.
     (root / CONFIG).unlink(missing_ok=True)
@@ -156,7 +157,31 @@ def _classes(config: object, root: Path) -> dict[str, Any]:
     return {"refused": ""}
 
 
-def apply(request: dict[str, Any], root: Path = Path("/"), run: Run = _run) -> dict[str, Any]:
+def _approved(levels: object) -> tuple[int, int] | None:
+    """The levels a person approved, in MiB; None where none are named."""
+    if levels is None:
+        return None
+    if not (isinstance(levels, list) and len(levels) == 2 and all(type(n) is int for n in levels)):
+        raise ValueError("levels: not two numbers")
+    soft, hard = levels
+    if not 0 < hard < soft <= 2**31:
+        raise ValueError("levels: out of order")
+    return soft, hard
+
+
+def apply(
+    request: dict[str, Any],
+    root: Path = Path("/"),
+    run: Run = _run,
+    install: early.Install = hostprep.install,
+) -> dict[str, Any]:
+    if "early" in request:  # "config" is null: an earlier version refuses the request
+        if not (root / CONFIG).is_file():
+            return {"refused": "off"}
+        if request["early"] is True:
+            return early.on(root, run, install, _approved(request.get("levels")))
+        early.off(root, run)
+        return {"refused": ""}
     if "classes" in request:
         return _classes(request["classes"], root)
     # Only a clear no switches it off: a request this version does not know changes nothing.

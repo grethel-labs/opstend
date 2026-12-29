@@ -1759,18 +1759,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         memory_guard.ACTION: (
             Category.HARDENING,
-            lambda p: (
-                tr(
-                    "Set what is ended first on {host} when memory runs out: required "
-                    "services last, throwaway work first. OpsTend writes its settings, a "
-                    "timer that applies them every 30 seconds and the order of its own "
-                    "services, and keeps the list of its own applications current without asking "
-                    "again. The page of the machine shows who would be ended first",
-                    host=h(p),
-                )
-                if p["on"]
-                else tr("Take OpsTend's order on {host} away again, as it was before", host=h(p))
-            ),
+            lambda p: _memory_guard_text(p, h(p)),
         ),
         "host.bridge_vlan_aware": (
             Category.NETWORK,
@@ -2806,6 +2795,39 @@ def _emergency_effect(store: Store, p: dict[str, Any]) -> str:
 AT_REST = frozenset({"draft", "stopped", "expired", "removed"})
 
 
+def _levels(p: dict[str, Any]) -> list[int] | None:
+    """The levels of the early guard a job names, in MiB."""
+    soft, hard = p.get("soft_mb"), p.get("hard_mb")
+    return [int(soft), int(hard)] if soft and hard else None
+
+
+def _memory_guard_text(p: dict[str, Any], host: str) -> str:
+    if p.get("early") and p["on"]:
+        soft, hard = (i18n.tenths(p[k] / 1024) if p.get(k) else "?" for k in ("soft_mb", "hard_mb"))
+        return tr(
+            "Let earlyoom on {host} act a little before the kernel has to. When only about "
+            "{soft} GB are available, it asks the process that is ended first to stop; below "
+            "about {hard} GB it ends it without asking. OpsTend installs the package when it "
+            "is missing and writes its own settings beside yours; taking them away leaves the "
+            "package installed and its service as it was",
+            host=host,
+            soft=soft,
+            hard=hard,
+        )
+    if p.get("early"):
+        return tr("Take OpsTend's settings of earlyoom on {host} away again", host=host)
+    if p["on"]:
+        return tr(
+            "Set what is ended first on {host} when memory runs out: required "
+            "services last, throwaway work first. OpsTend writes its settings, a "
+            "timer that applies them every 30 seconds and the order of its own "
+            "services, and keeps the list of its own applications current without asking "
+            "again. The page of the machine shows who would be ended first",
+            host=host,
+        )
+    return tr("Take OpsTend's order on {host} away again, as it was before", host=host)
+
+
 def _app_facts(p: dict[str, Any], s: Store) -> Any:
     """The application a step acts on: whether it is there, on which host, and whether it
     is stopped."""
@@ -3466,7 +3488,13 @@ class DemoBackend:
             return {}
         if action == memory_guard.ACTION:
             await self._wait()
-            s.put(memory_guard.SWITCHED, p["host"], {"on": bool(p["on"]), "at": time.time()})
+            before = s.get(memory_guard.SWITCHED, p["host"]) or {}
+            mark = (
+                {**before, "early": bool(p["on"])}
+                if p.get("early")
+                else {"on": bool(p["on"]), "early": False}
+            )
+            s.put(memory_guard.SWITCHED, p["host"], {**mark, "at": time.time()})
             for f in s.list("finding"):
                 if f["target"] == p["host"] and f.get("action") == action:
                     s.delete("finding", f["id"])
@@ -4021,7 +4049,7 @@ class LiveBackend:
         if action == ssh_keys.ACTION:
             return await self._keys_only(p["host"])
         if action == memory_guard.ACTION:
-            await self._memory_guard(p["host"], bool(p["on"]))
+            await self._memory_guard(p["host"], bool(p["on"]), bool(p.get("early")), _levels(p))
             return {}
         if action == "host.reboot":
             return await self._reboot(p)
@@ -4050,13 +4078,21 @@ class LiveBackend:
             return await source.act(Action(action.removeprefix("network.")), target, p)
         raise RuntimeError(tr("{action} is not available on live systems yet", action=action))
 
-    async def _memory_guard(self, host_id: str, on: bool) -> None:
+    async def _memory_guard(
+        self, host_id: str, on: bool, early: bool = False, levels: list[int] | None = None
+    ) -> None:
         machine = self.linux.get(host_id)
         if machine is None:
             raise JobError(tr("OpsTend does not manage this host."))
         name = name_of(self.store, host_id)
-        config = await memory_guard.switch(machine.runner, self.store, on, name)
-        await self.write(memory_guard.switched(host_id, on, config))
+        if early:
+            before = self.store.get(memory_guard.SWITCHED, host_id) or {}
+            found = await memory_guard.early_guard(machine.runner, on, name, levels)
+            doc = memory_guard.switched(host_id, True, before.get("config"), found)
+        else:
+            config = await memory_guard.switch(machine.runner, self.store, on, name)
+            doc = memory_guard.switched(host_id, on, config)
+        await self.write(doc)
 
     async def _keys_only(self, host_id: str) -> dict[str, Any]:
         machine = self.linux.get(host_id)
@@ -5765,7 +5801,8 @@ class LiveBackend:
         if action == "host.reboot":
             return await self._restarted(p, result)
         if action == memory_guard.ACTION:
-            return await memory_guard.is_on(self.linux[p["host"]].runner) == bool(p["on"])
+            what = "early" if p.get("early") else "ours"
+            return await memory_guard.is_on(self.linux[p["host"]].runner, what) == bool(p["on"])
         if action.startswith("secrets."):
             return bool(await self.secrets("verify:" + action, p))
         if action in ENTRY_ACTIONS:
@@ -5821,7 +5858,7 @@ class LiveBackend:
 
     async def undo(self, action: str, p: dict[str, Any], result: dict[str, Any]) -> None:
         if action == "host.memory_guard":
-            await self._memory_guard(p["host"], not p["on"])
+            await self._memory_guard(p["host"], not p["on"], bool(p.get("early")), _levels(p))
             return
         if action in ("host.update_snapshot", "host.patch"):
             # Both go back to the snapshot of their job, once; without one the update stays.

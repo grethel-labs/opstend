@@ -73,6 +73,7 @@ CERT_WARNING = timedelta(days=14)
 OFFER_AGAIN = timedelta(days=1)
 KEYS_ONLY_KEY = "ssh-keys-only:"
 MEMORY_KEY = "memory-guard:"
+EARLY_KEY = "memory-early:"
 
 
 @dataclass
@@ -455,18 +456,38 @@ class Reconciler:
         """The order for running out of memory, offered once per host as a job a person
         approves. A "no" stays a no; after a failure or a success it is not offered again
         for a day."""
-        key = MEMORY_KEY + f.target
+        early = bool(f.params.get("early"))
+        key = (EARLY_KEY if early else MEMORY_KEY) + f.target
         ended = [
             j for j in self.engine.list()
             if j.idempotency_key == key and j.state in (
                 JobState.REJECTED, JobState.FAILED, JobState.ROLLED_BACK, JobState.SUCCEEDED)
         ]  # fmt: skip
-        kept = (self.engine.store.get(host_mode.KIND, f.target) or {}).get("keep_order")
-        if kept or any(
-            j.state == JobState.REJECTED or now - j.updated_at < OFFER_AGAIN for j in ended
-        ):
+        mark = "keep_early" if early else "keep_order"
+        kept = (self.engine.store.get(host_mode.KIND, f.target) or {}).get(mark)
+        # The early guard is not tried again by itself after a failure either: a package
+        # that is not there will not be there tomorrow. The page of the machine offers it.
+        no = (JobState.REJECTED, JobState.FAILED) if early else (JobState.REJECTED,)
+        if kept or any(j.state in no or now - j.updated_at < OFFER_AGAIN for j in ended):
             return None
         name = next((h.name for h in obs.hosts if h.id == f.target), f.target)
+        if early:
+            step = {"host": f.target, "on": True, "early": True, PERSON: True,
+                    "soft_mb": int(f.params["soft_mb"]), "hard_mb": int(f.params["hard_mb"])}  # fmt: skip
+            return Proposal(
+                Category.HARDENING,
+                f.target,
+                tr("Act before the memory of {name} is gone", name=name),
+                tr(
+                    "On {name} only the kernel acts, when nothing is left. earlyoom would "
+                    "act a little before, in the order that is set. Decline this job to "
+                    "leave it as it is",
+                    name=name,
+                ),
+                [Step(action="host.memory_guard", params=step)],
+                key=key,
+                ask=True,
+            )
         return Proposal(
             Category.HARDENING,
             f.target,
@@ -929,6 +950,7 @@ class Reconciler:
         for prefix, kept, said_to in (
             (KEYS_ONLY_KEY, "keep_passwords", "declined_job"),
             (MEMORY_KEY, "keep_order", "declined_order_job"),
+            (EARLY_KEY, "keep_early", "declined_early_job"),
         ):
             newest: dict[str, str] = {}
             for job in self.engine.list():  # newest first

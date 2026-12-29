@@ -76,6 +76,20 @@ sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
 sudo systemctl daemon-reload
 ```
 
+### Der frühe Wächter
+
+Ohne ihn handelt nur der Kernel, wenn nichts mehr da ist. **Den frühen Wächter hinzufügen** (angeboten, wo OpsTends Reihenfolge gesetzt ist, und einmal als Auftrag unter den Befunden) lässt [earlyoom](https://github.com/rfjakob/earlyoom) ein Stück früher handeln, in derselben Reihenfolge: Erst bittet es das, was zuerst dran ist, sich zu beenden, später beendet es das. Der Auftrag wartet immer auf eine Person. Er installiert das Paket, wo es fehlt, und schreibt eigene Einstellungen neben deine; eine Maschine, auf der earlyoom schon eingerichtet ist (auch durch eine eigene Unit oder ein Drop-in) oder auf der systemd-oomd oder nohang läuft, bleibt unberührt. Ein gescheiterter oder abgelehnter Auftrag wird nicht von selbst erneut angeboten; der Knopf bleibt.
+
+Die Schwellen werden beim Einschalten einmal für die Maschine berechnet, aus dem dann belegten Speicher: Es bittet bei 5 % des Speichers (mindestens 2 GiB) und beendet bei 2 % (mindestens 1 GiB), innerhalb der Grenze von earlyoom von 10 % und 5 %. Seite und Auftrag nennen, bei ungefähr wie viel. Grafikspeicher (GTT), der später wächst, oder andere große Änderungen der Belegung lassen es später handeln; aus- und wieder einschalten berechnet die Schwellen neu. Es handelt erst, wenn auch der Swap fast voll ist (weniger als 90 % frei), damit zuerst ausgelagert wird, was sich noch auslagern lässt.
+
+**Den frühen Wächter entfernen** nimmt OpsTends Einstellungen weg; das Paket bleibt installiert, und sein Dienst läuft oder läuft nicht wie zuvor. Von Hand:
+
+```sh
+sudo rm /etc/systemd/system/earlyoom.service.d/opstend.conf /etc/opstend/memory-guard-early.json
+sudo systemctl daemon-reload
+sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
+```
+
 ## Zertifikate
 
 Knoten erneuern ihre Zertifikate selbst (siehe [Sicherheit](sicherheit.md#zertifikate-im-cluster-und-rechner-entfernen)).

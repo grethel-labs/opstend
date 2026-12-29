@@ -50,7 +50,9 @@ def test_a_host_with_nothing_of_its_own(tmp_path: Path) -> None:
         "format": 1,
         "systemd": False,
         "ours": False,
+        "early": False,
         "earlyoom": {"installed": True, "settings": None},
+        "other": [],
         "writers": [],
         "slices": [],
     }

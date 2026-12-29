@@ -75,6 +75,20 @@ sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
 sudo systemctl daemon-reload
 ```
 
+### El guardián temprano
+
+Sin él solo actúa el kernel, cuando no queda nada. **Añadir el guardián temprano** (se ofrece donde el orden de OpsTend está fijado, y una vez como tarea en los hallazgos) deja que [earlyoom](https://github.com/rfjakob/earlyoom) actúe un poco antes, en el mismo orden: primero pide que se cierre lo que va primero, después lo termina. La tarea siempre espera a una persona. Instala el paquete donde falta y escribe sus propios ajustes junto a los tuyos; una máquina donde earlyoom ya está configurado (también con una unidad o un drop-in propios), o donde funcionan systemd-oomd o nohang, se deja como está. Una tarea fallida o rechazada no se vuelve a ofrecer sola; el botón permanece.
+
+Los umbrales se calculan una vez para la máquina, al activarlo, a partir de la memoria ocupada entonces: pide al llegar al 5 % de la memoria (al menos 2 GiB) y termina al 2 % (al menos 1 GiB), dentro del límite de earlyoom del 10 % y el 5 %. La página y la tarea dicen con cuánta aproximadamente. La memoria gráfica (GTT) que crezca después, u otros cambios grandes en lo ocupado, hacen que actúe más tarde; desactívalo y actívalo de nuevo para recalcular los umbrales. Solo actúa cuando el swap también está casi lleno (menos del 90 % libre), para que primero se mueva al swap lo que aún se puede mover.
+
+**Quitar el guardián temprano** elimina los ajustes de OpsTend; el paquete queda instalado y su servicio funciona o no como antes. A mano:
+
+```sh
+sudo rm /etc/systemd/system/earlyoom.service.d/opstend.conf /etc/opstend/memory-guard-early.json
+sudo systemctl daemon-reload
+sudo systemctl restart earlyoom   # or, if it was off before: sudo systemctl disable --now earlyoom
+```
+
 ## Certificados
 
 Los nodos renuevan sus certificados por sí mismos (ver [seguridad](seguridad.md#certificados-del-cluster-y-retirada-de-maquinas)).

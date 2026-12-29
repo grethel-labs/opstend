@@ -36,3 +36,17 @@ test("setting the order is a job that shows what it changes first", async ({ pag
   await page.locator('[data-el="host/memory/order/on"]').click();
   await expect(page.getByRole("dialog")).toContainText("required services last, throwaway work first");
 });
+
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
+test("where the order is on, the early guard is offered as its own job", async ({ page }) => {
+  await page.route("**/api/hosts/*/memory", async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    await route.fulfill({ response: answer, json: { ...body, found: { ...body.found, ours: true, can: true, early: false, can_early: true } } });
+  });
+  await settled(page, "/hosts/linux:nuc-c");
+  await expect(page.locator('[data-el="host/memory"]')).toContainText("earlyoom would act when only about 6 GB are available.");
+  await page.locator('[data-el="host/memory/early/on"]').click();
+  await expect(page.getByRole("dialog")).toContainText("OpsTend installs the package when it is missing");
+});

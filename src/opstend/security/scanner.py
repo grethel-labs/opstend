@@ -24,7 +24,7 @@ from typing import Any
 from opstend import __version__, agent_rules
 from opstend.core.models import Finding, FindingKind, Severity
 from opstend.i18n import I18nStr, joined, tr, trn
-from opstend.memory_guard.apply import TUNED
+from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.updates import versions
 
 # Who asks: the public services can tell OpsTend apart and limit it on its own.
@@ -438,22 +438,49 @@ def _moving(item: Any) -> dict[str, str]:
 
 
 def memory_guard_findings(target: str, found: dict[str, Any]) -> list[Finding]:
-    """A machine without an order for running out of memory, where OpsTend can set one:
-    `found` is what `opstend memory-guard-apply --inspect` says there."""
-    tuned = found.get("earlyoom", {}).get("settings") or ""
-    if found.get("ours") or not found.get("systemd") or found.get("writers") or TUNED.search(tuned):
+    """A machine without an order for running out of memory, or with the order and nothing
+    that acts before the kernel: `found` is what `opstend memory-guard-apply --inspect`
+    says there."""
+    tuned = (found.get("earlyoom") or {}).get("settings")
+    if not found.get("systemd") or found.get("writers") or own_setup(tuned):
         return []
     digest = hashlib.sha1(target.encode(), usedforsecurity=False).hexdigest()[:8]
-    return [
-        Finding(
-            id=f"hard-memory-order-{digest}",
+
+    def finding(code: str, title: str, detail: str, fix: str, params: dict[str, str]) -> Finding:
+        return Finding(
+            id=f"hard-memory-{code}-{digest}",
             target=target,
             kind=FindingKind.HARDENING,
             severity=Severity.LOW,
-            title="Nothing says what is ended first when memory runs out",
-            detail="The kernel then ends what it likes, for example a required service.",
-            recommendation="Set OpsTend's order: required services last, throwaway work first",
+            title=title,
+            detail=detail,
+            recommendation=fix,
             action="host.memory_guard",
+            params=params,
+        )
+
+    if not found.get("ours"):
+        return [
+            finding(
+                "order",
+                "Nothing says what is ended first when memory runs out",
+                "The kernel then ends what it likes, for example a required service.",
+                "Set OpsTend's order: required services last, throwaway work first",
+                {},
+            )
+        ]
+    about = found.get("about")
+    if found.get("other") or (found.get("earlyoom") or {}).get("own"):
+        return []  # something else decides when to act there
+    if found.get("early") is not False or not about:
+        return []
+    return [
+        finding(
+            "early",
+            "Nothing acts before memory runs out",
+            "The kernel acts only when nothing is left, and the machine stalls until then.",
+            "Let earlyoom end what is ended first a little before that",
+            {"early": "yes", **{k: str(about[k]) for k in ("soft_mb", "hard_mb")}},
         )
     ]
 

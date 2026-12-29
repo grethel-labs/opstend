@@ -14,6 +14,8 @@ from typing import Any
 from opstend.memory_guard.collect import _name, _read
 
 MOST_FILES = 500
+# What makes earlyoom somebody's own setup: levels and choices, not the package's defaults.
+TUNED = re.compile(r"(^|\s)(-[msMS]\b|-[msMS]\d|--prefer|--avoid|--ignore)")
 MOST_FOUND = 40
 SETTINGS = ("etc/default/earlyoom", "etc/sysconfig/earlyoom", "etc/conf.d/earlyoom")
 UNITS = ("etc/systemd/system", "etc/systemd/system.control")
@@ -75,6 +77,31 @@ def _slices(root: Path) -> list[dict[str, Any]]:
     ][:MOST_FOUND]
 
 
+def _own_unit(root: Path) -> tuple[str, str]:
+    """A unit or drop-in of earlyoom that somebody made, and the line that sets how it
+    runs. It would stand beside OpsTend's drop-in, and could count more."""
+    for folder in (*UNITS, "run/systemd/system"):
+        drop_ins = sorted((root / folder / "earlyoom.service.d").glob("*.conf"))
+        for path in [root / folder / "earlyoom.service", *drop_ins]:
+            if path.name == "opstend.conf" or not path.is_file():
+                continue
+            found = re.search(
+                r"^\s*(?:ExecStart|Environment|EnvironmentFile)\s*=.*$", _read(path) or "", re.M
+            )
+            if found:
+                return "/" + str(path.relative_to(root)), found[0]
+    return "", ""
+
+
+def _other_guards(root: Path) -> list[str]:
+    """Other programs that end processes for memory, running now."""
+    return [
+        name
+        for name in ("systemd-oomd", "nohang", "nohang-desktop")
+        if (root / "sys/fs/cgroup/system.slice" / f"{name}.service").is_dir()
+    ]
+
+
 def _earlyoom(root: Path) -> dict[str, Any]:
     settings = None
     for path in SETTINGS:
@@ -83,16 +110,59 @@ def _earlyoom(root: Path) -> dict[str, Any]:
             settings = _name(found[1])
             break
     installed = any((root / p / "earlyoom").is_file() for p in ("usr/bin", "usr/sbin"))
-    return {"installed": installed, "settings": settings}
+    own, line = _own_unit(root)
+    if own and tuned(line):
+        settings = _name(line)
+    return {"installed": installed, "settings": settings, **({"own": _name(own)} if own else {})}
+
+
+def plan(
+    total_mb: int, available_mb: int, anon_mb: int, version: tuple[int, ...] | None
+) -> dict[str, Any]:
+    """The percentages that come closest to the design's levels on this host now.
+
+    From 1.8 on, earlyoom measures against available plus anonymous memory, not against
+    all of it: graphics memory and cache are not in there. `version` None: not installed
+    yet, taken for a current one."""
+    of = total_mb if version and version < (1, 8) else max(available_mb + anon_mb, 1)
+    soft = min(max(max(total_mb * 5 / 100, 2048) * 100 / of, 5.0), 10.0)
+    hard = min(max(max(total_mb * 2 / 100, 1024) * 100 / of, 2.0), soft / 2)
+    soft, hard = round(soft, 1), round(hard, 1)
+    return {
+        "soft_pct": soft, "hard_pct": hard,
+        "soft_mb": int(of * soft / 100), "hard_mb": int(of * hard / 100),
+    }  # fmt: skip
+
+
+def _about(root: Path) -> dict[str, float | int] | None:
+    """At about how many GB earlyoom would be told to act here, asked and ending."""
+    text = _read(root / "proc/meminfo") or ""
+    kib = {k: int(v) for k, v in re.findall(r"^(\w+):\s+(\d+) kB", text, re.MULTILINE)}
+    if not {"MemTotal", "MemAvailable", "AnonPages"} <= kib.keys():
+        return None
+    found = plan(
+        kib["MemTotal"] // 1024, kib["MemAvailable"] // 1024, kib["AnonPages"] // 1024, None
+    )
+    mb = {f"{k}_mb": found[f"{k}_mb"] for k in ("soft", "hard")}
+    return {**mb, "soft": round(mb["soft_mb"] / 1024, 1), "hard": round(mb["hard_mb"] / 1024, 1)}
+
+
+def tuned(settings: str | None) -> bool:
+    return bool(TUNED.search(settings or ""))
 
 
 def inspect(root: Path = Path("/")) -> dict[str, Any]:
+    about = _about(root)
     return {
+        **({"about": about} if about else {}),
         "format": 1,
         # OpsTend's own order is switched on here.
         "systemd": (root / "run/systemd/system").is_dir(),
         "ours": (root / "etc/opstend/memory-guard.json").is_file(),
         "earlyoom": _earlyoom(root),
+        "other": _other_guards(root),
+        # OpsTend's early guard is switched on here.
+        "early": (root / "etc/opstend/memory-guard-early.json").is_file(),
         "writers": _adjusts(root),
         "slices": _slices(root),
     }
