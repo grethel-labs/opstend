@@ -30,6 +30,21 @@ RESULT = 6000  # characters of one command's result
 RESULTS = 12  # results in one request
 
 
+_ENDS = re.compile(r"\n[ \t]*|[.!?:;][ \t]+")
+_SPACE = re.compile(r"\s+")
+
+
+def whole_words(text: str) -> str:
+    """A cut reply up to its last finished sentence or line, else its last whole word. A
+    reply ends anywhere, also inside a word, and a new reply does not say whether it
+    goes on in that word or starts the next one: what is unfinished is written again."""
+    for boundary in (_ENDS, _SPACE):
+        ends = [m.end() for m in boundary.finditer(text, max(0, len(text) - 300))]
+        if ends:
+            return text[: ends[-1]]
+    return text
+
+
 def join(first: str, more: str) -> str:
     """Two parts of one reply, without what the second repeats of the first."""
     if len(more) > 40 and more.startswith(first[:40]) and len(first) >= 40:
@@ -37,6 +52,11 @@ def join(first: str, more: str) -> str:
     for size in range(min(len(first), len(more), 300), 7, -1):
         if first.endswith(more[:size]):
             return first + more[size:]
+    if first[-1:].isspace():
+        if more.startswith("\n"):
+            return first.rstrip() + more
+        # On a new line the indentation of a list or of code is kept.
+        return first + more.lstrip("" if first.endswith("\n") else None)
     return first + more
 
 
@@ -52,11 +72,12 @@ async def whole(
     for _ in range(MORE):
         if not reply.cut or reply.tool_calls or not reply.text or (gone and await gone()):
             break
+        shown = whole_words(reply.text)
         try:
             more = await send(
                 [
                     *messages,
-                    {"role": "assistant", "content": reply.text},
+                    {"role": "assistant", "content": shown},
                     {"role": "user", "content": GO_ON},
                 ]
             )
@@ -66,7 +87,7 @@ async def whole(
             break
         reply = replace(
             reply,
-            text=join(reply.text, more.text),
+            text=join(shown, more.text),
             cut=more.cut,
             seconds=reply.seconds + more.seconds,
         )

@@ -56,7 +56,9 @@ def test_a_reply_cut_off_is_continued_once_without_repeating(client, kind):  # U
     )
     calls = model.chats if kind is Model else model.completions
     assert len(calls) == 2
-    assert calls[1]["messages"][-2] == {"role": "assistant", "content": first}
+    # The unfinished word is not shown to the model: it writes it again.
+    shown = first.removesuffix("backups")
+    assert calls[1]["messages"][-2] == {"role": "assistant", "content": shown}
     assert calls[1]["messages"][-1]["content"] == answering.GO_ON
 
 
@@ -115,6 +117,32 @@ def test_nothing_is_continued_for_a_person_who_left():
 )
 def test_the_seam_has_no_text_twice(first, more, joined):
     assert answering.join(first, more) == joined
+
+
+@pytest.mark.parametrize(
+    ("cut_off", "more", "whole_text"),
+    [
+        # Inside a word: the word is written again, never glued to the next one.
+        ("Choose a target or", "or a second one.", "Choose a target or a second one."),
+        ("The backups cov", "cover all data.", "The backups cover all data."),
+        ("It runs. Then it che", "Then it checks.", "It runs. Then it checks."),
+        ("Steps:\n- save\n- che", "- check", "Steps:\n- save\n- check"),
+        ("```\nif x:\n    ru", "    run()\n```", "```\nif x:\n    run()\n```"),
+        ("It is done. Nex", "\n\nNext part.", "It is done.\n\nNext part."),
+    ],
+)
+def test_a_reply_cut_inside_a_word_goes_on_cleanly(cut_off, more, whole_text):
+    async def send(messages):
+        return Reply(more, "m")
+
+    assert asyncio.run(answering.whole(send, [], cut(cut_off))).text == whole_text
+
+
+def test_a_cut_reply_that_cannot_go_on_is_kept_as_it_is():
+    async def send(messages):
+        return Reply("", "m")
+
+    assert asyncio.run(answering.whole(send, [], cut("All but the la"))).text == "All but the la"
 
 
 def test_every_provider_says_when_the_length_limit_ended_a_reply():
