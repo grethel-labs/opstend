@@ -153,6 +153,7 @@ from opstend.integrations import Integrations
 from opstend.logtext import one_line
 from opstend.memory_guard import events as memory_events
 from opstend.memory_guard import job as memory_guard
+from opstend.memory_guard import low as memory_low
 from opstend.memory_guard import restart as memory_restart
 from opstend.network import modules as network_modules
 from opstend.network import unifi_firewall
@@ -2274,10 +2275,14 @@ class Runtime:
 
     async def _memory_classes(self) -> None:
         from opstend.actions import LiveBackend
+        from opstend.api.memory_api import facts_of
 
         if isinstance(self.backend, LiveBackend):
             runners = {i: m.runner for i, m in self.backend.linux.items()}
             await memory_guard.keep(self.store, runners, self.audit.record, self.write)
+            await memory_low.watch(
+                self.store, self.write, partial(facts_of, self), datetime.now(UTC)
+            )
 
     async def _memory_events(self) -> None:
         from opstend.actions import LiveBackend
@@ -4053,6 +4058,7 @@ class Runtime:
             + entry_trust.wanted(self.store, dict(self.adapters()))
             + directory_backup.wanted(self)
             + await memory_restart.wanted(self)
+            + memory_low.wanted(self.store)
             + audit_archive.wanted(self)
             + webauthority.wanted(self)
             + runtime_resume.wanted(self)

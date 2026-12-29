@@ -58,6 +58,14 @@ def agent_addresses(interfaces: Any) -> dict[str, list[str]]:
     return found
 
 
+def held_mb(kind: GuestKind, config: dict[str, Any], memory_mb: int) -> int:
+    """What a guest is held at least. `balloon: 0` or none: the whole of its memory."""
+    if kind != GuestKind.VM:
+        return 0
+    least = str(config.get("balloon", ""))
+    return int(least) if least.isdigit() and 0 < int(least) < memory_mb else memory_mb
+
+
 class ProxmoxError(RuntimeError):
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
@@ -373,6 +381,8 @@ class Proxmox:
                 disk_gb=r.get("maxdisk", 0) // GB,
             ),
             usage=Usage(cpu_pct=round(r.get("cpu", 0) * 100, 1), memory_mb=r.get("mem", 0) // MB),
+            memory_min_mb=held_mb(kind, config, r.get("maxmem", 0) // MB),
+            onboot=str(config.get("onboot", "")) == "1",
             nics=nics,
             snapshots=snaps,
             template=bool(r.get("template")),

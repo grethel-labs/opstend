@@ -324,6 +324,10 @@ class Guest(Stored):
     state: GuestState = GuestState.UNKNOWN
     capacity: Resources = Field(default_factory=Resources)
     usage: Usage = Field(default_factory=Usage)
+    # What it is held at least (a VM's ballooning minimum, else all of its memory; 0 for
+    # a container, whose memory is a limit). None where the platform does not say.
+    memory_min_mb: int | None = None
+    onboot: bool = False  # starts when its host does
     nics: list[Nic] = Field(default_factory=list)
     snapshots: list[Snapshot] = Field(default_factory=list)
     template: bool = False

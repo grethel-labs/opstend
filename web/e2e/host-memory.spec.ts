@@ -16,6 +16,7 @@ for (const width of [1280, 320]) {
     await expect(memory.locator('[data-el="host/memory/order/vm-104"]')).toContainText("mail-server");
     await expect(memory).toContainText("OpsTend does not know what these are: mail-server");
     await expect(memory).toContainText("OpsTend's order is not set here.");
+    await expect(memory).toContainText("may take 24 GiB and are held 12 GiB at least");
     await expect(memory.locator('[data-el="host/memory/events"]')).toContainText("cc1plus");
     await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("mail-server");
     await expect(memory.locator('[data-el="host/memory/would"]')).toContainText("Holds 25 % of the memory alone.");

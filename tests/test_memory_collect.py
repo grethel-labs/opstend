@@ -320,3 +320,12 @@ def test_the_quick_measure_reads_no_process_and_no_journal(tmp_path: Path) -> No
     check(["opstend", "memory-facts", "--quick"])
     with pytest.raises(PermissionError):
         check(["opstend", "memory-facts", "--quick", "--events"])
+
+
+def test_what_zfs_would_give_back_is_said_beside_the_available_memory(tmp_path: Path) -> None:
+    stats = tmp_path / "proc/spl/kstat/zfs/arcstats"
+    stats.parent.mkdir(parents=True)
+    stats.write_text("name type data\nsize 4 8589934592\nc_min 4 1073741824\nc_max 4 1\n")
+    assert collect._memory(tmp_path)["arc_reclaimable_mb"] == 7 * 1024
+    stats.unlink()
+    assert "arc_reclaimable_mb" not in collect._memory(tmp_path)
