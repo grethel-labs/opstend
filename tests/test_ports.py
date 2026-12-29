@@ -688,3 +688,56 @@ async def test_checks_that_fail_after_an_install_name_the_container_that_ended()
     said = str(failed.value)
     assert "server (exit code 3)" in said and "cannot read /data" in said
     assert failed.value.output["trial"]["containers"][0]["exit"] == 3
+
+
+class LeftRunning(Machine):
+    """A first installation that failed left its containers running: Podman holds their
+    ports, which `ss` shows as `conmon`."""
+
+    def __init__(self, containers):
+        super().__init__(
+            listening="".join(
+                f"tcp LISTEN 0 4096 10.0.0.40:{port} 0.0.0.0:* "
+                f'users:(("conmon",pid=900,fd={port % 90}))\n'
+                for port in (22, 3000)
+            )
+        )
+        self.containers = containers
+
+    async def run(self, argv, **kw):
+        from opstend.adapters.runner import Result
+
+        if argv[:2] == ["podman", "ps"]:
+            self.calls.append(list(argv))
+            owner = argv[argv.index("--filter") + 1].removeprefix("label=opstend.workload=")
+            found = [{"Ports": ports} for of, ports in self.containers if of == owner]
+            return Result(argv, 0, json.dumps(found), "")
+        return await super().run(argv, **kw)
+
+
+def publishing(*ports):
+    return [
+        {"host_ip": "10.0.0.40", "host_port": p, "container_port": p, "protocol": "tcp"}
+        for p in ports
+    ]
+
+
+async def test_an_application_is_deployed_again_over_its_own_containers():
+    """Else "deploy again" after a failed installation could never succeed."""
+    machine = LeftRunning([("git", publishing(22)), ("git", publishing(3000))])
+    machine.stop_at_start = True
+    backend, _ = backend_with(machine, fresh_gitea())
+    with pytest.raises(Started):
+        await backend.call(
+            "workload.deploy", {"workload": "git", "host": "linux:solo", "fresh": True}
+        )
+
+
+@pytest.mark.parametrize("other", ["web", "gi", "git2", "git-2"])
+async def test_ports_another_applications_containers_hold_are_still_refused(other):
+    machine = LeftRunning([(other, publishing(22, 3000))])
+    backend, _ = backend_with(machine, fresh_gitea())
+    with pytest.raises(RuntimeError, match="port 3000 is used by conmon"):
+        await backend.call(
+            "workload.deploy", {"workload": "git", "host": "linux:solo", "fresh": True}
+        )
