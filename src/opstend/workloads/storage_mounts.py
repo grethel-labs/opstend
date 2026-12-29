@@ -8,6 +8,7 @@ a device, a network address or a mount option (fstab may hold passwords).
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -99,6 +100,11 @@ def _identity(folder: str, mounted: list[tuple[str, str, str]], by_uuid: str) ->
     return f"{kind}:{uuid}"
 
 
+def _machine(path: str) -> str:
+    """Which machine this is, without telling its id."""
+    return hashlib.sha256(Path(path).read_bytes().strip()).hexdigest()[:12]
+
+
 def look(
     volumes: str = VOLUMES,
     *,
@@ -107,6 +113,7 @@ def look(
     units: str = "/etc/systemd/system",
     zfs: Callable[[], str] = _zfs,
     by_uuid: str = "/dev/disk/by-uuid",
+    machine: str = "/etc/machine-id",
 ) -> dict[str, str]:
     """{"state": "there" | "missing" | "unknown", "mount", "id"}."""
     try:
@@ -129,7 +136,7 @@ def look(
             ),
             key=len,
         )
-        ident = _identity(folder, mounted, by_uuid)
+        ident = f"{_machine(machine)} {_identity(folder, mounted, by_uuid)}"
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         return {"state": "unknown", "mount": "", "id": ""}
     if missing:

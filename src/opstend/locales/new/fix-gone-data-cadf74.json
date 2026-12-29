@@ -1,0 +1,62 @@
+{
+ "Data of several applications on {host} is not there": {
+  "de": "Daten mehrerer Anwendungen auf {host} sind nicht da",
+  "es": "Faltan los datos de varias aplicaciones en {host}",
+  "fr": "Les données de plusieurs applications sur {host} sont absentes",
+  "it": "Mancano i dati di diverse applicazioni su {host}"
+ },
+ "Set up {name} again, empty": {
+  "de": "{name} leer neu einrichten",
+  "es": "Volver a configurar {name}, vacía",
+  "fr": "Réinstaller {name}, à vide",
+  "it": "Configurare di nuovo {name}, vuota"
+ },
+ "Set up {workload} again, empty, on {host}. What was in {names} is lost for good": {
+  "de": "{workload} leer neu auf {host} einrichten. Was in {names} war, ist endgültig verloren",
+  "es": "Volver a configurar {workload}, vacía, en {host}. Lo que había en {names} se pierde definitivamente",
+  "fr": "Réinstaller {workload}, à vide, sur {host}. Ce qui était dans {names} est définitivement perdu",
+  "it": "Configurare di nuovo {workload}, vuota, su {host}. Ciò che era in {names} è perso per sempre"
+ },
+ "The data of this application is lost ({names}), and there is no backup of it. Nothing is started with empty data.": {
+  "de": "Die Daten dieser Anwendung sind verloren ({names}), und es gibt keine Sicherung davon. Mit leeren Daten wird nichts gestartet.",
+  "es": "Los datos de esta aplicación se han perdido ({names}) y no hay ninguna copia de seguridad. No se inicia nada con datos vacíos.",
+  "fr": "Les données de cette application sont perdues ({names}) et il n'en existe aucune sauvegarde. Rien n'est démarré avec des données vides.",
+  "it": "I dati di questa applicazione sono persi ({names}) e non ne esiste alcun backup. Nulla viene avviato con dati vuoti."
+ },
+ "The data of this application is not where it was on its host ({names}): its disk is probably missing. Nothing is started until it is back.": {
+  "de": "Die Daten dieser Anwendung sind auf ihrem Rechner nicht dort, wo sie waren ({names}): Vermutlich fehlt die Platte. Nichts wird gestartet, bis sie wieder da sind.",
+  "es": "Los datos de esta aplicación no están donde estaban en su equipo ({names}): probablemente falta el disco. No se inicia nada hasta que vuelvan.",
+  "fr": "Les données de cette application ne sont plus là où elles étaient sur sa machine ({names}) : son disque manque probablement. Rien n'est démarré avant leur retour.",
+  "it": "I dati di questa applicazione non sono dove erano sul suo host ({names}): probabilmente manca il disco. Nulla viene avviato finché non tornano."
+ },
+ "The data of this application is there again. Nothing was changed.": {
+  "de": "Die Daten dieser Anwendung sind wieder da. Es wurde nichts geändert.",
+  "es": "Los datos de esta aplicación vuelven a estar. No se ha cambiado nada.",
+  "fr": "Les données de cette application sont de nouveau là. Rien n'a été modifié.",
+  "it": "I dati di questa applicazione sono di nuovo presenti. Non è stato modificato nulla."
+ },
+ "The disk with the data of this application is not mounted on its host ({mount}). Nothing is started until it is back.": {
+  "de": "Die Platte mit den Daten dieser Anwendung ist auf ihrem Rechner nicht eingehängt ({mount}). Nichts wird gestartet, bis sie wieder da ist.",
+  "es": "El disco con los datos de esta aplicación no está montado en su equipo ({mount}). No se inicia nada hasta que vuelva.",
+  "fr": "Le disque contenant les données de cette application n'est pas monté sur sa machine ({mount}). Rien n'est démarré avant son retour.",
+  "it": "Il disco con i dati di questa applicazione non è montato sul suo host ({mount}). Nulla viene avviato finché non torna."
+ },
+ "This application has data that can be restored from a backup.": {
+  "de": "Diese Anwendung hat Daten, die sich aus einer Sicherung wiederherstellen lassen.",
+  "es": "Esta aplicación tiene datos que se pueden restaurar desde una copia de seguridad.",
+  "fr": "Cette application a des données qui peuvent être restaurées depuis une sauvegarde.",
+  "it": "Questa applicazione ha dati che si possono ripristinare da un backup."
+ },
+ "Whether the data is lost cannot be told right now. Check the host's disks.": {
+  "de": "Ob die Daten verloren sind, lässt sich gerade nicht sagen. Prüfe die Platten des Rechners.",
+  "es": "Ahora mismo no se puede saber si los datos se han perdido. Revisa los discos del equipo.",
+  "fr": "Impossible de dire pour l'instant si les données sont perdues. Vérifiez les disques de la machine.",
+  "it": "Al momento non si può dire se i dati sono persi. Controlla i dischi dell'host."
+ },
+ "{names} are without their data at once, which usually is the disk: check the host's disks before anything else.": {
+  "de": "{names} sind gleichzeitig ohne ihre Daten, das liegt meist an der Platte: Prüfe zuerst die Platten des Rechners.",
+  "es": "{names} están sin datos a la vez, lo que suele deberse al disco: revisa primero los discos del equipo.",
+  "fr": "{names} sont sans données en même temps, ce qui vient généralement du disque : vérifiez d'abord les disques de la machine.",
+  "it": "{names} sono senza dati contemporaneamente, di solito è il disco: controlla prima i dischi dell'host."
+ }
+}

@@ -391,6 +391,11 @@ class Workload(Localized):
     # A new installation over kept data that has not succeeded yet, and only some volumes
     # were there: those are its data; the others never held any.
     kept_volumes: list[str] = Field(default_factory=list)
+    # Its volumes are not on its host (`gone_data`): {"kind": "lost" | "disk", "names",
+    # "mount", "was": the state before}. Nothing starts it meanwhile.
+    data_gone: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: not value)
+    # The file system its volumes lay on when last seen there.
+    storage_id: str = Field(default="", exclude_if=lambda value: not value)
     devices: list[DeviceRequest] = Field(default_factory=list)
     # What its adapter requires of a host, per part (see `workloads.requirements`).
     needs: Needs | None = None

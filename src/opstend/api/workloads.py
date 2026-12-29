@@ -729,6 +729,8 @@ def routes(
 
     def deploy_blocked(w: Workload) -> bool:
         """Whether deploying it again could start it on half written data or a second time."""
+        if w.data_gone:  # without its data: only "set up again" (`gone_data`)
+            return True
         mark = rt.store.get(comeback.KIND, w.id) or {}
         asks_of_move = bool(mark.get("asks") and mark.get("other"))
         held = bool(comeback.held(rt.store, w.id))

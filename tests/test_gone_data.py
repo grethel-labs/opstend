@@ -6,15 +6,18 @@ import pytest
 
 from opstend import agent
 from opstend.adapters.runner import Result
+from opstend.core.jobs import Untouched, _waits_for_a_person
+from opstend.core.store import Store
 from opstend.workloads import gone_data, storage_mounts
 from test_backups import app
 
 ROOT = "/srv/b45/containers/volumes"
 
 
-def host(tmp_path, fstab="", mounted=("/",), units=None, zfs=lambda: "", uuid="1111"):
+def host(tmp_path, fstab="", mounted=("/",), units=None, zfs=lambda: "", uuid="1111", machine="m1"):
     """A host as the command reads it: fstab, the mount table, mount units, ZFS."""
     (tmp_path / "fstab").write_text(fstab)
+    (tmp_path / "machine-id").write_text(machine + "\n")
     lines = [
         f"{i} 0 8:{i} / {point} rw - ext4 {tmp_path}/dev{i} rw" for i, point in enumerate(mounted)
     ]
@@ -39,12 +42,20 @@ def host(tmp_path, fstab="", mounted=("/",), units=None, zfs=lambda: "", uuid="1
         units=str(folder),
         zfs=zfs,
         by_uuid=str(by_uuid),
+        machine=str(tmp_path / "machine-id"),
     )
 
 
 def test_everything_expected_is_mounted(tmp_path):
     found = host(tmp_path, "UUID=x /srv/b45 ext4 defaults 0 2\n", ("/", "/srv/b45"))
-    assert found == {"state": "there", "mount": "", "id": "ext4:1111-1"}
+    assert (found["state"], found["mount"]) == ("there", "")
+    machine, _, disk = found["id"].partition(" ")
+    assert disk == "ext4:1111-1" and machine and "m1" not in machine
+
+
+def test_another_machine_is_told_apart_from_another_disk(tmp_path):
+    one, two = host(tmp_path, machine="m1")["id"], host(tmp_path, machine="m2")["id"]
+    assert one.split()[0] != two.split()[0] and one.split()[1] == two.split()[1]
 
 
 @pytest.mark.parametrize(
@@ -103,7 +114,8 @@ def said(state="there", mount="", ident="ext4:1"):
         (said(), "ext4:1", "lost"),
         (said(), "", "lost"),
         (said("missing", "/srv/data"), "", "disk"),
-        (said(ident="ext4:2"), "ext4:1", "disk"),  # another file system than before
+        (said(ident="m ext4:2"), "m ext4:1", "disk"),  # another file system than before
+        (said(ident="n ext4:2"), "m ext4:1", "lost"),  # another machine: a replacement
         (said("unknown"), "", "unknown"),
         (None, "", "unknown"),
     ],
@@ -120,3 +132,119 @@ async def test_data_that_is_there_is_there_and_names_its_file_system():
     every = [f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes]
     found = await gone_data.look(w, Asked(every, said()), "ext4:9")
     assert (found.kind, found.names, found.id) == ("there", [], "ext4:1")
+
+
+def plain(**changes):
+    """An application whose only volume is never backed up, as a downloaded mirror."""
+    w = app(**changes)
+    for service in w.services:
+        for volume in service.volumes:
+            volume.backup = False
+    return w
+
+
+def fleet(*apps):
+    store = Store()
+    for w in apps:
+        store.put("workload", w.id, w.model_dump(mode="json"))
+    return store
+
+
+async def surveyed(store, runner, busy=()):
+    async def save(doc):
+        store.put("workload", doc["id"], doc)
+
+    await gone_data.survey(store, save, lambda _host: runner, set(busy))
+    return store.get("workload", "notes")
+
+
+def installed(w=None, **changes):
+    w = w or plain()
+    return w.model_copy(
+        update={"has_data": True, "state": "running", "host_id": "linux:a"} | changes
+    )
+
+
+async def test_lost_data_is_noted_once_and_taken_back_when_it_is_there_again():
+    store = fleet(installed())
+    doc = await surveyed(store, Asked(said=said()))
+    assert doc["state"] == "failed" and doc["data_gone"]["kind"] == "lost"
+    assert "no backup" in doc["message"]
+    w = plain()
+    every = [f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes]
+    doc = await surveyed(store, Asked(every, said()))
+    assert doc["state"] == "running" and not doc.get("data_gone") and not doc["message"]
+    assert doc["storage_id"] == "ext4:1"
+
+
+async def test_a_missing_disk_is_never_called_lost():
+    doc = await surveyed(fleet(installed()), Asked(said=said("missing", "/srv/data")))
+    assert doc["data_gone"]["kind"] == "disk" and "/srv/data" in doc["message"]
+    assert "lost" not in doc["message"]
+
+
+@pytest.mark.parametrize("why", ["unknown", "busy", "no data yet"])
+async def test_nothing_is_said_without_being_sure(why):
+    w = installed(has_data=why != "no data yet")
+    store = fleet(w)
+    answer = said("unknown") if why == "unknown" else said()
+    doc = await surveyed(store, Asked(said=answer), busy=[w.id] if why == "busy" else [])
+    assert doc["state"] == "running" and not doc.get("data_gone")
+
+
+@pytest.mark.parametrize(
+    "action, params, refused",
+    [
+        ("workload.deploy", {}, True),
+        ("workload.deploy", {"empty": True}, False),
+        ("workload.update", {}, True),
+        ("workload.power", {"action": "start"}, True),
+        ("workload.power", {"action": "stop"}, False),
+        ("workload.restore", {}, False),
+        ("workload.remove", {}, False),
+    ],
+)
+async def test_nothing_starts_an_application_without_its_data(action, params, refused):
+    store = fleet(installed())
+    await surveyed(store, Asked(said=said()))
+    why = gone_data.blocked(store, action, {"workload": "notes", **params})
+    assert bool(why) is refused
+
+
+async def test_a_health_restart_is_refused_too():
+    store = fleet(installed())
+    await surveyed(store, Asked(said=said()))
+    store.put("service", "wl-notes", {"id": "wl-notes", "workload_id": "notes"})
+    assert gone_data.blocked(store, "service.restart", {"service": "wl-notes"})
+
+
+def test_setting_up_again_is_only_offered_without_anything_to_restore():
+    assert gone_data.can_set_up_again(plain())
+    assert not gone_data.can_set_up_again(app())
+
+
+async def test_setting_up_again_is_asked_of_a_person_one_question_per_host():
+    one = installed()
+    store = fleet(one)
+    await surveyed(store, Asked(said=said()))
+    [offer] = gone_data.proposals(store.list("workload"), str)
+    assert offer.ask and [s.action for s in offer.steps] == ["workload.deploy"]
+    assert offer.steps[0].params == {"workload": "notes", "host": "linux:a", "empty": True}
+    assert _waits_for_a_person(offer.steps[0])
+
+    store = fleet(one, installed(plain(id="second")))
+    await surveyed(store, Asked(said=said()))
+    [offer] = gone_data.proposals(store.list("workload"), str)
+    assert offer.target == "host/linux:a" and len(offer.steps) == 2
+    assert "disk" in offer.reason
+
+
+async def test_setting_up_again_looks_once_more_before_it_makes_empty_data():
+    w = installed()
+    await gone_data.may_set_up_empty(w, Asked(said=said()))
+    every = [f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes]
+    for runner in (Asked(every, said()), Asked(said=said("missing", "/d")), Asked(said=None)):
+        with pytest.raises(Untouched):
+            await gone_data.may_set_up_empty(w, runner)
+    with pytest.raises(Untouched):
+        await gone_data.may_set_up_empty(installed(app()), Asked(said=said()))

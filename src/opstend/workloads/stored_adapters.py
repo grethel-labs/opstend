@@ -163,10 +163,17 @@ def refusal(store: Store, workload_id: str) -> str:
 
 def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
     """Why a step of a job may not run here, or ""."""
-    runs = action in RUNS
-    if action == "workload.power":
-        runs = params.get("action") != "stop"
-    elif action == "workload.scoped_operation":
-        runs = params.get("operation") not in ("stop", "backup")
+    from opstend.workloads import gone_data  # it asks `starts` here
+
     workload = params.get("workload")
-    return refusal(store, str(workload)) if runs and workload else ""
+    broken = refusal(store, str(workload)) if starts(action, params) and workload else ""
+    return broken or gone_data.blocked(store, action, params)
+
+
+def starts(action: str, params: dict[str, Any]) -> bool:
+    """Whether a step of this kind runs the application's containers."""
+    if action == "workload.power":
+        return params.get("action") != "stop"
+    if action == "workload.scoped_operation":
+        return params.get("operation") not in ("stop", "backup")
+    return action in RUNS

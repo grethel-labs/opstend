@@ -70,6 +70,7 @@ from opstend.workloads import (
     closeoff,
     first_setup,
     going_back,
+    gone_data,
     kept,
     locations,
     outside,
@@ -2383,7 +2384,19 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             lambda p: _and_passed_on(
                 store,
                 p,
-                tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
+                tr(
+                    "Set up {workload} again, empty, on {host}. What was in {names} is lost for "
+                    "good",
+                    workload=w(p),
+                    host=wh(p),
+                    names=", ".join(
+                        ((store.get("workload", p["workload"]) or {}).get("data_gone") or {}).get(
+                            "names", []
+                        )
+                    ),
+                )
+                if p.get("empty")
+                else tr("Test {workload} in a sandbox on {host}", workload=w(p), host=wh(p))
                 if (store.get("workload", p["workload"]) or {}).get("environment") == "sandbox"
                 else tr(
                     "Deploy {workload} on {host}; its own checks follow once its first start "
@@ -4628,6 +4641,12 @@ class LiveBackend:
             if missing:
                 raise RuntimeError("; ".join(missing))
             peers = {x["id"]: Workload.model_validate(x) for x in self.store.list("workload")}
+            if p.get("empty"):  # its data is lost and a person gave up on it (`gone_data`)
+                await gone_data.may_set_up_empty(Workload.model_validate(doc), runner)
+                doc = {k: v for k, v in doc.items() if k != "data_gone"}
+                doc.update(has_data=False, never_held_data=True)
+                await self._save_workload(doc)
+                wl = Workload.model_validate(doc)
             # An application that had data here must find it again; see data_is_gone.
             if doc.get("has_data") and doc.get("host_id") == host_id:
                 if gone := await missing_data(wl, runner):

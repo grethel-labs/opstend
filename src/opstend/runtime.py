@@ -201,6 +201,7 @@ from opstend.workloads import (
     entry_ports,
     fence,
     first_setup,
+    gone_data,
     guest_door,
     guest_images,
     guest_network,
@@ -1381,6 +1382,7 @@ class Runtime:
         )
         self._tasks.append(asyncio.create_task(self._loop(self._reconcile, 20.0)))
         if not self.demo:
+            self._tasks.append(asyncio.create_task(self._loop(self._look_for_data, 300.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._memory_classes, 60.0)))
             self._tasks.append(asyncio.create_task(self._loop(self._memory_events, 300.0)))
         self._tasks.append(asyncio.create_task(self._loop(self._observe_directory, 30.0)))
@@ -3809,6 +3811,21 @@ class Runtime:
                 said = await ops.say_what_was_not_written_back()
                 if said:
                     await self.engine.explain(*said)
+
+    async def _look_for_data(self) -> None:
+        """Installed applications whose volumes are not on their host (`gone_data`)."""
+
+        def runner_of(host_id: str) -> Any:
+            host = getattr(self.backend, "linux", {}).get(host_id)
+            return host.runner if host else None
+
+        busy = {item.removeprefix("workload/") for item in self._busy()}
+        await gone_data.survey(
+            self.store,
+            lambda doc: self.write({"op": "put", "kind": "workload", "id": doc["id"], "data": doc}),
+            runner_of,
+            busy,
+        )
 
     async def _survey_backups(self) -> None:
         """Find backups machines keep without a record there, also where no backup is
