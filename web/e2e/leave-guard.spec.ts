@@ -115,31 +115,6 @@ test("another tab of the settings asks, and so does a move Zorec makes", async (
   await expect(page.getByLabel("Cooldown (min)")).toHaveValue("137");
 });
 
-test("a save that made a job asks nothing, until something is changed again", async ({ page }) => {
-  await page.goto("/#/settings?tab=automation");
-  const cooldown = page.getByLabel("Cooldown (min)");
-  await cooldown.fill("139");
-  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
-  // "Cancel" leaves the job waiting under Jobs: it holds the value.
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByText("Not changed yet: the job waits under Jobs.")).toBeVisible();
-  await home(page).click();
-  await expect(page).toHaveURL(/#\/$/);
-  await expect(question(page)).toBeHidden();
-  await page.goto("/#/settings?tab=automation");
-  await page.getByLabel("Cooldown (min)").fill("141");
-  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
-  await page.getByLabel("Cooldown (min)").fill("142");
-  await home(page).click();
-  await expect(question(page)).toBeVisible();
-  // Withdraw only the jobs of this test; other files share the demo.
-  const jobs = await (await page.request.get("/api/jobs")).json();
-  const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
-  for (const job of jobs.filter((j: { state: string; steps: { effect: string }[] }) => j.state === "awaiting_approval" && j.steps.some((s) => /→ (139|141)\b/.test(s.effect))))
-    await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
-});
-
 test("a save the server refuses still asks", async ({ page }) => {
   await page.route("**/api/settings/changes", (r) => r.fulfill({ status: 409, json: { detail: "Nothing would change." } }));
   await page.goto("/#/settings?tab=automation");

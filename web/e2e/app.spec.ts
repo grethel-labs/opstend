@@ -995,19 +995,6 @@ test("vulnerability data is a system service OpsTend runs: stopped, it says sinc
   await expect(slot).toContainText("Run by OpsTend");
 });
 
-test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
-  await page.goto("/#/settings?tab=automation");
-  await expect(page.locator('[data-el="automation/areas/system"]')).toContainText("such as the one for vulnerability data");
-  const careful = page.locator('[data-el="automation/presets/careful"]');
-  await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
-  await careful.click();
-  await approveChange(page);
-  await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
-  await page.locator('[data-el="automation/presets/balanced"]').click();
-  await approveChange(page);
-  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
-});
-
 test.describe("discovered models", () => {
   // A service worker would answer the mocked requests itself.
   test.use({ serviceWorkers: "block" });

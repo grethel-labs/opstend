@@ -136,6 +136,25 @@ test("the draft of the backup rule holds only what was changed here", async ({ p
   await expect.poll(() => saved).toEqual([expect.objectContaining({ every_hours: 168, keep: 7 })]);
 });
 
+test("a saved backup rule stays on the page while it is loaded again", async ({ page }) => {
+  let saved = false;
+  await page.route("**/api/workloads/mqtt-broker/backups", async (route) => {
+    if (!saved) await route.continue(); // after the save the next answer is a long time coming
+  });
+  await page.route("**/api/workloads/mqtt-broker/backup-policy", (route) => { saved = true; return route.fulfill({ json: {} }); });
+  await page.goto("/#/apps/mqtt-broker");
+  const keep = page.getByTestId("app-backups").getByRole("combobox", { name: "Keep" });
+  const before = await keep.inputValue();
+  const other = before === "7" ? "30" : "7";
+  await keep.selectOption(other);
+  await page.locator(".saveband").getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".saveband")).toHaveCount(0);
+  expect(await keep.inputValue()).toBe(other);
+  // The former value is a change again, not the value that holds.
+  await keep.selectOption(before);
+  await expect(page.locator(".saveband")).toContainText("1 change, not saved");
+});
+
 test("Backups on a tile leads to the backups of that application", async ({ page }) => {
   await settled(page, "/apps");
   const tile = page.locator('[data-testid="program-tile"][data-program="uptime-kuma"]');
