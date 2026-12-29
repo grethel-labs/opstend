@@ -165,7 +165,11 @@ export function JobDetail({ id }: { id: string }) {
   const short = j.state === "failed" && j.steps.length === 1 && j.steps[0].params.fits !== undefined;
   async function anyway(what: "update" | "restart" | "start"): Promise<ActionResult> {
     try {
-      const made = await api.post<Job>(`/api/jobs/${j.id}/${what}-anyway`, {});
+      const made = what === "update"
+        ? await api.post<Job>(`/api/jobs/${j.id}/update-anyway`, {})
+        : what === "restart"
+          ? await api.post<Job>(`/api/jobs/${j.id}/restart-anyway`, {})
+          : await api.post<Job>(`/api/jobs/${j.id}/start-anyway`, {});
       go(`/jobs/${made.id}`);
       return { ok: true, job: made.id };
     } catch (e) {
