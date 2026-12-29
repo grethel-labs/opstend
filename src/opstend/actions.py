@@ -5167,9 +5167,7 @@ class LiveBackend:
         if what != "stop" and (held := comeback.held(self.store, wl.id)):
             raise RuntimeError(held)
         if what != "stop" and comeback.half_written(self.store, wl.id):
-            raise RuntimeError(
-                tr("Its data may be half changed, so it is not started. Restore a backup.")
-            )
+            raise RuntimeError(comeback.half_said())
         if what == "stop":
             # One by one in reverse start order (several names in one `podman stop` stop
             # at once: the application after its database), each with the grace time a
@@ -5528,6 +5526,14 @@ class LiveBackend:
 
         # Closing off has no way back to the open state: whether it was stopped at all.
         closing = back is new
+        if closing and comeback.half_written(self.store, ident):
+            # Its data may be half changed: made again without being started, and the
+            # mark of the cut-off job stays. Access is what goes away.
+            await self._save_workload(new)
+            await self.backup_ops(p.get("job"))._create_stopped(
+                Workload.model_validate(old), Workload.model_validate(new)
+            )
+            return
         # While it still runs: what cannot be downloaded changes nothing. (Closing off
         # must not wait for a registry.)
         if not closing and new.get("runtime") == "proxmox-lxc":

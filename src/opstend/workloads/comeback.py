@@ -160,6 +160,10 @@ def half_written(store: Store, workload_id: str) -> Mark | None:
     return mark if mark.asks and mark.phase == Phase.WRITING else None
 
 
+def half_said() -> str:
+    return tr("Its data may be half changed, so it is not started. Restore a backup.")
+
+
 def held(store: Store, workload_id: str) -> str:
     """Why nothing of it is started by hand ("" when it may be): a change of its runtime
     was cut off, and either copy may be the wrong one to start."""
