@@ -52,7 +52,10 @@ test("every setting a person may change has its id, for every application of the
   for (const adapter of withSettings) {
     shown = adapter;
     await page.goto("/#/jobs");
+    // A change of the hash loads no new document, so `settled` cannot wait for its data.
+    const answered = page.waitForResponse(`**/api/workloads/${APP}`);
     await settled(page, `/apps/${APP}`);
+    await answered;
     for (const s of editable(adapter)) await expect(element(page, id("application.setting", s.name)), `${adapter.id}: ${s.name}`).toBeAttached();
   }
 });
