@@ -7,6 +7,7 @@ import pytest
 
 from appbao import in_use
 from opstend import notify
+from opstend.core.jobs import Job, Step
 from opstend.subscriptions import changes, lookup
 from opstend.workloads import agreements, configure
 from test_subscribed import client, found, install, media  # noqa: F401
@@ -200,3 +201,83 @@ def test_a_sandbox_shares_the_yes_of_its_application_and_ends_it_with_it(anna):
     c.portal.call(agreements.settle, c.rt)
     assert asked(c) == []
     assert install(c, subscriptions={"tmdb": "person:anna"}).status_code == 409
+
+
+def using(c, holder):
+    """The application in operation takes its key from this entry."""
+    w = c.rt.store.get("workload", "media-library")
+    c.rt.store.put("workload", w["id"], {**w, "subscriptions": {"tmdb": holder}})
+
+
+def test_a_yes_can_be_taken_back_and_nothing_new_is_read_after_it(anna):
+    c, reads = anna
+    bind(c)
+    say(c, True)
+    waiting = bind(c).json()["id"]
+    using(c, "person:anna")
+    (doc,) = asked(c)
+    before = media(c).model_dump()
+    with pytest.raises(KeyError):  # nobody takes back another person's yes
+        c.portal.call(agreements.withdraw, c.rt, doc["id"], "carl", "carl")
+    done = c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert (done["state"], done["how"]) == ("declined", "withdrawn")
+    args = ("media-library", media(c).adapter, "tmdb", "person:anna")
+    assert not agreements.allowed(c.rt.store, *args)
+    assert c.rt.engine.get(waiting).state == "cancelled"  # it would have brought the value
+    reads.clear()
+    assert c.portal.call(configure.follow_source, c.rt, "media-library", "system", "test") is None
+    assert reads == [] and media(c).model_dump() == before  # it keeps what it has
+    with pytest.raises(KeyError):
+        c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+
+
+def test_a_job_that_would_bring_a_new_value_goes_with_the_yes(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    (doc,) = asked(c)
+    taken = {"workload": "media-library", "settings": {}, "secrets": {},
+             "sources": {"tmdb": {"holder": "person:demo", "found_in": "openbao"}}}  # fmt: skip
+    step = Step(action="workload.configure", params=taken)
+    new = Job(title="new value", category="deploy", target="workload/media-library",
+              steps=[step], requested_by="system")  # fmt: skip
+    job = c.portal.call(c.rt.engine.preview, new)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 200, r.text
+    assert c.rt.engine.get(job.id).state == "cancelled"
+    assert r.json()["job"] is None
+
+
+def test_taking_the_value_out_of_the_application_is_a_job_a_person_approves(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    (mine,) = c.get("/api/subscriptions/mine").json()["agreements"]
+    assert mine["removable"] and mine["can_take_back"]
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    job = c.rt.engine.get(r.json()["job"])
+    assert job.state == "awaiting_approval"
+    params = job.steps[0].params
+    assert params["removed"] == ["tmdb_key"] and params["settings"] == {"tmdb_key": ""}
+    assert params["subscriptions"] == {"tmdb": "typed"}
+    assert c.get("/api/subscriptions/mine").json()["agreements"] == []
+
+
+def test_the_question_switched_off_leaves_nothing_to_take_back(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    (doc,) = asked(c)
+    c.rt.store.set_meta(agreements.SWITCH, "no")
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 409
+
+
+def test_a_first_installation_that_waits_goes_with_the_yes(anna):
+    c, _ = anna
+    assert install(c, subscriptions={"tmdb": "person:anna"}).status_code == 409
+    say(c, True)
+    job = install(c, subscriptions={"tmdb": "person:anna"}).json()["id"]
+    assert c.rt.engine.get(job).state == "awaiting_approval"
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert c.rt.engine.get(job).state == "cancelled"

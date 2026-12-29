@@ -107,6 +107,19 @@ export function SubscriptionsPage({ mine }: { mine: boolean }) {
 function Agreements({ list, reload }: { list: Agreement[]; reload: () => Promise<void> }) {
   const t = useT();
   const [error, setError] = useState<string | null>(null);
+  const [taking, setTaking] = useState<string | null>(null);
+  async function takeBack(a: Agreement, remove: boolean): Promise<ActionResult> {
+    try {
+      await api.post(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}/withdraw`, { remove });
+      setTaking(null);
+      setError(null);
+      await reload();
+      return { ok: true };
+    } catch (e) {
+      setError((e as Error).message);
+      return { ok: false, reason: (e as Error).message };
+    }
+  }
   async function answer(a: Agreement, agree: boolean): Promise<ActionResult> {
     try {
       await api.post(`/api/subscriptions/agreements/${encodeURIComponent(a.id)}`, { agree });
@@ -127,6 +140,19 @@ function Agreements({ list, reload }: { list: Agreement[]; reload: () => Promise
             <b>{a.state === "asked"
               ? t("May {name} use your {service} entry?", { name: a.name, service: a.service_name })
               : t("You agreed that {name} uses your {service} entry.", { name: a.name, service: a.service_name })}</b>
+            {a.can_take_back && taking !== a.id && (
+              <div className="row"><Button id={`subscriptions/agreements/${a.id}/back`} name={t("Take back")} small effect="change" by="person" onPress={async () => { setTaking(a.id); return { ok: true, waits: "confirmation" }; }} /></div>
+            )}
+            {a.can_take_back && taking === a.id && <>
+              <span className="small">{t("{name} keeps the value it has and keeps running. New values of your entry no longer reach it: once you change the password at {service}, it cannot sign in there until someone types a value or you agree again. Changing this setting of it needs your agreement anew.", { name: a.name, service: a.service_name })}</span>
+              <span className="small muted">{t("The value cannot be made unknown again. To be safe, change it at its provider.")}</span>
+              <div className="row">
+                <Button id={`subscriptions/agreements/${a.id}/back-yes`} name={t("Take back")} look="danger" effect="change" by="person" call="POST /api/subscriptions/agreements/{}/withdraw" onPress={() => takeBack(a, false)} />
+                {a.removable && <Button id={`subscriptions/agreements/${a.id}/back-remove`} name={t("Take back and remove the value")} effect="change" by="person" call="POST /api/subscriptions/agreements/{}/withdraw" onPress={() => takeBack(a, true)} />}
+                <Button id={`subscriptions/agreements/${a.id}/back-no`} name={t("Cancel")} effect="look" onPress={() => setTaking(null)} />
+              </div>
+              {a.removable && <span className="small muted">{t("Removing the value is a job that waits for approval; what the application does with the entry then stops.")}</span>}
+            </>}
             {a.state === "asked" && <>
               <span className="small muted">{t("{by} asked. The application gets the values of the entry, in its sandbox and in operation, and an administrator of its host can read them there.", { by: a.by_name })}</span>
               <div className="row">

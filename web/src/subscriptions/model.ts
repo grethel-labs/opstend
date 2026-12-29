@@ -13,6 +13,8 @@ export type Service = {
 export type Agreement = {
   id: string; application: string; name: string; service: string; service_name: string;
   state: "asked" | "agreed"; by_name: string;
+  can_take_back?: boolean; // agreed, and the question is on for the fleet
+  removable?: boolean; // the application can do without the value
 };
 export type Subscriptions = {
   services: Service[]; categories: string[]; vault: { connected: boolean; last_sync: string | null; state?: VaultState };

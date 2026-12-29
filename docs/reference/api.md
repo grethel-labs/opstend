@@ -81,6 +81,7 @@ Prefer the [`opstend apply`](apply.md) command when you want to describe a whole
 | `GET /api/subscriptions` | viewer | Every service known (shipped and the fleet's own) with its category, domains and fields; per service who has credentials for it (`holders`: the household or `person:<name>`, where they were found, which fields are filled, when changed, `mine` for your own; a holder can have a row from the password manager and one from OpenBao, in the order of the lookup) and which applications use it (`used_by`); `own_entry` says whether you have an entry of your own (also to Zorec, which sees no more of it); `vault` says whether the password manager is connected, its `state` (as in `GET /api/subscriptions/vault`) and when it was read last |
 | `GET /api/subscriptions/mine` | signed-in person (web app only) | The same as `GET /api/subscriptions`, with only your own entries and the applications that use them |
 | `POST /api/subscriptions/agreements/{ident}` | signed-in person (web app only) | Say yes or no to an application that is to get your entry |
+| `POST /api/subscriptions/agreements/{ident}/withdraw` | signed-in person (web app only) | Take your yes back: no new value of your entry reaches the application |
 | `PUT /api/subscriptions/household/{service}` | admin | Set fields of the household's credentials for a service, in OpenBao (only OpsTend reads there) |
 | `DELETE /api/subscriptions/household/{service}` | admin | Remove the household's credentials for a service from OpenBao |
 | `POST /api/subscriptions/household/{service}/reveal` | admin (web app only) | One field of the household's credentials, for an administrator in the web app |
@@ -2124,6 +2125,23 @@ Body (`Answer`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `agree` | boolean | **required** |  |
+
+### `POST /api/subscriptions/agreements/{ident}/withdraw`
+
+Take your yes back: no new value of your entry reaches the application. With
+`remove`, also a job that empties the setting, where it may be empty.
+
+Role: **signed-in person (web app only)**.
+
+| Parameter | In | Type | Required |
+| --- | --- | --- | --- |
+| `ident` | path | string | yes |
+
+Body (`Withdraw`):
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `remove` | boolean | `false` |  |
 
 ### `PUT /api/subscriptions/household/{service}`
 

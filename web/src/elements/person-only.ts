@@ -29,7 +29,7 @@ const RULES: Rule[] = [
   },
   {
     names: [],
-    calls: /^POST \/api\/subscriptions\/agreements\/[^/]+$/,
+    calls: /^POST \/api\/subscriptions\/agreements\/[^/]+(\/withdraw)?$/,
     reason: t("Only you can say whether your entry may be used."),
   },
   {

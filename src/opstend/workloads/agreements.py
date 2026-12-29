@@ -190,6 +190,59 @@ async def answer(rt: Runtime, ident: str, person: str, user: str, agree: bool) -
     return doc
 
 
+async def withdraw(rt: Runtime, ident: str, person: str, user: str) -> dict[str, Any]:
+    """The person takes their yes back: nothing of the entry is read for the application
+    any more, and a waiting job that would bring a new value goes. What the application
+    has stays with it. KeyError when there is no such yes of theirs."""
+    from opstend.core.jobs import JobState
+
+    doc = rt.store.get(KIND, ident)
+    if not doc or doc["person"] != person or doc["state"] != AGREED:
+        raise KeyError(ident)
+    if not on(rt.store):
+        raise ValueError(
+            tr(
+                "The question before an application gets an entry is switched off for the "
+                "fleet, so there is nothing to take back here."
+            )
+        )
+    doc = {
+        **doc,
+        "state": DECLINED,
+        "how": "withdrawn",
+        "answered_at": datetime.now(UTC).isoformat(),
+        "answered_by": user,
+    }
+    await _put(rt, doc)
+    rt.audit.record(
+        user,
+        "subscription.agreement.withdraw",
+        f"workload/{doc['application']}",
+        detail={"service": doc["service"], "holder": f"person:{person}"},
+    )
+    holder = f"person:{person}"
+    for job in rt.engine.list(open_only=True):
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            continue
+        if any(_brings(rt.store, s.params, doc, holder) for s in job.steps):
+            await rt.engine.withdraw(job.id, tr("The agreement for this entry was taken back."))
+    return doc
+
+
+def _brings(db: Store, params: dict[str, Any], doc: dict[str, Any], holder: str) -> bool:
+    """Whether a step would hand the application values of `holder`'s entry."""
+    if _application(db, str(params.get("workload"))) != doc["application"]:
+        return False
+    service = doc["service"]
+    # A first installation carries the values with the application it is about to make.
+    made = db.get("workload", str(params.get("workload"))) or {}
+    if made.get("state") == "draft" and (made.get("subscriptions") or {}).get(service) == holder:
+        return True
+    chosen = params.get("subscriptions") or {}
+    followed = (params.get("sources") or {}).get(service) or {}
+    return chosen.get(service) == holder or followed.get("holder") == holder
+
+
 def of(db: Store, person: str) -> list[dict[str, Any]]:
     """The questions that wait for this person and what they agreed to."""
     return sorted(

@@ -2734,6 +2734,14 @@
     "agree"
    ]
   },
+  "POST /api/subscriptions/agreements/{ident}/withdraw": {
+   "required": [
+    "path:ident"
+   ],
+   "body": [
+    "remove"
+   ]
+  },
   "POST /api/subscriptions/follow/{workload_id}": {
    "required": [
     "path:workload_id"

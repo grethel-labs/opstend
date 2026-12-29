@@ -63,6 +63,10 @@ class Reveal(BaseModel):
     field: str = Field(max_length=40, description="The field to show")
 
 
+class Withdraw(BaseModel):
+    remove: bool = False
+
+
 class Answer(BaseModel):
     agree: bool
 
@@ -272,7 +276,13 @@ def routes(
             **{k: doc[k] for k in ("id", "application", "name", "service", "state", "by_name",
                                    "asked_at", "answered_at", "how")},
             "service_name": service.name if service else doc["service"],
+            "can_take_back": doc["state"] == agreements.AGREED and agreements.on(rt.store),
+            "removable": bool(removable(doc)),
         }  # fmt: skip
+
+    def removable(doc: dict[str, Any]) -> list[str]:
+        holder = f"person:{doc['person']}"
+        return configure.removable(rt, doc["application"], doc["service"], holder)
 
     @app.post("/api/subscriptions/agreements/{ident}", tags=["Subscriptions"])
     async def answer_agreement(
@@ -288,6 +298,28 @@ def routes(
         except KeyError as exc:
             raise HTTPException(404, tr("There is no such question for you.")) from exc
         return asked(doc)
+
+    @app.post("/api/subscriptions/agreements/{ident}/withdraw", tags=["Subscriptions"])
+    async def withdraw_agreement(
+        ident: str, body: Withdraw, request: Request, s: Session = Depends(person)
+    ) -> dict[str, Any]:
+        """Take your yes back: no new value of your entry reaches the application. With
+        `remove`, also a job that empties the setting, where it may be empty."""
+        who = me(s).removeprefix("person:")
+        if s.ai or bridge.SESSION in request.scope:
+            raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
+        try:
+            doc = await agreements.withdraw(rt, ident, who, s.user)
+        except KeyError as exc:
+            raise HTTPException(404, tr("There is no such question for you.")) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        job = None
+        if body.remove and (names := removable(doc)):
+            job = await configure.take_value_out(
+                rt, doc["application"], doc["service"], names, s.user
+            )
+        return {**asked(doc), "job": job}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(

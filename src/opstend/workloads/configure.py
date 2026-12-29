@@ -14,7 +14,7 @@ from opstend import i18n
 from opstend.deploy.spec import EnvVar
 from opstend.i18n import tr
 from opstend.workloads.catalog import PLACEHOLDER, Adapter, Setting, SettingType, fill
-from opstend.workloads.models import Environment, Workload
+from opstend.workloads.models import Environment, Workload, WorkloadState
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -164,6 +164,52 @@ def reconfigured(
             if file["service"] == spec.service and file["path"] == spec.path:
                 file["content"] = fill(spec.content, known)
     return Workload.model_validate(out.model_dump())
+
+
+def removable(rt: Runtime, workload_id: str, service: str, holder: str) -> list[str]:
+    """The settings of `service` that can lose the value of `holder`'s entry: all of them
+    optional, in an application in operation that runs; [] otherwise."""
+    from opstend.workloads import redefine, subscribed
+
+    doc = rt.store.get("workload", workload_id)
+    if doc is None:
+        return []
+    w = Workload.model_validate(doc)
+    if w.environment == Environment.SANDBOX or w.state != WorkloadState.RUNNING:
+        return []
+    if w.subscriptions.get(service) != holder:
+        return []
+    adapter = redefine.definition(w, rt.adapters().get(w.adapter or ""))
+    settings = subscribed.bound(adapter).get(service, []) if adapter else []
+    return [] if any(s.required for s in settings) else [s.name for s in settings]
+
+
+async def take_value_out(
+    rt: Runtime, workload_id: str, service: str, names: list[str], by: str
+) -> str:
+    """A job, approved like any change, that empties these settings; its id."""
+    from opstend.core.jobs import Job, Step
+    from opstend.workloads import subscribed
+
+    params: dict[str, Any] = {
+        "workload": workload_id,
+        "settings": {},
+        "secrets": {},
+        "subscriptions": {service: subscribed.TYPED},
+    }
+    take_out(params, names)
+    created = await rt.engine.preview(
+        Job(
+            title="",
+            category="deploy",
+            target=f"workload/{workload_id}",
+            steps=[Step(action="workload.configure", params=params)],
+            requested_by=by,
+        )
+    )
+    created.title = created.steps[0].effect
+    await rt.engine._save(created)
+    return str(created.id)
 
 
 async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> str | None:
