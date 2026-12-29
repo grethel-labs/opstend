@@ -131,6 +131,9 @@
  "Podman on its machine is older than 5.3 and cannot give its {count} running forwarders ({names}) a health check interval, so they show as starting for good. Making them anew interrupts their ports for a moment": [
   "Podman on its machine is older than 5.3 and cannot give its running forwarder ({names}) a health check interval, so it shows as starting for good. Making it anew interrupts its port for a moment"
  ],
+ "Putting back what was there before; waiting up to {count} minutes for it to answer.": [
+  "Putting back what was there before; waiting up to {count} minute for it to answer."
+ ],
  "Rebooting it now would leave {left} of {needed} needed controllers. Wait until the others are healthy.": [
   "Rebooting it now would leave {left} of {needed} needed controller. Wait until the others are healthy.",
   "needed"
@@ -163,6 +166,9 @@
  ],
  "Starting it after the cut-off update failed {count} times in a row. The last error: {error}": [
   "Starting it after the cut-off update failed {count} time. The last error: {error}"
+ ],
+ "Starting with the restored data; waiting up to {count} minutes for it to answer.": [
+  "Starting with the restored data; waiting up to {count} minute for it to answer."
  ],
  "The Directory did not answer within {seconds} seconds. Check that it is running, then try again.": [
   "The Directory did not answer within {seconds} second. Check that it is running, then try again.",

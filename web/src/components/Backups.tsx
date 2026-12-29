@@ -77,6 +77,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const [problem, setProblem] = useState("");
   // Restoring OpenBao: what becomes of access data younger than the backup.
   const [newer, setNewer] = useState("all");
+  const [from, setFrom] = useState("");
   // What holds right after a save, until the page has loaded it: the fields would otherwise show
   // the old rule for a moment, and choosing it then would count as no change.
   const [held, setHeld] = useState<Policy | null>(null);
@@ -121,6 +122,10 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   // still be asked for, by a person who accepts that it is then lost.
   const newest = data.backups.find((b) => b.kind === "before-restore");
   const unsaveable = newest?.state === "failed";
+  // Where a backup that is gone from its machine can come from, when there is a choice.
+  const sources = (places ?? []).filter((place) => data.backups.some((b) => copiesOf(b.outside, places).some((c) => c.key === place.id && c.state === "copied")));
+  const restore = (b: Backup, more: Record<string, unknown> = {}) =>
+    onAction("restore", { backup: b.id, ...more, ...(data.carries ? { newer } : {}), ...(from ? { location: from } : {}) });
 
   return (
     <div ref={here}>
@@ -158,6 +163,10 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           <Choice id={`${base}/newer`} name={t("Access data stored after the backup, when restoring")} field="backup-newer" value={newer} onChange={setNewer}
             options={[{ value: "all", name: t("write back new and changed entries") }, { value: "new", name: t("write back new entries only") }, { value: "none", name: t("as they were at the backup") }]} />
         )}
+        {canAct && sources.length > 1 && (
+          <Choice id={`${base}/from`} name={t("Where a backup that is gone from its machine comes from")} value={from} onChange={setFrom}
+            options={[{ value: "", name: t("the copy checked last") }, ...sources.map((p) => ({ value: p.id, name: p.name }))]} />
+        )}
         <List id={`${base}/list`} name={t("Backups")} items={data.backups} idOf={(b) => b.id} nameOf={(b) => new Date(b.created_at).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" })}
           empty={data.keeps_next ? t("No backup yet. The first one is kept on {host}.", { host: data.keeps_next }) : t("No backup yet.")}>
           {(b) => (
@@ -177,8 +186,8 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
                 <div className="row">
-                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" look={b.before_cut ? "primary" : undefined} small effect="change" onPress={() => onAction("restore", { backup: b.id, ...(data.carries ? { newer } : {}) })} />}
-                  {b.state === "complete" && unsaveable && <Button id={`${base}/list/${b.id}/restore-unsaved`} name={t("Restore without saving first")} small effect="change" onPress={() => onAction("restore", { backup: b.id, unsaved: true, ...(data.carries ? { newer } : {}) })} />}
+                  {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" look={b.before_cut ? "primary" : undefined} small effect="change" onPress={() => restore(b)} />}
+                  {b.state === "complete" && unsaveable && <Button id={`${base}/list/${b.id}/restore-unsaved`} name={t("Restore without saving first")} small effect="change" onPress={() => restore(b, { unsaved: true })} />}
                   {b.state === "complete" && <Button id={`${base}/list/${b.id}/verify`} name={t("Test restoring")} icon="check" small effect="change" onPress={() => onAction("verify_backup", { backup: b.id })} />}
                   <Button id={`${base}/list/${b.id}/delete`} name={t("Delete")} small look="quiet" effect="change" onPress={() => onAction("delete_backup", { backup: b.id })} />
                 </div>

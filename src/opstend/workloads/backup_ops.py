@@ -8,6 +8,7 @@ import contextvars
 import functools
 import json
 import logging
+import math
 import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -1994,6 +1995,89 @@ class BackupOps:
         await self.save(record)
         return {"backup": record.id}
 
+    async def gone_from_its_machine(self, record: Backup) -> bool:
+        """Whether the backup is shown not to be on the machine that kept it, asked there
+        (a replaced machine keeps its name and has nothing of it). Not known is not gone."""
+        node = self.store.get("node", record.node_id)
+        if node is None:
+            return True
+        if node.get("state") != NodeState.HEALTHY:
+            return False
+        try:
+            answer = await backups.store_call(
+                self.side(record.stored_on)[0].runner,
+                "has",
+                await self.key(record.workload_id),
+                workload=record.workload_id,
+                backup=record.id,
+            )
+        except Exception as exc:  # an older version, or a repository that cannot be read
+            log.info("%s could not say whether it has %s: %s", record.node_id, record.id, exc)
+            return False
+        return answer.get("held") is False
+
+    def _brought_back(self, backup_id: str) -> list[Backup]:
+        found = self.records(self.record(backup_id).workload_id)
+        return [b for b in found if b.fetched_from == backup_id and b.state == "complete"]
+
+    def fetched_of(self, backup_id: str) -> str:
+        """The newest copy of this backup that was brought back from outside."""
+        if found := self._brought_back(backup_id):
+            return found[0].id
+        raise RuntimeError(tr("This backup no longer exists."))
+
+    async def way_back(self, record: Backup, location_id: str = "") -> dict[str, Any] | None:
+        """How to restore a backup that is gone from its machine; None where it is still
+        there. `{"fetched": True}`: it was brought back before and is restored from that.
+        Otherwise what `fetch_outside` needs: from the copy that passed a check, else the
+        newest, of those in a location that answers. `location_id`: only from there."""
+        if not await self.gone_from_its_machine(record):
+            return None
+        for other in self._brought_back(record.id):
+            if not await self.gone_from_its_machine(other):
+                return {"fetched": True}
+        host_id = self.workload(record.workload_id).host_id
+        nodes = [Node.model_validate(d) for d in self.store.list("node")]
+        usable = sorted(
+            (
+                n
+                for n in nodes
+                if n.state == NodeState.HEALTHY and n.host_id and outside.may_copy(n)
+            ),
+            key=lambda n: n.host_id != host_id,
+        )
+        copied = [
+            (loc, copy)
+            for place, copy in self._copies(record).items()
+            if copy.get("state") == "copied"
+            and (not location_id or place == location_id)
+            and (loc := locations.get(self.store, place)) is not None
+        ]
+        copied.sort(
+            key=lambda found: (
+                bool(found[1].get("verified")),
+                str((found[1].get("verified") or found[1]).get("at") or ""),
+            ),
+            reverse=True,
+        )
+        for loc, copy in copied if usable else []:
+            try:
+                runner = self.side(usable[0].host_id or "")[0].runner
+                listed = await self.storage_call(runner, loc, "list")
+            except (RuntimeError, OSError) as exc:
+                log.info("%s cannot be reached: %s", loc.id, exc)
+                continue
+            snapshot = copy.get("snapshot")
+            if any(c.get("snapshot") == snapshot for c in listed.get("copies", [])):
+                return {"snapshot": snapshot, "location": loc.id, "node": usable[0].id}
+        raise RuntimeError(
+            tr(
+                "This backup is no longer on its machine, and no copy of it outside the fleet "
+                "can be reached. Choose another backup, or check the storage location under "
+                "Settings → Storage and try again."
+            )
+        )
+
     async def data_gone(self, workload_id: str) -> bool:
         """Whether nothing of the application's data is on its host (any more)."""
         w = self.workload(workload_id)
@@ -2007,10 +2091,12 @@ class BackupOps:
         replacing: Callable[[], Awaitable[None]] | None = None,
         *,
         unsaved: bool = False,
+        said: Callable[[str], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Put the application back to the backup: its data, and the version it had then.
         `replacing` is told before the data there now is touched. `unsaved`: a person
-        asked to restore without saving what is there now."""
+        asked to restore without saving what is there now. `said` hears what is waited
+        for, for the job to show."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
@@ -2033,6 +2119,8 @@ class BackupOps:
         # before has to come up again where the restore is taken back.
         was_well = current.state not in (WorkloadState.STOPPED, WorkloadState.FAILED)
         if save and half is None and was_well:
+            if said:
+                await said(tr("Looking whether it runs now, before anything is changed."))
             was_well = (await trials.observe(current, side.runner, [])).ok
         # The data there now is not started again between its copy and the restore, so
         # what the restore needs is downloaded while it still runs.
@@ -2058,7 +2146,7 @@ class BackupOps:
                     await replacing()
                 return await self._restore_to(
                     current, target, record, storage, safety, side,
-                    was_well=was_well, unsaved=unsaved and not nothing_left, begins=begins,
+                    was_well=was_well, unsaved=unsaved and not nothing_left, begins=begins, said=said,
                 )  # fmt: skip
         except BaseException as exc:
             # Not when the service stops: the mark says what is to be done then.
@@ -2154,6 +2242,7 @@ class BackupOps:
         was_well: bool,
         unsaved: bool,
         begins: Callable[[], None],
+        said: Callable[[str], Awaitable[None]] | None,
     ) -> dict[str, Any]:
         # A cut-off job left the data half written: what was saved just now is that data,
         # and nothing may go back to it.
@@ -2174,12 +2263,12 @@ class BackupOps:
         begins()
         await self._state(current.id, WorkloadState.RESTORING)
         try:
-            await self._replace(current, target, record, storage, missing=True)
+            await self._replace(current, target, record, storage, missing=True, said=said)
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
             if half is None and not unsaved:
-                undo = self._undo_restore(current, target, safety, side, exc, was_well)
+                undo = self._undo_restore(current, target, safety, side, exc, was_well, said)
             else:
                 undo = self._leave_half_written(current, exc)
             message = await inflight.to_the_end(undo)
@@ -2230,6 +2319,7 @@ class BackupOps:
         side: Side,
         exc: BaseException,
         was_well: bool,
+        said: Callable[[str], Awaitable[None]] | None,
     ) -> str:
         """Take back a restore that did not finish; returns what to say of it."""
         why = (
@@ -2247,8 +2337,9 @@ class BackupOps:
         log.warning("restore of %s failed, going back: %s", current.id, why)
         try:
             await self._replace(
-                target, current, safety, self.storage(safety), back=True, check=was_well
-            )
+                target, current, safety, self.storage(safety),
+                back=True, check=was_well, said=said,
+            )  # fmt: skip
             if _stopped(current):
                 await self._rest(current, side)
         except Exception as again:
@@ -2513,6 +2604,7 @@ class BackupOps:
         back: bool = False,
         missing: bool = False,
         check: bool = True,
+        said: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         """Swap the containers for those of `target` and fill their volumes from `record`.
         `back`: the way back, to the state from before the job: it needs no newer image than
@@ -2535,13 +2627,37 @@ class BackupOps:
         always = functools.partial(
             self.policy, target, side.runner, backend.units(target), "always"
         )
+
+        async def start() -> None:  # the data is there: what follows is the waiting
+            await always()
+            if said:
+                await said(_waiting(back, check))
+
         await backups.restore(
-            record, target, side, storage, self.pull, key=key, before_start=always, check=check
+            record, target, side, storage, self.pull, key=key, before_start=start, check=check
         )
         await self._pass_on(target)
         # What was written back is the old data again, or ran as what is new.
         after = comeback.Phase.DOWN if back else comeback.Phase.STARTED
         await comeback.advance(self.write, self.store, target.id, after)
+
+
+def _waiting(back: bool, check: bool) -> str:
+    """What a restore says while the application comes up."""
+    minutes = math.ceil((manager.ATTEMPTS + manager.STARTING_ATTEMPTS) * manager.PAUSE / 60)
+    if not back:
+        return trn(
+            "Starting with the restored data; waiting up to {count} minute for it to answer.",
+            "Starting with the restored data; waiting up to {count} minutes for it to answer.",
+            count=minutes,
+        )
+    if not check:
+        return tr("Putting back what was there before.")
+    return trn(
+        "Putting back what was there before; waiting up to {count} minute for it to answer.",
+        "Putting back what was there before; waiting up to {count} minutes for it to answer.",
+        count=minutes,
+    )
 
 
 def _stopped(w: Workload) -> bool:

@@ -174,6 +174,11 @@ to. If today's data cannot be saved at all, nothing changes. The page then offer
 **Restore without saving first**, a job only a person can approve: what is there now is
 lost.
 
+If the backup is gone from the machine that kept it - a replaced disk, a rebuilt host -
+**Restore** brings the copy back from a storage location and restores it, as one job. The
+preview names the place: the copy that passed a check last, else the newest, of those that
+can be reached. With several, the page lets you choose.
+
 A restore brings back data and software, never more access than today: who may reach the
 application (its ports, host names, network rules and what was closed off), what was let
 through the firewall and the keys of the services it uses are those of today. A port that
