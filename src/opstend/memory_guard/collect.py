@@ -147,8 +147,8 @@ def _processes(root: Path) -> tuple[list[dict[str, Any]], set[str]]:
     return out, names
 
 
-def _containers(run: Run) -> dict[str, str]:
-    lines = (run(CONTAINERS) or "").splitlines()
+def _containers(run: Run, *more: str) -> dict[str, str]:
+    lines = (run([*CONTAINERS, *more]) or "").splitlines()
     return {ident: name for ident, _, name in (line.partition(" ") for line in lines)}
 
 
@@ -261,6 +261,8 @@ def _events(
     if printed is None:
         return None
     early = list(_early(run(EARLY) or "", seen))
+    # What was ended is often not running any more: its name is asked for among all.
+    containers = {**_containers(run, "-a"), **containers}
     for event in early:
         del event["seen"]
     out = [*_kernel(printed, root, containers), *early]

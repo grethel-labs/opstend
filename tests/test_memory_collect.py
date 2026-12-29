@@ -237,3 +237,25 @@ def test_the_journal_may_answer_newest_first(tmp_path: Path) -> None:
     by = {e["actor"]: e for e in found}
     assert by["kernel"]["group"]["name"] == "notes-web"
     assert by["earlyoom"]["hard"] is True and by["earlyoom"]["at"] == 1798470000
+
+
+def test_a_container_that_stopped_is_still_known_by_its_name(tmp_path: Path) -> None:
+    line = (
+        "oom-kill:constraint=CONSTRAINT_MEMCG,task_memcg=/machine.slice/libpod-{}.scope,"
+        "task=python,pid=9,uid=0"
+    )
+
+    def said(argv: list[str]) -> str | None:
+        if argv[0].endswith("podman"):
+            # `ps` without -a lists only what runs: the ended one is gone from it.
+            return f"{PODMAN_ID} upd-job\n" if "-a" in argv else ""
+        if "_TRANSPORT=kernel" in argv:
+            return journal(
+                line.format(PODMAN_ID),
+                "Memory cgroup out of memory: Killed process 9 (python) total-vm:1kB, "
+                "anon-rss:1024kB, x",
+            )
+        return "" if "_SYSTEMD_UNIT=earlyoom.service" in argv else run(argv)
+
+    (event,) = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
+    assert event["group"]["name"] == "upd-job"
