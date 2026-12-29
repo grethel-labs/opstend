@@ -102,11 +102,11 @@ class Asked:
             if self.said is None:  # an earlier version
                 return Result(argv, 2, "", "invalid choice")
             return Result(argv, 0, json.dumps(self.said) + "\n", "")
+        if self.broken:  # podman itself fails: locked storage, a broken configuration
+            return Result(argv, self.broken, "", "failed to obtain podman configuration")
         if argv[1] == "inspect":  # one line per container that exists
             lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in self.running if n in argv]
             return Result(argv, 0, "\n".join(lines), "")
-        if self.broken:  # podman itself fails: locked storage, a busy database
-            return Result(argv, self.broken, "", "database is locked")
         return Result(argv, 0 if argv[-1] in self.volumes else 1, "", "")
 
 
@@ -242,7 +242,7 @@ async def test_lost_is_only_said_after_two_rounds_that_agree():
     assert doc["data_gone"]["kind"] == "lost"
 
 
-@pytest.mark.parametrize("code", [125, 126])
+@pytest.mark.parametrize("code", [1, 125])  # a broken configuration is a 1 too
 async def test_a_podman_that_fails_says_nothing_about_the_data(code):
     doc = await surveyed(fleet(installed()), Asked(said=said(), broken=code))
     assert doc["state"] == "running" and not doc.get("data_gone")

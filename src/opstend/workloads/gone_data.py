@@ -22,7 +22,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import stored_adapters
-from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
+from opstend.workloads.backends import DEFAULT_RUNTIME, Unknown, backend_for, runtime_of
 from opstend.workloads.backups import KIND as BACKUPS
 from opstend.workloads.backups import OPSTEND, data_volumes, good_record, missing_data
 from opstend.workloads.models import Workload
@@ -143,7 +143,10 @@ async def may_set_up_empty(w: Workload, runner: Runner) -> None:
         raise Untouched(tr("This application has data that can be restored from a backup."))
     try:
         found = await look(w, runner, w.storage_id)
-    except CommandError:
+        # A Podman with a broken configuration also says "no such volume"; this it cannot.
+        if found.kind != "there" and await _still_used(w, found.names, runner):
+            found = Verdict("there")
+    except (CommandError, Unknown):
         found = Verdict("unknown")
     if found.kind == "there":
         raise Untouched(tr("The data of this application is there again. Nothing was changed."))
