@@ -101,6 +101,7 @@ def told(db: Store) -> list[Told]:
     Places and applications that are gone are left out."""
     apps = {d["id"]: str(d.get("name") or d["id"]) for d in db.list("workload")}
     places = {loc.id: locations.shown_name(db, loc) for loc in locations.list_locations(db)}
+    kept_there = {loc.id for loc in locations.list_locations(db) if loc.append_only}
     out: dict[tuple[str, str, str], Told] = {}
     for key, entry in sorted(entries(db).items()):
         location, application = key.split("|", 1)
@@ -137,6 +138,13 @@ def told(db: Store) -> list[Told]:
         elif kind == "unchecked":
             detail = tr(
                 "The repository of {name} on the machine that keeps its backups could not be checked: it is in use or not reached. Nothing old is removed until a check passes.",
+                **named,
+            )
+        elif location in kept_there and kind == "damaged":
+            title = tr("The storage {place} is damaged", **named)
+            detail = tr(
+                "The repository in {place} does not pass the check. Affected there, or not to be told: {names}. Use another storage location: see “Kept sound” in the documentation of backups.",
+                names=", ".join(_touched(db, location, apps)) or "-",
                 **named,
             )
         elif location and kind == "damaged" and (names := _touched(db, location, apps)):

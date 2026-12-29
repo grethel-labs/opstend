@@ -187,3 +187,38 @@ async def test_what_is_held_at_a_place_names_the_applications_it_touches():
 
     [said] = thinning.told(store)
     assert "Notes" in said.detail
+
+
+async def test_damage_found_where_nothing_is_removed_is_told_as_such():
+    place = a_location("l1", append_only=True)
+    store, ops, _keeper, new = await lab(
+        [damaged(OLD), None], op="sound", place=place, features=[outside_damage.FEATURE]
+    )
+
+    await ops.push_outside(new, "l1")
+
+    [said] = thinning.told(store)
+    assert "damaged" in said.title and "Notes" in said.detail
+    assert "removed" not in said.detail
+
+    await ops.push_outside(new, "l1")
+
+    assert thinning.told(store) == []
+
+
+async def test_what_was_said_of_another_copy_while_one_is_sent_stays(monkeypatch):
+    store, ops, _keeper, _new = await lab([])
+    real = ops.storage_call
+
+    async def marked_meanwhile(runner, loc, op, **more):
+        if op == "push":
+            doc = store.get("backup", BID)
+            doc["outside"]["l9"] = {"state": "copied", "snapshot": OLD, "damage": "affected"}
+            store.put("backup", BID, doc)
+        return await real(runner, loc, op, **more)
+
+    monkeypatch.setattr(ops, "storage_call", marked_meanwhile)
+
+    await ops.push_outside(BID, "l1")
+
+    assert store.get("backup", BID)["outside"]["l9"]["damage"] == "affected"

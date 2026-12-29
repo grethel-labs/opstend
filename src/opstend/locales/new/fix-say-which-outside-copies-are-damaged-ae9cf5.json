@@ -41,6 +41,18 @@
   "fr": "Le dépôt dans {place} ne passe pas la vérification. Touchées à cet endroit ou d'étendue inconnue : {names}. Rien d'ancien n'y est supprimé, il prend donc de plus en plus de place. Réparez-le ou utilisez un autre emplacement : voir « Kept sound » dans la documentation des sauvegardes.",
   "it": "Il repository in {place} non supera il controllo. Vi sono coinvolte, o non si può escluderlo: {names}. Lì non viene rimosso nulla di vecchio, quindi occupa sempre più spazio. Riparalo o usa un'altra posizione di archiviazione: vedi «Kept sound» nella documentazione dei backup."
  },
+ "The repository in {place} does not pass the check. Affected there, or not to be told: {names}. Use another storage location: see “Kept sound” in the documentation of backups.": {
+  "de": "Das Repository in {place} besteht die Prüfung nicht. Dort betroffen oder Umfang unbekannt: {names}. Nimm einen anderen Speicherort: siehe „Kept sound“ in der Dokumentation der Backups.",
+  "es": "El repositorio en {place} no pasa la comprobación. Afectadas allí o de alcance desconocido: {names}. Usa otro lugar de almacenamiento: consulta «Kept sound» en la documentación de las copias de seguridad.",
+  "fr": "Le dépôt dans {place} ne passe pas la vérification. Touchées à cet endroit ou d'étendue inconnue : {names}. Utilisez un autre emplacement : voir « Kept sound » dans la documentation des sauvegardes.",
+  "it": "Il repository in {place} non supera il controllo. Vi sono coinvolte, o non si può escluderlo: {names}. Usa un'altra posizione di archiviazione: vedi «Kept sound» nella documentazione dei backup."
+ },
+ "The storage {place} is damaged": {
+  "de": "Der Speicher {place} ist beschädigt",
+  "es": "El almacenamiento {place} está dañado",
+  "fr": "Le stockage {place} est endommagé",
+  "it": "L'archiviazione {place} è danneggiata"
+ },
  "The storage {place} is damaged, and it cannot be told which copies there it touches, this one among them.": {
   "de": "Der Speicher {place} ist beschädigt, und es lässt sich nicht sagen, welche Kopien dort betroffen sind, diese eingeschlossen.",
   "es": "El almacenamiento {place} está dañado, y no se puede saber a qué copias de allí afecta, incluida esta.",

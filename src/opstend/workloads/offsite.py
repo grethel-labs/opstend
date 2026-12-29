@@ -50,6 +50,7 @@ OPERATIONS = (
     "list",
     "fetch",
     "forget",
+    "sound",
     "state",
     "states",
     "state-fetch",

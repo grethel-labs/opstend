@@ -1586,7 +1586,8 @@ class BackupOps:
             "tree": done.get("tree", ""),
             "bytes": record.bytes,
         }
-        record.outside = {**copies_now, loc.id: copied}
+        record = self.record(backup_id)  # other copies may have been judged meanwhile
+        record.outside = {**self._copies(record), loc.id: copied}
         await self.save(record)
         said_damage = await self._clear_or_check(runner, loc, record.workload_id, record.node_id)
         await self.state_outside(runner, loc, record.node_id)
@@ -1629,6 +1630,9 @@ class BackupOps:
             except RuntimeError as exc:  # the next copy asks again
                 log.warning("%s could not be checked: %s", loc.id, exc)
                 return None
+            why = done.get("held")
+            if why is None or why["kind"] == "damaged":  # nothing is cleared to be late with
+                await thinning.note(self.write, self.store, loc.id, workload_id, why)
         if "held" not in done:
             return None
         await self._mark_damage(loc, done["held"])
@@ -1636,7 +1640,8 @@ class BackupOps:
 
     async def _mark_damage(self, loc: Location, held: dict[str, Any] | None) -> None:
         """Say of every copy at a location what the check of its repository means for it."""
-        for record in [Backup.model_validate(d) for d in self.store.list("backup")]:
+        for ident in [str(d["id"]) for d in self.store.list("backup")]:
+            record = self.record(ident)  # read as it is now: saving takes its time
             copy = self._copies(record).get(loc.id, {})
             if copy.get("state") != "copied":
                 continue
