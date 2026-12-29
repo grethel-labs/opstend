@@ -91,8 +91,9 @@ def test_memory_events_and_guard(tmp_path: Path) -> None:
         "gtt_total_mb": None,
     }
     assert found["events"] == [
-        {"at": 1798470000, "pid": 77, "name": "chrome", "rss_mb": 2000, "limit": False}
-    ]
+        {"at": 1798470000, "actor": "kernel", "pid": 77, "name": "chrome", "rss_mb": 2000,
+         "hard": True, "limit": False, "group": None}
+    ]  # fmt: skip
     assert found["guard"] == {"earlyoom": True, "oomd": False}
 
 
@@ -163,3 +164,52 @@ def test_a_group_made_inside_a_guest_is_the_guests(tmp_path: Path) -> None:
     process(tmp_path, 10, "stress", 2048, 700, 0, "/lxc/200/ns/qemu.slice/101.scope")
     processes, _ = collect._processes(tmp_path)
     assert [p["group"] for p in processes] == [("lxc", "200")]
+
+
+def journal(*lines: str, at: int = 1798470000) -> str:
+    return "".join(
+        json.dumps({"__REALTIME_TIMESTAMP": str((at + i) * 1_000_000), "MESSAGE": line}) + "\n"
+        for i, line in enumerate(lines)
+    )
+
+
+EARLY = 'sending {} to process {} uid 0 "python3": oom_score 753, VmRSS 511 MiB, cmdline "x --password hunter2"'
+
+
+def test_both_who_ended_what_are_told_without_a_command_line(tmp_path: Path) -> None:
+    def said(argv: list[str]) -> str | None:
+        if "_SYSTEMD_UNIT=earlyoom.service" in argv:
+            return journal(EARLY.format("SIGTERM", 88), EARLY.format("SIGKILL", 88))
+        if "_TRANSPORT=kernel" in argv:
+            return journal(
+                "oom-kill:constraint=CONSTRAINT_MEMCG,nodemask=(null),cpuset=x,mems_allowed=0,"
+                "oom_memcg=/lxc/9700,task_memcg=/lxc/9700/ns/init.scope,task=chrome,pid=77,uid=0",
+                "Memory cgroup out of memory: Killed process 77 (chrome) total-vm:9kB, "
+                "anon-rss:2048000kB, file-rss:0kB",
+                at=1798460000,
+            )
+        return run(argv)
+
+    seen = tmp_path / "seen.json"
+    entry = {"start": 1798469000, "at": 1798470000, "kind": "vm", "id": "101",
+             "name": "ipa01", "tags": ["opstend-vm"]}  # fmt: skip
+    seen.write_text(json.dumps({"88": entry}))
+    early, kernel = collect.collect(host(tmp_path / "host"), said, seen)["events"]
+    assert (early["actor"], early["hard"], early["pid"]) == ("earlyoom", True, 88)
+    assert early["group"] == {k: entry[k] for k in ("kind", "id", "name", "tags")}
+    assert (kernel["actor"], kernel["limit"]) == ("kernel", True)
+    assert kernel["group"]["kind"] == "lxc" and kernel["group"]["name"] == "notes-web"
+    assert "hunter2" not in json.dumps([early, kernel])
+
+
+def test_a_number_that_was_reused_is_not_taken_for_what_was_seen(tmp_path: Path) -> None:
+    def said(argv: list[str]) -> str | None:
+        if "_SYSTEMD_UNIT=earlyoom.service" in argv:
+            return journal(EARLY.format("SIGTERM", 88))
+        return "" if "_TRANSPORT=kernel" in argv else run(argv)
+
+    seen = tmp_path / "seen.json"
+    seen.write_text(json.dumps({"88": {"start": 1798470500, "at": 1798470600, "kind": "vm",
+                                       "id": "1", "name": "new", "tags": []}}))  # fmt: skip
+    (event,) = collect.collect(host(tmp_path / "host"), said, seen)["events"]
+    assert event["group"] is None and event["name"] == "python3"
