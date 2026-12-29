@@ -76,6 +76,7 @@ from opstend.api import (
     setup_restore,
     subscriptions_api,
     token_settings,
+    unchanged,
     update_reviews_api,
     validation,
     vulnerability_api,
@@ -1680,26 +1681,42 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     # -- security and updates -------------------------------------------
 
-    @app.get("/api/security")
-    async def security_view(_: Session = Depends(viewer)) -> dict[str, Any]:
+    @app.get("/api/security", response_model=dict[str, Any])
+    async def security_view(
+        request: Request, response: Response, s: Session = Depends(viewer)
+    ) -> Any:
         """Findings (vulnerabilities and hardening), most severe and most likely exploited
         first. `resolved`: findings a later scan no longer found, kept for 30 days with
         `resolved_at`. `source`: where the vulnerability data of the last scan came from
         and how old it was; while there is none, since when (`unreachable_since`) and why
         (`problem`). `names`: what each target of a finding is called (application, host,
         service); a target without a name no longer exists.
+
+        The answer has an `ETag`; asked again with it in `If-None-Match` while nothing in
+        it has changed, it is `304 Not Modified` without a body (RFC 9110).
         """
         f = rt.fleet()
-        order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-        findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
-        resolved = f.resolved_findings()
-        return {
-            "findings": dump(findings),
+        revision = rt.store.revision("finding")  # before the findings are read
+        rest = {
             "network": [insight(i) for i in f.insights if i.code == "segmentation-open"],
             "source": security_scan.shown(rt.store),
-            "resolved": dump(resolved),
-            "names": security_names.names(f, [x.target for x in findings + resolved]),
+            "names": security_names.names(f, sorted(f.finding_targets())),
         }
+        tag = unchanged.tag(s.user, s.role, revision, f.same, rest)
+        # `no-cache`: a kept answer is used only after the server, which wants the
+        # session first, said it still holds.
+        headers = {
+            "ETag": tag,
+            "Cache-Control": "private, no-cache",
+            "Vary": "Accept-Language",  # `Compressed` adds `Accept-Encoding`
+        }
+        if unchanged.holds(request.headers.get("if-none-match"), tag):
+            headers["Vary"] = "Accept-Encoding, Accept-Language"  # as the full answer says
+            return Response(status_code=304, headers=headers)
+        response.headers.update(headers)
+        order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        findings = sorted(f.findings(), key=lambda x: (order[x.severity], -(x.epss or 0)))
+        return {**rest, "findings": dump(findings), "resolved": dump(f.resolved_findings())}
 
     @app.post("/api/security/findings/{finding_id}/fix", tags=["Security"])
     async def fix_finding(
@@ -2814,5 +2831,6 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
 
     deprecation.flag_in_openapi(app)
     # Outermost: behind a public entry, the person's own address for everything below.
+    app.add_middleware(unchanged.Compressed, paths={"/api/security", "/api/jobs"})
     app.add_middleware(ForwardedFor, entries=lambda: entry_service.tunnel_addresses(rt.store))
     return app
