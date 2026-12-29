@@ -64,6 +64,9 @@ async def keep(
             event["class"] = classes.class_of(group, fleet) if group else None
             if group:
                 event["of"] = {k: group.get(k) for k in ("kind", "id", "name")}
+                marks = [t for t in group.get("tags") or [] if str(t).startswith("wl-")]
+                if marks:
+                    event["of"]["app"] = str(marks[0])[3:]
         kept = sorted([*new, *before], key=lambda e: -e["at"])
         kept = [e for e in kept if e["at"] > now - FOR][:MOST]
         record(
@@ -72,6 +75,19 @@ async def keep(
         )  # fmt: skip
         data = {"id": host_id, "events": kept}
         await write({"op": "put", "kind": KIND, "id": host_id, "data": data})
+
+
+def of_workload(store: Any, doc: dict[str, Any], now: float) -> dict[str, Any] | None:
+    """The last time something of this application was ended, in the past week."""
+    names = {f"{doc['id']}-{s['name']}" for s in doc.get("services") or []}
+    found = [
+        {"at": e["at"], "host": host["id"], "limit": bool(e.get("limit"))}
+        for host in store.list(KIND)
+        for e in host.get("events", [])
+        if e.get("at", 0) > now - 7 * 86400 and (of := e.get("of"))
+        and (of.get("app") == doc["id"] or (of.get("kind") == "container" and of["name"] in names))
+    ]  # fmt: skip
+    return max(found, key=lambda f: f["at"], default=None)
 
 
 def messages(

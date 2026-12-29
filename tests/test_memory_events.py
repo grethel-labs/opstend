@@ -80,3 +80,20 @@ def test_the_limit_of_one_part_is_not_called_a_full_machine() -> None:
 
 def test_a_host_that_does_not_answer_changes_nothing() -> None:
     assert look(Store(), None) == [[], []]
+
+
+def test_an_application_finds_what_was_ended_of_it() -> None:
+    store = Store()
+    of = {"kind": "container", "id": "abc", "name": "notes-web", "tags": []}
+    vm = {"kind": "vm", "id": "7", "name": "x", "tags": ["wl-chat"]}
+    look(store, [event(1, NOW - 100, group=of), event(2, NOW - 50, group=vm)])
+    doc = {"id": "notes", "services": [{"name": "web"}]}
+    assert events.of_workload(store, doc, NOW) == {
+        "at": NOW - 100,
+        "host": "linux:a",
+        "limit": False,
+    }
+    assert events.of_workload(store, {"id": "chat"}, NOW) == {
+        "at": NOW - 50, "host": "linux:a", "limit": False}  # fmt: skip
+    assert events.of_workload(store, {"id": "other"}, NOW) is None
+    assert events.of_workload(store, doc, NOW + 8 * 86400) is None

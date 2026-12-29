@@ -1,4 +1,22 @@
 {
+ "Ended at its own memory limit on {host}, {time}.": {
+  "de": "An der eigenen Speichergrenze beendet auf {host}, {time}.",
+  "es": "Terminado en su propio límite de memoria en {host}, {time}.",
+  "fr": "Arrêté à sa propre limite de mémoire sur {host}, {time}.",
+  "it": "Terminato al proprio limite di memoria su {host}, {time}."
+ },
+ "Ended on {host} because the machine was out of memory, {time}.": {
+  "de": "Auf {host} beendet, weil die Maschine keinen Speicher mehr hatte, {time}.",
+  "es": "Terminado en {host} porque la máquina se quedó sin memoria, {time}.",
+  "fr": "Arrêté sur {host} parce que la machine n’avait plus de mémoire, {time}.",
+  "it": "Terminato su {host} perché la macchina aveva esaurito la memoria, {time}."
+ },
+ "Look at the memory of {host}": {
+  "de": "Den Speicher von {host} ansehen",
+  "es": "Ver la memoria de {host}",
+  "fr": "Voir la mémoire de {host}",
+  "it": "Guardare la memoria di {host}"
+ },
  "{count} process was ended for lack of memory on {host}": {
   "de": "Auf {host} wurde {count} Prozess wegen Speichermangel beendet",
   "es": "En {host} se terminó {count} proceso por falta de memoria",
