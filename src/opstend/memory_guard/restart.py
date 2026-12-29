@@ -128,7 +128,12 @@ def reserve_mb(store: Store, host_id: str) -> int:
 async def measure(runner: Any) -> tuple[int | None, dict[str, Any]]:
     """(memory available on the host in MB, what each guest is set to); unknown is None."""
     try:
-        done = await runner.run(FACTS, check=False, timeout=45)
+        try:
+            done = await runner.run([*FACTS, "--quick"], check=False, timeout=15)
+        except PermissionError:  # an agent of an earlier version
+            done = None
+        if done is None or done.code != 0:  # an earlier version answers only in full
+            done = await runner.run(FACTS, check=False, timeout=45)
         said = json.loads(done.stdout)
         return said["memory"]["available_mb"], dict(said.get("configured") or {})
     except (PermissionError, RuntimeError, OSError, ValueError, KeyError, TypeError):
@@ -279,9 +284,19 @@ async def check(runner: Any, params: dict[str, Any], reserve: int, native: str) 
                 "Start it all the same from the job if you want to."
             )
         )
-    need = int(params.get("fits") or 0)
+    need = int(params.get("fits") or 0) or None
     if native:  # as the guest is set now
-        need = _need({"kind": "guest", "native": native}, configured) or 0
+        need = _need({"kind": "guest", "native": native}, configured)
+    if need is None and free < reserve:
+        raise Untouched(
+            tr(
+                "Nothing was started: {free} GB of memory are free and {reserve} GB should "
+                "stay free; how much it takes is not known.",
+                free=_gb(free),
+                reserve=_gb(reserve),
+            )
+        )
+    need = need or 0
     if free < need + reserve:
         raise Untouched(
             tr(

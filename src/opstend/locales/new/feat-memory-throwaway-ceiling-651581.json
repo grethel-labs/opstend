@@ -1,0 +1,8 @@
+{
+ "Nothing was started: {free} GB of memory are free and {reserve} GB should stay free; how much it takes is not known.": {
+  "de": "Nichts wurde gestartet: {free} GB Arbeitsspeicher sind frei und {reserve} GB sollen frei bleiben; wie viel es braucht, ist nicht bekannt.",
+  "es": "No se ha iniciado nada: hay {free} GB de memoria libres y deben quedar {reserve} GB libres; no se sabe cuánto necesita.",
+  "fr": "Rien n’a été démarré : {free} Go de mémoire sont libres et {reserve} Go doivent le rester ; on ignore combien il en faut.",
+  "it": "Non è stato avviato nulla: sono liberi {free} GB di memoria e {reserve} GB devono restare liberi; non si sa quanta ne serve."
+ }
+}

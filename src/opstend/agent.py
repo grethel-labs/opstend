@@ -156,6 +156,7 @@ def check(argv: list[str]) -> None:
     if prog == "opstend" and argv[1:] in (
         ["memory-guard-apply", "--inspect"],  # both read only
         ["memory-facts", "--events"],
+        ["memory-facts", "--quick"],
     ):
         return
     if prog == "opstend" and argv[1:3] == ["proxmox-token", "--prune"]:

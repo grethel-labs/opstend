@@ -151,7 +151,8 @@ def test_the_offered_start_looks_again(free: int, native: str, fits: int, starts
     try:
         asyncio.run(restart.check(runner, {"fits": fits}, 2048, native))
     except Untouched as exc:
-        assert not starts and "missing" in str(exc)
+        said = "missing" if native or fits else "how much it takes is not known"
+        assert not starts and said in str(exc)
     else:
         assert starts
 
@@ -159,6 +160,47 @@ def test_the_offered_start_looks_again(free: int, native: str, fits: int, starts
 def test_without_a_measure_the_offered_start_does_not_start() -> None:
     with pytest.raises(Untouched):
         asyncio.run(restart.check(None, {"fits": 0}, 2048, ""))
+
+
+@pytest.mark.parametrize(
+    ("native", "fits", "configured"),
+    [("vm/100", 0, {}), ("vm/100", 0, {"vm/100": {"mb": 4096, "balloon": True}}), ("", 0, {})],
+)
+def test_a_need_nobody_knows_is_not_called_zero(
+    native: str, fits: int, configured: dict[str, Any]
+) -> None:
+    with pytest.raises(Untouched) as refused:
+        asyncio.run(restart.check(facts(1000, **configured), {"fits": fits}, 2048, native))
+    assert "not known" in str(refused.value)
+    assert "takes 0" not in str(refused.value)
+
+
+@pytest.mark.parametrize("older", ["refused", "failed"])
+def test_the_measure_asks_for_little_and_falls_back_for_an_older_version(older: str) -> None:
+    asked: list[list[str]] = []
+    said = {"memory": {"available_mb": 5000}, "configured": {}}
+
+    async def run(argv: list[str], **_: object) -> SimpleNamespace:
+        asked.append(argv[1:])
+        if "--quick" not in argv:
+            return SimpleNamespace(code=0, stdout=json.dumps(said))
+        if older == "refused":
+            raise PermissionError("opstend is not allowed through the agent")
+        return SimpleNamespace(code=2, stdout="")
+
+    assert asyncio.run(restart.measure(SimpleNamespace(run=run))) == (5000, {})
+    assert asked == [["memory-facts", "--quick"], ["memory-facts"]]
+
+
+def test_a_host_that_does_not_answer_in_time_is_not_asked_twice() -> None:
+    asked: list[list[str]] = []
+
+    async def run(argv: list[str], **_: object) -> SimpleNamespace:
+        asked.append(argv[1:])
+        raise RuntimeError("timed out")
+
+    assert asyncio.run(restart.measure(SimpleNamespace(run=run))) == (None, {})
+    assert asked == [["memory-facts", "--quick"]]
 
 
 def test_start_all_the_same_is_a_job_of_its_own_for_that_one_start() -> None:

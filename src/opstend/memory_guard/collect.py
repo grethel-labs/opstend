@@ -359,6 +359,11 @@ def events(
     return {"format": 1, "events": _events(root, run, seen or root / SEEN, since, MOST_NEW)}
 
 
+def quick(root: Path = Path("/")) -> dict[str, Any]:
+    """What a start needs to know: reads no process and no journal."""
+    return {"format": 1, "memory": _memory(root), "configured": _configured(root)}
+
+
 def collect(root: Path = Path("/"), run: Run = _run, seen: Path | None = None) -> dict[str, Any]:
     processes, names = _processes(root)
     containers = _containers(run)
@@ -380,7 +385,10 @@ def collect(root: Path = Path("/"), run: Run = _run, seen: Path | None = None) -
     }
 
 
-def cli(only_events: bool = False) -> int:
+def cli(only_events: bool = False, only_quick: bool = False) -> int:
+    if only_quick:
+        print(json.dumps(quick()))
+        return 0
     if not only_events:
         print(json.dumps(collect()))
         return 0

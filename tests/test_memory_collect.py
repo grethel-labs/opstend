@@ -310,3 +310,13 @@ def test_what_each_guest_is_set_to_is_told(tmp_path: Path) -> None:
         "vm/101": {"mb": 8192, "balloon": True},
         "lxc/200": {"mb": None, "balloon": False},
     }
+
+
+def test_the_quick_measure_reads_no_process_and_no_journal(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    full = collect.collect(root, run)
+    quick = collect.quick(root)
+    assert quick == {"format": 1, "memory": full["memory"], "configured": full["configured"]}
+    check(["opstend", "memory-facts", "--quick"])
+    with pytest.raises(PermissionError):
+        check(["opstend", "memory-facts", "--quick", "--events"])
