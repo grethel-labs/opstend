@@ -2044,7 +2044,7 @@ def test_a_command_that_takes_too_long_is_ended_in_its_container(host: Host, mod
 
 def test_a_command_that_prints_much_is_not_ended_for_it():
     most = 4 * g.EXEC_MAX_OUTPUT
-    code = "import sys\nsys.stdout.write('x' * %d)\nsys.exit(3)" % (most + 100_000)
+    code = f"import sys\nsys.stdout.write('x' * {most + 100_000})\nsys.exit(3)"
     out = g._run_command([sys.executable, "-c", code], None, 60, "OPSTEND_COMMAND=none")
     assert (out.code, len(out.out), out.timed_out) == (3, most, False)
 
