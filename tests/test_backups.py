@@ -2733,7 +2733,7 @@ async def test_a_nightly_backup_without_room_is_told_once(monkeypatch):
 async def test_the_preview_of_a_backup_says_that_it_will_not_fit():
     _store, ops = sized([], free=4 * 10**9)
     ahead = await ops.room_preview("notes")
-    assert ahead.startswith("This will end without stopping") and "at least 6 GB" in ahead
+    assert ahead.startswith("As things are now") and "at least 6 GB" in ahead
     assert "was not" not in ahead, "nothing has happened yet"
     german = i18n.render(ahead.meta(), "de")
     assert "{" not in german and "6 GB" in german

@@ -1,15 +1,15 @@
 {
+ "As things are now, this would end without stopping {name}: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there first.": {
+  "de": "So wie es jetzt ist, würde das abbrechen, ohne {name} anzuhalten: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort zuerst mindestens {missing} Platz.",
+  "es": "Tal como están las cosas, esto terminaría sin detener {name}: {host} tiene {free} libres para copias de seguridad y solo la copia necesita {need}. Libera allí primero al menos {missing}.",
+  "fr": "En l'état actuel, ceci s'arrêterait sans arrêter {name} : {host} a {free} libres pour les sauvegardes et la copie seule demande {need}. Libérez-y d'abord au moins {missing}.",
+  "it": "Allo stato attuale, questo terminerebbe senza fermare {name}: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Libera lì prima almeno {missing}."
+ },
  "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.": {
   "de": "Der Platz auf {host} reicht für dieses Backup vielleicht nicht: Es braucht etwa {need}, frei sind {free}.",
   "es": "El espacio en {host} puede no bastar para esta copia: necesita unos {need} y hay {free} libres.",
   "fr": "La place sur {host} sera peut-être insuffisante pour cette sauvegarde : il faut environ {need}, {free} sont libres.",
   "it": "Lo spazio su {host} potrebbe non bastare per questo backup: ne servono circa {need}, liberi {free}."
- },
- "This will end without stopping {name}: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there first.": {
-  "de": "Das wird abbrechen, ohne {name} anzuhalten: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort zuerst mindestens {missing} Platz.",
-  "es": "Esto terminará sin detener {name}: {host} tiene {free} libres para copias de seguridad y solo la copia necesita {need}. Libera allí primero al menos {missing}.",
-  "fr": "Ceci s'arrêtera sans arrêter {name} : {host} a {free} libres pour les sauvegardes et la copie seule demande {need}. Libérez-y d'abord au moins {missing}.",
-  "it": "Questo terminerà senza fermare {name}: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Libera lì prima almeno {missing}."
  },
  "{name} answers again. The copy goes on.": {
   "de": "{name} antwortet wieder. Die Kopie läuft weiter.",

@@ -218,7 +218,8 @@ def no_room_text(w: Workload, fit: backup_room.Room, host: str) -> str:
 def no_room_ahead_text(w: Workload, fit: backup_room.Room, host: str) -> str:
     """The same, before anything has been asked for."""
     return tr(
-        "This will end without stopping {name}: {host} has {free} free for backups and the "
+        "As things are now, this would end without stopping {name}: {host} has {free} free "
+        "for backups and the "
         "copy alone needs {need}. Free at least {missing} there first.",
         name=w.name,
         host=host,
