@@ -421,6 +421,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="measure a volume and the free space beside another (JSON on stdin, root)",
     )
     sub.add_parser(
+        "storage-mounts",
+        help="say whether the file systems of the volumes are mounted (reads only, root)",
+    )
+    sub.add_parser(
         "volume-owner",
         help="give a volume's files to the user range of its container (JSON on stdin, root)",
     )
@@ -781,6 +785,10 @@ def main(argv: list[str] | None = None) -> int:
         from opstend.workloads import transfer
 
         return transfer.cli_room()
+    if args.command == "storage-mounts":
+        from opstend.workloads import storage_mounts
+
+        return storage_mounts.cli()
     if args.command == "volume-owner":
         from opstend.workloads import volume_owner
 

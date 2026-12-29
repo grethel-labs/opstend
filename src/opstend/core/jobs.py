@@ -130,7 +130,8 @@ PERSON = "approved_by_a_person"
 PERSON_WITH = {
     "opstend.self_update": "interrupt",  # it ends other people's jobs (#839)
     "host.reboot": "anyway",  # it cuts off what still works on the computer (#972)
-    "workload.deploy": "replaces_vm",  # it deletes a virtual machine (#966)
+    # It deletes a virtual machine (#966), or gives up on data that is gone (#1121).
+    "workload.deploy": ("replaces_vm", "empty"),
     "host.memory_guard": "on",  # it changes what a machine ends first (#568)
 }
 
@@ -144,8 +145,9 @@ def _waits_for_a_person(step: Step, store: Store | None = None) -> bool:
 
         if hostpower.needs_a_person(store, str(step.params.get("host"))):
             return True
-    name = PERSON_WITH.get(step.action)
-    return name is not None and bool(step.params.get(name))
+    names = PERSON_WITH.get(step.action, ())
+    names = (names,) if isinstance(names, str) else names
+    return any(step.params.get(name) for name in names)
 
 
 def _left(name: str, finished: builtins.list[tuple[datetime, bool | None]]) -> str:

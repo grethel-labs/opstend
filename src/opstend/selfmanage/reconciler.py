@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from opstend import ssh_keys
+from opstend import i18n, ssh_keys
 from opstend.builder.causes import Cause
 from opstend.core.jobs import PERSON, Engine, Job, JobError, JobState, Step
 from opstend.core.models import (
@@ -62,6 +62,7 @@ from opstend.selfmanage.proposal import Proposal
 from opstend.updates import host_mode
 from opstend.updates.host_way_back import Way
 from opstend.updates.host_way_back import steps as update_steps
+from opstend.workloads import gone_data
 from opstend.workloads.locations import Location
 from opstend.workloads.models import WorkloadState
 from opstend.workloads.plan import RUNNING_STATES
@@ -267,10 +268,15 @@ class Reconciler:
             last = next((j for j in self.engine.list() if j.target == target), None)
         except Exception:  # only an addition to the text
             return failed
-        error = next((s.error for s in last.steps if s.error), None) if last else None
+        failed_step = next((s for s in last.steps if s.error), None) if last else None
+        error = failed_step.stored_text("error") if failed_step else None
         if not error or last is None or last.state != JobState.FAILED:
             return failed
-        return tr("{failed}. The last repair: {error}", failed=failed, error=str(error).rstrip("."))
+        return tr(
+            "{failed}. The last repair: {error}",
+            failed=failed,
+            error=error if isinstance(error, i18n.I18nStr) else error.rstrip("."),
+        )
 
     def _at_once(self) -> bool:
         timing = self.governor.policy.security_updates.timing
@@ -541,6 +547,7 @@ class Reconciler:
         now = now or datetime.now(UTC)
         out: list[Proposal] = []
         out += self._firewall_left(obs)
+        gone = {f"wl-{w['id']}" for w in obs.workloads if w.get("data_gone")}
         for svc in obs.services:
             history = obs.probes.get(svc.id, [])
             recent = history[-self.failures :]
@@ -548,6 +555,7 @@ class Reconciler:
                 len(recent) == self.failures
                 and all(r == ProbeResult.UNHEALTHY for r in recent)
                 and not (svc.workload_id and restarts.held(svc, now))
+                and svc.id not in gone  # nothing starts it without its data
             ):
                 out.append(
                     Proposal(
@@ -829,6 +837,7 @@ class Reconciler:
             if p.target.removeprefix("workload/") not in unchecked
             or all(step.action != "workload.update" for step in p.steps)
         ]  # fmt: skip
+        out += gone_data.proposals(obs.workloads, obs.name)
         # The setting for security updates decides which of them run at once.
         out += service_uses.propose(obs.rewires, obs.name)
         for kept in obs.relocations_due:

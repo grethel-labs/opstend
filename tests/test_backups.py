@@ -120,7 +120,8 @@ class Machine:
         text = " ".join(argv[:2] if argv[0] != "podman" else argv)
         self.log.append(f"{self.name}: {text}")
         if self.fail and self.fail in text:
-            return Result(argv, 125, "", "boom")
+            # Podman answers 1 for "no such volume"; other codes are its own failures.
+            return Result(argv, 1 if "volume exists" in text else 125, "", "boom")
         if "stop" in argv[:2]:
             self.up = False
         if "start" in argv[:2]:

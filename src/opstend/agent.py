@@ -74,6 +74,7 @@ OPSTEND_COMMANDS = (
     "backup-delete",
     "backup-store",
     "volume-room",
+    "storage-mounts",  # reads only: are the disks of the volumes mounted
     "volume-owner",
     "offsite",
     "build-source",

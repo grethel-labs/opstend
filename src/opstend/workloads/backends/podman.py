@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opstend.adapters.runner import CommandError
 from opstend.core import inflight
 from opstend.i18n import tr
 from opstend.workloads import plan as podman_plans
@@ -238,7 +239,10 @@ class PodmanBackend:
         return [line.rpartition("@")[2] for line in result.stdout.split() if "@sha256:" in line]
 
     async def volume_exists(self, runner: Runner, name: str) -> bool:
-        found = await runner.run(["podman", "volume", "exists", name], check=False)
+        argv = ["podman", "volume", "exists", name]
+        found = await runner.run(argv, check=False)
+        if found.code not in (0, 1):  # 1 says "no"; anything else is Podman failing
+            raise CommandError(argv, found.code, found.stderr)
         return found.code == 0
 
     async def volume_application(self, runner: Runner, name: str) -> str:
