@@ -36,6 +36,7 @@ class Machine:
         self.on = {THEIRS}
         self.left = 10_000  # steps until the crash
         self.fails: str = ""
+        self.values = 300  # what their script writes
 
     def step(self) -> None:
         self.left -= 1
@@ -68,7 +69,7 @@ class Machine:
         if verb == "enable" or (verb == "start" and name.endswith(".timer")):
             self.on.add(name)
         if verb == "start" and name.endswith(".service"):
-            self.set(300)  # their script
+            self.set(self.values)  # their script
         return ""
 
     def write(self, path: Path, text: str) -> None:
@@ -179,3 +180,13 @@ def test_their_files_changed_since_are_switched_on_all_the_same(tmp_path: Path) 
     machine.on_()
     (machine.root / "etc/priorities.conf").write_text("changed by a package\n")
     assert machine.off() == {"refused": ""} and machine.on == {THEIRS}
+
+
+def test_a_value_their_script_also_wants_is_not_taken_back(tmp_path: Path) -> None:
+    # Seen live: at the switch a process was new (0), ours and theirs want the same, and
+    # the way back ended with 0.
+    machine = Machine(tmp_path)
+    machine.set(0)
+    machine.values = 400
+    machine.on_()
+    assert machine.off() == {"refused": ""} and machine.adj() == 400
