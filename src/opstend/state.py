@@ -98,6 +98,15 @@ class Fleet:
             if f.resolved_at is None
         ]
 
+    def findings_to_count(self) -> list[Finding]:
+        """`findings()` without copies, for counting and looking up only: the objects are
+        the ones the store remembers. Never change one, and never pass one on."""
+        return [
+            self._retarget(f)
+            for f in self.store.remembered_never_change("finding", Finding)
+            if f.resolved_at is None
+        ]
+
     def _retarget(self, f: Finding) -> Finding:
         return (
             f.model_copy(update={"target": self.host_id(f.target)}) if f.target in self.same else f
@@ -118,7 +127,7 @@ class Fleet:
         # A Proxmox node that is a Linux host as well: its packages count once, where
         # OpsTend installs them (the agent's list).
         found = [u for u in self._all("update", Update) if u.target not in self.same]
-        host_security.mark(self.store, found, self.store.list("host"), self.findings())
+        host_security.mark(self.store, found, self.store.list("host"), self.findings_to_count())
         return found + releases.offers(self.store.meta(releases.META), self.nodes())
 
     def tunnels(self) -> list[Tunnel]:

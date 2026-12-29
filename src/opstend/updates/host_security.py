@@ -159,13 +159,16 @@ def mark(store: Any, updates: list[Update], hosts: Iterable[Any], findings: list
     say it, from the vulnerability data. Nothing is marked where the data is unknown."""
     by_id = {(h["id"] if isinstance(h, dict) else h.id): h for h in hosts}
     known: dict[str, bool] = {}
+    of_host: dict[str, list[Finding]] = {}  # each update looks at its own machine's only
+    for f in findings:
+        of_host.setdefault(f.target, []).append(f)
     for u in updates:
         host = by_id.get(u.target)
         if u.kind != "package" or host is None or source_of(host) != DATA:
             continue
         if u.target not in known:
             known[u.target] = not problem(store, host)
-        u.security = known[u.target] and fixes(manager_of(host), u, findings)
+        u.security = known[u.target] and fixes(manager_of(host), u, of_host.get(u.target, []))
 
 
 def picker(store: Any, host: Any) -> Callable[[list[dict[str, Any]]], list[str]]:

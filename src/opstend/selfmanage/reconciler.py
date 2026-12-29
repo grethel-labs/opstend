@@ -881,9 +881,7 @@ class Reconciler:
         out += system_services.propose(obs.system_services)
         out += obs.own_update
         if any(w.get("cut_off") for w in obs.workloads):
-            marked = any(d.get("cut_off") for d in obs.workloads)
-            jobs = self.engine.list() if marked else []
-            out += resume.propose(obs.workloads, jobs, obs.nodes, now, obs.name)
+            out += resume.propose(obs.workloads, self.engine.list(), obs.nodes, now, obs.name)
         if obs.vulnerability_gap:
             out = self._without_data(out, obs.vulnerability_gap)
         return out

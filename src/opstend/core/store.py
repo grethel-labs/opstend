@@ -75,6 +75,17 @@ _INDEXED = {
 }
 
 
+def _sharing_texts[M: BaseModel](models: list[M]) -> list[M]:
+    """`models`, with equal texts held once: many findings say the same words."""
+    texts: dict[str, str] = {}
+    for model in models:
+        held = model.__dict__
+        for name, value in held.items():
+            if type(value) is str:
+                held[name] = texts.setdefault(value, value)
+    return models
+
+
 class Store:
     def __init__(self, path: str | Path = ":memory:") -> None:
         self._path = str(path)
@@ -149,15 +160,21 @@ class Store:
         """`list(kind)` read as `model`, parsed once and remembered until a document of
         this kind changes, here or through another connection. Every call gets objects of
         its own, so that nothing a caller does to them is seen by the next one."""
+        return [_own(m) for m in self.remembered_never_change(kind, model)]
+
+    def remembered_never_change[M: BaseModel](self, kind: str, model: type[M]) -> builtins.list[M]:
+        """The remembered objects of `models` themselves, without the cost of a copy. They
+        are shared by everyone who asks: only read and count them, never change one and
+        never hand one on. Anything else asks `models`."""
         with self._lock:
             other = self._db.execute("PRAGMA data_version").fetchone()[0]
             now = (int(other), self._changes[kind])
             kept = self._parsed.get((kind, model))
             docs = None if kept and kept[0] == now else self.list(kind)
         if kept is None or docs is not None:
-            kept = (now, [model.model_validate(d) for d in docs or []])
+            kept = (now, _sharing_texts([model.model_validate(d) for d in docs or []]))
             self._parsed[kind, model] = kept
-        return [_own(cast("M", m)) for m in kept[1]]
+        return [cast("M", m) for m in kept[1]]
 
     def where_in(
         self, kind: str, field: str, values: Sequence[str]
