@@ -3,9 +3,9 @@
 Every operation the controller does on an application's units (its containers today)
 goes through a `Backend`: creating and removing them, starting and stopping, reading
 their state and logs, checks from inside the application's network, one-off commands
-and consoles. Podman is the first and, for now, only backend (`podman.PodmanBackend`);
-`backend_for` picks it. Root-side preparation on a host (`hostprep`, `isolation`,
-`ingress`, `transfer`) is still Podman's alone.
+and consoles. `RUNTIMES` names the four backends (Podman, Proxmox containers, VMs on Proxmox
+and on libvirt) and `backend_for` picks one. Root-side preparation on a host (`hostprep`,
+`isolation`, `ingress`, `transfer`) is still Podman's alone.
 """
 
 from __future__ import annotations

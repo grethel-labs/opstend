@@ -12,6 +12,10 @@
 Security in detail: [Security](security.md).
 What is verified: [ROADMAP.md](https://github.com/grethel-labs/opstend/blob/main/ROADMAP.md).
 
+Where the code itself is going (layers, contracts, stages): [the inner
+architecture](design-code-architecture.md). Its rules are checked by
+`tests/test_architecture.py`.
+
 ## One node
 
 Each machine runs two processes:
@@ -81,14 +85,20 @@ Everything the controller does with an application's units goes through one inte
 outbound proxy first), stop, restart and change their restart policy, read their state
 and logs, check ports and run health checks from inside the application's network, run
 one-off commands, open consoles, and look at secrets, volumes, user ID mappings and image
-digests. `backend_for(workload, host)` picks the backend. Podman (`backends/podman.py`)
-is the only one so far: it owns every Podman argument list for applications, and
-`plan.py` builds its create and remove plans. A test (`tests/test_backend_boundary.py`)
-keeps new Podman argument lists out of the other modules.
+digests. `backend_for(workload, host)` picks the backend. There are four: Podman, Proxmox
+containers, Proxmox VMs and libvirt VMs.
 
-Planned backends are Proxmox LXC containers made from OCI images. The two VM backends
-(`Kind.VM`) exist: `proxmox_vm` (Proxmox QEMU) and `libvirt_vm` (libvirt/KVM on a plain
-Linux host; a host without KVM offers containers only). An application of a VM runtime has
+Podman (`backends/podman.py`) is the default. It owns every Podman argument list for
+applications, and `plan.py` builds its create and remove plans. A test
+(`tests/test_backend_boundary.py`) keeps new Podman argument lists out of the other modules.
+
+`proxmox_lxc` runs each service of an application as a Proxmox container made from its OCI
+image. The controller sends the plan to the root command `opstend lxc-guest` on the server
+(`proxmox/lxc_guest.py`), and the firewall rules of the containers are set through the
+Proxmox API.
+
+The two VM backends (`Kind.VM`) are `proxmox_vm` (Proxmox QEMU) and `libvirt_vm`
+(libvirt/KVM on a plain Linux host; a host without KVM offers containers only). An application of a VM runtime has
 a guest of its own: a Debian 13 VM from a pinned cloud image (checked against the checksum
 Debian publishes; a mismatch is refused), small by default and adjustable, with the
 application's data on a second disk so that snapshots and backups hold it. cloud-init
