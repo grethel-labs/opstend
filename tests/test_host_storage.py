@@ -243,3 +243,21 @@ def test_an_unmounted_filesystem_over_two_disks_is_one_block():
     nodes = look(host, "", pve=False)["nodes"]
     files = [n for n in nodes if n["kind"] == "filesystem"]
     assert sorted(len(n["on"]) for n in files) == [1, 2]
+
+
+def test_a_clone_with_the_same_uuid_is_a_filesystem_of_its_own():
+    """Only btrfs joins devices: a cloned disk or a snapshot of ext4 or xfs keeps the UUID."""
+    host = Host(
+        {
+            "lsblk": lsblk(
+                dev("sdb", size=G, fstype="ext4", number="8:16") | {"uuid": "c0ffee"},
+                dev("sdc", size=G, fstype="ext4", number="8:32") | {"uuid": "c0ffee"},
+            ),
+            "stat -f": stat_f(G, G // 2, G // 2),
+        }
+    )
+    mounts = "66 29 8:16 / /mnt/one rw,relatime shared:229 - ext4 /dev/sdb rw\n"
+    nodes = look(host, mounts, pve=False)["nodes"]
+    ids = {n["name"]: n["id"] for n in nodes if n["kind"] == "disk"}
+    files = [n for n in nodes if n["kind"] == "filesystem"]
+    assert [n["on"] for n in files] == [[ids["sdb"]], [ids["sdc"]]]

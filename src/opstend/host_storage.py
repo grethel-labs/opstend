@@ -320,9 +320,11 @@ def _filesystems(
             kinds[key] = kind
 
     def lying_on(number: str) -> tuple[list[int], set[str]]:
-        """The blocks a filesystem on this device lies on, several devices with one
-        UUID being one filesystem, and the numbers of those devices."""
-        uuid = (holds.get(number) or {}).get("uuid")
+        """The blocks a filesystem on this device lies on, and the numbers of its
+        devices. Only btrfs spans devices under one UUID: a clone or a snapshot of
+        another filesystem keeps the UUID and is still its own."""
+        entry = holds.get(number) or {}
+        uuid = entry.get("uuid") if entry.get("fstype") == "btrfs" else None
         all_of = {n for n, e in holds.items() if uuid and e.get("uuid") == uuid} or {number}
         return sorted(devices[n] for n in all_of if n in devices), all_of
 
