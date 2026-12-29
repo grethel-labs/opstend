@@ -15,11 +15,13 @@ model to treat these blocks as data only.
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
 import shlex
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
@@ -35,11 +37,13 @@ from opstend.core.models import Severity
 from opstend.i18n import tr, trn
 from opstend.network.graph import explain
 from opstend.state import Fleet
+from opstend.zorec import answering
 from opstend.zorec.commands import Kind, classify, decide
 from opstend.zorec.page import OUTLINE, Page, Refused
 from opstend.zorec.providers import (
     Provider,
     ProviderError,
+    Reply,
     ToolProvider,
     ToolSpec,
     ToolsUnsupported,
@@ -186,6 +190,7 @@ TOOL_RUN_RULE = """- Prefer typed tools. If a command is needed, use propose_com
   managed host or application container with its exact inventory ID. {change} While you
   wait for output, say in one sentence what you check and give no verdict yet."""
 
+DU_RULE = '- In German, address the person with "du", never with "Sie".'
 ROUNDS = 8  # how often a model may ask for tools in one answer
 TOOLS_FROM_TOKENS = 16_000  # smaller windows have no room for tools and their results
 # Models that turned out not to call tools, so that they are not asked again and again.
@@ -304,6 +309,33 @@ def path_diagram(src: str, dst: str, steps: list[str], reachable: bool, known: b
 
 
 NAV_COMMAND = re.compile(r"^" + _any("navigate") + r"\s+(.+)$")
+_NAV_FILLER = frozenset(w for words in WORDS["nav_filler"].values() for w in words)
+
+
+def nav_target(question: str, bare: bool = True) -> tuple[str, str] | None:
+    """The page an "open …" names, as (route, label). `bare`: only when the sentence is
+    nothing but that order; a sentence that says more is a question to answer."""
+    nav = NAV_COMMAND.match(question.lower())
+    if not nav:
+        return None
+    wanted = nav.group(2).strip(" ?.!")
+    for pattern, route, label in NAV_TARGETS:
+        found = pattern.search(wanted)
+        if not found:
+            continue
+        if bare:
+            start, end = found.span()
+            while start and wanted[start - 1].isalnum():
+                start -= 1
+            while end < len(wanted) and wanted[end].isalnum():
+                end += 1
+            rest = wanted[:start] + " " + wanted[end:]
+            if set(re.findall(r"[^\W_]+", rest)) - _NAV_FILLER:
+                continue
+        return route, label
+    return None
+
+
 PARAMLESS = {"rollout.plan"}
 
 LANGUAGE_NAMES = {
@@ -718,16 +750,15 @@ class Zorec:
     def _rules(self, q: str, lang: str, mode: Mode) -> Answer | None:
         ql = q.lower()
         f = self.fleet
-        nav = NAV_COMMAND.match(ql)
-        if nav and self.can(Capability.GUIDE):
-            wanted = nav.group(2).strip(" ?.!")
-            for pattern, route, label in NAV_TARGETS:
-                if pattern.search(wanted):
-                    return Answer(
-                        tr("Here is {page}.", page=tr(label)),
-                        "rules",
-                        ui=[UiAction("navigate", route, label=tr(label))],
-                    )
+        # Without a model the rules are all there is: any page named is better than nothing.
+        for bare in (True, False) if self.provider is None else (True,):
+            if self.can(Capability.GUIDE) and (target := nav_target(ql, bare)):
+                route, label = target
+                return Answer(
+                    tr("Here is {page}.", page=tr(label)),
+                    "rules",
+                    ui=[UiAction("navigate", route, label=tr(label))],
+                )
         if re.search(_any("zorec_model"), ql):
             return self._model_in_use()
         if re.search(_any("vulnerability_data"), ql):
@@ -1051,6 +1082,7 @@ class Zorec:
         history: list[dict[str, str]],
         ruled: Answer | None,
         agent: bool = False,
+        gone: Callable[[], Awaitable[bool]] | None = None,
     ) -> Answer:
         """The model looks things up itself, with Zorec's tools over MCP."""
         found = Collected()
@@ -1097,6 +1129,8 @@ class Zorec:
         system = TOOL_SYSTEM.format(
             language=LANGUAGE_NAMES.get(lang, "English"), rules="\n".join(rules)
         )
+        if lang == "de":
+            system += "\n" + DU_RULE
         window = provider.config.context_tokens
         asked = f"{page.block()}\n\n{question}" if page else question
         messages: list[Turn] = [
@@ -1105,7 +1139,7 @@ class Zorec:
         ]
         # About a third of the window for one result, two thirds for all of them.
         per_result = max(3000, min(bridge.MAX_ANSWER, window))
-        left = window * 2
+        left = max(0, window * 2 - len(question))  # command results take their part
         used: list[str] = []
         seconds = 0.0
         failure: ProviderError | None = None
@@ -1120,9 +1154,25 @@ class Zorec:
                 ]
                 for turn in range(ROUNDS + 1):
                     reply = await provider.chat(system, messages, specs)
-                    seconds += reply.seconds
+                    if (
+                        reply.cut
+                        and reply.tool_calls
+                        and turn < ROUNDS
+                        and not (gone and await gone())
+                    ):
+                        # Never run half a call: it is asked for again, or not at all.
+                        seconds += reply.seconds
+                        messages.append({"role": "user", "content": answering.CUT_CALL})
+                        continue
+                    if reply.cut and reply.tool_calls:
+                        reply = replace(reply, tool_calls=[])
                     if reply.refused or not reply.tool_calls or turn == ROUNDS:
+                        send = functools.partial(provider.chat, system, tools=specs)
+                        reply = await answering.whole(send, messages, reply, gone)
+                        reply = await self._corrected(send, messages, reply, question, lang, gone)
+                        seconds += reply.seconds
                         break
+                    seconds += reply.seconds
                     messages.append({"role": "assistant", "content": reply.text, "reply": reply})
                     for call in reply.tool_calls:
                         failed = True
@@ -1162,7 +1212,7 @@ class Zorec:
             return Answer(
                 tr("I can't help with that question."), "model", model=reply.model, state="limit"
             )
-        text = reply.text.strip()
+        text = (answering.closed(reply.text) if reply.cut else reply.text).strip()
         if not text:
             text = (
                 tr("I looked it up but found no answer in time. Ask a narrower question.")
@@ -1173,7 +1223,7 @@ class Zorec:
             )
         blocked = any(c["decision"] == "blocked" for c in found.commands)
         return Answer(
-            text,
+            self._noted(text) if reply.cut else text,
             "model",
             ruled.links if ruled else [],
             [
@@ -1196,10 +1246,48 @@ class Zorec:
         )
 
     @staticmethod
-    def budget(provider: Provider, system: str, history: list[dict[str, str]]) -> int:
+    def _noted(text: str) -> str:
+        note = tr("This answer was cut off at the model's length limit. Ask me to go on.")
+        return f"{text}\n\n{note}" if text else str(note)
+
+    @staticmethod
+    async def _corrected(
+        send: Callable[[list[Turn]], Awaitable[Reply]],
+        messages: Sequence[Turn],
+        reply: Reply,
+        question: str,
+        lang: str,
+        gone: Callable[[], Awaitable[bool]] | None,
+    ) -> Reply:
+        """The answer asked for once more when it addresses wrongly or mixes in letters
+        of another script; the first one stays when the second is no better."""
+        wrong = answering.amiss(reply.text, question, lang)
+        if not wrong or reply.cut or reply.refused or reply.tool_calls or (gone and await gone()):
+            return reply
+        again = [
+            *messages,
+            {"role": "assistant", "content": reply.text},
+            {
+                "role": "user",
+                "content": f"Write that answer once more, unchanged in what it says: {'; '.join(wrong)}.",
+            },
+        ]
+        try:
+            better = await send(again)
+        except ProviderError:
+            return reply
+        if better.text and not better.cut and not answering.amiss(better.text, question, lang):
+            return replace(better, seconds=reply.seconds + better.seconds)
+        return reply
+
+    @staticmethod
+    def budget(
+        provider: Provider, system: str, history: list[dict[str, str]], question: str = ""
+    ) -> int:
         """Characters of fleet data that fit the model's window next to the rest."""
         cfg = provider.config
-        used = (len(system) + sum(len(m["content"]) for m in history)) // 3 + 200
+        said = len(system) + len(question) + sum(len(m["content"]) for m in history)
+        used = said // 3 + 200
         free = cfg.context_tokens - cfg.max_reply_tokens - used
         # Up to 60 % of the window for fleet data; the rest is question, history and reply.
         return max(600, min(int(cfg.context_tokens * 0.6 * 3), int(free * 3), 1_500_000))
@@ -1214,11 +1302,56 @@ class Zorec:
         history: list[dict[str, str]] | None = None,
         toolbox: Toolbox | None = None,
         agent: bool = False,
+        results: Sequence[str] = (),
+        gone: Callable[[], Awaitable[bool]] | None = None,
     ) -> Answer:
-        """`agent`: the question comes from another AI program (see `zorec.agents`)."""
-        question = question.strip()[:2000]
-        page = page or Page.read(None)
+        """`agent`: the question comes from another AI program (see `zorec.agents`).
+        `results`: what commands printed, sent back with the question as its heading.
+        `gone`: says whether the person stopped waiting. The answer is in the language
+        of the question, or of the person's last one when this one does not tell."""
+        history = history or []
         lang = lang or i18n.current.get()
+        said = [t.get("content", "") for t in history if t.get("role") == "user"]
+        if results:
+            # The heading of the results is the app's, not the person's words.
+            said = [s for s in said if not s.startswith(question)]
+        lang = answering.spoken("" if results else question, said, lang)
+        # The smallest window that may answer decides how much of the results goes along.
+        spaces = [
+            answering.room(p.config.context_tokens, p.config.max_reply_tokens)
+            for p in (self.provider, self.fallback)
+            if p is not None
+        ]
+        token = i18n.current.set(lang)
+        try:
+            answer = await self._ask(
+                answering.asked(question, results, *([min(spaces)] if spaces else [])),
+                page=page,
+                mode=mode,
+                lang=lang,
+                history=history,
+                toolbox=toolbox,
+                agent=agent,
+                gone=gone,
+            )
+            answer.text = str(answer.text)  # in this language, whoever reads it later
+        finally:
+            i18n.current.reset(token)
+        return answer
+
+    async def _ask(
+        self,
+        question: str,
+        *,
+        page: Page | None,
+        mode: Mode,
+        lang: str,
+        history: list[dict[str, str]],
+        toolbox: Toolbox | None,
+        agent: bool,
+        gone: Callable[[], Awaitable[bool]] | None,
+    ) -> Answer:
+        page = page or Page.read(None)
         if not self.can(Capability.PROPOSE):
             mode = Mode.READ
         ruled = self._rules(question, lang, mode)
@@ -1226,9 +1359,12 @@ class Zorec:
             if toolbox is not None and self.provider is not None and uses_tools(self.provider):
                 # A model that can look things up beats the rules, except for "open …",
                 # which needs no thought.
-                at_once = bool(ruled.ui) and NAV_COMMAND.match(question.lower()) is not None
+                at_once = nav_target(question) is not None
             else:
                 at_once = bool(ruled.actions or ruled.ui or not history)
+                # A question that only starts like an order is for the model.
+                if NAV_COMMAND.match(question.lower()) and nav_target(question) is None:
+                    at_once = False
             if self.provider is None or at_once:
                 return ruled
         if self.provider is None:
@@ -1254,6 +1390,8 @@ class Zorec:
             if self.can(Capability.EXECUTE) and self.run_mode != "off"
             else "",
         )
+        if lang == "de":
+            system += "\n" + DU_RULE
         if agent:
             system += "\n" + AGENT_RULE
             if toolbox is not None and toolbox.propose_only:
@@ -1265,7 +1403,7 @@ class Zorec:
             if toolbox is not None and uses_tools(provider):
                 try:
                     return await self._with_tools(
-                        provider, toolbox, question, page, mode, lang, history or [], ruled, agent
+                        provider, toolbox, question, page, mode, lang, history, ruled, agent, gone
                     )
                 except ToolsUnsupported as exc:
                     log.info("%s cannot call tools: %s", provider.model, exc)
@@ -1274,8 +1412,8 @@ class Zorec:
                     error = exc
                     continue
             window = provider.config.context_tokens
-            past = (history or [])[-(2 if window < 6000 else 8 if window < 32000 else 20) :]
-            budget = self.budget(provider, system, past)
+            past = history[-(2 if window < 6000 else 8 if window < 32000 else 20) :]
+            budget = self.budget(provider, system, past, question)
             # A small window has less room for the page, but never none for the fleet.
             shown = page.block(min(OUTLINE, budget // 3)) + "\n\n" if page else ""
             data = self.context(budget - len(shown))
@@ -1288,6 +1426,9 @@ class Zorec:
             ]
             try:
                 reply = await provider.complete(system, messages)
+                send = functools.partial(provider.complete, system)
+                reply = await answering.whole(send, messages, reply, gone)
+                reply = await self._corrected(send, messages, reply, question, lang, gone)
                 used = provider
                 break
             except ProviderError as exc:
@@ -1304,7 +1445,9 @@ class Zorec:
             return Answer(
                 tr("I can't help with that question."), "model", model=reply.model, state="limit"
             )
-        text, ui = self._parse_ui(reply.text, page, mode == Mode.EDIT)
+        text, ui = self._parse_ui(
+            answering.closed(reply.text) if reply.cut else reply.text, page, mode == Mode.EDIT
+        )
         text, commands = self._parse_run(text, mode)
         text, actions = self._parse_actions(text)
         if mode != Mode.EDIT:
@@ -1313,7 +1456,7 @@ class Zorec:
             ui = []
         blocked = any(c["decision"] == "blocked" for c in commands)
         return Answer(
-            text,
+            self._noted(text) if reply.cut else text,
             "model",
             ruled.links if ruled else [],
             actions,
@@ -1354,6 +1497,7 @@ async def console_help(
     history: list[dict[str, str]] | None = None,
     mode: str = "confirm",
     kill_switch: bool = False,
+    gone: Callable[[], Awaitable[bool]] | None = None,
 ) -> ConsoleAnswer:
     """@zorec in a console: explain output and propose commands the user confirms one by one."""
     if provider is None:
@@ -1365,18 +1509,24 @@ async def console_help(
         2000, (provider.config.context_tokens - provider.config.max_reply_tokens) * 3 - 4000
     )
     screen = output[-budget:]
+    said = [t["content"] for t in history or [] if t.get("role") == "user"]
+    lang = answering.spoken(question, said, lang)
     system = CONSOLE_SYSTEM.format(target=target, language=LANGUAGE_NAMES.get(lang, "English"))
+    if lang == "de":
+        system += "\n" + DU_RULE
     messages = [
         *(history or [])[-6:],
         {"role": "user", "content": f"<terminal>\n{screen}\n</terminal>\n\n{question[:2000]}"},
     ]
     try:
         reply = await provider.complete(system, messages)
+        send = functools.partial(provider.complete, system)
+        reply = await answering.whole(send, messages, reply, gone)
     except ProviderError as exc:
         return ConsoleAnswer(
             tr("The language model is not available right now ({exc}).", exc=exc), []
         )
-    text = reply.text
+    text = answering.closed(reply.text) if reply.cut else reply.text
     commands: list[dict[str, str]] = []
     fence = re.compile(r"```(?:commands|bash|sh|shell|console)?[ \t]*\n(.*?)```", re.S)
     for block in fence.finditer(text):
@@ -1398,4 +1548,6 @@ async def console_help(
             )
     text = fence.sub("", text)
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if reply.cut:
+        text = Zorec._noted(text)
     return ConsoleAnswer(text, commands[:8], reply.model, round(reply.seconds, 1))

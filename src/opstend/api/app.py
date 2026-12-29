@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -281,7 +281,10 @@ class Explain(BaseModel):
 
 
 class Ask(BaseModel):
-    question: str = Field(max_length=2000)
+    # Longer than a question or a result may be: what is too long is cut and said so
+    # (`zorec.answering.asked`), never refused.
+    question: str = Field(max_length=100_000)
+    results: list[Annotated[str, Field(max_length=100_000)]] = Field(default=[], max_length=50)
     page: dict[str, Any] | None = None
     mode: Mode = Mode.READ
     history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
@@ -2587,7 +2590,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
     # -- zorec and deployment -------------------------------------------
 
     @app.post("/api/zorec")
-    async def zorec(body: Ask, s: Session = Depends(viewer)) -> Any:
+    async def zorec(body: Ask, request: Request, s: Session = Depends(viewer)) -> Any:
         """Ask Zorec. `mode` `edit` lets it prepare jobs (operators). The answer can contain text,
         links, proposed jobs, actions in the app and commands. `page` is the page the person has
         open: `route`, `params`, `title` and its elements (`index`). Of these the language model
@@ -2600,16 +2603,20 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         mode = body.mode if RANK[s.role] >= RANK[Role.OPERATOR] else Mode.READ
         page, known = await zorec_api.seen_page(rt, body.page)
         # Results of commands come back in the question: keys never go to the model.
-        answer = await rt.zorec().ask(
-            redact(body.question, known),
-            page=page,
-            mode=mode,
-            lang=s.lang,
-            history=[
-                {**turn, "content": redact(turn.get("content", ""), known)} for turn in body.history
-            ],
-            toolbox=Toolbox(app, s, rt.audit.record),
-        )
+        async with zorec_api.leaving(request) as gone:
+            answer = await rt.zorec().ask(
+                redact(body.question, known),
+                page=page,
+                mode=mode,
+                lang=s.lang,
+                history=[
+                    {**turn, "content": redact(turn.get("content", ""), known)}
+                    for turn in body.history
+                ],
+                toolbox=Toolbox(app, s, rt.audit.record),
+                results=[redact(r, known) for r in body.results],
+                gone=gone,
+            )
         from opstend import model_service
 
         try:  # how fast the model wrote, for the Inference page; never the answer's problem

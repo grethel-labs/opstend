@@ -126,6 +126,7 @@ class Reply:
     model: str
     refused: bool = False
     seconds: float = 0.0
+    cut: bool = False  # the length limit ended it in the middle
     tokens_in: int | None = None
     tokens_out: int | None = None
     tokens_per_s: float | None = None  # how fast it wrote, as the server measured it
@@ -478,6 +479,7 @@ class OpenAICompatible:
             text=message.get("content") or "",
             model=data.get("model", self.model),
             refused=choice.get("finish_reason") == "content_filter",
+            cut=choice.get("finish_reason") == "length",
             seconds=seconds,
             tokens_in=usage.get("prompt_tokens"),
             tokens_out=written,
@@ -583,6 +585,7 @@ class Ollama:
             seconds=time.monotonic() - start,
             tokens_in=data.get("prompt_eval_count"),
             tokens_out=data.get("eval_count"),
+            cut=data.get("done_reason") == "length",
         )
 
 
@@ -697,6 +700,7 @@ class Anthropic:
         return Reply(
             text,
             response.model,
+            cut=response.stop_reason == "max_tokens",
             tool_calls=calls,
             raw=response.content,
             seconds=seconds,

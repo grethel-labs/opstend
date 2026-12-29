@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
+from starlette.types import Message
 
 from opstend import i18n, settings_change
 from opstend.api import settings_index_api
@@ -200,6 +202,29 @@ def public(ai: AISettings) -> dict[str, Any]:
     for p in data["providers"]:
         p["has_key"] = bool(p.pop("secret_id", None))
     return data
+
+
+@contextlib.asynccontextmanager
+async def leaving(request: Request) -> AsyncIterator[Callable[[], Awaitable[bool]]]:
+    """Says whether the person stopped waiting for this answer. `Request.is_disconnected`
+    does not: behind an HTTP middleware it never sees the connection close. So one task
+    waits for that message while the answer is written; the body must be read already."""
+
+    async def message() -> Message:
+        return await request.receive()
+
+    closed = asyncio.create_task(message())
+
+    async def gone() -> bool:
+        # A connection that fails to be read says nothing: go on with the answer.
+        if not closed.done() or closed.cancelled() or closed.exception() is not None:
+            return False
+        return closed.result()["type"] == "http.disconnect"
+
+    try:
+        yield gone
+    finally:
+        closed.cancel()
 
 
 def routes(
@@ -431,7 +456,9 @@ def routes(
         return await run()
 
     @app.post("/api/zorec/console")
-    async def console_question(body: ConsoleQuestion, s: Any = Depends(admin)) -> Any:
+    async def console_question(
+        body: ConsoleQuestion, request: Request, s: Any = Depends(admin)
+    ) -> Any:
         """`@zorec` in a console: explain the output and propose commands, which run only when you
         press Enter.
         """
@@ -440,16 +467,18 @@ def routes(
                 403, tr("Zorec may not work in consoles. Allow it in Settings → Zorec & AI.")
             )
         known = await known_values(rt, body.target)
-        answer = await console_help(
-            rt.provider,
-            redact(body.question, known),
-            describe_target(rt, body.target),
-            redact(body.output, known),
-            s.lang,
-            [{**turn, "content": redact(turn.get("content", ""), known)} for turn in body.history],
-            mode=rt.ai.execution.console,
-            kill_switch=rt.policy.kill_switch,
-        )
+        async with leaving(request) as gone:
+            answer = await console_help(
+                rt.provider,
+                redact(body.question, known),
+                describe_target(rt, body.target),
+                redact(body.output, known),
+                s.lang,
+                [{**t, "content": redact(t.get("content", ""), known)} for t in body.history],
+                mode=rt.ai.execution.console,
+                kill_switch=rt.policy.kill_switch,
+                gone=gone,
+            )
         rt.audit.record(
             s.user,
             "zorec.console",

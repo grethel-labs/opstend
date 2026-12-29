@@ -5433,6 +5433,7 @@ Body (`Ask`):
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `question` | string | **required** |  |
+| `results` | list of string |  |  |
 | `page` | object |  |  |
 | `mode` | opstend__zorec__assistant__Mode | `"read"` |  |
 | `history` | list of map to string |  |  |
