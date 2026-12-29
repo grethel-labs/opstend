@@ -182,8 +182,10 @@ class LibvirtVmBackend(vm.GuestBackend):
         *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
+        rt: Any = None,
     ) -> None:
         super().__init__(fleet)
+        self._rt = rt
         self._runner_for, self._sleep, self._clock = runner_for, sleep, clock
 
     def runner_for(self, server: str) -> Runner:
@@ -228,6 +230,7 @@ class LibvirtVmBackend(vm.GuestBackend):
                 "disk_gb": size.disk_gb,
                 "data_gb": size.data_gb,
                 **(mark or {}),
+                **({"job": job} if (job := inflight.job_id()) else {}),
             },
             find_address=find,
             log=log,
@@ -237,6 +240,47 @@ class LibvirtVmBackend(vm.GuestBackend):
             mac=str(done.made.get("mac") or ""), address=done.address, node=done.node,
             host=done.host,
         )  # fmt: skip
+
+    numbered = False  # a machine is known by its name
+
+    async def machines(self, w: Workload, host_id: str) -> list[vm.Machine]:
+        """What the server of `host_id` has under the name of `w`'s machine."""
+        from opstend.workloads import lost
+
+        rt = self._rt
+        server = next((n for n in rt.store.list("node") if n.get("host_id") == host_id), None)
+        if server is None:
+            raise vm.Unreachable(f"no node on {host_id}")
+        request = {"action": "look", "name": vm.guest_name(w)}
+        try:
+            there = await self.fleet.on_server(str(server["id"]), request, 120)
+        except Exception as exc:
+            raise vm.Unreachable(str(exc)) from exc
+        if not there.get("exists"):
+            return []
+        ours = bool(there.get("ours")) and (there.get("app"), there.get("fleet")) == (
+            w.id, lost.fleet_id(rt),
+        )  # fmt: skip
+        return [
+            vm.Machine(
+                ref=str(there.get("mac") or ""), ours=ours,
+                unfinished=bool(there.get("unfinished")), job=str(there.get("job") or ""),
+                since=float(there.get("at") or 0),
+                disks_gb=tuple(int(there[k]) for k in ("disk_gb", "data_gb") if there.get(k)),
+            )
+        ]  # fmt: skip
+
+    def ref_of(self, guest: dict[str, Any]) -> str:
+        return str(guest.get("mac") or "")
+
+    async def remove_unfinished(self, w: Workload, server: str, ref: int | str) -> None:
+        from opstend.workloads import lost
+
+        request = {
+            "action": "remove_unfinished", "name": vm.guest_name(w), "mac": str(ref),
+            "app": w.id, "fleet": lost.fleet_id(self._rt),
+        }  # fmt: skip
+        await self.fleet.on_server(server, request, 1900)
 
     async def wait_address(self, server: str, name: str) -> str:
         deadline = self._clock() + ADDRESS_WAIT_S
@@ -326,7 +370,7 @@ def backend(context: dict[str, Any]) -> LibvirtVmBackend:
         return LibvirtVmBackend(None, None)
     from opstend.workloads.backends.proxmox_vm import RuntimeFleet
 
-    return LibvirtVmBackend(RuntimeFleet(rt, command=COMMAND), rt.runner_for)
+    return LibvirtVmBackend(RuntimeFleet(rt, command=COMMAND), rt.runner_for, rt=rt)
 
 
 __all__ = ["Guest", "LibvirtVmBackend", "backend", "not_offered", "parse_domifaddr"]

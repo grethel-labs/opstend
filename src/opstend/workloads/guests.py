@@ -53,6 +53,12 @@ def _bridge(rt: Runtime, host_id: str) -> str:
     return str(found[0]["name"])
 
 
+def backend_of(rt: Runtime, w: Workload) -> Any:
+    """The backend of the application's kind of virtual machine."""
+    build = proxmox_vm.backend if w.runtime == "proxmox-vm" else libvirt_vm.backend
+    return build({"rt": rt})
+
+
 def size_of(w: Workload) -> vm.Size:
     return vm.size_for(w)
 
@@ -129,7 +135,7 @@ async def make(
     else:
         name = str((rt.store.get("node", server) or {}).get("name") or server)
         await libvirt_vm.containers_ready(rt.runner_for(server), name)
-        lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for)
+        lv = libvirt_vm.LibvirtVmBackend(libvirt_vm.ServerFleet(rt), rt.runner_for, rt=rt)
         guest = await lv.provision(w, server=server, log=log, mark=mark)
     try:
         await _machine_ready(rt, guest.host)
@@ -208,7 +214,7 @@ def _any_adapter(rt: Runtime, guest: dict[str, Any]) -> Any:
     return adapter
 
 
-async def discard_machine(rt: Runtime, w: Workload, vmid: int) -> None:
+async def discard_machine(rt: Runtime, w: Workload, ref: int | str) -> None:
     """Delete the VM a failed installation left unfinished and discard its draft. The
     server looks at the VM once more, under the lock its creation holds (#966)."""
     from opstend.workloads import declined
@@ -218,10 +224,10 @@ async def discard_machine(rt: Runtime, w: Workload, vmid: int) -> None:
         raise JobError(
             tr("{name} was installed in the meantime. Nothing was deleted.", name=w.name)
         )
-    request = {"action": "remove_unfinished", "vmid": vmid, "name": vm.guest_name(w)}
     server = _server_node(rt, str(w.host_id))
+    backend = backend_of(rt, w)
     try:
-        await proxmox_vm.RuntimeFleet(rt).on_server(server, request, 1900)
+        await backend.remove_unfinished(w, server, ref)
     except JobError as exc:
         if "is not an unfinished VM" not in str(exc):
             raise
@@ -229,11 +235,11 @@ async def discard_machine(rt: Runtime, w: Workload, vmid: int) -> None:
             tr(
                 "Virtual machine {vmid} is not an unfinished one of {name} any more, so "
                 "nothing was deleted. Look at it on the server.",
-                vmid=vmid,
+                vmid=ref if backend.numbered else vm.guest_name(w),
                 name=w.name,
             )
         ) from exc
-    rt.audit.record("opstend", "workload.vm_delete", f"workload/{w.id}", detail={"vmid": vmid})
+    rt.audit.record("opstend", "workload.vm_delete", f"workload/{w.id}", detail={"vmid": ref})
     await declined.discard(rt, w.id)
 
 
@@ -256,7 +262,7 @@ async def action(rt: Runtime, op: str, params: dict[str, Any]) -> dict[str, Any]
         await guest_reach.reach(rt, w, backend_ready=not params.get("later"))
         return {"guest": w.guest}
     if op == "discard_machine":
-        await discard_machine(rt, w, int(params["vmid"]))
+        await discard_machine(rt, w, params["vmid"])
         return {}
     if op == "make":
         return await make(

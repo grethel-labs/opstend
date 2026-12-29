@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.i18n import tr
 from opstend.logtext import one_line
-from opstend.workloads import comeback, guests, made_machine
+from opstend.workloads import comeback, guests
 from opstend.workloads.backends import VM_RUNTIMES, proxmox_vm, runtime_of
 from opstend.workloads.models import Workload
 from opstend.workloads.plan import volume_owners
@@ -89,10 +89,10 @@ def _is_the_one(config: dict[str, Any], guest: proxmox_vm.Guest, mark: comeback.
     tags = str(config.get("tags") or "").split(";")
     return (
         config.get("name") == guest.name
-        and made_machine.TAG in tags
+        and proxmox_vm.TAG in tags
         and bool(notes)
         and f"application {mark.id}" in notes[0].split("; ")
-        and made_machine.mark(mark.job or "") in notes[1:]
+        and proxmox_vm.job_line(mark.job or "") in notes[1:]
     )
 
 

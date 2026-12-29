@@ -840,3 +840,132 @@ def test_libvirt_reserves_nothing_in_a_network_without_addresses_of_its_own(pool
     libvirt_vm.handle(lreq(), virsh, lambda: MEMINFO)
     libvirt_vm.handle(lreq(action="finish"), virsh)
     assert not any(c[:2] == ["virsh", "net-update"] for c in virsh.calls)
+
+
+# --- a creation that was cut off (#966) -----------------------------------------------
+
+FLEET = "AB:CD"
+
+
+class Listing(Virsh):
+    def __call__(self, argv: list[str]) -> str:
+        if argv[:2] == ["virsh", "list"]:
+            return "opstend-vm-adminer\n" if self.defined else ""
+        if argv[:2] == ["virsh", "domiflist"]:
+            return f" vnet0 network default virtio {self.mac}\n"
+        if argv[:2] == ["virsh", "desc"] and self.defined:
+            return f"{libvirt_vm.MARK}; application adminer; fleet {FLEET}\n"
+        return super().__call__(argv)
+
+
+def began(pool) -> tuple[Listing, str]:
+    virsh = Listing(pool)
+    out = libvirt_vm.handle(lreq(app="adminer", fleet=FLEET, job="j1"), virsh, lambda: MEMINFO)
+    virsh.mac = out["mac"]
+    return virsh, out["mac"]
+
+
+def ask(virsh, action: str, **more: Any) -> dict[str, Any]:
+    req = {"action": action, "name": "vm-adminer", **more}
+    return libvirt_vm.handle(libvirt_vm.Request.model_validate(req), virsh)
+
+
+def removal(card: str, **other: str) -> dict[str, str]:
+    return {"mac": card, "app": "adminer", "fleet": FLEET, **other}
+
+
+def test_a_guest_says_which_job_began_it_until_its_first_start_is_over(pool):
+    virsh, mac = began(pool)
+    there = ask(virsh, "look")
+    assert (there["job"], there["unfinished"], there["mac"]) == ("j1", True, mac)
+    assert (there["app"], there["fleet"], there["disk_gb"], there["data_gb"]) == (
+        "adminer", FLEET, 6, 8,
+    )  # fmt: skip
+    ask(virsh, "finish")
+    assert ask(virsh, "look")["unfinished"] is False
+
+
+def test_a_creation_cut_off_before_the_guest_was_defined_is_seen_and_cleared(pool):
+    virsh, mac = began(pool)
+    virsh.defined = False
+    (pool / "vm-adminer" / "domain.xml").unlink()
+    (pool / "vm-adminer" / "seed.iso").unlink()
+    there = ask(virsh, "look")
+    assert there["exists"] and there["ours"] and there["unfinished"] and there["mac"] == mac
+    ask(virsh, "remove_unfinished", **removal(mac))
+    assert not (pool / "vm-adminer").exists()
+
+
+def test_a_guest_only_begun_is_removed_with_its_disks(pool):
+    virsh, mac = began(pool)
+    ask(virsh, "remove_unfinished", **removal(mac))
+    assert not virsh.defined and not (pool / "vm-adminer").exists()
+    ask(virsh, "remove_unfinished", **removal(mac))  # gone already: nothing to do
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"app": "another"}, {"fleet": "EE:FF"}, {"mac": "52:54:00:00:00:01"}],
+)
+def test_a_guest_that_is_not_certainly_this_one_stays(pool, other):
+    virsh, mac = began(pool)
+    with pytest.raises(RuntimeError, match="is not an unfinished VM"):
+        ask(virsh, "remove_unfinished", **removal(mac, **other))
+    assert virsh.defined and (pool / "vm-adminer" / "data.qcow2").exists()
+
+
+def test_a_finished_guest_whose_definition_file_is_gone_stays(pool):
+    virsh, mac = began(pool)
+    ask(virsh, "finish")
+    (pool / "vm-adminer" / "domain.xml").unlink()
+    virsh.defined = False  # and libvirt has forgotten it: the note still says it ran
+    assert ask(virsh, "look")["unfinished"] is False
+    with pytest.raises(RuntimeError, match="is not an unfinished VM"):
+        ask(virsh, "remove_unfinished", **removal(mac))
+    assert (pool / "vm-adminer" / "data.qcow2").exists()
+
+
+def test_a_finish_cut_off_before_the_start_disk_is_gone_keeps_the_guest(pool):
+    virsh, mac = began(pool)
+
+    def stops(argv):
+        if argv[:2] == ["virsh", "change-media"]:
+            raise KeyboardInterrupt
+        return virsh(argv)
+
+    with pytest.raises(KeyboardInterrupt):
+        ask(stops, "finish")
+    assert (pool / "vm-adminer" / "seed.iso").exists()
+    assert ask(virsh, "look")["unfinished"] is False
+    with pytest.raises(RuntimeError, match="is not an unfinished VM"):
+        ask(virsh, "remove_unfinished", **removal(mac))
+
+
+def test_a_guest_libvirt_knows_without_its_files_is_only_named(pool):
+    virsh, mac = began(pool)
+    (pool / "vm-adminer" / "seed.iso").unlink()
+    (pool / "vm-adminer" / "domain.xml").unlink()
+    there = ask(virsh, "look")  # no note that it finished, but nothing proves it did not
+    assert there["exists"] and there["unfinished"] is False
+    with pytest.raises(RuntimeError, match="is not an unfinished VM"):
+        ask(virsh, "remove_unfinished", **removal(mac))
+
+
+@pytest.mark.parametrize("what", ["finished", "backups", "no note", "someone else's"])
+def test_a_guest_that_may_hold_data_stays(pool, what):
+    virsh, mac = began(pool)
+    if what == "finished":
+        ask(virsh, "finish")
+    elif what == "backups":
+        (pool / "vm-adminer" / "backups").mkdir()
+    elif what == "no note":
+        (pool / "vm-adminer" / libvirt_vm.BEGUN).unlink()
+    else:
+        plain = virsh
+
+        def virsh(argv):  # a domain of this name that OpsTend did not make
+            return "mine\n" if argv[:2] == ["virsh", "desc"] else plain(argv)
+
+    with pytest.raises(RuntimeError, match="is not an unfinished VM"):
+        ask(virsh, "remove_unfinished", **removal(mac))
+    assert (pool / "vm-adminer" / "data.qcow2").exists()

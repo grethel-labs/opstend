@@ -1607,7 +1607,7 @@ def routes(
         if failed and old is not None and old["id"] == w.id:
             gone = await declined.machine_gone(rt, old)
             if not gone and w.runtime == "proxmox-vm":
-                replaces = await declined.unfinished_machine(rt, old, w.host_id) or 0
+                replaces = int(await declined.unfinished_machine(rt, old, w.host_id) or 0)
             if not gone and not replaces:
                 raise HTTPException(
                     409,
@@ -2657,16 +2657,22 @@ def routes(
         """Where a failed installation left an unfinished VM, discarding is a job that
         deletes exactly that one, approved by a person. Returns its id, else "". None: the
         server did not answer, so there may be one that nobody knows of."""
-        if w.runtime != "proxmox-vm" or w.guest or not w.host_id:
+        if w.runtime not in VM_RUNTIMES or w.guest or not w.host_id:
             return ""
         vmid = await declined.unfinished_machine(rt, w.model_dump(mode="json"), w.host_id)
         if not vmid:
             return None if vmid is None else ""
+        found = await declined.machines(rt, w.model_dump(mode="json"), w.host_id) or []
+        it = next((m for m in found if m.ref == vmid), None)
+        began = rt.store.get("job", it.job) if it and it.job else None
         step = Step(
             action="workload.discard_machine",
             params={
                 "workload": w.id, "vmid": vmid, "host": w.host_id,
                 "name": vm.guest_name(w), PERSON: True,
+                **({"disks": list(it.disks_gb)} if it and it.disks_gb else {}),
+                **({"since": it.since} if it and it.since else {}),
+                **({"began": str(began.get("title") or "")} if began else {}),
             },
         )  # fmt: skip
         job = Job(title="", category="deploy", target=f"workload/{w.id}", steps=[step],

@@ -1,0 +1,62 @@
+{
+ "Another controller took this job over, and whether it had finished could not be checked: the server did not answer. Look there for a virtual machine named {name} before you install again.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen, und ob er fertig war, ließ sich nicht prüfen: Der Server hat nicht geantwortet. Schau dort nach einer virtuellen Maschine namens {name}, bevor du erneut installierst.",
+  "es": "Otro controlador asumió esta tarea y no se pudo comprobar si había terminado: el servidor no respondió. Busca allí una máquina virtual llamada {name} antes de instalar de nuevo.",
+  "fr": "Un autre contrôleur a repris cette tâche, et il n'a pas été possible de vérifier si elle était terminée : le serveur n'a pas répondu. Cherchez-y une machine virtuelle nommée {name} avant d'installer à nouveau.",
+  "it": "Un altro controller ha preso in carico questo lavoro e non è stato possibile verificare se fosse terminato: il server non ha risposto. Cerca lì una macchina virtuale chiamata {name} prima di installare di nuovo."
+ },
+ "Another controller took this job over. The server did not answer for an hour, so what became of the installation is unknown. Look there for a virtual machine named {name}.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen. Der Server hat eine Stunde lang nicht geantwortet, was aus der Installation wurde, ist also unbekannt. Schau dort nach einer virtuellen Maschine namens {name}.",
+  "es": "Otro controlador asumió esta tarea. El servidor no respondió durante una hora, así que no se sabe qué pasó con la instalación. Busca allí una máquina virtual llamada {name}.",
+  "fr": "Un autre contrôleur a repris cette tâche. Le serveur n'a pas répondu pendant une heure, on ignore donc ce qu'est devenue l'installation. Cherchez-y une machine virtuelle nommée {name}.",
+  "it": "Un altro controller ha preso in carico questo lavoro. Il server non ha risposto per un'ora, quindi non si sa che fine abbia fatto l'installazione. Cerca lì una macchina virtuale chiamata {name}."
+ },
+ "Another controller took this job over. The virtual machine {name} was begun and never finished. Discard the application to delete it, then install again.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen. Die virtuelle Maschine {name} wurde begonnen und nie fertig. Verwirf die Anwendung, um sie zu löschen, und installiere dann erneut.",
+  "es": "Otro controlador asumió esta tarea. La máquina virtual {name} se empezó y nunca se terminó. Descarta la aplicación para eliminarla y luego instala de nuevo.",
+  "fr": "Un autre contrôleur a repris cette tâche. La machine virtuelle {name} a été commencée et jamais terminée. Abandonnez l'application pour la supprimer, puis installez à nouveau.",
+  "it": "Un altro controller ha preso in carico questo lavoro. La macchina virtuale {name} è stata iniziata e mai completata. Scarta l'applicazione per eliminarla, poi installa di nuovo."
+ },
+ "Another controller took this job over. The virtual machine {name} was made, but the application is not recorded with it. It may hold data: look at it on the server before you remove it.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen. Die virtuelle Maschine {name} wurde angelegt, aber die Anwendung ist nicht mit ihr verzeichnet. Sie kann Daten enthalten: Sieh sie dir auf dem Server an, bevor du sie entfernst.",
+  "es": "Otro controlador asumió esta tarea. La máquina virtual {name} se creó, pero la aplicación no está registrada con ella. Puede contener datos: revísala en el servidor antes de eliminarla.",
+  "fr": "Un autre contrôleur a repris cette tâche. La machine virtuelle {name} a été créée, mais l'application n'y est pas enregistrée. Elle peut contenir des données : examinez-la sur le serveur avant de la supprimer.",
+  "it": "Un altro controller ha preso in carico questo lavoro. La macchina virtuale {name} è stata creata, ma l'applicazione non risulta registrata con essa. Può contenere dati: controllala sul server prima di rimuoverla."
+ },
+ "Another controller took this job over. {name} runs in the virtual machine this job made, but the job did not finish. Check the application.": {
+  "de": "Ein anderer Controller hat diesen Auftrag übernommen. {name} läuft in der virtuellen Maschine, die dieser Auftrag angelegt hat, aber der Auftrag wurde nicht fertig. Prüfe die Anwendung.",
+  "es": "Otro controlador asumió esta tarea. {name} funciona en la máquina virtual que creó esta tarea, pero la tarea no terminó. Comprueba la aplicación.",
+  "fr": "Un autre contrôleur a repris cette tâche. {name} fonctionne dans la machine virtuelle créée par cette tâche, mais la tâche n'a pas abouti. Vérifiez l'application.",
+  "it": "Un altro controller ha preso in carico questo lavoro. {name} è in esecuzione nella macchina virtuale creata da questo lavoro, ma il lavoro non è terminato. Controlla l'applicazione."
+ },
+ "Begun {when} by the job “{job}”.": {
+  "de": "Begonnen {when} durch den Auftrag „{job}“.",
+  "es": "Iniciada {when} por la tarea «{job}».",
+  "fr": "Commencée {when} par la tâche « {job} ».",
+  "it": "Iniziata {when} dal lavoro «{job}»."
+ },
+ "Begun {when}.": {
+  "de": "Begonnen {when}.",
+  "es": "Iniciada {when}.",
+  "fr": "Commencée {when}.",
+  "it": "Iniziata {when}."
+ },
+ "Delete the unfinished virtual machine {name} on {host} and discard {workload}. It was never finished and held no data.": {
+  "de": "Die unfertige virtuelle Maschine {name} auf {host} löschen und {workload} verwerfen. Sie wurde nie fertig und enthielt keine Daten.",
+  "es": "Eliminar la máquina virtual sin terminar {name} en {host} y descartar {workload}. Nunca se terminó y no contenía datos.",
+  "fr": "Supprimer la machine virtuelle inachevée {name} sur {host} et abandonner {workload}. Elle n'a jamais été terminée et ne contenait aucune donnée.",
+  "it": "Eliminare la macchina virtuale incompleta {name} su {host} e scartare {workload}. Non è mai stata completata e non conteneva dati."
+ },
+ "Its disks: {sizes}.": {
+  "de": "Ihre Platten: {sizes}.",
+  "es": "Sus discos: {sizes}.",
+  "fr": "Ses disques : {sizes}.",
+  "it": "I suoi dischi: {sizes}."
+ },
+ "The controller that ran this job was replaced. The new one found it finished: {name} runs in the virtual machine this job made, and its checks pass.": {
+  "de": "Der Controller, der diesen Auftrag ausführte, wurde ersetzt. Der neue hat ihn fertig vorgefunden: {name} läuft in der virtuellen Maschine, die dieser Auftrag angelegt hat, und ihre Prüfungen sind bestanden.",
+  "es": "El controlador que ejecutaba esta tarea fue sustituido. El nuevo la encontró terminada: {name} funciona en la máquina virtual que creó esta tarea y sus comprobaciones son correctas.",
+  "fr": "Le contrôleur qui exécutait cette tâche a été remplacé. Le nouveau l'a trouvée terminée : {name} fonctionne dans la machine virtuelle créée par cette tâche et ses contrôles réussissent.",
+  "it": "Il controller che eseguiva questo lavoro è stato sostituito. Il nuovo lo ha trovato completato: {name} è in esecuzione nella macchina virtuale creata da questo lavoro e i suoi controlli sono superati."
+ }
+}
