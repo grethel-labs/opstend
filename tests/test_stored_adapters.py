@@ -1,15 +1,22 @@
 """A node that is behind keeps what it can read of the stored adapters and names the rest
 (#1068)."""
 
+from functools import partial
+
 import pytest
 import yaml
 
+from opstend import actions
 from opstend.config import Config
+from opstend.core.audit import AuditLog
+from opstend.core.jobs import ActionRegistry, Engine, Job, JobState, Step
 from opstend.runtime import Runtime
 from opstend.workloads import redefine, stored_adapters
+from opstend.workloads.backends.podman import PodmanBackend
 from opstend.workloads.catalog import CATALOG_DIR, Adapter, load_builtin
 from opstend.workloads.models import Workload
 from opstend.workloads.stored_adapters import Unreadable, read, stamped
+from test_stopped_stays_stopped import Podman, app, backend_with
 
 
 def doc(**changed) -> dict:
@@ -103,3 +110,85 @@ def test_an_installed_application_can_be_stopped_backed_up_and_removed_but_not_r
         ("workload.close", {}),
     ):
         assert stored_adapters.blocked(rt.store, action, {"workload": "mine", **params}) == ""
+
+
+def live(definition):
+    """An installed application on the backend of real systems, with fake containers."""
+    w = app()
+    w.adapter, w.definition = "mine", definition
+    podman = Podman(w)
+    backend, store = backend_with(w, podman)
+    return w, podman, backend, store
+
+
+async def job(tmp_path, backend, store, step, **params):
+    registry = ActionRegistry()
+    actions.register(registry, store, backend)
+    engine = Engine(store, AuditLog(tmp_path / "audit.log"), registry)
+    engine.refuses = partial(stored_adapters.blocked, store)  # as the runtime sets it
+    made = Job(title="t", category="power", target="workload/who", requested_by="anna",
+               reason="r", steps=[Step(action=step, params={"workload": "who", **params})])  # fmt: skip
+    made = await engine.preview(made)
+    await engine.approve(made.id, "anna", made.fingerprint, in_person=True)
+    return await engine.run(made.id)
+
+
+@pytest.mark.parametrize(
+    ("step", "params"),
+    [("workload.power", {"action": "start"}), ("workload.test", {}), ("workload.reopen", {})],
+)
+async def test_a_real_system_refuses_the_step_before_it_starts(tmp_path, step, params):
+    _, podman, backend, store = live(doc(tomorrow="x"))
+    done = await job(tmp_path, backend, store, step, **params)
+    assert done.state == JobState.FAILED
+    assert done.message == "A step failed. Nothing was changed."
+    assert "newer version" in done.steps[0].error
+    assert podman.calls == []
+
+
+async def test_a_real_system_still_stops_it(tmp_path):
+    _, podman, backend, store = live(doc(tomorrow="x"))
+    done = await job(tmp_path, backend, store, "workload.power", action="stop")
+    assert done.state == JobState.SUCCEEDED, done.steps[0].error
+    assert podman.up() == set()
+
+
+def test_the_runtime_asks_before_every_step():
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    assert rt.engine.refuses.func is stored_adapters.blocked
+    assert rt.engine.refuses.args == (rt.store,)
+
+
+def test_every_step_on_an_application_says_whether_it_runs_it():
+    """A new one must be placed: refused where the definition cannot be read, or always
+    possible."""
+    registered = {
+        n for n in Runtime(Config(), demo=True).registry.names() if n.startswith("workload.")
+    }
+    runs, always, depends = stored_adapters.RUNS, stored_adapters.ALWAYS, stored_adapters.DEPENDS
+    assert not runs & always and not (runs | always) & depends
+    assert registered - runs - always - depends == set()
+
+
+def test_an_operation_granted_to_another_app_is_asked_what_it_does():
+    store = live(doc(tomorrow="x"))[3]
+    for operation, refused in (("start", True), ("configure", True), ("restart", True),
+                               ("stop", False), ("backup", False)):  # fmt: skip
+        said = stored_adapters.blocked(
+            store, "workload.scoped_operation", {"workload": "who", "operation": operation}
+        )
+        assert bool(said) is refused, operation
+
+
+async def test_a_restart_by_opstend_itself_makes_nothing_anew(monkeypatch):
+    """Self-healing starts the containers that are there; where they are gone, it does not
+    make them from a definition it cannot read."""
+    _, podman, backend, _ = live(doc(tomorrow="x"))
+
+    async def gone(self, runner, names, check=True):
+        return type("R", (), {"code": 1})()
+
+    monkeypatch.setattr(PodmanBackend, "restart", gone)
+    with pytest.raises(RuntimeError, match="needs a newer version"):
+        await backend.repair("who")
+    assert not [c for c in podman.calls if c[:2] == ["podman", "create"]]

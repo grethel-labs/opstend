@@ -27,18 +27,19 @@ if TYPE_CHECKING:
 
 LIST = "may_skip"
 MAY_SKIP: dict[str, Any] = {LIST: True}
-# Steps that run an application by its definition. Stopping, closing, backing up and
-# removing always stay possible.
+# Steps that run an application by its definition: refused where this version cannot read it.
 RUNS = frozenset(
     f"workload.{name}"
     for name in (
         "deploy",
+        "first_start",
         "update",
         "move",
         "configure",
         "recover",
         "restore",
         "test",
+        "verify_backup",  # a test restore starts it in a sandbox
         "run_action",
         "reopen",
         "rewire",
@@ -49,6 +50,27 @@ RUNS = frozenset(
         "relocate_resume",
     )
 )
+# Steps that stay possible: they stop, close, keep or remove it, or only start again the
+# containers that are there. Every step on an application is in one of the two lists
+# (tests/test_stored_adapters.py); `workload.power` and an operation an outside app was
+# granted depend on what they are asked to do.
+ALWAYS = frozenset(
+    f"workload.{name}"
+    for name in (
+        "backup",
+        "delete_backup",
+        "offsite_push",
+        "offsite_verify",
+        "offsite_fetch",
+        "close",
+        "remove",
+        "discard_machine",
+        "relocate_clean",
+        "forwarders",
+        "own_data",
+    )
+)
+DEPENDS = frozenset({"workload.power", "workload.scoped_operation"})
 
 
 class Unreadable(ForReader, ValueError):
@@ -141,6 +163,10 @@ def refusal(store: Store, workload_id: str) -> str:
 
 def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
     """Why a step of a job may not run here, or ""."""
-    runs = action in RUNS or (action == "workload.power" and params.get("action") != "stop")
+    runs = action in RUNS
+    if action == "workload.power":
+        runs = params.get("action") != "stop"
+    elif action == "workload.scoped_operation":
+        runs = params.get("operation") not in ("stop", "backup")
     workload = params.get("workload")
     return refusal(store, str(workload)) if runs and workload else ""

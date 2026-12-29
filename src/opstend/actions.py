@@ -3409,8 +3409,6 @@ class DemoBackend:
     async def call(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
         await self._wait()
         s = self.store
-        if reason := stored_adapters.blocked(s, action, p):
-            raise RuntimeError(reason)
         if action == "cluster.remove_node":
             return await self.remove_node(p["node"])
         if action.startswith("secrets."):
@@ -5231,7 +5229,12 @@ class LiveBackend:
         backend = backend_for(wl)
         result = await backend.restart(runner, backend.units(wl), check=False)
         redeployed = result.code != 0
+        # The containers that are there start as they were made. Making them anew, and
+        # passing settings on, takes a definition this version can read (#1068).
+        unreadable = stored_adapters.refusal(self.store, wl.id)
         if redeployed:
+            if unreadable:
+                raise RuntimeError(unreadable)
             if gone := await missing_data(wl, runner):
                 raise RuntimeError(data_is_gone(gone))
             await self._recreate(wl, runner)
@@ -5241,7 +5244,10 @@ class LiveBackend:
         failed = [t for t in await manager.smoke_tests(wl, runner, vault=self.vault) if not t["ok"]]
         if failed:
             raise RuntimeError(manager.checks_failed(failed))
-        await apply_settings.apply_all(wl, runner, self.vault)
+        if unreadable:
+            log.warning("%s: settings are not passed on again: %s", wl.id, unreadable)
+        else:
+            await apply_settings.apply_all(wl, runner, self.vault)
         return redeployed
 
     def _side(self, host_id: str) -> tuple[Any, Any]:

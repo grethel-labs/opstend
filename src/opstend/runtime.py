@@ -546,6 +546,7 @@ class Runtime:
         self.engine.is_gone = self._node_gone
         self.engine.is_off = partial(machine_off.switched_off, self)
         self.engine.prepare = functools.partial(actions.with_a_yes, self.store)
+        self.engine.refuses = functools.partial(stored_adapters.blocked, self.store)
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
         self._forwarders = guest_reach.Patience()

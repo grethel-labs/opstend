@@ -431,6 +431,8 @@ class Engine:
         self.is_off: Callable[[str], Awaitable[bool]] = _never
         # What the fleet says of a step when its job is made (`actions.with_a_yes`).
         self.prepare: Callable[[Step], Step] = lambda step: step
+        # Why this node may not run a step at all, or "": asked right before it starts.
+        self.refuses: Callable[[str, dict[str, Any]], str] = lambda action, params: ""
 
     def on_change(self, listener: Callable[[Job], Awaitable[None] | None]) -> None:
         self._listeners.append(listener)
@@ -1208,6 +1210,8 @@ class Engine:
                 looked = None if again else self.store  # not once it has begun
                 if _waits_for_a_person(step, looked) and job.approved_by in (None, "policy"):
                     raise NeedsAPerson(_not_by_a_person())
+                if refused := self.refuses(step.action, step.params):
+                    raise Untouched(refused)
                 with journal.collect() as told:
                     result = await action.run(step.params, ctx)
                 if self._deposed(job):
