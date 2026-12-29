@@ -69,7 +69,11 @@ def test_it_tells_what_holds_now_without_reading_the_script_for_meaning(tmp_path
         "105": ("stopped-one", False, None),
     }
     assert found["kept"] == [
-        {"unit": "ai@a.service", "adj": 700, "except": [{"name": "tool-shell", "adj": 200}]}
+        {
+            "path": "/system.slice/ai.slice/ai@a.service",
+            "adj": 700,
+            "except": [{"name": "tool-shell", "adj": 200}],
+        }
     ]
 
 
@@ -131,3 +135,30 @@ def test_only_ordinary_files_of_a_sensible_size_are_read(tmp_path: Path) -> None
     assert look(root)["form"] == "other"
     root = host(tmp_path / "big", SCRIPT + "#" * takeover.MOST_BYTES)
     assert look(root)["form"] == "other"
+
+
+def test_what_is_kept_is_a_whole_path_of_the_host(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    process(root, 40, "node", 700, "/lxc/105/system.slice/inner.service")
+    process(root, 41, "node", 700, f"/machine.slice/libpod-{'a' * 64}.scope")
+    process(root, 42, "make", 700, "/user.slice/user-0.slice/session-12.scope")
+    process(root, 43, "make", 700, "/user.slice/user-0.slice/session-c3.scope")
+    assert [k["path"] for k in look(root)["kept"]] == [
+        "/system.slice/ai.slice/ai@a.service",
+        "/user.slice/user-0.slice/session-*.scope",
+    ]
+
+
+def test_a_file_that_is_not_run_or_read_as_one_is_another_form(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    write(root, "var/log/priorities.log", "did it\n")
+    write(root, "etc/systemd/system/priorities.service",
+          "[Service]\nType=oneshot\n"
+          "ExecStart=/usr/local/sbin/priorities /var/log/priorities.log\n")  # fmt: skip
+    assert look(root)["form"] == "other"
+    write(root, "opt/extra.conf", "A=1\n")
+    write(root, "opt/helper", "#!/bin/sh\n")
+    write(root, "etc/systemd/system/priorities.service",
+          "[Service]\nType=oneshot\n"
+          "ExecStart=/usr/local/sbin/priorities /opt/extra.conf /opt/helper\n")  # fmt: skip
+    assert {"/opt/extra.conf", "/opt/helper"} <= {f["path"] for f in look(root)["files"]}

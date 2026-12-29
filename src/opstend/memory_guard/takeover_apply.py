@@ -127,13 +127,26 @@ def on(
         ok = run([*ranker, "rank"]) is not None
         ok = ok and bool((rank.taking(root / STATE) or {}).get("taken"))
     if not ok:
-        off(root, run, False, remove)
-        return {"refused": "failed"}
+        return {"refused": off(root, run, False, remove)["refused"] or "failed"}
     return {"refused": ""}
 
 
 def files_ranker(files: dict[str, str]) -> str:
     return next(name for name in files if name.endswith("rank.py"))
+
+
+def _ours_again(root: Path, run: Run, state: dict[str, Any]) -> bool:
+    """Theirs did not run: back to ours, where ours was at work. In "restoring" our ranker
+    writes nothing, so new processes would get a value from nobody."""
+    if state["phase"] != "ours" or not state.get("taken") or (root / RESCUED).is_file():
+        return False  # ours is the reason or was never there: the ranker keeps trying theirs
+    with rank._alone(root / BEFORE):
+        # Their timers off again, unless somebody else had switched them on: a running
+        # timer of theirs would make ours stand aside.
+        if not state.get("returned") and not rank._theirs_off(state, run):
+            return False
+        rank.save(root / STATE, state)
+    return True
 
 
 def off(root: Path, run: Run, even_without: bool, remove: Callable[[], None]) -> dict[str, Any]:
@@ -159,7 +172,7 @@ def off(root: Path, run: Run, even_without: bool, remove: Callable[[], None]) ->
         for timer in state["timers"]:
             ran = run([SYSTEMCTL, "start", timer["service"]]) is not None and ran
         if not ran:
-            return {"refused": "theirs"}  # ours stays; the ranker keeps trying theirs
+            return {"refused": "theirs" if _ours_again(root, run, state) else "neither"}
     rank.restore(root / BEFORE, root, unchanged_from=before)
     # Their service runs twice on purpose. Before: so that theirs acts while ours is still
     # there. After: where it wants the very value that stood there, the line above could not

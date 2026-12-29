@@ -37,7 +37,9 @@ TAKEOVER = {
         _guest("104", "mail-server", -600),
         _guest("108", "old-build", None),
     ],
-    "kept": [{"unit": "ai.service", "adj": 700, "except": [{"name": "shell", "adj": 200}]}],
+    "kept": [
+        {"path": "/system.slice/ai.service", "adj": 700, "except": [{"name": "shell", "adj": 200}]}
+    ],
 }
 
 

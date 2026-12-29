@@ -60,6 +60,8 @@ class Machine:
         verb, name = argv[1], argv[-1]
         if verb == self.fails:
             return None
+        if self.fails == "service" and verb == "start" and name.endswith(".service"):
+            return None
         if verb in ("is-active", "is-enabled"):
             return "yes\n" if name in self.on else None
         if verb == "show":
@@ -190,3 +192,45 @@ def test_a_value_their_script_also_wants_is_not_taken_back(tmp_path: Path) -> No
     machine.values = 400
     machine.on_()
     assert machine.off() == {"refused": ""} and machine.adj() == 400
+
+
+def test_their_service_failing_on_the_way_back_leaves_ours_at_work(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.on_()
+    machine.fails = "service"
+    assert machine.off() == {"refused": "theirs"}
+    assert machine.on == {OWN}
+    machine.set(0)
+    machine.ranker()
+    assert machine.adj() == 400
+    assert takeover_apply.standing(machine.root) == {
+        "gone": False, "phase": "ours", "returned": False, "failed": False,
+    }  # fmt: skip
+    machine.fails = ""
+    assert machine.off() == {"refused": ""} and machine.on == {THEIRS}
+
+
+def test_after_our_ranker_failed_the_way_back_stays_open(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    machine.on_()
+    (machine.root / takeover_apply.RESCUED).write_text("")
+    machine.fails = "service"
+    assert machine.off() == {"refused": "neither"}
+    assert (takeover_apply.standing(machine.root) or {})["phase"] == "restoring"
+    assert THEIRS in machine.on
+
+
+def test_a_switch_that_fails_with_their_service_failing_says_so(tmp_path: Path) -> None:
+    machine = Machine(tmp_path)
+    request = {"sum": machine.sum()}
+
+    def run(argv: list[str]) -> str | None:
+        if argv[-1] == "rank" or (argv[1:2] == ["start"] and argv[-1].endswith(".service")):
+            return None
+        return machine.run(argv)
+
+    answer = takeover_apply.on(
+        machine.root, run, request, json.dumps(CONFIG), {apply.RANKER: "ranker", **apply.FILES},
+        machine.write, lambda: apply._remove(machine.root),
+    )  # fmt: skip
+    assert answer == {"refused": "neither"}

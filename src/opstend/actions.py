@@ -2837,7 +2837,7 @@ def _takeover_text(p: dict[str, Any], host: str) -> str:
     kept = [f"{name} {value}" for name, value in sorted((keep.get("guests") or {}).items())]
     for entry in keep.get("kept") or []:
         apart = "".join(f", {n} {v}" for n, v in sorted(entry["except"].items()))
-        kept.append(f"{entry['unit']} {entry['adj']}{apart}")
+        kept.append(f"{entry['path']} {entry['adj']}{apart}")
     return tr(
         "Take over the order set up by hand on {host}. Its timer is switched off and OpsTend's "
         "applies the order instead; its files stay untouched, and earlyoom stays as it is. Kept "

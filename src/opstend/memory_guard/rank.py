@@ -41,6 +41,8 @@ MARKS = (BASE, OPSTEND)
 # it would free much. Never below the floor, so a small host keeps its services.
 SHARE_PCT = 5
 FLOOR = 512 << 20
+# Units whose name is new each time: what is kept of them is kept for their folder.
+TRANSIENT = re.compile(r"(session|run)-[\w-]+\.(scope|service)")
 GPU = ("/dev/kfd", "/dev/dri/renderD", "/dev/nvidia")
 # From the start of the path: a guest or container can make groups inside its own.
 SERVICE = re.compile(r"^/system\.slice/(?:[^/]+\.slice/)*([^/]{1,200})\.service(?=/|$)")
@@ -93,6 +95,16 @@ def _group(cgroup: str) -> tuple[str, str] | None:
         if found := pattern.search(cgroup):
             return kind, found[1]
     return None
+
+
+def kept_path(cgroup: str) -> str | None:
+    """The path on the host that a kept value may be said for; None inside a guest or a
+    container, which name their own groups."""
+    if (key := _group(cgroup)) and key[0] != "service":
+        return None
+    head, _, leaf = cgroup.rpartition("/")
+    found = TRANSIENT.fullmatch(leaf)
+    return f"{head}/{found[1]}-*.{found[2]}" if found else cgroup
 
 
 def _wanted(config: dict[str, Any], kind: str, name: str, tags: set[str]) -> int | None:
@@ -352,7 +364,7 @@ def _rank(
     refused: list[Path] | None = None,
     dry: bool = False,
 ) -> int:
-    kept = {k["unit"]: k for k in config.get("kept", [])}
+    kept = {k["path"]: k for k in config.get("kept", [])}
     wanted_of: dict[str, int | None] = {}
     containers: dict[str, str] | None = None
     noted = _noted(before)
@@ -389,7 +401,7 @@ def _rank(
         if wanted == OPSTEND and _read(folder / "comm").strip() == "podman":
             wanted = None
         alive.append((folder, groups.get(cgroup, {})))
-        if own := kept.get(cgroup.rsplit("/", 1)[-1]):
+        if own := kept.get(kept_path(cgroup) or ""):
             wanted = own["except"].get(_read(folder / "comm").strip(), own["adj"])
         pids.add(folder.name)
         cgroups.add(cgroup)

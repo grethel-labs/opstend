@@ -125,11 +125,17 @@
   "fr": "Cela peut cesser avec la minuterie",
   "it": "Questo può cessare insieme al timer"
  },
- "Your own setup could not be switched on again, so OpsTend's order stays for now and keeps trying.": {
-  "de": "Dein eigener Aufbau ließ sich nicht wieder einschalten; OpsTends Reihenfolge bleibt vorerst und versucht es weiter.",
-  "es": "No se pudo volver a activar tu configuración, así que el orden de OpsTend sigue de momento y lo seguirá intentando.",
-  "fr": "Votre configuration n'a pas pu être réactivée ; l'ordre d'OpsTend reste pour l'instant et continue d'essayer.",
-  "it": "Non è stato possibile riattivare la tua configurazione, quindi per ora resta l'ordine di OpsTend, che continua a provare."
+ "Your own setup could not be switched on again, and OpsTend's order does not hold either: nothing sets the order on this machine right now. See why your setup's service fails, then switch back again.": {
+  "de": "Deine eigene Einrichtung ließ sich nicht wieder einschalten, und OpsTends Reihenfolge gilt auch nicht: Zurzeit setzt nichts die Reihenfolge auf dieser Maschine. Sieh nach, warum der Dienst deiner Einrichtung scheitert, und schalte dann erneut zurück.",
+  "es": "No se pudo volver a activar tu propia configuración y el orden de OpsTend tampoco se mantiene: ahora mismo nada fija el orden en esta máquina. Mira por qué falla el servicio de tu configuración y vuelve a cambiar.",
+  "fr": "Votre propre configuration n'a pas pu être réactivée et l'ordre d'OpsTend ne tient pas non plus : rien ne fixe l'ordre sur cette machine pour le moment. Voyez pourquoi le service de votre configuration échoue, puis revenez en arrière à nouveau.",
+  "it": "Non è stato possibile riattivare la tua configurazione e nemmeno l'ordine di OpsTend è in vigore: al momento nulla imposta l'ordine su questa macchina. Controlla perché il servizio della tua configurazione fallisce, poi torna indietro di nuovo."
+ },
+ "Your own setup could not be switched on again, so OpsTend's order goes on as before. See why your setup's service fails, then switch back again.": {
+  "de": "Deine eigene Einrichtung ließ sich nicht wieder einschalten, daher gilt OpsTends Reihenfolge weiter wie bisher. Sieh nach, warum der Dienst deiner Einrichtung scheitert, und schalte dann erneut zurück.",
+  "es": "No se pudo volver a activar tu propia configuración, así que el orden de OpsTend sigue como antes. Mira por qué falla el servicio de tu configuración y vuelve a cambiar.",
+  "fr": "Votre propre configuration n'a pas pu être réactivée, l'ordre d'OpsTend reste donc appliqué comme avant. Voyez pourquoi le service de votre configuration échoue, puis revenez en arrière à nouveau.",
+  "it": "Non è stato possibile riattivare la tua configurazione, quindi l'ordine di OpsTend continua come prima. Controlla perché il servizio della tua configurazione fallisce, poi torna indietro di nuovo."
  },
  "Your own timer was switched on again by hand. OpsTend writes nothing while it runs.": {
   "de": "Dein eigener Timer wurde von Hand wieder eingeschaltet. Solange er läuft, schreibt OpsTend nichts.",

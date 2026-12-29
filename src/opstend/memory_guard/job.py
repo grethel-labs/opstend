@@ -62,8 +62,13 @@ def refusal(reason: str) -> str:
             "OpsTend's was left behind."
         ),
         "theirs": tr(
-            "Your own setup could not be switched on again, so OpsTend's order stays for now "
-            "and keeps trying."
+            "Your own setup could not be switched on again, so OpsTend's order goes on as "
+            "before. See why your setup's service fails, then switch back again."
+        ),
+        "neither": tr(
+            "Your own setup could not be switched on again, and OpsTend's order does not "
+            "hold either: nothing sets the order on this machine right now. See why your "
+            "setup's service fails, then switch back again."
         ),
         "gone": tr(
             "Nothing was changed: files of your own setup are gone. Without OpsTend's order "

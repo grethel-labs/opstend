@@ -24,6 +24,9 @@ ENVIRONMENT = re.compile(r"^\s*EnvironmentFile\s*=\s*-?(/[\w./-]+)", re.MULTILIN
 # What runs a script, not a part of the setup.
 RUNNERS = ("sh", "bash", "dash", "zsh", "env", "python3", "python", "perl", "nice", "ionice")
 MOST_BYTES = 256 * 1024
+# What a start line's argument is read as, by its name.
+SETTINGS = (".sh", ".py", ".pl", ".conf", ".cfg", ".ini", ".env", ".json", ".toml",
+            ".yaml", ".yml", ".rules")  # fmt: skip
 # What a script that only orders has no use for.
 ELSE = ("systemctl", "kill", "pkill", "killall", "rm", "qm", "pct", "podman", "docker",
         "reboot", "shutdown", "mount", "sysctl", "nft", "iptables")  # fmt: skip
@@ -58,6 +61,25 @@ def programs(text: str) -> list[str]:
     ]
 
 
+def _given_to_runner(text: str) -> set[str]:
+    """The script a shell or interpreter is given on a start line."""
+    out = set()
+    for line in STARTS.findall(text):
+        words = line.lstrip("-@+!:").split()
+        for i, word in enumerate(words):
+            if word.rsplit("/", 1)[-1] in RUNNERS:
+                out.update(next(([w] for w in words[i + 1 :] if w.startswith("/")), []))
+    return out
+
+
+def _of_the_setup(path: str, found: Path) -> bool:
+    """Run, or read as a script or settings; a log or data file would change all the time."""
+    if path.startswith("/etc/") or path.endswith(SETTINGS) or found.stat().st_mode & 0o111:
+        return True
+    with found.open("rb") as f:
+        return f.read(2) == b"#!"
+
+
 def file_of(root: Path, path: str) -> Path | None:
     """As `_file`, with None for what is not to be read."""
     try:
@@ -86,9 +108,13 @@ def _parts(root: Path, units: list[str]) -> tuple[list[str], list[Path]]:
         # A command given as text is not a file that can be held on to.
         if any("-c" in line.split() for line in STARTS.findall(text)):
             raise ValueError(unit)
+        started = {line.lstrip("-@+!:").split()[0] for line in STARTS.findall(text)}
+        started |= _given_to_runner(text)
         for path in [*named, *programs(text)]:
             if (script := _file(root, path)) is None:
                 continue
+            if path not in named and path not in started and not _of_the_setup(path, script):
+                raise ValueError(path)
             files.append(script)
             for sourced in SOURCES.findall(_read(script) or ""):
                 if (more := _file(root, sourced)) is not None:
@@ -147,9 +173,11 @@ def look(root: Path, writers: list[str]) -> dict[str, Any]:
                 # What the host itself runs for the guest, not what runs inside it.
                 running.setdefault(key, adj)
                 continue
+        if (where := rank.kept_path(cgroup)) is None:
+            continue
         unit = cgroup.rsplit("/", 1)[-1]
         if adj in values and not unit.startswith("opstend") and adj != _unit_says(root, unit):
-            others.setdefault(unit, []).append(((_read(folder / "comm") or "").strip(), adj))
+            others.setdefault(where, []).append(((_read(folder / "comm") or "").strip(), adj))
     guests = []
     for kind, where in (("vm", "qemu-server"), ("lxc", "lxc")):
         for conf in sorted((root / "etc/pve" / where).glob("*.conf")):
@@ -161,11 +189,11 @@ def look(root: Path, writers: list[str]) -> dict[str, Any]:
                 "running": now is not None, "adj": now,
             })  # fmt: skip
     kept = []
-    for unit, found in sorted(others.items()):
+    for where, found in sorted(others.items()):
         rest = Counter(adj for _, adj in found).most_common(1)[0][0]
         apart = sorted({(_name(comm), adj) for comm, adj in found if adj != rest})
         kept.append({
-            "unit": _name(unit), "adj": rest,
+            "path": where, "adj": rest,
             "except": [{"name": c, "adj": a} for c, a in apart][:20],
         })  # fmt: skip
     return {

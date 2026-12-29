@@ -364,7 +364,9 @@ where it is; a copy goes to `/etc/opstend/memory-guard/replaced/`. earlyoom is n
 A state file says which of the two writes (`preparing`, `ours`, `restoring`), and
 OpsTend's ranker sees to it after a crash or a restart. Only the form "timer that runs a
 script once" is taken. Imported are the values that hold at that moment, not the script's
-rules: a guest that appears later is classified by OpsTend.
+rules: a guest that appears later is classified by OpsTend. A value kept for a group is kept
+for its whole path on the host, never inside a guest or container. Where theirs does not start
+on the way back, OpsTend's order goes on.
 
 ## 11. Stages and live tests
 

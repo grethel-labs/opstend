@@ -17,7 +17,7 @@ type Takeover = {
   sum?: string;
   extra?: string[];
   guests?: Guest[];
-  kept?: { unit: string; adj: number; except: { name: string; adj: number }[] }[];
+  kept?: { path: string; adj: number; except: { name: string; adj: number }[] }[];
 };
 type Found = {
   takeover?: Takeover;
@@ -109,10 +109,12 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const takeover = data.found?.takeover;
   const taken = data.found?.taken;
   // What the setup holds now and OpsTend would not give by itself; each can be left out.
+  // An element's id has no "/" of its own.
+  const entry = (path: string) => path.slice(1).replaceAll("/", "~");
   const clamp = (n: number) => Math.max(-999, Math.min(900, n));
   const keeping = () => ({
     guests: Object.fromEntries((takeover?.guests ?? []).filter((g) => g.adj !== null && g.adj !== 0 && !left.has(`${g.kind}-${g.id}`)).map((g) => [`${g.kind}/${g.id}`, clamp(g.adj!)])),
-    kept: (takeover?.kept ?? []).filter((k) => !left.has(k.unit)).map((k) => ({ unit: k.unit, adj: clamp(k.adj), except: Object.fromEntries(k.except.map((e) => [e.name, clamp(e.adj)])) })),
+    kept: (takeover?.kept ?? []).filter((k) => !left.has(entry(k.path))).map((k) => ({ path: k.path, adj: clamp(k.adj), except: Object.fromEntries(k.except.map((e) => [e.name, clamp(e.adj)])) })),
   });
   const take = () => flow.start(() => api.post<Job>("/api/jobs", { title: t("Take over the order set up by hand"), target: hostId, steps: [{ action: "host.memory_guard", params: {
     host: hostId, on: true, takeover: { sum: takeover?.sum, extra, keep: keeping() },
@@ -120,7 +122,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const giveBack = () => flow.start(() => api.post<Job>("/api/jobs", { title: t("Take OpsTend's memory order away"), target: hostId, steps: [{ action: "host.memory_guard", params: {
     host: hostId, on: false, ...(without ? { even_without: true } : {}),
   } }] }));
-  const keepable = (id: string) => (takeover?.guests ?? []).some((g) => `${g.kind}-${g.id}` === id && g.adj !== null && g.adj !== 0) || (takeover?.kept ?? []).some((k) => k.unit === id);
+  const keepable = (id: string) => (takeover?.guests ?? []).some((g) => `${g.kind}-${g.id}` === id && g.adj !== null && g.adj !== 0) || (takeover?.kept ?? []).some((k) => entry(k.path) === id);
   const takes = takeover?.form !== "ok" ? [] : [
     ...(takeover.guests ?? []).map((g) => {
       const name = g.name || `${kinds[g.kind]} ${g.id}`;
@@ -134,8 +136,8 @@ export function HostMemory({ hostId }: { hostId: string }) {
       };
     }),
     ...(takeover.kept ?? []).map((k) => ({
-      id: k.unit,
-      name: k.unit,
+      id: entry(k.path),
+      name: k.path,
       line: [
         t("{now} now; OpsTend does not know it and would keep it as its own entry", { now: k.adj }),
         ...k.except.map((e) => t("{name}: {now}", { name: e.name, now: e.adj })),

@@ -39,7 +39,7 @@ test("setting the order is a job that shows what it changes first", async ({ pag
   await page.locator('[data-el="host/memory/takeover/vm-104/keep"]').click();
   await page.locator('[data-el="host/memory/takeover/start"]').click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("ai.service 700, shell 200");
+  await expect(dialog).toContainText("/system.slice/ai.service 700, shell 200");
   await expect(dialog).toContainText("vm/100 -900");
   await expect(dialog).not.toContainText("vm/104");
   await expect(page.locator('[data-el="host/memory/order/on"]')).toHaveCount(0);

@@ -150,10 +150,39 @@ def test_what_is_kept_and_what_is_said_per_guest_wins(tmp_path: Path) -> None:
     config = {
         **CONFIG,
         "guests": {"vm/104": 400},
-        "kept": [{"unit": "ai@a.service", "adj": 700, "except": {"tool-shell": 200}}],
+        "kept": [
+            {
+                "path": "/system.slice/ai.slice/ai@a.service",
+                "adj": 700,
+                "except": {"tool-shell": 200},
+            }
+        ],
     }
     run(tmp_path, Systemd(), config=config)
     assert [adj(root, p) for p in (11, 30, 31)] == [400, 200, 700]
+
+
+def test_a_kept_value_is_for_that_path_of_the_host_only(tmp_path: Path) -> None:
+    root = host(tmp_path / "host")
+    ai = "/system.slice/ai.slice/ai@a.service"
+    session = "/user.slice/user-0.slice/session-7.scope"
+    elsewhere = [
+        f"/lxc/104{ai}",
+        f"/machine.slice/libpod-{'a' * 64}.scope{ai}",
+        "/user.slice/user-1000.slice/user@1000.service/app.slice/ai@a.service",
+        "/user.slice/user-1000.slice/session-7.scope",
+        f"{session}/inner",
+    ]
+    for pid, cgroup in enumerate([session, *elsewhere], 30):
+        process(root, pid, 0, cgroup)
+    kept = [
+        {"path": ai, "adj": 700, "except": {}},
+        {"path": "/user.slice/user-0.slice/session-*.scope", "adj": 500, "except": {}},
+        {"path": f"/lxc/104{ai}", "adj": 700, "except": {}},  # never, also if it is said
+    ]
+    run(tmp_path, Systemd(), config={**CONFIG, "kept": kept})
+    assert adj(root, 30) == 500
+    assert [p for p in range(31, 36) if adj(root, p) in (500, 700)] == []
 
 
 def test_taking_back_leaves_what_someone_wrote_since(tmp_path: Path) -> None:

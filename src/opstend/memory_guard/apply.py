@@ -65,7 +65,8 @@ WantedBy=timers.target
 }
 WORD = re.compile(r"[A-Za-z0-9_.-]{1,100}")
 GUEST = re.compile(r"(vm|lxc)/\d{1,9}")
-UNIT = re.compile(r"[A-Za-z0-9_.@:\\-]{1,200}")
+# A whole path on the host; "*" stands for the changing part of a session's or a run's name.
+PATH = re.compile(r"(/[A-Za-z0-9_.@:*\\-]{1,200}){1,12}")
 
 Run = Callable[[list[str]], str | None]
 
@@ -107,7 +108,7 @@ def checked(config: object) -> dict[str, Any]:
 
 
 def _checked_kept(guests: object, kept: object) -> None:
-    """What a takeover keeps: values per guest, and per unit with exceptions by name."""
+    """What a takeover keeps: values per guest, and per path with exceptions by name."""
     if not isinstance(guests, dict) or not isinstance(kept, list) or len(guests) + len(kept) > 500:
         raise ValueError("settings: wrong format")
     if not all(GUEST.fullmatch(str(k)) and _number(v) for k, v in guests.items()):
@@ -115,16 +116,17 @@ def _checked_kept(guests: object, kept: object) -> None:
     for entry in kept:
         if not (
             isinstance(entry, dict)
-            and set(entry) == {"unit", "adj", "except"}
-            and isinstance(entry["unit"], str)
-            and UNIT.fullmatch(entry["unit"])
+            and set(entry) == {"path", "adj", "except"}
+            and isinstance(entry["path"], str)
+            and len(entry["path"]) <= 400
+            and PATH.fullmatch(entry["path"])
             and _number(entry["adj"])
             and isinstance(entry["except"], dict)
             and len(entry["except"]) <= 50
             and all(isinstance(k, str) and len(k) <= 64 and _number(v)
                     for k, v in entry["except"].items())
         ):  # fmt: skip
-            raise ValueError("settings: not a unit and its numbers")
+            raise ValueError("settings: not a path and its numbers")
 
 
 def _write(path: Path, text: str) -> None:
