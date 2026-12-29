@@ -798,7 +798,7 @@ def _said(problem: str, detail: str) -> str:
         "request": tr("The host agent refused the request."),
     }
     text = texts.get(problem) or tr("OpenBao refused the request.")
-    return f"{text} ({detail})" if detail else text
+    return tr("{text} ({detail})", text=text, detail=detail) if detail else text
 
 
 async def upgrade(rt: Runtime, shares: list[str], restart: bool, progress: Any) -> dict[str, Any]:

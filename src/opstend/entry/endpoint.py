@@ -351,4 +351,4 @@ def resolve(store: Store, endpoint: Endpoint, protocol: str = "tcp") -> Resolved
     else:
         node_host = _hub_host(store)
         name = tr("{address}, port {port}", address=address, port=port)
-    return Resolved(address=address, port=port, node_host=node_host, name=str(name))
+    return Resolved(address=address, port=port, node_host=node_host, name=name)

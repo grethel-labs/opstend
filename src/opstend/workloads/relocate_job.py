@@ -738,7 +738,7 @@ class Clean:
                     "start it first and then clean up.",
                     name=w.name,
                 )
-                text = f"{text} {hint}"
+                text = joined([text, hint], " ")
             raise JobError(text) from exc
         if missing:
             raise JobError(

@@ -767,7 +767,7 @@ async def run(rt: Runtime, only: set[str] | None = None) -> dict[str, Any]:
         "finished": datetime.now(UTC).isoformat(),
         "data_updated": updated.isoformat() if updated else None,
         "unreachable_since": since.isoformat() if since else None,
-        "problem": str(problem),
+        "problem": problem,
         "i18n": i18n.capture({"problem": problem}),
         "hosts": done.hosts,
         "images": done.images,

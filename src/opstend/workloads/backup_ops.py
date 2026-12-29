@@ -24,7 +24,7 @@ from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
 from opstend.disaster import copies
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
@@ -1550,9 +1550,10 @@ class BackupOps:
             place=locations.shown_name(self.store, loc),
         )
         if not names:
-            return f"{said} " + tr("This application has no copy in another storage location.")
+            alone = tr("This application has no copy in another storage location.")
+            return joined([said, alone], " ")
         other = tr("This application also has copies in: {places}.", places=", ".join(names))
-        return f"{said} {other}"
+        return joined([said, other], " ")
 
     def _damaged_text(self, loc: Location) -> str:
         return tr(

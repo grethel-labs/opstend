@@ -198,7 +198,7 @@ def _lost_text(volumes: dict[str, Any]) -> str:
     """The volumes of a job that gives data back, with how much: for its preview."""
     from opstend.workloads.backups import size_text
 
-    return ", ".join(
+    return joined(
         trn("{name}: {count} file, {size}", "{name}: {count} files, {size}",
             count=int(v.get("files", 0)), name=name, size=size_text(int(v.get("bytes", 0))))
         for name, v in sorted(volumes.items())
@@ -1194,7 +1194,7 @@ def _without_trial_said(store: Store, p: dict[str, Any], said: str) -> str:
         change=said,
     )
     note = unproven_goes_on(Workload.model_validate(store.get("workload", str(p.get("workload")))))
-    return f"{text}. {note}" if note else text
+    return tr("{what}. {then}", what=text, then=note) if note else text
 
 
 def power_text(action: str, workload: str) -> str:
@@ -4280,14 +4280,12 @@ class LiveBackend:
                         _not_restarted(name, told["jobs"]),
                         {"in_the_way": told["jobs"], "node": node_id, "version": version},
                     )
-                raise RuntimeError(
-                    tr(
-                        "{name} could not be updated: {reason}",
-                        name=name,
-                        reason=str(told.get("message", ""))[:300],
-                    )
-                    + going_back.said(told.get("lost"))
+                failed = tr(
+                    "{name} could not be updated: {reason}",
+                    name=name,
+                    reason=str(told.get("message", ""))[:300],
                 )
+                raise RuntimeError(joined([failed, going_back.said(told.get("lost"))], " "))
         raise RuntimeError(
             tr(
                 "{name} did not report version {version} in time. Look at its log: "
@@ -4668,13 +4666,9 @@ class LiveBackend:
                     # "Cannot reach its service" says little when the service died.
                     from opstend.workloads.backup_ops import explain
 
-                    message = tr(
-                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=explain(seen)
-                    )
+                    message = tr("{problem}. {cause}", problem=message, cause=explain(seen))
                 if blocked := await self._names_blocked(runner):
-                    message = tr(
-                        "{problem}. {cause}", problem=str(message).rstrip("."), cause=blocked
-                    )
+                    message = tr("{problem}. {cause}", problem=message, cause=blocked)
                 doc = i18n.with_text({**doc, "state": "failed"}, "message", message)
                 await self._save_workload(doc)
                 await self._not_again_by_itself(doc, wl, runner)
@@ -4723,7 +4717,15 @@ class LiveBackend:
             await self._save_workload(doc)
             if failed:
                 await self._not_again_by_itself(doc, wl, runner)
-                raise RuntimeError(manager.checks_failed(failed))
+                said = manager.checks_failed(failed)
+                # "Could not resolve host" says little when the service has ended.
+                if seen := await self._what_stopped(wl, runner):
+                    from opstend.builder import trial as trials
+                    from opstend.workloads.backup_ops import explain
+
+                    said = joined([said, explain(seen)], " ")
+                    raise StepFailed(said, {"trial": trials.attachment(seen)})
+                raise RuntimeError(said)
             result: dict[str, Any] = {"later": True} if later else {}
             if grant and grant.new:
                 seen = await host_ufw.shut(runner, wl)
@@ -5564,9 +5566,14 @@ class LiveBackend:
             return None
         if not seen.failing:
             return None
-        seen.error = tr(
-            "Not stable: {containers} stopped or restarted.", containers=", ".join(seen.failing)
-        )
+        codes = {c["service"]: c["exit"] for c in seen.containers}
+        ended = [
+            tr("{name} (exit code {code})", name=name, code=codes[name])
+            if codes.get(name)
+            else name
+            for name in seen.failing
+        ]
+        seen.error = tr("Not stable: {containers} stopped or restarted.", containers=joined(ended))
         return seen
 
     async def _move(self, wl: Any, doc: dict[str, Any], p: dict[str, Any]) -> dict[str, Any]:

@@ -33,7 +33,7 @@ from urllib.parse import quote
 from pydantic import BaseModel, ConfigDict, Field
 
 from opstend.adapters.proxmox import Proxmox
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.proxmox import firewall
 from opstend.proxmox.firewall import Level, Place
 from opstend.proxmox.firewall_services import ServiceChoice
@@ -327,7 +327,7 @@ def rule_text(rule: dict[str, Any]) -> str:
         parts.append(f"on {rule['iface']}")
     line = " ".join(parts)
     if not rule.get("enable", 1):
-        line += " " + tr("(off)")
+        line = joined([line, tr("(off)")], " ")
     if rule.get("comment"):
         line += f"  # {rule['comment']}"
     return line

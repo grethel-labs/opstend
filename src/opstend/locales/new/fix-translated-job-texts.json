@@ -1,0 +1,68 @@
+{
+ "  - {line}": {
+  "de": "  - {line}",
+  "es": "  - {line}",
+  "fr": "  - {line}",
+  "it": "  - {line}"
+ },
+ "  {line}": {
+  "de": "  {line}",
+  "es": "  {line}",
+  "fr": "  {line}",
+  "it": "  {line}"
+ },
+ "Proxmox VE {version}, {where}": {
+  "de": "Proxmox VE {version}, {where}",
+  "es": "Proxmox VE {version}, {where}",
+  "fr": "Proxmox VE {version}, {where}",
+  "it": "Proxmox VE {version}, {where}"
+ },
+ "{first}\n{rest}": {
+  "de": "{first}\n{rest}",
+  "es": "{first}\n{rest}",
+  "fr": "{first}\n{rest}",
+  "it": "{first}\n{rest}"
+ },
+ "{first} {rest}.": {
+  "de": "{first} {rest}.",
+  "es": "{first} {rest}.",
+  "fr": "{first} {rest}.",
+  "it": "{first} {rest}."
+ },
+ "{label}:": {
+  "de": "{label}:",
+  "es": "{label}:",
+  "fr": "{label} :",
+  "it": "{label}:"
+ },
+ "{label}: {entry}": {
+  "de": "{label}: {entry}",
+  "es": "{label}: {entry}",
+  "fr": "{label} : {entry}",
+  "it": "{label}: {entry}"
+ },
+ "{name} (exit code {code})": {
+  "de": "{name} (Exit-Code {code})",
+  "es": "{name} (código de salida {code})",
+  "fr": "{name} (code de sortie {code})",
+  "it": "{name} (codice di uscita {code})"
+ },
+ "{name} 2": {
+  "de": "{name} 2",
+  "es": "{name} 2",
+  "fr": "{name} 2",
+  "it": "{name} 2"
+ },
+ "{step}: {reason}": {
+  "de": "{step}: {reason}",
+  "es": "{step}: {reason}",
+  "fr": "{step} : {reason}",
+  "it": "{step}: {reason}"
+ },
+ "{text} ({detail})": {
+  "de": "{text} ({detail})",
+  "es": "{text} ({detail})",
+  "fr": "{text} ({detail})",
+  "it": "{text} ({detail})"
+ }
+}

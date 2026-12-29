@@ -43,6 +43,11 @@ _DISK = re.compile(
     r"not enough (free )?(disk )?space"
 )
 _PROXY = re.compile(r"(?i)\b403\b|forbidden|proxy|tunnel connection failed")
+# What ends a program, above what its helpers then report (#1048): PostgreSQL's "FATAL:
+# could not create lock file … Read-only file system" before "pg_ctl: could not start
+# server". A server that is only starting or stopping says FATAL as well.
+_FATAL = re.compile(r"\bFATAL\b|\bPANIC\b|^panic:|(?i:read-only file system)")
+_PASSING = re.compile(r"(?i)the database system is (starting up|shutting down)")
 # The last line of a Python traceback: "PermissionError: [Errno 13] Permission denied".
 _RAISED = re.compile(r"^[A-Za-z_][\w.]*(Error|Exception|Exit|Interrupt|Warning)\b.*")
 # A socket the kernel refused: Go ("listen tcp :80: socket: permission denied"),
@@ -189,6 +194,9 @@ def telling_line(text: str, *, trouble_only: bool = False) -> str | None:
     that complains, else also its last line."""
     if said := raised(text):
         return said[:LINE_CHARS]
+    for line in text.splitlines():
+        if _FATAL.search(line) and not _PASSING.search(line):
+            return line.strip()[:LINE_CHARS]
     found = [line for line in text.splitlines() if _TROUBLE.search(line)]
     if found:
         return found[-1].strip()[:LINE_CHARS]

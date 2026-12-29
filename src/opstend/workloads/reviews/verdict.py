@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.workloads.models import UpdateOptions
 from opstend.workloads.reviews.model import Finding, Reason, ReviewState
 
@@ -114,7 +114,7 @@ def decide(
     if serious:
         waits.append(Reason(kind="finding", text=tr(
             "Its images have new security findings: {findings}",
-            findings=", ".join(
+            findings=joined(
                 tr("{id} ({severity}, known to be exploited)", id=f.id, severity=f.severity)
                 if f.exploited
                 else tr("{id} ({severity})", id=f.id, severity=f.severity)

@@ -252,7 +252,7 @@ def tried_reason(w: Workload, said: str, without_trial: bool = False) -> str:
         "goes back to how it was."
     )
     note = unproven_goes_on(w)
-    return f"{text} {note}." if note else text
+    return tr("{first} {rest}.", first=text, rest=note) if note else text
 
 
 def untried(step: Step) -> Step:

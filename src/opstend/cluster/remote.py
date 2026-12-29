@@ -103,7 +103,7 @@ class ClusterRunner(Runner):
             resp = await self._attach(argv, limit, lost)
         if resp.status_code == 403:
             detail = resp.json().get("detail", "refused")
-            if detail == str(inflight.copying_here()):  # in the reader's language
+            if detail == inflight.copying_here():  # in the reader's language
                 detail = inflight.copying_here()
             raise PermissionError(detail)
         if resp.status_code == 503:  # its agent is restarting: like a node out of reach

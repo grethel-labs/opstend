@@ -20,7 +20,7 @@ from typing import Any
 
 from opstend.core.jobs import ASKS
 from opstend.entry import guard, paths, trust
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.updates.selfupdate import newer
 from opstend.workloads import engines, holdback, ingress, panel, pending, requirements, uses
 from opstend.workloads.catalog import (
@@ -97,7 +97,7 @@ def said(lost: Any) -> str:
     ]
     if not lines:
         return ""
-    return " " + tr("The earlier version no longer keeps: {list}", list=" ".join(lines))
+    return tr("The earlier version no longer keeps: {list}", list=joined(lines, " "))
 
 
 class Reader:

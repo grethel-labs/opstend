@@ -322,15 +322,13 @@ def describe(services: list[Service]) -> list[str]:
         where = ", ".join(svc.networks) if svc.networks else tr("anywhere")
         what = svc.program or tr("unknown program")
         if svc.closed:
-            lines.append("  " + tr("closed: {port} {what}", port=svc.key, what=what))
+            lines.append(tr("  {line}", line=tr("closed: {port} {what}", port=svc.key, what=what)))
         elif not svc.known and not svc.program:
-            lines.append(
-                "  " + tr("{port} from {where} (unknown, kept open)", port=svc.key, where=where)
-            )
+            kept = tr("{port} from {where} (unknown, kept open)", port=svc.key, where=where)
+            lines.append(tr("  {line}", line=kept))
         else:
-            lines.append(
-                "  " + tr("{port} {what} from {where}", port=svc.key, what=what, where=where)
-            )
+            served = tr("{port} {what} from {where}", port=svc.key, what=what, where=where)
+            lines.append(tr("  {line}", line=served))
     return lines
 
 

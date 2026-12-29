@@ -57,7 +57,7 @@ class ProbeSpec(Model):
     @property
     def target(self) -> str:
         if self.kind == "command":
-            return f"{self.service}: {tr('check command')}"
+            return tr("{step}: {reason}", step=self.service, reason=tr("check command"))
         if self.kind == "tcp":
             return f"{self.service}:{self.port}"
         return f"{self.service}:{self.port}{self.path}"

@@ -739,7 +739,7 @@ def choices(rt: Runtime, host_doc: dict[str, Any]) -> dict[str, Any]:
                     "fits": not reasons,
                     "reasons": [str(r) for r in reasons],
                     "notes": [str(n) for n in notes],
-                    "wait": str(waiting_time(patience(known))),
+                    "wait": waiting_time(patience(known)),
                     "preselected": False,
                 }
             )
@@ -901,7 +901,7 @@ def engine_choices(rt: Runtime, host_doc: dict[str, Any]) -> list[dict[str, Any]
                     "fits": not reasons,
                     "reasons": reasons,
                     "notes": notes,
-                    "wait": str(waiting_time(patience(model))),
+                    "wait": waiting_time(patience(model)),
                     "preselected": False,
                 }
             )

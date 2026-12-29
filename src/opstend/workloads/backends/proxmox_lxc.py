@@ -622,7 +622,8 @@ class ProxmoxLxcBackend:
             if cmd.fetches and "invalid request" in result.stderr:
                 continue  # an older release on the server fetches while it makes them
             if result.code != 0 and cmd.check:
-                raise RuntimeError(f"{cmd.describe}: {result.stderr.strip()[-300:] or result.code}")
+                why = result.stderr.strip()[-300:] or result.code
+                raise RuntimeError(tr("{step}: {reason}", step=cmd.describe, reason=why))
             if payload.get("action") == "destroy" and '"changed"' in (result.stdout or ""):
                 logger.error(
                     "after a trial, data volumes are not as before it: %s",

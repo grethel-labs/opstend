@@ -179,7 +179,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
 
         lacking = on_node.lacking(store, host) if store is not None else []
         reason = not_offered(is_proxmox=bool(found), has_api=adapter is not None, can_write=True)
-        return str(reason) or lacking_text(lacking)
+        return reason or lacking_text(lacking)
 
     # --- the guest -----------------------------------------------------------------
 

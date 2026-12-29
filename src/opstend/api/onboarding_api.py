@@ -639,7 +639,7 @@ async def _adopt(
             if facts.cluster
             else tr("single node {name}", name=facts.node)
         )
-        return f"Proxmox VE {facts.version}, {where}"
+        return tr("Proxmox VE {version}, {where}", version=facts.version, where=where)
 
     async def create() -> str:
         nonlocal token, pem
@@ -742,7 +742,8 @@ async def _demo_proxmox(rt: Runtime, body: ProxmoxHost, progress: Progress) -> d
         return text
 
     await progress.step(0, lambda: wait(body.fingerprint[:47] + "…"))
-    await progress.step(1, lambda: wait(f"Proxmox VE 9.3.1, {tr('single node {name}', name=name)}"))
+    await progress.step(1, lambda: wait(tr("Proxmox VE {version}, {where}", version="9.3.1",
+                                        where=tr("single node {name}", name=name))))  # fmt: skip
     await progress.step(2, lambda: wait("opstend@pve!opstend"))
     await progress.step(3, lambda: wait(inventory_summary(1, 0)))
     host = Host(

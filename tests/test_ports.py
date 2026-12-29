@@ -663,3 +663,28 @@ async def test_a_service_that_crashed_for_another_reason_is_left_to_its_restarts
     with pytest.raises(StepFailed):
         await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
     assert not [c for c in machine.calls if c[:2] == ["podman", "stop"]]
+
+
+async def test_checks_that_fail_after_an_install_name_the_container_that_ended():
+    """#1048: the job said only what the probe saw, not that the service had ended."""
+    from opstend.adapters.runner import Result
+    from opstend.core.jobs import StepFailed
+
+    class Ends(Machine):
+        async def run(self, argv, **kw):
+            if argv[:2] == ["podman", "inspect"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "exited|3|0|false\n", "")
+            if argv[:2] == ["podman", "logs"] and argv[-1].endswith("-server"):
+                return Result(argv, 0, "fatal: cannot read /data\n", "")
+            if argv[1:3] == ["run", "--rm"]:
+                return Result(argv, 0, "Could not resolve host: server\n000", "")
+            return await super().run(argv, **kw)
+
+    machine = Ends(listening="")
+    backend, _ = backend_with(machine, fresh_gitea())
+    backend.vault = type("Vault", (), {"reveal": staticmethod(lambda sid: "s3cret-value")})()
+    with pytest.raises(StepFailed) as failed:
+        await backend.call("workload.deploy", {"workload": "git", "host": "linux:solo"})
+    said = str(failed.value)
+    assert "server (exit code 3)" in said and "cannot read /data" in said
+    assert failed.value.output["trial"]["containers"][0]["exit"] == 3

@@ -164,7 +164,7 @@ async def _keep(
     wanted = {k: v for k, v in reasons.items() if k != workload_id and store.get("workload", k)}
     if off:
         said = tr("Its local network is not closed: {reason}", reason=off)
-        wanted[workload_id] = {"text": str(said), **i18n.capture({"i18n": said})}
+        wanted[workload_id] = {"text": said, **i18n.capture({"i18n": said})}
     if (wanted_closed, wanted) == (closed, reasons):
         return
     value = json.dumps({"closed": wanted_closed, "off": wanted})

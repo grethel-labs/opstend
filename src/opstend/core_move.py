@@ -331,9 +331,7 @@ class Prepare(_Base):
         if not found.get("pve"):
             raise JobError(tr("This machine is not a Proxmox VE server."))
         if not found.get("storage"):
-            raise JobError(
-                str(found.get("storage_problem") or tr("No storage can take the container."))
-            )
+            raise JobError(found.get("storage_problem") or tr("No storage can take the container."))
         if not (found.get("old") or {}).get("running"):
             raise JobError(tr("OpsTend does not run on this server."))
         if any(
