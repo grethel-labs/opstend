@@ -741,3 +741,18 @@ async def test_ports_another_applications_containers_hold_are_still_refused(othe
         await backend.call(
             "workload.deploy", {"workload": "git", "host": "linux:solo", "fresh": True}
         )
+
+
+@pytest.mark.parametrize("protocol", ["tcp", "udp"])
+async def test_every_port_of_a_range_is_the_containers_own(protocol):
+    """`podman ps` names consecutive ports as one entry: the first and how many."""
+    held = {"host_ip": "", "host_port": 5000, "range": 3, "protocol": protocol}
+    listening = "".join(
+        f"{protocol} LISTEN 0 4096 0.0.0.0:{port} 0.0.0.0:* "
+        'users:(("conmon",pid=900,fd=4))\n'
+        for port in range(5000, 5004)
+    )
+    machine = LeftRunning([("git", [held])])
+    machine.listening = listening
+    left = await manager._held_by_others(fresh_gitea(), host(), machine, [])
+    assert [x.port for x in left] == [5003]

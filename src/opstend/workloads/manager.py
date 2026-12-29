@@ -725,10 +725,12 @@ async def _held_by_others(
         timeout=30,
     )
     try:
+        # Consecutive ports are one entry: the first and how many ("range").
         own = {
-            (port["host_ip"] or EVERY_ADDRESS, port["host_port"], port["protocol"])
+            (port["host_ip"] or EVERY_ADDRESS, port["host_port"] + n, port["protocol"])
             for container in json.loads(listed.stdout or "[]")
             for port in container.get("Ports") or []
+            for n in range(port.get("range") or 1)
         }
     except (ValueError, KeyError, TypeError, AttributeError):
         return found  # unreadable: nothing is taken as its own
