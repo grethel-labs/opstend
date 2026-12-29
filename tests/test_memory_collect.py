@@ -213,3 +213,26 @@ def test_a_number_that_was_reused_is_not_taken_for_what_was_seen(tmp_path: Path)
                                        "id": "1", "name": "new", "tags": []}}))  # fmt: skip
     (event,) = collect.collect(host(tmp_path / "host"), said, seen)["events"]
     assert event["group"] is None and event["name"] == "python3"
+
+
+def test_the_journal_may_answer_newest_first(tmp_path: Path) -> None:
+    # `journalctl -n -g` of systemd 257 does (seen live: an event lost what it belonged to).
+    def said(argv: list[str]) -> str | None:
+        newest_first = {
+            "_TRANSPORT=kernel": journal(
+                "oom-kill:constraint=CONSTRAINT_NONE,global_oom,task_memcg=/lxc/9700/ns,"
+                "task=chrome,pid=77,uid=0",
+                "Out of memory: Killed process 77 (chrome) total-vm:9kB, anon-rss:2048kB, x",
+            ),
+            "_SYSTEMD_UNIT=earlyoom.service": journal(
+                EARLY.format("SIGTERM", 88), EARLY.format("SIGKILL", 88)
+            ),
+        }
+        for key, printed in newest_first.items():
+            if key in argv:
+                return "\n".join(reversed(printed.splitlines()))
+        return run(argv)
+
+    early, kernel = collect.collect(host(tmp_path), said, tmp_path / "no")["events"]
+    assert kernel["group"]["name"] == "notes-web"
+    assert early["hard"] is True and early["at"] == 1798470000

@@ -182,13 +182,16 @@ def _groups(
     return sorted(out.values(), key=lambda g: (-g["score"], -g["rss_kb"]))
 
 
-def _entries(printed: str) -> Iterator[tuple[int, str]]:
+def _entries(printed: str) -> list[tuple[int, str]]:
+    """(second, message), oldest first: journalctl may print them the other way round."""
+    found = []
     for line in printed.splitlines():
         try:
             entry = json.loads(line)
-            yield int(entry["__REALTIME_TIMESTAMP"]) // 1_000_000, str(entry["MESSAGE"])[:2000]
+            found.append((int(entry["__REALTIME_TIMESTAMP"]), str(entry["MESSAGE"])[:2000]))
         except (ValueError, KeyError, TypeError):
             continue
+    return [(at // 1_000_000, message) for at, message in sorted(found, key=lambda e: e[0])]
 
 
 def _what(root: Path, cgroup: str, containers: dict[str, str]) -> dict[str, Any] | None:
