@@ -6,6 +6,7 @@ requests against the node that sent it. Everything not described here is refused
 
 * the inventory of its own machine (host, guests, bridges, available updates),
 * the health of applications that run on its machine,
+* that its machine gave up on the forwarders it carries for an application,
 * having removed an old copy of an application that now runs elsewhere.
 """
 
@@ -20,6 +21,7 @@ from opstend.cluster.remote import scoped
 from opstend.core.models import Guest, Host, Service, Update
 from opstend.core.store import Store
 from opstend.selfmanage.workloads import service_id
+from opstend.workloads.guest_reach import GIVEN_UP
 
 # What one machine can plausibly report; more is a fault or an attempt to fill the store.
 MAX_DOCS = 2000
@@ -55,6 +57,8 @@ def check(store: Store, host_id: str | None, command: dict[str, Any]) -> None:
         ("put", "service"): _service,
         ("delete", "service"): _service_gone,
         ("put", "workload"): _fenced,
+        ("put", GIVEN_UP): _given_up,
+        ("delete", GIVEN_UP): _given_up_gone,
     }
     op, kind = command.get("op"), command.get("kind")
     if op == "replace" and kind in MODELS:
@@ -121,6 +125,20 @@ def _service_gone(store: Store, host_id: str, command: dict[str, Any]) -> None:
     current = store.get("service", str(command.get("id")))
     if current is None or current.get("host_id") != host_id or not current.get("workload_id"):
         raise Refused("a node removes its own health reports only")
+
+
+def _given_up(store: Store, host_id: str, command: dict[str, Any]) -> None:
+    ident = command.get("id")
+    workload = store.get("workload", str(ident)) or {}
+    carrier = ((workload.get("guest") or {}).get("forwarded") or {}).get("host")
+    if carrier != host_id or command.get("data") != {"id": ident, "host": host_id}:
+        raise Refused("a node reports about forwarders it carries only")
+
+
+def _given_up_gone(store: Store, host_id: str, command: dict[str, Any]) -> None:
+    current = store.get(GIVEN_UP, str(command.get("id")))
+    if current is None or current.get("host") != host_id:
+        raise Refused("a node removes its own notes only")
 
 
 def _fenced(store: Store, host_id: str, command: dict[str, Any]) -> None:

@@ -340,6 +340,7 @@ FIREWALL_TRIES = 60
 CONTAINER_DNS_EVERY = 3600.0  # the Proxmox rule for names is checked this often
 MAX_PERSONAL = 4
 SECRETS_EVERY = 600.0  # the secret files of containers are looked at this often
+NOTE_AGAIN = 600.0  # after a note about forwarders that could not be written
 # Rounds (5 s each) a takeover may fail to be written before somebody is told.
 STUCK_ROUNDS = 12
 REASON_MAX = 300  # characters of a reason in the log, when a join fails
@@ -553,6 +554,7 @@ class Runtime:
         # Applications being brought back after a job that is gone (`comeback`).
         self._reviving: set[str] = set()
         self._forwarders = guest_reach.Patience()
+        self._note_retry: dict[str, float] = {}  # not before then, after a note that failed
         self._secrets_looked: dict[str, float] = {}
         self.version = __version__
         self.demo_delay = demo_delay
@@ -1995,6 +1997,8 @@ class Runtime:
         """Check the applications on this node's own machine (see selfmanage.workloads)."""
         if self.island.cut_off:
             return  # the island checks them and keeps the results on this machine
+        if self.raft.role == Role.LEADER:
+            await self._forget_forwarder_notes()
         mine = set(self.own_hosts())
         wanted = set()
         # Also of applications whose machine this node does not watch: a virtual machine
@@ -2036,7 +2040,7 @@ class Runtime:
             self._restarts[w.id] = counts
             if found.unchecked and await self._podman_updates_health(w.host_id or ""):
                 found.unchecked = []  # its agent does that in place when it starts
-            if self._forwarders_given_up(w.id):
+            if self._forwarders_given_up(w):
                 said = tr(
                     "Its forwarders do not stay up, although they were made again several times."
                 )
@@ -2116,17 +2120,45 @@ class Runtime:
         # node inside it: that one reads it here.
         forwarded = (w.guest or {}).get("forwarded") or {}
         if guest_reach.publishes_on_host(w) and str(forwarded.get("host") or "") in mine:
-            await self._note_forwarders(w.id)
+            await self._note_forwarders(w.id, str(forwarded.get("host")))
 
-    async def _note_forwarders(self, ident: str) -> None:
+    async def _note_forwarders(self, ident: str, host: str) -> None:
+        """Note for the node inside the machine whether `host` gave up on its forwarders.
+        A note that cannot be written never stops the round; it is tried again later."""
         gave_up = self._forwarders.gave_up(ident)
-        if gave_up == bool(self.store.get(guest_reach.GIVEN_UP, ident)):
+        noted = (self.store.get(guest_reach.GIVEN_UP, ident) or {}).get("host") == host
+        now = time.monotonic()
+        if gave_up == noted or now < self._note_retry.get(ident, 0.0):
             return
-        command = {"op": "put" if gave_up else "delete", "kind": guest_reach.GIVEN_UP, "id": ident}
-        await self.write({**command, "data": {"id": ident}} if gave_up else command)
+        command: dict[str, Any] = {"op": "delete", "kind": guest_reach.GIVEN_UP, "id": ident}
+        if gave_up:
+            command = {**command, "op": "put", "data": {"id": ident, "host": host}}
+        try:
+            await self.write(command)
+        except Exception as exc:
+            self._note_retry[ident] = now + NOTE_AGAIN
+            log.warning("what became of the forwarders of %s is not noted: %s", ident, exc)
 
-    def _forwarders_given_up(self, ident: str) -> bool:
-        return self._forwarders.gave_up(ident) or bool(self.store.get(guest_reach.GIVEN_UP, ident))
+    def _forwarders_given_up(self, w: Workload) -> bool:
+        noted = (self.store.get(guest_reach.GIVEN_UP, w.id) or {}).get("host")
+        carrier = ((w.guest or {}).get("forwarded") or {}).get("host")
+        return self._forwarders.gave_up(w.id) or (noted is not None and noted == carrier)
+
+    async def _forget_forwarder_notes(self) -> None:
+        """Drop the notes about applications that were removed or whose forwarders another
+        server carries now."""
+        for note in self.store.list(guest_reach.GIVEN_UP):
+            ident = str(note.get("id"))
+            doc = self.store.get("workload", ident) or {}
+            carrier = ((doc.get("guest") or {}).get("forwarded") or {}).get("host")
+            here = doc.get("state") not in (None, WorkloadState.REMOVED)
+            if here and carrier == note.get("host"):
+                continue
+            try:
+                await self.write({"op": "delete", "kind": guest_reach.GIVEN_UP, "id": ident})
+            except Exception as exc:  # the next round tries again
+                log.warning("the note about %s stays: %s", ident, exc)
+                return
 
     async def _mend_secrets(self, w: Workload) -> None:
         """The secret files of an application's containers, looked at every ten minutes and
