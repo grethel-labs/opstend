@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from opstend import directory, i18n
 from opstend.core.host_names import name_of
-from opstend.core.jobs import Job, JobState, Step, StepState
+from opstend.core.jobs import Job, JobState, Step, StepState, unfinished
 from opstend.core.models import NodeState
 from opstend.core.policy import stored as stored_policy
 from opstend.core.store import Store
@@ -234,7 +234,7 @@ def cut_off_by_restart(store: Store, host_id: str, zone: tzinfo) -> str:
     """For the preview of a restart without waiting: the jobs that work on the computer or
     on what runs on it right now, each with since when; empty when none does."""
     computers, found = Computers(store), []
-    for doc in store.list("job"):
+    for doc in unfinished(store):
         job = Job.model_validate(doc)
         running = next((s for s in job.steps if s.state == StepState.RUNNING), None)
         if running is None or job.state not in (JobState.RUNNING, JobState.VERIFYING):

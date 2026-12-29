@@ -41,6 +41,9 @@ class Store:
             return self.hosts
         return [doc for (k, _), doc in self.docs.items() if k == kind]
 
+    def where_not(self, kind: str, field: str, values: list[str]) -> list[dict[str, Any]]:
+        return [doc for doc in self.list(kind) if doc.get(field) not in values]
+
     def get(self, kind: str, id_: str) -> dict[str, Any] | None:
         if kind == "host":
             return next((h for h in self.hosts if h["id"] == id_), None)

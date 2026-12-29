@@ -19,7 +19,7 @@ from opstend.builder import causes
 from opstend.builder import trial as trials
 from opstend.core import inflight
 from opstend.core.host_names import name_of
-from opstend.core.jobs import NOTE, SKIP, TERMINAL, Job, Untouched
+from opstend.core.jobs import NOTE, SKIP, Job, Untouched, unfinished
 from opstend.core.models import Host, Node, NodeState, Platform, utcnow
 from opstend.core.policy import Autonomy, Category, stored
 from opstend.core.store import Store
@@ -855,8 +855,8 @@ class BackupOps:
     def _reader(self, backup_id: str) -> Job | None:
         """A job not yet ended that reads from this backup. The jobs are part of the
         replicated state, so this holds across a restart and ends with the job."""
-        for doc in self.store.list("job"):
-            if doc.get("state") not in TERMINAL and any(
+        for doc in unfinished(self.store):
+            if any(
                 step.get("action") != "workload.delete_backup"
                 and (step.get("params") or {}).get("backup") == backup_id
                 for step in doc.get("steps") or []

@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from opstend.cluster import placement
-from opstend.core.jobs import TERMINAL
+from opstend.core.jobs import unfinished
 from opstend.core.models import Node, NodeState
 
 KIND = "lent_vote"  # node id -> the loan
@@ -51,7 +51,7 @@ def lend(node_id: str, job_id: str, host_id: str, at: datetime | None = None) ->
 
 
 def _open_jobs(store: Any) -> set[str]:
-    return {doc["id"] for doc in store.list("job") if doc.get("state") not in TERMINAL}
+    return {doc["id"] for doc in unfinished(store)}
 
 
 def _healthy(store: Any, node_id: str) -> bool:
