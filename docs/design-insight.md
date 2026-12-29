@@ -476,17 +476,70 @@ free.
 | Query language | LogsQL | LogQL | SQL |
 | Input | OTLP, syslog, journald upload, JSON lines, Loki and Elasticsearch protocols | its push API, OTLP | OTLP, syslog, Elasticsearch protocol |
 | Retention | by age and by disk size (oldest days go first) | through its compactor, by age | by age, per stream |
-| Memory for a small fleet | low, tens to a few hundred MB (to measure) | more; high label counts cost memory | more than VictoriaLogs (to measure) |
+| Memory for a small fleet | low (measured below) | several times as much (measured below) | several times as much (measured below) |
 | Without a cluster | yes, single node is the normal case | yes, but its documentation leans to object storage | yes |
 | Own sign-in | none; needs a front | none in the open source; needs a front | built in |
 
-**Decided: VictoriaLogs**, final after the lab measurement of stage 5, for the free licence, the small memory, full-text search
+**Decided: VictoriaLogs**, confirmed by the lab measurement of stage 5 (below), for the free licence, the small memory, full-text search
 over all fields (which is what "search for details" needs, without choosing labels first),
 retention by disk size (a hard budget), and because it already takes OTLP and syslog. Its
 lack of a sign-in is solved in the image: a small front (the vendor's own `vmauth`, or Caddy)
 accepts only OpsTend's write and read tokens over TLS, and the store itself listens only
-inside the container. The numbers in the table marked "to measure" are measured in the lab in
-stage 5 before the choice is final.
+inside the container.
+
+#### Measured (2026-12-22 to 2026-12-29)
+
+One virtual machine (4 cores, 8 GB, Debian 13) ran VictoriaLogs 1.56.0, Loki 3.7.11 and
+OpenObserve 1.2.0 side by side, each with a memory limit of 1 GiB and default settings (the
+plain programs, not the image of `grethel-labs/logs`). All got the same lines over OTLP:
+replayed journal lines of the lab machine with varied numbers, 50 a second, one minute of
+2,000 a second every hour; 50 million lines in 7 days. MB means 10^6 bytes.
+
+| After 7 days | VictoriaLogs | Loki | OpenObserve |
+| --- | --- | --- | --- |
+| Memory the kernel cannot take back, highest (mean) | 176 (135) MB | 1,069 (637) MB | 1,062 (530) MB |
+| Resident memory, highest (mean) | 455 (281) MB | 1,138 (720) MB | 1,063 (668) MB |
+| Kernel high-water mark of resident memory | 459 MB | 1,155 MB | 1,169 MB |
+| Disk, total (per million lines) | 1.87 (0.037) GB | 2.46 (0.049) GB | 3.40 (0.068) GB |
+| Lines missing | 0 | 126 | 400 |
+| Restarts, during large searches | 0 | 9 | 4 |
+| Failed sign-ins, last 24 hours | 0.03 s | 0.03 s | empty answer |
+| A rare word, 7 days | 0.06 s | 15 s | empty answer |
+| Count per service and hour, 7 days | 0.32 s | fails | 0.38 s |
+| Last 100 lines of one service | 0.01 s | 0.07 s | 0.05 s |
+| A phrase with special characters, 7 days | 0.02 s | 15 s | empty answer |
+
+"Empty answer": no hits and no HTTP error although the lines were there; whether the answer
+marked itself as partial was not checked. Search times are the first run after dropping the
+page cache.
+
+The rule for keeping VictoriaLogs: at most 300 MB of memory, no line lost in a storm with a
+1 GiB limit, disk at most 1.5 times the best alternative, every search within 1 second. It
+counts the memory the kernel cannot take back. **Counted as resident memory, VictoriaLogs
+would have broken the rule**: the resident figure grows with the stored data (mapped data
+files) while its own memory stays flat.
+
+That the kernel can take the rest back was tested afterwards: each store alone, on the data
+of the 7 days, five minutes of the same load with one storm minute, the searches while the
+load ran, once with a 1 GiB and once with a hard 300 MiB limit (no swap).
+
+| | VictoriaLogs 1 GiB → 300 MiB | Loki 1 GiB → 300 MiB | OpenObserve 1 GiB → 300 MiB |
+| --- | --- | --- | --- |
+| Lines missing of 132,050 | 0 → 0 | 0 → 0 not accepted (stored not countable) | 0 → 750 |
+| Out-of-memory kills | 0 → 0 | 0 → 4 | 0 → 97 |
+| Searches of the five that failed | 0 → 0 | 1 → 3 | 0 (two empty) → 4 |
+| Slowest search that answered | 0.44 → 0.42 s | 27 → 0.04 s (only the small ones answered) | 9.2 → 0.13 s (only the small one answered) |
+
+VictoriaLogs with `-memory.allowedBytes=128MiB` and `GOMEMLIMIT=200MiB` under the 1 GiB
+limit answered as fast (slowest 0.47 s) and lost nothing, but its resident memory still
+reached 379 MB, so these settings do not bring the resident figure under 300 MB.
+
+The 5 GB disk budget was not reached in 7 days. With the budget lowered to 1 GiB
+(`-retention.maxDiskSpaceUsageBytes`), VictoriaLogs deleted the four oldest days at once and
+kept 0.93 GB.
+
+Loki and OpenObserve ran with default settings; whether tuned query limits would avoid their
+failures was not tried.
 
 ### 5.6 Without the service, budget, retention, rights, redaction
 
@@ -712,8 +765,8 @@ owner's standing word. Nothing is approved on any fleet by this.
 
 - Whether a controller that receives a job change through replication publishes it on its
   own `/api/stream`; the code read shows the publish only where the job is saved.
-- Memory and disk of VictoriaLogs, Loki and OpenObserve for this fleet: the table gives the
-  vendors' character, not measured numbers.
+- Memory and disk on a real fleet: 5.5 has lab numbers with replayed lines, not the lines and
+  the searches of a fleet in use.
 - The exact log lines of authentik, FreeIPA and OpenBao for failed sign-ins in the versions
   the service repositories ship; the signals are written against samples in stage 7.
 - Which Podman log driver each supported distribution uses by default; the agent handles
