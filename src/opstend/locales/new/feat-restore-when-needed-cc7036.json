@@ -1,0 +1,26 @@
+{
+ "Restore without saving first": {
+  "de": "Ohne vorherige Sicherung wiederherstellen",
+  "es": "Restaurar sin guardar antes",
+  "fr": "Restaurer sans enregistrer d’abord",
+  "it": "Ripristina senza salvare prima"
+ },
+ "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved first and is lost. Who may reach it, and whether it is stopped, stay as they are today": {
+  "de": "{workload} auf die Sicherung vom {when:%Y-%m-%d %H:%M} zurücksetzen. Die jetzigen Daten werden NICHT vorher gesichert und gehen verloren. Wer darauf zugreifen darf und ob sie angehalten ist, bleibt wie heute",
+  "es": "Restaurar {workload} a la copia de seguridad del {when:%Y-%m-%d %H:%M}. Los datos actuales NO se guardan antes y se pierden. Quién puede acceder y si está detenida se mantienen como hoy",
+  "fr": "Restaurer {workload} à la sauvegarde du {when:%Y-%m-%d %H:%M}. Les données actuelles ne sont PAS enregistrées d’abord et sont perdues. Qui peut y accéder, et si elle est arrêtée, restent comme aujourd’hui",
+  "it": "Ripristinare {workload} al backup del {when:%Y-%m-%d %H:%M}. I dati attuali NON vengono salvati prima e vanno persi. Chi può accedervi, e se è ferma, restano come oggi"
+ },
+ "Restoring failed; the data and the version from before are back: {error}": {
+  "de": "Wiederherstellen fehlgeschlagen; Daten und Version von vorher sind wieder da: {error}",
+  "es": "La restauración falló; los datos y la versión de antes vuelven a estar: {error}",
+  "fr": "La restauration a échoué ; les données et la version d’avant sont de retour : {error}",
+  "it": "Ripristino non riuscito; i dati e la versione di prima sono di nuovo al loro posto: {error}"
+ },
+ "What is there now could not be saved first, so nothing was changed: {error} To restore all the same, choose “Restore without saving first” on the application's page under Backups. What is there now is then lost.": {
+  "de": "Der jetzige Stand konnte nicht vorher gesichert werden, daher wurde nichts geändert: {error} Um trotzdem wiederherzustellen, wähle auf der Seite der Anwendung unter Sicherungen „Ohne vorherige Sicherung wiederherstellen“. Der jetzige Stand geht dann verloren.",
+  "es": "Lo que hay ahora no se pudo guardar antes, así que no se cambió nada: {error} Para restaurar de todos modos, elige «Restaurar sin guardar antes» en la página de la aplicación, en Copias de seguridad. Lo que hay ahora se pierde.",
+  "fr": "L’état actuel n’a pas pu être enregistré d’abord, rien n’a donc été modifié : {error} Pour restaurer quand même, choisissez « Restaurer sans enregistrer d’abord » sur la page de l’application, sous Sauvegardes. L’état actuel est alors perdu.",
+  "it": "Non è stato possibile salvare prima lo stato attuale, quindi non è cambiato nulla: {error} Per ripristinare comunque, scegli «Ripristina senza salvare prima» nella pagina dell’applicazione, sotto Backup. Lo stato attuale va allora perso."
+ }
+}

@@ -2000,6 +2000,12 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                     store,
                     p,
                     tr(
+                        "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}. The data that is there now is NOT saved first and is lost. Who may reach it, and whether it is stopped, stay as they are today",
+                        workload=w(p),
+                        when=_backup_time(store, p),
+                    )
+                    if p.get("unsaved")
+                    else tr(
                         "Restore {workload} to the backup of {when:%Y-%m-%d %H:%M}; data that is there now is backed up first. Who may reach it, and whether it is stopped, stay as they are today",
                         workload=w(p),
                         when=_backup_time(store, p),
@@ -5612,13 +5618,13 @@ class LiveBackend:
             }
         if action == "workload.restore":
             if self.carry is None:
-                return await ops.restore(p["backup"])
+                return await ops.restore(p["backup"], unsaved=bool(p.get("unsaved")))
             return dict(
                 await self.carry(
                     str(p.get("job") or ""),
                     ops.record(p["backup"]),
                     p.get("newer") or "all",
-                    partial(ops.restore, p["backup"]),
+                    partial(ops.restore, p["backup"], unsaved=bool(p.get("unsaved"))),
                     gone=partial(ops.data_gone, ops.record(p["backup"]).workload_id),
                 )
             )

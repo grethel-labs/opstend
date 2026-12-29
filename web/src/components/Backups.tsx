@@ -117,6 +117,10 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
   const every = [6, 24, 168].includes(p.every_hours) ? [] : [{ value: String(p.every_hours), name: tn("every {hours} hour", "every {hours} hours", p.every_hours, { hours: p.every_hours }) }];
   const testEvery = [0, 1, 7, 30].includes(p.test_every_days) ? [] : [{ value: String(p.test_every_days), name: tn("every {days} day", "every {days} days", p.test_every_days, { days: p.test_every_days }) }];
   const off = !p.enabled && t("Automatically");
+  // The newest attempt to save what is there before a restore did not work: the restore may
+  // still be asked for, by a person who accepts that it is then lost.
+  const newest = data.backups.find((b) => b.kind === "before-restore");
+  const unsaveable = newest?.state === "failed";
 
   return (
     <div ref={here}>
@@ -174,6 +178,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
               {canAct && b.state !== "running" && (
                 <div className="row">
                   {b.state === "complete" && <Button id={`${base}/list/${b.id}/restore`} name={t("Restore")} icon="refresh" look={b.before_cut ? "primary" : undefined} small effect="change" onPress={() => onAction("restore", { backup: b.id, ...(data.carries ? { newer } : {}) })} />}
+                  {b.state === "complete" && unsaveable && <Button id={`${base}/list/${b.id}/restore-unsaved`} name={t("Restore without saving first")} small effect="change" onPress={() => onAction("restore", { backup: b.id, unsaved: true, ...(data.carries ? { newer } : {}) })} />}
                   {b.state === "complete" && <Button id={`${base}/list/${b.id}/verify`} name={t("Test restoring")} icon="check" small effect="change" onPress={() => onAction("verify_backup", { backup: b.id })} />}
                   <Button id={`${base}/list/${b.id}/delete`} name={t("Delete")} small look="quiet" effect="change" onPress={() => onAction("delete_backup", { backup: b.id })} />
                 </div>

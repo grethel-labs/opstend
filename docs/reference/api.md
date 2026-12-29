@@ -4452,6 +4452,7 @@ Body (`WorkloadAction`):
 | `aside` | string |  |  |
 | `node` | string |  |  |
 | `newer` | `all` \\| `new` \\| `none` | `"all"` |  |
+| `unsaved` | boolean | `false` |  |
 | `images` | map to string |  |  |
 | `adapter` | string |  |  |
 | `command` | string |  |  |

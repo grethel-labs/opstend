@@ -32,6 +32,7 @@ from opstend.workloads import (
     backups,
     clone_address,
     comeback,
+    copying,
     first_start,
     kept,
     locations,
@@ -2001,10 +2002,15 @@ class BackupOps:
         return bool(kept) and len(await backups.missing_data(w, side.runner, kept)) == len(kept)
 
     async def restore(
-        self, backup_id: str, replacing: Callable[[], Awaitable[None]] | None = None
+        self,
+        backup_id: str,
+        replacing: Callable[[], Awaitable[None]] | None = None,
+        *,
+        unsaved: bool = False,
     ) -> dict[str, Any]:
         """Put the application back to the backup: its data, and the version it had then.
-        `replacing` is told before the data there now is touched."""
+        `replacing` is told before the data there now is touched. `unsaved`: a person
+        asked to restore without saving what is there now."""
         record = self.record(backup_id)
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
@@ -2018,15 +2024,101 @@ class BackupOps:
         # all of it is gone (a replaced disk, a rebuilt host), there is nothing to save.
         side = self.side(current.host_id or "")[0]
         nothing_left = await self.data_gone(current.id)
-        if not nothing_left and comeback.half_written(self.store, current.id):
+        half = comeback.half_written(self.store, current.id)
+        if not nothing_left and half is not None:
             await self._make_again(current)
-        safety = None if nothing_left else await self.backup(current.id, BackupKind.BEFORE_RESTORE)
         target = restored(current, record)
-        # Readable before anything of the application is touched.
-        async with backups.opened(record, storage, await self.key(record.workload_id)):
-            if replacing is not None:
-                await replacing()
-            return await self._restore_to(current, target, record, storage, safety, side)
+        save = not nothing_left and not unsaved
+        # The application may be why the restore is asked for: only one that came up
+        # before has to come up again where the restore is taken back.
+        was_well = current.state not in (WorkloadState.STOPPED, WorkloadState.FAILED)
+        if save and half is None and was_well:
+            was_well = (await trials.observe(current, side.runner, [])).ok
+        # The data there now is not started again between its copy and the restore, so
+        # what the restore needs is downloaded while it still runs.
+        if save and half is None:
+            if self.built is not None:
+                await self.built.ensure_workload(target, side.host_id)
+            await self._prepared(target, missing=False, start=False)
+            await comeback.keep_left(self.write, self.store, current.id)
+            await comeback.put(
+                self.write, self._restore_mark(current, target, None, was_well=was_well)
+            )
+        begun = False
+
+        def begins() -> None:
+            nonlocal begun
+            begun = True
+
+        try:
+            safety = await self._saved_first(current.id) if save else None
+            # Readable before anything of the application is touched.
+            async with backups.opened(record, storage, await self.key(record.workload_id)):
+                if replacing is not None:
+                    await replacing()
+                return await self._restore_to(
+                    current, target, record, storage, safety, side,
+                    was_well=was_well, unsaved=unsaved and not nothing_left, begins=begins,
+                )  # fmt: skip
+        except BaseException as exc:
+            # Not when the service stops: the mark says what is to be done then.
+            if save and not begun and (isinstance(exc, Exception) or inflight.ended()):
+                await inflight.to_the_end(self._untouched(current, side, marked=half is None))
+            raise
+
+    async def _saved_first(self, workload_id: str) -> Backup:
+        """The copy of what is there now. The application stays stopped after it: what
+        is about to be replaced is not started once more."""
+        try:
+            return await self.backup(
+                workload_id,
+                BackupKind.BEFORE_RESTORE,
+                leave_stopped=True,
+                then=WorkloadState.RESTORING,
+            )
+        except copying.Interrupted:
+            raise
+        except Exception as exc:
+            said = tr(
+                "What is there now could not be saved first, so nothing was changed: {error} "
+                "To restore all the same, choose “Restore without saving first” on the "
+                "application's page under Backups. What is there now is then lost.",
+                error=i18n.said(exc, 300),
+            )
+            raise (Untouched if isinstance(exc, Untouched) else RuntimeError)(said) from exc
+
+    async def _untouched(self, current: Workload, side: Side, *, marked: bool) -> None:
+        """Nothing was replaced: what was stopped for the copy runs again."""
+        if current.state != WorkloadState.STOPPED and marked:
+            backend = backend_for(current)
+            units = backend.units(current)
+            try:
+                await backend.start_all(side.runner, units, current.network_name, check=False)
+            except Exception:  # the mark stays: the next round starts it
+                log.warning("could not start %s again", current.id, exc_info=True)
+                return
+        await self._state(current.id, current.state, current.message)
+        if marked:
+            await comeback.clear(self.write, current.id)
+
+    def _restore_mark(
+        self,
+        current: Workload,
+        target: Workload,
+        safety: Backup | None,
+        *,
+        was_well: bool,
+    ) -> comeback.Mark:
+        return comeback.Mark(
+            id=current.id,
+            key=inflight.key(),
+            host_id=target.host_id or "",
+            before=current.model_dump(mode="json"),
+            after=target.model_dump(mode="json"),
+            was_running=current.state != WorkloadState.STOPPED,
+            was_well=was_well,
+            backup=safety.id if safety else None,
+        )
 
     async def _make_again(self, w: Workload) -> None:
         """The containers of half written data were taken down: made again, not started,
@@ -2058,6 +2150,10 @@ class BackupOps:
         storage: Side,
         safety: Backup | None,
         side: Side,
+        *,
+        was_well: bool,
+        unsaved: bool,
+        begins: Callable[[], None],
     ) -> dict[str, Any]:
         # A cut-off job left the data half written: what was saved just now is that data,
         # and nothing may go back to it.
@@ -2071,27 +2167,19 @@ class BackupOps:
                 self.write,
                 half.model_copy(update={"key": inflight.key(), "asks": False, "job": ""}),
             )
-        elif safety is not None:  # without one there is no state to come back to
+        elif safety is not None or unsaved:  # else there is no state to come back to
             await comeback.put(
-                self.write,
-                comeback.Mark(
-                    id=current.id,
-                    key=inflight.key(),
-                    host_id=target.host_id or "",
-                    before=current.model_dump(mode="json"),
-                    after=target.model_dump(mode="json"),
-                    was_running=current.state != WorkloadState.STOPPED,
-                    backup=safety.id,
-                ),
+                self.write, self._restore_mark(current, target, safety, was_well=was_well)
             )
+        begins()
         await self._state(current.id, WorkloadState.RESTORING)
         try:
             await self._replace(current, target, record, storage, missing=True)
         except BaseException as exc:
             if not isinstance(exc, Exception) and not inflight.ended():
                 raise  # the service stops: `recover` finds it
-            if half is None:
-                undo = self._undo_restore(current, target, safety, side, exc)
+            if half is None and not unsaved:
+                undo = self._undo_restore(current, target, safety, side, exc, was_well)
             else:
                 undo = self._leave_half_written(current, exc)
             message = await inflight.to_the_end(undo)
@@ -2141,6 +2229,7 @@ class BackupOps:
         safety: Backup | None,
         side: Side,
         exc: BaseException,
+        was_well: bool,
     ) -> str:
         """Take back a restore that did not finish; returns what to say of it."""
         why = (
@@ -2157,7 +2246,9 @@ class BackupOps:
             return message
         log.warning("restore of %s failed, going back: %s", current.id, why)
         try:
-            await self._replace(target, current, safety, self.storage(safety), back=True)
+            await self._replace(
+                target, current, safety, self.storage(safety), back=True, check=was_well
+            )
             if _stopped(current):
                 await self._rest(current, side)
         except Exception as again:
@@ -2173,6 +2264,11 @@ class BackupOps:
             raise RuntimeError(message) from again
         await comeback.clear(self.write, current.id)
         await self._state(current.id, current.state)
+        if not was_well and not _stopped(current):
+            return tr(
+                "Restoring failed; the data and the version from before are back: {error}",
+                error=why,
+            )
         return tr("Restoring failed; the application runs as before: {error}", error=why)
 
     async def recover(self, busy: set[str]) -> None:
@@ -2416,6 +2512,7 @@ class BackupOps:
         *,
         back: bool = False,
         missing: bool = False,
+        check: bool = True,
     ) -> None:
         """Swap the containers for those of `target` and fill their volumes from `record`.
         `back`: the way back, to the state from before the job: it needs no newer image than
@@ -2439,7 +2536,7 @@ class BackupOps:
             self.policy, target, side.runner, backend.units(target), "always"
         )
         await backups.restore(
-            record, target, side, storage, self.pull, key=key, before_start=always
+            record, target, side, storage, self.pull, key=key, before_start=always, check=check
         )
         await self._pass_on(target)
         # What was written back is the old data again, or ran as what is new.

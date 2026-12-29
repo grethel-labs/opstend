@@ -154,6 +154,9 @@ class WorkloadAction(BaseModel):
     node: str | None = Field(default=None, max_length=64)
     # restore of OpenBao: which access data younger than the backup is written back
     newer: secrets_carry.Mode = "all"
+    # restore: without saving what is there now first, for when that does not work. What
+    # is there is then lost; only a person signed in to the web app can approve such a job.
+    unsaved: bool = False
     images: dict[str, str] = Field(default_factory=dict)  # update: service -> new image
     # update: the version of the adapter, as offered by `/updates` (an adapter update)
     adapter: str | None = Field(default=None, max_length=40)
@@ -2501,6 +2504,8 @@ def routes(
                 raise HTTPException(409, tr("This backup is not complete. Choose another one."))
             params: dict[str, Any] = {"workload": w.id, "backup": record["id"]}
             if body.action == "restore":
+                if body.unsaved:
+                    params.update({"unsaved": True, PERSON: True})
                 lost = await secrets_carry.look(rt, Backup.model_validate(record))
                 if lost:
                     params.update(lost, newer=body.newer)

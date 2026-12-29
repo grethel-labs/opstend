@@ -167,6 +167,13 @@ tested.*). A skipped test is no failure; the next backup is tested.
 the application as they were in the backup. If that fails, OpsTend returns to today's
 data and version. The place (host, address, network rules, devices) stays as it is now.
 
+This also works for an application that crashes on the data it has: today's data is copied
+with the application stopped, it is not started again before the backup is put back, and
+where the restore is taken back, an application that did not come up before is not asked
+to. If today's data cannot be saved at all, nothing changes. The page then offers
+**Restore without saving first**, a job only a person can approve: what is there now is
+lost.
+
 A restore brings back data and software, never more access than today: who may reach the
 application (its ports, host names, network rules and what was closed off), what was let
 through the firewall and the keys of the services it uses are those of today. A port that

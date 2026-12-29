@@ -140,6 +140,7 @@ PERSON_WITH = {
     # It deletes a virtual machine (#966), or gives up on data that is gone (#1121).
     "workload.deploy": ("replaces_vm", "empty"),
     "host.memory_guard": "on",  # it changes what a machine ends first (#568)
+    "workload.restore": "unsaved",  # what is there now is lost
 }
 
 

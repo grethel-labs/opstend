@@ -185,3 +185,17 @@ test("a job that is only running does not count as waiting for a person", async 
   await expect(note.getByRole("heading", { name: "Under way" })).toBeVisible();
   await expect(note).not.toHaveAttribute("data-waits");
 });
+
+test("where what is there could not be saved, restoring without saving it is offered as a job of its own", async ({ page }) => {
+  await page.route("**/api/workloads/mqtt-broker/backups", async (route) => {
+    const data = await (await route.fetch()).json();
+    const good = { ...data.backups.find((b: { state: string }) => b.state === "complete") };
+    data.backups = [{ ...good, id: "failedsafety", kind: "before-restore", state: "failed", error: "no room" }, good];
+    await route.fulfill({ json: data }).catch(() => {});
+  });
+  const asked: unknown[] = [];
+  await page.route("**/api/workloads/mqtt-broker/actions", (route) => { asked.push(route.request().postDataJSON()); return route.abort(); });
+  await page.goto("/#/apps/mqtt-broker");
+  await page.getByTestId("app-backups").getByRole("button", { name: "Restore without saving first" }).click();
+  await expect.poll(() => asked).toEqual([expect.objectContaining({ action: "restore", unsaved: true })]);
+});
