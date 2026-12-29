@@ -54,7 +54,8 @@ import httpx
 
 from opstend import i18n
 from opstend.deploy.spec import EnvVar
-from opstend.entry.hostside import Guard, HostRules, Reach
+from opstend.entry import hostside, watched
+from opstend.entry.hostside import Guard, HostRules, Reach, Watched
 from opstend.i18n import in_one_line, tr
 from opstend.system_services import Slot, titles
 from opstend.workloads.models import (
@@ -818,8 +819,6 @@ def reaches(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, set[R
         ):
             continue
         egress = Egress(w.network.egress)
-        if egress == Egress.INTERNET and w.network.lan:
-            continue  # it reaches the local network anyway
         network = w.network_name if egress == Egress.INTERNET else f"{w.network_name}-out"
         out.setdefault(w.host_id, set()).update(
             Reach(network=network, address=a, port=p) for a, p in w.ways()
@@ -837,13 +836,34 @@ def wanted(rt: Runtime, extra: list[Workload] | None = None) -> dict[str, HostRu
     from opstend.workloads import engines
 
     ways, guards = reaches(rt, extra), engines.guards(rt, extra)
+    others = _watched(rt, ways, guards)
     return {
         host: HostRules(
             reach=sorted(ways.get(host, set()), key=_order),
             guards=sorted(guards.get(host, []), key=lambda g: (g.address, g.port)),
+            watch=others.get(host, []),
         )
-        for host in set(ways) | set(guards)
+        for host in set(ways) | set(guards) | set(others)
     }
+
+
+def _watched(
+    rt: Runtime, ways: dict[str, set[Reach]], engine_guards: dict[str, list[Guard]]
+) -> dict[str, list[Watched]]:
+    """What each server that can read it watches of the ports guarded elsewhere."""
+    from opstend.entry import service as entry_service
+
+    held = entry_service.guarded(rt.store)
+    for host, more in engine_guards.items():
+        held[host] = [*held.get(host, []), *more]
+    addresses = {d["id"]: str(d.get("address") or "") for d in rt.store.list("host")}
+    able = {
+        n.get("host_id")
+        for n in rt.store.list("node")
+        if hostside.WATCH_FEATURE in (n.get("features") or [])
+    }
+    found = watched.per_host(held, ways, addresses)
+    return {host: rules for host, rules in found.items() if host in able}
 
 
 def _both(now: HostRules, coming: HostRules) -> HostRules:
@@ -858,9 +878,16 @@ def _both(now: HostRules, coming: HostRules) -> HostRules:
             sources=tuple({*old.sources, *g.sources}),
             networks=tuple({*old.networks, *g.networks}),
         )  # fmt: skip
+    watch = {(k.address, k.port, k.protocol): k for k in now.watch}
+    for k in coming.watch:
+        had = watch.get((k.address, k.port, k.protocol))
+        watch[k.address, k.port, k.protocol] = k if had is None else k.model_copy(
+            update={"sources": tuple(sorted({*had.sources, *k.sources}))}
+        )  # fmt: skip
     return HostRules(
         reach=sorted({*now.reach, *coming.reach}, key=_order),
         guards=sorted(guards.values(), key=lambda g: (g.address, g.port)),
+        watch=[watch[key] for key in sorted(watch)],
     )
 
 
