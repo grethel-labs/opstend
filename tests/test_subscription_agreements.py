@@ -7,7 +7,7 @@ import pytest
 
 from appbao import in_use
 from opstend import notify
-from opstend.core.jobs import Job, Step
+from opstend.core.jobs import Job, JobError, Step
 from opstend.subscriptions import changes, lookup
 from opstend.workloads import agreements, configure
 from test_subscribed import client, found, install, media  # noqa: F401
@@ -323,10 +323,27 @@ def test_the_yes_is_gone_even_when_the_job_that_removes_the_value_is_not_made(an
     (doc,) = asked(c)
 
     async def refused(*args, **kwargs):
-        raise ValueError("The application is busy.")
+        raise JobError("The application is busy.")
 
     monkeypatch.setattr(configure, "take_value_out", refused)
     r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
     assert r.status_code == 200, r.text
     assert r.json()["job"] is None and r.json()["job_failed"] == "The application is busy."
     assert asked(c)[0]["state"] == "declined"
+
+
+def test_an_unexpected_failure_of_that_job_is_not_shown_to_the_page(anna, monkeypatch):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+
+    async def broken(*args, **kwargs):
+        raise ValueError("/var/lib/opstend/state.db: internal detail")
+
+    monkeypatch.setattr(configure, "take_value_out", broken)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] is None
+    assert r.json()["job_failed"].startswith("The job could not be created")
+    assert "internal detail" not in r.text

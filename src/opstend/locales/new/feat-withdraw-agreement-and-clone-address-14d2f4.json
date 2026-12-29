@@ -47,6 +47,12 @@
   "fr": "L’accord pour cette entrée a été retiré.",
   "it": "Il consenso per questa voce è stato revocato."
  },
+ "The job could not be created. The reason is in the server's log.": {
+  "de": "Der Auftrag konnte nicht angelegt werden, der Grund steht im Protokoll des Servers.",
+  "es": "No se pudo crear el trabajo. El motivo está en el registro del servidor.",
+  "fr": "La tâche n’a pas pu être créée. La raison figure dans le journal du serveur.",
+  "it": "Non è stato possibile creare il lavoro. Il motivo è nel registro del server."
+ },
  "The question before an application gets an entry is switched off for the fleet, so there is nothing to take back here.": {
   "de": "Die Frage, bevor eine Anwendung einen Eintrag bekommt, ist für die Flotte abgeschaltet; hier gibt es nichts zurückzunehmen.",
   "es": "La pregunta antes de que una aplicación reciba una entrada está desactivada para la flota, así que aquí no hay nada que retirar.",

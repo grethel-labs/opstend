@@ -24,7 +24,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import openbao, person_binding
 from opstend.ai_tools import bridge
 from opstend.api.auth import Role, Session
-from opstend.i18n import tr
+from opstend.core.jobs import JobError
+from opstend.i18n import said, tr
+from opstend.logtext import one_line
 from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
 from opstend.subscriptions.vault import snapshot
@@ -322,9 +324,13 @@ def routes(
                 job = await configure.take_value_out(
                     rt, doc["application"], doc["service"], names, doc["person"], s.user
                 )
-        except Exception as exc:  # the yes is taken back whatever becomes of the job
-            log.warning("no job to remove the value of %s: %s", ident, exc)
-            failed = str(exc)
+        # The yes is taken back whatever becomes of the job.
+        except JobError as exc:  # a refusal, written for a person
+            log.warning("no job to remove the value of %s: %s", doc["id"], one_line(exc))
+            failed = said(exc)
+        except Exception:
+            log.warning("no job to remove the value of %s", doc["id"], exc_info=True)
+            failed = tr("The job could not be created. The reason is in the server's log.")
         return {**asked(doc), "job": job, "job_failed": failed}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
