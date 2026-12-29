@@ -986,19 +986,43 @@ def routes(
         change = change.model_copy(update={"params": {**change.params, "failed": True}})
         return [*first, change, *await deploy_again(w)]
 
+    def removing(workload_id: str) -> bool:
+        return any(
+            j.target == f"workload/{workload_id}"
+            and j.state in (JobState.RUNNING, JobState.VERIFYING)
+            and any(s.action == "workload.remove" for s in j.steps)
+            for j in rt.engine.list(open_only=True)
+        )
+
+    async def settle_removal(workload_id: str) -> None:
+        """A removal whose job is over leaves its secrets and records to the backup watch,
+        which looks only now and then: the name is wanted, so this happens now. A sandbox
+        takes the name with "-sbx" (`models.sandbox_from`)."""
+        ops = getattr(rt.backend, "backup_ops", None)
+        for name in (workload_id, f"{workload_id[:30]}-sbx"):
+            if ops is not None and rt.store.get(PURGE, name) and not removing(name):
+                await ops().finish_purges(name=name)
+
     def during_removal(workload_id: str, existing: dict[str, Any] | None) -> None:
-        if rt.store.get(PURGE, workload_id) or (
-            existing
-            and any(
-                j.target == f"workload/{workload_id}"
-                and j.state in (JobState.RUNNING, JobState.VERIFYING)
-                and any(s.action == "workload.remove" for s in j.steps)
-                for j in rt.engine.list(open_only=True)
-            )
-        ):
+        if existing and removing(workload_id):
             raise HTTPException(
                 409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
             )  # fmt: skip
+        left = rt.store.get(PURGE, workload_id)
+        if not left:
+            return
+        if nodes := [rt.store.get("node", n) or {} for n in left.get("pending") or []]:
+            names = ", ".join(sorted(str(n.get("name") or "?") for n in nodes))
+            raise HTTPException(
+                409, tr("The removal of {id} is not finished: its backups on {nodes} are still to be deleted. Try again once that is possible.", id=workload_id, nodes=names)
+            )  # fmt: skip
+        if left.get("secrets"):
+            raise HTTPException(
+                409, tr("The removal of {id} is not finished: its secrets could not be deleted yet, the secrets store does not answer. Try again in a few minutes.", id=workload_id)
+            )  # fmt: skip
+        raise HTTPException(
+            409, tr("The removal of {id} is still in progress. Try again when it has finished.", id=workload_id)
+        )  # fmt: skip
 
     def chosen(req: manager.InstallRequest) -> Adapter:
         """The adapter an installation is made from: the catalog's, or with `pending` the
@@ -1494,6 +1518,7 @@ def routes(
     ) -> tuple[Workload, tuple[list[Step], list[Step]], str]:
         """Check one installation, seal its secrets and store the application to be
         deployed: its deployment steps, the steps that publish it, and why it is safe."""
+        await settle_removal(req.id)
         found = chosen(req)
         if record := kept_record(req):
             return await stage_again(record, req, s, found, deploy=deploy)
@@ -2491,6 +2516,7 @@ def routes(
             if used is not None and used.status not in PRODUCTION_READY:
                 raise HTTPException(409, tr("An administrator has to approve the adapter first."))
             prod = promote(w)
+            await settle_removal(prod.id)
             original = rt.store.get("workload", prod.id)
             if original and original.get("state") not in ("removed", "draft"):
                 raise HTTPException(409, tr("{id} is already in operation.", id=prod.id))

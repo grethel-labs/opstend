@@ -16,5 +16,17 @@
   "es": "Espera a {host}, que no responde. OpsTend lo vuelve a iniciar en cuanto ese servidor responda.",
   "fr": "En attente de {host}, qui ne répond pas. OpsTend le relance dès que ce serveur répond.",
   "it": "Aspetta {host}, che non risponde. OpsTend lo riavvia non appena quel server risponde."
+ },
+ "The removal of {id} is not finished: its backups on {nodes} are still to be deleted. Try again once that is possible.": {
+  "de": "Das Entfernen von {id} ist noch nicht abgeschlossen: Die Backups auf {nodes} müssen noch gelöscht werden. Versuche es erneut, sobald das möglich ist.",
+  "es": "La eliminación de {id} no ha terminado: aún hay que borrar sus copias en {nodes}. Vuelve a intentarlo cuando sea posible.",
+  "fr": "La suppression de {id} n'est pas terminée : ses sauvegardes sur {nodes} restent à effacer. Réessayez dès que ce sera possible.",
+  "it": "La rimozione di {id} non è terminata: i suoi backup su {nodes} sono ancora da cancellare. Riprova appena sarà possibile."
+ },
+ "The removal of {id} is not finished: its secrets could not be deleted yet, the secrets store does not answer. Try again in a few minutes.": {
+  "de": "Das Entfernen von {id} ist noch nicht abgeschlossen: Seine Geheimnisse konnten noch nicht gelöscht werden, der Geheimnisspeicher antwortet nicht. Versuche es in ein paar Minuten erneut.",
+  "es": "La eliminación de {id} no ha terminado: sus secretos aún no se han podido borrar, el almacén de secretos no responde. Vuelve a intentarlo en unos minutos.",
+  "fr": "La suppression de {id} n'est pas terminée : ses secrets n'ont pas encore pu être effacés, le coffre à secrets ne répond pas. Réessayez dans quelques minutes.",
+  "it": "La rimozione di {id} non è terminata: non è stato ancora possibile cancellarne i segreti, l'archivio dei segreti non risponde. Riprova tra qualche minuto."
  }
 }
