@@ -2954,7 +2954,8 @@ def _cannot_reach_authority(said: str, whole: str) -> str:
     if not at or "performing request:" not in whole:
         return said
     return tr(
-        "The entry cannot reach the certificate authority {url}. {said}",
+        "The entry cannot reach the certificate authority {url}. Check the entry's network and "
+        "its way out; a name that was taken back can then be published again. {said}",
         url=at.group(1),
         said=said,
     )

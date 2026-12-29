@@ -599,6 +599,7 @@ async def test_an_authority_that_cannot_be_reached_is_named_in_plain_words():
     assert (
         "The entry cannot reach the certificate authority https://ca.example.org:14000/dir" in text
     )
+    assert "can then be published again" in text, "what a person can do"
     assert "connection refused" in text, "what Caddy said stays"
 
 
