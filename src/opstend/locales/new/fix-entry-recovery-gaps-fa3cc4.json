@@ -10,5 +10,11 @@
   "es": "El certificado caducó el {date}: los navegadores rechazan este nombre hasta que se renueve.",
   "fr": "Le certificat a expiré le {date} : les navigateurs refusent ce nom jusqu’à son renouvellement.",
   "it": "Il certificato è scaduto il {date}: i browser rifiutano questo nome finché non viene rinnovato."
+ },
+ "The entry cannot reach the certificate authority {url}. {said}": {
+  "de": "Der Eingang erreicht die Zertifizierungsstelle {url} nicht. {said}",
+  "es": "La entrada no puede acceder a la autoridad de certificación {url}. {said}",
+  "fr": "L’entrée ne peut pas joindre l’autorité de certification {url}. {said}",
+  "it": "L’ingresso non riesce a raggiungere l’autorità di certificazione {url}. {said}"
  }
 }

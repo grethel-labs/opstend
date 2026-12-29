@@ -573,6 +573,35 @@ async def test_a_name_that_gets_no_certificate_fails_the_check_with_caddys_reaso
     assert world.desired().rules == {}
 
 
+async def test_an_authority_that_cannot_be_reached_is_named_in_plain_words():
+    # As Caddy logs it with its ACME server stopped (seen in the lab).
+    said = (
+        "[media.example.org] Obtain: [media.example.org] creating new order: fetching new nonce "
+        'from server: performing request: Head "https://ca.example.org:14000/nonce-plz": dial tcp '
+        "192.0.2.5:14000: connect: connection refused (ca=https://ca.example.org:14000/dir)"
+    )
+    world = World(entry(), app("media", HOME))
+    world.hosts.issues = False
+    run = world.hosts.run
+
+    async def logs(argv, **kw):
+        result = await run(argv, **kw)
+        if argv[:2] == ["podman", "logs"]:
+            line = {"level": "error", "identifier": "media.example.org", "error": said}
+            result.stdout = json.dumps(line, separators=(",", ":")) + "\n"
+        return result
+
+    world.hosts.run = logs
+    done = await world.publish()
+    with pytest.raises(service.EntryError) as failed:
+        await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    text = str(failed.value)
+    assert (
+        "The entry cannot reach the certificate authority https://ca.example.org:14000/dir" in text
+    )
+    assert "connection refused" in text, "what Caddy said stays"
+
+
 async def test_withdrawing_is_checked_from_the_entry_and_can_be_taken_back():
     world = World(entry(), app("media", HOME))
     await world.publish()

@@ -2942,8 +2942,22 @@ async def _why_no_certificate(ctx: Ctx, entry: Workload, hostname: str) -> str:
                 doc = json.loads(line)
             except ValueError:
                 return line[:400]
-            return str(doc.get("error") or doc.get("problem") or doc.get("msg"))[:400]
+            said = str(doc.get("error") or doc.get("problem") or doc.get("msg"))
+            return _cannot_reach_authority(said[:400], said)
     return ""
+
+
+def _cannot_reach_authority(said: str, whole: str) -> str:
+    """Caddy's words, led by a plain sentence when the request to the certificate
+    authority itself got nowhere (no answer, refused, no such name)."""
+    at = re.search(r"\(ca=(\S+?)\)", whole)
+    if not at or "performing request:" not in whole:
+        return said
+    return tr(
+        "The entry cannot reach the certificate authority {url}. {said}",
+        url=at.group(1),
+        said=said,
+    )
 
 
 async def _serving(ctx: Ctx, hostname: str, want: bool, wait: float) -> tuple[bool, str]:
