@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.test_memory_takeover import host
 
 from opstend.memory_guard import apply, rank, takeover, takeover_apply
+from test_memory_takeover import host
 
 OWN = rank.OWN_TIMER
 THEIRS = "priorities.timer"

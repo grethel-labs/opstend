@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.test_memory_rank import CONFIG, adj, host, process
 
 from opstend.memory_guard import rank
+from test_memory_rank import CONFIG, adj, host, process
 
 THEIRS = [{"name": "prio.timer", "service": "prio.service", "enabled": True, "active": True}]
 
