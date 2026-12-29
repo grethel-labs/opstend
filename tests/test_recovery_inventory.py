@@ -105,3 +105,38 @@ def test_copies_in_the_storage_locations_count_for_the_state_and_the_application
     rt.store.put("backup", "k1", record | {"outside": {"a1": {"state": "failed"}, "b2": sent}})
     found = inventory._workload_status(rt, workload, places)
     assert "the newest copy outside the fleet failed" in found.problems
+
+
+def test_not_ready_names_the_applications_without_a_complete_copy_beside_everything_else(
+    monkeypatch,
+):
+    import json
+    from datetime import UTC, datetime
+
+    from opstend.disaster import copies
+    from opstend.workloads import locations
+
+    rt = Runtime(Config(), demo=True, demo_delay=0.0)
+    place = locations.Location(id="a1", name="A", kind="sftp", target={"host": "198.51.100.7"})
+    rt.store.put(locations.KIND, place.id, place)
+    rules = {"backup": {"targets": [{"location": "a1", "keep": {"daily": 3}}]}}
+    rt.store.set_meta(locations.RULES, json.dumps(rules))
+    now = datetime.now(UTC).isoformat()
+    rt.store.set_meta(copies.KIT, json.dumps({"created_at": now}))
+    rt.store.set_meta(copies.LATEST, json.dumps({"name": "s2.opr", "created": now, "bytes": 1}))
+    node = rt.store.list("node")[0]
+    healthy = {"recovery_copy": "s2.opr", "state": "healthy"}
+    rt.store.put("node", node["id"], node | healthy)
+    monkeypatch.setattr(copies, "local_names", lambda _rt: ["s2.opr"])
+    workload = rt.store.list("workload")[0]
+    lost = {"state": "copied", "damage": "affected"}
+    record = {"id": "k1", "workload_id": workload["id"], "outside": {"a1": lost}}
+    rt.store.put("backup", "k1", record)
+    failed = {"state": "failed", "error": "refused"}
+    rt.store.set_meta(copies.OUTSIDE, json.dumps({"a1": failed}))
+
+    found = copies.overview(rt)
+
+    assert not found["ready"] and not found["checking"]
+    assert "did not reach A" in found["missing"]
+    assert f"No complete copy outside the fleet of: {workload['name']}." in found["missing"]

@@ -25,7 +25,7 @@ from opstend.core.jobs import COMMANDS
 from opstend.core.models import utcnow
 from opstend.core.store import Store
 from opstend.disaster import archive, auditlogs
-from opstend.i18n import tr
+from opstend.i18n import joined, tr
 from opstend.workloads import locations, outside_damage
 
 if TYPE_CHECKING:
@@ -285,7 +285,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
     if chosen and current:
         if storage:
             missing, checking = _readable_outside(storage, outside)
-            missing = missing or _lacking(rt.store, {loc.id for loc in storage})
+            if lacking := _lacking(rt.store, {loc.id for loc in storage}):
+                missing, checking = joined([m for m in (missing, lacking) if m], " "), False
         elif places < 2:
             missing = tr(
                 "All copies are at one place. Set up Storage so that one lies outside, or add "
