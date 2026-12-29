@@ -1,0 +1,8 @@
+{
+ "{leader} cannot reach the virtual machine of {name}: only {server}, the server it runs on, does. Give {leader} a way into the machine's network, then try again.": {
+  "de": "{leader} erreicht die virtuelle Maschine von {name} nicht: Nur {server}, der Server, auf dem sie läuft, erreicht sie. Gib {leader} einen Weg in das Netz der Maschine und versuche es dann erneut.",
+  "es": "{leader} no llega a la máquina virtual de {name}: solo llega {server}, el servidor en el que funciona. Da a {leader} un camino a la red de la máquina e inténtalo de nuevo.",
+  "fr": "{leader} n'atteint pas la machine virtuelle de {name} : seul {server}, le serveur sur lequel elle fonctionne, l'atteint. Donnez à {leader} un accès au réseau de la machine, puis réessayez.",
+  "it": "{leader} non raggiunge la macchina virtuale di {name}: la raggiunge solo {server}, il server su cui funziona. Dai a {leader} una via verso la rete della macchina, poi riprova."
+ }
+}
