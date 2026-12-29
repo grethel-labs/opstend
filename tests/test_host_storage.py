@@ -197,3 +197,49 @@ def test_a_program_that_hangs_is_left_behind():
     assert host_storage.probe(["true"], 5) == ""
     assert host_storage.probe(["opstend-no-such-program"], 5) == "", "not installed: nothing"
     assert host_storage.probe(["false"], 5) is None, "failed: not known"
+
+
+def btrfs_host():
+    """As recorded on a Debian 13 machine: one btrfs on a disk with a subvolume mounted
+    a second time, one over two disks. btrfs gives its mounts numbers of its own (0:53),
+    which `lsblk` does not know."""
+
+    def disk(name, number, uuid=None, **more):
+        return dev(name, size=G, fstype="btrfs" if uuid else None, number=number, **more) | {
+            "uuid": uuid
+        }
+
+    host = Host(
+        {
+            "lsblk": lsblk(
+                disk("sdb", "8:16", "5f1a03d2"),
+                disk("sdc", "8:32", "36dbe2b8"),
+                disk("sdd", "8:48", "36dbe2b8"),
+            ),
+            "stat -f": stat_f(G, G // 2, G // 2),
+        }
+    )
+    mounts = (
+        "66 29 0:53 / /mnt/one rw,relatime shared:229 - btrfs /dev/sdb rw,subvol=/\n"
+        "147 29 0:53 /media /var/lib/opstend rw,relatime shared:235 - btrfs /dev/sdb rw\n"
+        "227 29 0:56 / /mnt/two rw,relatime shared:241 - btrfs /dev/sdc rw,subvol=/\n"
+    )
+    return host, mounts
+
+
+def test_btrfs_lies_on_its_disks_although_its_mounts_have_numbers_of_their_own():
+    host, mounts = btrfs_host()
+    nodes = look(host, mounts, pve=False)["nodes"]
+    ids = {n["name"]: n["id"] for n in nodes if n["kind"] == "disk"}
+    files = {n["name"]: n for n in nodes if n["kind"] == "filesystem"}
+    assert sorted(files) == ["/mnt/one", "/mnt/two"], "a subvolume is not a second filesystem"
+    assert files["/mnt/one"]["on"] == [ids["sdb"]]
+    assert "opstend" in files["/mnt/one"]["holds"], "what lives on a subvolume counts"
+    assert files["/mnt/two"]["on"] == sorted([ids["sdc"], ids["sdd"]])
+
+
+def test_an_unmounted_filesystem_over_two_disks_is_one_block():
+    host, _mounts = btrfs_host()
+    nodes = look(host, "", pve=False)["nodes"]
+    files = [n for n in nodes if n["kind"] == "filesystem"]
+    assert sorted(len(n["on"]) for n in files) == [1, 2]
