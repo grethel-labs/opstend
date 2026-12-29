@@ -59,7 +59,7 @@ export async function loadCatalog(lang: Lang): Promise<Catalog> {
   if (lang === "en") return {};
   if (ONLINE_DEMO) return catalog();
   try {
-    const res = await fetch(`/api/i18n/${encodeURIComponent(lang)}`);
+    const res = await fetch(`/api/i18n/${encodeURIComponent(lang)}`, { cache: "no-store" });
     return res.ok ? await res.json() : {};
   } catch {
     return {};

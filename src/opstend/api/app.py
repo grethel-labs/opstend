@@ -50,6 +50,7 @@ from opstend.api import account as account_api
 from opstend.api import (
     ai_keys_api,
     apps_api,
+    browser_cache,
     build_sources_api,
     carrier_api,
     catalog_sources_api,
@@ -626,6 +627,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
+        browser_cache.unkept(request, response)
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         return response
@@ -765,6 +767,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
             secure=request.url.scheme == "https",
             path="/",
         )
+        browser_cache.clear(request, resp)  # a new sign-in starts with an empty browser cache
 
     # -- session ---------------------------------------------------------
 
@@ -795,6 +798,10 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
                 int((rt.store.get("user", "demo") or {}).get("epoch", 0)),
             )
             set_cookie(response, s, request)
+        # A session that ran out has no sign-out to empty the browser's cache with, and a
+        # session from before an update never had one.
+        elif browser_cache.never_cleared(request) or (s is None and COOKIE in request.cookies):
+            browser_cache.clear(request, response)
         if s is None:
             return {
                 "user": None,
@@ -956,6 +963,7 @@ def build_app(rt: Runtime, sessions: Sessions | None = None) -> FastAPI:
         """End the session."""
         sessions.drop(request.cookies.get(COOKIE))
         response.delete_cookie(COOKIE, path="/")
+        browser_cache.clear(request, response)
         return {"ok": True}
 
     @app.put("/api/session/lang")

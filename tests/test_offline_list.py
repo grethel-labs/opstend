@@ -5,6 +5,7 @@ named here with the reason it is not: a new one cannot be missing without anyone
 import re
 from pathlib import Path
 
+from opstend.api import browser_cache
 from opstend.api.app import build_app
 from opstend.config import Config
 from opstend.runtime import Runtime
@@ -67,3 +68,7 @@ def test_every_address_is_stored_or_named_as_not():
     assert not outside - reads - {"/api/stream"}, "named, but not an address any more"
     for needed in ("/api/overview", "/api/workloads/{}/backups", "/api/workloads/{}/recovery"):
         assert needed in kept
+
+
+def test_the_server_knows_the_same_list():
+    assert [p.pattern for p in kept_patterns()] == browser_cache.OFFLINE

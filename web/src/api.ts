@@ -88,6 +88,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
+    // Nothing of an answer goes into the browser's HTTP cache on disk, where it would
+    // outlast the session. The offline copy is the service worker's, and ends with it.
+    cache: "no-store",
   });
   offline = res.headers.get("x-opstend-offline") === "1";
   const text = await res.text();

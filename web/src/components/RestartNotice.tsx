@@ -63,7 +63,7 @@ export function RestartNotice() {
     let stopped = false;
     const look = async () => {
       try {
-        const res = await fetch("/api/session", { credentials: "same-origin", headers: { accept: "application/json" } });
+        const res = await fetch("/api/session", { credentials: "same-origin", headers: { accept: "application/json" }, cache: "no-store" });
         if (!res.ok) throw new Error(String(res.status));
         const answer = (await res.json()) as Session;
         if (wasDown || answer.version !== session.version) {
