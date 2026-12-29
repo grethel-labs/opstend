@@ -51,6 +51,13 @@ def location(target: str) -> str:
     return "/".join(parts)[:200]
 
 
+def title(secret: dict[str, str]) -> str:
+    """What a finding is called, in the reader's language."""
+    if secret.get("keyless"):
+        return tr("Names a service account; no private key found in this file")
+    return secret["title"]
+
+
 def same_place(location: str) -> str:
     """A location as it compares across versions of an image: without the dotted version
     numbers of directories and the interpreter tag of compiled files."""
@@ -146,6 +153,12 @@ def reduce(raw: dict[str, Any]) -> dict[str, Any]:
     for d in secrets:
         if hits[d["rule"], d["location"]] > 1:
             d["count"] = str(hits[d["rule"], d["location"]])
+    # The rule for Google service accounts matches the type field alone, also in a text
+    # about it; a real key file holds a private key, which its own rule finds.
+    keyed = {d["location"] for d in secrets if d["rule"] == "private-key"}
+    for d in secrets:
+        if d["rule"] == "gcp-service-account" and d["location"] not in keyed:
+            d["keyless"] = "yes"
     config = list({d["id"]: d for d in config}.values())
     return {
         "image_id": str(meta.get("ImageID") or raw.get("ArtifactID") or "").removeprefix("sha256:"),
@@ -211,7 +224,7 @@ def secret_findings(checks: Checks, target: str, ref: str) -> list[Finding]:
                 target=target,
                 kind=FindingKind.CONFIGURATION,
                 severity=SEVERITY[s["severity"]],
-                title=tr("Secret embedded in an image: {rule}", rule=s["title"]),
+                title=tr("Secret embedded in an image: {rule}", rule=title(s)),
                 detail=tr(
                     "Rule {rule} matched in {where} of image {image} (ID {id}). The value "
                     "is not shown or kept.",

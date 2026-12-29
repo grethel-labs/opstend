@@ -129,3 +129,24 @@ async def test_the_running_image_is_read_once_per_digest(rt, monkeypatch):  # no
     assert read == [OLD, NEW]
     [had] = rt.store.get("app_update", "w1")["running"].values()
     assert had["ref"] == OLD
+
+
+def test_a_service_account_named_without_a_key_is_said_as_that():
+    def found(rule):
+        return {"RuleID": rule, "Severity": "CRITICAL", "Title": "Google (GCP) Service-account"}
+
+    named = {"Target": "doc.py", "Secrets": [found("gcp-service-account")]}
+    keyed = {"Target": "key.json", "Secrets": [found("gcp-service-account"), found("private-key")]}
+    secrets = imagechecks.reduce({"Results": [named, keyed]})["secrets"]
+    assert [(s["location"], s.get("keyless")) for s in secrets if s["rule"].startswith("gcp")] == [
+        ("doc.py", "yes"),
+        ("key.json", None),
+    ]
+    store = stored([s for s in secrets if s["location"] == "doc.py"], [])
+    [line] = candidates.described(store, P)
+    assert "no private key found" in line and "critical" in line
+    [noted_one] = candidates.installed_findings(store, P)
+    assert noted_one["keyless"] == "yes"
+    checks = imagechecks.from_report({"image_id": "c" * 64, "secrets": secrets})
+    titles = [f.title for f in imagechecks.secret_findings(checks, "workload/w1", NEW)]
+    assert sum("no private key found" in t for t in titles) == 1

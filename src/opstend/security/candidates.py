@@ -340,6 +340,7 @@ def installed_findings(store: Store, p: dict[str, Any]) -> list[dict[str, str]]:
                 "title": s["title"],
                 "rule": s["rule"],
                 "where": s["location"],
+                **({"keyless": s["keyless"]} if s.get("keyless") else {}),
             }
             for s in secrets
         ]
@@ -452,7 +453,7 @@ def _secrets(secrets: list[dict[str, str]]) -> str:
         [
             tr(
                 "{title} (rule {rule}, {severity}) in {where}",
-                title=s["title"],
+                title=imagechecks.title(s),
                 rule=s["rule"],
                 severity=_severity(s["severity"]),
                 where=tr("image configuration")
