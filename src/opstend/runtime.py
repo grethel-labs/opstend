@@ -3129,6 +3129,10 @@ class Runtime:
         recent = max(start, now - notify.RECENT)  # older ones are told no more
         items += notify.ended_items(self._ended_since(recent, "failed", "rolled_back"),
                                     lang, start, now)  # fmt: skip
+        updates = self._ended_since(recent, "succeeded", noted="image_findings")
+        if updates:
+            names = {d["id"]: str(d.get("name") or d["id"]) for d in self.store.list("workload")}
+            items += notify.finding_items(updates, names, lang, start, now)
         return items + notify.succeeded_items(
             self._ended_since(recent, "succeeded", may=self.engine.registry.may_tell_success),
             self.engine.registry.success_notice,
@@ -3138,16 +3142,22 @@ class Runtime:
         )
 
     def _ended_since(
-        self, since: datetime, *states: str, may: Callable[[str], bool] | None = None
+        self,
+        since: datetime,
+        *states: str,
+        may: Callable[[str], bool] | None = None,
+        noted: str = "",
     ) -> list[Job]:
         """The jobs that ended in one of `states` since then, with `may` only those with a
-        step of such an action. Only those are read as jobs: a long history costs no more."""
+        step of such an action, with `noted` only those with a step whose result holds that.
+        Only those are read as jobs: a long history costs no more."""
         return [
             Job.model_validate(d)
             for d in self.store.list("job")
             if d.get("state") in states
             and datetime.fromisoformat(d["updated_at"]) >= since
             and (may is None or any(may(str(s.get("action"))) for s in d.get("steps") or []))
+            and (not noted or any((s.get("output") or {}).get(noted) for s in d.get("steps") or []))
         ]
 
     def _approver(self, key: str | None, user: str) -> Callable[[notify.Item], str] | None:

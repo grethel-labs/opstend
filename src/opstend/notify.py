@@ -355,6 +355,57 @@ def ended_items(jobs: list[Any], lang: str, since: datetime, now: datetime) -> l
     return out
 
 
+def finding_items(
+    jobs: list[Any], names: dict[str, str], lang: str, since: datetime, now: datetime
+) -> list[Item]:
+    """An update that no person approved installed an image with a finding: nobody read
+    the preview that said so. Once per image and finding."""
+    out: dict[str, Item] = {}
+    for job in jobs:
+        if job.approved_by != "policy" or job.state != "succeeded":
+            continue
+        if job.updated_at < since or now - job.updated_at > RECENT:
+            continue
+        for step in job.steps:
+            images: dict[tuple[str, str], list[dict[str, str]]] = {}
+            for found in step.output.get("image_findings") or []:
+                images.setdefault((found["service"], found["digest"]), []).append(found)
+            for (service, digest), findings in images.items():
+                workload = str(step.params.get("workload"))
+                what = sorted(f"{f['rule']} {f['where']}" for f in findings)
+                key = hashlib.sha256("\n".join(what).encode()).hexdigest()[:12]
+                said = [
+                    _in(
+                        lang,
+                        "{service}: embedded secret {title} (rule {rule}) in {where}",
+                        service=service,
+                        title=f["title"],
+                        rule=f["rule"],
+                        where=f["where"],
+                    )
+                    if f["kind"] == "secret"
+                    else _in(
+                        lang,
+                        "{service}: setting {title} (rule {rule})",
+                        service=service,
+                        title=f["title"],
+                        rule=f["rule"],
+                    )
+                    for f in findings
+                ]
+                ident = f"image-finding:{workload}:{digest}:{key}"
+                title = _in(
+                    lang,
+                    "{name} got a new image with a finding, and nobody saw it first",
+                    name=names.get(workload, workload),
+                )
+                out[ident] = Item(
+                    ident, title, "; ".join(said), f"/jobs/{job.id}",
+                    urgent=False, settle=False,
+                )  # fmt: skip
+    return list(out.values())
+
+
 def succeeded_items(
     jobs: list[Any], notice: Callable[[Any], Any], lang: str, since: datetime, now: datetime
 ) -> list[Item]:

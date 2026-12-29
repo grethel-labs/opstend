@@ -258,6 +258,38 @@ def described(store: Store, p: dict[str, Any]) -> list[str]:
     return out
 
 
+def installed_findings(store: Store, p: dict[str, Any]) -> list[dict[str, str]]:
+    """What of the new images of an update is worth telling somebody who read no preview:
+    every embedded secret, and the settings of weight that the deployment does not take
+    back. Where and which kind, never a value."""
+    doc = store.get(KIND, str(p.get("workload"))) or {}
+    checks = doc.get("checks") or {}
+    out: list[dict[str, str]] = []
+    for service, image in sorted((p.get("images") or {}).items()):
+        ref = _by_digest(str(image))
+        found = (checks.get(image) or checks.get(ref) or _as_built(store, ref)) if ref else None
+        if found is None:
+            continue
+        check = ImageCheck.model_validate(found)
+        named = {"service": service, "digest": ref.partition("@sha256:")[2][:12]}
+        out += [
+            {
+                **named,
+                "kind": "secret",
+                "title": s["title"],
+                "rule": s["rule"],
+                "where": s["location"],
+            }
+            for s in check.secrets
+        ]
+        out += [
+            {**named, "kind": "setting", "title": c["title"], "rule": c["id"], "where": ""}
+            for c in check.config
+            if c["severity"] in ("HIGH", "CRITICAL") and imagechecks.deployment(c["id"]) is None
+        ]
+    return out
+
+
 def _as_built(store: Store, ref: str) -> dict[str, Any] | None:
     """What the build checked in an image OpsTend built, in the shape of a check of a
     published one; None when nothing was checked."""

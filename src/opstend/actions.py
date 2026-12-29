@@ -5314,6 +5314,10 @@ class LiveBackend:
             )
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
+        if action == "workload.update":
+            # Looked up before: the checks of an offer are let go once it is taken over.
+            seen = candidates.installed_findings(self.store, p)
+            found_in_images = {"image_findings": seen} if seen else {}
         if action == "workload.update" and p.get("adapter"):
             from opstend.workloads.reviews import adapt
             from opstend.workloads.update_ops import NotAsTried
@@ -5321,7 +5325,7 @@ class LiveBackend:
             # A version Zorec adapted, approved by the policy only with its passed review.
             found = adapt.found_for(self.store, p) or adapter_of(self.store, p["workload"])
             try:
-                return dict(
+                done = dict(
                     await ops.update_adapter(
                         p["workload"], found, p["adapter"], p.get("images") or {},
                         untried=_untried(p), define_only=bool(p.get("failed")),
@@ -5329,13 +5333,14 @@ class LiveBackend:
                         **_without_trial(p),
                     )
                 )  # fmt: skip
+                return done | found_in_images
             except NotAsTried as exc:
                 raise Untouched(i18n.said(exc), {"not_as_tried": True}) from exc
         if action == "workload.update":
             done = await ops.update(
                 p["workload"], p["images"], untried=_untried(p), **_without_trial(p)
             )
-            return dict(done)
+            return dict(done) | found_in_images
         if action == "workload.recover":
             return dict(await ops.recover_elsewhere(p["workload"], p["backup"], p["host"]))
         if action == "workload.run_action":
