@@ -255,8 +255,10 @@ test("what OpsTend does by itself and what it asks stand side by side, without a
   const self = page.locator('[data-el="sheet/self"]');
   await expect(self.locator(".drawn-box")).toHaveCount(2);
   await expect(self.locator(".flow-way")).toHaveCount(0);
-  const [a, b] = await Promise.all([0, 1].map(async (n) => (await self.locator(".drawn-box").nth(n).boundingBox())!));
-  expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(2);
+  // Both at one moment: another file on the same demo pauses the automation, and the notice about it
+  // moves both boxes down between two measurements.
+  const [a, b] = await self.locator(".drawn-box").evaluateAll((all) => all.map((one) => one.getBoundingClientRect().y));
+  expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
 });
 
 test("in the first steps only the title is underlined", async ({ page }) => {

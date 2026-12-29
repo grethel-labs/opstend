@@ -5,8 +5,9 @@ import { overview } from "./shop-fixtures";
 // Settings change by a job. The pages did not change for it: the preview opens in one place
 // (`WaitingChange`), and a page says "Saved" only once the job has run. What the tests change goes
 // back after each of them, also after one that failed: the demo is shared with the other files,
-// and with the second try of the same test. Files run side by side, so every test that changes
-// the notifications stands in this one.
+// and with the second try of the same test. Files run side by side, and a job replaces the one that
+// waits for the same settings: the approval of the earlier one is then refused. So every test that
+// makes a job for the automation settings or the notifications stands in this one.
 test.use({ serviceWorkers: "block" }); // what it fetches cannot be answered by a test in every browser
 const WAITS = "Not changed yet: the job waits under Jobs.";
 const read = async (page: Page, path: string) => (await page.request.get(path)).json();
@@ -390,4 +391,42 @@ test("excluding a controller shows what follows above the page's own question", 
   } finally {
     await change(page, "PUT", `/api/cluster/nodes/${id}/controller`, { may: true });
   }
+});
+
+test("the automation settings explain the category for system services, and careful offers its approvals", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  await expect(page.locator('[data-el="automation/areas/system"]')).toContainText("such as the one for vulnerability data");
+  const careful = page.locator('[data-el="automation/presets/careful"]');
+  await expect(careful).toContainText("also before it sets up the system services for secrets and vulnerability data");
+  await careful.click();
+  await approveChange(page);
+  await expect(page.getByTestId("system-approvals")).toContainText("System services wait for your approval");
+  await page.locator('[data-el="automation/presets/balanced"]').click();
+  await approveChange(page);
+  await expect(page.getByTestId("system-approvals")).toHaveCount(0);
+});
+
+test("a save that made a job asks nothing, until something is changed again", async ({ page }) => {
+  await page.goto("/#/settings?tab=automation");
+  const cooldown = page.getByLabel("Cooldown (min)");
+  await cooldown.fill("139");
+  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
+  // "Cancel" leaves the job waiting under Jobs: it holds the value.
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText("Not changed yet: the job waits under Jobs.")).toBeVisible();
+  await page.getByRole("link", { name: "OpsTend", exact: true }).first().click();
+  await expect(page).toHaveURL(/#\/$/);
+  await expect(page.getByRole("dialog", { name: "Leave this page?" })).toBeHidden();
+  await page.goto("/#/settings?tab=automation");
+  await page.getByLabel("Cooldown (min)").fill("141");
+  await page.getByRole("region", { name: "Unsaved changes" }).getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await page.getByLabel("Cooldown (min)").fill("142");
+  await page.getByRole("link", { name: "OpsTend", exact: true }).first().click();
+  await expect(page.getByRole("dialog", { name: "Leave this page?" })).toBeVisible();
+  // Withdraw only the jobs of this test; other files share the demo.
+  const jobs = await (await page.request.get("/api/jobs")).json();
+  const headers = { "x-csrf-token": (await (await page.request.get("/api/session")).json()).csrf };
+  for (const job of jobs.filter((j: { state: string; steps: { effect: string }[] }) => j.state === "awaiting_approval" && j.steps.some((s) => /→ (139|141)\b/.test(s.effect))))
+    await page.request.post(`/api/jobs/${job.id}/reject`, { headers, data: { reason: "" } });
 });
