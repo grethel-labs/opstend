@@ -209,13 +209,145 @@ def _write(path: Path, value: int) -> bool:
     return True
 
 
+STATE = Path("/etc/opstend/memory-guard/takeover.json")
+PHASES = ("preparing", "ours", "restoring")
+PREPARING_FOR = 3600  # seconds after which an unfinished takeover is given up
+SYSTEMCTL = "/usr/bin/systemctl"
+OWN_TIMER = "opstend-memory-rank.timer"
+
+
+class Unknown(Exception):
+    """The state of a takeover cannot be read: nothing is written and nothing switched."""
+
+
+def taking(path: Path) -> dict[str, Any] | None:
+    """Where the takeover of a hand-made order stands; None where there is none."""
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return None
+    try:
+        state = json.loads(text)
+        if state["phase"] not in PHASES:
+            raise ValueError("phase")
+        for timer in state["timers"]:
+            timer["name"], timer["service"], timer["enabled"], timer["active"]
+        int(state["since"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise Unknown(str(path)) from exc
+    return dict(state)
+
+
+def save(path: Path, state: dict[str, Any]) -> None:
+    """Whole or not at all, and on the disk: it is what decides after a restart."""
+    part = path.with_suffix(".new")
+    with part.open("w") as f:
+        json.dump(state, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(part, path)
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def theirs_back(timers: list[dict[str, Any]], run: Run) -> bool:
+    """Their timers as they were; whether that worked."""
+    ok = True
+    for timer in timers:
+        if timer["enabled"]:
+            ok = run([SYSTEMCTL, "enable", timer["name"]]) is not None and ok
+        if timer["active"]:
+            ok = run([SYSTEMCTL, "start", timer["name"]]) is not None and ok
+    return ok
+
+
+def _runs(name: str, run: Run) -> bool:
+    return (
+        run([SYSTEMCTL, "is-active", name]) is not None
+        or run([SYSTEMCTL, "is-enabled", name]) is not None
+    )
+
+
+def _theirs_off(state: dict[str, Any], run: Run) -> bool:
+    """Stops their timers and waits for a run of theirs that is under way."""
+    for timer in state["timers"]:
+        if run([SYSTEMCTL, "disable", "--now", timer["name"]]) is None:
+            return False
+        for _ in range(60):
+            said = run([SYSTEMCTL, "show", "-p", "ActiveState", "--value", timer["service"]])
+            if said is not None and said.strip() not in ("activating", "active", "deactivating"):
+                break
+            time.sleep(1)
+        else:
+            return False
+    return True
+
+
+def cycle(
+    config: dict[str, Any],
+    before: Path,
+    path: Path = STATE,
+    root: Path = Path("/"),
+    run: Run = _run,
+    now: int | None = None,
+) -> int:
+    """One run of the timer. While a hand-made order is taken over, exactly one of the two
+    writes: theirs until the state says "ours", ours once their timers are off."""
+    state = taking(path)
+    if state is None:
+        return _rank(config, before, root, run)
+    if state["phase"] == "preparing":
+        if (time.time() if now is None else now) - state["since"] > PREPARING_FOR:
+            run([SYSTEMCTL, "disable", "--now", OWN_TIMER])
+        return 0
+    if state["phase"] == "restoring":
+        theirs_back(state["timers"], run)
+        return 0
+    if state.get("returned"):
+        return 0
+    if state.get("taken"):
+        if any(_runs(t["name"], run) for t in state["timers"]):
+            save(path, {**state, "returned": True})  # somebody's choice: said, not fought
+            return 0
+        return _rank(config, before, root, run)
+    if not _theirs_off(state, run):
+        theirs_back(state["timers"], run)
+        return 0
+    failed = True
+    try:
+        refused: list[Path] = []
+        changed = _rank(config, before, root, run, refused)
+        failed = bool(refused)
+    finally:
+        if failed:
+            save(path, {**state, "phase": "restoring", "failed": True})
+            theirs_back(state["timers"], run)
+    if not failed:
+        save(path, {**state, "taken": True})
+    return changed
+
+
+def values(root: Path = Path("/")) -> dict[str, int]:
+    return {folder.name: now for folder, _, now in _processes(root)}
+
+
 def rank(config: dict[str, Any], before: Path, root: Path = Path("/"), run: Run = _run) -> int:
     """How many processes got another value."""
     with _alone(before):
         return _rank(config, before, root, run)
 
 
-def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
+def _rank(
+    config: dict[str, Any],
+    before: Path,
+    root: Path,
+    run: Run,
+    refused: list[Path] | None = None,
+) -> int:
+    kept = {k["unit"]: k for k in config.get("kept", [])}
     wanted_of: dict[str, int | None] = {}
     containers: dict[str, str] | None = None
     noted = _noted(before)
@@ -241,7 +373,9 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
                     "kind": kind, "id": ident[:12] if kind == "container" else ident,
                     "name": name, "tags": sorted(t for t in tags if t)[:20],
                 }  # fmt: skip
-                wanted = _wanted(config, kind, name, tags)
+                wanted = config.get("guests", {}).get(f"{kind}/{ident}")
+                if wanted is None:
+                    wanted = _wanted(config, kind, name, tags)
                 if wanted is None and kind == "service" and basic(root, cgroup) == "yes":
                     wanted = BASE
             wanted_of[cgroup] = wanted
@@ -250,6 +384,8 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
         if wanted == OPSTEND and _read(folder / "comm").strip() == "podman":
             wanted = None
         alive.append((folder, groups.get(cgroup, {})))
+        if own := kept.get(cgroup.rsplit("/", 1)[-1]):
+            wanted = own["except"].get(_read(folder / "comm").strip(), own["adj"])
         pids.add(folder.name)
         cgroups.add(cgroup)
         if wanted is None:
@@ -274,7 +410,13 @@ def _rank(config: dict[str, Any], before: Path, root: Path, run: Run) -> int:
             "groups": {c: v for c, v in noted["groups"].items() if c in cgroups},
         },
     )
-    return sum(_write(path, value) for path, value in writes)
+    done = 0
+    for path, value in writes:
+        if _write(path, value) and _read(path).strip() == str(value):
+            done += 1
+        elif refused is not None and (path.parent / "cgroup").exists():  # it still runs
+            refused.append(path)
+    return done
 
 
 def _booted(root: Path) -> float:
@@ -307,10 +449,15 @@ def _keep_seen(path: Path, root: Path, alive: list[tuple[Path, dict[str, Any]]])
     os.replace(part, path)
 
 
-def restore(before: Path, root: Path = Path("/")) -> None:
+def restore(
+    before: Path, root: Path = Path("/"), unchanged_from: dict[str, int] | None = None
+) -> None:
+    """`unchanged_from`: only where the value is still the one of then (`values`)."""
     with _alone(before):
         noted = _noted(before)
         for folder, cgroup, now in _processes(root):
+            if unchanged_from is not None and unchanged_from.get(folder.name) != now:
+                continue
             was = _was(noted, folder, cgroup, now)
             if was != now:
                 _write(folder / "oom_score_adj", was)
@@ -333,7 +480,11 @@ def main(argv: list[str]) -> int:
         except (OSError, ValueError, KeyError) as exc:
             print(f"no settings, nothing written: {exc}", file=sys.stderr)
             return 1
-        print(f"changed {_rank(config, BEFORE, Path('/'), _run)}")
+        try:
+            print(f"changed {cycle(config, BEFORE)}")
+        except Unknown as exc:
+            print(f"takeover state unreadable, nothing written: {exc}", file=sys.stderr)
+            return 1
     return 0
 
 
