@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 from opstend.disaster import copies, drills
 from opstend.i18n import tr
 from opstend.system_services import Provider, Slot
-from opstend.workloads import locations
+from opstend.workloads import locations, outside_damage
 from opstend.workloads.backups import Backup, BackupKind
 from opstend.workloads.models import Workload, WorkloadState
 
@@ -416,6 +416,8 @@ def _workload_status(rt: Runtime, workload: Workload, places: list[locations.Loc
         if failed_at and (not copied_at or max(failed_at) > max(copied_at)):
             out.problems.append(tr("the newest copy outside the fleet failed"))
             break
+    if sent and not any(outside_damage.whole(c) for _, c in sent):
+        out.problems.append(tr("no complete copy outside the fleet"))
     if sent and not out.latest_offsite_verified:
         out.problems.append(tr("the copy outside the fleet was never verified"))
     for loc in places:

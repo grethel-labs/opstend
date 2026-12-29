@@ -37,6 +37,7 @@ from opstend.workloads import (
     locations,
     manager,
     outside,
+    outside_damage,
     requirements,
     set_aside,
     thinning,
@@ -1236,7 +1237,9 @@ class BackupOps:
                 answer = await self._storage_once(runner, loc, op, timeout, **more)
             except outside.Refused as exc:
                 if exc.kind in ("corrupt", "damaged") and _DAMAGE.search(str(exc)):
-                    raise _Damaged(self._damaged_text(loc), "damaged") from exc
+                    found = _Damaged(self._damaged_text(loc), "damaged")
+                    found.damage = exc.damage
+                    raise found from exc
                 if exc.kind == "code":
                     raise await self._needs_sign_in(loc) from exc
                 if exc.kind != "signin" or loc.kind != "internxt":
@@ -1580,29 +1583,92 @@ class BackupOps:
             "added_bytes": done.get("added_bytes", 0),
             # What a later check holds the copy against (see `verify_outside`).
             "record_sha256": done.get("record_sha256", ""),
+            "tree": done.get("tree", ""),
             "bytes": record.bytes,
         }
-        record.outside = {**copies_now, loc.id: copied}
+        record = self.record(backup_id)  # other copies may have been judged meanwhile
+        record.outside = {**self._copies(record), loc.id: copied}
         await self.save(record)
-        if not loc.append_only:  # the server of an append-only location keeps what it wants
-            await self._thin_outside(runner, loc, record.workload_id, record.node_id)
+        said_damage = await self._clear_or_check(runner, loc, record.workload_id, record.node_id)
         await self.state_outside(runner, loc, record.node_id)
+        # A node that names no copies (an older one) says nothing of this one.
+        if said_damage and "affected" in said_damage:
+            kept = self._copies(self.record(backup_id)).get(loc.id, {}).get("damage")
+            place = locations.shown_name(self.store, loc)
+            if kept == "affected":
+                raise RuntimeError(
+                    tr(
+                        "The copy in {place} lacks data: the storage there is damaged, and "
+                        "this backup cannot be restored whole from it.",
+                        place=place,
+                    )
+                )
+            if kept == "unknown":
+                raise RuntimeError(
+                    tr(
+                        "The storage {place} is damaged, and it cannot be told which copies "
+                        "there it touches, this one among them.",
+                        place=place,
+                    )
+                )
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
+
+    async def _clear_or_check(
+        self, runner: Any, loc: Location, workload_id: str, node_id: str
+    ) -> dict[str, Any] | None:
+        """After a copy: thin out, or where nothing is removed only check the repository.
+        Marks the copies there by what the check found, and returns that."""
+        done = None
+        if not loc.append_only:  # the server of an append-only location keeps what it wants
+            done = await self._thin_outside(runner, loc, workload_id, node_id)
+        if done is None:
+            node = self.store.get("node", node_id) or {}
+            if outside_damage.FEATURE not in (node.get("features") or []):
+                return None
+            try:
+                done = await self.storage_call(runner, loc, "sound")
+            except RuntimeError as exc:  # the next copy asks again
+                log.warning("%s could not be checked: %s", loc.id, exc)
+                return None
+            why = done.get("held")
+            if why is None or why["kind"] == "damaged":  # nothing is cleared to be late with
+                await thinning.note(self.write, self.store, loc.id, workload_id, why)
+        if "held" not in done:
+            return None
+        await self._mark_damage(loc, done["held"])
+        return done["held"]
+
+    async def _mark_damage(self, loc: Location, held: dict[str, Any] | None) -> None:
+        """Say of every copy at a location what the check of its repository means for it."""
+        for ident in [str(d["id"]) for d in self.store.list("backup")]:
+            record = self.record(ident)  # read as it is now: saving takes its time
+            copy = self._copies(record).get(loc.id, {})
+            if copy.get("state") != "copied":
+                continue
+            if (marked := outside_damage.mark(copy, held)) != copy:
+                record.outside = {**self._copies(record), loc.id: marked}
+                await self.save(record)
+        state = copies.outside_copies(self.store)
+        before = state.get(loc.id, {})
+        if before.get("state") == "copied":
+            if (marked := outside_damage.mark(before, held)) != before:
+                value = json.dumps({**state, loc.id: marked})
+                await self.write({"op": "meta", "key": copies.OUTSIDE, "value": value})
 
     async def _thin_outside(
         self, runner: Any, loc: Location, workload_id: str, node_id: str
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """Clear older copies of an application at a location away, unless a copy there
         was read back and is not what was stored, its check fails there, or the node that
-        would clear is too old to check."""
+        would clear is too old to check. Returns what the node answered, if it was asked."""
         if set_aside.outdated(self.store, node_id):
-            return
+            return None
         for record in self.records(workload_id):
             failed = self._copies(record).get(loc.id, {}).get("verify_failed") or {}
             if failed.get("damaged"):
                 why = {"kind": "copy", "reason": str(failed.get("error", ""))}
                 await thinning.note(self.write, self.store, loc.id, workload_id, why)
-                return
+                return None
         try:
             done = await self.storage_call(
                 runner,
@@ -1610,13 +1676,14 @@ class BackupOps:
                 "forget",
                 workload=workload_id,
                 keep=self._keep(loc).model_dump(),
-                held=thinning.held(self.store, loc.id),
+                held=True,  # every copy is checked once, also with nothing due
             )
         except RuntimeError as exc:  # the copy is there; thinning out can wait
             log.warning("old copies of %s stay for now: %s", workload_id, exc)
-            return
+            return None
         if "held" in done:
             await thinning.note(self.write, self.store, loc.id, workload_id, done["held"])
+        return done
 
     async def state_outside(self, runner: Any, loc: Location, node_id: str = "") -> None:
         """OpsTend's own newest copy goes along to the location, from the same machine
@@ -1729,6 +1796,7 @@ class BackupOps:
                     expect={
                         "record_sha256": sent.get("record_sha256", ""),
                         "bytes": sent.get("bytes", record.bytes),
+                        "tree": sent.get("tree", ""),
                     },
                     sample=100 if thorough else VERIFY_SAMPLE,
                     protect=not loc.append_only,
@@ -1736,9 +1804,15 @@ class BackupOps:
             except Exception as exc:
                 sent["verify_failed"] = _failed_check(exc, locations.shown_name(self.store, loc))
                 problems.append(sent["verify_failed"]["error"])
+                damage = getattr(exc, "damage", None)
+                if getattr(exc, "kind", "") == "lacking":
+                    sent["damage"] = "affected"
             else:
+                damage = None
                 self._mark_verified(sent, done)
             await self._keep_check(backup_id, loc.id, sent)
+            if damage is not None:
+                await self._mark_damage(loc, {"kind": "damaged", **damage})
         try:
             state = await self.verify_state_outside(runner, loc, force=thorough)
         except Exception as exc:
@@ -1762,8 +1836,10 @@ class BackupOps:
                 continue
             found = {**copy, **{k: sent[k] for k in ("snapshot", "verified") if k in sent}}
             found.pop("verify_failed", None)
-            if "verify_failed" in sent:
-                found["verify_failed"] = sent["verify_failed"]
+            found.pop("damage", None)
+            for name in ("verify_failed", "damage"):
+                if name in sent:
+                    found[name] = sent[name]
             record.outside = {**self._copies(record), location_id: found}
             await self.save(record)
 
@@ -1776,6 +1852,7 @@ class BackupOps:
             "checked": done.get("checked", []),
         }
         sent.pop("verify_failed", None)
+        sent.pop("damage", None)
 
     async def verify_state_outside(
         self, runner: Any, loc: Location, *, force: bool = False
@@ -2436,6 +2513,12 @@ def _check_reason(exc: BaseException, place: str) -> str:
             "The copy in {place} is not the one OpsTend saved there. Do not restore from "
             "it; check who can write to this storage, and add an empty folder or bucket as "
             "a new storage location.",
+            place=place,
+        )
+    if kind == "lacking":
+        return tr(
+            "The copy in {place} lacks data it was saved with: the repository there was "
+            "repaired and what was lost is gone from it. Do not rely on this copy.",
             place=place,
         )
     if kind == "gone":

@@ -1181,3 +1181,12 @@ def test_asking_whether_a_location_answers_signs_in_nowhere(monkeypatch, target,
     if asked and asked[1] in (80, 443, 8000):  # a proxy answers for these, not the server
         monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
         assert offsite.handle({"op": "reach", "target": target}, run) == {"reached": None}
+
+
+def test_the_repository_can_be_checked_on_its_own():
+    """For a location nothing is removed from: as the leading node asks for it."""
+    restic = Restic(snapshots=[snapshot()])
+    asked = {"op": "sound", "target": S3, "secrets": SECRETS}
+
+    assert offsite.handle(asked, restic) == {"held": None}
+    assert [call[0] for call in restic.calls] == ["check"]

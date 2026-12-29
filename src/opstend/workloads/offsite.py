@@ -50,6 +50,7 @@ OPERATIONS = (
     "list",
     "fetch",
     "forget",
+    "sound",
     "state",
     "states",
     "state-fetch",
@@ -128,6 +129,7 @@ class OffsiteError(RuntimeError):
         self.kind = kind
         self.remote = ""
         self.gone = ""  # what restic found missing or changed (`_gone`), "" if nothing
+        self.damage: dict[str, Any] | None = None  # which copies a failed check touches
 
 
 # Who holds the lock in the way, as restic names it.
@@ -689,7 +691,7 @@ _DAMAGED = re.compile(
 )
 
 
-def unsound(restic: Restic) -> dict[str, str] | None:
+def unsound(restic: Restic) -> dict[str, Any] | None:
     """Why nothing may be removed from the repository just now: its check (structure and
     presence of the data, nothing is read back) found it damaged, or could not be made.
     None: it passed."""
@@ -701,7 +703,38 @@ def unsound(restic: Restic) -> dict[str, str] | None:
         return None
     said = f"{found.stdout}\n{found.stderr}"  # the errors last: they are the reason
     damaged = bool(_DAMAGED.search(said)) and not _NOT_REACHED.search(said)
-    return {"kind": "damaged" if damaged else "unchecked", "reason": restic._tail(said)[:300]}
+    why: dict[str, Any] = {
+        "kind": "damaged" if damaged else "unchecked",
+        "reason": restic._tail(said)[:300],
+    }
+    if damaged:
+        why["affected"] = affected(restic, said)
+    return why
+
+
+# A pack `check` finds missing, of another size or not what was stored.
+_BAD_PACK = re.compile(r"(?:\bpack |want )([0-9a-f]{64})(?!: not referenced)")
+# Damage that no pack stands for: what it touches cannot be told from the packs.
+_UNPLACED = re.compile(r"error loading index|load <index/|load <snapshot/|failed to load snapshot")
+
+
+def affected(restic: Restic, said: str) -> list[str] | None:
+    """The snapshots that hold data of the packs `check` found bad, or None where that
+    cannot be told. A snapshot not named was not touched by what was found; whether its
+    data reads back the structure check does not say."""
+    packs = sorted(set(_BAD_PACK.findall(said)))
+    if not packs or _UNPLACED.search(said):
+        return None
+    try:
+        done = restic("find", "--pack", "--json", *packs)
+        out = done.stdout
+        if "Unable to load tree" in f"{out}{done.stderr or ''}":
+            return None  # what lies below that folder was not looked at
+        found = json.loads(out[out.index("[{") :]) if "[{" in out else []
+        hit = sorted({str(item["snapshot"]) for item in found})
+    except (OffsiteError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+    return hit or None  # a bad pack that nothing names: not told either
 
 
 def _would_remove(restic: Restic, rule: list[str]) -> bool:
@@ -776,12 +809,24 @@ def push(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
             summary = json.loads(line)
     if not summary.get("snapshot_id"):
         raise OffsiteError("restic did not confirm the copy")
+    snapshot = _full_id(restic, summary["snapshot_id"])
     return {
-        "snapshot": _full_id(restic, summary["snapshot_id"]),
+        "snapshot": snapshot,
+        "tree": _tree(restic, snapshot),
         "record_sha256": record_sha256,
         "added_bytes": int(summary.get("data_added", 0)),
         "total_bytes": int(summary.get("total_bytes_processed", 0)),
     }
+
+
+def _tree(restic: Restic, snapshot: str) -> str:
+    """The id of what a snapshot holds; "" when it cannot be asked just now, and then a
+    later check does not compare it."""
+    found = restic("snapshots", "--json", snapshot, check=False)
+    try:
+        return str(json.loads(found.stdout)[0]["tree"])
+    except (ValueError, LookupError, TypeError):
+        return ""
 
 
 def _chosen(restic: Restic, request: dict[str, Any]) -> dict[str, Any]:
@@ -1321,6 +1366,10 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
         raise OffsiteError("the copy is not in the storage any more", kind="gone")
     item = found[0]
     snapshot = _need(_FULL, item.get("id"), "the copy")
+    # A repair writes the copy anew without what was lost: another tree than the one sent.
+    tree = str(expect.get("tree") or "")
+    if tree and item.get("tree") != tree:
+        raise OffsiteError("the copy lacks data it was saved with", kind="lacking")
     checked: list[str] = []
     # 1. the storage itself: the repository's structure, and for a backup `sample` percent
     # of its data, every hash checked. A copy of the state is read whole below, by restore.
@@ -1329,7 +1378,11 @@ def verify(restic: Restic, request: dict[str, Any], folder: Path) -> dict[str, A
         subset = ["--read-data"] if sample >= 100 else [f"--read-data-subset={sample}%"]
     done = restic("check", *subset, check=False)
     if done.returncode != 0:
-        raise OffsiteError(_last_lines(done.stderr or done.stdout), kind="corrupt")
+        said = f"{done.stdout}\n{done.stderr}"
+        refused = OffsiteError(_last_lines(done.stderr or done.stdout), kind="corrupt")
+        if _DAMAGED.search(said) and not _NOT_REACHED.search(said):
+            refused.damage = {"affected": affected(restic, said)}
+        raise refused
     checked.append("repository" if not subset else f"repository, data {sample}%")
     target = folder / "verify"
     target.mkdir(mode=0o700)
@@ -1550,6 +1603,8 @@ def _operate(restic: Restic, operation: str, request: dict[str, Any]) -> dict[st
         return push_state(restic, request)
     if operation == "states":
         return list_states(restic)
+    if operation == "sound":
+        return {"held": unsound(restic)}
     return forget(restic, request)
 
 
@@ -1685,7 +1740,9 @@ def _answer() -> int:
         print(str(exc)[:600], file=sys.stderr)
         kind, remote = getattr(exc, "kind", ""), getattr(exc, "remote", "")
         if kind or remote:
-            refusal = {"refused": kind}
+            refusal: dict[str, Any] = {"refused": kind}
+            if damage := getattr(exc, "damage", None):
+                refusal["damage"] = damage
             if remote:  # a rotated token, kept even though the operation failed
                 refusal["remote"] = remote
             print(json.dumps(refusal))

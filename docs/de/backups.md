@@ -317,11 +317,23 @@ alte Objekte ablaufen.
 
 ### Eine beschädigte Kopie
 
-OpsTend liest die Kopien außerhalb immer wieder zurück. Kommt nicht das zurück, was
-gespeichert wurde, sagt es einmal für diesen Speicherort, dass dort eine Kopie beschädigt
-ist. Die Prüfung liest das ganze Repository; welche Anwendung betroffen ist, sagt sie
-deshalb nicht. Andere Kopien dort können noch heil sein, andere Speicherorte sind nicht
-betroffen.
+OpsTend prüft das Repository eines Speicherorts nach jeder Kopie, die es dorthin schickt,
+auch eines, aus dem es nichts löschen darf: den Aufbau und dass die Daten vorhanden sind,
+ohne sie zurückzulesen. Findet diese Prüfung oder das Zurücklesen einer Kopie einen
+Schaden, sagt jede Kopie dort, was das für sie heißt, auf der Seite der Anwendung und unter
+**Einstellungen → Speicher**:
+
+- *Vom Schaden dort betroffen*: Sie enthält Daten, die verloren oder falsch sind. Ein
+  Backup, das schon beim Senden betroffen ist, gilt als fehlgeschlagen.
+- *Vom gefundenen Schaden nicht berührt (nicht zurückgelesen)*: Nichts vom gefundenen
+  Schaden gehört zu ihr. Ob sich alle ihre Daten zurücklesen lassen, zeigt erst ihre
+  Prüfung.
+- *Umfang des Schadens unbekannt*: Der Schaden lässt restic nicht erkennen, welche Kopien
+  er trifft.
+
+Eine Benachrichtigung nennt die Anwendungen, und die Seiten zur Wiederherstellung zählen
+eine betroffene Kopie oder eine mit unbekanntem Umfang nicht mit. Andere Speicherorte sind
+nicht betroffen.
 
 1. **Der einfache Weg:** Füge einen leeren Ordner oder Bucket als neuen Speicherort hinzu
    und mache ihn zum Backup-Ziel. Das neueste Backup jeder Anwendung wird dorthin geschickt.
@@ -335,8 +347,9 @@ betroffen.
    restic -r <repository> repair snapshots --forget
    ```
 
-   Einer reparierten Kopie **fehlt**, was beschädigt war, und OpsTends Prüfung bemerkt das
-   nicht. Prüfe nach dem Wiederherstellen daraus, ob die Anwendung alle Daten hat. Sobald das
+   Einer reparierten Kopie **fehlt**, was beschädigt war. Bei Kopien, die diese Version von
+   OpsTend geschickt hat, bemerkt das Zurücklesen das und sagt es; bei älteren kann es das
+   nicht, prüfe dort nach dem Wiederherstellen, ob die Anwendung alle Daten hat. Sobald das
    Repository die Prüfung wieder besteht, werden alte Kopien wieder wie gewohnt entfernt,
    auch ältere, die noch vollständig sind. Kopiere diese vorher woanders hin, falls du sie
    brauchst.

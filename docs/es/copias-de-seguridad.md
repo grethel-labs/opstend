@@ -313,10 +313,20 @@ su lugar que el almacenamiento haga caducar los objetos antiguos.
 
 ### Una copia dañada
 
-OpsTend vuelve a leer de vez en cuando las copias externas. Cuando lo que llega no es lo
-que se guardó, dice una sola vez para ese lugar de almacenamiento que allí hay una copia
-dañada. La comprobación lee todo el repositorio, así que no dice qué aplicación está
-afectada; otras copias de allí pueden seguir bien, y los demás lugares no se ven afectados.
+OpsTend comprueba el repositorio de un lugar de almacenamiento después de cada copia que
+envía allí, también uno del que no puede borrar: su estructura y que los datos están, sin
+volver a leerlos. Cuando esa comprobación, o la relectura de una copia, encuentra un daño,
+cada copia de allí dice lo que significa para ella, en la página de la aplicación y en
+**Ajustes → Almacenamiento**:
+
+- *Afectada por el daño de allí*: contiene datos perdidos o erróneos. Una copia afectada ya
+  al enviarse se notifica como fallida.
+- *No tocada por el daño encontrado (no releída)*: nada del daño encontrado forma parte de
+  ella. Solo su comprobación dice si todos sus datos se pueden leer.
+- *Alcance del daño desconocido*: el daño no permite a restic decir a qué copias afecta.
+
+Una notificación nombra las aplicaciones, y las páginas de recuperación no cuentan una
+copia afectada ni una de alcance desconocido. Los demás lugares no se ven afectados.
 
 1. **La vía sencilla:** añade una carpeta o un bucket vacíos como nuevo lugar de
    almacenamiento y conviértelo en destino de copias. La copia más reciente de cada
@@ -331,8 +341,9 @@ afectada; otras copias de allí pueden seguir bien, y los demás lugares no se v
    restic -r <repository> repair snapshots --forget
    ```
 
-   A una copia reparada le **falta** lo que estaba dañado, y la comprobación de OpsTend no
-   lo nota. Después de restaurar desde ella, comprueba que la aplicación tiene todos sus datos. Cuando
+   A una copia reparada le **falta** lo que estaba dañado. En las copias enviadas por esta
+   versión de OpsTend, la relectura lo nota y lo dice; en las anteriores no puede: después de
+   restaurar, comprueba que la aplicación tiene todos sus datos. Cuando
    el repositorio vuelve a superar la comprobación, las copias antiguas se eliminan otra vez
    como siempre, también las anteriores que aún están completas. Cópialas antes a otro sitio
    si las necesitas.

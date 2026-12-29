@@ -25,8 +25,8 @@ from opstend.core.jobs import COMMANDS
 from opstend.core.models import utcnow
 from opstend.core.store import Store
 from opstend.disaster import archive, auditlogs
-from opstend.i18n import tr
-from opstend.workloads import locations
+from opstend.i18n import joined, tr
+from opstend.workloads import locations, outside_damage
 
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
@@ -243,6 +243,17 @@ def _first_outside(store: Store, found: dict[str, dict[str, Any]]) -> dict[str, 
     return next(iter(found.values()), {})
 
 
+def _lacking(store: Store, places: set[str]) -> str:
+    """Which applications have copies outside and none of them whole, in words; "" if each
+    has one."""
+    names = {d["id"]: str(d.get("name") or d["id"]) for d in store.list("workload")}
+    found = outside_damage.lacking(store.list("backup"), places)
+    gone = sorted(names[ident] for ident in found if ident in names)
+    if not gone:
+        return ""
+    return tr("No complete copy outside the fleet of: {names}.", names=", ".join(gone))
+
+
 def overview(rt: Runtime) -> dict[str, Any]:
     """What a person needs to know: is there a kit, and where are copies."""
     chosen, last = kit(rt), latest(rt)
@@ -274,6 +285,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
     if chosen and current:
         if storage:
             missing, checking = _readable_outside(storage, outside)
+            if lacking := _lacking(rt.store, {loc.id for loc in storage}):
+                missing, checking = joined([m for m in (missing, lacking) if m], " "), False
         elif places < 2:
             missing = tr(
                 "All copies are at one place. Set up Storage so that one lies outside, or add "
@@ -342,6 +355,12 @@ def _readable_outside(places: list[Any], outside: dict[str, dict[str, Any]]) -> 
             )
         elif held.get("state") != "copied":
             continue
+        elif held.get("damage") in outside_damage.BROKEN:
+            problem = tr(
+                "The storage {place} is damaged: the copy of OpsTend's state there may not "
+                "read back.",
+                place=loc.name,
+            )
         elif failed and str(failed.get("at", "")) > passed:
             problem = tr(
                 "The copy of OpsTend's state in {place} did not pass its check: {error}",

@@ -97,6 +97,8 @@ class Refused(Failed):
     def __init__(self, message: str, kind: str, remote: str = "") -> None:
         super().__init__(message, remote)
         self.kind = kind
+        # What the check of a damaged repository touches: {"affected": snapshots or None}.
+        self.damage: dict[str, Any] | None = None
 
 
 def _json(stdout: str) -> Any:
@@ -129,7 +131,10 @@ async def call(
         kind = str((refusal or {}).get("refused") or "")
         remote = str((refusal or {}).get("remote") or "")
         if kind:
-            refused: Failed = Refused(result.stderr.strip()[-500:], kind, remote)
+            said_no = Refused(result.stderr.strip()[-500:], kind, remote)
+            damage = (refusal or {}).get("damage")
+            said_no.damage = damage if isinstance(damage, dict) else None
+            refused: Failed = said_no
         else:
             said = result.stderr or (
                 "" if _json(result.stdout or "") is not None else result.stdout

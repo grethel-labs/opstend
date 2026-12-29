@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { HeldBack, type Held } from "./HeldBack";
 import { Note } from "./Note";
+import { damageWords } from "../pages/storage/common";
 import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone, Waits } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 import "../shop/shop.css";
@@ -167,7 +168,7 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
                 : b.added_bytes != null ? t("{size} on {host}, {added} of it stored for the first time", { size: size(b.bytes), host: b.stored_name, added: size(b.added_bytes) })
                 : t("{size} on {host}", { size: size(b.bytes), host: b.stored_name })}{b.same_host ? ` · ${t("same machine")}` : ""}{b.state === "complete" && b.downtime_s ? ` · ${t("stopped for {seconds} s", { seconds: b.downtime_s })}` : ""}</span>
               {copiesOf(b.outside, places).map((c) => c.state === "copied"
-                ? <span key={c.key} className="muted">{c.name ? t("Also copied to {name}", { name: c.name }) : t("Also outside the fleet")}</span>
+                ? <span key={c.key} className={c.damage === "affected" || c.damage === "unknown" ? undefined : "muted"}>{c.name ? t("Also copied to {name}", { name: c.name }) : t("Also outside the fleet")}{c.damage ? ` · ${damageWords(t, c.damage)}` : ""}</span>
                 : c.state === "failed" ? <span key={c.key}>{c.name ? t("Not copied to {name}: {error}", { name: c.name, error: c.error }) : t("Not outside the fleet: {error}", { error: c.error })}</span> : null)}
               {b.restore_test && (!b.restore_test.ok || !!b.restore_test.not_staged?.length) && <span>{b.restore_test.detail}</span>}
               {canAct && b.state !== "running" && (
@@ -193,11 +194,11 @@ function copiesOf(outside: CopyRecord | null | undefined, places: Place[] | null
   if (!outside) return [];
   if (typeof outside.state === "string") {
     const place = places?.find((p) => p.where === outside.to);
-    return [{ key: "old", name: place?.name ?? "", state: outside.state, error: outside.error ?? "" }];
+    return [{ key: "old", name: place?.name ?? "", state: outside.state, error: outside.error ?? "", damage: "" }];
   }
   return Object.entries(outside).flatMap(([id, c]) => {
-    const copy = c as { state?: string; error?: string } | null;
-    return copy && typeof copy === "object" ? [{ key: id, name: places?.find((p) => p.id === id)?.name ?? "", state: copy.state ?? "", error: copy.error ?? "" }] : [];
+    const copy = c as { state?: string; error?: string; damage?: string } | null;
+    return copy && typeof copy === "object" ? [{ key: id, name: places?.find((p) => p.id === id)?.name ?? "", state: copy.state ?? "", error: copy.error ?? "", damage: copy.damage ?? "" }] : [];
   });
 }
 

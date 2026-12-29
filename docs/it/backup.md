@@ -312,11 +312,21 @@ scadere gli oggetti vecchi.
 
 ### Una copia danneggiata
 
-OpsTend rilegge di tanto in tanto le copie esterne. Quando ciò che torna non è ciò che è
-stato salvato, dice una sola volta per quella posizione di archiviazione che lì c'è una
-copia danneggiata. Il controllo legge tutto il repository, quindi non dice quale
-applicazione è interessata; altre copie lì possono essere integre, e le altre posizioni non
-sono interessate.
+OpsTend controlla il repository di una posizione di archiviazione dopo ogni copia che vi
+invia, anche uno da cui non può eliminare: la struttura e la presenza dei dati, senza
+rileggerli. Quando questo controllo, o la rilettura di una copia, trova un danno, ogni
+copia lì dice che cosa significa per lei, nella pagina dell'applicazione e in
+**Impostazioni → Archiviazione**:
+
+- *Interessata dal danno in quella posizione*: contiene dati persi o sbagliati. Un backup
+  interessato già all'invio è segnalato come fallito.
+- *Non toccata dal danno trovato (non riletta)*: nulla del danno trovato ne fa parte. Solo
+  il suo controllo dice se tutti i suoi dati si rileggono.
+- *Estensione del danno sconosciuta*: il danno non permette a restic di dire quali copie
+  colpisce.
+
+Una notifica nomina le applicazioni, e le pagine di ripristino non contano una copia
+interessata né una di estensione sconosciuta. Le altre posizioni non sono interessate.
 
 1. **La via semplice:** aggiungi una cartella o un bucket vuoti come nuova posizione di
    archiviazione e rendila una destinazione dei backup. Il backup più recente di ogni
@@ -331,8 +341,9 @@ sono interessate.
    restic -r <repository> repair snapshots --forget
    ```
 
-   A una copia riparata **manca** ciò che era danneggiato, e il controllo di OpsTend non se
-   ne accorge. Dopo aver ripristinato da essa, controlla che l'applicazione abbia tutti i dati. Quando
+   A una copia riparata **manca** ciò che era danneggiato. Per le copie inviate da questa
+   versione di OpsTend la rilettura se ne accorge e lo dice; per quelle più vecchie non può:
+   dopo il ripristino controlla che l'applicazione abbia tutti i dati. Quando
    il repository supera di nuovo il controllo, le vecchie copie vengono di nuovo rimosse
    come sempre, anche quelle più vecchie ancora complete. Copiale prima altrove se ti
    servono.

@@ -728,6 +728,12 @@ def test_back_up_test_and_delete_through_the_api():
         assert listed["volumes"] == ["db"] and listed["backups"][0]["state"] == "complete"
         first = listed["backups"][0]["id"]
         assert "workload" not in listed["backups"][0]
+        kept = rt.store.get("backup", first)
+        copy = {"state": "copied", "tree": "9876" * 16, "damage": "untouched"}
+        rt.store.put("backup", first, kept | {"outside": {"l1": copy}})
+        shown = client.get("/api/workloads/station/backups").json()["backups"][0]["outside"]
+        assert shown == {"l1": {"state": "copied", "damage": "untouched"}}
+        rt.store.put("backup", first, kept)
         act(action="verify_backup", backup=first)
         assert client.get("/api/workloads/station/backups").json()["backups"][0]["restore_test"][
             "ok"
