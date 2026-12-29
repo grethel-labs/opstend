@@ -39,24 +39,76 @@ def refusal(reason: str) -> str:
             "OpsTend cannot take it over yet."
         ),
     }
+    said |= {
+        "state": tr(
+            "Nothing was changed: the note of an earlier takeover on this machine cannot be "
+            "read. Both timers stay as they are."
+        ),
+        "taken": tr("Nothing was changed: OpsTend has already taken this setup over."),
+        "form": tr(
+            "Nothing was changed: this setup is not a timer that runs a script once, so "
+            "OpsTend cannot take it over."
+        ),
+        "changed": tr(
+            "Nothing was changed: the files of this setup are not the ones of the preview any "
+            "more. Look at the page of the machine again and start a new job."
+        ),
+        "more": tr(
+            "Nothing was changed: the script of this setup does more than order, and the job "
+            "does not say that this may stop."
+        ),
+        "failed": tr(
+            "The takeover did not work. Your own setup is switched on again and nothing of "
+            "OpsTend's was left behind."
+        ),
+        "theirs": tr(
+            "Your own setup could not be switched on again, so OpsTend's order goes on as "
+            "before. See why your setup's service fails, then switch back again."
+        ),
+        "neither": tr(
+            "Your own setup could not be switched on again, and OpsTend's order does not "
+            "hold either: nothing sets the order on this machine right now. See why your "
+            "setup's service fails, then switch back again."
+        ),
+        "gone": tr(
+            "Nothing was changed: files of your own setup are gone. Without OpsTend's order "
+            "nothing would guard this machine. Say so in the job to take it away all the same."
+        ),
+    }
     return said.get(reason) or tr("The order could not be set; nothing of it was left behind.")
 
 
-async def switch(runner: Any, store: Any, on: bool, name: str) -> dict[str, Any] | None:
-    """Returns the settings the host now has, None once it is off."""
+async def switch(
+    runner: Any, store: Any, on: bool, name: str, taking: dict[str, Any] | None = None,
+    even_without: bool = False,
+) -> dict[str, Any] | None:  # fmt: skip
+    """Returns the settings the host now has, None once it is off. `taking`: what a person
+    approved of a hand-made order: its checksum and what is kept of it."""
     config = settings(store) if on else None
-    request = {"on": True, "config": config} if on else {"on": False}
+    request: dict[str, Any] = {"on": True, "config": config} if on else {"on": False}
+    if config is not None and taking is not None:
+        # No "on": a version that does not know a takeover refuses the request.
+        keep = taking.get("keep") or {}
+        request = {
+            "takeover": {"sum": taking.get("sum"), "extra": taking.get("extra") is True},
+            "config": {**config, "guests": keep.get("guests", {}), "kept": keep.get("kept", [])},
+        }
+    if even_without:
+        request["even_without"] = True
+    older = tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
     try:
-        done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=180)
+        done = await runner.run(COMMAND, input_data=json.dumps(request).encode(), timeout=600)
     except PermissionError as exc:  # an agent of an earlier version
-        raise JobError(
-            tr("Nothing was changed: OpsTend on {name} has to be updated first.", name=name)
-        ) from exc
+        raise JobError(older) from exc
+    except CommandError as exc:
+        if exc.code == 2 and "invalid request" in exc.stderr:
+            raise Untouched(older) from exc
+        raise
     refused = str(json.loads(done.stdout.strip().splitlines()[-1])["refused"])
     if refused:  # "failed" was set and taken back; the others were seen before the first write
-        raise (Untouched if refused in ("systemd", "order", "earlyoom") else JobError)(
-            refusal(refused)
-        )
+        untouched = ("systemd", "order", "earlyoom", "state", "taken", "form", "changed",
+                     "more", "gone")  # fmt: skip
+        raise (Untouched if refused in untouched else JobError)(refusal(refused))
     return config
 
 

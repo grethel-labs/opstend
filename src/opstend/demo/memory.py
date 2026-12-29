@@ -30,14 +30,16 @@ TAKEOVER = {
     "form": "ok",
     "units": ["vm-priorities.timer", "vm-priorities.service"],
     "files": [],
-    "sum": "",
+    "sum": "0" * 64,
     "extra": [],
     "guests": [
         _guest("100", "directory", -900, "opstend-directory"),
         _guest("104", "mail-server", -600),
         _guest("108", "old-build", None),
     ],
-    "kept": [{"unit": "ai.service", "adj": 700, "except": [{"name": "shell", "adj": 200}]}],
+    "kept": [
+        {"path": "/system.slice/ai.service", "adj": 700, "except": [{"name": "shell", "adj": 200}]}
+    ],
 }
 
 

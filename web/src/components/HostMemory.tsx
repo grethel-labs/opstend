@@ -3,7 +3,7 @@
 // nothing on the machine is changed. Names in it are chosen by others and shown as text.
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, List, Section, Table, Text } from "../elements";
+import { Button, List, Section, Switch, Table, Text } from "../elements";
 import { gb, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { useJobFlow } from "./jobFlow";
 import "./hostmemory.css";
@@ -14,12 +14,15 @@ type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number;
 type Guest = { kind: "vm" | "lxc"; id: string; name: string; running: boolean; adj: number | null; class: Class; would: number | null };
 type Takeover = {
   form: "ok" | "other";
+  sum?: string;
   extra?: string[];
   guests?: Guest[];
-  kept?: { unit: string; adj: number; except: { name: string; adj: number }[] }[];
+  kept?: { path: string; adj: number; except: { name: string; adj: number }[] }[];
 };
 type Found = {
   takeover?: Takeover;
+  /** Where a takeover stands that was started here. */
+  taken?: { phase: "preparing" | "ours" | "restoring" | "unreadable"; returned?: boolean; failed?: boolean; gone?: boolean };
   earlyoom: { installed: boolean; settings: string | null; own?: string };
   /** Other programs running that end processes for memory. */
   other?: string[];
@@ -58,6 +61,9 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const lang = useLang();
   const { data } = useData<Memory>(`/api/hosts/${encodeURIComponent(hostId)}/memory`, []);
   const [all, setAll] = useState(false);
+  const [left, setLeft] = useState<Set<string>>(new Set());
+  const [extra, setExtra] = useState(false);
+  const [without, setWithout] = useState(false);
   const canAct = useCan("operator");
   const flow = useJobFlow();
   if (!data) return null;
@@ -101,6 +107,22 @@ export function HostMemory({ hostId }: { hostId: string }) {
       host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
     } }] }));
   const takeover = data.found?.takeover;
+  const taken = data.found?.taken;
+  // What the setup holds now and OpsTend would not give by itself; each can be left out.
+  // An element's id has no "/" of its own.
+  const entry = (path: string) => path.slice(1).replaceAll("/", "~");
+  const clamp = (n: number) => Math.max(-999, Math.min(900, n));
+  const keeping = () => ({
+    guests: Object.fromEntries((takeover?.guests ?? []).filter((g) => g.adj !== null && g.adj !== 0 && !left.has(`${g.kind}-${g.id}`)).map((g) => [`${g.kind}/${g.id}`, clamp(g.adj!)])),
+    kept: (takeover?.kept ?? []).filter((k) => !left.has(entry(k.path))).map((k) => ({ path: k.path, adj: clamp(k.adj), except: Object.fromEntries(k.except.map((e) => [e.name, clamp(e.adj)])) })),
+  });
+  const take = () => flow.start(() => api.post<Job>("/api/jobs", { title: t("Take over the order set up by hand"), target: hostId, steps: [{ action: "host.memory_guard", params: {
+    host: hostId, on: true, takeover: { sum: takeover?.sum, extra, keep: keeping() },
+  } }] }));
+  const giveBack = () => flow.start(() => api.post<Job>("/api/jobs", { title: t("Take OpsTend's memory order away"), target: hostId, steps: [{ action: "host.memory_guard", params: {
+    host: hostId, on: false, ...(without ? { even_without: true } : {}),
+  } }] }));
+  const keepable = (id: string) => (takeover?.guests ?? []).some((g) => `${g.kind}-${g.id}` === id && g.adj !== null && g.adj !== 0) || (takeover?.kept ?? []).some((k) => entry(k.path) === id);
   const takes = takeover?.form !== "ok" ? [] : [
     ...(takeover.guests ?? []).map((g) => {
       const name = g.name || `${kinds[g.kind]} ${g.id}`;
@@ -114,8 +136,8 @@ export function HostMemory({ hostId }: { hostId: string }) {
       };
     }),
     ...(takeover.kept ?? []).map((k) => ({
-      id: k.unit,
-      name: k.unit,
+      id: entry(k.path),
+      name: k.path,
       line: [
         t("{now} now; OpsTend does not know it and would keep it as its own entry", { now: k.adj }),
         ...k.except.map((e) => t("{name}: {now}", { name: e.name, now: e.adj })),
@@ -145,6 +167,21 @@ export function HostMemory({ hostId }: { hostId: string }) {
       {strangers.length > 0 && (
         <div className="item"><Text id="host/memory/strangers" name={names.unknown}>{t("OpsTend does not know what these are: {names}", { names: strangers.map(called).join(", ") })}</Text></div>
       )}
+      {taken && (
+        <div className="item">
+          <Text id="host/memory/taken" name={title}>
+            {taken.phase === "unreadable" ? t("The note of a takeover on this machine cannot be read. OpsTend writes nothing and switches nothing.")
+              : taken.returned ? t("Your own timer was switched on again by hand. OpsTend writes nothing while it runs.")
+              : taken.failed ? t("OpsTend's ranker failed, so your own setup is switched on again.")
+              : taken.phase === "preparing" ? t("A takeover was not finished. Your own setup still acts.")
+              : taken.phase === "restoring" ? t("The way back to your own setup is not finished yet.")
+              : t("OpsTend has taken over the order set up by hand here.")}
+          </Text>
+          {!!data.found?.earlyoom.installed && <span className="muted small">{t("earlyoom keeps running with your settings; OpsTend does not manage it here.")}</span>}
+          {canAct && taken.gone && <Switch id="host/memory/taken/without" name={t("Files of your own setup are gone: take OpsTend's order away all the same, leaving no order")} by="person" on={without} onChange={setWithout} />}
+          {canAct && taken.phase !== "unreadable" && <div><Button id="host/memory/taken/back" name={t("Switch back to your own setup")} effect="change" onPress={giveBack} /></div>}
+        </div>
+      )}
       <div className="item">
         <b>{t("What the kernel would end first today")}</b>
         <span className="muted small">
@@ -153,7 +190,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
             : t("This is how the machine is set now. OpsTend's order is not set here.")}
         </span>
         {data.found && !data.found.can && !set && <span className="muted small">{t("OpsTend cannot take over what is already set up here yet.")}</span>}
-        {canAct && data.found?.can && (
+        {canAct && data.found?.can && !taken && (
           <div>
             {set ? (
               <Button id="host/memory/order/off" name={t("Take OpsTend's order away")} effect="change" onPress={() => change(false, t("Take OpsTend's memory order away"))} />
@@ -242,9 +279,22 @@ export function HostMemory({ hostId }: { hostId: string }) {
             </span>
             {!!takeover.extra?.length && <span className="muted small">{t("Its script also does more than order: {words}", { words: takeover.extra.join(", ") })}</span>}
           </div>
+          {canAct && takeover.form === "ok" && (
+            <div className="item">
+              {!!takeover.extra?.length && <Switch id="host/memory/takeover/extra" name={t("This may stop together with its timer")} by="person" on={extra} onChange={setExtra} />}
+              <span className="muted small">{t("Its timer is switched off and OpsTend's applies the order instead. Its files stay as they are, and you can switch back.")}</span>
+              {!!data.found?.earlyoom.installed && <span className="muted small">{t("earlyoom keeps running with your settings; OpsTend does not manage it here.")}</span>}
+              <div><Button id="host/memory/takeover/start" name={t("Take over")} effect="change" disabled={!!takeover.extra?.length && !extra && t("Say first that this may stop.")} onPress={take} /></div>
+            </div>
+          )}
           {takes.length > 0 && (
             <List id="host/memory/takeover" name={t("What taking this setup over would change")} items={takes} idOf={(r) => r.id} nameOf={(r) => r.name}>
-              {(r) => <div className="item small wide-line"><b>{r.name}</b><span className="muted">{r.line}</span></div>}
+              {(r) => (
+                <div className="item small wide-line">
+                  <b>{r.name}</b><span className="muted">{r.line}</span>
+                  {canAct && keepable(r.id) && <Switch id={`host/memory/takeover/${r.id}/keep`} name={t("Keep this value for {name}", { name: r.name })} by="person" on={!left.has(r.id)} onChange={(keep) => setLeft((was) => { const next = new Set(was); if (keep) next.delete(r.id); else next.add(r.id); return next; })} />}
+                </div>
+              )}
             </List>
           )}
         </>

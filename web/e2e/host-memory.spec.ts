@@ -35,6 +35,13 @@ test("setting the order is a job that shows what it changes first", async ({ pag
   await expect(takeover.locator('[data-el="host/memory/takeover/vm-104"]')).toContainText("-600 now");
   await expect(takeover).toContainText("Not running, so no value was measured");
   await expect(takeover).toContainText("would keep it as its own entry");
+  // What is left out stays out of the job; the job says what is kept, and waits for a person.
+  await page.locator('[data-el="host/memory/takeover/vm-104/keep"]').click();
+  await page.locator('[data-el="host/memory/takeover/start"]').click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("/system.slice/ai.service 700, shell 200");
+  await expect(dialog).toContainText("vm/100 -900");
+  await expect(dialog).not.toContainText("vm/104");
   await expect(page.locator('[data-el="host/memory/order/on"]')).toHaveCount(0);
   await settled(page, "/hosts/linux:nuc-c");
   await page.locator('[data-el="host/memory/order/on"]').click();

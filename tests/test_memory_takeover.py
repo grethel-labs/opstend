@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from opstend.memory_guard import inspect, takeover
@@ -40,7 +41,7 @@ def host(root: Path, script: str = SCRIPT) -> Path:
     write(root, "etc/pve/qemu-server/105.conf", "name: stopped-one\n")
     process(root, 10, "kvm", -900, "/qemu.slice/100.scope")
     process(root, 11, "kvm", 300, "/qemu.slice/104.scope")
-    for pid, comm, adj in ((20, "claude", 200), (21, "python3", 700), (22, "node", 700)):
+    for pid, comm, adj in ((20, "tool-shell", 200), (21, "python3", 700), (22, "node", 700)):
         process(root, pid, comm, adj, "/system.slice/ai.slice/ai@a.service")
     # a value the setup does not name, and one the system sets itself
     process(root, 30, "sshd", -1000, "/system.slice/ssh.service")
@@ -68,7 +69,11 @@ def test_it_tells_what_holds_now_without_reading_the_script_for_meaning(tmp_path
         "105": ("stopped-one", False, None),
     }
     assert found["kept"] == [
-        {"unit": "ai@a.service", "adj": 700, "except": [{"name": "claude", "adj": 200}]}
+        {
+            "path": "/system.slice/ai.slice/ai@a.service",
+            "adj": 700,
+            "except": [{"name": "tool-shell", "adj": 200}],
+        }
     ]
 
 
@@ -93,3 +98,67 @@ def test_more_than_the_order_and_another_form_are_named(tmp_path: Path) -> None:
     write(root, "etc/systemd/system/priorities.service",
           "[Service]\nExecStart=/usr/local/sbin/priorities\n")  # fmt: skip
     assert look(root)["form"] == "other"
+
+
+def test_every_file_a_start_line_names_is_part_of_it(tmp_path: Path) -> None:
+    root = host(tmp_path, SCRIPT + "systemctl stop big\n")
+    write(root, "bin/bash", "not a script of the setup")
+    write(root, "etc/priorities.env", "A=1\n")
+    write(root, "etc/systemd/system/priorities.service",
+          "[Service]\nType=oneshot\nEnvironmentFile=-/etc/priorities.env\n"
+          "ExecStart=/bin/bash /usr/local/sbin/priorities\n")  # fmt: skip
+    found = look(root)
+    paths = {f["path"] for f in found["files"]}
+    assert {"/usr/local/sbin/priorities", "/etc/priorities.env"} <= paths
+    assert "/bin/bash" not in paths and found["extra"] == ["systemctl"]
+
+
+def test_a_command_given_as_text_is_another_form(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    write(root, "etc/systemd/system/priorities.service",
+          '[Service]\nType=oneshot\nExecStart=/bin/sh -c "echo 1 > /proc/1/oom_score_adj"\n')  # fmt: skip
+    assert look(root)["form"] == "other"
+
+
+def test_a_link_is_followed_and_its_target_named(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    write(root, "opt/real", SCRIPT)
+    (root / "usr/local/sbin/priorities").unlink()
+    (root / "usr/local/sbin/priorities").symlink_to("/opt/real")
+    assert "/opt/real" in {f["path"] for f in look(root)["files"]}
+
+
+def test_only_ordinary_files_of_a_sensible_size_are_read(tmp_path: Path) -> None:
+    root = host(tmp_path / "pipe")
+    (root / "etc/priorities.conf").unlink()
+    os.mkfifo(root / "etc/priorities.conf")
+    assert look(root)["form"] == "other"
+    root = host(tmp_path / "big", SCRIPT + "#" * takeover.MOST_BYTES)
+    assert look(root)["form"] == "other"
+
+
+def test_what_is_kept_is_a_whole_path_of_the_host(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    process(root, 40, "node", 700, "/lxc/105/system.slice/inner.service")
+    process(root, 41, "node", 700, f"/machine.slice/libpod-{'a' * 64}.scope")
+    process(root, 42, "make", 700, "/user.slice/user-0.slice/session-12.scope")
+    process(root, 43, "make", 700, "/user.slice/user-0.slice/session-c3.scope")
+    assert [k["path"] for k in look(root)["kept"]] == [
+        "/system.slice/ai.slice/ai@a.service",
+        "/user.slice/user-0.slice/session-*.scope",
+    ]
+
+
+def test_a_file_that_is_not_run_or_read_as_one_is_another_form(tmp_path: Path) -> None:
+    root = host(tmp_path)
+    write(root, "var/log/priorities.log", "did it\n")
+    write(root, "etc/systemd/system/priorities.service",
+          "[Service]\nType=oneshot\n"
+          "ExecStart=/usr/local/sbin/priorities /var/log/priorities.log\n")  # fmt: skip
+    assert look(root)["form"] == "other"
+    write(root, "opt/extra.conf", "A=1\n")
+    write(root, "opt/helper", "#!/bin/sh\n")
+    write(root, "etc/systemd/system/priorities.service",
+          "[Service]\nType=oneshot\n"
+          "ExecStart=/usr/local/sbin/priorities /opt/extra.conf /opt/helper\n")  # fmt: skip
+    assert {"/opt/extra.conf", "/opt/helper"} <= {f["path"] for f in look(root)["files"]}

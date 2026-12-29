@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import takeover
+from opstend.memory_guard import takeover, takeover_apply
 from opstend.memory_guard.collect import _name, _read
 
 MOST_FILES = 500
@@ -21,7 +21,6 @@ MOST_FOUND = 40
 SETTINGS = ("etc/default/earlyoom", "etc/sysconfig/earlyoom", "etc/conf.d/earlyoom")
 UNITS = ("etc/systemd/system", "etc/systemd/system.control")
 ADJUSTS = re.compile(r"oom_score_adj|^\s*OOMScoreAdjust\s*=", re.MULTILINE)
-STARTS = re.compile(r"^\s*Exec\w+\s*=\s*[-@+!:]*(/[\w./-]+)", re.MULTILINE)
 
 
 def _unit_files(root: Path) -> list[Path]:
@@ -49,15 +48,15 @@ def _adjusts(root: Path) -> list[str]:
         if _ours(path):
             continue
         text = _read(path) or ""
-        started = [root / p.lstrip("/") for p in STARTS.findall(text)[:5]]
+        started = [takeover.file_of(root, p) for p in takeover.programs(text)[:5]]
         if ADJUSTS.search(text) or any(
-            ADJUSTS.search(_read(p) or "") for p in started if p.is_file() and not _ours(p)
+            ADJUSTS.search(_read(p) or "") for p in started if p and not _ours(p)
         ):
             found.add("/" + str(path.relative_to(root)))
     # A script a found unit starts is told by the unit.
     units = {p for p in found if p.startswith("/etc/systemd/")}
     for unit in units:
-        for program in STARTS.findall(_read(root / unit.lstrip("/")) or ""):
+        for program in takeover.programs(_read(root / unit.lstrip("/")) or ""):
             found.discard(program)
     return [_name(p) for p in sorted(found)][:MOST_FOUND]
 
@@ -167,6 +166,8 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
         "writers": _adjusts(root),
         "slices": _slices(root),
     }
+    if taken := takeover_apply.standing(root):
+        found["taken"] = taken
     if found["writers"] and found["systemd"] and not found["ours"]:
         found["takeover"] = takeover.look(root, found["writers"])
     return found
