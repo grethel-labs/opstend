@@ -531,7 +531,8 @@ def nested_profile(abi: bool = True, entered: bool = False) -> str:
     (`ServiceSpec.nested_containers`): that of every container, plus what its inner
     containers need. It may make user namespaces, and mount inside them what a
     container is made of: its own /proc, /sys, /dev/pts and tmpfs, bind mounts and their
-    propagation, and its root (pivot_root). Writes to /proc and /sys of the part
+    propagation, and its root (pivot_root). The rules without a file system type also
+    let it mount any other kind the kernel allows there (docs/security.md). Writes to /proc and /sys of the part
     itself, the kernel's memory and the sysrq trigger stay denied. The kernel allows
     these mounts only in a user namespace of the part's own, never on the host.
     """
