@@ -2651,3 +2651,84 @@ def test_a_person_reads_how_long_the_application_stood(downtime, said):
     record = new_record(app())
     record.downtime_s = downtime
     assert str(backups.stood_said(record)) == said
+
+
+# --- room on the keeping host (#1101) ------------------------------------------------
+
+
+class Sized(Machine):
+    """A host that can also say how large a volume is and how much room backups have."""
+
+    def __init__(self, log, name, size=0, free=None, mirror=0):
+        super().__init__(log, name)
+        self.size, self.free, self.mirror = size, free, mirror
+
+    async def run(self, argv, **kw):
+        if argv[-1] == "volume-room":
+            found = {"bytes": self.size, "files": 1, "free": 0, "keep": 0}
+            return Result(argv, 0, json.dumps(found), "")
+        if argv[-1] == "backup-store":
+            request = json.loads(kw["input_data"])
+            if request["op"] == "space":
+                if self.free is None:  # an earlier version does not know the question
+                    return Result(argv, 1, "", "unknown operation")
+                return Result(argv, 0, json.dumps({"free": self.free, "mirror": self.mirror}), "")
+        return await super().run(argv, **kw)
+
+
+def sized(log, **keeper):
+    store, _ = lab()
+    store.delete("backup", BID)
+    source = Side("linux:a", "node-a", "10.0.0.1", Sized(log, "a", size=10 * 10**9))
+    storage = Side("linux:b", "node-b", "10.0.0.2", Sized(log, "b", **keeper))
+    return store, operations(log, store, source, storage, puller(log))
+
+
+async def test_a_backup_that_cannot_fit_stops_nothing_and_says_what_is_missing(monkeypatch):
+    log = []
+    store, ops = sized(log, free=4 * 10**9)
+    with pytest.raises(RuntimeError, match=r"6\.0 GB") as refused:
+        await ops.backup("notes")
+    assert "b has 4.0 GB free" in str(refused.value)
+    assert not [line for line in log if "stop" in line or line.startswith("copy")]
+    [record] = store.list("backup")
+    assert record["state"] == "failed" and record["no_room"] is True
+    assert store.get("workload", "notes")["state"] == "running"
+
+
+@pytest.mark.parametrize(
+    "keeper",
+    [{"free": None}, {"free": 100 * 10**9}, {"free": 6 * 10**9, "mirror": 9 * 10**9}],
+)
+async def test_a_backup_runs_when_the_room_is_enough_or_unknown(keeper, monkeypatch):
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], **keeper)
+    record = await ops.backup("notes")
+    assert record.state == "complete" and not record.room_note
+
+
+async def test_room_that_is_only_estimated_to_be_short_warns_and_goes_on(monkeypatch):
+    """Twice the data for the copy and its repository is an estimate, not a proof."""
+    sleep = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _s: sleep(0))
+    _store, ops = sized([], free=12 * 10**9)
+    record = await ops.backup("notes")
+    assert record.state == "complete" and "12.0 GB" in record.room_note
+
+
+async def test_a_nightly_backup_without_room_is_told_once(monkeypatch):
+    store, ops = sized([], free=4 * 10**9)
+    with pytest.raises(RuntimeError):
+        await ops.backup("notes", BackupKind.SCHEDULED)
+    assert await ops.still_no_room("notes")
+    assert len(store.list("backup")) == 1
+    ops.side("linux:b")[0].runner.free = 100 * 10**9
+    assert not await ops.still_no_room("notes")
+
+
+async def test_the_preview_of_a_backup_says_that_it_will_not_fit():
+    _store, ops = sized([], free=4 * 10**9)
+    assert "6.0 GB" in await ops.room_preview("notes")
+    _store, roomy = sized([], free=100 * 10**9)
+    assert await roomy.room_preview("notes") == ""

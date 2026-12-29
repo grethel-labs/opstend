@@ -5340,6 +5340,8 @@ class LiveBackend:
         if action == "workload.backup":
             from opstend.workloads.backups import stood_said
 
+            if p.get("kind") == "scheduled" and (short := await ops.still_no_room(p["workload"])):
+                return {SKIP: short}  # told when it first failed
             record = await ops.backup(p["workload"], p.get("kind") or "manual")
             return {
                 **({NOTE: stood} if (stood := stood_said(record)) else {}),
@@ -5347,6 +5349,7 @@ class LiveBackend:
                 "bytes": record.bytes,
                 "downtime_s": record.downtime_s,
                 **ops.kept_here(record),
+                **({NOTE: record.room_note} if record.room_note else {}),
             }
         if action == "workload.restore":
             if self.carry is None:

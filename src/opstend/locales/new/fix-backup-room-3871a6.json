@@ -1,0 +1,14 @@
+{
+ "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.": {
+  "de": "Der Platz auf {host} reicht für dieses Backup vielleicht nicht: Es braucht etwa {need}, frei sind {free}.",
+  "es": "El espacio en {host} puede no bastar para esta copia: necesita unos {need} y hay {free} libres.",
+  "fr": "La place sur {host} sera peut-être insuffisante pour cette sauvegarde : il faut environ {need}, {free} sont libres.",
+  "it": "Lo spazio su {host} potrebbe non bastare per questo backup: ne servono circa {need}, liberi {free}."
+ },
+ "{name} was not stopped or backed up: {host} has {free} free for backups and the copy alone needs {need}. Free at least {missing} there.": {
+  "de": "{name} wurde nicht angehalten und nicht gesichert: {host} hat {free} frei für Backups, und allein die Kopie braucht {need}. Schaffe dort mindestens {missing} Platz.",
+  "es": "{name} no se ha detenido ni copiado: {host} tiene {free} libres para las copias y solo la copia necesita {need}. Libera allí al menos {missing}.",
+  "fr": "{name} n'a été ni arrêtée ni sauvegardée : {host} a {free} libres pour les sauvegardes et la copie seule en demande {need}. Libérez-y au moins {missing}.",
+  "it": "{name} non è stata fermata né salvata: {host} ha {free} liberi per i backup e la sola copia richiede {need}. Liberate lì almeno {missing}."
+ }
+}

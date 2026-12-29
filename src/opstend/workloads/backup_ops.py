@@ -28,6 +28,7 @@ from opstend.i18n import joined, tr
 from opstend.secrets import Vault
 from opstend.workloads import (
     access_today,
+    backup_room,
     backups,
     comeback,
     first_start,
@@ -192,6 +193,27 @@ def _points_at(loc: Location, sids: dict[str, str]) -> bool:
         return False
     loc.secrets.update(sids)
     return True
+
+
+def no_room_text(w: Workload, fit: backup_room.Room, host: str) -> str:
+    return tr(
+        "{name} was not stopped or backed up: {host} has {free} free for backups and the "
+        "copy alone needs {need}. Free at least {missing} there.",
+        name=w.name,
+        host=host,
+        free=backups.size_text(fit.free),
+        need=backups.size_text(fit.least),
+        missing=backups.size_text(fit.least - fit.free),
+    )
+
+
+def tight_room_text(fit: backup_room.Room, host: str) -> str:
+    return tr(
+        "Room on {host} may be too short for this backup: it needs about {need}, {free} are free.",
+        host=host,
+        need=backups.size_text(fit.likely),
+        free=backups.size_text(fit.free),
+    )
 
 
 class BackupOps:
@@ -364,6 +386,16 @@ class BackupOps:
             workload=w.model_dump(mode="json"),
             partial=comeback.half_written(self.store, w.id) is not None,
         )
+        key = await self.key(w.id, create=True)
+        fit = await backup_room.measure(w, source, storage, key, self.records(w.id))
+        if fit is not None and fit.least > fit.free:
+            refusal = no_room_text(w, fit, name_of(self.store, storage.host_id))
+            record.state, record.no_room = "failed", True
+            record.error = refusal
+            await self.save(record)
+            raise RuntimeError(refusal)
+        if fit is not None and fit.likely > fit.free:
+            record.room_note = tight_room_text(fit, name_of(self.store, storage.host_id))
         await self.save(record)
         before = WorkloadState(w.state)
         copied = w
@@ -380,7 +412,6 @@ class BackupOps:
         found: list[dict[str, Any]] = []
         after = before
         try:
-            key = await self.key(w.id, create=True)
             await backups.create(
                 copied, record, source, storage, self.pull, leave_stopped, key, known, found
             )
@@ -400,6 +431,44 @@ class BackupOps:
         await self.tidy(w, storage, key, found)
         await self.prune(w)
         return record
+
+    async def room_preview(self, workload_id: str) -> str:
+        """What the preview of a backup says about room where it would be kept; "" when
+        there is nothing to say or it cannot be told."""
+        w = self.workload(workload_id)
+        node = storage_node(self.store, w)
+        if node is None or not node.host_id or not w.host_id:
+            return ""
+        try:
+            source, storage = self.side(w.host_id)[0], self.side(node.host_id)[0]
+            key = await self.key(w.id, create=False)
+            fit = await backup_room.measure(w, source, storage, key, self.records(w.id))
+        except Exception as exc:  # a preview never fails for it
+            log.info("the room for a backup of %s is not known: %s", w.id, exc)
+            return ""
+        if fit is None or fit.likely <= fit.free:
+            return ""
+        host = name_of(self.store, node.host_id)
+        if fit.least > fit.free:
+            return no_room_text(w, fit, host)
+        return tight_room_text(fit, host)
+
+    async def still_no_room(self, workload_id: str) -> str:
+        """Why a nightly backup is left out without telling it again: the newest one did
+        not fit, and nothing has changed. "" when it is to be tried."""
+        w = self.workload(workload_id)
+        mine = self.records(w.id)
+        if not mine or not mine[0].no_room:
+            return ""
+        node = storage_node(self.store, w)
+        if node is None or node.id != mine[0].node_id or not node.host_id:
+            return ""
+        source, storage = self.side(w.host_id or "")[0], self.side(node.host_id)[0]
+        key = await self.key(w.id, create=True)
+        fit = await backup_room.measure(w, source, storage, key, mine)
+        if fit is None or fit.least <= fit.free:
+            return ""
+        return no_room_text(w, fit, name_of(self.store, node.host_id))
 
     def kept_here(self, record: Backup | None) -> dict[str, Any]:
         """For the result of a job that made `record`: when it stayed on the machine of

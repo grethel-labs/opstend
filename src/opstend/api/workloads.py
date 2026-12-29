@@ -2425,11 +2425,13 @@ def routes(
         if body.action == "backup":
             if not data_volumes(w):
                 raise HTTPException(409, tr("This application has no data to back up."))
+            live = getattr(rt.backend, "backup_ops", None)
             return await job(
                 "",
                 target,
                 [Step(action="workload.backup", params={"workload": w.id, "kind": "manual"})],
                 s.user,
+                reason=await live().room_preview(w.id) if live else "",
             )
         if body.action in ("restore", "verify_backup", "delete_backup"):
             record = rt.store.get("backup", body.backup or "")

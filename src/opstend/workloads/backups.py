@@ -141,6 +141,10 @@ class Backup(Localized):
     fetched_from: str = ""  # the backup a copy from outside was made of
     # Taken of data a cut-off job had left half written: never counted as a good one.
     partial: bool = False
+    # It did not fit where it was to be kept: nothing was stopped or copied.
+    no_room: bool = Field(default=False, exclude_if=lambda value: not value)
+    # The room there looked tight when it was made.
+    room_note: str = Field(default="", exclude_if=lambda value: not value)
 
     @property
     def good(self) -> bool:
