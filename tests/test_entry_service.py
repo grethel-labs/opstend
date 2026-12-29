@@ -3,6 +3,7 @@ the steps, and that a configuration Caddy refuses never replaces the one in use.
 """
 
 import json
+import sys
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -23,7 +24,7 @@ CERT = """\
 * Server certificate:
 *  subject: CN=media.example.org
 *  start date: Nov  1 10:00:00 2026 GMT
-*  expire date: Jan 30 10:00:00 2027 GMT
+*  expire date: Jan 30 10:00:00 2099 GMT
 *  issuer: C=US; O=Let's Encrypt; CN=E7
 """
 
@@ -487,8 +488,19 @@ async def test_publishing_sets_the_firewall_before_caddy_loads_and_caddy_checks_
     assert await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
     seen = world.stored()["status"]
     assert seen["serving"] and seen["dns_ok"] and seen["requests"] == 7
-    assert seen["certificate_until"].startswith("2027-01-30")
+    assert seen["certificate_until"].startswith("2099-01-30")
     assert "Let's Encrypt" in seen["certificate_issuer"]
+
+
+async def test_an_expired_certificate_is_said_although_the_entry_still_answers(monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "CERT", CERT.replace("2099", "2020"))
+    world = World(entry(), app("media", HOME))
+    done = await world.publish()
+    await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    seen = world.stored()["status"]
+    assert seen["serving"], "Caddy goes on serving what it has"
+    assert "expired on 2020-01-30" in seen["error"]
+    assert not world.stored()["hsts"]
 
 
 async def test_a_configuration_caddy_refuses_never_replaces_the_one_in_use():
@@ -559,6 +571,36 @@ async def test_a_name_that_gets_no_certificate_fails_the_check_with_caddys_reaso
     await service.undo(world.ctx, "publication.publish", done["p"], done["result"])
     assert world.stored() is None and routes(world.hosts.loaded) == {}
     assert world.desired().rules == {}
+
+
+async def test_an_authority_that_cannot_be_reached_is_named_in_plain_words():
+    # As Caddy logs it with its ACME server stopped (seen in the lab).
+    said = (
+        "[media.example.org] Obtain: [media.example.org] creating new order: fetching new nonce "
+        'from server: performing request: Head "https://ca.example.org:14000/nonce-plz": dial tcp '
+        "192.0.2.5:14000: connect: connection refused (ca=https://ca.example.org:14000/dir)"
+    )
+    world = World(entry(), app("media", HOME))
+    world.hosts.issues = False
+    run = world.hosts.run
+
+    async def logs(argv, **kw):
+        result = await run(argv, **kw)
+        if argv[:2] == ["podman", "logs"]:
+            line = {"level": "error", "identifier": "media.example.org", "error": said}
+            result.stdout = json.dumps(line, separators=(",", ":")) + "\n"
+        return result
+
+    world.hosts.run = logs
+    done = await world.publish()
+    with pytest.raises(service.EntryError) as failed:
+        await service.verify(world.ctx, "publication.publish", done["p"], done["result"])
+    text = str(failed.value)
+    assert (
+        "The entry cannot reach the certificate authority https://ca.example.org:14000/dir" in text
+    )
+    assert "can then be published again" in text, "what a person can do"
+    assert "connection refused" in text, "what Caddy said stays"
 
 
 async def test_withdrawing_is_checked_from_the_entry_and_can_be_taken_back():
@@ -801,7 +843,7 @@ async def test_a_publication_is_prepared_while_the_entry_is_backed_up_or_updated
 def test_the_probe_reads_status_certificate_and_errors():
     seen = service.parse_probe("\n200", CERT, 0)
     assert seen.serving and seen.code == 200
-    assert seen.until == datetime(2027, 1, 30, 10, 0, tzinfo=UTC)
+    assert seen.until == datetime(2099, 1, 30, 10, 0, tzinfo=UTC)
     assert seen.issuer == "C=US; O=Let's Encrypt; CN=E7"
     assert not service.parse_probe("\n421", CERT, 0).serving, "no application under the name"
     assert service.parse_probe("\n502", CERT, 0).serving, "the entry answers for the name"
