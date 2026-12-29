@@ -66,7 +66,7 @@ def fleet(tmp_path, kind="sftp", damage="affected"):
         store.put(
             "backup",
             f"k{number}",
-            {"id": f"k{number}", "workload_id": app, "state": "complete", "bytes": size,
+            {"id": f"k{number}", "workload_id": app, "state": "complete", "volumes": [{"volume": "v", "name": "data", "bytes": size}],
              "created_at": f"2026-12-2{number}T01:00:00+00:00", "outside": {"old": copy}},
         )  # fmt: skip
 

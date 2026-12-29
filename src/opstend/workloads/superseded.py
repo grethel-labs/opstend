@@ -102,8 +102,9 @@ def to_copy(store: Store, location_id: str) -> int:
     newest: dict[str, tuple[str, int]] = {}
     for record in store.list("backup"):
         app = str(record.get("workload_id"))
-        if app in asked and record.get("state") == "complete":
-            found = (str(record.get("created_at")), int(record.get("bytes") or 0))
+        if app in asked and record.get("state") == "complete" and not record.get("partial"):
+            size = sum(int(v.get("bytes") or 0) for v in record.get("volumes") or ())
+            found = (str(record.get("created_at")), size)
             newest[app] = max(newest.get(app, ("", 0)), found)
     return sum(size for _at, size in newest.values())
 
