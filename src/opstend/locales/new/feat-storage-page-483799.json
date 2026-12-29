@@ -1,0 +1,248 @@
+{
+ "Also lies on: {names}": {
+  "de": "Liegt auch auf: {names}",
+  "es": "También está en: {names}",
+  "fr": "Se trouve aussi sur : {names}",
+  "it": "Si trova anche su: {names}"
+ },
+ "Assigned": {
+  "de": "Zugewiesen",
+  "es": "Asignado",
+  "fr": "Attribué",
+  "it": "Assegnato"
+ },
+ "Assigned, not written: {size}": {
+  "de": "Zugewiesen, nicht beschrieben: {size}",
+  "es": "Asignado, sin escribir: {size}",
+  "fr": "Attribué, non écrit : {size}",
+  "it": "Assegnato, non scritto: {size}"
+ },
+ "Assigned: {size}": {
+  "de": "Zugewiesen: {size}",
+  "es": "Asignado: {size}",
+  "fr": "Attribué : {size}",
+  "it": "Assegnato: {size}"
+ },
+ "Disk": {
+  "de": "Datenträger",
+  "es": "Disco",
+  "fr": "Disque",
+  "it": "Disco"
+ },
+ "Disk of guest {id}": {
+  "de": "Datenträger von Gast {id}",
+  "es": "Disco del invitado {id}",
+  "fr": "Disque de l’invité {id}",
+  "it": "Disco del guest {id}"
+ },
+ "Disk of {name} ({id})": {
+  "de": "Datenträger von {name} ({id})",
+  "es": "Disco de {name} ({id})",
+  "fr": "Disque de {name} ({id})",
+  "it": "Disco di {name} ({id})"
+ },
+ "Filesystem": {
+  "de": "Dateisystem",
+  "es": "Sistema de archivos",
+  "fr": "Système de fichiers",
+  "it": "File system"
+ },
+ "Free: {size}": {
+  "de": "Frei: {size}",
+  "es": "Libre: {size}",
+  "fr": "Libre : {size}",
+  "it": "Libero: {size}"
+ },
+ "Handed out to volumes, more than it holds: {size}": {
+  "de": "An Volumes vergeben, mehr als er fasst: {size}",
+  "es": "Repartido entre volúmenes, más de lo que cabe: {size}",
+  "fr": "Distribué aux volumes, plus qu’il ne contient : {size}",
+  "it": "Distribuito ai volumi, più di quanto contiene: {size}"
+ },
+ "Handed out to volumes: {size}": {
+  "de": "An Volumes vergeben: {size}",
+  "es": "Repartido entre volúmenes: {size}",
+  "fr": "Distribué aux volumes : {size}",
+  "it": "Distribuito ai volumi: {size}"
+ },
+ "Holds: {what}": {
+  "de": "Enthält: {what}",
+  "es": "Contiene: {what}",
+  "fr": "Contient : {what}",
+  "it": "Contiene: {what}"
+ },
+ "Kept back by the filesystem": {
+  "de": "Vom Dateisystem zurückgehalten",
+  "es": "Reservado por el sistema de archivos",
+  "fr": "Réservé par le système de fichiers",
+  "it": "Riservato dal file system"
+ },
+ "Little space left": {
+  "de": "Wenig Platz frei",
+  "es": "Queda poco espacio",
+  "fr": "Peu d’espace libre",
+  "it": "Poco spazio libero"
+ },
+ "Metadata: {percent} % used": {
+  "de": "Metadaten: {percent} % belegt",
+  "es": "Metadatos: {percent} % usado",
+  "fr": "Métadonnées : {percent} % utilisées",
+  "it": "Metadati: {percent} % usati"
+ },
+ "Network share, not looked into": {
+  "de": "Netzfreigabe, nicht untersucht",
+  "es": "Recurso de red, no examinado",
+  "fr": "Partage réseau, non examiné",
+  "it": "Condivisione di rete, non esaminata"
+ },
+ "No disks found.": {
+  "de": "Keine Datenträger gefunden.",
+  "es": "No se encontraron discos.",
+  "fr": "Aucun disque trouvé.",
+  "it": "Nessun disco trovato."
+ },
+ "Not assigned: {size}": {
+  "de": "Nicht zugewiesen: {size}",
+  "es": "Sin asignar: {size}",
+  "fr": "Non attribué : {size}",
+  "it": "Non assegnato: {size}"
+ },
+ "Not everything is listed: there is more than fits here.": {
+  "de": "Nicht alles ist aufgeführt: Es gibt mehr, als hier Platz hat.",
+  "es": "No está todo en la lista: hay más de lo que cabe aquí.",
+  "fr": "Tout n’est pas affiché : il y en a plus que ce qui tient ici.",
+  "it": "Non è elencato tutto: c’è più di quanto entra qui."
+ },
+ "Not known: LVM did not answer.": {
+  "de": "Unbekannt: LVM hat nicht geantwortet.",
+  "es": "No se sabe: LVM no respondió.",
+  "fr": "Inconnu : LVM n’a pas répondu.",
+  "it": "Non noto: LVM non ha risposto."
+ },
+ "Not known: ZFS did not answer.": {
+  "de": "Unbekannt: ZFS hat nicht geantwortet.",
+  "es": "No se sabe: ZFS no respondió.",
+  "fr": "Inconnu : ZFS n’a pas répondu.",
+  "it": "Non noto: ZFS non ha risposto."
+ },
+ "Not known: the list of disks did not answer.": {
+  "de": "Unbekannt: Die Liste der Datenträger hat nicht geantwortet.",
+  "es": "No se sabe: la lista de discos no respondió.",
+  "fr": "Inconnu : la liste des disques n’a pas répondu.",
+  "it": "Non noto: l’elenco dei dischi non ha risposto."
+ },
+ "Not known: the list of filesystems did not answer.": {
+  "de": "Unbekannt: Die Liste der Dateisysteme hat nicht geantwortet.",
+  "es": "No se sabe: la lista de sistemas de archivos no respondió.",
+  "fr": "Inconnu : la liste des systèmes de fichiers n’a pas répondu.",
+  "it": "Non noto: l’elenco dei file system non ha risposto."
+ },
+ "Not known: which guest a volume belongs to.": {
+  "de": "Unbekannt: zu welchem Gast ein Volume gehört.",
+  "es": "No se sabe a qué invitado pertenece cada volumen.",
+  "fr": "Inconnu : à quel invité appartient un volume.",
+  "it": "Non noto: a quale guest appartiene un volume."
+ },
+ "Partition": {
+  "de": "Partition",
+  "es": "Partición",
+  "fr": "Partition",
+  "it": "Partizione"
+ },
+ "Pool": {
+  "de": "Pool",
+  "es": "Pool",
+  "fr": "Pool",
+  "it": "Pool"
+ },
+ "Reading the disks …": {
+  "de": "Datenträger werden gelesen …",
+  "es": "Leyendo los discos …",
+  "fr": "Lecture des disques …",
+  "it": "Lettura dei dischi …"
+ },
+ "Shares the free space of its pool": {
+  "de": "Teilt sich den freien Platz seines Pools",
+  "es": "Comparte el espacio libre de su pool",
+  "fr": "Partage l’espace libre de son pool",
+  "it": "Condivide lo spazio libero del suo pool"
+ },
+ "Show how the disks are divided": {
+  "de": "Aufteilung der Datenträger anzeigen",
+  "es": "Ver cómo se reparten los discos",
+  "fr": "Afficher la répartition des disques",
+  "it": "Mostra come sono suddivisi i dischi"
+ },
+ "Size: not known": {
+  "de": "Größe: unbekannt",
+  "es": "Tamaño: no se sabe",
+  "fr": "Taille : inconnue",
+  "it": "Dimensione: non nota"
+ },
+ "Size: {size}": {
+  "de": "Größe: {size}",
+  "es": "Tamaño: {size}",
+  "fr": "Taille : {size}",
+  "it": "Dimensione: {size}"
+ },
+ "Storage space": {
+  "de": "Speicherplatz",
+  "es": "Espacio de almacenamiento",
+  "fr": "Espace de stockage",
+  "it": "Spazio di archiviazione"
+ },
+ "Swap space": {
+  "de": "Auslagerungsspeicher",
+  "es": "Espacio de intercambio",
+  "fr": "Espace d’échange",
+  "it": "Spazio di swap"
+ },
+ "Volume": {
+  "de": "Volume",
+  "es": "Volumen",
+  "fr": "Volume",
+  "it": "Volume"
+ },
+ "Volume group": {
+  "de": "Volume-Gruppe",
+  "es": "Grupo de volúmenes",
+  "fr": "Groupe de volumes",
+  "it": "Gruppo di volumi"
+ },
+ "Written": {
+  "de": "Beschrieben",
+  "es": "Escrito",
+  "fr": "Écrit",
+  "it": "Scritto"
+ },
+ "Written: not known": {
+  "de": "Beschrieben: unbekannt",
+  "es": "Escrito: no se sabe",
+  "fr": "Écrit : inconnu",
+  "it": "Scritto: non noto"
+ },
+ "Written: {size}": {
+  "de": "Beschrieben: {size}",
+  "es": "Escrito: {size}",
+  "fr": "Écrit : {size}",
+  "it": "Scritto: {size}"
+ },
+ "apps": {
+  "de": "Anwendungen",
+  "es": "aplicaciones",
+  "fr": "applications",
+  "it": "applicazioni"
+ },
+ "backups": {
+  "de": "Sicherungen",
+  "es": "copias de seguridad",
+  "fr": "sauvegardes",
+  "it": "backup"
+ },
+ "system": {
+  "de": "System",
+  "es": "sistema",
+  "fr": "système",
+  "it": "sistema"
+ }
+}
