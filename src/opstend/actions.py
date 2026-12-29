@@ -203,6 +203,39 @@ WORKLOAD_ACTIONS = (
 )
 
 
+def _discard_machine(store: Any, p: dict[str, Any], workload: str) -> str:
+    """What deleting a machine that was only begun says to who approves it."""
+    host = name_of(store, p["host"])
+    if isinstance(p["vmid"], int):
+        said = tr(
+            "Delete the unfinished virtual machine {name} (number {vmid}) on {host} and "
+            "discard {workload}. It was never finished and held no data.",
+            name=p["name"],
+            vmid=p["vmid"],
+            host=host,
+            workload=workload,
+        )
+    else:
+        said = tr(
+            "Delete the unfinished virtual machine {name} on {host} and discard {workload}. "
+            "It was never finished and held no data.",
+            name=p["name"],
+            host=host,
+            workload=workload,
+        )
+    more = []
+    if disks := p.get("disks"):
+        sizes = ", ".join(f"{size} GB" for size in disks)
+        more.append(tr("Its disks: {sizes}.", sizes=sizes))
+    if since := p.get("since"):
+        when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(since)))
+        if job := p.get("began"):
+            more.append(tr("Begun {when} by the job “{job}”.", when=when, job=job))
+        else:
+            more.append(tr("Begun {when}.", when=when))
+    return joined([tr("{text}.", text=said), *more], " ") if more else said
+
+
 def _lost_text(volumes: dict[str, Any]) -> str:
     """The volumes of a job that gives data back, with how much: for its preview."""
     from opstend.workloads.backups import size_text
@@ -2527,17 +2560,7 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 workload=w(p),
             ),
         ),
-        "workload.discard_machine": (
-            Category.DEPLOY,
-            lambda p: tr(
-                "Delete the unfinished virtual machine {name} (number {vmid}) on {host} and "
-                "discard {workload}. It was never finished and held no data.",
-                name=p["name"],
-                vmid=p["vmid"],
-                host=name_of(store, p["host"]),
-                workload=w(p),
-            ),
-        ),
+        "workload.discard_machine": (Category.DEPLOY, lambda p: _discard_machine(store, p, w(p))),
         "workload.own_data": (
             Category.DEPLOY,
             lambda p: tr(

@@ -1,7 +1,7 @@
 """The virtual machine an installation was making when another controller took its job over
-(#966). The new leader looks on the Proxmox VE server for the VM that carries this job's
-mark and says what became of it. Only what is certain is said: a server that does not
-answer leaves the job failed, with a sentence.
+(#966). The new leader asks the server, through the backend of that kind of machine, for
+the one that carries this job's mark, and says what became of it. Only what is certain is
+said: a server that does not answer leaves the job failed, with a sentence.
 
 The job counts as finished only where the application is recorded with exactly that VM,
 runs, and its checks pass now."""
@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 from opstend.core.jobs import JobState
 from opstend.i18n import tr
 from opstend.logtext import one_line
-from opstend.workloads import guests, manager
-from opstend.workloads.backends import vm
+from opstend.workloads import declined, guests, manager
+from opstend.workloads.backends import VM_RUNTIMES, vm
 from opstend.workloads.models import Workload, WorkloadState
 
 if TYPE_CHECKING:
@@ -27,24 +27,14 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("opstend.made_machine")
 
-TAG = "opstend-vm"  # `proxmox.guest_vm.TAG`
 KIND = "made_look"  # store: jobs whose machine is still to be looked for
 AGAIN = 30.0  # seconds before a server that did not answer is asked again
 GIVE_UP = 3600.0
 _running: dict[str, asyncio.Task[None]] = {}
 
 
-def mark(job_id: str) -> str:
-    """The line in a VM's notes that says which job made it (`proxmox.guest_vm`)."""
-    return f"Job: {job_id}"
-
-
-class Unreachable(Exception):
-    pass
-
-
 def _installation(job: Job) -> str:
-    """The application the job was installing into a new Proxmox VM, else ""."""
+    """The application the job was installing into a new virtual machine, else ""."""
     for step in job.steps:
         if step.action == "workload.deploy" and not step.params.get("from_sandbox"):
             return str(step.params.get("workload") or "")
@@ -56,7 +46,7 @@ async def look(rt: Runtime, job: Job) -> None:
     look is not lost when leadership changes again meanwhile (`resume`)."""
     workload_id = _installation(job)
     doc = rt.store.get("workload", workload_id) if workload_id else None
-    if job.ended_by or doc is None or doc.get("runtime") != "proxmox-vm":
+    if job.ended_by or doc is None or doc.get("runtime") not in VM_RUNTIMES:
         return
     note = {"id": job.id, "since": time.time(), "tried": 0.0, "unanswered": False}
     await rt.write({"op": "put", "kind": KIND, "id": job.id, "data": note})
@@ -81,15 +71,17 @@ async def _look(rt: Runtime, note: dict[str, Any]) -> None:
         # A later job of the application (installed again, discarded, changed) overtook
         # this one: nothing is said or set about it any more.
         if job is not None and job.state == JobState.FAILED and doc and not _overtaken(rt, job):
-            name = vm.guest_name(Workload.model_validate(doc))
+            w = Workload.model_validate(doc)
+            name = vm.guest_name(w)
+            numbered = guests.backend_of(rt, w).numbered
             try:
                 said = await _judge(rt, job, workload_id, name)
-            except Unreachable as exc:
+            except vm.Unreachable as exc:
                 log.info("job %s: the server did not answer: %s", one_line(job_id), one_line(exc))
                 if _expired(note):
-                    await rt.engine.explain(job_id, _gave_up(name))
+                    await rt.engine.explain(job_id, _gave_up(name, numbered))
                 else:
-                    await rt.engine.explain(job_id, _no_answer(name))
+                    await rt.engine.explain(job_id, _no_answer(name, numbered))
                     note.update(tried=time.time(), unanswered=True)
                     await rt.write({"op": "put", "kind": KIND, "id": job_id, "data": note})
                     return
@@ -119,7 +111,14 @@ def _overtaken(rt: Runtime, job: Job) -> bool:
     )
 
 
-def _gave_up(name: str) -> str:
+def _gave_up(name: str, numbered: bool) -> str:
+    if not numbered:
+        return tr(
+            "Another controller took this job over. The server did not answer for an hour, "
+            "so what became of the installation is unknown. Look there for a virtual "
+            "machine named {name}.",
+            name=name,
+        )
     return tr(
         "Another controller took this job over. The Proxmox VE server did not answer for an "
         "hour, so what became of the installation is unknown. Look there for a virtual "
@@ -128,7 +127,14 @@ def _gave_up(name: str) -> str:
     )
 
 
-def _no_answer(name: str) -> str:
+def _no_answer(name: str, numbered: bool) -> str:
+    if not numbered:
+        return tr(
+            "Another controller took this job over, and whether it had finished could not be "
+            "checked: the server did not answer. Look there for a virtual machine named "
+            "{name} before you install again.",
+            name=name,
+        )
     return tr(
         "Another controller took this job over, and whether it had finished could not be "
         "checked: the Proxmox VE server did not answer. Look there for a virtual machine "
@@ -144,84 +150,101 @@ def _nothing_there() -> str:
     )
 
 
-async def _marked(rt: Runtime, job: Job, doc: dict[str, Any], name: str) -> tuple[int, bool] | None:
-    """The number of the VM this job made, and whether it was never finished."""
+async def _marked(rt: Runtime, job: Job, doc: dict[str, Any]) -> vm.Machine | None:
+    """The VM this job made."""
     guest = doc.get("guest") or {}
     host = guests.server_host(rt, guest) if guest else str(doc.get("host_id") or "")
-    adapter = rt.proxmox_adapter_for(host)
-    if adapter is None:
-        raise Unreachable(f"no Proxmox API for {host}")
-    try:
-        for r in await adapter.get("/cluster/resources?type=vm"):
-            if r.get("name") != name or TAG not in str(r.get("tags") or "").split(";"):
-                continue
-            where = f"/nodes/{r.get('node')}/qemu/{int(r['vmid'])}/config"
-            config = await adapter.get(where) or {}
-            if mark(job.id) in str(config.get("description") or "").splitlines():
-                return int(r["vmid"]), bool(config.get("cicustom"))
-    except Exception as exc:
-        raise Unreachable(str(exc)) from exc
-    return None
+    found = await declined.machines(rt, doc, host)
+    if found is None:
+        raise vm.Unreachable(f"no answer from {host}")
+    return next((m for m in found if m.ours and m.job == job.id), None)
 
 
 async def _judge(rt: Runtime, job: Job, workload_id: str, name: str) -> bool:
     """Say what became of the job's machine. False: there was nothing to say."""
     doc = rt.store.get("workload", workload_id) or {}
-    found = await _marked(rt, job, doc, name)
+    found = await _marked(rt, job, doc)
     if found is None:
         return False  # it got no further than asking, or an older server made it
-    vmid, unfinished = found
-    if unfinished:
-        await rt.engine.explain(
-            job.id,
+    backend = guests.backend_of(rt, Workload.model_validate(doc))
+    # What a person knows the machine by: its number, where the server gives them one.
+    numbered, vmid = backend.numbered, found.ref
+    if found.unfinished:
+        said = (
             tr(
                 "Another controller took this job over. The virtual machine {name} (number "
                 "{vmid}) was begun and never finished. Discard the application to delete it, "
                 "or install again.",
                 name=name,
                 vmid=vmid,
-            ),
+            )
+            if numbered
+            else tr(
+                "Another controller took this job over. The virtual machine {name} was begun "
+                "and never finished. Discard the application to delete it, then install again.",
+                name=name,
+            )
         )
+        await rt.engine.explain(job.id, said)
         return True
     guest = doc.get("guest") or {}
-    if str(guest.get("vmid")) != str(vmid):
-        await rt.engine.explain(
-            job.id,
+    if backend.ref_of(guest) != str(vmid):
+        said = (
             tr(
                 "Another controller took this job over. The virtual machine {name} (number "
                 "{vmid}) was made, but the application is not recorded with it. It may hold "
                 "data: look at it on the server before you remove it.",
                 name=name,
                 vmid=vmid,
-            ),
+            )
+            if numbered
+            else tr(
+                "Another controller took this job over. The virtual machine {name} was made, "
+                "but the application is not recorded with it. It may hold data: look at it "
+                "on the server before you remove it.",
+                name=name,
+            )
         )
+        await rt.engine.explain(job.id, said)
         return True
     if doc.get("state") != WorkloadState.RUNNING:
         return False  # made and recorded, not started: deploying again goes on with it
     w = Workload.model_validate(doc)
     machine = rt.machines.get(str(w.host_id or ""))
     if machine is None:
-        raise Unreachable(f"no connection to {w.host_id}")
+        raise vm.Unreachable(f"no connection to {w.host_id}")
     tests = await manager.smoke_tests(w, machine.runner, vault=rt.vault)
     if tests and all(t.get("ok") for t in tests):
-        if await rt.engine.finished(
-            job.id,
+        done = (
             tr(
                 "The controller that ran this job was replaced. The new one found it finished: "
                 "{name} runs in the virtual machine this job made (number {vmid}), and its "
                 "checks pass.",
                 name=w.name,
                 vmid=vmid,
-            ),
-        ):
+            )
+            if numbered
+            else tr(
+                "The controller that ran this job was replaced. The new one found it finished: "
+                "{name} runs in the virtual machine this job made, and its checks pass.",
+                name=w.name,
+            )
+        )
+        if await rt.engine.finished(job.id, done):
             return True
-    await rt.engine.explain(
-        job.id,
+    said = (
         tr(
             "Another controller took this job over. {name} runs in the virtual machine this job "
             "made (number {vmid}), but the job did not finish. Check the application.",
             name=w.name,
             vmid=vmid,
-        ),
+        )
+        if numbered
+        else tr(
+            "Another controller took this job over. {name} runs in the virtual machine this "
+            "job made, but the job did not finish. Check the application.",
+            name=w.name,
+        )
     )
+    await rt.engine.explain(job.id, said)
     return True

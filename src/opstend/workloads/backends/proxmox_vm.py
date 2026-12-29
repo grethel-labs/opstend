@@ -19,6 +19,7 @@ import asyncio
 import contextlib
 import ipaddress
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -147,6 +148,16 @@ def address_text(why: str, address: str, checked: dict[str, Any]) -> str:
     )
 
 
+# The tag OpsTend gives its VMs (`proxmox.guest_vm.TAG`) and their two disks.
+TAG = "opstend-vm"
+DISKS = ("scsi0", "scsi1")
+
+
+def job_line(job_id: str) -> str:
+    """The line in a VM's notes that says which job made it (`proxmox.guest_vm`)."""
+    return f"Job: {job_id}"
+
+
 class ProxmoxVmBackend(vm.GuestBackend):
     """The Podman backend of the guest's node, plus the guest itself."""
 
@@ -207,8 +218,7 @@ class ProxmoxVmBackend(vm.GuestBackend):
             return await self.wait_address(pve_node, int(made["vmid"]), str(made.get("mac") or ""))
 
         if replaces:  # before the address is looked at: the left-over VM may hold it
-            request = {"action": "remove_unfinished", "vmid": replaces, "name": vm.guest_name(w)}
-            await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
+            await self.remove_unfinished(w, server, replaces)
             self._note("workload.vm_delete", w, replaces)
         if address:  # before anything is made
             request = {"action": "check_address", "bridge": bridge, "address": address,
@@ -245,6 +255,50 @@ class ProxmoxVmBackend(vm.GuestBackend):
         new one may well get the number of the old one."""
         if audit := getattr(self.rt, "audit", None):
             audit.record("opstend", action, f"workload/{w.id}", detail={"vmid": vmid})
+
+    numbered = True  # a person knows such a machine by its number
+
+    async def machines(self, w: Workload, host_id: str) -> list[vm.Machine]:
+        """What the server of `host_id` has under the name of `w`'s machine."""
+        from opstend.workloads import guests
+
+        adapter = self.rt.proxmox_adapter_for(host_id)
+        if adapter is None:
+            raise vm.Unreachable(f"no Proxmox API for {host_id}")
+        name, found = vm.guest_name(w), []
+        try:
+            node = guests.proxmox_place(self.rt, host_id)["pve_node"]
+            for r in await adapter.get("/cluster/resources?type=vm"):
+                if r.get("name") != name:
+                    continue
+                vmid, ours = int(r["vmid"]), TAG in str(r.get("tags") or "").split(";")
+                config: dict[str, Any] = {}
+                if ours:
+                    where = f"/nodes/{r.get('node')}/qemu/{vmid}/config"
+                    config = await adapter.get(where) or {}
+                made = re.search(r"ctime=(\d+)", str(config.get("meta") or ""))
+                sizes = (re.search(r"size=(\d+)G", str(config.get(d) or "")) for d in DISKS)
+                notes = str(config.get("description") or "").splitlines()
+                start = job_line("")
+                job = next((n[len(start) :] for n in notes if n.startswith(start)), "")
+                found.append(
+                    vm.Machine(
+                        ref=vmid, here=r.get("node") in (node, None), ours=ours,
+                        unfinished=bool(config.get("cicustom")), job=job,
+                        since=float(made.group(1)) if made else 0.0,
+                        disks_gb=tuple(int(s.group(1)) for s in sizes if s),
+                    )
+                )  # fmt: skip
+        except Exception as exc:
+            raise vm.Unreachable(str(exc)) from exc
+        return found
+
+    def ref_of(self, guest: dict[str, Any]) -> str:
+        return str(guest.get("vmid") or "")
+
+    async def remove_unfinished(self, w: Workload, server: str, ref: int | str) -> None:
+        request = {"action": "remove_unfinished", "vmid": int(ref), "name": vm.guest_name(w)}
+        await self.fleet.on_server(server, request, 1900)  # it may wait for a creation
 
     async def wait_address(self, pve_node: str, vmid: int, mac: str) -> str:
         """The guest's address, once its guest agent reports one (#379: from the agent,

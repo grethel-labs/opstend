@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from opstend.core.jobs import Job, JobState, Step, StepState
-from opstend.workloads import declined, guests, made_machine, manager
+from opstend.core.jobs import Job, JobError, JobState, Step, StepState
+from opstend.workloads import declined, guests, lost, made_machine, manager
+from opstend.workloads.backends import proxmox_vm
 from opstend.workloads.models import Workload
 from settings_jobs import client  # noqa: F401  (a fixture)
 
@@ -273,3 +274,122 @@ def test_a_late_answer_changes_nothing_that_moved_on(
         now = rt.engine.get(job.id)
         assert now.state == JobState.FAILED
         assert ("is unknown" in now.message) == (then == "an hour")
+
+
+# --- libvirt: the same questions, asked of the server's own command --------------------
+
+
+def libvirt_server(rt: Any, monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | None) -> list:
+    """The command `opstend libvirt-vm` on the server of host `h`; None: it does not answer."""
+    asked: list[dict[str, Any]] = []
+
+    async def on_server(_self: Any, _server: str, request: dict[str, Any], _t: float) -> Any:
+        asked.append(request)
+        if answer is None:
+            raise JobError("no answer")
+        return answer
+
+    monkeypatch.setattr(proxmox_vm.RuntimeFleet, "on_server", on_server)
+    monkeypatch.setattr(lost, "fleet_id", lambda _rt: "AB:CD")
+    rt.store.put("node", "srv", {"id": "srv", "name": "srv", "host_id": "h"})
+    return asked
+
+
+def there(job: str, **other: Any) -> dict[str, Any]:
+    return {
+        "exists": True, "ours": True, "app": "adminer", "fleet": "AB:CD", "job": job,
+        "mac": "52:54:00:aa:bb:cc", "unfinished": True, "at": 1_800_000_000,
+        "disk_gb": 6, "data_gb": 8, **other,
+    }  # fmt: skip
+
+
+def libvirt_judged(
+    client: TestClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    answer: Any,
+    *,
+    guest: str = "",
+) -> Job:
+    rt = client.rt  # type: ignore[attr-defined]
+    portal = client.portal
+    assert portal is not None
+    state = "running" if guest else "draft"
+    job = interrupted(rt, portal.call, state=state, vmid=None)
+    doc = {**rt.store.get("workload", "adminer"), "runtime": "libvirt-vm"}
+    if guest:
+        doc["guest"] = {"mac": guest, "server": "srv", "host": "h"}
+    rt.store.put("workload", "adminer", doc)
+    libvirt_server(rt, monkeypatch, None if answer is None else answer(job.id))
+    monkeypatch.setattr(rt, "machines", {"h": SimpleNamespace(runner=None)})
+
+    async def checks(*_a: Any, **_k: Any) -> list[dict[str, Any]]:
+        return [{"name": "web", "ok": True}]
+
+    monkeypatch.setattr(manager, "smoke_tests", checks)
+    portal.call(looked, rt, job)
+    return rt.engine.get(job.id)  # type: ignore[no-any-return]
+
+
+@pytest.mark.parametrize(
+    ("answer", "says"),
+    [
+        (lambda job: there(job), "begun and never finished"),
+        (lambda job: there(job, unfinished=False), "not recorded with it"),
+        (None, "did not answer"),
+        (lambda _job: there("somebody-else"), ""),
+        (lambda job: there(job, fleet="EE:FF"), ""),
+        (lambda _job: {"exists": False}, ""),
+    ],
+)  # fmt: skip
+def test_a_libvirt_machine_of_a_cut_off_job_is_named(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, answer: Any, says: str,  # noqa: F811
+) -> None:  # fmt: skip
+    job = libvirt_judged(client, monkeypatch, answer)
+    assert job.state == JobState.FAILED
+    assert says in job.message if says else job.message == ""
+    assert "number" not in job.message
+
+
+def test_a_finished_libvirt_installation_does_not_end_as_failed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    job = libvirt_judged(
+        client, monkeypatch, lambda job: there(job, unfinished=False), guest="52:54:00:aa:bb:cc"
+    )
+    assert job.state == JobState.SUCCEEDED and "checks pass" in job.message
+
+
+def test_discarding_deletes_exactly_the_libvirt_machine_that_was_shown(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    rt = client.rt  # type: ignore[attr-defined]
+    doc = Workload(id="adminer", name="Adminer", runtime="libvirt-vm", host_id="h")
+    rt.store.put("workload", "adminer", doc.model_dump(mode="json"))
+    rt.store.put("host", "h", {"id": "h", "name": "box1", "address": "192.0.2.2"})
+    asked = libvirt_server(rt, monkeypatch, there("j1"))
+    r = client.post("/api/workloads/adminer/discard")
+    assert r.status_code == 200 and r.json()["discarded"] is False, r.text
+    job = rt.engine.get(r.json()["job"])
+    for said in ("vm-adminer", "srv", "6 GB, 8 GB", "2027-01-15 08:00 UTC"):
+        assert said in job.title, job.title
+    assert job.steps[0].params["vmid"] == "52:54:00:aa:bb:cc"
+    asked.clear()
+    assert client.portal is not None
+    client.portal.call(guests.discard_machine, rt, doc, job.steps[0].params["vmid"])
+    assert asked == [{
+        "action": "remove_unfinished", "name": "vm-adminer", "mac": "52:54:00:aa:bb:cc",
+        "app": "adminer", "fleet": "AB:CD",
+    }]  # fmt: skip
+    assert rt.store.get("workload", "adminer") is None
+
+
+def test_a_libvirt_server_that_does_not_answer_is_not_taken_for_empty(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+) -> None:  # fmt: skip
+    rt = client.rt  # type: ignore[attr-defined]
+    doc = Workload(id="adminer", name="Adminer", runtime="libvirt-vm", host_id="h")
+    libvirt_server(rt, monkeypatch, None)
+    assert client.portal is not None
+    mine = doc.model_dump(mode="json")
+    assert client.portal.call(declined.machines, rt, mine, "h") is None
+    assert client.portal.call(declined.machine_gone, rt, mine) is False

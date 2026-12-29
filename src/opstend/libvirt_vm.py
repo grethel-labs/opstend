@@ -13,6 +13,8 @@ tool that makes the cloud-init disk) cannot run these and offers containers only
   private key).
 - `backup` / `restore`: copy both disks of a stopped guest into a backup folder and back.
 - `remove`: destroy a guest this command made (marked in its description) and its disks.
+- `remove_unfinished`: the same, only for a guest whose first start never finished, so that
+  it never held data, and that carries this application's and this fleet's mark.
 
 Everything lives under one pool directory, `/var/lib/libvirt/images/opstend`.
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import json
 import os
 import re
@@ -30,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 from xml.sax.saxutils import escape
@@ -45,6 +48,9 @@ MARK = "made by OpsTend for a service"
 PREFIX = "opstend-"
 SPARE_MB = 1024
 NETWORK = re.compile(r"^[a-zA-Z][a-zA-Z0-9_.-]{0,30}$")
+# Written first into a guest's folder: who made it, and for what. A folder with it and no
+# finished first start is one that was only begun.
+BEGUN = "begun.json"
 ISO_TOOLS = ("genisoimage", "xorriso", "mkisofs")
 SETUP = ("first-boot", "install", "drop-login")
 Run = shared.Run
@@ -60,6 +66,7 @@ class Request(BaseModel):
         "backup",
         "restore",
         "remove",
+        "remove_unfinished",
         "look",
         "autostart",
         # The first setup of a machine that only this server reaches (#926).
@@ -84,6 +91,7 @@ class Request(BaseModel):
     labels: list[str] = []  # install
     app: str = Field(default="", pattern=r"^[a-z0-9-]{0,40}$")
     fleet: str = Field(default="", pattern=r"^[A-Fa-f0-9:]{0,100}$")
+    job: str = Field(default="", pattern=r"^[A-Za-z0-9_-]{0,64}$")  # create: who began it
     start: bool = True  # autostart: whether the guest starts with its server
 
     @field_validator("labels")
@@ -129,6 +137,10 @@ class Request(BaseModel):
             missing = [n for n in ("host_key_public", "setup_key") if not getattr(self, n)]
             if missing or not self.host_key.get_secret_value():
                 raise ValueError("create needs " + ", ".join(missing or ["host_key"]))
+        if self.action == "remove_unfinished":
+            missing = [n for n in ("app", "fleet", "mac") if not getattr(self, n)]
+            if missing:
+                raise ValueError("remove_unfinished needs " + ", ".join(missing))
         if self.action == "restore" and not self.backup:
             raise ValueError("restore needs backup")
         if self.action in SETUP:
@@ -256,6 +268,19 @@ def _seed(req: Request, folder: Path, run: Run) -> Path:
     return seed
 
 
+@contextlib.contextmanager
+def _one_of(name: str) -> Iterator[None]:
+    """Held while a guest of this name is made or cleared away, so that the second waits
+    and then sees what the first one left."""
+    POOL.mkdir(parents=True, exist_ok=True)
+    fd = os.open(POOL / f".{name}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str, Any]:
     if reason := unavailable(run):
         raise RuntimeError(reason)
@@ -276,6 +301,10 @@ def create(req: Request, run: Run, read_meminfo: Callable[[], str]) -> dict[str,
     root, data = folder / "root.qcow2", folder / "data.qcow2"
     mac = new_mac()
     try:
+        shared._write_secret(folder / BEGUN, json.dumps({
+            "app": req.app, "fleet": req.fleet, "job": req.job, "mac": mac,
+            "at": time.time(), "disk_gb": req.disk_gb, "data_gb": req.data_gb,
+        }))  # fmt: skip
         run(["qemu-img", "convert", "-O", "qcow2", str(POOL / "import" / image.file), str(root)])
         run(["qemu-img", "resize", str(root), f"{req.disk_gb}G"])
         run(["qemu-img", "create", "-f", "qcow2", str(data), f"{req.data_gb}G"])
@@ -415,19 +444,68 @@ def _card(req: Request, run: Run) -> str:
     return found.group(1) if found else ""
 
 
+def _begun(req: Request) -> dict[str, Any]:
+    """The note of the creation of this guest; empty for one made before there was any."""
+    try:
+        said = json.loads((_folder(req) / BEGUN).read_text())
+    except (OSError, ValueError):
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
+def _unfinished(req: Request) -> bool:
+    """`finish` takes the start disk away before the machine joins the fleet and gets an
+    application, so one that still has it, or never got as far as being defined, never
+    held any data."""
+    folder = _folder(req)
+    return (folder / "seed.iso").exists() or not (folder / "domain.xml").exists()
+
+
 def look(req: Request, run: Run) -> dict[str, Any]:
-    """What has this name: asked before a guest is removed for good."""
-    if not _listed(req, run):
+    """What has this name: asked before a guest is removed for good, and after its
+    creation was cut off."""
+    listed, begun = _listed(req, run), _begun(req)
+    if not listed and not begun:
         return {"exists": False}
-    said = run(["virsh", "desc", req.domain]).strip()
+    said = run(["virsh", "desc", req.domain]).strip() if listed else ""
+    ours = is_ours(run, req.domain) if listed else True
+    named = dict(zip(("app", "fleet"), marks(said), strict=True))
+    more: dict[str, Any] = {}
+    if begun and ours:
+        named = {k: named.get(k) or str(begun.get(k) or "") for k in ("app", "fleet")}
+        more = {k: begun[k] for k in ("job", "at", "disk_gb", "data_gb") if begun.get(k)}
+        more["unfinished"] = _unfinished(req)
     return {
         "exists": True,
-        "ours": is_ours(run, req.domain),
+        "ours": ours,
         "name": req.name,
-        "mac": _card(req, run),
+        "mac": _card(req, run) if listed else str(begun.get("mac") or ""),
         # Only a machine that names them: an older one says nothing about either.
-        **{k: v for k, v in zip(("app", "fleet"), marks(said), strict=True) if v},
+        **{k: v for k, v in named.items() if v},
+        **more,
     }
+
+
+def remove_unfinished(req: Request, run: Run) -> dict[str, Any]:
+    """Remove a guest that was only begun. Everything that says so is looked at again
+    here, under the lock its creation holds."""
+    with _one_of(req.name):
+        there = look(req, run)
+        if not there["exists"] and not _folder(req).exists():
+            return {"name": req.name, "removed": True}
+        if not (
+            there.get("unfinished")
+            and there.get("app") == req.app
+            and there.get("fleet") == req.fleet
+            and str(there.get("mac") or "").lower() == req.mac.lower()
+            and not (_folder(req) / "backups").exists()
+        ):
+            raise RuntimeError(f"{req.domain} is not an unfinished VM of {req.app}: not removed")
+        _release(req, run, req.mac.lower())
+        _destroy(run, req)
+        if _listed(req, run) or _folder(req).exists():
+            raise RuntimeError(f"{req.domain} is still there after removing it")
+    return {"name": req.name, "removed": True}
 
 
 def autostart(req: Request, run: Run) -> dict[str, Any]:
@@ -512,7 +590,10 @@ def handle(
 ) -> dict[str, Any]:
     req = req.checked()
     if req.action == "create":
-        return create(req, run, read_meminfo)
+        with _one_of(req.name):
+            return create(req, run, read_meminfo)
+    if req.action == "remove_unfinished":
+        return remove_unfinished(req, run)
     if req.action in SETUP:
         return _set_up(req, run)
     handler = {

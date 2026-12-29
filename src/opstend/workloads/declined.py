@@ -51,8 +51,9 @@ async def discard(rt: Runtime, workload_id: str) -> bool:
 
 
 def failed_machine(rt: Runtime, doc: dict[str, Any] | None) -> bool:
-    """A first installation as a Proxmox VM that failed and left nothing in OpsTend: no
-    machine, no data, no job that could still start it. `machine_gone` asks the server."""
+    """A first installation into a virtual machine that failed and left nothing in OpsTend:
+    no machine, no data, no job that could still start it. `machine_gone` asks the server."""
+    # libvirt: a failed installation is discarded first, which takes such a machine along.
     if doc is None or doc.get("runtime") != "proxmox-vm":
         return False
     # A failed first installation stays a draft; `never_held_data` says a job has tried.
@@ -68,46 +69,33 @@ def _guest_name(doc: dict[str, Any]) -> str:
     return vm.guest_name(Workload.model_validate(doc))
 
 
+async def machines(rt: Runtime, doc: dict[str, Any], host_id: str) -> list[vm.Machine] | None:
+    """What the server of `host_id` has under the name of the application's machine.
+    None: it did not say, which is not the same as none."""
+    w = Workload.model_validate({**doc, "host_id": host_id})
+    try:
+        return list(await guests.backend_of(rt, w).machines(w, host_id))
+    except vm.Unreachable as exc:
+        log.info("asking for the machine of %s failed: %s", one_line(w.id), one_line(exc))
+        return None
+
+
 async def machine_gone(rt: Runtime, doc: dict[str, Any]) -> bool:
     """Whether the server says no machine of this application is there. A server that
     cannot be asked counts as one that may still have it."""
-    adapter = rt.proxmox_adapter_for(str(doc.get("host_id") or ""))
-    if adapter is None:
-        return False
-    try:
-        found = await adapter.get("/cluster/resources?type=vm")
-    except Exception as exc:
-        log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
-        return False
-    name = _guest_name(doc)
-    return isinstance(found, list) and not any(r.get("name") == name for r in found)
+    return await machines(rt, doc, str(doc.get("host_id") or "")) == []
 
 
-async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int | None:
-    """The number of the VM such an installation left unfinished on the server of
-    `host_id`, which OpsTend may offer to remove: made by OpsTend, of this name and never
-    through its first start, so it never held data. Other VMs of the name stay as they
-    are. 0: none, or several, or one on another server. None: the server did not answer."""
-    adapter = rt.proxmox_adapter_for(host_id)
-    if adapter is None:
-        return 0
-    node = guests.proxmox_place(rt, host_id)["pve_node"]
-    try:
-        found = await adapter.get("/cluster/resources?type=vm")
-        name = _guest_name(doc)
-        half = []
-        for r in found:
-            if r.get("name") != name or "opstend-vm" not in str(r.get("tags") or "").split(";"):
-                continue
-            where = f"/nodes/{r.get('node')}/qemu/{int(r['vmid'])}/config"
-            if (await adapter.get(where) or {}).get("cicustom"):
-                half.append(r)
-    except Exception as exc:
-        log.info("asking for the machine of %s failed: %s", one_line(doc.get("id")), one_line(exc))
+async def unfinished_machine(rt: Runtime, doc: dict[str, Any], host_id: str) -> int | str | None:
+    """What names the VM such an installation left unfinished on the server of `host_id`,
+    which OpsTend may offer to remove: made by OpsTend, of this name and never through its
+    first start, so it never held data. Other VMs of the name stay as they are. 0: none, or
+    several, or one on another server. None: the server did not answer."""
+    found = await machines(rt, doc, host_id)
+    if found is None:
         return None
-    if len(half) != 1 or half[0].get("node") != node:
-        return 0
-    return int(half[0]["vmid"])
+    half = [m for m in found if m.ours and m.unfinished]
+    return half[0].ref if len(half) == 1 and half[0].here and half[0].ref else 0
 
 
 async def stopped_machines(rt: Runtime, w: Workload, host_id: str) -> list[int]:

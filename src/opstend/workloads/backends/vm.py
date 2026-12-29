@@ -198,6 +198,23 @@ async def _told_after(seconds: float, sentence: str) -> AsyncIterator[None]:
             await task
 
 
+class Unreachable(Exception):
+    """A server did not say what machines it has: not the same as that there are none."""
+
+
+@dataclass(frozen=True)
+class Machine:
+    """A virtual machine a server has under the name an application's machine gets."""
+
+    ref: int | str  # what names exactly this one: its number, or its network card
+    here: bool = True  # on the server asked, not on another one of its cluster
+    ours: bool = False  # made by OpsTend (libvirt: for this application and fleet)
+    unfinished: bool = False  # never through its first start, so it never held data
+    job: str = ""  # the job that began it, where it says
+    since: float = 0.0
+    disks_gb: tuple[int, ...] = ()
+
+
 @dataclass(frozen=True)
 class Made:
     """What `GuestBackend.make_guest` made."""
