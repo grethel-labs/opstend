@@ -67,6 +67,10 @@ CHECK_TIMEOUT = 120.0  # seconds a machine has to test a storage location
 # How long a job waits for an operation on an exclusive location to end (a person's test
 # or sign-in takes minutes); the web app waits much less (`api.storage.LANE_WAIT`).
 LANE_PATIENCE = 3600.0
+# The look whether an application runs, before a restore changes anything: a healthy one
+# answers in seconds, and one that does not is what a restore is for.
+LOOK_SECONDS = 30.0
+LOOK_SETTLE = 5.0
 LANE_POLL = 2.0  # seconds between tries to take the lease of a location
 REACH_EVERY = 60.0  # seconds between asking whether a copy's location answers
 # An SSH server that answers is asked less often: connections closed before a sign-in look
@@ -2121,7 +2125,7 @@ class BackupOps:
         if save and half is None and was_well:
             if said:
                 await said(tr("Looking whether it runs now, before anything is changed."))
-            was_well = (await trials.observe(current, side.runner, [])).ok
+            was_well = await _runs_well(current, side)
         # The data there now is not started again between its copy and the restore, so
         # what the restore needs is downloaded while it still runs.
         if save and half is None:
@@ -2658,6 +2662,15 @@ def _waiting(back: bool, check: bool) -> str:
         "Putting back what was there before; waiting up to {count} minutes for it to answer.",
         count=minutes,
     )
+
+
+async def _runs_well(w: Workload, side: Side) -> bool:
+    """A short look; in doubt it does not run well, which only makes the way back milder."""
+    try:
+        look = trials.observe(w, side.runner, [], LOOK_SETTLE)
+        return (await asyncio.wait_for(look, LOOK_SECONDS)).ok
+    except TimeoutError:
+        return False
 
 
 def _stopped(w: Workload) -> bool:

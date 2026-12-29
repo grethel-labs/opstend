@@ -11,9 +11,10 @@ from fastapi.testclient import TestClient
 
 from opstend.adapters.runner import Result
 from opstend.api.app import build_app
+from opstend.builder import trial as trials
 from opstend.config import Config
 from opstend.runtime import Runtime
-from opstend.workloads import backup_store, backups, locations, transfer
+from opstend.workloads import backup_ops, backup_store, backups, locations, transfer
 from opstend.workloads.move import Side
 from test_backups import BID, Machine, app, at, lab, new_record, operations, puller, sides
 
@@ -351,3 +352,28 @@ async def test_the_way_back_says_so(monkeypatch):
         await ops.restore(record.id, said=tell)
 
     assert any("Putting back what was there before" in text for text in said)
+
+
+async def test_an_application_that_does_not_answer_is_not_waited_for_before_the_restore(
+    monkeypatch,
+):
+    """The look taken before anything is changed is short; in doubt it was not well."""
+    monkeypatch.setattr(backup_ops, "LOOK_SECONDS", 0.01)
+    asked = []
+
+    async def never_answers(*args, **kwargs):
+        asked.append(kwargs)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(trials, "observe", never_answers)
+    log = []
+    store, record = lab()
+    source, storage = sides(log)
+    # The third copy is the restore itself: what follows is the way back.
+    ops = operations(log, store, source, storage, puller(log, fail_on=3))
+
+    with pytest.raises(RuntimeError, match="from before are back"):
+        await asyncio.wait_for(ops.restore(record.id), 5)
+
+    assert len(asked) == 1, "the way back does not ask it to run"
+    assert store.get("comeback", "notes") is None
