@@ -534,11 +534,18 @@ def describe(
     from opstend.workloads.clone_address import ANNOUNCE  # it reads definitions from here
 
     announce = ANNOUNCE.get(new.id)
-    if announce and current.runtime in ("", "podman"):
-        # The version that brings the address for clones also brings a server that
-        # answers them: the image's own could not sign anybody in under Podman.
-        had = {s.name for s in (base.settings if base else [])}
-        if base is not None and announce.address_setting not in had:
+    # The version that brings the address for clones also brings a server that answers
+    # them; the image's own could not sign anybody in under Podman.
+    had = {s.name for s in (base.settings if base else [])}
+    if announce and announce.address_setting not in had:
+        if current.runtime == "proxmox-lxc":
+            # There it may have worked, and its keys (root's) cannot be taken over.
+            lines.append(tr("The SSH server gets a new SSH key with this version, so clients "
+                            "that clone over SSH will warn that the key changed. After the "
+                            "update the new public key is in {file}.",
+                            file=announce.host_key))  # fmt: skip
+            grows = True  # a person reads this before clients are asked
+        elif base is not None:
             lines.append(tr("Cloning over SSH works only from this version on."))
     hashed_before = {s.name for s in (base.settings if base else []) if s.hash}
     for s in new.settings:

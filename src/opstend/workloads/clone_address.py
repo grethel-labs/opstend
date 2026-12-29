@@ -27,11 +27,23 @@ class Announce:
     # is open (read from the application itself). Until then it does not serve SSH.
     setup_port: int
     setup_path: str
+    # Where the application's own SSH server keeps its public host key.
+    host_key: str
 
 
 # By adapter, not a key of the adapter file: a node of an earlier version reads the
 # definition of an application strictly (#1068).
-ANNOUNCE = {"gitea": Announce("server", 22, "ssh_domain", "ssh_port", 3000, "/api/v1/version")}
+ANNOUNCE = {
+    "gitea": Announce(
+        "server",
+        22,
+        "ssh_domain",
+        "ssh_port",
+        3000,
+        "/api/v1/version",
+        "/data/gitea/ssh/gitea.rsa.pub",
+    )
+}
 
 
 def told(w: Workload, host_address: str) -> dict[str, str] | None:

@@ -948,3 +948,26 @@ def test_the_adapter_update_of_an_older_gitea_reads_in_the_persons_language():
     german = [i18n.render(c.meta(), "de") for c in found.changes]
     assert not [c for c in german if "Address for SSH" in c or "Port for SSH" in c], german
     assert len(german) == len(english) and not set(german) & set(english), german
+
+
+def test_on_a_proxmox_container_the_update_says_that_the_ssh_key_changes():
+    """There the image's sshd may have worked: clients would see a new key unannounced.
+    Its keys belong to root, so Gitea's own server cannot take them over."""
+    from opstend.workloads import redefine
+
+    new = CATALOG["gitea"]
+    old = new.model_copy(deep=True, update={"version": "1.0.0"})
+    old.settings = [s for s in old.settings if not s.name.startswith("ssh_")]
+    old.services[0].env = []
+    w = gitea("10.0.0.40/24")
+    w.runtime = "proxmox-lxc"
+    w.adapter_version = "1.0.0"
+    w.definition = old.model_dump(mode="json")
+    w.services = [s.model_copy(deep=True) for s in old.services]
+    found = redefine.offer(w, new)
+    said = " ".join(str(c) for c in found.changes)
+    assert "new SSH key" in said and "gitea.rsa.pub" in said, said
+    assert "only from this version on" not in said
+    assert found.asks, "a person reads it before clients are asked about the key"
+    german = [i18n.render(c.meta(), "de") for c in found.changes]
+    assert not set(german) & {str(c) for c in found.changes}, german
