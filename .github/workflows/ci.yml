@@ -26,6 +26,7 @@ jobs:
   mypy-extras:
     name: mypy with the optional packages
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +43,7 @@ jobs:
   changes:
     name: What changed
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
       full: ${{ steps.changes.outputs.full }}
@@ -59,6 +61,7 @@ jobs:
   audit:
     name: Known vulnerabilities in dependencies
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,6 +89,7 @@ jobs:
     # sanitized (docs/ci-scanning.md). A scan that could not run holds nothing back: it
     # leaves `checked=false`, and "Trivy could not check" turns red.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:
@@ -144,6 +148,7 @@ jobs:
     needs: trivy
     if: ${{ !cancelled() && github.event_name != 'push' && needs.trivy.outputs.checked == 'false' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions: {}
     steps:
       - run: |
@@ -160,6 +165,7 @@ jobs:
       PROMETHEUS_SHA256: 68727009472a2c02e1ff7f062fd5b3e637285bffc8fc2d340c76fb449d6e0f34
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -209,7 +215,9 @@ jobs:
           mkdir /tmp/restic-bin && mv /tmp/restic /tmp/restic-bin/restic
           echo /tmp/restic-bin >> "$GITHUB_PATH"
           echo "RESTIC=/tmp/restic-bin/restic" >> "$GITHUB_ENV"
-      - run: uv run pytest --ci-half ${{ matrix.half }} --durations=10
+      # A test that runs past faulthandler_timeout is ended with its traceback and name in the
+      # log, instead of holding the job until its time limit.
+      - run: uv run pytest --ci-half ${{ matrix.half }} --durations=10 -o faulthandler_exit_on_timeout=true
       - name: Application backups in a real restic repository
         if: matrix.half == 1
         run: uv run pytest -m restic -n 0 -v -s tests/test_backup_store.py
@@ -219,6 +227,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Cluster failover (3 processes)
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -248,6 +257,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Public entry (Caddy, ACME, host firewall)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -300,6 +310,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Application sandbox on a real host
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -326,6 +337,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     name: Build from source on a real host
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -351,6 +363,7 @@ jobs:
   docs:
     name: Documentation
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -421,6 +434,7 @@ jobs:
   package:
     name: Package
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -458,6 +472,7 @@ jobs:
       ${{ !cancelled() && needs.package.result == 'success' &&
       needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.full != 'false' }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -536,6 +551,7 @@ jobs:
       ${{ !cancelled() && needs.package.result == 'success' &&
       needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.full != 'false' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -599,6 +615,7 @@ jobs:
   installer-lint:
     name: Installer and units
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -613,6 +630,7 @@ jobs:
     name: Dependency review
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
@@ -623,6 +641,7 @@ jobs:
     if: always()
     needs: [changes, checks, mypy-extras, python, cluster, entry, rehearsal, build-from-source, docs, browsers, browsers-more, package, install, python-move, installer-lint, trivy]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
