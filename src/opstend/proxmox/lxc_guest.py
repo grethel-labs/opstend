@@ -2349,6 +2349,9 @@ def _without_passwords(ctx: Ctx, vmid: int, text: str) -> str:
     return text
 
 
+ENDED_AT_ONCE = "ended right after its start."
+
+
 def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
     """Why a start failed, short enough to be passed on: the first causes LXC's log names,
     else the last lines the program itself wrote, else the end of LXC's log. Passwords are
@@ -2358,7 +2361,9 @@ def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
         for line in log.splitlines()
         if line.startswith("ERROR ") and line.count(" - ") >= 2
     ]
-    if said:
+    # LXC gets no answer from a container that is gone already: what it wrote says why.
+    gone = next((x for x in said or log.splitlines() if "Failed to receive response" in x), "")
+    if said and not gone:
         return _without_passwords(ctx, vmid, "; ".join(dict.fromkeys(said[:2])))[:260]
     wrote = ""
     with contextlib.suppress(OSError), ctx.log(vmid).open("rb") as f:
@@ -2367,6 +2372,10 @@ def _why_not(ctx: Ctx, vmid: int, log: str, printed: int) -> str:
     lines = " | ".join(
         x.strip() for x in _without_passwords(ctx, vmid, wrote).splitlines() if x.strip()
     )
+    if gone:
+        reported = _without_passwords(ctx, vmid, gone).strip()[-80:]
+        last = lines[-130:] or "nothing"
+        return f"{ENDED_AT_ONCE} Wrote last: {last} (reported: {reported})"
     return lines[-260:] or _without_passwords(ctx, vmid, log).strip()[-260:]
 
 

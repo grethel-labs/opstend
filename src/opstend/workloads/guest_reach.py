@@ -379,6 +379,9 @@ async def reach(rt: Runtime, w: Workload, *, backend_ready: bool = True) -> dict
     return kept
 
 
+GIVEN_UP = "forwarders-gave-up"  # store kind: by application, noted by the carrying node
+
+
 class Patience:
     """Forwarders that do not stay up are made again ever more rarely: each time takes
     their network and rebuilds the host's firewall."""

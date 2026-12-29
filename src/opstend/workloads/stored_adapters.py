@@ -167,7 +167,23 @@ def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
 
     workload = params.get("workload")
     broken = refusal(store, str(workload)) if starts(action, params) and workload else ""
-    return broken or gone_data.blocked(store, action, params)
+    return (
+        broken or _half_written(store, action, params) or gone_data.blocked(store, action, params)
+    )
+
+
+def _half_written(store: Store, action: str, params: dict[str, Any]) -> str:
+    """Why nothing starts it while a cut-off job may have left its data half written."""
+    from opstend.workloads import comeback, gone_data
+
+    workload = params.get("workload")
+    if action == "service.restart":
+        workload = (store.get("service", str(params.get("service"))) or {}).get("workload_id")
+    elif action != "workload.own_data" and not starts(action, params):  # own_data starts it again
+        return ""
+    if action in gone_data.BRINGS_DATA or not comeback.half_written(store, str(workload)):
+        return ""
+    return comeback.half_said()
 
 
 def starts(action: str, params: dict[str, Any]) -> bool:

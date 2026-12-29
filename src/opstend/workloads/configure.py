@@ -236,6 +236,9 @@ async def follow_source(rt: Runtime, workload_id: str, by: str, reason: str) -> 
             idempotency_key=key,
         )
     )
-    created.title = created.steps[0].effect
+    from opstend import actions
+
+    brief = actions.brief(rt.store, "workload.configure", created.steps[0].params)
+    created.title = brief or created.steps[0].effect
     await rt.engine._save(created)
     return str(created.id)
