@@ -1,0 +1,56 @@
+{
+ "A process that is not known": {
+  "de": "Ein nicht bekannter Prozess",
+  "es": "Un proceso desconocido",
+  "fr": "Un processus inconnu",
+  "it": "Un processo non noto"
+ },
+ "Ended at its own memory limit on {host}, {time}.": {
+  "de": "An der eigenen Speichergrenze beendet auf {host}, {time}.",
+  "es": "Terminado en su propio límite de memoria en {host}, {time}.",
+  "fr": "Arrêté à sa propre limite de mémoire sur {host}, {time}.",
+  "it": "Terminato al proprio limite di memoria su {host}, {time}."
+ },
+ "Ended on {host} because the machine was out of memory, {time}.": {
+  "de": "Auf {host} beendet, weil die Maschine keinen Speicher mehr hatte, {time}.",
+  "es": "Terminado en {host} porque la máquina se quedó sin memoria, {time}.",
+  "fr": "Arrêté sur {host} parce que la machine n’avait plus de mémoire, {time}.",
+  "it": "Terminato su {host} perché la macchina aveva esaurito la memoria, {time}."
+ },
+ "Look at the memory of {host}": {
+  "de": "Den Speicher von {host} ansehen",
+  "es": "Ver la memoria de {host}",
+  "fr": "Voir la mémoire de {host}",
+  "it": "Guardare la memoria di {host}"
+ },
+ "{count} more since the last message about it": {
+  "de": "{count} weitere seit der letzten Meldung dazu",
+  "es": "{count} más desde el último aviso al respecto",
+  "fr": "{count} de plus depuis le dernier message à ce sujet",
+  "it": "{count} in più dall’ultimo messaggio al riguardo"
+ },
+ "{count} process was ended for lack of memory on {host}": {
+  "de": "Auf {host} wurde {count} Prozess wegen Speichermangel beendet",
+  "es": "En {host} se terminó {count} proceso por falta de memoria",
+  "fr": "Sur {host}, {count} processus a été arrêté par manque de mémoire",
+  "it": "Su {host} {count} processo è stato terminato per mancanza di memoria"
+ },
+ "{count} processes were ended for lack of memory on {host}": {
+  "de": "Auf {host} wurden {count} Prozesse wegen Speichermangel beendet",
+  "es": "En {host} se terminaron {count} procesos por falta de memoria",
+  "fr": "Sur {host}, {count} processus ont été arrêtés par manque de mémoire",
+  "it": "Su {host} {count} processi sono stati terminati per mancanza di memoria"
+ },
+ "{name}: at its own memory limit": {
+  "de": "{name}: an der eigenen Speichergrenze",
+  "es": "{name}: en su propio límite de memoria",
+  "fr": "{name} : à sa propre limite de mémoire",
+  "it": "{name}: al proprio limite di memoria"
+ },
+ "{name}: the machine was out of memory": {
+  "de": "{name}: die Maschine hatte keinen Speicher mehr",
+  "es": "{name}: la máquina se quedó sin memoria",
+  "fr": "{name} : la machine n’avait plus de mémoire",
+  "it": "{name}: la macchina aveva esaurito la memoria"
+ }
+}

@@ -30,7 +30,9 @@ import { More } from "./More";
 import { shopPath } from "./routes";
 import "./shop.css";
 
-type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean };
+type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean;
+  /** Something of it was ended for lack of memory in the past week. */
+  ended?: { at: number; host: string; name: string; limit: boolean } | null };
 
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
 /** For an application that did not install: a newer version of its adapter may be what it needs. */
@@ -144,6 +146,14 @@ export function WorkloadDetail({ id }: { id: string }) {
           {waitingJob && <Stations done={behind(waitingJob.state)} total={4} label={t("Way of the job")} />}
           {promotable && <div className="row"><Button id={`${base}/promote`} name={t("Take into operation")} look="primary" effect="change" onPress={() => act("promote")} /></div>}
         </Section>
+      )}
+      {data.ended && (
+        <div className="banner">
+          <span>{data.ended.limit
+            ? t("Ended at its own memory limit on {host}, {time}.", { host: data.ended.name, time: new Date(data.ended.at * 1000).toLocaleString(lang) })
+            : t("Ended on {host} because the machine was out of memory, {time}.", { host: data.ended.name, time: new Date(data.ended.at * 1000).toLocaleString(lang) })}</span>{" "}
+          <Link id={`${base}/ended`} name={t("Look at the memory of {host}", { host: data.ended.name })} to={`/hosts/${encodeURIComponent(data.ended.host)}`} />
+        </div>
       )}
       {sandbox && w.expires_at && <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}</div>}
 

@@ -205,12 +205,12 @@ export function HostMemory({ hostId }: { hostId: string }) {
       {data.events === null ? (
         <div className="item"><Text id="host/memory/no-events" name={title} quiet>{t("Not known: the kernel log could not be read.")}</Text></div>
       ) : (
-        <List id="host/memory/events" name={t("Ended for lack of memory, last 30 days")} items={data.events} idOf={(e) => `${e.at}-${e.pid}`} nameOf={(e) => e.name}
+        <List id="host/memory/events" name={t("Ended for lack of memory, last 30 days")} items={data.events} idOf={(e) => `${e.at}-${e.pid}`} nameOf={(e) => e.name || t("A process that is not known")}
           empty={t("Nothing was ended.")}>
           {(e) => (
             <div className="item small wide-line">
-              <div className="row between"><b>{e.name}</b><span className="muted">{when(new Date(e.at * 1000).toISOString(), lang)}</span></div>
-              <span className="muted">{e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>
+              <div className="row between"><b>{e.name || t("A process that is not known")}</b><span className="muted">{when(new Date(e.at * 1000).toISOString(), lang)}</span></div>
+              {e.rss_mb > 0 && <span className="muted">{e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>}
             </div>
           )}
         </List>

@@ -122,7 +122,16 @@ def view(facts: dict[str, Any], fleet: Known) -> dict[str, Any]:
         "rows": rows,
         "left_out": facts["left_out"],
         "guard": facts["guard"],
-        "events": facts["events"],
+        "events": facts["events"]
+        and [
+            # An older agent names no actor: it only told what the kernel did.
+            {
+                "actor": "kernel",
+                **e,
+                "class": class_of(e["group"], fleet) if e.get("group") else None,
+            }
+            for e in facts["events"]
+        ],
         # What would be ended first with OpsTend's order; nothing is set yet.
         "would": would_first(facts["memory"], rows),
         "found": facts.get("found"),
