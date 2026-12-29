@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from opstend.builder.causes import Cause, Kind
 from opstend.core.jobs import Job, JobState, Step, StepState
@@ -214,36 +215,302 @@ def job(
     if failed:
         _earlier(found, job, step, others)
     _changes(found, job, others)
-    disk_fact = _host(found, host, not_checked)
-    if disk is not None and disk >= FULL:
-        for cause in found.causes:
-            if cause["kind"] == "disk_full":
-                cause["certainty"] = SURE
-                cause["evidence"].append(disk_fact)
+    _weigh_disk(found, disk, _host(found, host, not_checked))
     _memory(found, memory, when)
-    for incident in incidents:
-        if incident.get("target") == job.target and incident.get("state") != "resolved":
-            found.fact(tr("Open incident: {title}", title=incident.get("title", "")), href="#/")
-    found.causes.sort(key=lambda c: _ORDER[c["certainty"]])
+    _incidents(found, {job.target}, incidents)
+    target = {
+        "kind": "job",
+        "id": job.id,
+        "title": job.stored_text("title"),
+        "state": job.state,
+        "href": _href(job),
+    }
     if not failed:
-        summary = tr("This job did not fail.")
-    elif found.causes:
-        summary = found.causes[0]["text"]
-    else:
-        summary = tr("No cause found: nothing that was looked at explains the failure.")
+        return _result(found, target, not_checked, tr("This job did not fail."))
+    return _result(
+        found,
+        target,
+        not_checked,
+        tr("No cause found: nothing that was looked at explains the failure."),
+    )
+
+
+def _result(
+    found: _Found, target: dict[str, Any], not_checked: list[str], otherwise: str
+) -> dict[str, Any]:
+    """The diagnosis: the surest cause says what it is, else `otherwise`."""
+    found.causes.sort(key=lambda c: _ORDER[c["certainty"]])
     return {
-        "target": {
-            "kind": "job",
-            "id": job.id,
-            "title": job.stored_text("title"),
-            "state": job.state,
-            "href": _href(job),
-        },
-        "summary": summary,
+        "target": target,
+        "summary": found.causes[0]["text"] if found.causes else otherwise,
         "causes": found.causes,
         "facts": found.facts,
         "not_checked": not_checked,
     }
+
+
+def application(
+    app: dict[str, Any],
+    *,
+    services: Sequence[dict[str, Any]] = (),
+    host: dict[str, Any] | None = None,
+    failed: Sequence[dict[str, Any]] = (),
+    dependencies: Sequence[dict[str, Any]] = (),
+    publications: Sequence[tuple[str, str]] = (),
+    incidents: Sequence[dict[str, Any]] = (),
+    memory: Sequence[dict[str, Any]] = (),
+    units: dict[str, dict[str, Any]] | None = None,
+    logs: dict[str, str] | None = None,
+    no_look: str = "",
+) -> dict[str, Any]:
+    """What is known about an application. `failed`: the diagnoses of its last failed
+    jobs, newest first; `units` and `logs`: what its containers are and printed just now,
+    None when nobody looked (`no_look`: why)."""
+    found = _Found()
+    not_checked: list[str] = []
+    href = f"#/apps/{app['id']}"
+    name = str(app.get("name") or app["id"])
+    state = found.fact(
+        tr("{name} is {state}", name=name, state=str(app.get("state") or "")), href=href
+    )
+    for host_id, why in (app.get("recovery_failed") or {}).items():
+        fact = found.fact(
+            tr(
+                "Starting {name} again on {host} did not work. The error message says: “{reason}”",
+                name=name,
+                host=host_id,
+                reason=_short(str(why)),
+            ),
+            href=href,
+        )
+        found.cause(
+            "recovery_failed",
+            LIKELY,
+            tr("{name} could not be started on another machine", name=name),
+            tr("Read the reason, fix it, then start the application again"),
+            fact,
+        )
+    for service in services:
+        if service.get("health") in ("warning", "critical"):
+            found.fact(
+                tr(
+                    "The check of {service} does not pass. It reports: “{detail}”",
+                    service=str(service.get("name") or service.get("id") or ""),
+                    detail=_short(service.get("detail") or ""),
+                ),
+                href=href,
+                current=True,
+            )
+    _units(found, name, units, logs or {}, href)
+    if units is None:
+        not_checked.append(
+            no_look
+            or tr(
+                "Whether its containers run right now was not looked at: that needs the "
+                "role operator or more."
+            )
+        )
+    else:
+        not_checked.append(
+            tr("Exit codes of its containers and memory kills right now were not looked at.")
+        )
+        not_checked.append(
+            tr("Lines of logs are not repeated here; an administrator sees them in the web app.")
+        )
+    for need in dependencies:
+        if need.get("text") and need.get("required"):
+            fact = found.fact(
+                tr(
+                    "It needs the {service} service: {reason}",
+                    service=need.get("title", ""),
+                    reason=need["text"],
+                ),
+                href=href,
+            )
+            found.cause(
+                "dependency",
+                LIKELY,
+                tr("A service that {name} needs is not there", name=name),
+                tr("Look after that service first"),
+                fact,
+            )
+    for hostname, published in publications:
+        found.fact(
+            tr("Public entry {hostname}: {state}", hostname=hostname, state=published), href=href
+        )
+    for last in failed[:3]:
+        fact = found.fact(
+            tr(
+                "Failed job “{title}”: {cause}",
+                title=last["target"]["title"],
+                cause=last["summary"],
+            ),
+            href=last["target"]["href"],
+        )
+        if last["causes"] and app.get("state") == "failed":
+            top = last["causes"][0]
+            certainty = LIKELY if top["certainty"] == SURE else top["certainty"]
+            found.cause(top["kind"], certainty, top["text"], top["next_step"], fact)
+    _host(found, host, not_checked, judge=True)
+    _memory_now(found, memory)
+    _incidents(found, {f"workload/{app['id']}", *(str(s.get("id")) for s in services)}, incidents)
+    if app.get("state") == "failed":
+        found.cause(
+            "failed",
+            OPEN,
+            tr("{name} is marked as failed; why is not known", name=name),
+            tr("Look at its last jobs"),
+            state,
+        )
+        if len(found.causes) > 1:
+            found.causes = [c for c in found.causes if c["kind"] != "failed"]
+    target = {"kind": "application", "id": app["id"], "title": name, "href": href}
+    well = app.get("state") == "running" and not any(
+        s.get("health") in ("warning", "critical") for s in services
+    )
+    return _result(
+        found,
+        target,
+        not_checked,
+        tr("Nothing that was looked at shows a problem.")
+        if well
+        else tr("No cause found: nothing that was looked at explains it."),
+    )
+
+
+def _units(
+    found: _Found,
+    name: str,
+    units: dict[str, dict[str, Any]] | None,
+    logs: dict[str, str],
+    href: str,
+) -> None:
+    for unit, is_now in (units or {}).items():
+        if is_now.get("running") and not is_now.get("restarts"):
+            continue
+        fact = found.fact(
+            tr(
+                "Right now {unit} is {status}, restarts: {count}",
+                unit=unit,
+                status=str(is_now.get("status") or ""),
+                count=is_now.get("restarts", 0),
+            ),
+            href=href,
+            current=True,
+        )
+        signs = [s for s in _SIGNS if s[2].search(logs.get(unit, ""))]
+        for kind, _certainty, _pattern in signs:
+            text, next_step = _sentences(kind, unit)
+            found.cause(kind, LIKELY, text, next_step, fact)
+        if not signs and not is_now.get("running"):
+            found.cause(
+                "stopped",
+                LIKELY,
+                tr("{unit} of {name} is not running", unit=unit, name=name),
+                tr("Start the application again, or look at its log"),
+                fact,
+            )
+
+
+def machine(
+    host: dict[str, Any],
+    *,
+    failed: Sequence[dict[str, Any]] = (),
+    incidents: Sequence[dict[str, Any]] = (),
+    memory: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
+    """What is known about a machine, from what it last reported."""
+    found = _Found()
+    not_checked: list[str] = []
+    ident, name = str(host.get("id")), str(host.get("shown_name") or host.get("id"))
+    href = f"#/object/{quote(ident, safe=':')}"
+    _host(found, host, not_checked, judge=True)
+    if host.get("health") == "unknown":
+        fact = found.fact(tr("{host} does not report", host=name), href=href, current=True)
+        found.cause(
+            "host_silent",
+            LIKELY,
+            tr("{host} does not report", host=name),
+            tr("Check that the machine is on and that OpsTend can reach it"),
+            fact,
+        )
+    if host.get("update_problem"):
+        found.fact(tr("The list of updates of {host} may be incomplete", host=name), href=href)
+    if host.get("needs_reboot"):
+        found.fact(tr("{host} waits for a restart to finish an update", host=name), href=href)
+    for last in failed[:3]:
+        found.fact(
+            tr(
+                "Failed job “{title}”: {cause}",
+                title=last["target"]["title"],
+                cause=last["summary"],
+            ),
+            href=last["target"]["href"],
+        )
+    _memory_now(found, memory)
+    _incidents(found, {ident, f"host/{ident}"}, incidents)
+    target = {"kind": "host", "id": ident, "title": name, "href": href}
+    return _result(found, target, not_checked, tr("Nothing that was looked at shows a problem."))
+
+
+def plain_service(
+    service: dict[str, Any], *, incidents: Sequence[dict[str, Any]] = ()
+) -> dict[str, Any]:
+    """A service that is no application of OpsTend's: what its last check said."""
+    found = _Found()
+    ident, name = str(service.get("id")), str(service.get("name") or service.get("id"))
+    href = f"#/object/{quote(ident, safe=':')}"
+    bad = service.get("health") in ("warning", "critical")
+    fact = found.fact(
+        tr(
+            "The check of {service} does not pass. It reports: “{detail}”",
+            service=name,
+            detail=_short(service.get("detail") or ""),
+        )
+        if bad
+        else tr("{service} passes its checks", service=name)
+        if service.get("health") == "ok"
+        else tr("{service} has not been checked", service=name),
+        href=href,
+        current=True,
+    )
+    if bad:
+        found.cause(
+            "check_failed",
+            OPEN,
+            tr("{service} does not pass its check; why is not known", service=name),
+            tr("Look at the service on its machine"),
+            fact,
+        )
+    _incidents(found, {ident, f"service/{ident}"}, incidents)
+    target = {"kind": "service", "id": ident, "title": name, "href": href}
+    return _result(
+        found,
+        target,
+        [tr("Its machine and its log were not looked at.")],
+        tr("Nothing that was looked at shows a problem."),
+    )
+
+
+def _incidents(found: _Found, targets: set[str], incidents: Sequence[dict[str, Any]]) -> None:
+    for incident in incidents:
+        if incident.get("target") in targets and incident.get("state") != "resolved":
+            found.fact(tr("Open incident: {title}", title=incident.get("title", "")), href="#/")
+
+
+def _memory_now(found: _Found, events: Sequence[dict[str, Any]]) -> None:
+    """What a machine last ended for lack of memory."""
+    last = sorted((e for e in events if isinstance(e.get("at"), int)), key=lambda e: -e["at"])
+    for event in last[:2]:
+        at = datetime.fromtimestamp(event["at"], tz=UTC)
+        found.fact(
+            tr(
+                "The machine ended {name} on {date} because memory ran short",
+                name=str(event.get("name") or tr("a process")),
+                date=_day(at),
+            ),
+            at=at,
+        )
 
 
 def _from_trial(found: _Found, job: Job, trial: dict[str, Any], disk: float | None) -> None:
@@ -388,15 +655,28 @@ def _disk_share(host: dict[str, Any] | None) -> float | None:
     return used / size if size and used is not None else None
 
 
-def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) -> str:
+def _weigh_disk(found: _Found, disk: float | None, fact: str) -> None:
+    """ "No space" is sure once the disk of the machine shows it as well."""
+    if disk is None or disk < FULL:
+        return
+    for cause in found.causes:
+        if cause["kind"] == "disk_full":
+            cause["certainty"] = SURE
+            if fact not in cause["evidence"]:
+                cause["evidence"].append(fact)
+
+
+def _host(
+    found: _Found, host: dict[str, Any] | None, not_checked: list[str], judge: bool = False
+) -> str:
     """The machine as it is now, which need not be as it was then; returns the fact
-    about its disk."""
+    about its disk. `judge`: the question is about now, so a full disk is a cause."""
     if not host:
         not_checked.append(tr("No machine of this job is known, so none was looked at."))
         return ""
     disk_fact = ""
     name = str(host.get("shown_name") or host.get("id") or "")
-    href = f"#/infra/host/{host.get('id')}"
+    href = f"#/object/{quote(str(host.get('id')), safe=':')}"
     size, used = host.get("capacity") or {}, host.get("usage") or {}
     if size.get("disk_gb") and used.get("disk_gb") is not None:
         disk_fact = found.fact(
@@ -409,6 +689,14 @@ def _host(found: _Found, host: dict[str, Any] | None, not_checked: list[str]) ->
             href=href,
             current=True,
         )
+        if judge and used["disk_gb"] >= size["disk_gb"] * FULL:
+            found.cause(
+                "disk_full",
+                LIKELY,
+                tr("The disk of {host} is nearly full", host=name),
+                Cause(Kind.DISK_FULL, name).next_step(),
+                disk_fact,
+            )
     if size.get("memory_mb") and used.get("memory_mb") is not None:
         found.fact(
             tr(

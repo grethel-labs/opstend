@@ -1,0 +1,200 @@
+{
+ "A service that {name} needs is not there": {
+  "de": "Ein Dienst, den {name} braucht, ist nicht da",
+  "es": "Falta un servicio que {name} necesita",
+  "fr": "Un service dont {name} a besoin est absent",
+  "it": "Manca un servizio che serve a {name}"
+ },
+ "Check that the machine is on and that OpsTend can reach it": {
+  "de": "Prüfe, ob die Maschine läuft und OpsTend sie erreicht",
+  "es": "Comprueba que la máquina está encendida y que OpsTend puede alcanzarla",
+  "fr": "Vérifiez que la machine est allumée et qu'OpsTend peut la joindre",
+  "it": "Controlla che la macchina sia accesa e che OpsTend possa raggiungerla"
+ },
+ "Exit codes of its containers and memory kills right now were not looked at.": {
+  "de": "Exit-Codes ihrer Container und Abbrüche wegen Speichermangel wurden gerade nicht angesehen.",
+  "es": "No se miraron los códigos de salida de sus contenedores ni los cierres por falta de memoria.",
+  "fr": "Les codes de sortie de ses conteneurs et les arrêts faute de mémoire n'ont pas été examinés.",
+  "it": "Non sono stati esaminati i codici di uscita dei suoi container né le chiusure per mancanza di memoria."
+ },
+ "Failed job “{title}”: {cause}": {
+  "de": "Fehlgeschlagener Auftrag „{title}“: {cause}",
+  "es": "Trabajo fallido «{title}»: {cause}",
+  "fr": "Tâche échouée « {title} » : {cause}",
+  "it": "Lavoro fallito «{title}»: {cause}"
+ },
+ "It needs the {service} service: {reason}": {
+  "de": "Sie braucht den Dienst {service}: {reason}",
+  "es": "Necesita el servicio {service}: {reason}",
+  "fr": "Il lui faut le service {service} : {reason}",
+  "it": "Le serve il servizio {service}: {reason}"
+ },
+ "Its machine and its log were not looked at.": {
+  "de": "Seine Maschine und sein Protokoll wurden nicht angesehen.",
+  "es": "No se miraron su máquina ni su registro.",
+  "fr": "Sa machine et son journal n'ont pas été examinés.",
+  "it": "La sua macchina e il suo registro non sono stati esaminati."
+ },
+ "Its machine could not be asked now.": {
+  "de": "Ihre Maschine konnte gerade nicht gefragt werden.",
+  "es": "No se pudo consultar ahora su máquina.",
+  "fr": "Sa machine n'a pas pu être interrogée.",
+  "it": "Non è stato possibile interrogare ora la sua macchina."
+ },
+ "Lines of logs are not repeated here; an administrator sees them in the web app.": {
+  "de": "Protokollzeilen werden hier nicht wiedergegeben; ein Administrator sieht sie in der Web-App.",
+  "es": "Las líneas de registro no se repiten aquí; un administrador las ve en la aplicación web.",
+  "fr": "Les lignes des journaux ne sont pas reprises ici ; un administrateur les voit dans l'application web.",
+  "it": "Le righe dei registri non vengono ripetute qui; un amministratore le vede nell'app web."
+ },
+ "Look after that service first": {
+  "de": "Kümmere dich zuerst um diesen Dienst",
+  "es": "Ocúpate primero de ese servicio",
+  "fr": "Occupez-vous d'abord de ce service",
+  "it": "Occupati prima di quel servizio"
+ },
+ "Look at its last jobs": {
+  "de": "Sieh dir ihre letzten Aufträge an",
+  "es": "Mira sus últimos trabajos",
+  "fr": "Regardez ses dernières tâches",
+  "it": "Guarda i suoi ultimi lavori"
+ },
+ "Look at the service on its machine": {
+  "de": "Sieh dir den Dienst auf seiner Maschine an",
+  "es": "Mira el servicio en su máquina",
+  "fr": "Regardez le service sur sa machine",
+  "it": "Guarda il servizio sulla sua macchina"
+ },
+ "No cause found: nothing that was looked at explains it.": {
+  "de": "Keine Ursache gefunden: nichts Geprüftes erklärt es.",
+  "es": "No se encontró la causa: nada de lo revisado lo explica.",
+  "fr": "Aucune cause trouvée : rien de ce qui a été examiné ne l'explique.",
+  "it": "Nessuna causa trovata: nulla di quanto esaminato lo spiega."
+ },
+ "Nothing that was looked at shows a problem.": {
+  "de": "Nichts Angesehenes zeigt ein Problem.",
+  "es": "Nada de lo revisado muestra un problema.",
+  "fr": "Rien de ce qui a été examiné ne montre de problème.",
+  "it": "Nulla di quanto esaminato mostra un problema."
+ },
+ "Public entry {hostname}: {state}": {
+  "de": "Öffentlicher Eingang {hostname}: {state}",
+  "es": "Entrada pública {hostname}: {state}",
+  "fr": "Entrée publique {hostname} : {state}",
+  "it": "Ingresso pubblico {hostname}: {state}"
+ },
+ "Read the reason, fix it, then start the application again": {
+  "de": "Lies den Grund, behebe ihn und starte die Anwendung dann erneut",
+  "es": "Lee el motivo, arréglalo y vuelve a iniciar la aplicación",
+  "fr": "Lisez la raison, corrigez-la, puis redémarrez l'application",
+  "it": "Leggi il motivo, risolvilo, poi avvia di nuovo l'applicazione"
+ },
+ "Right now {unit} is {status}, restarts: {count}": {
+  "de": "Gerade ist {unit} {status}, Neustarts: {count}",
+  "es": "Ahora {unit} está {status}, reinicios: {count}",
+  "fr": "En ce moment {unit} est {status}, redémarrages : {count}",
+  "it": "Ora {unit} è {status}, riavvii: {count}"
+ },
+ "Start the application again, or look at its log": {
+  "de": "Starte die Anwendung erneut oder sieh dir ihr Protokoll an",
+  "es": "Vuelve a iniciar la aplicación o mira su registro",
+  "fr": "Redémarrez l'application, ou regardez son journal",
+  "it": "Avvia di nuovo l'applicazione o guarda il suo registro"
+ },
+ "Starting {name} again on {host} did not work. The error message says: “{reason}”": {
+  "de": "{name} auf {host} neu zu starten hat nicht geklappt. Die Fehlermeldung lautet: „{reason}“",
+  "es": "No se pudo volver a iniciar {name} en {host}. El mensaje de error dice: «{reason}»",
+  "fr": "Le redémarrage de {name} sur {host} n'a pas fonctionné. Le message d'erreur dit : « {reason} »",
+  "it": "Riavviare {name} su {host} non ha funzionato. Il messaggio di errore dice: «{reason}»"
+ },
+ "The check of {service} does not pass. It reports: “{detail}”": {
+  "de": "Die Prüfung von {service} besteht nicht. Sie meldet: „{detail}“",
+  "es": "La comprobación de {service} no se supera. Informa: «{detail}»",
+  "fr": "La vérification de {service} échoue. Elle indique : « {detail} »",
+  "it": "Il controllo di {service} non passa. Riporta: «{detail}»"
+ },
+ "The disk of {host} is nearly full": {
+  "de": "Die Platte von {host} ist fast voll",
+  "es": "El disco de {host} está casi lleno",
+  "fr": "Le disque de {host} est presque plein",
+  "it": "Il disco di {host} è quasi pieno"
+ },
+ "The list of updates of {host} may be incomplete": {
+  "de": "Die Liste der Updates von {host} ist vielleicht unvollständig",
+  "es": "La lista de actualizaciones de {host} puede estar incompleta",
+  "fr": "La liste des mises à jour de {host} est peut-être incomplète",
+  "it": "L'elenco degli aggiornamenti di {host} potrebbe essere incompleto"
+ },
+ "The machine ended {name} on {date} because memory ran short": {
+  "de": "Die Maschine hat {name} am {date} beendet, weil der Speicher knapp wurde",
+  "es": "La máquina terminó {name} el {date} porque faltaba memoria",
+  "fr": "La machine a arrêté {name} le {date} faute de mémoire",
+  "it": "La macchina ha terminato {name} il {date} perché la memoria scarseggiava"
+ },
+ "There is no application, machine or service with this id.": {
+  "de": "Es gibt keine Anwendung, Maschine und keinen Dienst mit dieser ID.",
+  "es": "No hay ninguna aplicación, máquina ni servicio con este ID.",
+  "fr": "Aucune application, machine ni service n'a cet identifiant.",
+  "it": "Non esiste alcuna applicazione, macchina o servizio con questo ID."
+ },
+ "Whether its containers run right now was not looked at: that needs the role operator or more.": {
+  "de": "Ob ihre Container gerade laufen, wurde nicht angesehen: dafür braucht es mindestens die Rolle Operator.",
+  "es": "No se miró si sus contenedores funcionan ahora: eso requiere el rol de operador o superior.",
+  "fr": "On n'a pas regardé si ses conteneurs tournent en ce moment : cela demande le rôle opérateur ou plus.",
+  "it": "Non si è controllato se i suoi container sono in funzione ora: serve almeno il ruolo di operatore."
+ },
+ "{host} does not report": {
+  "de": "{host} meldet sich nicht",
+  "es": "{host} no informa",
+  "fr": "{host} ne répond pas",
+  "it": "{host} non risponde"
+ },
+ "{host} waits for a restart to finish an update": {
+  "de": "{host} wartet auf einen Neustart, um ein Update abzuschließen",
+  "es": "{host} espera un reinicio para terminar una actualización",
+  "fr": "{host} attend un redémarrage pour terminer une mise à jour",
+  "it": "{host} attende un riavvio per completare un aggiornamento"
+ },
+ "{name} could not be started on another machine": {
+  "de": "{name} ließ sich auf einer anderen Maschine nicht starten",
+  "es": "No se pudo iniciar {name} en otra máquina",
+  "fr": "{name} n'a pas pu être démarré sur une autre machine",
+  "it": "Non è stato possibile avviare {name} su un'altra macchina"
+ },
+ "{name} is marked as failed; why is not known": {
+  "de": "{name} ist als fehlgeschlagen markiert; warum, ist nicht bekannt",
+  "es": "{name} figura como fallido; no se sabe por qué",
+  "fr": "{name} est marqué en échec ; la raison n'est pas connue",
+  "it": "{name} risulta fallito; il perché non è noto"
+ },
+ "{name} is {state}": {
+  "de": "{name} ist {state}",
+  "es": "{name} está {state}",
+  "fr": "{name} est {state}",
+  "it": "{name} è {state}"
+ },
+ "{service} does not pass its check; why is not known": {
+  "de": "{service} besteht seine Prüfung nicht; warum, ist nicht bekannt",
+  "es": "{service} no supera su comprobación; no se sabe por qué",
+  "fr": "{service} ne passe pas sa vérification ; la raison n'est pas connue",
+  "it": "{service} non supera il suo controllo; il perché non è noto"
+ },
+ "{service} has not been checked": {
+  "de": "{service} wurde nicht geprüft",
+  "es": "{service} no se ha comprobado",
+  "fr": "{service} n'a pas été vérifié",
+  "it": "{service} non è stato controllato"
+ },
+ "{service} passes its checks": {
+  "de": "{service} besteht seine Prüfungen",
+  "es": "{service} supera sus comprobaciones",
+  "fr": "{service} passe ses vérifications",
+  "it": "{service} supera i suoi controlli"
+ },
+ "{unit} of {name} is not running": {
+  "de": "{unit} von {name} läuft nicht",
+  "es": "{unit} de {name} no está en marcha",
+  "fr": "{unit} de {name} ne tourne pas",
+  "it": "{unit} di {name} non è in funzione"
+ }
+}

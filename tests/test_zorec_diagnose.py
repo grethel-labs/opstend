@@ -294,3 +294,95 @@ def test_the_machine_of_a_job_comes_from_its_steps_when_its_target_has_none(clie
     stored(client, job)
     answer = client.get("/api/diagnose/jobs/diag2").json()
     assert not any("No machine" in said for said in answer["not_checked"])
+
+
+# -- an application, a host, a service ----------------------------------------------------
+
+
+def app_facts(**more):
+    return {"id": "w1", "name": "App", "state": "running", "recovery_failed": {}, **more}
+
+
+def of_app(**more):
+    more.setdefault("app", app_facts())
+    return checked(diagnose.application(**more))
+
+
+def test_an_application_without_a_fault_says_so_and_names_no_cause():
+    found = of_app(units={"w1-app": {"running": True, "status": "running", "restarts": 0}})
+    assert found["causes"] == []
+    assert "nothing" in found["summary"].lower()
+
+
+def test_a_stopped_unit_is_named_and_its_log_read_without_being_quoted():
+    found = of_app(
+        units={"w1-app": {"running": False, "status": "exited", "restarts": 4}},
+        logs={"w1-app": f"bind: address already in use {SENTINEL}"},
+    )
+    assert (top(found)["kind"], top(found)["certainty"]) == ("port_in_use", "likely")
+
+
+def test_a_stopped_unit_nothing_explains_is_still_a_cause():
+    found = of_app(units={"w1-app": {"running": False, "status": "exited", "restarts": 0}})
+    assert (top(found)["kind"], top(found)["certainty"]) == ("stopped", "likely")
+
+
+def test_a_full_disk_and_a_dependency_that_is_not_there():
+    host = {
+        "id": "linux:a",
+        "shown_name": "a",
+        "health": "ok",
+        "capacity": {"disk_gb": 100},
+        "usage": {"disk_gb": 99},
+    }
+    needed = [{"title": "Directory", "required": True, "connected": False, "text": "Not there."}]
+    found = of_app(host=host, dependencies=needed, app=app_facts(state="failed"))
+    assert {c["kind"] for c in found["causes"]} == {"disk_full", "dependency"}
+
+
+def test_without_a_live_look_it_says_what_was_not_looked_at():
+    found = of_app()
+    assert any("operator" in said for said in found["not_checked"])
+
+
+def test_a_host_that_does_not_report_is_a_cause():
+    host = {"id": "linux:a", "shown_name": "a", "health": "unknown", "capacity": {}, "usage": {}}
+    found = checked(diagnose.machine(host))
+    assert top(found)["kind"] == "host_silent"
+
+
+def units_say(client, monkeypatch, log):
+    from opstend.workloads.backends import UnitState, podman
+
+    async def states(self, runner, names, **kw):
+        return {n: UnitState(False, "exited", 3) for n in names}
+
+    async def log_tail(self, runner, name, lines=60):
+        return log
+
+    monkeypatch.setattr(podman.PodmanBackend, "states", states)
+    monkeypatch.setattr(podman.PodmanBackend, "log_tail", log_tail)
+
+
+def test_who_gets_what_of_an_application(client, monkeypatch):
+    units_say(client, monkeypatch, f"no space left on device {SENTINEL}")
+    path = "/api/diagnose/objects/kuma"
+    admin = client.get(path).json()
+    assert SENTINEL in admin["log_lines"]["kuma-app"]
+    assert admin["causes"][0]["kind"] == "disk_full"
+    for role in ("admin", "operator", "viewer"):
+        token = access(client, f"o-{role}", role=role, kind="api")
+        answer = client.get(path, headers={"authorization": f"Bearer {token}"})
+        assert answer.status_code == 200, answer.text
+        assert SENTINEL not in answer.text and "log_lines" not in answer.json()
+        kinds = [c["kind"] for c in answer.json()["causes"]]
+        assert ("disk_full" in kinds) == (role != "viewer"), role
+    mcp = Mcp(client, access(client, "bot"))
+    failed, text, _ = mcp.call("diagnose_object", id="kuma")
+    assert not failed and "disk_full" in text and SENTINEL not in text
+
+
+def test_a_host_and_a_service_are_objects_too(client):
+    assert client.get("/api/diagnose/objects/linux:nuc-c").json()["target"]["kind"] == "host"
+    assert client.get("/api/diagnose/objects/media").json()["target"]["kind"] == "service"
+    assert client.get("/api/diagnose/objects/nope").status_code == 404
