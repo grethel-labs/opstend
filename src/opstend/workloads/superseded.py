@@ -13,7 +13,7 @@ from typing import Any
 from opstend.core.store import Store
 from opstend.disaster import audit_archive
 from opstend.disaster import copies as state_copies
-from opstend.i18n import joined, tr
+from opstend.i18n import joined, said, tr
 from opstend.secrets import Vault
 from opstend.workloads import locations, outside_damage, thinning
 
@@ -60,13 +60,14 @@ def refused(store: Store, loc: locations.Location) -> str | None:
 
 
 def folder(
-    loc: locations.Location, now: datetime, taken: Iterable[dict[str, Any]]
+    loc: locations.Location, now: datetime, taken: Iterable[dict[str, Any]], made: bool = False
 ) -> dict[str, Any]:
     """The settings of the new folder: inside the old one, where the account can write for
-    certain, and named after the day alone. A second time it lies beside the first."""
+    certain, and named after the day alone. A second time (`made`: the location's folder is
+    itself one OpsTend started) it lies beside the first."""
     key = "prefix" if loc.kind == "s3" else "path"
     held = str(loc.target.get(key) or "")
-    base = _DAY.sub("", held.rstrip("/"))
+    base = _DAY.sub("", held.rstrip("/")) if made else held.rstrip("/")
     root = "/" if held.startswith("/") else ""
     day = now.date().isoformat()
     used = list(taken)
@@ -77,6 +78,10 @@ def folder(
         if found != loc.target and found not in used:
             return found
         number += 1
+
+
+def _started(store: Store, location_id: str) -> bool:
+    return any(d.get("by") == location_id for d in store.list(KIND))
 
 
 def to_copy(store: Store, location_id: str) -> int:
@@ -194,12 +199,12 @@ async def start_new(
             location_id=None,
             name=old.name,
             kind=old.kind,
-            target=folder(old, now, taken),
+            target=folder(old, now, taken, made=_started(store, old.id)),
             append_only=old.append_only,
             given={name: vault.reveal(sid) for name, sid in old.secrets.items()},
         )
     except (ValueError, RuntimeError) as exc:
-        reason = tr("The new folder could not be used: {reason}", reason=str(exc))
+        reason = tr("The new folder could not be used: {reason}", reason=said(exc))
         raise Refused(joined([reason, again], " ")) from exc
     if answer["copies"]:
         await _forget(store, write, str(answer["id"]))

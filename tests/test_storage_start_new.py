@@ -121,7 +121,12 @@ def test_the_folder_is_named_after_the_day_alone(kind, key, expected):
     assert superseded.folder(old, NOW, taken)[key] == expected + "-2"
     # The next time it lies beside the last one, not ever deeper.
     later = old.model_copy(update={"target": superseded.folder(old, NOW, [])})
-    assert superseded.folder(later, NOW, [])[key] == expected + "-2"
+    assert superseded.folder(later, NOW, [], made=True)[key] == expected + "-2"
+    # A folder of that shape which a person chose is not one of those: it stays above.
+    assert (
+        superseded.folder(later, NOW, [])[key]
+        == f"{superseded.folder(old, NOW, [])[key]}/2026-12-29"
+    )
 
 
 @pytest.mark.parametrize(

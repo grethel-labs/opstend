@@ -56,7 +56,7 @@ from opstend.core.models import Guest, GuestKind, GuestState, Health, Host, Node
 from opstend.core.policy import Category
 from opstend.core.store import Store
 from opstend.disaster import copies as state_copies
-from opstend.i18n import joined, tr, trn
+from opstend.i18n import joined, said, tr, trn
 from opstend.logtext import one_line
 from opstend.memory_guard import job as memory_guard
 from opstend.memory_guard import restart as memory_restart
@@ -3773,7 +3773,7 @@ class DemoBackend:
         await self._wait(2)
         now = utcnow()
         others = [x.target for x in locations.list_locations(self.store) if x.kind == old.kind]
-        target = superseded.folder(old, now, others)
+        target = superseded.folder(old, now, others)  # the demo starts anew once
         new = old.model_copy(update={"id": f"{old.id}-new", "target": target, "secrets": {}})
         self.store.put(locations.KIND, new.id, new.model_dump(mode="json"))
 
@@ -5560,17 +5560,23 @@ class LiveBackend:
             location_id=str(p["location"]),
             now=utcnow(),
         )
-        said = [
+        notes = [
             tr(
                 "Before you delete the old folder at the provider, check that the new one does not lie inside it."
             )
         ]
         try:
             await ops.send_state(done["id"], ops.reaching(ops.location(done["id"])))
-            said.insert(0, tr("OpsTend's own state is already copied there."))
+            notes.insert(0, tr("OpsTend's own state is already copied there."))
         except RuntimeError as exc:
-            said.insert(0, tr("OpsTend's own state is not there yet, it is tried again: {error}", error=str(exc)))  # fmt: skip
-        return {**done, NOTE: joined(said, " ")}
+            notes.insert(
+                0,
+                tr(
+                    "OpsTend's own state is not there yet, it is tried again: {error}",
+                    error=said(exc),
+                ),
+            )
+        return {**done, NOTE: joined(notes, " ")}
 
     async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
         loc = _location(self.store, p)
