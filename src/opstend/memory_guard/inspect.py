@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from opstend.memory_guard import takeover
 from opstend.memory_guard.collect import _name, _read
 
 MOST_FILES = 500
@@ -153,7 +154,7 @@ def tuned(settings: str | None) -> bool:
 
 def inspect(root: Path = Path("/")) -> dict[str, Any]:
     about = _about(root)
-    return {
+    found: dict[str, Any] = {
         **({"about": about} if about else {}),
         "format": 1,
         # OpsTend's own order is switched on here.
@@ -166,6 +167,9 @@ def inspect(root: Path = Path("/")) -> dict[str, Any]:
         "writers": _adjusts(root),
         "slices": _slices(root),
     }
+    if found["writers"] and found["systemd"] and not found["ours"]:
+        found["takeover"] = takeover.look(root, found["writers"])
+    return found
 
 
 def cli() -> int:

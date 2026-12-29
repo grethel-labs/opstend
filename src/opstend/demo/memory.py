@@ -21,8 +21,29 @@ def _group(
     }
 
 
+def _guest(vmid: str, name: str, adj: int | None, *tags: str) -> dict[str, Any]:
+    return {"kind": "vm", "id": vmid, "name": name, "tags": list(tags),
+            "running": adj is not None, "adj": adj}  # fmt: skip
+
+
+TAKEOVER = {
+    "form": "ok",
+    "units": ["vm-priorities.timer", "vm-priorities.service"],
+    "files": [],
+    "sum": "",
+    "extra": [],
+    "guests": [
+        _guest("100", "directory", -900, "opstend-directory"),
+        _guest("104", "mail-server", -600),
+        _guest("108", "old-build", None),
+    ],
+    "kept": [{"unit": "ai.service", "adj": 700, "except": [{"name": "shell", "adj": 200}]}],
+}
+
+
 def found(host_id: str, switched: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
+        **({"takeover": TAKEOVER} if host_id == "linux:nuc-a" else {}),
         "format": 1,
         "systemd": True,
         "ours": bool((switched or {}).get("on")),

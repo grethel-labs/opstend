@@ -99,6 +99,8 @@ The page of a Linux machine that OpsTend's agent runs on shows who holds its mem
 
 The page also previews what would be ended first with OpsTend's order, and names what already guards the machine (earlyoom's settings, units and scripts that set the order, limits on slices).
 
+Where a timer of your own already sets this order, the page shows what taking it over would change: for each guest the value it has now and the one OpsTend would set (a stopped guest has no value measured), and what OpsTend does not know, which would stay as an entry of its own. It is a preview from that moment; nothing is changed.
+
 Looking changes nothing on the machine. Command lines are not read. A part OpsTend cannot read is called not known ([design](design-memory-guard.md)).
 
 ### Setting the order

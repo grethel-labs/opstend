@@ -55,6 +55,8 @@ Die Seite einer Linux-Maschine, auf der OpsTends Agent läuft, zeigt, wer ihren 
 
 Die Seite zeigt außerdem vorab, was mit OpsTends Reihenfolge zuerst beendet würde, und nennt, was die Maschine schon schützt (Einstellungen von earlyoom, Units und Skripte, die die Reihenfolge setzen, Grenzen auf Slices).
 
+Wo ein eigener Timer diese Reihenfolge schon setzt, zeigt die Seite, was eine Übernahme ändern würde: je Gast den Wert von jetzt und den, den OpsTend setzen würde (zu einem gestoppten Gast ist keiner gemessen), und was OpsTend nicht kennt und als eigener Eintrag bliebe. Es ist eine Vorschau aus diesem Augenblick; nichts wird geändert.
+
 Ansehen ändert nichts auf der Maschine. Befehlszeilen werden nicht gelesen. Was OpsTend nicht lesen kann, heißt nicht bekannt ([Entwurf, englisch](../design-memory-guard.md)).
 
 ### Die Reihenfolge setzen

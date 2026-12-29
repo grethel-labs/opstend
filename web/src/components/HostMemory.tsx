@@ -11,7 +11,15 @@ import "./hostmemory.css";
 type Class = "opstend" | "system" | "base" | "production" | "people" | "unknown" | "test" | "throwaway";
 type Kind = "vm" | "lxc" | "container" | "service" | "process";
 type Row = { kind: Kind; id: string; name: string; class: Class; rss_mb: number; score: number; adj: number; processes: number; base?: "" | "yes" | "big" | "gpu" };
+type Guest = { kind: "vm" | "lxc"; id: string; name: string; running: boolean; adj: number | null; class: Class; would: number | null };
+type Takeover = {
+  form: "ok" | "other";
+  extra?: string[];
+  guests?: Guest[];
+  kept?: { unit: string; adj: number; except: { name: string; adj: number }[] }[];
+};
 type Found = {
+  takeover?: Takeover;
   earlyoom: { installed: boolean; settings: string | null; own?: string };
   /** Other programs running that end processes for memory. */
   other?: string[];
@@ -92,6 +100,28 @@ export function HostMemory({ hostId }: { hostId: string }) {
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
       host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
     } }] }));
+  const takeover = data.found?.takeover;
+  const takes = takeover?.form !== "ok" ? [] : [
+    ...(takeover.guests ?? []).map((g) => {
+      const name = g.name || `${kinds[g.kind]} ${g.id}`;
+      const would = g.would === null ? t("the kernel's own") : String(g.would);
+      return {
+        id: `${g.kind}-${g.id}`,
+        name,
+        line: g.running
+          ? t("{now} now; OpsTend would set {would} ({class})", { now: g.adj ?? 0, would, class: names[g.class] })
+          : t("Not running, so no value was measured; OpsTend would set {would} ({class})", { would, class: names[g.class] }),
+      };
+    }),
+    ...(takeover.kept ?? []).map((k) => ({
+      id: k.unit,
+      name: k.unit,
+      line: [
+        t("{now} now; OpsTend does not know it and would keep it as its own entry", { now: k.adj }),
+        ...k.except.map((e) => t("{name}: {now}", { name: e.name, now: e.adj })),
+      ].join(" · "),
+    })),
+  ];
   const guards = [data.guard.earlyoom && "earlyoom", data.guard.oomd && "systemd-oomd"].filter(Boolean).join(", ");
   return (
     <Section id="host/memory" name={title} flush>
@@ -199,6 +229,24 @@ export function HostMemory({ hostId }: { hostId: string }) {
           <List id="host/memory/found" name={t("Already set up here")} items={setUp} idOf={(line) => String(setUp.indexOf(line))} nameOf={(line) => line}>
             {(line) => <div className="item small wide-line">{line}</div>}
           </List>
+        </>
+      )}
+      {takeover && (
+        <>
+          <div className="item">
+            <b>{t("What taking this setup over would change")}</b>
+            <span className="muted small">
+              {takeover.form === "ok"
+                ? t("A preview from what holds right now. Nothing is changed.")
+                : t("This setup is not a timer that runs a script once, so OpsTend cannot take it over.")}
+            </span>
+            {!!takeover.extra?.length && <span className="muted small">{t("Its script also does more than order: {words}", { words: takeover.extra.join(", ") })}</span>}
+          </div>
+          {takes.length > 0 && (
+            <List id="host/memory/takeover" name={t("What taking this setup over would change")} items={takes} idOf={(r) => r.id} nameOf={(r) => r.name}>
+              {(r) => <div className="item small wide-line"><b>{r.name}</b><span className="muted">{r.line}</span></div>}
+            </List>
+          )}
         </>
       )}
       <div className="item"><b>{t("Ended for lack of memory, last 30 days")}</b></div>

@@ -54,6 +54,8 @@ La pagina di una macchina Linux dove gira l'agente di OpsTend mostra chi occupa 
 
 La pagina mostra anche in anticipo che cosa verrebbe terminato per primo con l'ordine di OpsTend, e nomina ciò che protegge già la macchina (impostazioni di earlyoom, unità e script che fissano l'ordine, limiti sugli slice).
 
+Dove un vostro timer imposta già quest'ordine, la pagina mostra che cosa cambierebbe prendendolo in carico: per ogni ospite il valore attuale e quello che OpsTend imposterebbe (di un ospite fermo non c'è un valore misurato), e ciò che OpsTend non conosce, che resterebbe una voce propria. È un'anteprima di quel momento; non viene modificato nulla.
+
 Guardare non cambia nulla sulla macchina. Le righe di comando non vengono lette. Ciò che OpsTend non riesce a leggere è indicato come non noto ([progetto, in inglese](../design-memory-guard.md)).
 
 ### Impostare l'ordine

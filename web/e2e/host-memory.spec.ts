@@ -31,6 +31,10 @@ test("setting the order is a job that shows what it changes first", async ({ pag
   // nuc-a has a setup of its own: nothing to press there.
   await settled(page, "/hosts/linux:nuc-a");
   await expect(page.locator('[data-el="host/memory"]')).toContainText("OpsTend cannot take over what is already set up here yet.");
+  const takeover = page.locator('[data-el="host/memory/takeover"]');
+  await expect(takeover.locator('[data-el="host/memory/takeover/vm-104"]')).toContainText("-600 now");
+  await expect(takeover).toContainText("Not running, so no value was measured");
+  await expect(takeover).toContainText("would keep it as its own entry");
   await expect(page.locator('[data-el="host/memory/order/on"]')).toHaveCount(0);
   await settled(page, "/hosts/linux:nuc-c");
   await page.locator('[data-el="host/memory/order/on"]').click();
