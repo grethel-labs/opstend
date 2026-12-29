@@ -712,16 +712,17 @@ class BackupOps:
         return {"backups_deleted": len(mine), "machines_later": left}
 
     async def finish_purges(
-        self, only: str = "", *, busy: set[str] | frozenset[str] = frozenset()
+        self, only: str = "", *, busy: set[str] | frozenset[str] = frozenset(), name: str = ""
     ) -> None:
         """Finish what applications removed with their data left: the machines that still
         hold backups (one that is away, or cannot answer yet, is tried again in the next
         round), then their own secrets, then their records. With `only` (inside the job
         that removes it) just the machines: what the job's later work may still read -
-        secrets, the application's record - goes in the next round.
+        secrets, the application's record - goes in the next round. With `name` all of
+        that one removal, at once (its name is wanted again).
         """
         for doc in self.store.list(PURGE):
-            if (only and doc["id"] != only) or f"workload/{doc['id']}" in busy:
+            if (only or name) not in ("", doc["id"]) or f"workload/{doc['id']}" in busy:
                 continue
             left = []
             for node_id in doc.get("pending") or []:

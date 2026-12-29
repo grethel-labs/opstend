@@ -33,7 +33,7 @@ from opstend.core.models import Host, Model, Node, NodeState
 from opstend.core.store import Store
 from opstend.deploy.spec import Exposure, ServiceSpec
 from opstend.i18n import tr, trn
-from opstend.workloads import ingress, pending, requirements, uses
+from opstend.workloads import ingress, pending, requirements, stored_adapters, uses
 from opstend.workloads.catalog import Adapter, AdapterStatus, Setting, SettingType, sealed
 from opstend.workloads.models import (
     DIRECTORY_SCOPES,
@@ -121,8 +121,11 @@ def _kept(w: Workload) -> Adapter | None:
     if not w.definition:
         return None
     try:
-        # A newer version may have written a key this one does not know.
-        return Adapter.model_validate(w.definition, extra="ignore")
+        # A newer version may have written a key this one does not know: enough to show
+        # the application, stop, back up and remove it. Whether it may run is asked
+        # where it would (`stored_adapters.blocked`).
+        data = {k: v for k, v in w.definition.items() if k != stored_adapters.LIST}
+        return Adapter.model_validate(data, extra="ignore")
     except ValueError:
         return None
 
@@ -162,6 +165,8 @@ def declared(w: Workload, catalog: Adapter | None) -> Adapter | None:
     kept = _kept(w)
     if kept is not None:
         return kept
+    if w.definition:
+        return None  # one a newer version wrote: the catalog's is not what runs here
     if catalog is None or w.adapter_version in (None, catalog.version):
         return catalog
     held = carried(w, catalog)

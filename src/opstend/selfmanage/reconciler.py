@@ -51,6 +51,7 @@ from opstend.selfmanage import (
     recovery,
     restarts,
     resume,
+    retry,
     security_timing,
     service_uses,
     storage,
@@ -248,6 +249,7 @@ class Reconciler:
         self.governor = governor
         self.engine = engine
         self.failures = failures_before_action
+        self._retries = retry.Retries(engine)
         # The keys of what was proposed last: a waiting job with one of them is made again
         # once withdrawn.
         self.offered: set[str] = set()
@@ -1089,6 +1091,14 @@ class Reconciler:
             return None
         return last, cause
 
+    def _held_back(self, p: Proposal, now: datetime) -> Incident | None:
+        """The incident of a job that failed and is not started again yet (`retry`)."""
+        cooldown = self.governor.policy.budget.cooldown_minutes
+        if (held := self._retries.held(p, cooldown, now)) is None:
+            return None
+        state, then = held
+        return _incident(p, p.key, then, state)
+
     def _asked(self, p: Proposal) -> bool:
         """Whether a job for the same thing already waits for a person's approval."""
         return any(job.state == JobState.AWAITING_APPROVAL for job in self._open(p))
@@ -1156,6 +1166,8 @@ class Reconciler:
                 state="needs_operator",
                 job_id=failed.id,
             )
+        if held := self._held_back(p, now):
+            return held
         decision = self.governor.decide(
             p.category, budget, urgent=p.urgent, now=now, reviewed=p.reviewed
         )

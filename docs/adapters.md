@@ -284,6 +284,12 @@ Everything else may change: images, variables, ports, the hosts it may reach, re
 checks and commands. What lets the application reach more than before (another host, a
 port reachable from outside, a device, a capability) always waits for a person.
 
+A node that runs an older version of OpsTend than the one that wrote an adapter reads each
+adapter on its own. One with a key or a value it does not know is named as needing a newer
+version, and no other adapter takes its place. An application installed from it can still
+be stopped, backed up and removed on that node, but not deployed, updated, moved or
+changed. Only texts and order for people may be passed over.
+
 ## Services their projects publish
 
 Projects that are made to run under OpsTend publish their adapter themselves, next to

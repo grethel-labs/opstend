@@ -686,7 +686,8 @@ def overview(rt: Runtime) -> dict[str, Any]:
             for gap in (
                 i18n.localize(g.model_dump(mode="json")) for g in (report.gaps if report else [])
             )
-        ],
+        ]
+        + [{"text": i18n.localize(text)} for text in rt.unreadable_adapters()],
         "update_default": update_default(rt),
         "programs": build(rt),
     }

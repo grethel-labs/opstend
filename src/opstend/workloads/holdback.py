@@ -12,7 +12,15 @@ from typing import TYPE_CHECKING, Any
 
 from opstend.core.models import NodeState
 from opstend.i18n import tr
-from opstend.workloads import engines, ingress, panel, pending, requirements, uses
+from opstend.workloads import (
+    engines,
+    ingress,
+    panel,
+    pending,
+    requirements,
+    stored_adapters,
+    uses,
+)
 
 if TYPE_CHECKING:
     from opstend.core.store import Store
@@ -258,12 +266,27 @@ def _setting_keys() -> list[tuple[str, str]]:
     ]
 
 
+def _stamped(command: dict[str, Any]) -> dict[str, Any]:
+    """Every adapter that is stored carries OpsTend's own list of what an older version
+    may pass over (`stored_adapters`)."""
+    data, kind = command.get("data"), command.get("kind")
+    if command.get("op") != "put" or not isinstance(data, dict):
+        return command
+    if kind in ("adapter", pending.KIND):
+        return {**command, "data": stored_adapters.stamped(data)}
+    if kind == "workload" and data.get("definition"):
+        definition = stored_adapters.stamped(data["definition"])
+        return {**command, "data": {**data, "definition": definition}}
+    return command
+
+
 def trimmed(rt: Runtime, command: dict[str, Any]) -> dict[str, Any]:
     """The command as every node can keep it. A copy of a catalog adapter (one that
     followed its project's release) is stored without `web` while a node does not know
     the key: nothing is lost, the list of services to open reads the catalog."""
     from opstend.workloads.catalog import WEB_FEATURE
 
+    command = _stamped(command)
     data = command.get("data")
     if command.get("op") != "put" or command.get("kind") not in ("adapter", pending.KIND):
         return command

@@ -215,3 +215,22 @@ async def test_backups_a_person_kept_are_not_taken_for_an_old_removal(two):
     await round_(two)
     assert (ids(two, "backup"), ids(two, "secret")) == before
     assert two.store.get("workload", "notes") is not None
+
+
+async def test_a_wanted_name_is_cleared_at_once_and_only_that_one(two):
+    """The name is asked for again before the watch looked (#1030)."""
+    await two.backend.call("workload.remove", {"workload": "notes", "purge": True})
+    two.store.put(backup_ops.PURGE, "wiki", {"id": "wiki", "pending": [], "secrets": []})
+    await two.backend.backup_ops().finish_purges(name="notes")
+    assert two.store.get("workload", "notes") is None
+    assert ids(two, "secret") == WIKI_SECRETS
+    assert [d["id"] for d in two.store.list(backup_ops.PURGE)] == ["wiki"]
+
+
+async def test_data_kept_by_removing_an_application_is_never_cleared_with_it(two):
+    await two.backend.call("workload.remove", {"workload": "notes", "purge": False})
+    before = (ids(two, "secret"), {n: d.files() for n, d in two.disks.items()})
+    await two.backend.backup_ops().finish_purges(name="notes")
+    assert (ids(two, "secret"), {n: d.files() for n, d in two.disks.items()}) == before
+    assert two.store.get("workload", "notes")["state"] == "removed"
+    assert two.bao.deleted == []
