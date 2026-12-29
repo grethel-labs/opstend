@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import Depends, FastAPI, HTTPException
 
 from opstend.i18n import tr
-from opstend.memory_guard import classes
+from opstend.memory_guard import classes, order
 from opstend.memory_guard import events as memory_events
 from opstend.memory_guard.inspect import tuned as own_setup
 from opstend.memory_guard.job import SWITCHED
@@ -68,6 +68,18 @@ def switchable(found: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+def compared(found: dict[str, Any] | None, fleet: classes.Known) -> dict[str, Any] | None:
+    """A hand-made order beside OpsTend's: the class each guest would have, and its value."""
+    takeover = (found or {}).get("takeover")
+    if not takeover or takeover.get("form") != "ok":
+        return found
+    guests = []
+    for guest in takeover["guests"]:
+        kind = classes.class_of(guest, fleet)
+        guests.append({**guest, "class": kind, "would": order.ADJ.get(kind)})
+    return {**(found or {}), "takeover": {**takeover, "guests": guests}}
+
+
 def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
     kept: dict[str, tuple[float, Any, dict[str, Any]]] = {}
 
@@ -107,4 +119,5 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
             rt.store.list("workload"), rt.store.list(SANDBOX), rt.store.list("node")
         )
         events = memory_events.named(rt.store, host_id, facts["events"])
-        return classes.view({**facts, "events": events}, fleet)
+        facts = {**facts, "events": events, "found": compared(facts.get("found"), fleet)}
+        return classes.view(facts, fleet)

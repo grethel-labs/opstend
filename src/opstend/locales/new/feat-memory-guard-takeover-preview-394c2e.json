@@ -1,0 +1,56 @@
+{
+ "A preview from what holds right now. Nothing is changed.": {
+  "de": "Eine Vorschau aus dem, was gerade gilt. Nichts wird geändert.",
+  "es": "Una vista previa de lo que rige ahora mismo. No se cambia nada.",
+  "fr": "Un aperçu de ce qui vaut en ce moment. Rien n'est modifié.",
+  "it": "Un'anteprima di ciò che vale in questo momento. Non viene modificato nulla."
+ },
+ "Its script also does more than order: {words}": {
+  "de": "Sein Skript tut auch mehr als ordnen: {words}",
+  "es": "Su script hace además algo más que ordenar: {words}",
+  "fr": "Son script fait aussi autre chose qu'ordonner : {words}",
+  "it": "Il suo script fa anche altro oltre a ordinare: {words}"
+ },
+ "Not running, so no value was measured; OpsTend would set {would} ({class})": {
+  "de": "Läuft nicht, daher kein Wert gemessen; OpsTend würde {would} setzen ({class})",
+  "es": "No está en marcha, así que no se midió ningún valor; OpsTend pondría {would} ({class})",
+  "fr": "À l'arrêt, aucune valeur n'a donc été mesurée ; OpsTend mettrait {would} ({class})",
+  "it": "Non è in esecuzione, quindi nessun valore è stato misurato; OpsTend imposterebbe {would} ({class})"
+ },
+ "This setup is not a timer that runs a script once, so OpsTend cannot take it over.": {
+  "de": "Dieser Aufbau ist kein Timer, der ein Skript einmal laufen lässt; OpsTend kann ihn daher nicht übernehmen.",
+  "es": "Esta configuración no es un temporizador que ejecuta un script una vez, así que OpsTend no puede hacerse cargo de ella.",
+  "fr": "Cette configuration n'est pas une minuterie qui lance un script une fois ; OpsTend ne peut donc pas la reprendre.",
+  "it": "Questa configurazione non è un timer che esegue uno script una volta, quindi OpsTend non può prenderla in carico."
+ },
+ "What taking this setup over would change": {
+  "de": "Was eine Übernahme dieses Aufbaus ändern würde",
+  "es": "Qué cambiaría al hacerse cargo de esta configuración",
+  "fr": "Ce que changerait la reprise de cette configuration",
+  "it": "Che cosa cambierebbe prendendo in carico questa configurazione"
+ },
+ "the kernel's own": {
+  "de": "den Wert des Kernels",
+  "es": "el propio del kernel",
+  "fr": "celle du noyau",
+  "it": "quello del kernel"
+ },
+ "{name}: {now}": {
+  "de": "{name}: {now}",
+  "es": "{name}: {now}",
+  "fr": "{name} : {now}",
+  "it": "{name}: {now}"
+ },
+ "{now} now; OpsTend does not know it and would keep it as its own entry": {
+  "de": "jetzt {now}; OpsTend kennt es nicht und würde es als eigenen Eintrag behalten",
+  "es": "ahora {now}; OpsTend no lo conoce y lo conservaría como entrada propia",
+  "fr": "{now} actuellement ; OpsTend ne le connaît pas et le garderait comme entrée propre",
+  "it": "ora {now}; OpsTend non lo conosce e lo manterrebbe come voce propria"
+ },
+ "{now} now; OpsTend would set {would} ({class})": {
+  "de": "jetzt {now}; OpsTend würde {would} setzen ({class})",
+  "es": "ahora {now}; OpsTend pondría {would} ({class})",
+  "fr": "{now} actuellement ; OpsTend mettrait {would} ({class})",
+  "it": "ora {now}; OpsTend imposterebbe {would} ({class})"
+ }
+}

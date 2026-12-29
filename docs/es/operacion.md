@@ -54,6 +54,8 @@ La página de una máquina Linux donde funciona el agente de OpsTend muestra qui
 
 La página muestra además por adelantado qué se terminaría primero con el orden de OpsTend, y nombra lo que ya protege la máquina (ajustes de earlyoom, unidades y scripts que fijan el orden, límites en slices).
 
+Donde un temporizador propio ya fija este orden, la página muestra qué cambiaría al hacerse cargo: para cada máquina invitada el valor de ahora y el que pondría OpsTend (de una detenida no hay valor medido), y lo que OpsTend no conoce, que seguiría como entrada propia. Es una vista previa de ese momento; no se cambia nada.
+
 Mirar no cambia nada en la máquina. No se leen las líneas de órdenes. Lo que OpsTend no puede leer aparece como desconocido ([diseño, en inglés](../design-memory-guard.md)).
 
 ### Fijar el orden
