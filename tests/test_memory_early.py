@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import apply, early
+from opstend.memory_guard import apply, early, inspect
 from opstend.workloads import hostprep
 
 ORDER = {"format": 1, "tags": [], "names": {}, "prefixes": [], "services": []}
@@ -136,3 +136,12 @@ def test_the_version_is_read_where_earlyoom_prints_it(tmp_path: Path) -> None:
     program.write_text("#!/bin/sh\necho 'earlyoom v1.8.2' >&2\n")
     program.chmod(0o755)
     assert "v1.8.2" in (apply._run([str(program), "-v"]) or "")
+
+
+def test_a_small_machine_is_told_its_levels_in_tenths(tmp_path: Path) -> None:
+    # 4 GiB: both levels are far below 1 GB, and must not read as "1".
+    (tmp_path / "proc").mkdir()
+    (tmp_path / "proc/meminfo").write_text(
+        "MemTotal: 4015104 kB\nMemAvailable: 3145728 kB\nAnonPages: 262144 kB\n"
+    )
+    assert inspect._about(tmp_path) == {"soft": 0.3, "hard": 0.2}

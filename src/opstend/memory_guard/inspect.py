@@ -106,7 +106,7 @@ def plan(
     }  # fmt: skip
 
 
-def _about(root: Path) -> dict[str, int] | None:
+def _about(root: Path) -> dict[str, float] | None:
     """At about how many GB earlyoom would be told to act here, asked and ending."""
     text = _read(root / "proc/meminfo") or ""
     kib = {k: int(v) for k, v in re.findall(r"^(\w+):\s+(\d+) kB", text, re.MULTILINE)}
@@ -115,7 +115,7 @@ def _about(root: Path) -> dict[str, int] | None:
     found = plan(
         kib["MemTotal"] // 1024, kib["MemAvailable"] // 1024, kib["AnonPages"] // 1024, None
     )
-    return {k: max(1, round(found[f"{k}_mb"] / 1024)) for k in ("soft", "hard")}
+    return {k: round(found[f"{k}_mb"] / 1024, 1) for k in ("soft", "hard")}
 
 
 def tuned(settings: str | None) -> bool:
