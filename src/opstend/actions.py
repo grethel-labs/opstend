@@ -81,10 +81,12 @@ from opstend.workloads import (
     set_aside,
     stored_adapters,
     subscribed,
+    superseded,
     thinning,
 )
 from opstend.workloads.backends import VM_RUNTIMES, backend_for, vm
 from opstend.workloads.backup_ops import PURGE
+from opstend.workloads.backups import size_text
 from opstend.workloads.models import Environment, sandbox_start
 from opstend.workloads.operations import ACTION as SCOPED_OPERATION
 from opstend.workloads.plan import OPSTEND
@@ -377,6 +379,7 @@ OWN_ENDPOINT = frozenset(
         "settings.change",  # POST /api/settings/changes and the PUT of each page
         "settings.change_app",
         "settings.change_connection",
+        "storage.start_new",  # POST /api/storage/locations/{location_id}/start-new
         "subscriptions.vault.connect",  # PUT /api/subscriptions/vault
         "subscriptions.vault.disconnect",
         "adapter.build",
@@ -503,6 +506,7 @@ ADMIN_ONLY = frozenset(
         "model_service.switch",
         "secrets.initialize",
         "secrets.move",
+        "storage.start_new",
         "vpn.access",
         "vpn.move",
         "web.authority",  # POST /api/web-certificate/authority
@@ -2138,6 +2142,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
                 name=_location(store, p).name,
             ),
         ),
+        "storage.start_new": (
+            Category.BACKUP,
+            lambda p: tr(
+                "Start a new folder on the storage {name} for the copies and keep the damaged "
+                "one for reading only. About {size} are copied there again; until you remove "
+                "the old one, both take room at the provider.",
+                name=_location(store, p).name,
+                size=size_text(superseded.to_copy(store, str(p["location"]))),
+            ),
+        ),
         "storage.send_state": (
             Category.BACKUP,
             lambda p: tr(
@@ -3192,6 +3206,12 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     "storage.send_state": lambda p, s: (s.get(locations.KIND, str(p["location"])) or {}).get(
         "target"
     ),
+    # Stale once it was replaced, or once another place holds the targets.
+    "storage.start_new": lambda p, s: [
+        (s.get(locations.KIND, str(p["location"])) or {}).get("target"),
+        superseded.get(s, str(p["location"])),
+        s.meta(locations.RULES),
+    ],
     "workload.offsite_fetch": lambda p, s: [
         p.get("snapshot"),
         s.get("node", p["node"]) and True,
@@ -3712,6 +3732,8 @@ class DemoBackend:
             return await self._check_storage(p)
         if action == "storage.send_state":
             return await self._send_state(p)
+        if action == "storage.start_new":
+            return await self._start_new(p)
         if action in BACKUP_ACTIONS:
             return await self._backup(action, p)
         if action.startswith("workload."):
@@ -3744,6 +3766,22 @@ class DemoBackend:
         data = {**loc.model_dump(mode="json"), "checked": checked}
         self.store.put(locations.KIND, loc.id, data)
         return {"ok": True, "reachable_from": len(nodes)}
+
+    async def _start_new(self, p: dict[str, Any]) -> dict[str, Any]:
+        """The demo's storage takes a second folder."""
+        old = _location(self.store, p)
+        await self._wait(2)
+        now = utcnow()
+        others = [x.target for x in locations.list_locations(self.store) if x.kind == old.kind]
+        target = superseded.folder(old, now, others)
+        new = old.model_copy(update={"id": f"{old.id}-new", "target": target, "secrets": {}})
+        self.store.put(locations.KIND, new.id, new.model_dump(mode="json"))
+
+        async def write(command: dict[str, Any]) -> bool:
+            return bool(self.store.apply(command))
+
+        await superseded.switch(self.store, write, old.id, new.id, now)
+        return {"id": new.id}
 
     async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
         """The demo's storage takes every copy."""
@@ -4196,6 +4234,8 @@ class LiveBackend:
             return {"before": guest.host_id}
         if action == "storage.check":
             return await self._check_storage(p)
+        if action == "storage.start_new":
+            return await self._start_new(p)
         if action == "storage.send_state":
             return await self._send_state(p)
         # Before anything is stopped: what a cut-off change of the runtime left behind.
@@ -5504,6 +5544,33 @@ class LiveBackend:
             raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
         found = await self.backup_ops(p.get("job")).check_location(loc.id, nodes)
         return {"ok": found["ok"], "reachable_from": len(found["reachable_from"])}
+
+    async def _start_new(self, p: dict[str, Any]) -> dict[str, Any]:
+        """A new folder for a damaged storage, and OpsTend's own copy there at once."""
+        nodes = self.storage_nodes()
+        if not nodes:
+            raise RuntimeError(tr("None of your machines may copy to storage outside the fleet."))
+        ops = self.backup_ops(p.get("job"))
+        done = await superseded.start_new(
+            store=self.store,
+            vault=ops.vault,
+            write=self.write,
+            ops=ops,
+            nodes=nodes,
+            location_id=str(p["location"]),
+            now=utcnow(),
+        )
+        said = [
+            tr(
+                "Before you delete the old folder at the provider, check that the new one does not lie inside it."
+            )
+        ]
+        try:
+            await ops.send_state(done["id"], ops.reaching(ops.location(done["id"])))
+            said.insert(0, tr("OpsTend's own state is already copied there."))
+        except RuntimeError as exc:
+            said.insert(0, tr("OpsTend's own state is not there yet, it is tried again: {error}", error=str(exc)))  # fmt: skip
+        return {**done, NOTE: joined(said, " ")}
 
     async def _send_state(self, p: dict[str, Any]) -> dict[str, Any]:
         loc = _location(self.store, p)

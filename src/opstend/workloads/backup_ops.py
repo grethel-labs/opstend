@@ -1523,6 +1523,8 @@ class BackupOps:
         if record.state != "complete":
             raise RuntimeError(tr("This backup is not complete."))
         loc = self.location(location_id)
+        if self.store.get(locations.SUPERSEDED, loc.id):
+            raise RuntimeError(tr("This storage is already replaced and for reading only."))
         if state_only:
             # OpsTend's own copy is on every node: the machine keeping this backup goes
             # first, and another one sends it when that one is lost or has not got it yet.

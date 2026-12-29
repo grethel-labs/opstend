@@ -339,6 +339,8 @@ class BackupTargets(ByPerson):
         for t in self._targets(doc):
             if locations.get(rt.store, t.location) is None:
                 raise Refused(tr("This storage location no longer exists."))
+            if rt.store.get(locations.SUPERSEDED, t.location):
+                raise Refused(tr("This storage is already replaced and for reading only."))
             if t.location in seen:
                 raise Refused(tr("A storage location can be a backup target only once."))
             seen.add(t.location)

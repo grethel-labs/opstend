@@ -331,9 +331,16 @@ cada copia de allí dice lo que significa para ella, en la página de la aplicac
 Una notificación nombra las aplicaciones, y las páginas de recuperación no cuentan una
 copia afectada ni una de alcance desconocido. Los demás lugares no se ven afectados.
 
-1. **La vía sencilla:** añade una carpeta o un bucket vacíos como nuevo lugar de
-   almacenamiento y conviértelo en destino de copias. La copia más reciente de cada
-   aplicación se envía allí.
+1. **La vía sencilla:** en **Ajustes → Almacenamiento**, pulsa **Empezar una carpeta
+   nueva** en ese lugar y aprueba el trabajo. OpsTend crea dentro de la carpeta dañada una
+   carpeta con el nombre del día, la pone en su lugar entre los destinos de copia, copia
+   allí enseguida su propio estado y vuelve a enviar la copia más reciente de cada
+   aplicación. El trabajo dice aproximadamente cuánto es; hasta que quites el lugar
+   antiguo, los dos ocupan espacio en el proveedor. El lugar antiguo ya no recibe copias ni
+   recordatorios; lo que hay allí se puede seguir recuperando. Al quitarlo se indica qué
+   copias existen solo allí. Antes de borrar la carpeta antigua en el proveedor, comprueba
+   que la nueva no esté dentro. Para Internxt, o si el proveedor no permite otra carpeta,
+   añade tú un lugar nuevo y conviértelo en el destino de copias.
 2. **Solo si necesitas una copia antigua que no está en ningún otro sitio,** repara el
    repositorio dañado con restic y la contraseña del repositorio. La primera orden nombra
    los archivos dañados (usa el ID completo que muestra):

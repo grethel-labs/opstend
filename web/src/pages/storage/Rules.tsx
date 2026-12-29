@@ -17,7 +17,7 @@ export function Rules({ data, names, reload }: { data: State; names: Record<stri
   const [error, setError] = useState<string | null>(null);
   const shown = list ?? data.rules.backup_targets;
   const append = new Set(data.locations.filter((l) => l.append_only).map((l) => l.id));
-  const unused = data.locations.filter((l) => !shown.some((x) => x.location === l.id));
+  const unused = data.locations.filter((l) => !l.replaced_on && !shown.some((x) => x.location === l.id));
   // Those in the rules stand first, in their order; one that is ticked joins at the end.
   const options = [...shown.map((x) => ({ value: x.location, name: names[x.location] ?? x.location })), ...unused.map((l) => ({ value: l.id, name: l.name }))];
   const choose = (chosen: string[]) => setList(chosen.map((id) => shown.find((x) => x.location === id) ?? { location: id, keep: KEEP }));

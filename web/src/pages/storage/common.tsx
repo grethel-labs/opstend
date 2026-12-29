@@ -45,6 +45,7 @@ export type Checked = { ok?: boolean; at?: string; reachable_from?: string[]; er
 export type Location = {
   id: string; name: string; kind: Kind; target: Partial<Target>; where: string; use: string; append_only: boolean;
   own_repository_key: boolean; needs_sign_in: boolean; checked: Checked; created_at: string;
+  replaced_on: string | null; start_new: { refused: string | null } | null; only_there: string[]; only_there_years: number[];
 };
 export type BackupTarget = { location: string; keep: Keep };
 export type CopyState = { state: string; at: string | null; error: string; verified?: string; verify_failed?: { at: string; error: string }; damage?: string | null };

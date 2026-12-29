@@ -307,8 +307,16 @@ what that means for it, on the application's page and under **Settings → Stora
 A notification names the applications, and the recovery pages do not count an affected
 copy or one of unknown extent. Other storage locations are not affected.
 
-1. **The simple way:** add an empty folder or bucket as a new storage location and make it
-   a backup target. The newest backup of each application is sent there.
+1. **The simple way:** press **Start a new folder** on that location under **Settings →
+   Storage** and approve the job. OpsTend makes a folder named after the day inside the
+   damaged one, puts it in that one's place in the backup targets, copies its own state
+   there at once and sends the newest backup of each application again. The job says
+   about how much that is; until you remove the old location, both take room at the
+   provider. The old location gets no new copy and no more reminders; what is there can
+   still be brought back. Removing it says which copies exist only there. Before you delete
+   the old folder at the provider, check that the new one does not lie inside it.
+   For Internxt, or where the provider allows no further folder, add a new storage location
+   yourself and make it the backup target.
 2. **Only if you need an older copy that exists nowhere else,** repair the damaged
    repository with restic and the repository password. The first command names the damaged
    files (use the full ID it prints):

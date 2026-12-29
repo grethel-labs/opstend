@@ -102,6 +102,8 @@ def told(db: Store) -> list[Told]:
     apps = {d["id"]: str(d.get("name") or d["id"]) for d in db.list("workload")}
     places = {loc.id: locations.shown_name(db, loc) for loc in locations.list_locations(db)}
     kept_there = {loc.id for loc in locations.list_locations(db) if loc.append_only}
+    # A replaced location gets nothing new: there is nothing left to remind of.
+    places = {k: v for k, v in places.items() if not db.get(locations.SUPERSEDED, k)}
     out: dict[tuple[str, str, str], Told] = {}
     for key, entry in sorted(entries(db).items()):
         location, application = key.split("|", 1)

@@ -331,9 +331,17 @@ copia lì dice che cosa significa per lei, nella pagina dell'applicazione e in
 Una notifica nomina le applicazioni, e le pagine di ripristino non contano una copia
 interessata né una di estensione sconosciuta. Le altre posizioni non sono interessate.
 
-1. **La via semplice:** aggiungi una cartella o un bucket vuoti come nuova posizione di
-   archiviazione e rendila una destinazione dei backup. Il backup più recente di ogni
-   applicazione viene inviato lì.
+1. **La via semplice:** in **Impostazioni → Archiviazione** premi **Inizia una nuova
+   cartella** su quella posizione e approva il lavoro. OpsTend crea nella cartella
+   danneggiata una cartella che prende il nome dal giorno, la mette al suo posto tra le
+   destinazioni dei backup, vi copia subito il proprio stato e invia di nuovo il backup più
+   recente di ogni applicazione. Il lavoro indica all'incirca quanto è; finché non rimuovi
+   la vecchia posizione, entrambe occupano spazio presso il fornitore. La vecchia posizione
+   non riceve più copie né promemoria; quello che c'è si può ancora recuperare.
+   Rimuovendola è indicato quali copie esistono solo lì. Prima di cancellare la vecchia
+   cartella presso il fornitore, controlla che la nuova non sia al suo interno. Per
+   Internxt, o se il fornitore non permette un'altra cartella, aggiungi tu una nuova
+   posizione e rendila la destinazione dei backup.
 2. **Solo se ti serve una copia più vecchia che non esiste altrove,** ripara il repository
    danneggiato con restic e la password del repository. Il primo comando nomina i file
    danneggiati (usa l'ID completo che mostra):
