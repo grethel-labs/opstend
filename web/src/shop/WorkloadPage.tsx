@@ -32,7 +32,9 @@ import "./shop.css";
 
 type Detail = { workload: Workload; isolation: Line[]; guests: Guest[]; jobs: Job[]; adapter: Adapter | null; host: { name: string; address: string } | null; deploy_blocked: boolean;
   /** Something of it was ended for lack of memory in the past week. */
-  ended?: { at: number; host: string; name: string; limit: boolean } | null };
+  ended?: { at: number; host: string; name: string; limit: boolean } | null;
+  /** Installed before OpsTend told it where its SSH clones come from: what can be filled in. */
+  clone_address?: Record<string, string> | null };
 
 const WAITING = ["awaiting_approval", "scheduled", "running", "verifying"];
 /** For an application that did not install: a newer version of its adapter may be what it needs. */
@@ -153,6 +155,12 @@ export function WorkloadDetail({ id }: { id: string }) {
             ? t("Ended at its own memory limit on {host}, {time}.", { host: data.ended.name, time: new Date(data.ended.at * 1000).toLocaleString(lang) })
             : t("Ended on {host} because the machine was out of memory, {time}.", { host: data.ended.name, time: new Date(data.ended.at * 1000).toLocaleString(lang) })}</span>{" "}
           <Link id={`${base}/ended`} name={t("Look at the memory of {host}", { host: data.ended.name })} to={`/hosts/${encodeURIComponent(data.ended.host)}`} />
+        </div>
+      )}
+      {data.clone_address && canAct && !data.jobs.some((j) => WAITING.includes(j.state) && j.steps.some((step) => step.action === "workload.configure")) && (
+        <div className="banner" data-testid="app-clone-address">
+          <span>{t("Its clone address is its own guess. SSH answers at {address}.", { address: Object.values(data.clone_address).join(":") })}</span>{" "}
+          <Button id={`${base}/clone-address`} name={t("Set this address")} small effect="change" onPress={() => flow.start(() => api.post<Job>(`/api/workloads/${w.id}/settings`, { settings: data.clone_address }))} />
         </div>
       )}
       {sandbox && w.expires_at && <div className="banner">{t("This sandbox has no internet access and is removed automatically at {time}.", { time: new Date(w.expires_at).toLocaleString(lang) })}</div>}

@@ -42,6 +42,7 @@ from opstend.subscriptions import lookup, store
 from opstend.system_services import role_of
 from opstend.workloads import (
     agreements,
+    clone_address,
     comeback,
     config_view,
     configure,
@@ -772,6 +773,9 @@ def routes(
             "uses": dump(uses.status(rt, w)),
             "deploy_blocked": deploy_blocked(w),
             "ended": ended(w),
+            "clone_address": clone_address.offer(
+                w, next((h.address for h in hosts() if h.id == w.host_id), "")
+            ),
         }
 
     @app.get("/api/workloads/{workload_id}/firewall")

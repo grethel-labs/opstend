@@ -971,3 +971,21 @@ def test_on_a_proxmox_container_the_update_says_that_the_ssh_key_changes():
     assert found.asks, "a person reads it before clients are asked about the key"
     german = [i18n.render(c.meta(), "de") for c in found.changes]
     assert not set(german) & {str(c) for c in found.changes}, german
+
+
+def test_an_installation_from_before_is_offered_its_clone_address():
+    """#1155: it shows what its own configuration says, often "localhost"."""
+    from opstend.workloads import clone_address
+
+    w = gitea()
+    w.host_ports = {"22/tcp": 20000}
+    w.state = "running"
+    assert clone_address.offer(w, "10.0.0.5") == {"ssh_domain": "10.0.0.5", "ssh_port": "20000"}
+    w.settings["ssh_domain"] = "git.example.org"
+    assert clone_address.offer(w, "10.0.0.5") is None
+    del w.settings["ssh_domain"]
+    w.settings["ssh_port"] = "2222"  # typed: nothing is offered beside it
+    assert clone_address.offer(w, "10.0.0.5") is None
+    del w.settings["ssh_port"]
+    w.state = "stopped"
+    assert clone_address.offer(w, "10.0.0.5") is None

@@ -72,6 +72,10 @@ VIEWER_MAY = {
     ("PUT", "/api/subscriptions/mine/{service}"),
     ("DELETE", "/api/subscriptions/mine/{service}"),
     ("POST", "/api/subscriptions/mine/{service}/reveal"),
+    # Taking back one's own yes (only the person asked, else 404 or 409:
+    # test_subscription_agreements.py).
+    ("POST", "/api/subscriptions/agreements/{ident}/withdraw"),
+    ("POST", "/api/subscriptions/agreements/{ident}/remove-value"),
     # Saying no to handing one's own user name to another account (only the account that
     # has the name, else 404: test_person_binding_api.py).
     ("POST", "/api/people/mine/decline"),

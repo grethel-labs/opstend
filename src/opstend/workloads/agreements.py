@@ -170,15 +170,21 @@ async def require(
 
 
 async def answer(rt: Runtime, ident: str, person: str, user: str, agree: bool) -> dict[str, Any]:
-    """The person's answer. KeyError when there is no such question of theirs."""
+    """The person's answer, or their yes again after they took it back. KeyError when
+    there is no such question of theirs."""
     doc = rt.store.get(KIND, ident)
-    if not doc or doc["person"] != person or doc["state"] != ASKED:
+    if not doc or doc["person"] != person:
+        raise KeyError(ident)
+    again = agree and _taken_back(rt.store, doc)
+    if doc["state"] != ASKED and not again:
         raise KeyError(ident)
     doc = {
         **doc,
         "state": AGREED if agree else DECLINED,
         "answered_at": datetime.now(UTC).isoformat(),
         "answered_by": user,
+        # Nobody asked this time, so nobody is told.
+        "how": "again" if again else doc["how"],
     }
     await _put(rt, doc)
     rt.audit.record(
@@ -190,10 +196,82 @@ async def answer(rt: Runtime, ident: str, person: str, user: str, agree: bool) -
     return doc
 
 
+async def withdraw(rt: Runtime, ident: str, person: str, user: str) -> dict[str, Any]:
+    """The person takes their yes back: nothing of the entry is read for the application
+    any more, and a waiting job that would bring a new value goes. What the application
+    has stays with it. KeyError when there is no such yes of theirs."""
+    from opstend.core.jobs import JobState
+
+    doc = rt.store.get(KIND, ident)
+    if not doc or doc["person"] != person or doc["state"] != AGREED:
+        raise KeyError(ident)
+    if not on(rt.store):
+        raise ValueError(
+            tr(
+                "The question before an application gets an entry is switched off for the "
+                "fleet, so there is nothing to take back here."
+            )
+        )
+    doc = {
+        **doc,
+        "state": DECLINED,
+        "how": "withdrawn",
+        "answered_at": datetime.now(UTC).isoformat(),
+        "answered_by": user,
+    }
+    await _put(rt, doc)
+    rt.audit.record(
+        user,
+        "subscription.agreement.withdraw",
+        f"workload/{doc['application']}",
+        detail={"service": doc["service"], "holder": f"person:{person}"},
+    )
+    holder = f"person:{person}"
+    for job in rt.engine.list(open_only=True):
+        if job.state not in (JobState.AWAITING_APPROVAL, JobState.SCHEDULED):
+            continue
+        if any(_brings(rt.store, s.params, doc, holder) for s in job.steps):
+            await rt.engine.withdraw(job.id, tr("The agreement for this entry was taken back."))
+    return doc
+
+
+def _brings(db: Store, params: dict[str, Any], doc: dict[str, Any], holder: str) -> bool:
+    """Whether a step would hand the application values of `holder`'s entry."""
+    if _application(db, str(params.get("workload"))) != doc["application"]:
+        return False
+    service = doc["service"]
+    # A first installation carries the values with the application it is about to make.
+    made = db.get("workload", str(params.get("workload"))) or {}
+    if made.get("state") == "draft" and (made.get("subscriptions") or {}).get(service) == holder:
+        return True
+    chosen = params.get("subscriptions") or {}
+    followed = (params.get("sources") or {}).get(service) or {}
+    return chosen.get(service) == holder or followed.get("holder") == holder
+
+
+def _taken_back(db: Store, doc: dict[str, Any]) -> bool:
+    """A yes that was taken back while the application still uses the entry: the person
+    sees it and may give it again at any time."""
+    holder = f"person:{doc['person']}"
+    return (
+        doc["state"] == DECLINED
+        and doc["how"] == "withdrawn"
+        and any(
+            (w.get("subscriptions") or {}).get(doc["service"]) == holder
+            for w in _live(db).get(doc["application"], [])
+        )
+    )
+
+
 def of(db: Store, person: str) -> list[dict[str, Any]]:
-    """The questions that wait for this person and what they agreed to."""
+    """The questions that wait for this person, what they agreed to and what they took
+    back."""
     return sorted(
-        (d for d in db.list(KIND) if d["person"] == person and d["state"] in (ASKED, AGREED)),
+        (
+            d
+            for d in db.list(KIND)
+            if d["person"] == person and (d["state"] in (ASKED, AGREED) or _taken_back(db, d))
+        ),
         key=lambda d: d["id"],
     )
 

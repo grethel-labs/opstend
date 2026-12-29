@@ -236,6 +236,31 @@ test("a person is asked before an application gets their entry, and answers", as
   await expect.poll(() => answers).toEqual([{ agree: true }]);
 });
 
+test("an agreement is taken back only after what stops working was said", async ({ page }) => {
+  const own = { ...mine(), agreements: [{ id: "demo:films:netflix", application: "films", name: "Films", service: "netflix", service_name: "Netflix", state: "agreed" as const, by_name: "", can_take_back: true, removable: true }] };
+  await mock(page, "viewer", { own });
+  const sent: unknown[] = [];
+  await page.route("**/api/subscriptions/agreements/*/withdraw", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ json: { job: null } }); });
+  await page.goto("/#/subscriptions/mine");
+  await page.getByRole("button", { name: "Take back", exact: true }).click();
+  await expect(page.getByTestId("sub-agreement-agreed")).toContainText("Films keeps the value it has and keeps running.");
+  await expect(page.getByTestId("sub-agreement-agreed")).toContainText("change it at its provider");
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Take back and remove the value" }).click();
+  await expect.poll(() => sent).toEqual([{ remove: true }]);
+});
+
+test("a yes that was taken back stays on the page and can be given again", async ({ page }) => {
+  const own = { ...mine(), agreements: [{ id: "demo:films:netflix", application: "films", name: "Films", service: "netflix", service_name: "Netflix", state: "declined" as const, by_name: "", answered_at: "2026-03-04T10:00:00+00:00" }] };
+  await mock(page, "viewer", { own });
+  const answers: unknown[] = [];
+  await page.route("**/api/subscriptions/agreements/*", (r) => { answers.push(r.request().postDataJSON()); return r.fulfill({ json: {} }); });
+  await page.goto("/#/subscriptions/mine");
+  await expect(page.getByTestId("sub-agreement-declined")).toContainText("Taken back on 2026-03-04. Films keeps the old value.");
+  await page.getByRole("button", { name: "Agree again" }).click();
+  await expect.poll(() => answers).toEqual([{ agree: true }]);
+});
+
 test("an account outside the Directory is told how to get subscriptions of its own", async ({ page }) => {
   await mock(page, "operator", { own: mine("") });
   await page.goto("/#/subscriptions/mine");
@@ -266,4 +291,14 @@ test("the navigation: Subscriptions under Care for administrators, My subscripti
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("My subscriptions");
   await expect(nav.getByRole("link", { name: "My subscriptions" })).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link", { name: "My API keys" })).not.toHaveAttribute("aria-current", "page");
+});
+
+test("an application that guesses its clone address offers the right one", async ({ page }) => {
+  await page.route("**/api/workloads/media-library", async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: { ...(await res.json()), clone_address: { address: "192.0.2.10", port: "2222" } } }); });
+  const sent: unknown[] = [];
+  await page.route("**/api/workloads/media-library/settings", (r) => { sent.push(r.request().postDataJSON()); return r.fulfill({ status: 409, json: { detail: "not in the demo" } }); });
+  await page.goto("/#/apps/media-library");
+  await expect(page.getByTestId("app-clone-address")).toContainText("SSH answers at 192.0.2.10:2222.");
+  await page.getByRole("button", { name: "Set this address" }).click();
+  await expect.poll(() => sent).toEqual([{ settings: { address: "192.0.2.10", port: "2222" } }]);
 });

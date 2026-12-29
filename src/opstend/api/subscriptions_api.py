@@ -11,6 +11,7 @@ subscriptions* shows that person which applications do.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
@@ -23,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from opstend import openbao, person_binding
 from opstend.ai_tools import bridge
 from opstend.api.auth import Role, Session
+from opstend.core.jobs import JobError
 from opstend.i18n import tr
 from opstend.subscriptions import changes, services, store, vault
 from opstend.subscriptions.vault import job as vault_job
@@ -33,6 +35,7 @@ from opstend.workloads import agreements, configure
 if TYPE_CHECKING:
     from opstend.runtime import Runtime
 
+log = logging.getLogger(__name__)
 ORDER = ("vault-person", "vault-household", "openbao-person", "openbao-household")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 MODEL_PAUSE = 60.0  # seconds between two reads a model asks for
@@ -61,6 +64,10 @@ class Fields(BaseModel):
 class Reveal(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: str = Field(max_length=40, description="The field to show")
+
+
+class Withdraw(BaseModel):
+    remove: bool = False
 
 
 class Answer(BaseModel):
@@ -272,7 +279,13 @@ def routes(
             **{k: doc[k] for k in ("id", "application", "name", "service", "state", "by_name",
                                    "asked_at", "answered_at", "how")},
             "service_name": service.name if service else doc["service"],
+            "can_take_back": doc["state"] == agreements.AGREED and agreements.on(rt.store),
+            "removable": bool(removable(doc)),
         }  # fmt: skip
+
+    def removable(doc: dict[str, Any]) -> list[str]:
+        holder = f"person:{doc['person']}"
+        return configure.removable(rt, doc["application"], doc["service"], holder)
 
     @app.post("/api/subscriptions/agreements/{ident}", tags=["Subscriptions"])
     async def answer_agreement(
@@ -288,6 +301,64 @@ def routes(
         except KeyError as exc:
             raise HTTPException(404, tr("There is no such question for you.")) from exc
         return asked(doc)
+
+    @app.post("/api/subscriptions/agreements/{ident}/withdraw", tags=["Subscriptions"])
+    async def withdraw_agreement(
+        ident: str, body: Withdraw, request: Request, s: Session = Depends(person)
+    ) -> dict[str, Any]:
+        """Take your yes back: no new value of your entry reaches the application. With
+        `remove`, also a job that empties the setting, where it may be empty; `job_failed`
+        says that it could not be made (see `remove-value`)."""
+        who = me(s).removeprefix("person:")
+        if s.ai or bridge.SESSION in request.scope:
+            raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
+        try:
+            doc = await agreements.withdraw(rt, ident, who, s.user)
+        except KeyError as exc:
+            raise HTTPException(404, tr("There is no such question for you.")) from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        job, failed = None, False
+        try:
+            if body.remove and (names := removable(doc)):
+                job = await removal(doc, names, s.user)
+        except Exception:  # the yes is taken back whatever becomes of the job
+            log.warning("no job to remove the value of %s", doc["id"], exc_info=True)
+            failed = True
+        return {**asked(doc), "job": job, "job_failed": failed}
+
+    async def removal(doc: dict[str, Any], names: list[str], user: str) -> str:
+        """The job that empties these settings; one that already waits is not made twice."""
+        for waiting in rt.engine.list(open_only=True):
+            if waiting.target == f"workload/{doc['application']}" and any(
+                step.params.get("withdrawn") == doc["person"]
+                and doc["service"] in step.params.get("subscriptions", {})
+                for step in waiting.steps
+            ):
+                return str(waiting.id)
+        return await configure.take_value_out(
+            rt, doc["application"], doc["service"], names, doc["person"], user
+        )
+
+    @app.post("/api/subscriptions/agreements/{ident}/remove-value", tags=["Subscriptions"])
+    async def remove_value(
+        ident: str, request: Request, s: Session = Depends(person)
+    ) -> dict[str, Any]:
+        """After your yes was taken back: the job that empties the setting of the
+        application that still holds the value. Says why when it cannot be made."""
+        who = me(s).removeprefix("person:")
+        if s.ai or bridge.SESSION in request.scope:
+            raise HTTPException(403, tr("Only you can answer this, on the page Subscriptions."))
+        doc = rt.store.get(agreements.KIND, ident)
+        if not doc or doc["person"] != who or doc["how"] != "withdrawn":
+            raise HTTPException(404, tr("There is no such question for you."))
+        if not (names := removable(doc)):
+            raise HTTPException(409, tr("This application has no value left that can be removed."))
+        try:
+            job = await removal(doc, names, s.user)
+        except JobError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {**asked(doc), "job": job}
 
     @app.put("/api/subscriptions/household/{service}", tags=["Subscriptions"])
     async def put_household(

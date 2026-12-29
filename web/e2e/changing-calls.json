@@ -148,6 +148,8 @@
       "POST /api/storage/locations/{}/sign-in",
       "POST /api/subscriptions/{}/{}/reveal",
       "POST /api/subscriptions/agreements/{}",
+      "POST /api/subscriptions/agreements/{}/remove-value",
+      "POST /api/subscriptions/agreements/{}/withdraw",
       "POST /api/tokens",
       "POST /api/users",
       "POST /api/users/{}/remove",

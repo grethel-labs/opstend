@@ -7,6 +7,7 @@ import pytest
 
 from appbao import in_use
 from opstend import notify
+from opstend.core.jobs import Job, JobError, Step
 from opstend.subscriptions import changes, lookup
 from opstend.workloads import agreements, configure
 from test_subscribed import client, found, install, media  # noqa: F401
@@ -200,3 +201,188 @@ def test_a_sandbox_shares_the_yes_of_its_application_and_ends_it_with_it(anna):
     c.portal.call(agreements.settle, c.rt)
     assert asked(c) == []
     assert install(c, subscriptions={"tmdb": "person:anna"}).status_code == 409
+
+
+def using(c, holder):
+    """The application in operation takes its key from this entry."""
+    w = c.rt.store.get("workload", "media-library")
+    c.rt.store.put("workload", w["id"], {**w, "subscriptions": {"tmdb": holder}})
+
+
+def test_a_yes_can_be_taken_back_and_nothing_new_is_read_after_it(anna):
+    c, reads = anna
+    bind(c)
+    say(c, True)
+    waiting = bind(c).json()["id"]
+    using(c, "person:anna")
+    (doc,) = asked(c)
+    before = media(c).model_dump()
+    with pytest.raises(KeyError):  # nobody takes back another person's yes
+        c.portal.call(agreements.withdraw, c.rt, doc["id"], "carl", "carl")
+    done = c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert (done["state"], done["how"]) == ("declined", "withdrawn")
+    args = ("media-library", media(c).adapter, "tmdb", "person:anna")
+    assert not agreements.allowed(c.rt.store, *args)
+    assert c.rt.engine.get(waiting).state == "cancelled"  # it would have brought the value
+    reads.clear()
+    assert c.portal.call(configure.follow_source, c.rt, "media-library", "system", "test") is None
+    assert reads == [] and media(c).model_dump() == before  # it keeps what it has
+    with pytest.raises(KeyError):
+        c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+
+
+def test_a_job_that_would_bring_a_new_value_goes_with_the_yes(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    (doc,) = asked(c)
+    taken = {"workload": "media-library", "settings": {}, "secrets": {},
+             "sources": {"tmdb": {"holder": "person:demo", "found_in": "openbao"}}}  # fmt: skip
+    step = Step(action="workload.configure", params=taken)
+    new = Job(title="new value", category="deploy", target="workload/media-library",
+              steps=[step], requested_by="system")  # fmt: skip
+    job = c.portal.call(c.rt.engine.preview, new)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 200, r.text
+    assert c.rt.engine.get(job.id).state == "cancelled"
+    assert r.json()["job"] is None
+
+
+def test_taking_the_value_out_of_the_application_is_a_job_a_person_approves(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    (mine,) = c.get("/api/subscriptions/mine").json()["agreements"]
+    assert mine["removable"] and mine["can_take_back"]
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    job = c.rt.engine.get(r.json()["job"])
+    assert job.state == "awaiting_approval"
+    params = job.steps[0].params
+    assert params["removed"] == ["tmdb_key"] and params["settings"] == {"tmdb_key": ""}
+    assert params["subscriptions"] == {"tmdb": "typed"}
+    title = str(job.title)
+    assert "because demo took back their yes" in title and "does not hold it" not in title
+    assert "The Movie Database (TMDB)" in title and "tmdb," not in title
+    why = str(job.reason)
+    assert why.startswith("demo took back their yes")
+    assert "no longer has the value" in why and "The Movie Database (TMDB)" in why
+    # Until the job ran, the application still has the value, and the page says so.
+    (left,) = c.get("/api/subscriptions/mine").json()["agreements"]
+    assert (left["state"], left["how"]) == ("declined", "withdrawn")
+
+
+def test_the_question_switched_off_leaves_nothing_to_take_back(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    (doc,) = asked(c)
+    c.rt.store.set_meta(agreements.SWITCH, "no")
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 409
+
+
+def test_a_first_installation_that_waits_goes_with_the_yes(anna):
+    c, _ = anna
+    assert install(c, subscriptions={"tmdb": "person:anna"}).status_code == 409
+    say(c, True)
+    job = install(c, subscriptions={"tmdb": "person:anna"}).json()["id"]
+    assert c.rt.engine.get(job).state == "awaiting_approval"
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert c.rt.engine.get(job).state == "cancelled"
+
+
+def test_a_yes_taken_back_can_be_given_again_while_the_application_uses_the_entry(anna):
+    c, _ = anna
+    bind(c)
+    say(c, True)
+    using(c, "person:anna")
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    (shown,) = agreements.of(c.rt.store, "anna")
+    assert shown["how"] == "withdrawn"
+    with pytest.raises(KeyError):  # only a yes: a second no changes nothing
+        c.portal.call(agreements.answer, c.rt, doc["id"], "anna", "anna", False)
+    assert bind(c).status_code == 409  # others still wait out the seven days
+    c.portal.call(agreements.answer, c.rt, doc["id"], "anna", "anna", True)
+    assert agreements.allowed(c.rt.store, "media-library", media(c).adapter, "tmdb", "person:anna")
+
+
+def test_a_yes_taken_back_is_no_longer_shown_once_the_entry_is_not_used(anna):
+    c, _ = anna
+    bind(c)
+    say(c, True)
+    (doc,) = asked(c)
+    c.portal.call(agreements.withdraw, c.rt, doc["id"], "anna", "anna")
+    assert agreements.of(c.rt.store, "anna") == []
+
+
+def test_the_yes_is_gone_even_when_the_job_that_removes_the_value_is_not_made(anna, monkeypatch):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+
+    async def refused(*args, **kwargs):
+        raise JobError("The application is busy.")
+
+    monkeypatch.setattr(configure, "take_value_out", refused)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] is None and r.json()["job_failed"] is True
+    assert asked(c)[0]["state"] == "declined"
+
+
+def test_an_unexpected_failure_of_that_job_is_not_shown_to_the_page(anna, monkeypatch):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+
+    async def broken(*args, **kwargs):
+        raise ValueError("/var/lib/opstend/state.db: internal detail")
+
+    monkeypatch.setattr(configure, "take_value_out", broken)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={"remove": True})
+    assert r.status_code == 200, r.text
+    assert r.json()["job"] is None
+    assert r.json()["job_failed"] is True
+    assert "internal detail" not in r.text
+
+
+def taken_back_in_use(c) -> str:
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/withdraw", json={})
+    assert r.status_code == 200, r.text
+    return f"/api/subscriptions/agreements/{doc['id']}/remove-value"
+
+
+def test_the_value_can_still_be_removed_after_the_yes_is_taken_back(anna):
+    c, _ = anna
+    url = taken_back_in_use(c)
+    r = c.post(url)
+    assert r.status_code == 200, r.text
+    assert c.rt.engine.get(r.json()["job"]).state == "awaiting_approval"
+    assert c.post(url).json()["job"] == r.json()["job"], "not a second job beside a waiting one"
+
+
+def test_why_the_removal_job_is_refused_is_said_on_the_second_try(anna, monkeypatch):
+    c, _ = anna
+    url = taken_back_in_use(c)
+
+    async def refused(*args, **kwargs):
+        raise JobError("The application is busy.")
+
+    monkeypatch.setattr(configure, "take_value_out", refused)
+    r = c.post(url)
+    assert (r.status_code, r.json()["detail"]) == (409, "The application is busy.")
+
+
+def test_only_a_withdrawn_yes_has_a_value_to_remove(anna):
+    c, _ = anna
+    bind(c, "person:demo")
+    using(c, "person:demo")
+    (doc,) = asked(c)
+    r = c.post(f"/api/subscriptions/agreements/{doc['id']}/remove-value")
+    assert r.status_code == 404, "the yes still holds"
