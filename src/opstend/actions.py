@@ -294,6 +294,7 @@ WITH_JOB = frozenset(
         "workload.update",
         "workload.configure",
         "workload.verify_backup",
+        "workload.offsite_push",  # says when the location does not answer
         "workload.egress",
         "host.app_firewall",
     }
