@@ -262,3 +262,66 @@ async def test_the_copy_saved_before_a_restore_may_set_the_repository_aside(monk
     assert store.get("backup", result["safety_backup"])["state"] == "complete"
     assert store.get("workload", "notes")["state"] == "running"
     assert [s.name for s in set_aside.told(store)] == [NAME] and len(audited) >= 1
+
+
+async def test_a_refused_fresh_start_is_kept_in_mind_until_a_person_checked(monkeypatch):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    features(store, "node-b", set_aside.FEATURE, set_aside.ALLOWS)
+    asked: list[str] = []
+    refusing = True
+
+    async def kept(_runner, op, _key, **_fields):
+        asked.append(op)
+        if op == "disk_checked":
+            return {"ok": True}
+        if op == "commit" and refusing:
+            raise backups.DiskSuspect("damaged again")
+        return {"snapshot": "ab12" * 16}
+
+    monkeypatch.setattr(backups, "store_call", kept)
+    with pytest.raises(RuntimeError):
+        await ops.backup("notes")
+    assert set_aside.suspected(store, "notes", "node-b")
+    [shown] = set_aside.suspects(store)
+    assert "Notes" in shown.title and "disk" in shown.detail
+
+    refusing = False
+    done = await ops.disk_checked("notes", "node-b")
+
+    assert asked.index("disk_checked") < len(asked) - 1 - asked[::-1].index("commit")
+    assert done["backup"] and set_aside.suspects(store) == []
+
+
+async def test_the_disk_is_not_declared_checked_where_nothing_was_refused_or_too_old():
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    with pytest.raises(RuntimeError, match="nothing"):
+        await ops.disk_checked("notes", "node-b")
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+    features(store, "node-b", set_aside.FEATURE)
+    with pytest.raises(RuntimeError, match="older version"):
+        await ops.disk_checked("notes", "node-b")
+    assert set_aside.suspected(store, "notes", "node-b")
+
+
+def test_this_version_can_be_told_that_the_disk_was_checked():
+    from opstend import runtime
+
+    assert set_aside.ALLOWS in runtime.FEATURES
+    assert "workload.disk_checked" in actions.ADMIN_ONLY
+    assert "workload.disk_checked" in actions.OWN_ENDPOINT
+
+
+async def test_a_backup_stored_for_an_application_that_stays_down_ends_the_doubt(monkeypatch):
+    store, _record, ops, _keeper, _audited = await lab_with_two()
+    keeping(monkeypatch, lambda op, _f: {"snapshot": "ab12" * 16} if op == "commit" else {})
+
+    async def stays_down(*_a):
+        return ["notes-db"]
+
+    monkeypatch.setattr(backups, "_not_up", stays_down)
+    await set_aside.suspect(ops.write, store, "notes", "node-b")
+
+    with pytest.raises(backups.NotUp):
+        await ops.backup("notes")
+
+    assert not set_aside.suspected(store, "notes", "node-b")

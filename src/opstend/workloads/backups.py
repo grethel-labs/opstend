@@ -180,6 +180,10 @@ _NO_FRESH_START = re.compile(r"damaged-(again|no-room)\b")
 _ASIDE_GONE = re.compile(r"data-gone-aside: ")
 
 
+class DiskSuspect(RuntimeError):
+    """The keeping host refused a fresh repository: the last damage was so recent."""
+
+
 async def store_call(
     runner: Runner, op: str, key: str, *, waits: bool = False, **fields: Any
 ) -> dict[str, Any]:
@@ -227,7 +231,7 @@ async def store_call(
                     reason=found,
                 )
             )
-            raise RuntimeError(why)
+            raise (DiskSuspect if refused[1] == "again" else RuntimeError)(why)
         said = result.stderr or ""
         # The keeping host says so itself; one of an earlier version only shows restic's words.
         if op == "open" and (aside := _ASIDE_GONE.search(said)):

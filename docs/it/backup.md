@@ -97,6 +97,10 @@ conserva i backup su un'altra macchina o in un luogo di archiviazione. Un host c
 ancora una versione precedente di OpsTend non controlla in questo modo; finché non è
 aggiornato, OpsTend non vi rimuove da sé nulla di vecchio e lo dice.
 
+Se hai controllato o riparato il disco, il cavo o la memoria, premi nella pagina
+dell'applicazione **Ho controllato il disco: inizia un nuovo repository** e approva il lavoro:
+si inizia un nuovo repository, quello danneggiato resta e l'applicazione viene salvata subito.
+
 **Niente di vecchio viene rimosso finché un repository non supera il controllo.** Prima che
 OpsTend rimuova da sé vecchi backup, sull'host che li conserva o in un luogo di
 archiviazione, restic controlla il repository: la sua struttura e che i dati ci siano,

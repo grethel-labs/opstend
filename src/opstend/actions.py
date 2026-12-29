@@ -177,6 +177,7 @@ BACKUP_ACTIONS = (
     "workload.restore",
     "workload.delete_backup",
     "workload.delete_set_aside",
+    "workload.disk_checked",
     "workload.update",
     "workload.configure",
     "workload.egress",
@@ -475,6 +476,7 @@ OWN_ENDPOINT = frozenset(
         "workload.egress",
         "workload.delete_backup",
         "workload.delete_set_aside",
+        "workload.disk_checked",
         "workload.deploy",
         "workload.first_start",
         "workload.move",
@@ -542,6 +544,7 @@ ADMIN_ONLY = frozenset(
         "storage.start_new",
         "vpn.access",
         "vpn.move",
+        "workload.disk_checked",  # a person says so, and only an administrator
         "web.authority",  # POST /api/web-certificate/authority
         "vulnerability_data.connect",
         "vulnerability_data.https",
@@ -2239,6 +2242,16 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
         ),
         "workload.offsite_fetch": (Category.DEPLOY, lambda p: _fetch_said(store, p, w(p))),
         "workload.delete_backup": (Category.BACKUP, lambda p: _delete_backup_said(store, p, w(p))),
+        "workload.disk_checked": (
+            Category.BACKUP,
+            lambda p: tr(
+                "I checked the disk of {machine}: start a new repository for the backups of "
+                "{workload} there, keep the damaged one, and back up now (the application "
+                "stops for a moment)",
+                machine=_name(store, "node", p["node"]),
+                workload=w(p),
+            ),
+        ),
         "workload.delete_set_aside": (
             Category.BACKUP,
             lambda p: _delete_set_aside_said(store, p, w(p)),
@@ -3240,6 +3253,7 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
     },
     "workload.delete_backup": _backup_facts,
     # What was set aside as it was previewed: which backups go with it.
+    "workload.disk_checked": lambda p, s: set_aside.suspected(s, p["workload"], p["node"]),
     "workload.delete_set_aside": lambda p, s: set_aside.entry(
         s, p["workload"], p["node"], p["aside"]
     ),
@@ -5672,6 +5686,8 @@ class LiveBackend:
             )
         if action == "workload.delete_set_aside":
             return dict(await ops.delete_set_aside(p["workload"], p["node"], p["aside"]))
+        if action == "workload.disk_checked":
+            return dict(await ops.disk_checked(p["workload"], p["node"]))
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update":

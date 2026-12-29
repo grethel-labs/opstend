@@ -477,6 +477,8 @@ class BackupOps:
             if record.state != "complete":  # else only the look at the start broke off
                 record.state, record.error = "failed", _reason(exc)
             await self.save(record)
+            if isinstance(exc, backups.DiskSuspect):
+                await set_aside.suspect(self.write, self.store, w.id, storage.node_id)
             raise
         finally:
             await self._state(w.id, after, w.message)
@@ -484,6 +486,8 @@ class BackupOps:
         if not_up is not None:
             await self._say_down(w, not_up)
         if record.state == "complete":
+            # The repository took it, whether or not the application came up again.
+            await set_aside.suspect(self.write, self.store, w.id, storage.node_id, still=False)
             await self.tidy(w, storage, key, found)
             await self.prune(w)
         if not_up is not None:
@@ -688,6 +692,31 @@ class BackupOps:
             await thinning.note(self.write, self.store, "", workload_id, why)
         elif said.get("kind") == "outdated":
             await thinning.note(self.write, self.store, "", workload_id, None)
+
+    async def disk_checked(self, workload_id: str, node_id: str) -> dict[str, Any]:
+        """A person checked the disk of a keeping host that refused a fresh repository:
+        it may start one again, and the application is backed up into it at once."""
+        if not set_aside.suspected(self.store, workload_id, node_id):
+            raise RuntimeError(tr("There is nothing to say here: no fresh repository was refused."))
+        doc = self.store.get("node", node_id) or {}
+        if set_aside.ALLOWS not in (doc.get("features") or []):
+            raise RuntimeError(
+                tr(
+                    "{node} runs an older version of OpsTend. Update it first.",
+                    node=doc.get("name") or node_id,
+                )
+            )
+        node = Node.model_validate(doc)
+        if node.state != NodeState.HEALTHY or not node.host_id:
+            raise RuntimeError(
+                tr("{node}, which keeps this backup, is not reachable.", node=doc.get("name"))
+            )
+        key = await self.key(workload_id, create=True)
+        runner = self.side(node.host_id)[0].runner
+        await backups.store_call(runner, "disk_checked", key, workload=workload_id)
+        await set_aside.suspect(self.write, self.store, workload_id, node_id, still=False)
+        record = await self.backup(workload_id)
+        return {"backup": record.id}
 
     async def delete_set_aside(self, workload_id: str, node_id: str, name: str) -> dict[str, Any]:
         """A person removes a damaged repository that was kept aside, and with it the

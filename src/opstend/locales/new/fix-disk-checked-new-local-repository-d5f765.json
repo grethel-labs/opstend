@@ -1,0 +1,38 @@
+{
+ "I checked the disk of {machine}: start a new repository for the backups of {workload} there, keep the damaged one, and back up now (the application stops for a moment)": {
+  "de": "Ich habe die Platte von {machine} geprüft: dort ein neues Repository für die Backups von {workload} beginnen, das beschädigte behalten und jetzt sichern (die Anwendung hält kurz an)",
+  "es": "He revisado el disco de {machine}: empezar allí un repositorio nuevo para las copias de {workload}, conservar el dañado y hacer una copia ahora (la aplicación se detiene un momento)",
+  "fr": "J'ai vérifié le disque de {machine} : y commencer un nouveau dépôt pour les sauvegardes de {workload}, garder l'endommagé et sauvegarder maintenant (l'application s'arrête un instant)",
+  "it": "Ho controllato il disco di {machine}: iniziare lì un nuovo repository per i backup di {workload}, tenere quello danneggiato e fare un backup ora (l'applicazione si ferma un momento)"
+ },
+ "I checked the disk: start a new repository": {
+  "de": "Ich habe die Platte geprüft: neues Repository beginnen",
+  "es": "He revisado el disco: empezar un repositorio nuevo",
+  "fr": "J'ai vérifié le disque : commencer un nouveau dépôt",
+  "it": "Ho controllato il disco: inizia un nuovo repository"
+ },
+ "The repository of its backups was damaged twice within 30 days, so the disk of {machine} is probably failing and OpsTend does not start another one by itself. If you checked or repaired the disk, its cable or its memory, say so: a fresh repository is then started and the damaged one is kept.": {
+  "de": "Das Repository seiner Backups war zweimal innerhalb von 30 Tagen beschädigt. Die Platte von {machine} ist wahrscheinlich defekt, und OpsTend beginnt von sich aus kein weiteres. Wenn du Platte, Kabel oder Arbeitsspeicher geprüft oder repariert hast, sag es: dann wird ein neues Repository begonnen und das beschädigte behalten.",
+  "es": "El repositorio de sus copias se dañó dos veces en 30 días, así que el disco de {machine} probablemente está fallando y OpsTend no empieza otro por su cuenta. Si has revisado o reparado el disco, su cable o la memoria, dilo: entonces se empieza un repositorio nuevo y se conserva el dañado.",
+  "fr": "Le dépôt de ses sauvegardes a été endommagé deux fois en 30 jours : le disque de {machine} est probablement défaillant et OpsTend n'en commence pas un autre de lui-même. Si vous avez vérifié ou réparé le disque, son câble ou la mémoire, dites-le : un nouveau dépôt est alors commencé et l'endommagé est conservé.",
+  "it": "Il repository dei suoi backup si è danneggiato due volte in 30 giorni: il disco di {machine} è probabilmente guasto e OpsTend non ne inizia un altro da solo. Se hai controllato o riparato il disco, il cavo o la memoria, dillo: allora si inizia un nuovo repository e quello danneggiato resta."
+ },
+ "There is nothing to say here: no fresh repository was refused.": {
+  "de": "Hier gibt es nichts zu bestätigen: es wurde kein neues Repository verweigert.",
+  "es": "Aquí no hay nada que confirmar: no se ha rechazado ningún repositorio nuevo.",
+  "fr": "Il n'y a rien à confirmer ici : aucun nouveau dépôt n'a été refusé.",
+  "it": "Qui non c'è nulla da confermare: non è stato rifiutato nessun nuovo repository."
+ },
+ "{name} is not backed up on {machine} until its disk is checked": {
+  "de": "{name} wird auf {machine} nicht gesichert, bis die Platte dort geprüft ist",
+  "es": "{name} no se copia en {machine} hasta que se revise su disco",
+  "fr": "{name} n'est pas sauvegardé sur {machine} tant que son disque n'est pas vérifié",
+  "it": "{name} non viene salvato su {machine} finché il disco non è controllato"
+ },
+ "{node} runs an older version of OpsTend. Update it first.": {
+  "de": "{node} läuft mit einer älteren Version von OpsTend. Aktualisiere den Knoten zuerst.",
+  "es": "{node} usa una versión anterior de OpsTend. Actualízalo primero.",
+  "fr": "{node} utilise une ancienne version d'OpsTend. Mettez-le d'abord à jour.",
+  "it": "{node} usa una versione precedente di OpsTend. Aggiornalo prima."
+ }
+}

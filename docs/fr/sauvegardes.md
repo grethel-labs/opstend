@@ -105,6 +105,11 @@ gardez les sauvegardes sur une autre machine ou dans un emplacement de stockage.
 exécute encore une version plus ancienne d'OpsTend ne vérifie pas de cette façon ; tant qu'il
 n'est pas à jour, OpsTend n'y supprime rien d'ancien de lui-même et le dit.
 
+Si vous avez vérifié ou réparé le disque, son câble ou la mémoire, choisissez sur la page de
+l'application **J'ai vérifié le disque : commencer un nouveau dépôt** et approuvez la tâche :
+un nouveau dépôt est commencé, l'endommagé est conservé et l'application est sauvegardée
+aussitôt.
+
 **Rien d'ancien n'est supprimé tant qu'un dépôt ne passe pas la vérification.** Avant
 qu'OpsTend supprime de lui-même d'anciennes sauvegardes, sur l'hôte qui les garde ou dans un
 emplacement de stockage, restic vérifie le dépôt : sa structure et la présence des données,

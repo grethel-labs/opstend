@@ -150,7 +150,8 @@ class WorkloadAction(BaseModel):
     backups: bool = True
     hours: int = Field(default=4, ge=1, le=72)
     backup: str | None = Field(default=None, max_length=32)  # restore, verify, delete
-    # delete_set_aside: the damaged repository kept aside, and the node that keeps it
+    # delete_set_aside: the damaged repository kept aside, and the node that keeps it;
+    # disk_checked: that node alone
     aside: str | None = Field(default=None, max_length=64)
     node: str | None = Field(default=None, max_length=64)
     # restore of OpenBao: which access data younger than the backup is written back
@@ -1898,6 +1899,7 @@ def routes(
             ],
             # Damaged repositories kept aside on a keeping host (workloads.set_aside).
             "aside": [s.shown() for s in set_aside.told(rt.store) if s.application == w.id],
+            "suspects": [s.shown() for s in set_aside.suspects(rt.store) if s.application == w.id],
             "backups": [
                 {
                     **{k: v for k, v in dump(b).items() if k not in ("workload", "sandbox")},
@@ -2489,6 +2491,13 @@ def routes(
                 [Step(action="workload.backup", params={"workload": w.id, "kind": "manual"})],
                 s.user,
                 reason=await live().room_preview(w.id) if live else "",
+            )
+        if body.action == "disk_checked":
+            if not set_aside.suspected(rt.store, w.id, body.node or ""):
+                raise HTTPException(409, tr("There is nothing to say here: no fresh repository was refused."))  # fmt: skip
+            checked = {"workload": w.id, "node": body.node}
+            return await job(
+                "", target, [Step(action="workload.disk_checked", params=checked)], s.user
             )
         if body.action == "delete_set_aside":
             if not set_aside.entry(rt.store, w.id, body.node or "", body.aside or ""):

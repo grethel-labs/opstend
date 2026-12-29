@@ -371,3 +371,18 @@ def test_a_check_that_cannot_be_made_sets_nothing_aside_and_is_said(root):  # no
 
     assert not aside()
     assert snapshots_of(NEWER) == []
+
+
+def test_a_person_who_checked_the_disk_lets_a_fresh_repository_start(root):  # noqa: F811
+    damaged_once(root)
+    made(THIRD, b"c")
+    before = packs()
+    made(OLDER[::-1], os.urandom(900_000))
+    lose_the_newest_data(before)
+    with pytest.raises(backup_store.StoreError, match="damaged-again"):
+        made(NEWER[::-1], b"e")
+
+    assert ask("disk_checked") == {"ok": True}
+    made(THIRD[::-1], b"f")
+
+    assert len(aside()) == 2, "the damaged one is kept, not removed"

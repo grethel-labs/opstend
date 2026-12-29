@@ -100,6 +100,10 @@ otra máquina o en un lugar de almacenamiento. Un host que todavía ejecuta una 
 de OpsTend no comprueba de este modo; hasta que se actualice, OpsTend no elimina allí nada
 antiguo por sí mismo y lo dice.
 
+Si has revisado o reparado el disco, su cable o la memoria, pulsa en la página de la
+aplicación **He revisado el disco: empezar un repositorio nuevo** y aprueba el trabajo: se
+empieza un repositorio nuevo, el dañado se conserva y la aplicación se copia enseguida.
+
 **No se elimina nada antiguo mientras un repositorio no supere la comprobación.** Antes de
 que OpsTend elimine por sí mismo copias antiguas, en el host que las guarda o en un lugar de
 almacenamiento, restic comprueba el repositorio: su estructura y que los datos estén, sin
