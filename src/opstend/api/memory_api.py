@@ -120,4 +120,5 @@ def routes(app: FastAPI, rt: Runtime, viewer: Callable[..., Any]) -> None:
         )
         events = memory_events.named(rt.store, host_id, facts["events"])
         facts = {**facts, "events": events, "found": compared(facts.get("found"), fleet)}
-        return classes.view(facts, fleet)
+        # None: the order there was set before there was a ceiling.
+        return {**classes.view(facts, fleet), "ceiling_mb": (switched or {}).get("ceiling_mb")}

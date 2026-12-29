@@ -3,7 +3,7 @@
 // nothing on the machine is changed. Names in it are chosen by others and shown as text.
 import { useState } from "react";
 import { api, type Job } from "../api";
-import { Button, List, Section, Switch, Table, Text } from "../elements";
+import { Button, Field, List, Section, Switch, Table, Text } from "../elements";
 import { gb, useCan, useData, useLang, useT, useTn, when } from "../lib";
 import { useJobFlow } from "./jobFlow";
 import "./hostmemory.css";
@@ -38,7 +38,7 @@ type Found = {
   about?: { soft: number; hard: number; soft_mb: number; hard_mb: number };
 };
 type Held = { kind: string; id: string; name: string; mb: number; grew_mb: number | null; minutes: number | null };
-type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean; held?: Held[] };
+type Event = { at: number; pid: number; name: string; rss_mb: number; limit: boolean; ceiling?: boolean; held?: Held[] };
 export type Memory =
   | { known: false; reason: string }
   | {
@@ -47,7 +47,7 @@ export type Memory =
       parts: { key: Class | "gtt" | "unassigned" | "free"; mb: number }[] | null;
       rows: Row[]; left_out: { groups: number; rss_mb: number };
       guard: { earlyoom: boolean; oomd: boolean }; events: Event[] | null;
-      would: (Row & { share_pct: number })[] | null; found: Found | null;
+      would: (Row & { share_pct: number })[] | null; found: Found | null; ceiling_mb?: number | null;
     };
 
 /** So many rows stand open. */
@@ -65,6 +65,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
   const [left, setLeft] = useState<Set<string>>(new Set());
   const [extra, setExtra] = useState(false);
   const [without, setWithout] = useState(false);
+  const [ceiling, setCeiling] = useState("");
   const canAct = useCan("operator");
   const flow = useJobFlow();
   if (!data) return null;
@@ -107,6 +108,12 @@ export function HostMemory({ hostId }: { hostId: string }) {
     flow.start(() => api.post<Job>("/api/jobs", { title, target: hostId, steps: [{ action: "host.memory_guard", params: {
       host: hostId, on, early: true, soft_mb: data.found?.about?.soft_mb, hard_mb: data.found?.about?.hard_mb,
     } }] }));
+  // Empty: OpsTend's own value (-1). 0: no shared ceiling.
+  const typed = ceiling.trim().replace(",", ".");
+  const ceilingMb = typed === "" ? -1 : Math.round(Number(typed) * 1024);
+  const changeCeiling = () => flow.start(() => api.post<Job>("/api/jobs", { title: t("Change the memory ceiling for throwaway work"), target: hostId, steps: [{ action: "host.memory_guard", params: {
+    host: hostId, on: true, ceiling_mb: ceilingMb,
+  } }] }));
   const holder = (h: Held) => {
     const group = `${h.name || `${h.kind} ${h.id}`} ${gb(h.mb)}`;
     return (h.grew_mb ?? 0) >= 512 ? tn("{group} (+{grown} in {minutes} minute)", "{group} (+{grown} in {minutes} minutes)", h.minutes!, { group, grown: gb(h.grew_mb!), minutes: h.minutes! }) : group;
@@ -222,6 +229,20 @@ export function HostMemory({ hostId }: { hostId: string }) {
             )}
           </div>
         )}
+        {set && (
+          <span className="muted small">
+            {data.ceiling_mb
+              ? t("Builds, checks of images and trial copies get {gb} GB together at most.", { gb: (data.ceiling_mb / 1024).toLocaleString(lang, { maximumFractionDigits: 1 }) })
+              : t("Builds, checks of images and trial copies have no memory ceiling together.")}
+          </span>
+        )}
+        {canAct && set && data.found?.can && !taken && (
+          <div>
+            <Field id="host/memory/ceiling" name={t("Ceiling for throwaway work (GB)")} inputMode="decimal" value={ceiling} onChange={setCeiling}
+              help={t("Empty: a quarter of the memory, at least 8 GB and at most half. 0: no ceiling.")} />
+            <Button id="host/memory/ceiling/set" name={t("Change the ceiling")} effect="change" disabled={(Number.isNaN(ceilingMb) || ceilingMb < -1) && t("That is not a number of GB.")} onPress={changeCeiling} />
+          </div>
+        )}
         {flow.dialog}
       </div>
       <Table
@@ -313,7 +334,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
           {(e) => (
             <div className="item small wide-line">
               <div className="row between"><b>{e.name || t("A process that is not known")}</b><span className="muted">{when(new Date(e.at * 1000).toISOString(), lang)}</span></div>
-              {e.rss_mb > 0 && <span className="muted">{e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>}
+              {e.rss_mb > 0 && <span className="muted">{e.ceiling ? t("{size}, at the shared ceiling for throwaway work", { size: gb(e.rss_mb) }) : e.limit ? t("{size}, at its own memory limit", { size: gb(e.rss_mb) }) : t("{size}, the whole machine was out of memory", { size: gb(e.rss_mb) })}</span>}
               {!e.limit && <span className="muted">{e.held?.length ? t("Most memory before it: {list}", { list: e.held.map(holder).join(", ") }) : t("What held the memory before it is not known.")}</span>}
             </div>
           )}

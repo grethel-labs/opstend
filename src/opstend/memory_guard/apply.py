@@ -13,7 +13,8 @@ By hand, without OpsTend:
     /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
     rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \\
       /etc/systemd/system/opstend-memory-rank.{service,timer} \\
-      /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+      /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf \\
+      /etc/systemd/system/opstend-throwaway.slice
     systemctl daemon-reload
 """
 
@@ -29,13 +30,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from opstend.memory_guard import early, inspect, order, rank, takeover_apply
+from opstend.memory_guard import early, inspect, order, rank, takeover_apply, throwaway
 from opstend.workloads import hostprep
 
 CONFIG = "etc/opstend/memory-guard.json"
 RANKER = "usr/local/lib/opstend-memory-guard/rank.py"
 UNITS = "etc/systemd/system"
 TIMER = "opstend-memory-rank.timer"
+SLICE = f"{UNITS}/{throwaway.SLICE}"
 SERVICES = ("opstend.service", "opstend-agent.service")
 DROP_IN = "50-memory-guard.conf"
 FILES = {
@@ -155,7 +157,7 @@ def _refused(root: Path) -> str:
 def _remove(root: Path) -> None:
     """The order's own files; what gives the values back has run before."""
     (root / CONFIG).unlink(missing_ok=True)
-    for name in [RANKER, *FILES]:
+    for name in [RANKER, SLICE, *FILES]:
         (root / name).unlink(missing_ok=True)
     for folder in [RANKER.rpartition("/")[0], *(f"{UNITS}/{s}.d" for s in SERVICES)]:
         with contextlib.suppress(OSError):  # not empty, or not there
@@ -169,12 +171,40 @@ def _off(root: Path, run: Run) -> None:
     (root / CONFIG).unlink(missing_ok=True)
     if (root / RANKER).is_file():
         run(["/usr/bin/python3", "-I", str(root / RANKER), "restore"])
-    for name in [CONFIG, RANKER, *FILES]:
+    for name in [CONFIG, RANKER, SLICE, *FILES]:
         (root / name).unlink(missing_ok=True)
     for folder in [RANKER.rpartition("/")[0], *(f"{UNITS}/{s}.d" for s in SERVICES)]:
         with contextlib.suppress(OSError):  # not empty, or not there
             (root / folder).rmdir()
     run(["/usr/bin/systemctl", "daemon-reload"])
+
+
+def _wanted_ceiling(value: object) -> int | None:
+    """What a person chose, in MB; 0 is no ceiling, None the one OpsTend sets itself."""
+    if value is None or (type(value) is int and 0 <= value <= throwaway.MOST_MB):
+        return value
+    raise ValueError("ceiling: not an amount of memory")
+
+
+def _ceiling(root: Path, run: Run, chosen: int | None) -> int:
+    """Write the slice of the throwaway work its ceiling. Returns it in MB, 0 where there
+    is none: none wanted, or Podman here does not leave the groups to systemd."""
+    total = 0
+    for line in (inspect._read(root / "proc/meminfo") or "").splitlines():
+        if line.startswith("MemTotal:"):
+            total = int(line.split()[1]) // 1024
+    mb = throwaway.default_mb(total) if chosen is None else chosen
+    manager = run(["/usr/bin/podman", "info", "--format", "{{.Host.CgroupManager}}"])
+    if not mb or (manager or "").strip() != "systemd":
+        mb = 0
+        (root / SLICE).unlink(missing_ok=True)
+    else:
+        _write(
+            root / SLICE,
+            "[Unit]\nDescription=What OpsTend starts and throws away again\n\n"
+            f"[Slice]\nMemoryMax={mb}M\nMemorySwapMax=0\n",
+        )
+    return mb
 
 
 def _classes(config: object, root: Path) -> dict[str, Any]:
@@ -218,10 +248,15 @@ def apply(
         config = checked(request.get("config"))
         if not (root / "run/systemd/system").is_dir():
             return {"refused": "systemd"}
-        return takeover_apply.on(
+        chosen = _wanted_ceiling(request.get("ceiling_mb"))
+        done = takeover_apply.on(
             root, run, request["takeover"], json.dumps(config),
             {RANKER: Path(rank.__file__).read_text(), **FILES}, _write, lambda: _remove(root),
         )  # fmt: skip
+        if not done["refused"]:
+            done = {**done, "ceiling_mb": _ceiling(root, run, chosen)}
+            run(["/usr/bin/systemctl", "daemon-reload"])
+        return done
     if "early" in request:  # "config" is null: an earlier version refuses the request
         if not (root / CONFIG).is_file():
             return {"refused": "off"}
@@ -241,6 +276,7 @@ def apply(
     if request.get("on") is not True:
         raise ValueError("neither on nor off")
     config = checked(request.get("config"))
+    chosen = _wanted_ceiling(request.get("ceiling_mb"))
     if reason := _refused(root):
         return {"refused": reason}
     # The timer comes last: until then nothing changes what is ended first, and switching
@@ -249,13 +285,14 @@ def apply(
     _write(root / RANKER, Path(rank.__file__).read_text())
     for name, text in FILES.items():
         _write(root / name, text)
+    ceiling = _ceiling(root, run, chosen)
     ok = run(["/usr/bin/systemctl", "daemon-reload"]) is not None
     ok = ok and run(["/usr/bin/systemctl", "enable", "--now", TIMER]) is not None
     ok = ok and run(["/usr/bin/python3", "-I", str(root / RANKER), "rank"]) is not None
     if not ok:
         _off(root, run)
         return {"refused": "failed"}
-    return {"refused": ""}
+    return {"refused": "", "ceiling_mb": ceiling}
 
 
 def cli() -> int:

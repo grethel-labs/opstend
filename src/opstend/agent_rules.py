@@ -399,6 +399,8 @@ PODMAN = {
     "container": {"exists", "inspect", "ls", "list", "rm", "start", "stop",
                   "restart"},
 }  # fmt: skip
+# The one group a container may be put into (`memory_guard.throwaway`).
+THROWAWAY_SLICE = "opstend-throwaway.slice"
 # Options of `podman run` and `create` OpsTend uses: name -> takes a value.
 RUN_OPTIONS = {
     "--detach": False, "-d": False, "--replace": False, "--rm": False, "--read-only": False,
@@ -417,6 +419,7 @@ RUN_OPTIONS = {
     "--userns": True, "--uidmap": True, "--gidmap": True, "--volume": True, "-v": True, "--mount": True,
     "--volumes-from": True, "--device": True, "--log-driver": True, "--umask": True,
     "--timeout": True,  # seconds after which Podman stops the container
+    "--cgroup-parent": True,  # one value only, see `_run_value`
 }  # fmt: skip
 # The one masked-path change: see `_nested_stays_sealed` and `plan.NESTED_CONTAINERS`.
 NESTED_UNMASK = "unmask=/proc/*"
@@ -1020,6 +1023,8 @@ def _rename(args: list[str]) -> None:
 
 
 def _run_value(name: str, value: str) -> None:
+    if name == "--cgroup-parent" and value != THROWAWAY_SLICE:
+        raise refuse("a container is put into OpsTend's slice for throwaway work only")
     lowered = value.lower()
     if name in ("--network", "--net"):
         _network(value)
@@ -1320,6 +1325,7 @@ SCAN_RUN: dict[str, str | re.Pattern[str] | None] = {
     "--cap-drop": "ALL", "--cap-add": "DAC_OVERRIDE", "--log-driver": "none", "--security-opt": "no-new-privileges",
     "--memory": re.compile(r"[1-9][0-9]{2,4}m"), "--cpus": re.compile(r"[1-4]"),
     "--name": SCAN_NAME,
+    "--cgroup-parent": THROWAWAY_SLICE,
     "--pids-limit": re.compile(r"[1-9][0-9]{2,3}"), "--timeout": re.compile(r"[1-9][0-9]{1,4}"),
     "--tmpfs": re.compile(r"/root/\.cache:rw,noexec,nosuid,size=[1-9][0-9]{1,3}m"),
     "--mount": re.compile(r"type=image,source=[0-9a-f]{64},target=" + re.escape(SCANNED_IMAGE)),
@@ -1455,6 +1461,9 @@ def _build(args: list[str]) -> None:
         elif name in ("--userns-uid-map", "--userns-gid-map"):
             if value != f"0:{first}:{size}":
                 raise refuse("a build runs with the IDs OpsTend keeps for builds")
+        elif name == "--cgroup-parent":
+            if value != THROWAWAY_SLICE:
+                raise refuse("a container is put into OpsTend's slice for throwaway work only")
         elif name == "--memory":
             if not re.fullmatch(r"[1-9][0-9]{1,5}m", value):
                 raise refuse("--memory takes megabytes")

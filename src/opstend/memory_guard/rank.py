@@ -56,7 +56,14 @@ SERVICE = re.compile(r"^/system\.slice/(?:[^/]+\.slice/)*([^/]{1,200})\.service(
 GROUPS = (
     ("vm", re.compile(r"^/qemu\.slice/(\d{1,9})\.scope(?=/|$)")),
     ("lxc", re.compile(r"^/lxc/(\d{1,9})(?=/|$)")),
-    ("container", re.compile(r"^/machine\.slice/libpod-([0-9a-f]{64})\.scope(?=/|$)")),
+    # The second place: OpsTend's slice for throwaway work (`throwaway.SLICE`).
+    (
+        "container",
+        re.compile(
+            r"^/(?:machine\.slice|opstend\.slice/opstend-throwaway\.slice)"
+            r"/libpod-([0-9a-f]{64})\.scope(?=/|$)"
+        ),
+    ),
     ("service", SERVICE),
 )
 

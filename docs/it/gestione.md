@@ -66,6 +66,8 @@ Un servizio di base è uno portato da un pacchetto (senza elenco di nomi), per e
 
 Una macchina in cui una unit, uno script o le impostazioni di earlyoom stabiliscono già un ordine del genere viene lasciata com'è, così come una senza systemd.
 
+Ciò che OpsTend vi avvia e poi elimina (compilazioni, controlli delle immagini, copie di prova di aggiornamenti, ripristini e revisioni) riceve inoltre **un limite di memoria comune**: senza una scelta, un quarto della memoria, almeno 8 GB e su macchine piccole al massimo la metà, senza swap. Oltre, il kernel termina solo qualcosa dentro quel gruppo e la voce lo dice. Una compilazione o copia che da sola richiede più della metà del limite gira fuori, come prima. Non viene rifiutato nulla. La pagina della macchina indica il limite e lo cambia con un job (un altro valore, nessuno o di nuovo quello di OpsTend); una macchina su cui l’ordine era già attivo lo riceve così. Non limita le sandbox installate da una persona, né le VM e i container della macchina, né la memoria grafica. Serve Podman con i gruppi gestiti da systemd; altrimenti non c’è.
+
 Sulla macchina vengono scritti `/etc/opstend/memory-guard.json`, un piccolo programma in `/usr/local/lib/opstend-memory-guard/` che un timer esegue ogni 30 secondi, e un drop-in per i servizi di OpsTend. Il timer non ha bisogno né dell'agente né di OpsTend, quindi l'ordine resta anche senza di loro. Per toglierlo a mano:
 
 ```sh
@@ -73,7 +75,8 @@ sudo systemctl disable --now opstend-memory-rank.timer
 sudo /usr/bin/python3 /usr/local/lib/opstend-memory-guard/rank.py restore
 sudo rm -r /usr/local/lib/opstend-memory-guard /etc/opstend/memory-guard.json \
   /etc/systemd/system/opstend-memory-rank.{service,timer} \
-  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf
+  /etc/systemd/system/opstend{,-agent}.service.d/50-memory-guard.conf \
+  /etc/systemd/system/opstend-throwaway.slice
 sudo systemctl daemon-reload
 ```
 

@@ -46,6 +46,7 @@ from opstend.core import journal
 from opstend.core.models import Localized, utcnow
 from opstend.forge import Repository
 from opstend.i18n import joined, said, tr, trn
+from opstend.memory_guard import throwaway
 from opstend.security import advisories, imagechecks, images, isolated
 from opstend.workloads import manager, pulling
 from opstend.workloads.models import Egress, Environment, NetworkPolicy, Workload
@@ -700,6 +701,7 @@ async def build(
 ) -> Outcome:
     """`_build`, with what happened on the way (a base image asked for again) before
     the build's own log."""
+    runner = throwaway.grouped(runner, req.memory_mb)
     with journal.collect() as told:
         outcome = await _build(
             runner,

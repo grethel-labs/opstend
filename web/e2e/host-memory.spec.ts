@@ -75,3 +75,18 @@ test("a start that found too little memory can be asked for all the same", async
   await expect(page.getByTestId("start-anyway")).toContainText("It is a job of its own, for this one start.");
   await expect(page.locator('[data-el="start-anyway/prepare"]')).toBeEnabled();
 });
+
+test("the ceiling of the throwaway work is told and changed by a job", async ({ page }) => {
+  await page.route("**/api/hosts/*/memory", async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    await route.fulfill({ response: answer, json: { ...body, ceiling_mb: 8192, found: { ...body.found, ours: true, can: true } } });
+  });
+  await settled(page, "/hosts/linux:nuc-c");
+  const memory = page.locator('[data-el="host/memory"]');
+  await expect(memory).toContainText("Builds, checks of images and trial copies get 8 GB together at most.");
+  await memory.getByLabel("Ceiling for throwaway work (GB)").fill("6");
+  await page.locator('[data-el="host/memory/ceiling/set"]').click();
+  await expect(page.getByRole("dialog")).toContainText("use 6 GB of memory together at most");
+  expect(await sticksOut(page)).toEqual({ out: [], overflow: 0 });
+});

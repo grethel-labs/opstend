@@ -107,6 +107,8 @@ def _told(doc: dict[str, Any], new: list[dict[str, Any]], now: float) -> list[di
             for e in recent:
                 line = {"name": str(e.get("name") or ""), "limit": bool(e.get("limit"))}
                 line["of"] = str((e.get("of") or {}).get("name") or "")
+                if e.get("ceiling"):
+                    line["ceiling"] = True
                 if line not in lines:
                     lines.append(line)
     if named:
@@ -222,7 +224,13 @@ def messages(
             if notice["at"] <= since:
                 continue
             lines = [
-                notify._in(lang, "{name}: at its own memory limit", name=_shown(line, lang))
+                notify._in(
+                    lang,
+                    "{name}: at the shared ceiling for throwaway work",
+                    name=_shown(line, lang),
+                )
+                if line.get("ceiling")
+                else notify._in(lang, "{name}: at its own memory limit", name=_shown(line, lang))
                 if line["limit"]
                 else notify._in(
                     lang, "{name}: the machine was out of memory", name=_shown(line, lang)

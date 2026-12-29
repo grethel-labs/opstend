@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from opstend.logtext import one_line
-from opstend.memory_guard import rank
+from opstend.memory_guard import rank, throwaway
 
 MOST_PROCESSES = 20_000  # looked at
 MOST_GROUPS = 120  # answered: those with the most memory and those ended first
@@ -46,6 +46,8 @@ SENT = re.compile(
     r"(?:oom_score|badness) \d+, VmRSS (\d+) MiB"
 )
 CONTEXT = re.compile(r"^oom-kill:constraint=\w+,(?:.*?,)?task_memcg=([^,]*),task=")
+# The group whose limit was reached: a container's own, or the one throwaway work shares.
+LIMIT_OF = re.compile(r",oom_memcg=([^,]*),")
 CONTEXT_PID = re.compile(r",pid=(\d+),uid=\d+$")
 CONTAINERS = ["/usr/bin/podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"]
 KILLED = re.compile(r"Killed process (\d+) \((.*)\) total-vm:\d+kB, anon-rss:(\d+)kB")
@@ -239,11 +241,16 @@ def _what(root: Path, cgroup: str, containers: dict[str, str]) -> dict[str, Any]
 
 def _kernel(printed: str, root: Path, containers: dict[str, str]) -> Iterator[dict[str, Any]]:
     groups: dict[int, str] = {}
+    shared: set[int] = set()
     for at, message in _entries(printed):
         if (context := CONTEXT.search(message)) and (pid := CONTEXT_PID.search(message)):
             groups[int(pid[1])] = context[1]
+            if (of := LIMIT_OF.search(message)) and of[1] == throwaway.CGROUP:
+                shared.add(int(pid[1]))
         elif found := KILLED.search(message):
+            ceiling = {"ceiling": True} if int(found[1]) in shared else {}
             yield {
+                **ceiling,
                 "at": at, "actor": "kernel", "pid": int(found[1]), "name": _name(found[2]),
                 "rss_mb": int(found[3]) // 1024, "hard": True,
                 # At the limit of one group, not because the machine was out of memory.
