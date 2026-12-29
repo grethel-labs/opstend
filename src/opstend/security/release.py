@@ -8,9 +8,12 @@ during a rollout or after a rollback included):
 * **Evidence tied to the release.** For every running version the two CycloneDX SBOMs
   of that release (Python and web) are read from the release and accepted only when
   `SHA256SUMS` carries the release workflow's Sigstore signature and lists the SBOM's
-  digest (the same proof self-update demands). The local node's installed Python
-  packages are compared with the SBOM: a differing package is *mismatched* evidence.
-  No evidence (offline, unsigned, not found) is a coverage gap, never "clean".
+  digest (the same proof self-update demands). The installed Python packages of every
+  node are compared with the SBOM of the version that node reports: the leader asks the
+  others over the cluster port. A differing package is *mismatched* evidence; a node that
+  does not answer, or answers for another version, is *not compared*. No evidence
+  (offline, unsigned, not found) is a coverage gap, never "clean". What a node says
+  about itself finds drift and mistakes; a node that was taken over can say anything.
 * **The vulnerability data service decides**, as for every image: the SBOMs go to it at
   every scan, so a new advisory for an unchanged release is found without a new release.
 * **Security services.** Each system service of the secrets and vulnerability-data slots
@@ -25,6 +28,7 @@ unknown).
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -34,6 +38,7 @@ from typing import Any
 
 import httpx
 
+from opstend import __version__
 from opstend.core.models import Finding
 from opstend.i18n import said, tr
 from opstend.security import advisories, scanner
@@ -46,6 +51,17 @@ BASE = "https://github.com/{repo}/releases/download/v{version}/{name}"
 LIMIT = 20 * 1024 * 1024
 VERSION = re.compile(r"\d{1,3}\.\d{1,3}\.\d{1,3}")
 _CACHE: dict[str, list[dict[str, Any]]] = {}  # version -> verified SBOMs (immutable)
+
+FEATURE = "package-inventory"  # in a node's feature list: it says what is installed
+PACKAGES = "/cluster/packages"
+ASK_SECONDS = 10.0  # per node, the whole exchange
+MAX_ANSWER = 256 * 1024
+MAX_PACKAGES = 2000
+MAX_NAMED = 20  # differing packages named per node
+NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+PACKAGE_VERSION = re.compile(r"[A-Za-z0-9.+!_~:-]{1,64}")
+
+Inventory = tuple[str, dict[str, str]]  # OpsTend version, package -> version
 
 
 def target(version: str) -> str:
@@ -87,8 +103,6 @@ def verified_sboms(
         for kind in SBOMS:
             name = f"opstend-{version}-{kind}.cdx.json"
             data = get(url(name), LIMIT)
-            import hashlib
-
             if hashlib.sha256(data).hexdigest() != selfupdate.expected_hash(sums.decode(), name):
                 raise Missing(f"{name} does not match the signed manifest")
             out.append(json.loads(data))
@@ -107,6 +121,79 @@ def installed() -> dict[str, str]:
         for d in metadata.distributions()
         if d.metadata["Name"]
     }
+
+
+def _plain(name: Any, version: Any) -> bool:
+    return bool(
+        isinstance(name, str)
+        and isinstance(version, str)
+        and NAME.fullmatch(name)
+        and PACKAGE_VERSION.fullmatch(version)
+    )
+
+
+def own_inventory() -> dict[str, Any]:
+    """What this node tells the leader: names and versions of its packages, nothing
+    else."""
+    packages = {n: v for n, v in installed().items() if _plain(n, v)}
+    return {"version": __version__, "packages": dict(list(packages.items())[:MAX_PACKAGES])}
+
+
+def inventory_of(answer: Any) -> Inventory | None:
+    """A node's answer, taken only when all of it looks like an inventory."""
+    if not isinstance(answer, dict):
+        return None
+    version, packages = answer.get("version"), answer.get("packages")
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        return None
+    if not isinstance(packages, dict) or not 0 < len(packages) <= MAX_PACKAGES:
+        return None
+    if not all(_plain(n, v) for n, v in packages.items()):
+        return None
+    return version, packages
+
+
+def _client(rt: Any, node_id: str) -> httpx.AsyncClient:
+    return httpx.AsyncClient(verify=rt.identity.client_context(node_id), timeout=ASK_SECONDS)
+
+
+async def _ask(rt: Any, node_id: str, url: str) -> Inventory | None:
+    try:
+        async with asyncio.timeout(ASK_SECONDS):
+            async with (
+                _client(rt, node_id) as client,
+                client.stream("GET", f"{url}{PACKAGES}") as resp,
+            ):
+                resp.raise_for_status()
+                data = b""
+                async for chunk in resp.aiter_bytes():
+                    data += chunk
+                    if len(data) > MAX_ANSWER:
+                        return None
+        return inventory_of(json.loads(data))
+    except (httpx.HTTPError, TimeoutError, OSError, ValueError, RecursionError) as exc:
+        log.info("no package inventory from %s: %s", node_id, type(exc).__name__)
+        return None
+
+
+async def inventories(rt: Any, nodes: list[dict[str, Any]]) -> dict[str, Inventory]:
+    """Node id -> its inventory, for every node that can say. The others are asked side
+    by side, each with its own time limit."""
+    me = rt.config.node.id
+    peers = dict(json.loads(rt.store.meta("peers") or "{}"))
+    mine = inventory_of(own_inventory())
+    found = {me: mine} if mine else {}
+    ask = [
+        str(n["id"])
+        for n in nodes
+        if n["id"] != me
+        and n.get("state") != "left"
+        and FEATURE in (n.get("features") or [])
+        and n["id"] in peers
+        and rt.identity is not None
+    ]
+    answers = await asyncio.gather(*(_ask(rt, i, peers[i]) for i in ask))
+    return found | {i: a for i, a in zip(ask, answers, strict=True) if a}
 
 
 def differences(sbom: dict[str, Any], have: dict[str, str]) -> list[str]:
@@ -128,6 +215,8 @@ class Row:
     components: int = 0
     findings: int = 0
     mismatched: list[str] = field(default_factory=list)
+    compared: list[str] = field(default_factory=list)  # nodes held against the SBOM
+    not_compared: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -154,10 +243,10 @@ async def check(
     nodes: list[dict[str, Any]],
     service: advisories.Client,
     *,
-    own: tuple[str, dict[str, str]] | None = None,
+    inventories: dict[str, Inventory] | None = None,
     get: Any = None,
 ) -> Result:
-    """Look at every running version. `own`: this node's (version, installed packages).
+    """Look at every running version. `inventories`: node id -> what it has installed.
     `get`: how release files are read (tests). `advisories.Unavailable` passes up: the
     service failed, nothing of this pass is decided."""
     out = Result()
@@ -192,10 +281,21 @@ async def check(
                 )
                 continue
             row.evidence = "verified"
-            if own and own[0] == version and boms:
-                row.mismatched = differences(boms[0], own[1])
-                if row.mismatched:
-                    row.evidence = "mismatched"
+            for node in nodes:
+                if node.get("state") == "left" or node.get("version") != version:
+                    continue
+                name = str(node.get("name") or node.get("id"))
+                said_by = (inventories or {}).get(str(node.get("id")))
+                if not boms or said_by is None or said_by[0] != version:
+                    row.not_compared.append(name)
+                    continue
+                row.compared.append(name)
+                differ = differences(boms[0], said_by[1])[:MAX_NAMED]
+                row.mismatched += [f"{name}: {d}" for d in differ]
+            row.compared.sort()
+            row.not_compared.sort()
+            if row.mismatched:
+                row.evidence = "mismatched"
             report = advisories.Report()
             for bom in boms:
                 row.components += len(bom.get("components", []))
@@ -213,8 +313,8 @@ async def check(
                     scanner.coverage_gap(
                         tgt,
                         tr(
-                            "The packages installed on this node differ from the release "
-                            "evidence of OpsTend {version}: {packages}",
+                            "Installed packages differ from the release evidence of "
+                            "OpsTend {version}: {packages}",
                             version=version,
                             packages="; ".join(row.mismatched[:5]),
                         ),

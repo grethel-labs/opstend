@@ -133,16 +133,19 @@ def test_an_unsigned_manifest_is_refused(monkeypatch):
 
 def test_installed_packages_that_differ_from_the_release_are_mismatched_evidence():
     files = {"1.2.0": release_files("1.2.0")}
-    own = ("1.2.0", {"openssl": "3.0.99"})
+    own = {"n1": ("1.2.0", {"openssl": "3.0.99"})}
     result = asyncio.run(
-        release.check(NODES[:1], client(FakeAdvisories()), own=own, get=getter(files))
+        release.check(NODES[:1], client(FakeAdvisories()), inventories=own, get=getter(files))
     )
     assert (
         result.rows[0].evidence == "mismatched" and "openssl 3.0.99" in result.rows[0].mismatched[0]
     )
     other = asyncio.run(
         release.check(
-            NODES[:1], client(FakeAdvisories()), own=("1.1.0", {"openssl": "9"}), get=getter(files)
+            NODES[:1],
+            client(FakeAdvisories()),
+            inventories={"n1": ("1.1.0", {"openssl": "9"})},
+            get=getter(files),
         )
     )
     assert other.rows[0].evidence == "verified"
