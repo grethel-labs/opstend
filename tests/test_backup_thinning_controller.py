@@ -119,3 +119,28 @@ async def test_deleting_from_a_damaged_repository_is_warned_about():
     await held_in(store, "", "notes", DAMAGED)
 
     assert "may be the last one from which everything can be restored" in said(asked)
+
+
+@pytest.mark.parametrize(
+    ("said", "damaged"),
+    [
+        (
+            "a/kuma.db: ReadFull(<data/e49920d00f>): open .repository/data/e4/e499: no such file",
+            True,
+        ),
+        ("Fatal: unable to open repository: permission denied", False),
+    ],
+)
+async def test_a_backup_that_cannot_be_read_from_a_damaged_repository_says_what_to_do(
+    said: str, damaged: bool
+):
+    class Keeper:
+        async def run(self, argv, **_):
+            return type("R", (), {"code": 1, "stdout": "", "stderr": said})()
+
+    with pytest.raises(RuntimeError) as failed:
+        await backups.store_call(Keeper(), "open", "k" * 24, workload="notes", backup=BID)
+
+    words = str(failed.value)
+    assert said[-40:] in words, "what restic said stays"
+    assert ("is damaged" in words and "outside the fleet" in words) is damaged

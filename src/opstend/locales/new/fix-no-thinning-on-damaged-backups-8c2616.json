@@ -29,6 +29,12 @@
   "fr": "Les anciennes sauvegardes de {name} dans {place} ne sont pas supprimées",
   "it": "Le vecchie copie di {name} in {place} non vengono rimosse"
  },
+ "The backup repository on the keeping host is damaged: this backup cannot be read back whole. Restore another backup, or bring one back from storage outside the fleet. restic said: {reason}": {
+  "de": "Das Backup-Repository auf dem aufbewahrenden Host ist beschädigt: diese Sicherung lässt sich nicht vollständig zurücklesen. Stelle eine andere Sicherung wieder her oder hole eine aus dem Speicher außerhalb der Flotte zurück. restic meldete: {reason}",
+  "es": "El repositorio de copias del host que las guarda está dañado: esta copia no se puede volver a leer entera. Restaura otra copia o recupera una del almacenamiento fuera de la flota. restic indicó: {reason}",
+  "fr": "Le dépôt de sauvegarde sur l’hôte qui les garde est endommagé : cette sauvegarde ne peut pas être relue en entier. Restaurez une autre sauvegarde ou récupérez-en une depuis le stockage hors de la flotte. restic a indiqué : {reason}",
+  "it": "Il repository dei backup sull'host che li conserva è danneggiato: questo backup non può essere riletto per intero. Ripristina un altro backup o recuperane uno dall'archivio esterno alla flotta. restic ha segnalato: {reason}"
+ },
  "The check said: {reason}": {
   "de": "Die Prüfung meldete: {reason}",
   "es": "La comprobación indicó: {reason}",
