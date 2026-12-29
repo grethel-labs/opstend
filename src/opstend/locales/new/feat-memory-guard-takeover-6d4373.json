@@ -137,6 +137,12 @@
   "fr": "Votre minuterie a été réactivée à la main. Tant qu'elle tourne, OpsTend n'écrit rien.",
   "it": "Il tuo timer è stato riattivato a mano. Finché è attivo, OpsTend non scrive nulla."
  },
+ "earlyoom keeps running with your settings; OpsTend does not manage it here.": {
+  "de": "earlyoom läuft mit deinen Einstellungen weiter; OpsTend verwaltet es hier nicht.",
+  "es": "earlyoom sigue funcionando con tus ajustes; OpsTend no lo gestiona aquí.",
+  "fr": "earlyoom continue avec vos réglages ; OpsTend ne le gère pas ici.",
+  "it": "earlyoom continua con le tue impostazioni; qui OpsTend non lo gestisce."
+ },
  "nothing": {
   "de": "nichts",
   "es": "nada",

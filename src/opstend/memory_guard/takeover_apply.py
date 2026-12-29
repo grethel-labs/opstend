@@ -161,7 +161,10 @@ def off(root: Path, run: Run, even_without: bool, remove: Callable[[], None]) ->
         if not ran:
             return {"refused": "theirs"}  # ours stays; the ranker keeps trying theirs
     rank.restore(root / BEFORE, root, unchanged_from=before)
-    if not gone:  # where it wants what stood there anyway, it says so again
+    # Their service runs twice on purpose. Before: so that theirs acts while ours is still
+    # there. After: where it wants the very value that stood there, the line above could not
+    # tell it from ours and took it back (seen live), so it says it again.
+    if not gone:
         for timer in state["timers"]:
             run([SYSTEMCTL, "start", timer["service"]])
     run([SYSTEMCTL, "disable", "--now", rank.OWN_TIMER])

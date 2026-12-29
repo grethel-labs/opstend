@@ -175,6 +175,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
               : taken.phase === "restoring" ? t("The way back to your own setup is not finished yet.")
               : t("OpsTend has taken over the order set up by hand here.")}
           </Text>
+          {!!data.found?.earlyoom.installed && <span className="muted small">{t("earlyoom keeps running with your settings; OpsTend does not manage it here.")}</span>}
           {canAct && taken.gone && <Switch id="host/memory/taken/without" name={t("Files of your own setup are gone: take OpsTend's order away all the same, leaving no order")} by="person" on={without} onChange={setWithout} />}
           {canAct && taken.phase !== "unreadable" && <div><Button id="host/memory/taken/back" name={t("Switch back to your own setup")} effect="change" onPress={giveBack} /></div>}
         </div>
@@ -280,6 +281,7 @@ export function HostMemory({ hostId }: { hostId: string }) {
             <div className="item">
               {!!takeover.extra?.length && <Switch id="host/memory/takeover/extra" name={t("This may stop together with its timer")} by="person" on={extra} onChange={setExtra} />}
               <span className="muted small">{t("Its timer is switched off and OpsTend's applies the order instead. Its files stay as they are, and you can switch back.")}</span>
+              {!!data.found?.earlyoom.installed && <span className="muted small">{t("earlyoom keeps running with your settings; OpsTend does not manage it here.")}</span>}
               <div><Button id="host/memory/takeover/start" name={t("Take over")} effect="change" disabled={!!takeover.extra?.length && !extra && t("Say first that this may stop.")} onPress={take} /></div>
             </div>
           )}
