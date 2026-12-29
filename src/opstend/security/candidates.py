@@ -59,6 +59,46 @@ def _by_digest(image: str) -> str:
     return f"{reference(image)[0]}@{digest}" if digest.startswith("sha256:") else ""
 
 
+def running_refs(w: dict[str, Any]) -> dict[str, str]:
+    """Service -> the image of it that runs, as `name@digest` (a built one by its ID);
+    services whose running bytes are not known are left out."""
+    pins = w.get("pins") or {}
+    out = {}
+    for service in w.get("services") or []:
+        name = service["name"]
+        if built := service.get("image_id"):
+            out[name] = images.built_ref(built)
+        elif ref := _by_digest(str(pins.get(name) or service.get("image") or "")):
+            out[name] = ref
+    return out
+
+
+def carried(previous: Any, refs: dict[str, str]) -> dict[str, ImageCheck]:
+    """The checks of the running images kept from the last look: an image is read once,
+    also one that was checked as an offer and has been installed since."""
+    out = {s: c for s, c in previous.running.items() if s in refs}
+    for service, ref in refs.items():
+        if service in out and out[service].ref == ref:
+            continue
+        for check in previous.checks.values():
+            if check.ref == ref and not check.error:
+                out[service] = check
+    return out
+
+
+def _had(store: Store, workload_id: str, service: str) -> ImageCheck | None:
+    """The check of what `service` runs now; None when there is none to compare with."""
+    ref = running_refs(store.get("workload", workload_id) or {}).get(service)
+    if not ref:
+        return None
+    found = _as_built(store, ref) or (
+        (store.get(KIND, workload_id) or {}).get("running") or {}
+    ).get(service)
+    if not found or found.get("error") or found.get("ref") != ref:
+        return None
+    return ImageCheck.model_validate(found)
+
+
 def wanted(doc: dict[str, Any]) -> dict[str, str]:
     """What an offer names in a registry: the key a result is kept under -> what is read.
     A release built from source is checked when it is built (`_as_built`)."""
@@ -114,7 +154,27 @@ async def check_offer(rt: Runtime, workload_id: str) -> None:
         doc = rt.store.get(KIND, workload_id) or {}
         return {k: v for k, v in wanted(doc).items() if k not in tried}
 
+    async def read(ref: str) -> ImageCheck:
+        return _elsewhere(rt.store, ref, arch) or await _check(
+            rt, rt.machines[host_id].runner, ref, arch, workload_id
+        )
+
     try:
+        # What runs now first: an offer's findings are told against it.
+        offered = wanted(rt.store.get(KIND, workload_id) or {})
+        for service, ref in running_refs(w).items() if offered else ():
+            if _as_built(rt.store, ref):
+                continue
+            async with lock:
+                have = ((rt.store.get(KIND, workload_id) or {}).get("running") or {}).get(service)
+                if have and have.get("ref") == ref and not have.get("error"):
+                    continue
+                found = await read(ref)
+                if (doc := rt.store.get(KIND, workload_id)) is None:
+                    return
+                running = {**(doc.get("running") or {}), service: found.model_dump(mode="json")}
+                data = {**doc, "running": running}
+                await rt.write({"op": "put", "kind": KIND, "id": workload_id, "data": data})
         # A newer offer may be stored while this one is checked (`start` then leaves it
         # to this task): look again until there is nothing new.
         while todo := untried():
@@ -124,9 +184,7 @@ async def check_offer(rt: Runtime, workload_id: str) -> None:
                 have = ((rt.store.get(KIND, workload_id) or {}).get("checks") or {}).get(key)
                 if have and not have.get("error") and have.get("arch") == arch:
                     continue
-                found = _elsewhere(rt.store, ref, arch) or await _check(
-                    rt, rt.machines[host_id].runner, ref, arch, workload_id
-                )
+                found = await read(ref)
                 doc = rt.store.get(KIND, workload_id)
                 if doc is None or key not in wanted(doc):
                     continue  # no longer offered
@@ -171,7 +229,7 @@ def awaited(docs: list[dict[str, Any]], now: datetime) -> set[str]:
 def _elsewhere(store: Store, ref: str, arch: str) -> ImageCheck | None:
     """A finished check of the same digest, whichever application it was offered to."""
     for doc in store.list(KIND):
-        for found in (doc.get("checks") or {}).values():
+        for found in [*(doc.get("checks") or {}).values(), *(doc.get("running") or {}).values()]:
             if found.get("ref") == ref and found.get("arch") == arch and not found.get("error"):
                 return ImageCheck.model_validate(found)
     return None
@@ -254,7 +312,8 @@ def described(store: Store, p: dict[str, Any]) -> list[str]:
                 )
             )
             continue
-        out += _sentences(service, ref.partition("@sha256:")[2][:12], found)
+        had = _had(store, str(p.get("workload")), service)
+        out += _sentences(service, ref.partition("@sha256:")[2][:12], found, had)
     return out
 
 
@@ -272,6 +331,8 @@ def installed_findings(store: Store, p: dict[str, Any]) -> list[dict[str, str]]:
             continue
         check = ImageCheck.model_validate(found)
         named = {"service": service, "digest": ref.partition("@sha256:")[2][:12]}
+        had = _had(store, str(p.get("workload")), service)
+        secrets, _, config, _ = imagechecks.since_running(check.secrets, check.config, had)
         out += [
             {
                 **named,
@@ -279,12 +340,13 @@ def installed_findings(store: Store, p: dict[str, Any]) -> list[dict[str, str]]:
                 "title": s["title"],
                 "rule": s["rule"],
                 "where": s["location"],
+                **({"keyless": s["keyless"]} if s.get("keyless") else {}),
             }
-            for s in check.secrets
+            for s in secrets
         ]
         out += [
             {**named, "kind": "setting", "title": c["title"], "rule": c["id"], "where": ""}
-            for c in check.config
+            for c in config
             if c["severity"] in ("HIGH", "CRITICAL") and imagechecks.deployment(c["id"]) is None
         ]
     return out
@@ -315,7 +377,7 @@ def _as_built(store: Store, ref: str) -> dict[str, Any] | None:
     ).model_dump(mode="json")
 
 
-def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:
+def _sentences(service: str, digest: str, doc: dict[str, Any], had: ImageCheck | None) -> list[str]:
     check = ImageCheck.model_validate(doc)
     named = {"service": service, "digest": digest}
     if check.error:
@@ -326,30 +388,21 @@ def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:
                 **named,
             )
         ]
+    secrets, known, config, known_config = imagechecks.since_running(
+        check.secrets, check.config, had
+    )
     out = []
-    if check.secrets:
-        found = [
-            tr(
-                "{title} (rule {rule}, {severity}) in {where}",
-                title=s["title"],
-                rule=s["rule"],
-                severity=_severity(s["severity"]),
-                where=tr("image configuration")
-                if s["location"] == imagechecks.CONFIGURATION
-                else s["location"],
-            )
-            for s in check.secrets
-        ]
+    if secrets:
         out.append(
             tr(
                 "Embedded secrets in the new image of {service} (digest {digest}, image ID "
                 "{id}): {found}. Values are not shown or kept.",
                 id=check.image_id[:12],
-                found=_listed(found),
+                found=_secrets(secrets),
                 **named,
             )
         )
-    else:
+    elif not known:
         out.append(
             tr(
                 "The new image of {service} (digest {digest}, image ID {id}) has no embedded "
@@ -358,32 +411,30 @@ def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:
                 **named,
             )
         )
-    if check.config:
-        found = []
-        for item in check.config:
-            how = imagechecks.deployment(item["id"])
-            overridden = how is not None and how[0] == imagechecks.OVERRIDDEN
-            named_item = {
-                "title": item["title"],
-                "rule": item["id"],
-                "severity": _severity("LOW" if overridden else item["severity"]),
-            }
-            if how is None:
-                text = tr("{title} (rule {rule}, {severity})", **named_item)
-            elif overridden:
-                text = tr(
-                    "{title} (rule {rule}, {severity}, overridden by the deployment)", **named_item
-                )
-            else:
-                text = tr(
-                    "{title} (rule {rule}, {severity}, limited by the deployment)", **named_item
-                )
-            found.append(text)
+    if known:
+        out.append(
+            tr(
+                "Also in the new image of {service} (digest {digest}): {found}. Same rule at "
+                "the same place as in the running image; whether the value is the same is not "
+                "known.",
+                found=_secrets(known),
+                **named,
+            )
+        )
+    if config:
         out.append(
             tr(
                 "Settings of the image of {service}: {found}.",
                 service=service,
-                found=_listed(found),
+                found=_settings(config),
+            )
+        )
+    if known_config:
+        out.append(
+            tr(
+                "Settings of the image of {service} as in the running image: {found}.",
+                service=service,
+                found=_settings(known_config),
             )
         )
     if not check.history:
@@ -395,6 +446,45 @@ def _sentences(service: str, digest: str, doc: dict[str, Any]) -> list[str]:
             )
         )
     return out
+
+
+def _secrets(secrets: list[dict[str, str]]) -> str:
+    return _listed(
+        [
+            tr(
+                "{title} (rule {rule}, {severity}) in {where}",
+                title=imagechecks.title(s),
+                rule=s["rule"],
+                severity=_severity(s["severity"]),
+                where=tr("image configuration")
+                if s["location"] == imagechecks.CONFIGURATION
+                else s["location"],
+            )
+            for s in secrets
+        ]
+    )
+
+
+def _settings(config: list[dict[str, str]]) -> str:
+    found = []
+    for item in config:
+        how = imagechecks.deployment(item["id"])
+        overridden = how is not None and how[0] == imagechecks.OVERRIDDEN
+        named_item = {
+            "title": item["title"],
+            "rule": item["id"],
+            "severity": _severity("LOW" if overridden else item["severity"]),
+        }
+        if how is None:
+            text = tr("{title} (rule {rule}, {severity})", **named_item)
+        elif overridden:
+            text = tr(
+                "{title} (rule {rule}, {severity}, overridden by the deployment)", **named_item
+            )
+        else:
+            text = tr("{title} (rule {rule}, {severity}, limited by the deployment)", **named_item)
+        found.append(text)
+    return _listed(found)
 
 
 def _listed(found: list[str]) -> str:

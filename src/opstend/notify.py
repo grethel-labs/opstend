@@ -379,7 +379,11 @@ def finding_items(
                         lang,
                         "{service}: embedded secret {title} (rule {rule}) in {where}",
                         service=service,
-                        title=f["title"],
+                        title=_in(
+                            lang, "Names a service account; no private key found in this file"
+                        )
+                        if f.get("keyless")
+                        else f["title"],
                         rule=f["rule"],
                         where=f["where"],
                     )

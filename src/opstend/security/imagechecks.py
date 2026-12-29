@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import re
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -48,6 +49,56 @@ def location(target: str) -> str:
     plain = "".join(c if " " <= c <= "~" else "?" for c in target)
     parts = [p if len(p) <= 48 else p[:12] + "..." for p in plain.split("/")]
     return "/".join(parts)[:200]
+
+
+def title(secret: dict[str, str]) -> str:
+    """What a finding is called, in the reader's language."""
+    if secret.get("keyless"):
+        return tr("Names a service account; no private key found in this file")
+    return secret["title"]
+
+
+def same_place(location: str) -> str:
+    """A location as it compares across versions of an image: without the dotted version
+    numbers of directories and the interpreter tag of compiled files."""
+    return re.sub(r"cpython-\d+", "cpython", re.sub(r"\d+(?:\.\d+)+", "", location))
+
+
+# Settings rules that are about secrets in the image's configuration: never "as before".
+ALWAYS_NEW = frozenset({"DS-0031"})
+
+
+def since_running(
+    secrets: list[dict[str, str]], config: list[dict[str, str]], had: Any
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, str]], list[dict[str, str]]]:
+    """An offered image's findings split against the check of the running one (`had`, None
+    without one): new secrets, those found there too, new settings, those there too.
+
+    Values are never kept, so "found there too" only means: the same rule in the same file,
+    no more often. What is in the image configuration is always new: there a changed value
+    cannot be told from the old one and is what matters."""
+
+    def counted(found: list[dict[str, str]]) -> Counter[tuple[str, str]]:
+        out: Counter[tuple[str, str]] = Counter()
+        for s in found:
+            out[s["rule"], same_place(s["location"])] += int(s.get("count") or 1)
+        return out
+
+    before = counted(had.secrets if had else [])
+    now = counted(secrets)
+    new: list[dict[str, str]] = []
+    old: list[dict[str, str]] = []
+    for s in secrets:
+        key = s["rule"], same_place(s["location"])
+        known = s["location"] != CONFIGURATION and now[key] <= before[key]
+        (old if known else new).append(s)
+    rules = {c["id"] for c in had.config} - ALWAYS_NEW if had else set()
+    return (
+        new,
+        old,
+        [c for c in config if c["id"] not in rules],
+        [c for c in config if c["id"] in rules],
+    )
 
 
 def _instruction(misconfig: dict[str, Any]) -> str:
@@ -95,9 +146,19 @@ def reduce(raw: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     meta = raw.get("Metadata") or {}
+    hits = Counter((d["rule"], d["location"]) for d in secrets)
     # The scanner reports a value once for each place it appears in the configuration
     # (environment, history, labels): one finding per rule and place.
     secrets = list({(d["rule"], d["location"]): d for d in secrets}.values())
+    for d in secrets:
+        if hits[d["rule"], d["location"]] > 1:
+            d["count"] = str(hits[d["rule"], d["location"]])
+    # The rule for Google service accounts matches the type field alone, also in a text
+    # about it; a real key file holds a private key, which its own rule finds.
+    keyed = {d["location"] for d in secrets if d["rule"] == "private-key"}
+    for d in secrets:
+        if d["rule"] == "gcp-service-account" and d["location"] not in keyed:
+            d["keyless"] = "yes"
     config = list({d["id"]: d for d in config}.values())
     return {
         "image_id": str(meta.get("ImageID") or raw.get("ArtifactID") or "").removeprefix("sha256:"),
@@ -163,7 +224,7 @@ def secret_findings(checks: Checks, target: str, ref: str) -> list[Finding]:
                 target=target,
                 kind=FindingKind.CONFIGURATION,
                 severity=SEVERITY[s["severity"]],
-                title=tr("Secret embedded in an image: {rule}", rule=s["title"]),
+                title=tr("Secret embedded in an image: {rule}", rule=title(s)),
                 detail=tr(
                     "Rule {rule} matched in {where} of image {image} (ID {id}). The value "
                     "is not shown or kept.",
