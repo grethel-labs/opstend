@@ -138,6 +138,19 @@ def test_a_reply_cut_inside_a_word_goes_on_cleanly(cut_off, more, whole_text):
     assert asyncio.run(answering.whole(send, [], cut(cut_off))).text == whole_text
 
 
+def test_a_paragraph_written_again_is_there_once():
+    paragraph = "To begin, choose hardware that is reliable and has enough memory for the work. " * 6
+    asked = []
+
+    async def send(messages):
+        asked.append(messages)
+        return cut(paragraph + "Once you ha")
+
+    got = asyncio.run(answering.whole(send, [], cut("First this. " + paragraph + "Once y")))
+    assert got.text == "First this. " + paragraph + "Once you ha" and got.cut
+    assert len(asked) == 2  # a second copy of the same ends the asking
+
+
 def test_a_cut_reply_that_cannot_go_on_is_kept_as_it_is():
     async def send(messages):
         return Reply("", "m")

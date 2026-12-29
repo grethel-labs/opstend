@@ -49,7 +49,8 @@ def join(first: str, more: str) -> str:
     """Two parts of one reply, without what the second repeats of the first."""
     if len(more) > 40 and more.startswith(first[:40]) and len(first) >= 40:
         return more  # it began again from the start
-    for size in range(min(len(first), len(more), 300), 7, -1):
+    # A whole paragraph written again is as much an overlap as half a word.
+    for size in range(min(len(first), len(more)), 7, -1):
         if first.endswith(more[:size]):
             return first + more[size:]
     if first[-1:].isspace():
@@ -85,9 +86,12 @@ async def whole(
             break
         if more.tool_calls or not more.text:
             break
+        text = join(shown, more.text)
+        if text == reply.text:
+            break  # it writes the same again: asking once more adds nothing
         reply = replace(
             reply,
-            text=join(shown, more.text),
+            text=text,
             cut=more.cut,
             seconds=reply.seconds + more.seconds,
         )
