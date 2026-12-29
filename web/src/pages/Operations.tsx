@@ -143,6 +143,7 @@ function Hello({ data }: { data: Overview }) {
 /** The notes: each a job only a person can approve. */
 function Waiting({ decisions, flow }: { decisions: Job[]; flow: ReturnType<typeof useJobFlow> }) {
   const t = useT();
+  const lang = useLang();
   const canAct = useCan("operator");
   return (
     <Section id="ops/waits-box" name={t("Pending decisions")} action={<span className="pill plain">{decisions.length}</span>}>
@@ -199,7 +200,7 @@ export type Problem = { id: string; name: string; incident?: Incident; service?:
 
 /** What is not in order: incidents, failing services and what the network shows. */
 function Attention({ data, flow }: { data: Overview; flow: ReturnType<typeof useJobFlow> }) {
-  const { lang } = useLang();
+  const lang = useLang();
   const t = useT();
   const canAct = useCan("operator");
   const problems = troubles(data);
