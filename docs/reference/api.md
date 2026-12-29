@@ -5456,6 +5456,9 @@ and how old it was; while there is none, since when (`unreachable_since`) and wh
 (`problem`). `names`: what each target of a finding is called (application, host,
 service); a target without a name no longer exists.
 
+The answer has an `ETag`; asked again with it in `If-None-Match` while nothing in
+it has changed, it is `304 Not Modified` without a body (RFC 9110).
+
 Role: **viewer**.
 
 ### `POST /api/security/findings/{finding_id}/fix`
