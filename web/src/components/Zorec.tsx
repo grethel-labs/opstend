@@ -50,6 +50,12 @@ type Msg = {
 // the app drops the import and none of its files (the model engine is 30 MB) ship there.
 const BrowserModel = import.meta.env.VITE_ONLINE_DEMO === "1" ? lazy(() => import("../demo/model/BrowserModel")) : null;
 
+/** A result as the log and later questions keep it: its first line and the end of the rest. */
+const shortResult = (result: string) => {
+  const at = result.indexOf("\n");
+  return result.slice(0, at + 1) + result.slice(at + 1).slice(-2500);
+};
+
 function targetLabel(target: string) {
   const [kind, ...rest] = target.split(":");
   if (kind === "container") return `${rest[rest.length - 1]} @ ${rest.slice(0, -1).join(":").replace(/^linux:/, "")}`;
@@ -226,7 +232,7 @@ function CommandCard({ id, c, onRun, onSkip }: { id: string; c: Cmd; onRun: () =
           <Button id={`${id}/skip`} name={t("Skip")} effect="look" look="quiet" small onPress={onSkip} />
         </div>
       )}
-      {c.output !== undefined && c.output !== "" && <pre className="cmdout">{c.output}</pre>}
+      {c.output !== undefined && c.output !== "" && <pre className="cmdout">{c.output.slice(-6000)}</pre>}
     </div>
   );
 }
@@ -459,7 +465,7 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     setGesture(c.kind === "read_only" ? "scanning" : "executing");
     try {
       const r = await api.post<{ code: number; stdout: string; stderr: string }>("/api/zorec/run", { target: c.target, command: c.command, confirmed });
-      patchCmd(id, i, { state: "done", code: r.code, output: (r.stdout + (r.stderr ? `\n${r.stderr}` : "")).trim().slice(-6000) });
+      patchCmd(id, i, { state: "done", code: r.code, output: (r.stdout + (r.stderr ? `\n${r.stderr}` : "")).trim().slice(-90_000) }); // the API takes 100 000 characters a result
       setGesture(r.code === 0 ? "answered" : "failed");
     } catch (e) {
       patchCmd(id, i, { state: "done", code: -1, output: String((e as Error).message) });
@@ -478,8 +484,9 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     const round = (m.round ?? 0) + 1;
     if (round > (ai.execution?.rounds ?? 3)) return;
     setLog((l) => l.map((x) => (x.id === id ? { ...x, followed: true } : x)));
-    const report = ran.map((c) => `$ ${c.command}   (${targetLabel(c.target)}, exit ${c.code})\n${(c.output ?? "").slice(-2500)}`).join("\n\n");
-    await ask(t("Results of the commands:"), { note: true, round, report });
+    // One per command: the server cuts each to what the model takes and keeps its first line.
+    const results = ran.map((c) => `$ ${c.command.replace(/\s*\n\s*/g, " ")}   (${targetLabel(c.target)}, exit ${c.code})\n${c.output ?? ""}`);
+    await ask(t("Results of the commands:"), { note: true, round, results });
   }
 
   async function runAll(id: string, cmds: Cmd[]) {
@@ -489,20 +496,20 @@ export function Zorec({ fleet, asked = null }: { fleet: FleetState | null; asked
     await followUp(id);
   }
 
-  /** `report`: what commands printed. It travels apart from the question, which only heads it. */
-  async function ask(question: string, opts: { note?: boolean; round?: number; report?: string } = {}) {
+  /** `results`: what commands printed. It travels apart from the question, which only heads it. */
+  async function ask(question: string, opts: { note?: boolean; round?: number; results?: string[] } = {}) {
     const q = question.trim();
     if (!q) return;
     if (!opts.note) setText("");
     const history = logRef.current.slice(-20).map((m) => ({ role: m.role, content: m.text }));
-    setLog((l) => [...l, { id: newId(), role: "user", text: opts.report ? `${q}\n\n${opts.report}` : q, note: opts.note }]);
+    setLog((l) => [...l, { id: newId(), role: "user", text: [q, ...(opts.results ?? []).map(shortResult)].join("\n\n"), note: opts.note }]);
     setGesture("thinking");
     const id = newId();
     setPending(id);
     try {
       if (!page.settled()) await page.ready().catch(() => undefined); // then with what is there
       const answer = await api.post<Answer>("/api/zorec", {
-        question: q, results: opts.report ? [opts.report] : [], mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
+        question: q, results: opts.results ?? [], mode, history, page: pageContext(page, route.path, route.params, ai?.share_typed === true),
       });
       fresh.current.add(id);
       const cmds = (answer.commands ?? []).map((c) => ({ ...c, state: c.decision === "blocked" ? "skipped" as const : "waiting" as const }));

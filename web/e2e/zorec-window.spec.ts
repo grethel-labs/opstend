@@ -74,6 +74,29 @@ test("open longer than it took to come in, the window still goes out as a window
   await expect(zorec(page)).toHaveAttribute("data-leave", "window");
 });
 
+test("each command's result goes back to him on its own, under its first line", async ({ page }) => {
+  const commands = ["uptime", "journalctl -n 40"].map((command) => ({ target: "host:linux:nuc-a", command, why: "to look", kind: "read_only", decision: "run" }));
+  const sent: { results?: string[] }[] = [];
+  await page.route("**/api/zorec/status", (route) => route.fulfill({ json: { mode: "model", capabilities: ["execute"], execution: { console: "confirm", chat: "auto", rounds: 1 } } }));
+  await page.route("**/api/zorec", (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: sent.length === 1 ? { ...answer("I will look."), commands } : answer("All fine.") });
+  });
+  await page.route("**/api/zorec/run", (route) => route.fulfill({ json: { code: 0, stdout: "x".repeat(3000), stderr: "" } }));
+  await settled(page, "/jobs");
+  await talk(page);
+  await box(page).fill("How is nuc-a?");
+  await box(page).press("Enter");
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1].results).toHaveLength(2);
+  for (const [i, result] of sent[1].results!.entries()) {
+    const [head, body] = result.split("\n");
+    expect(head).toMatch(/^\$ .*exit 0\)$/);
+    expect(head).toContain(commands[i].command);
+    expect(body).toBe("x".repeat(3000));
+  }
+});
+
 test.describe("an answer", () => {
   test("is typed: whole for a reader from the first moment, nothing moves, done within 0.8 seconds", async ({ page }) => {
     await answers(page);

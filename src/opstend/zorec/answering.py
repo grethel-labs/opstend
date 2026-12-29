@@ -27,7 +27,7 @@ CUT_CALL = (
 
 QUESTION = 2000  # characters of a question
 RESULT = 6000  # characters of one command's result
-RESULTS = 12  # results in one request
+RESULTS = 12  # results of full length that one request carries
 
 
 _ENDS = re.compile(r"\n[ \t]*|[.!?][ \t]+")
@@ -113,13 +113,50 @@ def _cut(text: str, limit: int, what: str, keep_end: bool = False) -> str:
     return f"{note}\n{text[-limit:]}" if keep_end else f"{text[:limit]}\n{note}"
 
 
-def asked(question: str, results: Sequence[str] = ()) -> str:
+def room(context_tokens: int, reply_tokens: int) -> int:
+    """Characters all command results of one question may take in a model's window: about
+    a third of what the reply leaves, at three characters a token. The rest is for the
+    instructions, the tools or the fleet's data, and the conversation."""
+    return max(1000, int((context_tokens - reply_tokens) * 3 * 0.35))
+
+
+def _shares(lengths: list[int], space: int) -> list[int]:
+    """`space` divided over texts: a short one stays whole, the long ones share the rest."""
+    shares = [0] * len(lengths)
+    order = sorted(range(len(lengths)), key=lengths.__getitem__)
+    for done, i in enumerate(order):
+        shares[i] = min(lengths[i], max(0, space) // (len(order) - done))
+        space -= shares[i]
+    return shares
+
+
+def _headed(result: str, limit: int) -> tuple[str, str]:
+    """A result's heading (its first line, `$ command (where, exit code)`) and the rest.
+    A very long command is shortened in the middle: where it ran and how it ended stay."""
+    if not result.startswith("$ "):
+        return "", result
+    head, _, body = result.partition("\n")
+    if len(head) > limit:
+        head = f"{head[: limit // 2]} … {head[-(limit // 2) :]}"
+    return head, body
+
+
+def asked(question: str, results: Sequence[str] = (), space: int = RESULT * RESULTS) -> str:
     """The question as the model gets it. Too long a part is cut and says so; a
-    command's result keeps its end, where its errors usually are."""
+    command's result keeps its end, where its errors usually are, and always its
+    heading. `space`: characters all results together may take (`room`)."""
     parts = [_cut(question.strip(), QUESTION, "The question")]
-    parts += [_cut(r, RESULT, "This result", keep_end=True) for r in results[:RESULTS]]
-    if len(results) > RESULTS:
-        parts.append(f"[{len(results) - RESULTS} more results are left out]")
+    limit = max(60, min(300, space // (2 * max(1, len(results)))))
+    headed = [_headed(r, limit) for r in results]
+    bodies = [body for _, body in headed]
+    # Each heading and note takes room too.
+    left = space - sum(len(head) + 80 for head, _ in headed)
+    shares = _shares([min(len(body), RESULT) for body in bodies], left)
+    for (head, body), share in zip(headed, shares, strict=True):
+        if len(body) > share:
+            note = f"[This result was cut: {len(body) - share} characters are left out here]"
+            body = f"{note}\n{body[-share:]}" if share else note
+        parts.append(f"{head}\n{body}" if head else body)
     return "\n\n".join(parts)
 
 

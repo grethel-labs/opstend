@@ -1139,7 +1139,7 @@ class Zorec:
         ]
         # About a third of the window for one result, two thirds for all of them.
         per_result = max(3000, min(bridge.MAX_ANSWER, window))
-        left = window * 2
+        left = max(0, window * 2 - len(question))  # command results take their part
         used: list[str] = []
         seconds = 0.0
         failure: ProviderError | None = None
@@ -1281,10 +1281,13 @@ class Zorec:
         return reply
 
     @staticmethod
-    def budget(provider: Provider, system: str, history: list[dict[str, str]]) -> int:
+    def budget(
+        provider: Provider, system: str, history: list[dict[str, str]], question: str = ""
+    ) -> int:
         """Characters of fleet data that fit the model's window next to the rest."""
         cfg = provider.config
-        used = (len(system) + sum(len(m["content"]) for m in history)) // 3 + 200
+        said = len(system) + len(question) + sum(len(m["content"]) for m in history)
+        used = said // 3 + 200
         free = cfg.context_tokens - cfg.max_reply_tokens - used
         # Up to 60 % of the window for fleet data; the rest is question, history and reply.
         return max(600, min(int(cfg.context_tokens * 0.6 * 3), int(free * 3), 1_500_000))
@@ -1313,10 +1316,16 @@ class Zorec:
             # The heading of the results is the app's, not the person's words.
             said = [s for s in said if not s.startswith(question)]
         lang = answering.spoken("" if results else question, said, lang)
+        # The smallest window that may answer decides how much of the results goes along.
+        spaces = [
+            answering.room(p.config.context_tokens, p.config.max_reply_tokens)
+            for p in (self.provider, self.fallback)
+            if p is not None
+        ]
         token = i18n.current.set(lang)
         try:
             answer = await self._ask(
-                answering.asked(question, results),
+                answering.asked(question, results, *([min(spaces)] if spaces else [])),
                 page=page,
                 mode=mode,
                 lang=lang,
@@ -1404,7 +1413,7 @@ class Zorec:
                     continue
             window = provider.config.context_tokens
             past = history[-(2 if window < 6000 else 8 if window < 32000 else 20) :]
-            budget = self.budget(provider, system, past)
+            budget = self.budget(provider, system, past, question)
             # A small window has less room for the page, but never none for the fleet.
             shown = page.block(min(OUTLINE, budget // 3)) + "\n\n" if page else ""
             data = self.context(budget - len(shown))

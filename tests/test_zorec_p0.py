@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from opstend import model_sizing
+from opstend.api import zorec_api
 from opstend.zorec import answering, assistant
 from opstend.zorec.providers import Kind, Ollama, OpenAICompatible, Reply, ToolCall
 from opstend.zorec.settings import Capability
@@ -219,6 +220,64 @@ def test_a_cut_reply_that_cannot_go_on_is_kept_as_it_is():
         return Reply("", "m")
 
     assert asyncio.run(answering.whole(send, [], cut("All but the la"))).text == "All but the la"
+
+
+@pytest.mark.parametrize(("window", "reply"), [(4096, 800), (16_384, 4096), (131_072, 4096)])
+def test_results_fit_the_models_window_and_keep_their_headings(client, window, reply):
+    heads = [f"$ journalctl -u part-{n}   (nuc-a, exit {n})" for n in range(4)]
+    lines = "".join(f"line {n:05}\n" for n in range(2000))
+    results = [f"{heads[n]}\n{lines[:2500]}END-{n}" for n in range(3)]
+    results += [f"{heads[3]}\n{lines[:20_000]}END-3", "$ true   (nuc-a, exit 0)\nSHORT"]
+    # A window too small for tools takes `complete`, with the fleet's data around it.
+    model = (Model if window >= assistant.TOOLS_FROM_TOKENS else Plain)(Reply("Read.", "m"))
+    model.config = config(context_tokens=window, max_reply_tokens=reply)
+    client.use(model)
+    response = client.post(
+        "/api/zorec", json={"question": "Results of the commands:", "results": results}
+    )
+    assert response.status_code == 200, response.text
+    sent = (model.chats or model.completions)[0]["messages"][-1]["content"]
+    part = sent[sent.index("Results of the commands:") :]
+    assert len(part) <= answering.room(window, reply) + 500
+    for n, head in enumerate(heads):
+        # The heading, then the end of this command's output and no other's.
+        assert f"{head}\n" in sent and f"END-{n}" in sent.split(head)[1].split("$ ")[0]
+    assert "(nuc-a, exit 0)\nSHORT" in sent  # a short one stays whole
+    whole = [r in sent for r in results[:3]]
+    if window > 100_000:
+        assert all(whole)  # 2 500 characters each are far from its limits
+    elif window < 8000:
+        assert not any(whole) and "characters are left out here" in sent
+
+
+def test_many_results_in_a_small_window_each_keep_their_heading():
+    results = [f"$ {'x' * 900} {n}   (nuc-a, exit {n})\n{'y' * 5000}" for n in range(20)]
+    text = answering.asked("Results:", results, answering.room(4096, 800))
+    assert all(f"{n}   (nuc-a, exit {n})" in text for n in range(20))
+    assert len(text) < 2 * answering.room(4096, 800)
+
+
+def test_the_room_for_fleet_data_counts_the_question_and_its_results():
+    provider = Model(cfg=config(context_tokens=8192, max_reply_tokens=800))
+    assert assistant.Zorec.budget(provider, "s", []) == 14_745  # 60 % of the window
+    assert assistant.Zorec.budget(provider, "s", [], "q" * 9000) == 12_576  # what is left
+    assert assistant.Zorec.budget(provider, "s", [], "q" * 30_000) == 600
+
+
+@pytest.mark.parametrize("result", ["http.disconnect", "http.request", RuntimeError("broken")])
+def test_a_connection_that_cannot_be_read_does_not_end_the_answer(result):
+    class Asked:
+        async def receive(self):
+            if isinstance(result, Exception):
+                raise result
+            return {"type": result}
+
+    async def run():
+        async with zorec_api.leaving(Asked()) as gone:
+            await asyncio.sleep(0.01)
+            return await gone()
+
+    assert asyncio.run(run()) is (result == "http.disconnect")
 
 
 def test_every_provider_says_when_the_length_limit_ended_a_reply():

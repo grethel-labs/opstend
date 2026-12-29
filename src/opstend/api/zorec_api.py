@@ -216,7 +216,10 @@ async def leaving(request: Request) -> AsyncIterator[Callable[[], Awaitable[bool
     closed = asyncio.create_task(message())
 
     async def gone() -> bool:
-        return closed.done() and closed.result()["type"] == "http.disconnect"
+        # A connection that fails to be read says nothing: go on with the answer.
+        if not closed.done() or closed.cancelled() or closed.exception() is not None:
+            return False
+        return closed.result()["type"] == "http.disconnect"
 
     try:
         yield gone
