@@ -154,8 +154,12 @@ def _left_by_a_dead_run(text: str) -> bool:
     return found is not None and _gone_here(found[2], int(found[1]))
 
 
+# A frame of a Go stack, as restic 0.20 ends a failure: the function, then where.
+_FRAME = re.compile(r"(?m)^[^\s:]+\n\t\S+\.(?:go|s):\d+.*\n?")
+
+
 def _last_lines(text: str) -> str:
-    return " ".join(text.strip().splitlines()[-3:])[:600]
+    return " ".join(_FRAME.sub("", text).strip().splitlines()[-3:])[:600]
 
 
 _USERINFO = re.compile(r"://[^/\s@]*@")
@@ -657,6 +661,11 @@ _NOT_REACHED = re.compile(
 )
 
 
+# What `check` says of a damaged repository: all versions the first; 0.14 (Debian 12) only
+# the second when it cannot read an index. Anything else counts as "not checked".
+_DAMAGED = re.compile(r"repository contains errors|load <index/[0-9a-f]+>: invalid data returned")
+
+
 def unsound(restic: Restic) -> dict[str, str] | None:
     """Why nothing may be removed from the repository just now: its check (structure and
     presence of the data, nothing is read back) found it damaged, or could not be made.
@@ -668,7 +677,7 @@ def unsound(restic: Restic) -> dict[str, str] | None:
     if found.returncode == 0:
         return None
     said = f"{found.stdout}\n{found.stderr}"  # the errors last: they are the reason
-    damaged = "repository contains errors" in said and not _NOT_REACHED.search(said)
+    damaged = bool(_DAMAGED.search(said)) and not _NOT_REACHED.search(said)
     return {"kind": "damaged" if damaged else "unchecked", "reason": restic._tail(said)[:300]}
 
 

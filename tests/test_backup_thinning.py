@@ -15,7 +15,10 @@ KEEP_ONE = ["--host", offsite.HOST_TAG, "--tag", "app=notes", "--group-by", "hos
 
 
 def repository(tmp_path):
-    restic = offsite.Restic(str(tmp_path / "repo"), {"RESTIC_PASSWORD": "test-only"}, [])
+    # A cache of its own: the default home is not writable here, which restic 0.20
+    # does not forgive (0.18 and older only say so).
+    env = {"RESTIC_PASSWORD": "test-only", "RESTIC_CACHE_DIR": str(tmp_path / "cache")}
+    restic = offsite.Restic(str(tmp_path / "repo"), env, [])
     restic("init")
     (tmp_path / "data").mkdir()
     return restic
@@ -103,3 +106,39 @@ def test_a_check_that_runs_out_of_time_is_not_damage_and_removes_nothing():
     why = offsite.thin(offsite.Restic("repo", {}, [], run), KEEP_ONE)
     assert why and why["kind"] == "unchecked", why
     assert not any("--prune" in argv for argv in calls)
+
+
+# `restic check` on an index that cannot be read, as 0.14 (Debian 12) says it.
+OLD_INDEX = """create exclusive lock for repository
+error: error loading index 5d088b13: load <index/5d088b1306>: invalid data returned
+Fatal: LoadIndex returned errors
+"""
+# restic 0.20 ends a failure with the stack of where it happened.
+STACK = """unable to open cache: mkdir /root/.cache: permission denied
+mkdir /root/.cache: permission denied
+github.com/restic/restic/internal/backend/cache.New
+\tgithub.com/restic/restic/internal/backend/cache/cache.go:81
+main.main
+\t/restic/cmd/restic/main.go:217
+runtime.goexit
+\t/usr/local/go/src/runtime/asm_amd64.s:1264
+"""
+
+
+def answering(code: int, said: str) -> offsite.Restic:
+    def run(argv, **_):
+        return subprocess.CompletedProcess(argv, code, "", said)
+
+    return offsite.Restic("/nowhere", {"RESTIC_PASSWORD": "test-only"}, [], run=run)
+
+
+def test_an_index_an_older_restic_cannot_read_is_damage():
+    why = offsite.unsound(answering(1, OLD_INDEX))
+    assert why and why["kind"] == "damaged", why
+
+
+def test_what_went_wrong_is_said_not_where_in_restic():
+    with pytest.raises(offsite.OffsiteError) as failed:
+        answering(1, STACK)("snapshots")
+    assert "mkdir /root/.cache: permission denied" in str(failed.value)
+    assert ".go:" not in str(failed.value) and "goexit" not in str(failed.value)
