@@ -464,7 +464,7 @@ def test_two_backups_of_the_same_data_take_little_more_than_one(root, monkeypatc
 
     assert [o["backup"] for o in survey()["orphans"]] == [NEWER]
     assert store("delete", NEWER)["forgotten"] == 1
-    assert survey() == {"orphans": [], "cleared": False}, "a backup is being written"
+    assert survey() == {"orphans": [], "cleared": False, "aside": []}, "a backup is being written"
     backup_store._set_state(root / "notes", "cccccccccccc", "complete")  # it ended, say
     assert survey() == {"orphans": [], "cleared": True, "aside": []}
     assert not (root / "notes" / transfer.REPOSITORY).exists()
