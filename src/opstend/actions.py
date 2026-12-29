@@ -4741,7 +4741,16 @@ class LiveBackend:
                     doc["state"] = "failed"
                     await self._save_workload(doc)
                     raise
-            if never_ran and not partly and (had := await manager.own_data(wl, runner)):
+            had: list[str] = []
+            if never_ran and not partly:
+                try:
+                    had = await manager.own_data(wl, runner, host.name)
+                except RuntimeError as exc:
+                    doc = i18n.with_text(doc, "message", exc.args[0])
+                    doc["state"] = "failed"
+                    await self._save_workload(doc)
+                    raise
+            if had:
                 # Kept data taken over: from here on it counts, however this try ends.
                 # Data kept from before: something does rely on it.
                 doc.update(host_id=host_id, has_data=True, never_held_data=False, unproven=False)

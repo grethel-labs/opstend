@@ -6,6 +6,7 @@ import asyncio
 import functools
 import ipaddress
 import json
+import logging
 import re
 import secrets as pysecrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
@@ -19,6 +20,7 @@ from opstend.adapters.runner import CommandError, Result, Runner
 from opstend.core import inflight, journal
 from opstend.core.models import Host, HostDevice, Model
 from opstend.i18n import tr
+from opstend.logtext import one_line
 from opstend.secrets import Vault
 from opstend.workloads import (
     clone_address,
@@ -65,6 +67,8 @@ from opstend.workloads.plan import (
     reservations,
 )
 from opstend.workloads.ports import EVERY_ADDRESS, Listener, read_listeners
+
+log = logging.getLogger(__name__)
 
 
 class InstallRequest(Model):
@@ -867,9 +871,38 @@ async def give_data_back(w: Workload, runner: Runner) -> dict[str, Any]:
     return given
 
 
-async def own_data(w: Workload, runner: Runner) -> list[str]:
+async def own_data(w: Workload, runner: Runner, host_name: str) -> list[str]:
     """The application's volumes that are on this host already and are its own: what an
-    installation finds where data was kept."""
+    installation finds where data was kept. A host without Podman gets it first (the plan
+    would in its first step): volumes of an earlier installation may still be on its disk.
+    """
+    try:
+        try:
+            return await _own_volumes(w, runner)
+        except CommandError as exc:
+            if exc.code != 127 or not podman_backend.is_podman(exc.argv):
+                raise  # a Podman that fails is not "nothing kept here"
+        run = functools.partial(
+            runner.run, [OPSTEND, "prepare-containers"], check=False, timeout=900
+        )
+        prepared = await _when_free(run, host_name)
+        if prepared.code:
+            raise RuntimeError(prep_diagnostics.message(prepared.code, host_name))
+        return await _own_volumes(w, runner)
+    except CommandError as exc:
+        # The command's own output stays in the log: the application's page is no place for it.
+        log.warning("kept data of %s: %s", w.id, one_line(str(exc)))
+        raise RuntimeError(
+            tr(
+                "Podman on {host} does not answer properly, so it cannot be told whether data "
+                'of this application is kept there. Nothing was installed. Run "sudo podman '
+                'volume ls" on the host to see why.',
+                host=host_name,
+            )
+        ) from exc
+
+
+async def _own_volumes(w: Workload, runner: Runner) -> list[str]:
     backend = backend_for(w)
     found = []
     for name in sorted({f"opstend-{w.id}-{v.name}" for s in w.services for v in s.volumes}):
