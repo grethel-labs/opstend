@@ -704,7 +704,27 @@ async def place_ports(
     with what the host reports as listening."""
     if not publishes_on_host(w) or not host_ports_on(w, host, others):
         return {}
-    return host_ports_on(w, host, others, await read_listeners(runner))
+    return host_ports_on(w, host, others, await _held_by_others(w, host, runner, others))
+
+
+# What `ss` names as the holder of a port that Podman publishes (rootful and rootless).
+PODMAN_HOLDERS = ("conmon", "rootlessport")
+
+
+async def _held_by_others(
+    w: Workload, host: Host, runner: Runner, others: list[Workload]
+) -> list[Listener] | None:
+    """What listens on the host, without the ports the application's own containers hold:
+    a deployment replaces them, and after a failed one they are still there."""
+    found = await read_listeners(runner)
+    if not any(x.program in PODMAN_HOLDERS for x in found or []):
+        return found
+    own = await backend_for(w).published_ports(runner, w.id)
+    return [
+        x
+        for x in found or []
+        if x.program not in PODMAN_HOLDERS or (x.address, x.port, x.protocol) not in own
+    ]
 
 
 async def port_refusal(
@@ -715,7 +735,7 @@ async def port_refusal(
     be asked."""
     if not publishes_on_host(w):
         return None  # its units have addresses of their own: no port of the host is taken
-    found = await read_listeners(runner)
+    found = await _held_by_others(w, host, runner, others)
     if found is None:
         return None
     reasons = port_conflicts(w, host, others, found)

@@ -448,6 +448,26 @@ class PodmanBackend:
             "proxy_status": tunnel or None,
         }
 
+    async def published_ports(self, runner: Runner, workload: str) -> set[tuple[str, int, str]]:
+        """(address, port, protocol) the application's containers publish on the host,
+        found by their label; empty when that cannot be read, so nothing is taken as its own.
+        """
+        listed = await runner.run(
+            ["podman", "ps", "--filter", f"label=opstend.workload={workload}", "--format", "json"],
+            check=False,
+            timeout=30,
+        )
+        try:
+            # Consecutive ports are one entry: the first and how many ("range").
+            return {
+                (port["host_ip"] or "0.0.0.0", port["host_port"] + n, port["protocol"])  # noqa: S104
+                for container in json.loads(listed.stdout or "[]")
+                for port in container.get("Ports") or []
+                for n in range(port.get("range") or 1)
+            }
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return set()
+
     async def run_check(self, runner: Runner, name: str, *, timeout: float) -> Result:
         """Run a container's health check now (its command check)."""
         return await runner.run(
