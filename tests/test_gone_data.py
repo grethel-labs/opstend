@@ -102,8 +102,9 @@ class Asked:
             if self.said is None:  # an earlier version
                 return Result(argv, 2, "", "invalid choice")
             return Result(argv, 0, json.dumps(self.said) + "\n", "")
-        if argv[1] == "ps":
-            return Result(argv, 0, "".join(f"{n}\n" for n in self.running), "")
+        if argv[1] == "inspect":  # one line per container that exists
+            lines = [f"{n}\ttrue\trunning\t0\t{{}}\t" for n in self.running if n in argv]
+            return Result(argv, 0, "\n".join(lines), "")
         if self.broken:  # podman itself fails: locked storage, a busy database
             return Result(argv, self.broken, "", "database is locked")
         return Result(argv, 0 if argv[-1] in self.volumes else 1, "", "")

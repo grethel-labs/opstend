@@ -22,7 +22,7 @@ from opstend.core.store import Store
 from opstend.i18n import tr
 from opstend.selfmanage.proposal import Proposal
 from opstend.workloads import stored_adapters
-from opstend.workloads.backends import DEFAULT_RUNTIME, runtime_of
+from opstend.workloads.backends import DEFAULT_RUNTIME, backend_for, runtime_of
 from opstend.workloads.backups import KIND as BACKUPS
 from opstend.workloads.backups import OPSTEND, data_volumes, good_record, missing_data
 from opstend.workloads.models import Workload
@@ -119,10 +119,9 @@ def _said_of(gone: dict[str, Any]) -> str:
 
 async def _still_used(w: Workload, names: list[str], runner: Runner) -> bool:
     """Whether a container that holds one of these volumes runs: then they are there."""
-    holders = {w.container(s.name) for s in w.services if {v.name for v in s.volumes} & set(names)}
-    label = f"label=opstend.workload={w.id}"
-    result = await runner.run(["podman", "ps", "--filter", label, "--format", "{{.Names}}"])
-    return bool(holders & set(result.stdout.split()))
+    holders = [w.container(s.name) for s in w.services if {v.name for v in s.volumes} & set(names)]
+    found = await backend_for(w).states(runner, holders, strict=True) if holders else {}
+    return any(state.running for state in found.values())
 
 
 def blocked(store: Store, action: str, params: dict[str, Any]) -> str:
