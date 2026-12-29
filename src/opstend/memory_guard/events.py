@@ -103,9 +103,9 @@ def messages(
         ]  # fmt: skip
         if not told:
             continue
-        # What happened together: an hour before the newest, not all of the days before.
+        # What happened together: ten minutes before the newest, not all of the days before.
         newest = max(e["at"] for e in told)
-        told = [e for e in told if e["at"] > newest - 3600]
+        told = [e for e in told if e["at"] > newest - 600]
         lines = [
             notify._in(lang, "{name}: at its own memory limit", name=_shown(e))
             if e.get("limit")
