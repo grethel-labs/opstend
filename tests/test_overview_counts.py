@@ -1,6 +1,8 @@
 """The overview counts from the remembered findings and reads only the open jobs (#1173).
 It must say exactly what it said when it read everything, and change nothing it counts."""
 
+import asyncio
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -13,7 +15,13 @@ from opstend.state import Fleet
 
 
 @pytest.fixture
-def client():
+def client(monkeypatch):
+    # The demo's loops keep working: they would start the seeded jobs and write between
+    # the two answers that are compared. Here the fleet stands still.
+    async def still(*_args: object, **_kwargs: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(Runtime, "_loop", still)
     rt = Runtime(Config(), demo=True, demo_delay=0.0)
     with TestClient(build_app(rt)) as c:
         c.headers["x-csrf-token"] = c.get("/api/session").json()["csrf"]
