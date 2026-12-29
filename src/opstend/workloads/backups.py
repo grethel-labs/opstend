@@ -44,7 +44,7 @@ from opstend.i18n import tr, trn
 from opstend.memory_guard import throwaway
 from opstend.proxmox import lxc_seal
 from opstend.secrets import Vault
-from opstend.workloads import copying, first_start, manager, transfer
+from opstend.workloads import copying, first_start, manager, offsite, transfer
 from opstend.workloads.backends import Unknown, backend_for, publishes_on_host
 from opstend.workloads.models import Egress, NetworkPolicy, Workload, WorkloadState
 from opstend.workloads.move import Pull, Side, _running
@@ -173,11 +173,11 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
-# What restic says when data a snapshot needs is gone or not what was stored.
-_DATA_GONE = re.compile(
-    r"<data/|<tree/|repository/data/|ciphertext verification failed|Pack ID does not match"
-    r"|hash mismatch|blob .{0,80}not found"
-)
+# What the keeping host says when it cannot start a fresh repository (backup_store).
+_NO_FRESH_START = re.compile(r"damaged-(again|no-room)\b")
+
+
+_ASIDE_GONE = re.compile(r"data-gone-aside: ")
 
 
 async def store_call(
@@ -207,7 +207,38 @@ async def store_call(
     lines = (result.stdout or "").strip().splitlines()
     if result.code != 0 or not lines:
         reason = (result.stderr or result.stdout).strip()[-500:] or "–"
-        if op == "open" and _DATA_GONE.search(result.stderr or ""):
+        if refused := _NO_FRESH_START.search(result.stderr or ""):
+            found = (result.stderr or "")[refused.end() :].strip(": \n")[-400:]
+            why = (
+                tr(
+                    "The backup failed: the repository of these backups on the keeping host is "
+                    "damaged again, so soon after the last time that the disk of that machine is "
+                    "probably failing. Nothing was moved or removed. Check that disk, or remove the "
+                    "machine from the backups (add another one, or a storage location outside the "
+                    "fleet, which is not affected). What was found: {reason}",
+                    reason=found,
+                )
+                if refused[1] == "again"
+                else tr(
+                    "The backup failed: the repository of these backups on the keeping host is "
+                    "damaged, and there is not enough room to start a fresh one beside it. Nothing "
+                    "was moved or removed. Make room on that machine and run the backup again. "
+                    "What was found: {reason}",
+                    reason=found,
+                )
+            )
+            raise RuntimeError(why)
+        said = result.stderr or ""
+        # The keeping host says so itself; one of an earlier version only shows restic's words.
+        if op == "open" and (aside := _ASIDE_GONE.search(said)):
+            raise RuntimeError(
+                tr(
+                    "This backup is in a damaged repository that was kept aside on the keeping host, and it cannot be read back whole. Restore another backup, or bring one back from storage outside the fleet. restic said: {reason}",
+                    reason=said[aside.end() :].strip()[:600],
+                )
+            )
+        if op == "open" and ("data-gone: " in said or offsite.DATA_GONE.search(said)):
+            reason = said.split("data-gone: ", 1)[-1].strip()[-500:]
             raise RuntimeError(
                 tr(
                     "The backup repository on the keeping host is damaged: this backup cannot "
@@ -455,6 +486,8 @@ async def create(
             record.added_bytes = int(done.get("added_bytes", 0))
             if found is not None:
                 found += [dict(o) for o in done.get("orphans") or [] if isinstance(o, dict)]
+                if done.get("set_aside"):
+                    found.append({"set_aside": dict(done["set_aside"])})
     except BaseException as failed:
         if was_running and leave_stopped and copied:
             # It waited for a change that will not happen now.

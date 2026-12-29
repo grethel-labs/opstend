@@ -127,6 +127,7 @@ class OffsiteError(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.remote = ""
+        self.gone = ""  # what restic found missing or changed (`_gone`), "" if nothing
 
 
 # Who holds the lock in the way, as restic names it.
@@ -152,6 +153,24 @@ def _left_by_a_dead_run(text: str) -> bool:
     look old."""
     found = _HOLDER.search(text)
     return found is not None and _gone_here(found[2], int(found[1]))
+
+
+# What restic says when data a snapshot needs is gone or not what was stored. Looked for
+# in all it wrote: with many files gone, the end names only what followed from it.
+DATA_GONE = re.compile(
+    r"<data/|<tree/|repository/data/|ciphertext verification failed|Pack ID does not match"
+    r"|hash mismatch|blob .{0,80}not found"
+)
+
+
+def _gone(text: str) -> str:
+    """The first line that names data gone or changed, and how many errors there were."""
+    lines = text.splitlines()
+    first = next((line for line in lines if DATA_GONE.search(line)), "")
+    if not first:
+        return ""
+    count = next((line for line in lines if line.startswith("Fatal: There were")), "")
+    return f"{first[:400]} {count}".strip()
 
 
 # A frame of a Go stack, as restic 0.20 ends a failure: the function, then where.
@@ -537,6 +556,7 @@ class Restic:
         if check and done.returncode != 0:
             # restic names the cause in its last lines; it never prints the password.
             failed = self._failed(done.stderr)
+            failed.gone = _gone(done.stderr)
             if not failed.kind and _NOT_WHAT_WAS_STORED.search(done.stderr):
                 failed.kind = "damaged"  # read here in full: what is passed on is its end
             raise failed
@@ -662,8 +682,11 @@ _NOT_REACHED = re.compile(
 
 
 # What `check` says of a damaged repository: all versions the first; 0.14 (Debian 12) only
-# the second when it cannot read an index. Anything else counts as "not checked".
-_DAMAGED = re.compile(r"repository contains errors|load <index/[0-9a-f]+>: invalid data returned")
+# the second when it cannot read an index; "damaged" is restic's own word for it too.
+# Anything else counts as "not checked".
+_DAMAGED = re.compile(
+    r"repository contains errors|load <index/[0-9a-f]+>: invalid data returned|\bdamaged\b"
+)
 
 
 def unsound(restic: Restic) -> dict[str, str] | None:

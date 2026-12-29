@@ -36,7 +36,7 @@ async def test_nothing_is_cleared_where_a_copy_read_back_was_not_what_was_stored
     record.outside = {"l1": {"state": "copied", "snapshot": "aa11" * 16, "verify_failed": failed}}
     store.put("backup", record.id, record)
 
-    await ops._thin_outside(keeper, ops.location("l1"), "notes")
+    await ops._thin_outside(keeper, ops.location("l1"), "notes", "node-b")
 
     assert not forgets(keeper)
     assert thinning.entries(store)["l1|notes"]["kind"] == "copy"

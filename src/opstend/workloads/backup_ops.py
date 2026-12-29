@@ -38,6 +38,7 @@ from opstend.workloads import (
     manager,
     outside,
     requirements,
+    set_aside,
     thinning,
     transfer,
     updates,
@@ -273,6 +274,10 @@ class BackupOps:
         self.built: Any = None
         # What makes and reaches the guests of VM runtimes, set by the backend.
         self.guests: Any = None
+        # The audit log (core.audit.AuditLog.record), set by the backend.
+        self.audit: Any = None
+        # What these operations set aside, in words for the job that ran them.
+        self.aside_said: list[str] = []
         # Sets the restart policy of an application's containers, set by the backend.
         self.policy: Policy = set_policy
         # Tells the job how far a long step is (a first start in a sandbox).
@@ -562,6 +567,16 @@ class BackupOps:
         OpsTend's own state was restored from an older copy.
         """
         for item in found:
+            if aside := item.get("set_aside"):
+                await self._set_aside(w.id, storage.node_id, [dict(aside)])
+                self.aside_said.append(
+                    tr(
+                        "The repository of the backups of {name} on {machine} was damaged: it is kept aside as it is, and a fresh one holds this backup whole. The application's page says which older backups are only in the damaged one. Check the disk of that machine.",
+                        name=w.name,
+                        machine=name_of(self.store, storage.host_id),
+                    )
+                )
+                continue
             backup_id = str(item.get("backup", ""))
             elsewhere = self.store.get(KIND, backup_id)
             if elsewhere is not None:
@@ -607,6 +622,66 @@ class BackupOps:
             )
             await self.save(stray)
 
+    async def _set_aside(
+        self, workload_id: str, node_id: str, found: list[dict[str, Any]], complete: bool = False
+    ) -> None:
+        """Keep what a keeping host says it set aside; OpsTend did that by itself, so it
+        is recorded."""
+        new = await set_aside.note(
+            self.write, self.store, workload_id, node_id, found, complete=complete
+        )
+        for entry in new:
+            log.warning("the damaged backups of %s on %s are kept aside", workload_id, node_id)
+            if self.audit is not None:
+                self.audit(
+                    "opstend",
+                    "backup.repository_set_aside",
+                    f"workload/{workload_id}",
+                    detail={"node": node_id, "repository": entry["name"]},
+                )
+
+    async def _outdated(self, workload_id: str) -> None:
+        """Say on the page at once where the keeping host of an application is too old to
+        check its backups, and take it back once it is updated."""
+        old = any(set_aside.outdated(self.store, b.node_id) for b in self.records(workload_id))
+        said = thinning.entries(self.store).get(f"|{workload_id}") or {}
+        if old:
+            why = {"kind": "outdated", "reason": ""}
+            await thinning.note(self.write, self.store, "", workload_id, why)
+        elif said.get("kind") == "outdated":
+            await thinning.note(self.write, self.store, "", workload_id, None)
+
+    async def delete_set_aside(self, workload_id: str, node_id: str, name: str) -> dict[str, Any]:
+        """A person removes a damaged repository that was kept aside, and with it the
+        backups that are only there."""
+        entry = set_aside.entry(self.store, workload_id, node_id, name)
+        node = self.store.get("node", node_id)
+        if entry is None or node is None:
+            raise RuntimeError(tr("These damaged backups no longer exist."))
+        if node.get("state") != NodeState.HEALTHY:
+            raise RuntimeError(
+                tr("{node}, which keeps this backup, is not reachable.", node=node.get("name"))
+            )
+        only = [
+            b
+            for b in self.records(workload_id)
+            if b.node_id == node_id and b.id in set(entry.get("backups") or [])
+        ]
+        for record in only:
+            if job := self._reader(record.id):
+                raise RuntimeError(
+                    tr(
+                        "This backup is still needed: the job “{job}” reads from it. It can be deleted once that job has ended.",
+                        job=job.stored_text("title"),
+                    )
+                )
+        runner = self.side(node["host_id"])[0].runner
+        await backups.store_call(runner, "drop_aside", "", workload=workload_id, name=name)
+        for record in only:
+            await self.write({"op": "delete", "kind": KIND, "id": record.id})
+        await set_aside.forget(self.write, self.store, workload_id, node_id, name)
+        return {"backups_deleted": len(only)}
+
     async def survey(self, busy: set[str], last: dict[tuple[str, str], float], now: float) -> None:
         """Ask every machine what it holds of each application besides the backups
         recorded there, and decide as after a backup (`tidy`). A backup is only checked
@@ -632,6 +707,7 @@ class BackupOps:
             if not key and not self.records(workload_id):
                 continue  # never backed up
             w = Workload.model_validate(doc)
+            await self._outdated(workload_id)
             for node in nodes:
                 asked = last.get((workload_id, node["id"]))
                 if asked is not None and now - asked < SURVEY_EVERY:
@@ -655,6 +731,9 @@ class BackupOps:
                 if answer.get("cleared"):
                     log.info("removed the unused working copy of %s on %s",
                              workload_id, node["id"])  # fmt: skip
+                if "aside" in answer:  # an older version says nothing of it
+                    listed = list(answer["aside"])
+                    await self._set_aside(workload_id, storage.node_id, listed, complete=True)
                 await self.tidy(w, storage, key, list(answer.get("orphans") or []))
                 last[(workload_id, node["id"])] = now
 
@@ -712,6 +791,7 @@ class BackupOps:
             await self.write({"op": "delete", "kind": KIND, "id": record.id})
         if self.store.get("secret", backups.key_id(w.id)) is not None:
             await self.write({"op": "delete", "kind": "secret", "id": backups.key_id(w.id)})
+        await set_aside.forget(self.write, self.store, w.id)
         await self.finish_purges(w.id)
         left = (self.store.get(PURGE, w.id) or {}).get("pending") or []
         return {"backups_deleted": len(mine), "machines_later": left}
@@ -885,8 +965,16 @@ class BackupOps:
                 )
             )
         if record.state != "failed":
+            if by_rule and set_aside.outdated(self.store, record.node_id):
+                why = {"kind": "outdated", "reason": ""}
+                await thinning.note(self.write, self.store, "", record.workload_id, why)
+                raise RuntimeError(
+                    tr("Its keeping host runs an older version, so nothing old is removed.")
+                )
             key = await self.key(record.workload_id)
             done = await backups.delete(record, self.storage(record).runner, key, rule=by_rule)
+            if done.get("aside"):  # only in a repository set aside: a person decides
+                return
             if "held" in done:
                 why = done["held"]
                 await thinning.note(self.write, self.store, "", record.workload_id, why)
@@ -1497,13 +1585,18 @@ class BackupOps:
         record.outside = {**copies_now, loc.id: copied}
         await self.save(record)
         if not loc.append_only:  # the server of an append-only location keeps what it wants
-            await self._thin_outside(runner, loc, record.workload_id)
-        await self.state_outside(runner, loc)
+            await self._thin_outside(runner, loc, record.workload_id, record.node_id)
+        await self.state_outside(runner, loc, record.node_id)
         return {"snapshot": done["snapshot"], "added_bytes": done.get("added_bytes", 0)}
 
-    async def _thin_outside(self, runner: Any, loc: Location, workload_id: str) -> None:
+    async def _thin_outside(
+        self, runner: Any, loc: Location, workload_id: str, node_id: str
+    ) -> None:
         """Clear older copies of an application at a location away, unless a copy there
-        was read back and is not what was stored, or its check fails there."""
+        was read back and is not what was stored, its check fails there, or the node that
+        would clear is too old to check."""
+        if set_aside.outdated(self.store, node_id):
+            return
         for record in self.records(workload_id):
             failed = self._copies(record).get(loc.id, {}).get("verify_failed") or {}
             if failed.get("damaged"):
@@ -1525,7 +1618,7 @@ class BackupOps:
         if "held" in done:
             await thinning.note(self.write, self.store, loc.id, workload_id, done["held"])
 
-    async def state_outside(self, runner: Any, loc: Location) -> None:
+    async def state_outside(self, runner: Any, loc: Location, node_id: str = "") -> None:
         """OpsTend's own newest copy goes along to the location, from the same machine
         (every node keeps it): when the whole site is lost, OpsTend can be restored from
         outside too. It is encrypted for the recovery code already. Never fails the
@@ -1544,7 +1637,7 @@ class BackupOps:
                     loc,
                     "state",
                     name=newest,
-                    thin=not loc.append_only,
+                    thin=not loc.append_only and not set_aside.outdated(self.store, node_id),
                     create=False,
                     held=thinning.held(self.store, loc.id),
                 )
@@ -1591,7 +1684,7 @@ class BackupOps:
                 continue
             runner = self.side(node.host_id)[0].runner
             before = copies.outside_copies(self.store).get(loc.id) or {}
-            await self.state_outside(runner, loc)
+            await self.state_outside(runner, loc, node_id)
             held = copies.outside_copies(self.store).get(loc.id) or {}
             if held.get("name") != newest:
                 continue  # not fetched to this machine yet

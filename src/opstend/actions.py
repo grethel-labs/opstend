@@ -78,6 +78,7 @@ from opstend.workloads import (
     outside,
     relocate,
     requirements,
+    set_aside,
     stored_adapters,
     subscribed,
     thinning,
@@ -173,6 +174,7 @@ BACKUP_ACTIONS = (
     "workload.verify_backup",
     "workload.restore",
     "workload.delete_backup",
+    "workload.delete_set_aside",
     "workload.update",
     "workload.configure",
     "workload.egress",
@@ -436,6 +438,7 @@ OWN_ENDPOINT = frozenset(
         "workload.configure",
         "workload.egress",
         "workload.delete_backup",
+        "workload.delete_set_aside",
         "workload.deploy",
         "workload.first_start",
         "workload.move",
@@ -1490,6 +1493,32 @@ def _delete_backup_said(store: Store, p: dict[str, Any], workload: str) -> str:
     )
 
 
+def _delete_set_aside_said(store: Store, p: dict[str, Any], workload: str) -> str:
+    """Which backups exist only in what is about to go, by their dates."""
+    entry = set_aside.entry(store, str(p.get("workload")), str(p.get("node")), str(p.get("aside")))
+    if entry is None:
+        raise JobError(tr("These damaged backups no longer exist."))
+    records = (store.get("backup", str(b)) for b in entry.get("backups") or [])
+    dates = sorted(
+        f"{datetime.fromisoformat(r['created_at']):%Y-%m-%d %H:%M}" for r in records if r
+    )
+    node = _name(store, "node", str(p.get("node")))
+    if not dates:
+        return tr(
+            "Delete the damaged backups of {workload} on {node}. No backup is only there",
+            workload=workload,
+            node=node,
+        )
+    return trn(
+        "Delete the damaged backups of {workload} on {node}. {count} backup exists only there and goes with them: {dates}",
+        "Delete the damaged backups of {workload} on {node}. {count} backups exist only there and go with them: {dates}",
+        count=len(dates),
+        workload=workload,
+        node=node,
+        dates=", ".join(dates),
+    )
+
+
 def _minutes(p: dict[str, Any]) -> str:
     """The time a step waits at most, from its `minutes`."""
     minutes = int(p.get("minutes") or 0)
@@ -2133,6 +2162,10 @@ def descriptions(store: Store) -> dict[str, tuple[str, Callable[[dict[str, Any]]
             ),
         ),
         "workload.delete_backup": (Category.BACKUP, lambda p: _delete_backup_said(store, p, w(p))),
+        "workload.delete_set_aside": (
+            Category.BACKUP,
+            lambda p: _delete_set_aside_said(store, p, w(p)),
+        ),
         "cluster.replace_node": (
             Category.RESCHEDULE,
             lambda p: tr(
@@ -3139,6 +3172,10 @@ FACTS: dict[str, Callable[[dict[str, Any], Store], Any]] = {
         ),
     },
     "workload.delete_backup": _backup_facts,
+    # What was set aside as it was previewed: which backups go with it.
+    "workload.delete_set_aside": lambda p, s: set_aside.entry(
+        s, p["workload"], p["node"], p["aside"]
+    ),
     # Zorec's model sources as they were previewed: what the step changes.
     "model_service.connect": lambda p, s: _ai_facts(s),
     "model_service.forget": lambda p, s: _ai_facts(s),
@@ -3967,6 +4004,7 @@ class LiveBackend:
         self.secret_access: Any = None  # set by the runtime: () -> sync node access
         self.client_address: Any = None  # set by the runtime: (w) -> why not, or ""
         self.progress: Any = None  # set by the runtime: (job id, text) -> say it on the job
+        self.audit: Any = None  # set by the runtime: core.audit.AuditLog.record
         self.router: Any = None  # set by the runtime: (host id) -> LinuxRouter
         # Set by the runtime: (node id) -> the jobs a restart of OpsTend there would cut
         # off, running and approved; and those its announced restart waits for now.
@@ -5442,6 +5480,7 @@ class LiveBackend:
         ops.built = self.images
         ops.guests = self.guests
         ops.client_address = self.client_address
+        ops.audit = self.audit
         ops.policy = self._restart_policy
         return ops
 
@@ -5472,14 +5511,22 @@ class LiveBackend:
         return await ops.send_state(loc.id, ops.reaching(loc))
 
     async def _backup(self, action: str, p: dict[str, Any]) -> dict[str, Any]:
+        ops = self.backup_ops(p["job"]) if p.get("job") else self.backup_ops()
+        done = await self._backup_step(ops, action, p)
+        if said := getattr(ops, "aside_said", None):  # where one looks first: the job itself
+            return {**done, NOTE: joined([done.get(NOTE, ""), *said], " ")}
+        return done
+
+    async def _backup_step(self, ops: Any, action: str, p: dict[str, Any]) -> dict[str, Any]:
         from opstend.workloads import configure
 
-        ops = self.backup_ops(p["job"]) if p.get("job") else self.backup_ops()
         if action == "workload.verify_backup":
             # Before the check below: a backup removed while the test waited is no error.
             return dict(
                 await ops.restore_test(p["workload"], p["backup"], bool(p.get("scheduled")))
             )
+        if action == "workload.delete_set_aside":
+            return dict(await ops.delete_set_aside(p["workload"], p["node"], p["aside"]))
         if p.get("backup") and ops.record(p["backup"]).workload_id != p["workload"]:
             raise RuntimeError(tr("This backup belongs to another application."))
         if action == "workload.update":

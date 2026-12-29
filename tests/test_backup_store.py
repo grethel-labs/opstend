@@ -123,7 +123,7 @@ def test_the_newest_backup_is_a_working_copy_and_older_ones_are_unpacked(root, t
     assert transfer.backup_source("notes", OLDER) is None, "being written: not the old one"
     write_backup(NEWER, {"a": b"second"})
     backup_store.handle(request("commit", NEWER, volumes=[VOLUME]), restic)
-    assert not any(c[0] == "check" for c in restic.calls[-3:]), "checked once a week"
+    assert any(c[0] == "check" for c in restic.calls[-3:]), "checked after every backup"
 
     assert backup_store.handle(request("open", OLDER), restic) == {"restored": True}
     older = transfer.volume_path(ref(OLDER))
@@ -466,7 +466,7 @@ def test_two_backups_of_the_same_data_take_little_more_than_one(root, monkeypatc
     assert store("delete", NEWER)["forgotten"] == 1
     assert survey() == {"orphans": [], "cleared": False}, "a backup is being written"
     backup_store._set_state(root / "notes", "cccccccccccc", "complete")  # it ended, say
-    assert survey() == {"orphans": [], "cleared": True}
+    assert survey() == {"orphans": [], "cleared": True, "aside": []}
     assert not (root / "notes" / transfer.REPOSITORY).exists()
     assert not (root / "notes" / transfer.MIRROR).exists()
 
@@ -533,7 +533,7 @@ def test_a_machine_says_what_it_keeps_also_when_no_backup_is_made_there(root, tm
     backup_store.handle(request("delete", NEWER), restic)
     shutil.rmtree(root / "notes" / "cccccccccccc")
     assert (root / "notes" / transfer.MIRROR / VOLUME).is_dir()
-    assert survey([]) == {"orphans": [], "cleared": True}
+    assert survey([]) == {"orphans": [], "cleared": True, "aside": []}
     left = sorted(p.name for p in (root / "notes").iterdir())
     assert left == [backup_store.LOCK], left
 

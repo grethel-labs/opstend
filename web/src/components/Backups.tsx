@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { HeldBack, type Held } from "./HeldBack";
+import { Note } from "./Note";
 import { Button, Choice, List, SaveBand, Section, State, Switch, type ActionResult, type Tone, Waits } from "../elements";
 import { useCan, useData, useLang, useRoute, useT, when, useTn } from "../lib";
 import "../shop/shop.css";
@@ -22,7 +23,9 @@ type Backup = {
   /** `partial`: taken of data a cut-off job left half written. `before_cut`: the one to restore after such a job. */
   partial?: boolean; before_cut?: boolean;
 };
-type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; backups: Backup[] };
+type Data = { policy: Policy; volumes: string[]; keeps_next: string | null; same_host: boolean; other_host_away: boolean; carries: boolean; held?: Held[]; aside?: Aside[]; backups: Backup[] };
+/** A damaged repository a keeping host set aside; only a person removes it. */
+type Aside = { node: string; name: string; title: string; detail: string };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -124,6 +127,16 @@ export function Backups({ workload, canAct, onAction }: { workload: string; canA
           ? t("The other host cannot take a backup right now, so backups stay on the same machine. They do not survive its loss.")
           : t("There is no second host, so backups stay on the same machine. They do not survive its loss.")}</div>}
         <HeldBack id={`${base}/held`} held={data.held} />
+        {(data.aside ?? []).map((a) => (
+          <div key={`${a.node}/${a.name}`} className="stack">
+            <Note id={`${base}/aside/${a.node}/${a.name}`}>{`${a.title}. ${a.detail}`}</Note>
+            {canAct && (
+              <div className="row">
+                <Button id={`${base}/aside/${a.node}/${a.name}/delete`} name={t("Delete the damaged backups")} small look="quiet" effect="change" onPress={() => onAction("delete_set_aside", { node: a.node, aside: a.name })} />
+              </div>
+            )}
+          </div>
+        ))}
         {canAct && (
           <div className="app-rule">
             <Switch id={`${base}/rule/enabled`} name={t("Automatically")} field="backup-enabled" on={p.enabled} onChange={(enabled) => change({ enabled })} />

@@ -4449,6 +4449,8 @@ Body (`WorkloadAction`):
 | `backups` | boolean | `true` |  |
 | `hours` | integer | `4` |  |
 | `backup` | string |  |  |
+| `aside` | string |  |  |
+| `node` | string |  |  |
 | `newer` | `all` \\| `new` \\| `none` | `"all"` |  |
 | `images` | map to string |  |  |
 | `adapter` | string |  |  |

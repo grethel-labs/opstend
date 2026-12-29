@@ -71,11 +71,28 @@ aplicación. El host que guarda las copias la recibe solo para una operación ca
 nunca la almacena, así que una copia que no es la más reciente no se puede leer solo
 desde el disco de ese host.
 
-**Mantenido en buen estado.** Una vez por semana restic comprueba el repositorio después
-de una copia; uno dañado hace fallar la copia, que aparece entonces en **Operación → Te
-necesita**. Borrar una copia, a mano o porque es más antigua de lo que se conserva,
-elimina su instantánea y los datos que ninguna otra copia usa. La prueba de restauración
-lee los datos de la propia copia.
+**Mantenido en buen estado.** Después de cada copia, restic comprueba el repositorio en el
+host que la guarda: su estructura y que los datos estén, sin volver a leerlos. Un repositorio
+dañado acepta una copia nueva sin avisar y deja fuera lo que cree tener ya; sin la
+comprobación, esa copia parecería guardada y le faltarían datos. Borrar una copia, a mano o
+porque es más antigua de lo que se conserva, elimina su instantánea y los datos que ninguna
+otra copia usa. La prueba de restauración lee los datos de la propia copia.
+
+**Un repositorio dañado se aparta.** Si la comprobación posterior a una copia encuentra
+dañado el repositorio en el host que lo guarda, OpsTend lo renombra tal cual
+(`.repository-damaged-<time>`), crea uno nuevo y escribe en él la copia más reciente completa
+desde `.current/`: la aplicación no se detiene otra vez. La página de la aplicación y una
+notificación indican la máquina y el espacio que ocupa el antiguo, y el registro de auditoría
+lo anota. Las copias anteriores se siguen leyendo de él. Ninguna regla elimina nada de ellas;
+puedes borrarlas una a una, o todas a la vez con **Eliminar las copias dañadas**, que indica
+qué copias solo están allí.
+
+En cambio, la copia falla y no se mueve nada cuando no hay espacio para una copia completa
+junto al repositorio antiguo, o cuando el repositorio vuelve a estar dañado en 30 días (también si ya borraste el antiguo):
+entonces probablemente el disco de esa máquina está fallando. Revísalo o guarda las copias en
+otra máquina o en un lugar de almacenamiento. Un host que todavía ejecuta una versión anterior
+de OpsTend no comprueba de este modo; hasta que se actualice, OpsTend no elimina allí nada
+antiguo por sí mismo y lo dice.
 
 **No se elimina nada antiguo mientras un repositorio no supere la comprobación.** Antes de
 que OpsTend elimine por sí mismo copias antiguas, en el host que las guarda o en un lugar de
@@ -90,12 +107,6 @@ dañado; no se elimina nada hasta que se haya podido comprobar. Tú puedes segui
 una copia. La comprobación lleva tiempo cuando el almacenamiento está
 lejos: por SFTP con 100 ms de ida y vuelta tardó unos 110 segundos, sea cual sea el tamaño,
 más o menos lo mismo que la propia eliminación.
-
-Si el repositorio del host que guarda está dañado, repáralo como se describe más abajo en
-*Una copia dañada*, o empieza uno nuevo: aparta `.repository/` de la carpeta de la
-aplicación (ver *Dónde están los archivos*), y la siguiente copia crea uno nuevo. Las copias
-del antiguo ya no se pueden restaurar desde la página, así que conserva la carpeta hasta que
-el nuevo tenga lo que necesitas.
 
 **Nada pasa desapercibido.** Con cada copia, el host que las guarda dice qué copias de la
 aplicación tiene sin que ningún registro allí las nombre. Además, cada máquina recibe la

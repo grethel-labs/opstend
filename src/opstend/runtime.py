@@ -226,6 +226,7 @@ from opstend.workloads import (
     requirements,
     reviews,
     runtime_resume,
+    set_aside,
     silent_machine,
     stored_adapters,
     subscribed,
@@ -293,6 +294,7 @@ FEATURES = [
     secretstore.FEATURE,
     reviews.FEATURE,
     subscribed.BINDING_FEATURE,  # Workload.subscriptions
+    set_aside.FEATURE,
     kept.FEATURE,  # keeps the passwords of kept data when an installation is refused
     subscribed.HIDDEN_NAMES_FEATURE,
     refile.FEATURE,
@@ -688,6 +690,7 @@ class Runtime:
             self.backend.vault = self.vault
             self.backend.vpn = self.vpn
             self.backend.progress = self.engine.progress
+            self.backend.audit = self.audit.record
         self._policy_raw: tuple[str | None, str | None, str | None, str | None] | None = None
         self.governor = Governor(Policy())
         self.reconciler = Reconciler(self.governor, self.engine)
@@ -3183,6 +3186,7 @@ class Runtime:
         )
         items += notify.sandbox_items(self._ended(), lang, now)
         items += notify.thinning_items(self.store, lang, now)
+        items += notify.set_aside_items(self.store, lang)
         items += memory_events.messages(self.store, partial(name_of, self.store), lang, now)
         asked = self.store.list(agreements.KIND)
         whose = {  # the question goes to the account that has the name, no other
