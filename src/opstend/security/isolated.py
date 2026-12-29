@@ -27,6 +27,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -172,10 +173,15 @@ async def _scan_run(runner: Any, argv: Callable[[str | None], list[str]]) -> tup
     """Run the scanner under a name of its own, by which the agent ends and removes it
     when its job is ended. An agent of an earlier version does not know the name."""
     name = f"opstend-scan-{uuid.uuid4().hex[:16]}"
+    started = time.monotonic()
     with inflight.stoppable():
         done = await _run(runner, argv(name), SCAN_SECONDS + 60)
     if done[0] == 126:
         done = await _run(runner, argv(None), SCAN_SECONDS + 60)
+    # Podman ends a container that runs out of `--timeout` with 255, as for other
+    # failures: only the time that passed says which it was.
+    if done[0] == 255 and time.monotonic() - started >= SCAN_SECONDS:
+        return 124, done[1], done[2]
     return done
 
 
