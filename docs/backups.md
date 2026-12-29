@@ -298,6 +298,9 @@ what that means for it, on the application's page and under **Settings → Stora
   affected as soon as it is sent is reported as failed.
 - *Not touched by the damage found (not read back)*: none of the damage found is part of
   it. Whether all its data reads back is only known once it is checked.
+- *Read back and whole, although the storage there is damaged*: every file of it was
+  restored and checked. Reading a copy back in a damaged repository reads all of that copy,
+  which takes its size in free room on the machine meanwhile.
 - *Extent of the damage unknown*: the damage does not let restic tell which copies it
   touches.
 

@@ -225,3 +225,30 @@ async def test_what_was_said_of_another_copy_while_one_is_sent_stays(monkeypatch
     await ops.push_outside(BID, "l1")
 
     assert store.get("backup", BID)["outside"]["l9"]["damage"] == "affected"
+
+
+async def test_a_copy_read_back_whole_from_a_damaged_place_says_so():
+    store, record, ops, keeper = await storage_lab(a_location("l1"))
+    record.outside = {"l1": {"state": "copied", "snapshot": OLD, "damage": "untouched"}}
+    store.put("backup", record.id, record)
+    second = record.model_copy(update={"id": OTHER}, deep=True)
+    second.outside = {"l1": {"state": "copied", "snapshot": OLDER}}
+    store.put("backup", second.id, second)
+    found = {"snapshot": NEW, "checked": ["every file read"],
+             "store_damaged": {"affected": [OLDER]}}  # fmt: skip
+    keeper.answers["verify"] = [(0, found)]
+
+    await ops.verify_outside(BID, "l1")
+
+    assert marks(store) == {BID: "read", OTHER: "affected"}
+    assert "verify_failed" not in store.get("backup", BID)["outside"]["l1"]
+
+
+def test_what_was_read_back_whole_stays_so_until_the_damage_reaches_it():
+    copy = {"state": "copied", "snapshot": OLD, "damage": "read"}
+
+    assert outside_damage.whole(copy)
+    assert outside_damage.mark(copy, damaged(OLDER))["damage"] == "read"
+    assert outside_damage.mark(copy, UNPLACED)["damage"] == "read"
+    assert outside_damage.mark(copy, damaged(OLD))["damage"] == "affected"
+    assert "damage" not in outside_damage.mark(copy, None)

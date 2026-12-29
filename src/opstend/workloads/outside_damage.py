@@ -1,6 +1,7 @@
 """What is known of each copy outside the fleet when the repository holding it is damaged
 (#1128). A copy is "affected" (it holds data found bad), "untouched" by the damage found
-(its data was not read back) or "unknown" (what the damage touches cannot be told)."""
+(its data was not read back), "read" (all of it read back although the storage is damaged)
+or "unknown" (what the damage touches cannot be told)."""
 
 from __future__ import annotations
 
@@ -23,7 +24,9 @@ def mark(copy: dict[str, Any], held: dict[str, Any] | None) -> dict[str, Any]:
         out["damage"] = "affected"
     elif held:
         affected = held.get("affected")
-        if affected is None:
+        if copy.get("damage") == "read" and copy.get("snapshot") not in (affected or []):
+            out["damage"] = "read"
+        elif affected is None:
             out["damage"] = "unknown"
         else:
             out["damage"] = "affected" if copy.get("snapshot") in affected else "untouched"
@@ -36,7 +39,7 @@ def whole(copy: dict[str, Any]) -> bool:
         return False
     # "untouched" says more than a check that stopped at the damage before this copy.
     failed = (copy.get("verify_failed") or {}).get("damaged")
-    return not failed or copy.get("damage") == "untouched"
+    return not failed or copy.get("damage") in ("untouched", "read")
 
 
 def lacking(records: Iterable[dict[str, Any]], places: set[str] | None = None) -> list[str]:

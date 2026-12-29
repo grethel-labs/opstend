@@ -328,6 +328,9 @@ Schaden, sagt jede Kopie dort, was das für sie heißt, auf der Seite der Anwend
 - *Vom gefundenen Schaden nicht berührt (nicht zurückgelesen)*: Nichts vom gefundenen
   Schaden gehört zu ihr. Ob sich alle ihre Daten zurücklesen lassen, zeigt erst ihre
   Prüfung.
+- *Zurückgelesen und ganz, obwohl der Speicher dort beschädigt ist*: Jede ihrer Dateien
+  wurde wiederhergestellt und geprüft. Das Zurücklesen einer Kopie aus einem beschädigten
+  Repository liest sie ganz; so lange braucht es ihre Größe als freien Platz auf der Maschine.
 - *Umfang des Schadens unbekannt*: Der Schaden lässt restic nicht erkennen, welche Kopien
   er trifft.
 

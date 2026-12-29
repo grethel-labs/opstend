@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from opstend.workloads import offsite
+from opstend.workloads import offsite, transfer
 from test_backup_thinning import repository
 from test_offsite_verify import application, repo  # noqa: F401
 
@@ -96,3 +96,52 @@ def test_a_check_before_reading_back_says_which_copies_are_touched(repo, tmp_pat
 
     assert refused.value.kind == "corrupt"
     assert refused.value.damage == {"affected": [done["snapshot"]]}
+
+
+def two_copies_one_lost(repo, tmp_path):  # noqa: F811
+    """Two backups with data of their own; the file data of the second is gone."""
+    whole = application(repo)
+    before = set((tmp_path / "repo" / "data").rglob("*"))
+    folder = Path(transfer.backup_directory("notes", "ba9876543210"))
+    folder.mkdir(parents=True)
+    (folder / "big").write_bytes(os.urandom(1_000_000))
+    lost = offsite.push(repo, {"workload": "notes", "backup": "ba9876543210", "record": {}})
+    added = [p for p in set((tmp_path / "repo" / "data").rglob("*")) - before if p.is_file()]
+    max(added, key=lambda p: p.stat().st_size).unlink()
+    return whole, lost
+
+
+def asking(done, backup):
+    return {"what": "app", "workload": "notes", "backup": backup, "snapshot": done["snapshot"],
+            "expect": {"tree": done["tree"], "bytes": 1}}  # fmt: skip
+
+
+def test_a_whole_copy_is_read_back_although_the_repository_is_damaged(repo, tmp_path):  # noqa: F811
+    whole, _lost = two_copies_one_lost(repo, tmp_path)
+
+    found = offsite.verify(repo, asking(whole, "0123456789ab"), tmp_path)
+
+    assert found["store_damaged"] is not None and found["checked"]
+    assert "every file read" in found["checked"]
+
+
+def test_a_copy_that_does_not_read_back_whole_is_affected(repo, tmp_path):  # noqa: F811
+    _whole, lost = two_copies_one_lost(repo, tmp_path)
+
+    with pytest.raises(offsite.OffsiteError) as refused:
+        offsite.verify(repo, asking(lost, "ba9876543210"), tmp_path)
+
+    assert refused.value.kind == "corrupt"
+    assert lost["snapshot"] in refused.value.damage["affected"]
+    assert "may be damaged" in str(refused.value), "as the leading node knows damage"
+
+
+def test_a_copy_smaller_than_what_was_saved_lacks_data(repo, tmp_path):  # noqa: F811
+    done = application(repo)
+
+    with pytest.raises(offsite.OffsiteError) as refused:
+        offsite.verify(repo, {"what": "app", "workload": "notes", "backup": "0123456789ab",
+                              "snapshot": done["snapshot"],
+                              "expect": {"bytes": 10_000_000}}, tmp_path)  # fmt: skip
+
+    assert refused.value.kind == "lacking"

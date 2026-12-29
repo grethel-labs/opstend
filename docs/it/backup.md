@@ -322,6 +322,9 @@ copia lì dice che cosa significa per lei, nella pagina dell'applicazione e in
   interessato già all'invio è segnalato come fallito.
 - *Non toccata dal danno trovato (non riletta)*: nulla del danno trovato ne fa parte. Solo
   il suo controllo dice se tutti i suoi dati si rileggono.
+- *Riletta e intera, anche se l'archiviazione lì è danneggiata*: ogni suo file è stato
+  ripristinato e controllato. La rilettura di una copia in un repository danneggiato la legge
+  per intero; nel frattempo richiede sulla macchina spazio libero pari alla sua dimensione.
 - *Estensione del danno sconosciuta*: il danno non permette a restic di dire quali copie
   colpisce.
 

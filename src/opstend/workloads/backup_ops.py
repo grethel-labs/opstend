@@ -1808,7 +1808,7 @@ class BackupOps:
                 if getattr(exc, "kind", "") == "lacking":
                     sent["damage"] = "affected"
             else:
-                damage = None
+                damage = done.get("store_damaged")
                 self._mark_verified(sent, done)
             await self._keep_check(backup_id, loc.id, sent)
             if damage is not None:
@@ -1853,6 +1853,8 @@ class BackupOps:
         }
         sent.pop("verify_failed", None)
         sent.pop("damage", None)
+        if done.get("store_damaged") is not None:  # this copy was read whole all the same
+            sent["damage"] = "read"
 
     async def verify_state_outside(
         self, runner: Any, loc: Location, *, force: bool = False

@@ -34,6 +34,7 @@ export const KINDS: [Kind, string][] = [["s3", "S3"], ["sftp", "SFTP"], ["webdav
 /** What a damaged repository means for one copy in it, in words; "" if nothing is known. */
 export function damageWords(t: ReturnType<typeof useT>, damage?: string | null): string {
   if (damage === "affected") return t("Affected by the damage there");
+  if (damage === "read") return t("Read back and whole, although the storage there is damaged");
   if (damage === "untouched") return t("Not touched by the damage found (not read back)");
   if (damage === "unknown") return t("Extent of the damage unknown");
   return "";

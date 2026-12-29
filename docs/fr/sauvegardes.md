@@ -341,6 +341,9 @@ l'application et dans **Paramètres → Stockage** :
   Une sauvegarde touchée dès son envoi est signalée comme échouée.
 - *Non atteinte par le dommage trouvé (non relue)* : rien du dommage trouvé n'en fait
   partie. Seule sa vérification dit si toutes ses données se relisent.
+- *Relue et entière, bien que le stockage y soit endommagé* : chacun de ses fichiers a été
+  restauré et vérifié. La relecture d'une copie dans un dépôt endommagé la lit en entier ;
+  elle demande pendant ce temps sa taille en place libre sur la machine.
 - *Étendue du dommage inconnue* : le dommage ne permet pas à restic de dire quelles copies
   il touche.
 

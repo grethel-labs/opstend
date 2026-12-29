@@ -323,6 +323,9 @@ cada copia de allí dice lo que significa para ella, en la página de la aplicac
   al enviarse se notifica como fallida.
 - *No tocada por el daño encontrado (no releída)*: nada del daño encontrado forma parte de
   ella. Solo su comprobación dice si todos sus datos se pueden leer.
+- *Releída y entera, aunque el almacenamiento de allí está dañado*: se restauraron y
+  comprobaron todos sus archivos. Releer una copia de un repositorio dañado la lee entera;
+  mientras tanto necesita su tamaño en espacio libre en la máquina.
 - *Alcance del daño desconocido*: el daño no permite a restic decir a qué copias afecta.
 
 Una notificación nombra las aplicaciones, y las páginas de recuperación no cuentan una
