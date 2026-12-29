@@ -86,7 +86,9 @@ Prüfung besteht: auf der Seite der Anwendung (aufbewahrender Host), unter
 **Einstellungen → Speicher** (Speicherorte) und als Benachrichtigung, jede Woche erneut.
 Das Repository belegt in der Zwischenzeit mehr Platz. Ein Repository, das nur gerade
 benutzt wird oder nicht erreichbar ist, heißt nicht beschädigt; es wird nichts entfernt,
-bis es geprüft werden konnte. Selbst löschen kannst du ein Backup weiterhin.
+bis es geprüft werden konnte. Selbst löschen kannst du ein Backup weiterhin. Die Prüfung kostet Zeit, wo der Speicher weit weg ist: über SFTP
+mit 100 ms Umlaufzeit dauerte sie rund 110 Sekunden, unabhängig von der Größe, etwa so lange
+wie das Entfernen selbst.
 
 Ist das Repository auf dem aufbewahrenden Host beschädigt, repariere es wie unten unter
 *Eine beschädigte Kopie* beschrieben, oder beginne ein neues: verschiebe `.repository/` im

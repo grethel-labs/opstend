@@ -667,7 +667,7 @@ def unsound(restic: Restic) -> dict[str, str] | None:
         return {"kind": "unchecked", "reason": str(exc)[:300]}
     if found.returncode == 0:
         return None
-    said = f"{found.stderr}\n{found.stdout}"
+    said = f"{found.stdout}\n{found.stderr}"  # the errors last: they are the reason
     damaged = "repository contains errors" in said and not _NOT_REACHED.search(said)
     return {"kind": "damaged" if damaged else "unchecked", "reason": restic._tail(said)[:300]}
 

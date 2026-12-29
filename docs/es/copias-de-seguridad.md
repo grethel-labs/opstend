@@ -87,7 +87,9 @@ guardadas. Así que no se elimina nada, y OpsTend lo dice hasta que una comproba
 (lugares de almacenamiento) y con una notificación, de nuevo cada semana. Mientras tanto el
 repositorio ocupa más sitio. Un repositorio que solo está en uso o no responde no se llama
 dañado; no se elimina nada hasta que se haya podido comprobar. Tú puedes seguir borrando
-una copia.
+una copia. La comprobación lleva tiempo cuando el almacenamiento está
+lejos: por SFTP con 100 ms de ida y vuelta tardó unos 110 segundos, sea cual sea el tamaño,
+más o menos lo mismo que la propia eliminación.
 
 Si el repositorio del host que guarda está dañado, repáralo como se describe más abajo en
 *Una copia dañada*, o empieza uno nuevo: aparta `.repository/` de la carpeta de la

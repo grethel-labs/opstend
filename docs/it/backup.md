@@ -84,7 +84,9 @@ controllo non riesce: nella pagina dell'applicazione (host che conserva), sotto
 **Impostazioni → Storage** (luoghi di archiviazione) e con una notifica, di nuovo ogni
 settimana. Nel frattempo il repository occupa più spazio. Un repository solo in uso o non
 raggiungibile non è detto danneggiato; non viene rimosso nulla finché non è stato possibile
-controllarlo. Puoi sempre eliminare tu un backup.
+controllarlo. Puoi sempre eliminare tu un backup. Il controllo richiede tempo quando l'archivio è lontano: via SFTP
+con 100 ms di andata e ritorno ha impiegato circa 110 secondi, qualunque sia la dimensione,
+all'incirca quanto la rimozione stessa.
 
 Se il repository sull'host che conserva è danneggiato, riparalo come descritto più sotto in
 *Una copia danneggiata*, oppure iniziane uno nuovo: sposta `.repository/` fuori dalla

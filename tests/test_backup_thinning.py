@@ -50,6 +50,7 @@ def test_a_damaged_repository_keeps_every_copy(tmp_path):
     copy(restic, tmp_path, "c")
     why = offsite.thin(restic, KEEP_ONE)
     assert why and why["kind"] == "damaged", why
+    assert "Fatal" in why["reason"], "what restic found, not how far it got"
     assert count(restic) == 3
 
 
@@ -88,3 +89,17 @@ def test_nothing_to_remove_costs_no_check(tmp_path):
     assert not any("check" in argv for argv in seen)
     assert offsite.thin(restic, KEEP_ONE, held=True) is None  # held before: looked again
     assert any("check" in argv for argv in seen)
+
+
+def test_a_check_that_runs_out_of_time_is_not_damage_and_removes_nothing():
+    calls = []
+
+    def run(argv, **_):
+        calls.append(argv)
+        if "check" in argv:
+            raise subprocess.TimeoutExpired(argv, 1)
+        return subprocess.CompletedProcess(argv, 0, '[{"remove": [{"id": "x"}]}]', "")
+
+    why = offsite.thin(offsite.Restic("repo", {}, [], run), KEEP_ONE)
+    assert why and why["kind"] == "unchecked", why
+    assert not any("--prune" in argv for argv in calls)

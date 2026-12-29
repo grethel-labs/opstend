@@ -89,7 +89,9 @@ OpsTend le dit jusqu'à ce qu'une vérification réussisse : sur la page de l'ap
 (hôte qui garde), sous **Réglages → Stockage** (emplacements de stockage) et par une
 notification, à nouveau chaque semaine. Le dépôt prend entre-temps plus de place. Un dépôt
 seulement utilisé ou injoignable n'est pas dit endommagé ; rien n'est supprimé tant qu'il
-n'a pas pu être vérifié. Vous pouvez toujours supprimer vous-même une sauvegarde.
+n'a pas pu être vérifié. Vous pouvez toujours supprimer vous-même une sauvegarde. La vérification prend du temps quand le stockage est loin :
+en SFTP avec un aller-retour de 100 ms, elle a duré environ 110 secondes, quelle que soit la
+taille, à peu près autant que la suppression elle-même.
 
 Si le dépôt sur l'hôte qui garde est endommagé, réparez-le comme décrit plus bas sous *Une
 copie endommagée*, ou commencez-en un nouveau : déplacez `.repository/` hors du dossier de
